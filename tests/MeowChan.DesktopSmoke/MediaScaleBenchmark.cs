@@ -33,7 +33,8 @@ namespace MeowChan.DesktopSmoke;
 // the real MainWindow, host and pages on a synthetic large profile (MediaScaleFixture), managed input only, private
 // Xvfb only. Every step records wall time, the synchronous UI-thread part where the step is one call, the UI probe's
 // largest gap and P95 lag inside the step, RSS and the peak RSS of the step (VmHWM after clear_refs), Gen2 collections,
-// allocations and the PerformanceDiagnostics phases that ended inside it. Only functional preconditions throw.
+// allocations and the PerformanceDiagnostics phases that ended inside it. R25 reports its budget status separately.
+// Only functional preconditions throw.
 internal static class MediaScaleBenchmark
 {
     private static int AvailableTags(MediaTagDialog dialog) => dialog.TagList.Rows.Count(row => !row.IsHeader);
@@ -43,6 +44,7 @@ internal static class MediaScaleBenchmark
 
     private static readonly TimeSpan Long = TimeSpan.FromMinutes(25);
     private static readonly TimeSpan Short = TimeSpan.FromMinutes(5);
+    private const double FirstViewBudgetMs = 300;
     private static MediaScaleTier _tier = MediaScaleTier.S;
     private static MediaScaleFixtureSummary? _fixture;
     private static long _seedFinishedAt;
@@ -385,7 +387,8 @@ internal static class MediaScaleBenchmark
             await UntilAsync(() => RealizedTiles(page).Any(tile => tile.HasThumbnail), Long, "first decoded media tile");
             double firstThumbnailMs = watch.Elapsed.TotalMilliseconds;
             return (sync, new { firstTileMs, firstThumbnailMs, firstBatchEntries,
-                tileTargetMet = firstTileMs < 300, thumbnailTargetMet = firstThumbnailMs < 300 });
+                tileTargetMet = recorder.RecordBudget("coldFirstTile", firstTileMs < FirstViewBudgetMs),
+                thumbnailTargetMet = recorder.RecordBudget("coldFirstThumbnail", firstThumbnailMs < FirstViewBudgetMs) });
         });
         await recorder.StepAsync("2 media cold", "finish index and publish", async () =>
         {
@@ -428,7 +431,7 @@ internal static class MediaScaleBenchmark
                 if (page.Grid.SelectedIndex != 1) throw new InvalidOperationException("The media grid did not accept selection.");
             }, DispatcherPriority.Input);
             double usableMs = watch.Elapsed.TotalMilliseconds;
-            return (sync, new { usableMs, targetMet = usableMs < 100 });
+            return (sync, new { usableMs, targetMet = recorder.RecordBudget("restoreSelection", usableMs < 100) });
         });
         await recorder.StepAsync("3 media restore", "verify unchanged index after background validation", async () =>
         {
@@ -453,12 +456,12 @@ internal static class MediaScaleBenchmark
             return (sync, new { firstTileMs = watch.Elapsed.TotalMilliseconds });
         });
         await page.BuildTask.WaitAsync(Long);
-
-        static IEnumerable<MediaLibraryTileView> RealizedTiles(MediaPage media) =>
-            media.Grid.GetRealizedContainers().OfType<ContentControl>()
-                .Select(container => container.Presenter?.Child).OfType<MediaLibraryTileView>()
-                .Where(tile => tile.IsEffectivelyVisible);
     }
+
+    private static IEnumerable<MediaLibraryTileView> RealizedTiles(MediaPage media) =>
+        media.Grid.GetRealizedContainers().OfType<ContentControl>()
+            .Select(container => container.Presenter?.Child).OfType<MediaLibraryTileView>()
+            .Where(tile => tile.IsEffectivelyVisible);
 
     private static ArchiveIndexSession BenchmarkIndex(string profile, Func<CancellationToken, Task<ArchiveReader>> open,
         CancellationToken token, Func<string>? mediaRoot = null) => new(profile, open, mediaRoot ?? (() => profile),
@@ -522,10 +525,12 @@ internal static class MediaScaleBenchmark
                 || File.GetLastWriteTimeUtc(path) != cacheWrite)
                 throw new InvalidOperationException("The warm idle archive was rebuilt or rewritten: " + work);
 
+            double warmRssMaxMiB = rssMiB.Max();
             return (null, new
             {
-                minutes, work, cpuPercent, cpuTargetMet = readDelta.Receipt == 0 ? (bool?)(cpuPercent < 10) : null,
-                warmRssMaxMiB = rssMiB.Max(), rssTargetMet = rssMiB.Max() <= 1.8 * 1024,
+                minutes, work, cpuPercent,
+                cpuTargetMet = recorder.RecordBudget("warmIdleCpu", readDelta.Receipt == 0 ? cpuPercent < 10 : null),
+                warmRssMaxMiB, rssTargetMet = recorder.RecordBudget("warmIdleRss", warmRssMaxMiB <= 1.8 * 1024),
                 rssMiBAtOneSecondIntervals = rssMiB,
                 archive_pager_est = readDelta.ArchivePagerEstimate, receipt_read = readDelta.Receipt
             });
@@ -562,6 +567,7 @@ internal static class MediaScaleBenchmark
             return (null, new { buildMs = watch.Elapsed.TotalMilliseconds, rows = baseline.ArchiveThreads.Count, targetMaxUiGapMs = 50 });
         });
 
+        long restartStartedAt = 0;
         await recorder.StepAsync("5 archive index", "restart to archive list and media raster from disk", async () =>
         {
             using CancellationTokenSource windowLifetime = new();
@@ -571,7 +577,7 @@ internal static class MediaScaleBenchmark
                 await releaseCatalog.Task.WaitAsync(token);
                 return await Open(token);
             }
-            Stopwatch watch = Stopwatch.StartNew();
+            restartStartedAt = Stopwatch.GetTimestamp();
             ArchiveIndexSession restarted = BenchmarkIndex(profile, GatedOpen, windowLifetime.Token);
             ArchivePage archive = new(GatedOpen, (_, _) => Task.CompletedTask, _ => { })
             {
@@ -588,17 +594,19 @@ internal static class MediaScaleBenchmark
                 host.Show(owner);
                 Task list = archive.ActivateAsync();
                 Task raster = media.ActivateAsync();
-                await UntilAsync(() => archive.FindControl<ListBox>("ArchiveThreads") is { IsEffectivelyVisible: true, ItemCount: > 0 }
+                Task<double> archiveReady = ReadyAsync(() => archive.FindControl<ListBox>("ArchiveThreads") is { IsEffectivelyVisible: true, ItemCount: > 0 }
                     || archive.FindControl<DataGrid>("ArchiveThreadTable") is { IsEffectivelyVisible: true } table
                         && table.ItemsSource?.Cast<object>().Any() == true,
-                    Short, "archive rows from the snapshot");
-                double archiveMs = watch.Elapsed.TotalMilliseconds;
-                await UntilAsync(() => media.Grid.IsEffectivelyVisible && media.Grid.GetRealizedContainers().Any(),
-                    Short, "media tiles from the snapshot");
-                double mediaMs = watch.Elapsed.TotalMilliseconds;
+                    "archive rows from the snapshot");
+                Task<double> mediaReady = ReadyAsync(() => RealizedTiles(media).Any(), "media tiles from the snapshot");
+                await Task.WhenAll(archiveReady, mediaReady);
+                double archiveMs = await archiveReady;
+                double mediaMs = await mediaReady;
                 releaseCatalog.TrySetResult();
                 await Task.WhenAll(list, raster).WaitAsync(Long);
-                return (null, new { archiveMs, mediaMs, archiveTargetMet = archiveMs < 500, mediaTargetMet = mediaMs < 500 });
+                return (null, new { archiveMs, mediaMs,
+                    archiveTargetMet = recorder.RecordBudget("diskFirstArchiveRows", archiveMs < FirstViewBudgetMs),
+                    mediaTargetMet = recorder.RecordBudget("diskFirstMediaTile", mediaMs < FirstViewBudgetMs) });
             }
             finally
             {
@@ -607,7 +615,14 @@ internal static class MediaScaleBenchmark
                 try { await restarted.DrainAsync(); }
                 catch (OperationCanceledException) { }
             }
+
+            async Task<double> ReadyAsync(Func<bool> condition, string description)
+            {
+                await UntilAsync(condition, Short, description);
+                return Stopwatch.GetElapsedTime(restartStartedAt).TotalMilliseconds;
+            }
         });
+        recorder.Note("cacheRestartMilestones", recorder.CacheMilestones(restartStartedAt));
 
         await recorder.StepAsync("5 archive index", "reconcile five changed thread revisions", async () =>
         {
@@ -628,7 +643,8 @@ internal static class MediaScaleBenchmark
                 throw new InvalidOperationException("The five-thread delta did not retain the 795 unchanged projections.");
             return (null, new
             {
-                deltaMs = elapsed, changed, reused = delta.Threads.Count - changed, targetMet = elapsed < 1000, work,
+                deltaMs = elapsed, changed, reused = delta.Threads.Count - changed,
+                targetMet = recorder.RecordBudget("fiveThreadDelta", elapsed < 1000), work,
                 archive_pager_est = MediaReadAttribution.Capture().Since(reads).ArchivePagerEstimate
             });
         });
@@ -808,6 +824,7 @@ internal static class MediaScaleBenchmark
         private readonly PerformanceDiagnostics.DiagnosticRun _run;
         private readonly List<StepResult> _steps = new();
         private readonly Dictionary<string, object?> _notes = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool?> _budgetChecks = new(StringComparer.Ordinal);
         private readonly string? _loadAtStart = LoadAverage();
         private readonly bool _peakResettable;
         private double _peakMiB;
@@ -828,6 +845,20 @@ internal static class MediaScaleBenchmark
         internal double PeakMiB => _peakMiB;
 
         internal void Note(string key, object? value) => _notes[key] = value;
+
+        internal bool? RecordBudget(string key, bool? met)
+        {
+            _budgetChecks.Add(key, met);
+            return met;
+        }
+
+        internal object CacheMilestones(long startedAt) => _run.Snapshot().Events
+            .Where(item => item.Timestamp >= startedAt && (item.Phase is "archive.index.cache.preview" or "archive.index.cache.complete"))
+            .Select(item => new
+            {
+                item.Phase, item.Request, elapsedMs = Stopwatch.GetElapsedTime(startedAt, item.Timestamp).TotalMilliseconds,
+                entries = item.Revision, decodedBytes = item.Value
+            }).ToArray();
 
         // One synchronous UI change, then the time until layout/render settled.
         internal Task UiStepAsync(string phase, string step, Action change, Func<object> details) => StepAsync(phase, step, async () =>
@@ -877,9 +908,12 @@ internal static class MediaScaleBenchmark
                 StepResult[] measured = _steps.Where(step => !step.Phase.StartsWith("1 ", StringComparison.Ordinal)).ToArray();
                 _notes["maxUiGapMs"] = measured.Max(step => step.UiMaxGapMs);
                 _notes["maxUiLagMs"] = measured.Max(step => step.UiMaxLagMs);
-                _notes["uiGapTargetMet"] = measured.All(step => step.UiMaxGapMs <= 50);
+                _notes["uiGapTargetMet"] = RecordBudget("uiGap", measured.All(step => step.UiMaxGapMs <= 50));
                 StepResult coldArchiveIndex = measured.Single(step => step.Step == "background build without snapshot");
                 _notes["archiveIndexColdUiGapTargetMet"] = coldArchiveIndex.UiMaxGapMs <= 50;
+                _notes["budgetChecks"] = _budgetChecks;
+                _notes["budgetStatus"] = _budgetChecks.Values.Contains(false) ? "exceeded"
+                    : _budgetChecks.Values.Contains(null) ? "incomplete" : "met";
             }
             object report = new
             {
@@ -913,6 +947,11 @@ internal static class MediaScaleBenchmark
             text.AppendLine($"Load average start/end: {_loadAtStart} / {LoadAverage()}; {Environment.ProcessorCount} CPUs; seed {F(seedMilliseconds)} ms; "
                 + $"private-tags.json {(fixture?.PrivateTagFileBytes ?? 0) / 1048576.0:0.0} MiB; booru-catalog.json {(fixture?.BooruCatalogBytes ?? 0) / 1048576.0:0.0} MiB.");
             text.AppendLine();
+            if (tier == MediaScaleTier.R25)
+            {
+                text.AppendLine($"R25 budget status **{_notes["budgetStatus"]}**.");
+                text.AppendLine();
+            }
             text.AppendLine("| Phase | Step | Wall ms | Sync UI ms | UI max gap ms | UI p95 lag ms | RSS MiB | Peak MiB | Gen2 | Alloc MiB | Details |");
             text.AppendLine("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|");
             foreach (StepResult step in _steps)
