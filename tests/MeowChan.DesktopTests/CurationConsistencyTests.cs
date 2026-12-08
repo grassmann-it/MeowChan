@@ -36,20 +36,22 @@ public sealed class CurationConsistencyTests
     // Wave-3 smoke regression (video-contrast): the gold star on the gallery's checked favourite toggle measured 1.5:1 (Light) and
     // 1.7:1 (Dark). The toggle's checked fill carries the state, so its filled star follows the toggle's foreground like the label.
     [Fact]
-    public void TheGalleryFavouriteToggleDrawsAnUntintedStarThatFollowsItsForeground()
+    public void TheGalleryFavouriteToggleDrawsAnUntintedHeartThatFollowsItsForeground()
     {
         string source = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!, "../..", "Desktop/GalleryViewer.cs")));
         Assert.Contains("content.Icon = FavoriteStar.Create(_favoriteSelected, tinted: false);", source);
-        Assert.Contains("Border icon = favorite ? FavoriteStar.Create(_favoriteSelected, tinted: false)", source);
+        Assert.Contains("\"GalleryFavorite\" => FavoriteStar.Create(_favoriteSelected, tinted: false)", source);
         OwnedUiDispatcher.Run(() =>
         {
             Border marked = FavoriteStar.Create(true, 16, tinted: false);
             Assert.True(FavoriteStar.MarkOf(marked));
-            var star = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(marked.Child).Child);
+            var glyph = Assert.IsType<IconGlyph>(marked.Child);
+            Assert.Equal(WorkspaceIcons.HeartFilled, glyph.Role);
+            var heart = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
             var foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Colors.White);
-            _ = new ContentControl { Foreground = foreground, Content = marked }; // the star inherits the host's foreground
-            Assert.Same(foreground, star.Stroke);
-            Assert.Same(foreground, star.Fill);
+            _ = new ContentControl { Foreground = foreground, Content = marked };
+            Assert.Same(foreground, heart.Stroke);
+            Assert.Same(foreground, heart.Fill);
         });
     }
 

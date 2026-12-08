@@ -229,7 +229,9 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(source, @"TagContextIndex\.For\(").Count);
         // The panel disposes the controller (and with it the warm-up) when the slot closes.
         string host = ReadSource("Desktop/GalleryViewer.TagPanel.cs");
-        Assert.Contains("controller?.Dispose();", host);
+        Assert.Contains("if (!keepUndo && controller != null)", host);
+        Assert.Contains("controller.Dispose();", host);
+        Assert.Contains("controller.RetirePanelWork();", host);
         Assert.Contains("Suggestions.Dispose();", ReadSource("Desktop/GalleryTagPanelModel.cs"));
     }
 
