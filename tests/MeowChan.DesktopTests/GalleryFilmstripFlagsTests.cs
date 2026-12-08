@@ -358,21 +358,44 @@ public sealed class GalleryFilmstripFlagsTests : IDisposable
         Assert.Equal("ComboBox", untagged.Name.LocalName);
         Assert.Equal("{Binding SelectedGalleryFilmstripFlagUntagged, Mode=TwoWay}", (string?)untagged.Attribute("SelectedItem"));
         Assert.Equal("{Binding GalleryFilmstripFlagUntaggedChoices}", (string?)untagged.Attribute("ItemsSource"));
-        foreach (XElement input in new[] { favorite, rating, untagged })
+        string aliases = Source("Desktop/Views/Settings/SettingsSearchAliases.cs");
+        (XElement Input, string Property)[] flags =
+        [
+            (favorite, nameof(Config.GalleryFilmstripFlagFavorite)),
+            (rating, nameof(Config.GalleryFilmstripFlagRating)),
+            (untagged, nameof(Config.GalleryFilmstripFlagUntagged)),
+        ];
+        foreach ((XElement input, string property) in flags)
         {
             Assert.Contains(input.Ancestors(), ancestor => ReferenceEquals(ancestor, group));
-            XElement row = Assert.Single(input.Ancestors().Where(ancestor => ancestor.Name.LocalName == "Grid" && ((string?)ancestor.Attribute("Classes"))?.Contains("settings-row") == true).Take(1));
-            Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
+            XElement? row = input.Parent;
+            Assert.NotNull(row);
+            Assert.Equal("Grid", row.Name.LocalName);
+            Assert.Equal("settings-row", (string?)row.Attribute("Classes"));
+            Assert.Equal("*," + SettingsRowFactory.ControlColumnWidth, (string?)row.Attribute("ColumnDefinitions"));
             Assert.Equal("settings-divider", (string?)row.Parent!.Attribute("Classes"));
-            Assert.Contains("Hint", input.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.HelpText").Value);
+            Assert.Equal("1", (string?)input.Attribute("Grid.Column"));
+
+            XElement labelCell = Assert.Single(row.Elements(), cell => !ReferenceEquals(cell, input));
+            Assert.Equal("settings-label", (string?)labelCell.Attribute("Classes"));
+            string labelName = property + "FieldLabel";
+            string labelBinding = "{Binding " + property + "Label}";
+            string hintBinding = "{Binding " + property + "Hint}";
+            XElement label = Named(markup, labelName);
+            Assert.Same(labelCell, label.Parent);
+            Assert.Equal(labelBinding, (string?)label.Attribute("Text"));
+            Assert.Contains(labelCell.Elements(), element => (string?)element.Attribute("Text") == hintBinding);
+            Assert.Equal("{Binding ElementName=" + labelName + "}", (string?)input.Attribute("AutomationProperties.LabeledBy"));
+            Assert.Equal(labelBinding, (string?)input.Attribute("AutomationProperties.Name"));
+            Assert.Equal(hintBinding, (string?)input.Attribute("AutomationProperties.HelpText"));
+            Assert.Contains("[\"" + property + "\"] =", aliases);
         }
         string rowMenu = Source("Desktop/Views/Settings/SettingsEditor.RowMenu.cs");
         Assert.Contains("Flag(GalleryFilmstripFlagFavoriteInput, () => GalleryFilmstripFlagFavorite, value => GalleryFilmstripFlagFavorite = value, config => config.GalleryFilmstripFlagFavorite),", rowMenu);
         Assert.Contains("Flag(GalleryFilmstripFlagRatingInput, () => GalleryFilmstripFlagRating, value => GalleryFilmstripFlagRating = value, config => config.GalleryFilmstripFlagRating),", rowMenu);
-        Assert.Contains("Choice(GalleryFilmstripFlagUntaggedInput, () => SelectedGalleryFilmstripFlagUntagged?.Value,", rowMenu);
-        string aliases = Source("Desktop/Views/Settings/SettingsSearchAliases.cs");
-        foreach (string key in new[] { "GalleryFilmstripFlagFavorite", "GalleryFilmstripFlagRating", "GalleryFilmstripFlagUntagged" })
-            Assert.Contains("[\"" + key + "\"] =", aliases);
+        Assert.Contains("Choice(GalleryFilmstripFlagUntaggedInput, () => SelectedGalleryFilmstripFlagUntagged?.Value, " +
+            "value => SelectedGalleryFilmstripFlagUntagged = GalleryFilmstripFlagUntaggedChoices.FirstOrDefault(item => item.Value == value) ?? SelectedGalleryFilmstripFlagUntagged, " +
+            "config => config.GalleryFilmstripFlagUntagged),", rowMenu);
         string viewer = Source("Desktop/Views/Settings/SettingsEditor.Viewer.cs");
         Assert.Contains("GalleryFilmstripFlagFavorite = config.GalleryFilmstripFlagFavorite;", viewer);   // start, discard, reset, after a save
         Assert.Contains("GalleryFilmstripFlagRating = config.GalleryFilmstripFlagRating;", viewer);
