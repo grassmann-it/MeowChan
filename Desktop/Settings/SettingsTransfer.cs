@@ -788,6 +788,7 @@ public static class SettingsTransfer
             GalleryOverlayPostContext = source.GalleryOverlayPostContext,
             ShowShortcutHelp = source.ShowShortcutHelp,
             MediaFocusHidesHeader = source.MediaFocusHidesHeader,
+            FullscreenHeaderHideDelayMs = source.FullscreenHeaderHideDelayMs,
             TileHoverPreview = source.TileHoverPreview,
             ToastActionSeconds = source.ToastActionSeconds,
             ToastWarningSeconds = source.ToastWarningSeconds,
@@ -953,6 +954,8 @@ public static class SettingsTransfer
         nameof(Config.HeaderTaglineIntervalMinutes) => rawValue is >= Config.HeaderTaglineIntervalMinutesMinimum and <= Config.HeaderTaglineIntervalMinutesMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.ControlsIdleHideMs) => rawValue is >= Config.ControlsIdleHideMsMinimum and <= Config.ControlsIdleHideMsMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.FullscreenHeaderHideDelayMs) => rawValue is >= Config.FullscreenHeaderHideDelayMsMinimum and <= Config.FullscreenHeaderHideDelayMsMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryStatusDwellMs) => rawValue is >= Config.GalleryStatusDwellMsMinimum and <= Config.GalleryStatusDwellMsMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

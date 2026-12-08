@@ -2020,6 +2020,17 @@ namespace MeowChan
         /// </summary>
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool MediaFocusHidesHeader { get; set; } = true;
+
+        internal const int FullscreenHeaderHideDelayMsDefault = 600, FullscreenHeaderHideDelayMsMinimum = 100, FullscreenHeaderHideDelayMsMaximum = 3000;
+        private int _fullscreenHeaderHideDelayMs = FullscreenHeaderHideDelayMsDefault;
+
+        [JsonConverter(typeof(DesktopPreferenceFullscreenHeaderHideDelayMsConverter))]
+        public int FullscreenHeaderHideDelayMs
+        {
+            get => _fullscreenHeaderHideDelayMs;
+            set => _fullscreenHeaderHideDelayMs = Math.Clamp(value, FullscreenHeaderHideDelayMsMinimum, FullscreenHeaderHideDelayMsMaximum);
+        }
+
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool TileHoverPreview { get; set; }
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -3471,6 +3482,7 @@ namespace MeowChan
                 GalleryOverlayPostContext = GalleryOverlayPostContext,
                 ShowShortcutHelp = ShowShortcutHelp,
                 MediaFocusHidesHeader = MediaFocusHidesHeader,
+                FullscreenHeaderHideDelayMs = FullscreenHeaderHideDelayMs,
                 TileHoverPreview = TileHoverPreview,
                 ToastActionSeconds = ToastActionSeconds,
                 ToastWarningSeconds = ToastWarningSeconds,
@@ -3934,6 +3946,7 @@ namespace MeowChan
             GalleryPlaybackPreferences.FromConfig(source).ApplyTo(this);
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
+            FullscreenHeaderHideDelayMs = source.FullscreenHeaderHideDelayMs;
             TileHoverPreview = source.TileHoverPreview;
             ToastActionSeconds = source.ToastActionSeconds;
             ToastWarningSeconds = source.ToastWarningSeconds;
@@ -4407,6 +4420,7 @@ namespace MeowChan
                 galleryDraft.ApplyTo(this);
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
+            FullscreenHeaderHideDelayMs = source.FullscreenHeaderHideDelayMs;
             TileHoverPreview = source.TileHoverPreview;
             ToastActionSeconds = source.ToastActionSeconds;
             ToastWarningSeconds = source.ToastWarningSeconds;
@@ -4845,6 +4859,20 @@ namespace MeowChan
             reader.Skip();
             return 70;
         }
+        public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
+    }
+
+    internal sealed class DesktopPreferenceFullscreenHeaderHideDelayMsConverter : JsonConverter<int>
+    {
+        public override bool HandleNull => true;
+        public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value))
+                return value;
+            reader.Skip();
+            return Config.FullscreenHeaderHideDelayMsDefault;
+        }
+
         public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
     }
 

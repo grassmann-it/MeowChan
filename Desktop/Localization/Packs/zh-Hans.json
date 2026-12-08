@@ -4420,6 +4420,8 @@
     "media.focus.headerStrip": "显示应用标题栏",
     "settings.mediaFocusHidesHeader": "在“媒体”专注模式中隐藏应用标题栏",
     "settings.mediaFocusHidesHeaderHint": "“媒体”页面的专注模式会隐藏页面标题、工具栏和底部导航。启用此选项后，还会隐藏带有监视器和按钮的应用标题栏。将指针移到顶部边缘的细条上即可重新显示标题栏和窗口按钮。按 Esc 或“退出专注”可恢复全部内容。",
+    "settings.fullscreenHeaderHideDelay": "全屏标题栏隐藏延迟",
+    "settings.fullscreenHeaderHideDelayHint": "在全屏和媒体专注模式中，指针移开后标题栏会继续显示一段时间。默认 {0} 毫秒，范围 {1}–{2} 毫秒。",
     "media.filter.match.all": "全部",
     "media.filter.match.any": "任一",
     "media.filter.ratingChip": "评分：至少 {0} / 5",

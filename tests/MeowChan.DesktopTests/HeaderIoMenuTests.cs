@@ -188,6 +188,7 @@ public sealed class HeaderIoMenuTests : IDisposable
             window.MouseMove(new Point(120, 400));
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
+            await Task.Delay(session.Config.FullscreenHeaderHideDelayMs + 50, BooruComponentDispatcher.Cancellation);
             Assert.True(frame.IsVisible);
             Assert.Equal(anchorPosition, anchor.TranslatePoint(default, window)!.Value);
 

@@ -4,7 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -20,6 +20,8 @@ public partial class MainWindow
     // What the media page last reported; the shell does not read the page's own state.
     private bool _mediaFocusActive;
     private bool _mediaFocusFooterHidden, _mediaFocusHeaderHidden, _titleBarRevealed;
+    private Point? _titleBarPointer;
+    private readonly DispatcherTimer _titleBarDismissTimer = new();
     private Control? _titleBarReturnFocus;
     private MediaFocusChromeTextBinding? _mediaFocusChromeTexts;
     private bool GalleryPictureOnly => _gallery?.IsPictureOnlySlideshow == true && !_gallerySuspended;
@@ -37,37 +39,62 @@ public partial class MainWindow
         Border strip = MediaFocusHeaderStrip;
         _mediaFocusChromeTexts?.Dispose();
         _mediaFocusChromeTexts = new MediaFocusChromeTextBinding(strip);
-        strip.PointerEntered += OnTitleBarStripPointer;
-        strip.PointerMoved += OnTitleBarStripPointer;
-        // Observe the stable window, not the reveal strip which hides during reveal.
-        TransientHover.Attach(this, over =>
-        {
-            if (over) return;
-            HideRevealedTitleBar();
-        });
-        // The floating title bar goes away when the pointer leaves it, the keyboard focus has left it and no menu of it is open.
-        WorkspaceTitleBarFrame.PointerExited += (_, _) => HideRevealedTitleBar();
-        PointerMoved += (_, e) =>
-        {
-            // A fast move can go straight from the strip to the page without entering the revealed frame.
-            if (_titleBarRevealed && e.GetPosition(WorkspaceRoot).Y >= WorkspaceMetrics.TitleBarHeight)
-                HideRevealedTitleBar();
-        };
-        // Wait for focus to reach its next target. Tabbing within the title bar also raises LostFocus.
-        WorkspaceTitleBarFrame.LostFocus += (_, _) => Dispatcher.UIThread.Post(HideRevealedTitleBar);
-        WorkspaceMenuItem.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == Avalonia.Controls.MenuItem.IsSubMenuOpenProperty) HideRevealedTitleBar();
-        };
+        AddHandler(PointerMovedEvent, TrackTitleBarPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
+        PointerExited += OnTitleBarPointerExited;
+        Deactivated += OnTitleBarDeactivated;
+        WorkspaceTitleBarFrame.PointerEntered += TrackTitleBarPointer;
+        WorkspaceTitleBarFrame.PropertyChanged += OnTitleBarFocusChanged;
+        WorkspaceMenuItem.PropertyChanged += OnTitleBarMenuChanged;
+        _titleBarDismissTimer.Tick += OnTitleBarDismissTimer;
     }
 
-    private void OnTitleBarStripPointer(object? sender, PointerEventArgs e)
+    private void TrackTitleBarPointer(object? sender, PointerEventArgs e)
     {
-        if (TransientHover.WindowUsable(MediaFocusHeaderStrip)) RevealTitleBar();
+        if (!TitleBarFloats || GalleryPictureOnly || !IsActive) return;
+        // The strip and header share a fixed band. Swapping them can produce
+        // a child exit even while the pointer stays in the band.
+        _titleBarPointer = e.GetPosition(WorkspaceTitleBarHost);
+        if (!_titleBarRevealed && PointerInTitleBarBand(MediaFocusHeaderStrip.Height)
+            && ReferenceEquals(e.Source, MediaFocusHeaderStrip) && TransientHover.WindowUsable(MediaFocusHeaderStrip))
+            RevealTitleBar();
+        UpdateTitleBarDismissal();
+    }
+
+    private bool PointerInTitleBarBand(double height) => _titleBarPointer is { } point
+        && point.X >= 0 && point.X < WorkspaceTitleBarHost.Bounds.Width && point.Y >= 0 && point.Y < height;
+
+    private void OnTitleBarPointerExited(object? sender, PointerEventArgs e) => ClearTitleBarPointer();
+
+    private void OnTitleBarDeactivated(object? sender, EventArgs e) => ClearTitleBarPointer();
+
+    private void ClearTitleBarPointer()
+    {
+        _titleBarPointer = null;
+        UpdateTitleBarDismissal();
+    }
+
+    private void OnTitleBarFocusChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsKeyboardFocusWithinProperty) return;
+        if (WorkspaceTitleBarFrame.IsKeyboardFocusWithin) RevealTitleBar();
+        UpdateTitleBarDismissal();
+    }
+
+    private void OnTitleBarMenuChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == MenuItem.IsSubMenuOpenProperty) QueueTitleBarDismissalUpdate();
     }
 
     private void DisposeMediaFocusChrome()
     {
+        RemoveHandler(PointerMovedEvent, TrackTitleBarPointer);
+        PointerExited -= OnTitleBarPointerExited;
+        Deactivated -= OnTitleBarDeactivated;
+        WorkspaceTitleBarFrame.PointerEntered -= TrackTitleBarPointer;
+        WorkspaceTitleBarFrame.PropertyChanged -= OnTitleBarFocusChanged;
+        WorkspaceMenuItem.PropertyChanged -= OnTitleBarMenuChanged;
+        _titleBarDismissTimer.Stop();
+        _titleBarDismissTimer.Tick -= OnTitleBarDismissTimer;
         _mediaFocusChromeTexts?.Dispose();
         _mediaFocusChromeTexts = null;
     }
@@ -130,44 +157,70 @@ public partial class MainWindow
         if (moveFooterFocus) FocusWorkspaceContent();
     }
 
-    // The one place that decides how the title bar sits: in its own row (normal), or floating over the page and shown by the strip.
     private void ApplyTitleBarPresentation()
     {
         bool floating = TitleBarFloats;
-        Border frame = WorkspaceTitleBarFrame;
-        bool visible = !GalleryPictureOnly && (!floating || _titleBarRevealed);
-        bool returnFocus = frame.IsKeyboardFocusWithin && (!visible || !floating && _titleBarRevealed);
-        if (!floating) _titleBarRevealed = false;
+        bool returnFocus = WorkspaceTitleBarFrame.IsKeyboardFocusWithin
+            && (GalleryPictureOnly || !floating && _titleBarRevealed);
+        if (!floating || GalleryPictureOnly)
+        {
+            _titleBarPointer = null;
+            _titleBarRevealed = false;
+        }
+        else if (WorkspaceTitleBarFrame.IsKeyboardFocusWithin) _titleBarRevealed = true;
         WorkspaceRoot.RowDefinitions[0].Height = floating ? new GridLength(0) : WorkspaceMetrics.TitleBarRow;
-        Grid.SetRowSpan(frame, floating ? 2 : 1);
-        frame.VerticalAlignment = floating ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        frame.Height = floating ? WorkspaceMetrics.TitleBarHeight : double.NaN;
-        frame.ZIndex = floating ? 120 : 0;
+        Grid.SetRowSpan(WorkspaceTitleBarHost, floating ? 2 : 1);
+        WorkspaceTitleBarHost.ZIndex = floating ? 120 : 0;
         if (returnFocus) RestoreTitleBarReturnFocus();
         if (!_titleBarRevealed) _titleBarReturnFocus = null;
+        UpdateTitleBarVisibility();
+        UpdateTitleBarDismissal();
+    }
+
+    private void UpdateTitleBarVisibility()
+    {
+        Border frame = WorkspaceTitleBarFrame;
+        bool visible = !GalleryPictureOnly && (!TitleBarFloats || _titleBarRevealed);
         bool visibilityChanged = frame.IsVisible != visible;
         frame.IsVisible = frame.IsHitTestVisible = visible;
+        MediaFocusHeaderStrip.IsVisible = !visible && !GalleryPictureOnly;
         // Gallery and reader transitions can redisplay the same header without a mascot or theme change.
         if (visible && !_isClosing) ThemeLogo.RefreshHeader(WorkspaceLogo);
         if (visibilityChanged) ApplyHeaderMonitorVisibility();
-        MediaFocusHeaderStrip.IsVisible = !visible && !GalleryPictureOnly;
     }
 
     private void RevealTitleBar()
     {
-        if (!TitleBarFloats || _titleBarRevealed || GalleryPictureOnly) return;
-        _titleBarReturnFocus = FocusManager?.GetFocusedElement() as Control;
+        if (_isClosing || !TitleBarFloats || _titleBarRevealed || GalleryPictureOnly) return;
+        if (!WorkspaceTitleBarFrame.IsKeyboardFocusWithin)
+            _titleBarReturnFocus = FocusManager?.GetFocusedElement() as Control;
         _titleBarRevealed = true;
-        ApplyTitleBarPresentation();
+        UpdateTitleBarVisibility();
     }
 
-    private void HideRevealedTitleBar()
+    private bool CanDismissTitleBar => !_isClosing && _titleBarRevealed
+        && !WorkspaceTitleBarFrame.IsKeyboardFocusWithin && !WorkspaceMenuItem.IsSubMenuOpen && !HeaderPopupOpen
+        && !(IsActive && IsVisible && PointerInTitleBarBand(WorkspaceTitleBarHost.Height));
+
+    private void UpdateTitleBarDismissal()
     {
-        if (_isClosing || !_titleBarRevealed || HeaderPopupOpen
-            || WorkspaceTitleBarFrame.IsKeyboardFocusWithin || WorkspaceMenuItem.IsSubMenuOpen) return;
-        if (IsActive && IsVisible && WindowState != WindowState.Minimized && WorkspaceTitleBarFrame.IsPointerOver) return;
+        if (!CanDismissTitleBar)
+        {
+            _titleBarDismissTimer.Stop();
+            return;
+        }
+        if (_titleBarDismissTimer.IsEnabled) return;
+        _titleBarDismissTimer.Interval = TimeSpan.FromMilliseconds(_config.FullscreenHeaderHideDelayMs);
+        _titleBarDismissTimer.Start();
+    }
+
+    private void OnTitleBarDismissTimer(object? sender, EventArgs e)
+    {
+        _titleBarDismissTimer.Stop();
+        if (!CanDismissTitleBar) return;
         _titleBarRevealed = false;
-        ApplyTitleBarPresentation();
+        _titleBarReturnFocus = null;
+        UpdateTitleBarVisibility();
     }
 
     private bool ToggleTitleBarFocus()
@@ -176,7 +229,6 @@ public partial class MainWindow
         if (WorkspaceTitleBarFrame.IsKeyboardFocusWithin)
         {
             RestoreTitleBarReturnFocus();
-            HideRevealedTitleBar();
         }
         else
         {
@@ -184,6 +236,7 @@ public partial class MainWindow
             _titleBarReturnFocus = FocusManager?.GetFocusedElement() as Control;
             BrandAboutButton.Focus(NavigationMethod.Tab);
         }
+        UpdateTitleBarDismissal();
         return true;
     }
 

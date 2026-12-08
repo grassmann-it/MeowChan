@@ -1,12 +1,22 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:MeowChan" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" xmlns:docking="using:MeowChan.Desktop.Controls.Docking" xmlns:feedback="using:MeowChan.Desktop.Feedback"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
         x:Class="MeowChan.MainWindow" x:DataType="local:MainWindow"
         Width="1380" Height="850" MinWidth="340" MinHeight="500"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
         Title="MeowChan" TextOptions.TextRenderingMode="Antialias"
         TransparencyBackgroundFallback="{DynamicResource Workspace.Background}">
     <Window.Styles>
+        <!-- Avalonia 12.2.1 places its managed fullscreen popover above the client, even with BorderOnly.
+             The app supplies its own top-edge strip and header. The normal decoration theme resumes on exit. -->
+        <Style Selector=":is(Window)[WindowState=FullScreen]">
+            <Setter Property="WindowDecorationsTheme">
+                <ControlTheme TargetType="chrome:WindowDrawnDecorations">
+                    <Setter Property="Template" Value="{x:Null}" />
+                </ControlTheme>
+            </Setter>
+        </Style>
         <!-- Idle titlebar badges use the semantic SubtleText token instead of 0.55 opacity so Light mode, Mica/Acrylic and High Contrast keep WCAG AA contrast. -->
         <Style Selector="StackPanel.titlebar-badge-idle">
             <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.SubtleText}" />
@@ -45,6 +55,11 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="{x:Static desktop:WorkspaceMetrics.FooterBandRow}" />
         </Grid.RowDefinitions>
+        <!-- The fixed-height host overlays the page in fullscreen and media focus mode. -->
+        <Panel x:Name="WorkspaceTitleBarHost" Height="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}" VerticalAlignment="Top">
+        <Border x:Name="MediaFocusHeaderStrip" Height="6" VerticalAlignment="Top" IsVisible="False"
+                Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0"
+                WindowDecorationProperties.ElementRole="User" />
         <Border x:Name="WorkspaceTitleBarFrame" Classes="shell-bar" BorderThickness="0,0,0,1">
             <Grid x:Name="WorkspaceTitleBar" ColumnDefinitions="*,Auto" Background="Transparent"
                   WindowDecorationProperties.ElementRole="User" PointerPressed="OnTitleBarPointerPressed">
@@ -215,9 +230,7 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <!-- Reveal the floating title bar at the top edge in fullscreen and media focus mode. -->
-        <Border x:Name="MediaFocusHeaderStrip" Grid.RowSpan="2" Height="6" VerticalAlignment="Top" IsVisible="False" ZIndex="119"
-                Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0" />
+        </Panel>
         <!-- Keep the opaque canvas outside the scrolling trees. Only the Settings page can expose material here. -->
         <Border x:Name="WorkspacePageBackdrop" Grid.Row="1" Background="{DynamicResource Workspace.Background}"
                 IsHitTestVisible="False" />

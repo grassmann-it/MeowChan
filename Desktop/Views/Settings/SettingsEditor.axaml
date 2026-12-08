@@ -1953,6 +1953,18 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="FullscreenHeaderHideDelayMsFieldLabel" Text="{Binding FullscreenHeaderHideDelayMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FullscreenHeaderHideDelayMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="FullscreenHeaderHideDelayMsInput" Value="{Binding FullscreenHeaderHideDelayMs, Mode=TwoWay}" Minimum="100" Maximum="3000" Increment="100" AutomationProperties.LabeledBy="{Binding ElementName=FullscreenHeaderHideDelayMsFieldLabel}" AutomationProperties.Name="{Binding FullscreenHeaderHideDelayMsLabel}" AutomationProperties.HelpText="{Binding FullscreenHeaderHideDelayMsHelp}" />
+                                <TextBlock x:Name="FullscreenHeaderHideDelayMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TileHoverPreviewFieldLabel" Text="{Binding TileHoverPreviewLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

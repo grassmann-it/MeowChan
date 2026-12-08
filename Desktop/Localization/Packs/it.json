@@ -4382,6 +4382,8 @@
     "media.focus.headerStrip": "Mostra l’intestazione dell’app",
     "settings.mediaFocusHidesHeader": "Nascondi l’intestazione dell’app nella modalità focus di Media",
     "settings.mediaFocusHidesHeaderHint": "La modalità focus della pagina Media nasconde il titolo della pagina, la barra degli strumenti e la navigazione della barra inferiore. Con questa opzione nasconde anche l’intestazione dell’app con il suo monitor e i suoi pulsanti. Sposta il puntatore sulla sottile striscia del bordo superiore per mostrare l’intestazione e i pulsanti della finestra. Esc o «Esci dal focus» ripristina tutto.",
+    "settings.fullscreenHeaderHideDelay": "Ritardo prima di nascondere l’intestazione a schermo intero",
+    "settings.fullscreenHeaderHideDelayHint": "L’intestazione rimane visibile dopo l’uscita del puntatore, a schermo intero e in modalità focus di Media. Valore predefinito {0} ms, intervallo {1}–{2} ms.",
     "media.filter.match.all": "tutti",
     "media.filter.match.any": "uno",
     "media.filter.kind.count.one": "{0} tipo",

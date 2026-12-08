@@ -4411,6 +4411,8 @@
     "media.focus.headerStrip": "Pokaż nagłówek aplikacji",
     "settings.mediaFocusHidesHeader": "Ukryj nagłówek aplikacji w trybie skupienia strony Media",
     "settings.mediaFocusHidesHeaderHint": "Tryb skupienia strony Media ukrywa tytuł strony, pasek narzędzi i nawigację na dolnym pasku. Przy tej opcji ukrywa także nagłówek aplikacji z monitorem i przyciskami. Przesuń wskaźnik na cienki pasek przy górnej krawędzi, aby pokazać nagłówek i przyciski okna. Esc lub „Zakończ skupienie” przywraca wszystko.",
+    "settings.fullscreenHeaderHideDelay": "Czas do ukrycia nagłówka na pełnym ekranie",
+    "settings.fullscreenHeaderHideDelayHint": "Określa, jak długo nagłówek pozostaje widoczny po odsunięciu wskaźnika na pełnym ekranie i w trybie skupienia strony Media. Domyślnie {0} ms, zakres {1}–{2} ms.",
     "media.filter.match.all": "wszystkie",
     "media.filter.match.any": "dowolny",
     "media.filter.kind.count.one": "{0} typ",

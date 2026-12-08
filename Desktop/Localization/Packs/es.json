@@ -4628,6 +4628,8 @@
     "media.focus.headerStrip": "Mostrar la cabecera de la aplicación",
     "settings.mediaFocusHidesHeader": "Ocultar la cabecera de la aplicación en el modo de enfoque de Medios",
     "settings.mediaFocusHidesHeaderHint": "El modo de enfoque de la página Medios oculta el título de la página, la barra de herramientas y la navegación de la barra inferior. Con esta opción también oculta la cabecera de la aplicación con su monitor y sus botones. Mueva el puntero a la franja fina del borde superior para mostrar la cabecera y los botones de la ventana. Esc o «Salir del enfoque» lo restablece todo.",
+    "settings.fullscreenHeaderHideDelay": "Tiempo hasta ocultar la cabecera en pantalla completa",
+    "settings.fullscreenHeaderHideDelayHint": "Mantiene visible la cabecera tras retirar el puntero, tanto en pantalla completa como en el modo de enfoque de Medios. Valor predeterminado {0} ms, intervalo de {1} a {2} ms.",
     "media.filter.match.all": "todos",
     "media.filter.match.any": "alguno",
     "media.filter.kind.count.one": "{0} tipo",

@@ -41,7 +41,10 @@ public partial class MainWindow
         ObserveHeaderContextMenu(TitleBarMonitor);
         ObserveHeaderContextMenu(ThemeToggleButton);
         if (_readingHistoryFlyout is { } history)
-            history.Flyout.Closed += (_, _) => RecheckTitleBarAfterPopup();
+        {
+            history.Flyout.Opened += (_, _) => QueueTitleBarDismissalUpdate();
+            history.Flyout.Closed += (_, _) => QueueTitleBarDismissalUpdate();
+        }
     }
 
     private void FocusHeaderMonitor()
@@ -53,11 +56,14 @@ public partial class MainWindow
     private void ObserveHeaderContextMenu(Control anchor) => anchor.PropertyChanged += (_, change) =>
     {
         if (change.Property == Control.ContextMenuProperty && change.NewValue is ContextMenu menu)
-            menu.Closed += (_, _) => RecheckTitleBarAfterPopup();
+        {
+            menu.Opened += (_, _) => QueueTitleBarDismissalUpdate();
+            menu.Closed += (_, _) => QueueTitleBarDismissalUpdate();
+        }
     };
 
     // Let the popup's own close handler return focus before testing the title bar's focus and hover.
-    private void RecheckTitleBarAfterPopup() => Dispatcher.UIThread.Post(HideRevealedTitleBar, DispatcherPriority.ContextIdle);
+    private void QueueTitleBarDismissalUpdate() => Dispatcher.UIThread.Post(UpdateTitleBarDismissal, DispatcherPriority.ContextIdle);
 
     private ContextMenuBuilder? ComposeHeaderThemeMenu()
     {

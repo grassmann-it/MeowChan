@@ -242,6 +242,8 @@ public partial class SettingsEditor
             Flag(ShowShortcutHelpInput, () => ShowShortcutHelp, value => ShowShortcutHelp = value, config => config.ShowShortcutHelp),
             Flag(TileHoverPreviewInput, () => TileHoverPreview, value => TileHoverPreview = value, config => config.TileHoverPreview),
             Flag(MediaFocusHidesHeaderInput, () => MediaFocusHidesHeader, value => MediaFocusHidesHeader = value, config => config.MediaFocusHidesHeader),
+            Number(FullscreenHeaderHideDelayMsInput, () => FullscreenHeaderHideDelayMs, value => FullscreenHeaderHideDelayMs = value,
+                config => config.FullscreenHeaderHideDelayMs),
             Flag(ReaderExpandRepliesInput, () => ReaderExpandReplies, value => ReaderExpandReplies = value, config => config.ReaderExpandReplies),
             Flag(ReaderNavigationShowPositionInput, () => ReaderNavigationShowPosition, value => ReaderNavigationShowPosition = value, config => config.ReaderNavigationShowPosition),
             Flag(GalleryFilmstripFlagFavoriteInput, () => GalleryFilmstripFlagFavorite, value => GalleryFilmstripFlagFavorite = value, config => config.GalleryFilmstripFlagFavorite),

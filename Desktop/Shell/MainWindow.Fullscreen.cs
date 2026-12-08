@@ -957,8 +957,9 @@ public partial class MainWindow
             if (_archivePage?.IsReaderDialogOpen == true) return;
             e.Handled = true; ToggleFullscreen(); return;
         }
-        if (allowTagShellKey && e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None && _archivePage?.IsReaderDialogOpen != true
-            && !IntakeOwnsDetailsKey(e.Source) && (tagPopover || !CommandRouter.HasOpenPopup(this)) && ToggleTitleBarFocus())
+        if (allowTagShellKey && (e.Key is Key.F6 or Key.F10) && e.KeyModifiers == KeyModifiers.None && _archivePage?.IsReaderDialogOpen != true
+            && (e.Key == Key.F10 || !IntakeOwnsDetailsKey(e.Source))
+            && (tagPopover || !CommandRouter.HasOpenPopup(this)) && ToggleTitleBarFocus())
         { e.Handled = true; return; }
         if (allowTagShellKey && CommandBindings.Matches(e, "viewer.shortcut-help") && (gallery == null || tagPopover))
         { e.Handled = true; ShowShellHelp(gallery?.ShortcutHelp()); return; }

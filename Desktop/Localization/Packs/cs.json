@@ -4411,6 +4411,8 @@
     "media.focus.headerStrip": "Zobrazit hlavičku aplikace",
     "settings.mediaFocusHidesHeader": "Skrýt hlavičku aplikace v režimu soustředění stránky Média",
     "settings.mediaFocusHidesHeaderHint": "Režim soustředění stránky Média skryje nadpis stránky, panel nástrojů a navigaci na spodní liště. S touto volbou skryje i hlavičku aplikace s monitorem a tlačítky. Přesunutím ukazatele na tenký pruh u horního okraje hlavičku a tlačítka okna zobrazíte. Klávesa Esc nebo „Ukončit soustředění“ vše vrátí.",
+    "settings.fullscreenHeaderHideDelay": "Prodleva před skrytím hlavičky na celé obrazovce",
+    "settings.fullscreenHeaderHideDelayHint": "Po odjetí ukazatele zůstane hlavička ještě chvíli viditelná na celé obrazovce i v režimu soustředění na média. Výchozí hodnota {0} ms, rozsah {1}–{2} ms.",
     "media.filter.match.all": "všechny",
     "media.filter.match.any": "kterýkoli",
     "media.filter.kind.count.one": "{0} typ",
