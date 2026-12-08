@@ -55,7 +55,11 @@ public sealed class ContextMenuHostOriginGuardTests
     public void TheTaggingSelectionMenuStaysOnItsDedicatedButton()
     {
         string selection = File.ReadAllText(Root("Desktop/Views/Tagging/TaggingPage.Selection.cs"));
-        Assert.Contains("new ContextMenuHost(_selMore, ComposeSelectionMenu", selection, StringComparison.Ordinal);
+        string header = File.ReadAllText(Root("Desktop/Views/Tagging/TaggingPage.Header.cs"));
+        Assert.Contains("new ContextMenuHost(_selMore, ComposeHeaderMenu", selection, StringComparison.Ordinal);
+        Assert.Contains("ComposeSelectionMenu(forHeader: true)", selection, StringComparison.Ordinal);
+        Assert.Contains("AutomationProperties.SetAutomationId(_selMore, _selectionMenuAllowed ? \"tagging.selection.more\" : \"tagging.actions.more\");",
+            header, StringComparison.Ordinal);
         Assert.Contains("Same(\"tagging.selection.more\", WorkViewPage.Tagging, WorkViewKind.Action, Required)",
             File.ReadAllText(Root("Desktop/WorkViews/WorkViewPolicy.Tagging.cs")), StringComparison.Ordinal);
     }

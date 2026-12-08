@@ -148,6 +148,41 @@ public sealed class TaggingPageSelectionTests
         page.RestoreViewMode(grid ? TaggingViewMode.Grid : TaggingViewMode.List);
         ContextGestures.Settle(window);
 
+        // Without a selection the shared anchor carries the queue overflow under tagging.actions.more.
+        Button actionsMore = Find<Button>(window, "tagging.actions.more");
+        Assert.Same(page.SelectionMoreButton, actionsMore);
+        Assert.Equal("TaggingSelectionMore", actionsMore.Name);
+        int clicks = 0;
+        List<string?> states = [AutomationProperties.GetItemStatus(actionsMore)];
+        actionsMore.Click += (_, _) => clicks++;
+        actionsMore.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == AutomationProperties.ItemStatusProperty) states.Add(AutomationProperties.GetItemStatus(actionsMore));
+        };
+        BooruReviewTestPlatform.Resize(window, 420);
+        ContextGestures.Settle(window);
+        Assert.True(page.QueueOverflowCount > 0 && actionsMore.IsEffectivelyVisible);
+
+        ContextMenu queueMenu = OpenByClick(actionsMore);
+        Assert.True(Find<MenuItem>(queueMenu, "tagging.clear").IsEffectivelyEnabled);
+        ContextGestures.Click(actionsMore);
+        Assert.False(queueMenu.IsOpen);
+        Assert.Null(OpenMenu(actionsMore));
+
+        Assert.True(actionsMore.Focus(NavigationMethod.Tab));
+        ContextGestures.KeyStroke(actionsMore, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+        queueMenu = Assert.IsType<ContextMenu>(OpenMenu(actionsMore));
+        Assert.True(queueMenu.IsOpen);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        ContextGestures.Settle(window);
+        Assert.False(queueMenu.IsOpen);
+        Assert.Null(OpenMenu(actionsMore));
+        Assert.Same(actionsMore, window.FocusManager?.GetFocusedElement());
+
+        BooruReviewTestPlatform.Resize(window, 1100);
+        ContextGestures.Settle(window);
+
         string entryId = (grid ? "TaggingGridEntry" : "TaggingListEntry") + (finished ? "3" : "1");
         ListBoxItem entry = Find<ListBoxItem>(window, entryId);
         ContextGestures.Click(entry);
@@ -159,46 +194,56 @@ public sealed class TaggingPageSelectionTests
             Assert.Equal(Texts.T("tagging.page.continue.notOpen"), Find<TextBlock>(window, "TaggingStatus").Text);
         }
 
-        Button more = Find<Button>(window, "TaggingSelectionMore");
-        int clicks = 0;
-        List<string?> states = [AutomationProperties.GetItemStatus(more)];
-        more.Click += (_, _) => clicks++;
-        more.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == AutomationProperties.ItemStatusProperty) states.Add(AutomationProperties.GetItemStatus(more));
-        };
+        // With a selection the exact same button switches to tagging.selection.more.
+        Button more = Find<Button>(window, "tagging.selection.more");
+        Assert.Same(actionsMore, more);
+        Assert.Equal("TaggingSelectionMore", more.Name);
 
-        ContextMenu menu = OpenByClick();
+        ContextMenu menu = OpenByClick(more);
         string action = finished ? TaggingCommands.MarkOpen : TaggingCommands.MarkSkipped;
         Assert.True(Find<MenuItem>(menu, action).IsEffectivelyEnabled);
         ContextGestures.Click(more);
-        VerifyDismissed(menu);
+        VerifyDismissed(menu, Find<ListBoxItem>(window, entryId));
 
-        menu = OpenByClick();
+        menu = OpenByClick(more);
         Assert.True(menu.IsKeyboardFocusWithin);
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         ContextGestures.Settle(window);
-        VerifyDismissed(menu);
+        VerifyDismissed(menu, Find<ListBoxItem>(window, entryId));
 
-        ContextMenu OpenByClick()
+        Assert.True(more.Focus(NavigationMethod.Tab));
+        ContextGestures.KeyStroke(more, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+        menu = Assert.IsType<ContextMenu>(OpenMenu(more));
+        Assert.True(menu.IsOpen);
+        Assert.True(Find<MenuItem>(menu, action).IsEffectivelyEnabled);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        ContextGestures.Settle(window);
+        VerifyDismissed(menu, more);
+
+        page.ClearSelection();
+        ContextGestures.Settle(window);
+        Assert.Equal("tagging.actions.more", AutomationProperties.GetAutomationId(more));
+
+        ContextMenu OpenByClick(Button anchor)
         {
-            ContextGestures.Click(more);
-            ContextMenu? current = OpenMenu();
+            ContextGestures.Click(anchor);
+            ContextMenu? current = OpenMenu(anchor);
             Assert.True(current?.IsOpen == true, $"More received {clicks} click(s). Item status: {string.Join(" → ", states)}.");
             PopupContentAssertions.Rendered(current!, "Tagging selection menu");
             return current!;
         }
 
-        void VerifyDismissed(ContextMenu previous)
+        void VerifyDismissed(ContextMenu previous, Control expectedFocus)
         {
             Assert.False(previous.IsOpen);
-            Assert.Null(OpenMenu());
-            Assert.Same(Find<ListBoxItem>(window, entryId), window.FocusManager?.GetFocusedElement());
+            Assert.Null(OpenMenu(more));
+            Assert.Same(expectedFocus, window.FocusManager?.GetFocusedElement());
             Assert.Equal(1, page.SelectedCount);
         }
 
-        ContextMenu? OpenMenu() => window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, more))
+        ContextMenu? OpenMenu(Button anchor) => window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, anchor))
             .Select(popup => popup.Child).OfType<ContextMenu>().SingleOrDefault();
     });
 
