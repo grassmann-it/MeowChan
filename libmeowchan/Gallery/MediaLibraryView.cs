@@ -274,8 +274,9 @@ internal static class MediaLibraryGallery
             ArchivedThreadView? view = await reader!.ReadThreadAsync(thread, cancellationToken).ConfigureAwait(false);
             if (view == null) continue;
             List<MediaAssetSnapshot> manifests = new();
-            foreach (string directory in (await reader!.GetMediaDirectoriesAsync(thread, cancellationToken).ConfigureAwait(false)).Distinct(StringComparer.Ordinal))
+            foreach (string directory in view.MediaDirectories.Distinct(StringComparer.Ordinal))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try { manifests.Add(await openManifest(directory, cancellationToken).ConfigureAwait(false)); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
             }

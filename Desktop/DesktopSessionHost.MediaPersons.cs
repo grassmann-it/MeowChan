@@ -210,10 +210,13 @@ internal sealed partial class DesktopSessionHost
         {
             ArchivedThreadView? thread = await reader.ReadThreadAsync(group.Key, token).ConfigureAwait(false);
             if (thread == null) throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
-            IReadOnlyList<string> directories = await reader.GetMediaDirectoriesAsync(group.Key, token).ConfigureAwait(false);
+            IReadOnlyList<string> directories = thread.MediaDirectories;
             List<MediaAssetSnapshot> manifests = new();
             foreach (string directory in directories.Distinct(StringComparer.Ordinal))
+            {
+                token.ThrowIfCancellationRequested();
                 manifests.Add(await OpenMediaManifestAsync(directory, token).ConfigureAwait(false));
+            }
 
             var gallery = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true, includeOtherMedia: true, token);
             bool incomplete = manifests.Any(item => item.Status != MediaManifestStatus.Available);
