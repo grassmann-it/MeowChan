@@ -59,6 +59,9 @@ internal static class ContextGestures
     {
         item.BringIntoView();
         Settle(root);
+        // The layout bounds now include the scroll offset. InputHitTest reads the compositor's frame.
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Rect visible = PopupContentAssertions.VisibleBounds(item, root);
         Assert.True(visible.Width > 0 && visible.Height > 0, $"The menu item {item.Name ?? item.Header} has no visible hit area.");
         Point point = visible.Center;
