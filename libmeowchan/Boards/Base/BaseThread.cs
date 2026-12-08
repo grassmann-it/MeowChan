@@ -447,7 +447,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 {
                     if ((failure = _lastCheckFailure) != null) stage = "source check";
                     else if ((failure = _content?.Snapshot.SelectionFailure) != null) stage = "media selection";
-                    else if ((failure = _mediaFailures.Values.FirstOrDefault()) != null) stage = "attachment";
+                    else if ((failure = _destinationFailures.Values.SelectMany(failures => failures.Values).FirstOrDefault()) != null)
+                        stage = "attachment";
                 }
             }
             if (!IsRoutineActivity(previous) || !IsRoutineActivity(value)) Interlocked.Increment(ref _stateVersion);

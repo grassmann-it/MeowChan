@@ -406,10 +406,12 @@ public sealed class MotionRuntimeTests
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using var editor = new SettingsEditor(new Config { MotionEasing = "cubicOut" });
-            Assert.Equal(new SettingsEditor.SettingsChoice("cubicOut", "Soft stop"), editor.SelectedMotionEasing);
+            Assert.Equal("cubicOut", editor.SelectedMotionEasing?.Value);
+            Assert.Equal("Soft stop", editor.SelectedMotionEasing?.Label);
             Texts.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(new SettingsEditor.SettingsChoice("cubicOut", "Sanftes Abbremsen"), editor.SelectedMotionEasing);
+            Assert.Equal("cubicOut", editor.SelectedMotionEasing?.Value);
+            Assert.Equal("Sanftes Abbremsen", editor.SelectedMotionEasing?.Label);
         });
     }
 
