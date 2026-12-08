@@ -2,13 +2,13 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
-// Component coverage for the private exact-entry focus outcome. This deliberately uses a constructed
-// MediaPage without a window, profile, provider, asset or native focus surface.
+// Component coverage for the exact-entry outcome, with a window for the successful handoff.
 [Collection("Booru exact navigation")]
 public sealed class BooruExactFocusOutcomeTests
 {
@@ -103,6 +103,52 @@ public sealed class BooruExactFocusOutcomeTests
             Focus(fixture.Page, entry => ReferenceEquals(entry, target), fixture.Run));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HandoffFollowsTheReplacementBuildWhileTheRequestOwnsTheExactSelection(bool retire) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruPostKey target = new("danbooru", "target-instance", "714");
+        MediaLibraryEntry original = Entry(target), identical = Entry(target with { InstanceId = "other-instance" });
+        using var fixture = NewFixture(new MediaLibrarySnapshot([identical], [], [], complete: true));
+        var firstBuild = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondBuild = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var buildTask = typeof(MediaPage).GetProperty(nameof(MediaPage.BuildTask), InstanceAny)!;
+        buildTask.SetValue(fixture.Page, firstBuild.Task);
+        Window window = new() { Content = fixture.Page, Width = 1000, Height = 680 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            bool current = true;
+            int cancelled = 0;
+            Task<bool> handoff = fixture.Page.ShowBooruPostAsync(target, () => current, () => cancelled++);
+            Assert.False(handoff.IsCompleted);
+            buildTask.SetValue(fixture.Page, secondBuild.Task);
+            firstBuild.SetResult();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(handoff.IsCompleted);
+            current = !retire;
+            Set(fixture.Page, "_snapshot", new MediaLibrarySnapshot([identical, original], [], [], complete: true));
+            secondBuild.SetResult();
+
+            Assert.Equal(!retire, await handoff.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(retire ? 1 : 0, cancelled);
+            if (retire)
+            {
+                Assert.Null(fixture.Page.CurrentFilter().Thread);
+                Assert.Empty(fixture.Page.Grid.Selection.SelectedItems);
+                return;
+            }
+            var row = Assert.IsType<MediaLibraryTileRow>(Assert.Single(fixture.Page.Grid.Selection.SelectedItems));
+            Assert.Same(original, row.Entry);
+            Assert.Same(fixture.Page.Grid.ContainerFromIndex(row.Index), window.FocusManager?.GetFocusedElement());
+        }
+        finally { window.Close(); }
+    });
+
     private static FocusFixture NewFixture(MediaLibrarySnapshot snapshot, params MediaLibraryEntry[] shown) =>
         new(snapshot, shown);
 
@@ -137,6 +183,7 @@ public sealed class BooruExactFocusOutcomeTests
                 SetEffectiveVisibility(Page);
                 Set(Page, "_snapshot", snapshot);
                 Set(Page, "_shown", shown);
+                Set(Page, "_tiles", shown.Select(entry => new MediaLibraryTile(entry, [entry])).ToArray());
                 Set(Page, "_returnRun", Run);
             }
             catch
@@ -149,10 +196,12 @@ public sealed class BooruExactFocusOutcomeTests
         public void Dispose() => Page.EndLifetime();
     }
 
-    private static MediaLibraryEntry Entry(string post) => new(BooruMediaIdentity.Thread(post), "Post " + post, 0,
+    private static MediaLibraryEntry Entry(string post) => Entry(BooruPostKey.FromLegacy(BooruMediaIdentity.Source, post));
+
+    private static MediaLibraryEntry Entry(BooruPostKey post) => new(BooruMediaIdentity.Thread(post), "Post " + post.PostId, 0,
         DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, null, null, null, null, "/synthetic/not-opened",
-        "asset-" + post, new string('b', 64), 7, BooruMediaIdentity.MediaIdentifier(post), "original", post + ".jpg",
-        SavedMediaKind.Image, MediaLibraryPresence.Present, true, false) { BooruPostId = post };
+        "asset-" + post.PostId, new string('b', 64), 7, BooruMediaKey.Original(post).StorageId, "original", post.PostId + ".jpg",
+        SavedMediaKind.Image, MediaLibraryPresence.Present, true, false) { BooruPostId = post.PostId };
 
     private static void Set(MediaPage page, string field, object? value) =>
         typeof(MediaPage).GetField(field, InstanceNonPublic)!.SetValue(page, value);

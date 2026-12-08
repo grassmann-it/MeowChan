@@ -80,8 +80,14 @@ internal sealed partial class InspectorMediaGrid
         if (focus)
         {
             UpdateLayout();
+            // Realize the scroll destination before focusing. A buffered or newly mounted row
+            // can otherwise receive focus against the old viewport.
+            ScrollIntoView(index);
+            UpdateLayout();
+            if (IndexOf(key) != index) return;
             FocusItem(index);
-            if (!IsKeyboardFocusWithin) Focus(NavigationMethod.Directional);
+            if (ContainerFromIndex(index) is not { IsFocused: true } && !IsKeyboardFocusWithin)
+                Focus(NavigationMethod.Directional);
         }
         else
         {
@@ -165,7 +171,7 @@ internal sealed partial class InspectorMediaGrid
             RestoreKeyedAnchor(index >= 0 ? index : saved.Index, saved.Offset);
         }
         else if (anchor is not null && items.Count > 0) ScrollKeyedToStart();
-        if (hadFocus && selected >= 0 && !IsKeyboardFocusWithin)
+        if (hadFocus && selected >= 0 && ContainerFromIndex(selected) is not { IsKeyboardFocusWithin: true })
         {
             if (ContainerFromIndex(selected) is { } container) container.Focus(NavigationMethod.Directional);
             else FocusItem(selected);

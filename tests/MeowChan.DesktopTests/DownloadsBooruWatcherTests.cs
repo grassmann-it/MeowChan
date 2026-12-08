@@ -617,39 +617,50 @@ public sealed class DownloadsBooruWatcherTests
         Assert.Equal(Texts.T("downloads.watcher.openBooru"), Assert.IsType<GalleryToolbarActionContent>(openBooru.Content).Text);
         Button downloadsCheck = window.FindControl<Button>("DownloadsWatcherCheck")!;
         Assert.Equal(Texts.T("booru.ui.watcher.checkNow"), Assert.IsType<GalleryToolbarActionContent>(downloadsCheck.Content).Text);
-        openBooru.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Button? Copy() => window.BooruPageForTests?.GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(button => button.Name == BooruWorkbenchView.WatcherCopyPrefix + watcherId && button.IsEffectivelyVisible);
-        await BooruTestSupport.WaitAsync(() => Copy() is not null, "the scoped watcher card to offer its latest link");
+        ContextGestures.Click(openBooru);
+        await BooruTestSupport.WaitAsync(() => window.BooruPageForTests is { IsEffectivelyVisible: true } booru
+            && booru.Model.Watchers.View.Rows.Any(row => row.Watcher.LatestPostId == "42"), "the scoped watcher card and its latest finding");
+        ContextGestures.Settle(window);
         BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
         Button CardAction(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(),
             button => button.Name == prefix + watcherId && button.IsEffectivelyVisible);
-        Button booruCheck = CardAction(BooruWorkbenchView.CheckPrefix);
-        Assert.Equal(Assert.IsType<GalleryToolbarActionContent>(downloadsCheck.Content).Text, booruCheck.Content);
-        Assert.Equal(AutomationProperties.GetName(downloadsCheck), AutomationProperties.GetName(booruCheck));
         Assert.Equal(Texts.T("downloads.watcher.runSearch"), CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
         Assert.NotEqual(Assert.IsType<GalleryToolbarActionContent>(openBooru.Content).Text, CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
         Assert.Equal(Texts.T("downloads.watcher.viewFindings"), CardAction(BooruWorkbenchView.WatcherFindingsPrefix).Content);
         TextBlock footer = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
             item => item.Name == BooruWorkbenchView.LinkNoteName);
-        Button copy = Assert.IsType<Button>(Copy());
-        copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ContextMenu actions = OpenBooruWatcherCardMenu(page, watcherId);
+        MenuItem booruCheck = WatcherMenuItem(actions, BooruWorkbenchView.MenuCheck);
+        string checkText = Assert.IsType<GalleryToolbarActionContent>(downloadsCheck.Content).Text;
+        Assert.Equal(checkText, booruCheck.Header);
+        Assert.Equal(checkText, AutomationProperties.GetName(booruCheck));
+        MenuItem copy = WatcherMenuItem(actions, BooruWorkbenchView.MenuCopyLink);
+        ContextGestures.Click(copy);
         await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyVisible, "the copy confirmation");
         Assert.Equal("https://danbooru.donmai.us/posts/42", await window.Clipboard!.TryGetTextAsync());
         Assert.Equal(Texts.T("booru.media.copied"), footer.Text);
 
+        actions = OpenBooruWatcherCardMenu(page, watcherId);
+        MenuItem retiredCopy = WatcherMenuItem(actions, BooruWorkbenchView.MenuCopyLink);
         await ReclassifyAsync("42");
-        await BooruTestSupport.WaitAsync(() => Copy() is { } fresh
-            && Equals(ToolTip.GetTip(fresh), "https://danbooru.donmai.us/posts/41"),
-            "the newly allowed latest watcher link");
+        await BooruTestSupport.WaitAsync(() => !actions.IsOpen && page.Model.Watchers.View.Rows.Any(row => row.Watcher.LatestPostId == "41"),
+            "the old popup to close and the new latest finding to publish");
+        Assert.False(retiredCopy.Command!.CanExecute(retiredCopy.CommandParameter));
         BooruWatcherView refreshed = Assert.Single(page.Model.Watchers.View.Rows).Watcher;
         Assert.Equal((1, "41"), (refreshed.HitCount, refreshed.LatestPostId));
         Assert.DoesNotContain("42", footer.Text!);
         Assert.Same(before, content.Snapshot);
+        actions = OpenBooruWatcherCardMenu(page, watcherId);
+        ContextGestures.Click(WatcherMenuItem(actions, BooruWorkbenchView.MenuCopyLink));
+        Assert.Equal("https://danbooru.donmai.us/posts/41", await window.Clipboard!.TryGetTextAsync());
 
         BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
         content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
-        await BooruTestSupport.WaitAsync(() => Copy() is null, "content rules to remove the remaining link");
+        await BooruTestSupport.WaitAsync(() => !page.GetVisualDescendants().OfType<Button>()
+            .Any(button => button.Name == BooruWorkbenchView.WatcherCopyPrefix + watcherId), "content rules to retire the remaining action");
+        actions = OpenBooruWatcherCardMenu(page, watcherId);
+        Assert.DoesNotContain(actions.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuCopyLink));
+        actions.Close();
         Assert.Equal(Texts.T("booru.media.copied"), footer.Text);
         Assert.Empty(stub.Requests);
 
@@ -660,6 +671,23 @@ public sealed class DownloadsBooruWatcherTests
                 explicitRating, BooruObservationClock.Next(), CancellationToken.None)));
         }
     });
+
+    private static ContextMenu OpenBooruWatcherCardMenu(BooruPage page, string watcherId)
+    {
+        Border card = Assert.Single(page.GetVisualDescendants().OfType<Border>(),
+            candidate => candidate.Name == "BooruWatcher:" + watcherId && candidate.IsEffectivelyVisible);
+        Button trigger = Assert.Single(card.GetVisualDescendants().OfType<Button>(),
+            candidate => candidate.Name == "BooruWatcherActions:" + watcherId && candidate.IsEffectivelyVisible);
+        trigger.BringIntoView();
+        ContextGestures.Click(trigger);
+        ContextMenu menu = Assert.IsType<ContextMenu>(card.ContextMenu);
+        Assert.True(menu.IsOpen);
+        PopupContentAssertions.Rendered(menu, "Booru watcher actions");
+        return menu;
+    }
+
+    private static MenuItem WatcherMenuItem(ContextMenu menu, string id) =>
+        Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, id));
 
     [Fact]
     public async Task ClosingAndReopeningAWorkbenchKeepsTheProfileOwnedWatcherModel()
@@ -1153,6 +1181,7 @@ public sealed class DownloadsBooruWatcherTests
                 .Child is TextBlock label ? label.Text : null;
             Assert.False(CheckButton().IsEffectivelyEnabled);
             Assert.Equal(Texts.T("booru.ui.watchers.loading"), ToolTip.GetTip(CheckButton()));
+            AssertCheckBlocked(Texts.T("booru.ui.watchers.loading"));
 
             if (grantWatcher)
             {
@@ -1168,6 +1197,7 @@ public sealed class DownloadsBooruWatcherTests
                 await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(CheckButton()), Texts.T("booru.accounts.locked")),
                     "Booru re-reading the locked account on entry");
                 Assert.False(CheckButton().IsEffectivelyEnabled);
+                AssertCheckBlocked(Texts.T("booru.accounts.locked"));
                 Assert.Equal(readsBeforeVisit + 2, secretStore.ReadCalls);
 
                 secretStore.Locked = false;
@@ -1194,6 +1224,7 @@ public sealed class DownloadsBooruWatcherTests
                 Assert.Equal(pauseHelp, banner.Text);
                 Assert.Equal(problem, AutomationProperties.GetHelpText(CheckButton()));
                 Assert.DoesNotContain(checkCall, harness.Watchers.Calls);
+                AssertCheckBlocked(problem);
 
                 BooruWatcherListModel watcherList = page.Model.WatchersFor(services.Search).List;
                 harness.Watchers.OnList = () => throw new BooruPortException(BooruCodes.SourceUnavailable);
@@ -1231,10 +1262,24 @@ public sealed class DownloadsBooruWatcherTests
             }
             await BooruTestSupport.WaitAsync(() => CheckButton().IsEffectivelyEnabled, "Booru Check once unlocked");
             Assert.Equal(Texts.T("booru.ui.watcher.status.Paused"), CardStatus());
-            Press(CheckButton());
+            ContextMenu menu = OpenBooruWatcherCardMenu(page, watcherId);
+            MenuItem checkItem = WatcherMenuItem(menu, BooruWorkbenchView.MenuCheck);
+            Assert.True(checkItem.IsEffectivelyEnabled);
+            ContextGestures.Click(checkItem);
             await BooruTestSupport.WaitAsync(() => harness.Watchers.Calls.Contains(checkCall), "manual check through the Booru card");
-            Assert.Single(harness.Watchers.Calls, call => call == checkCall);
+            Assert.Equal(checkCall, Assert.Single(harness.Watchers.Calls.Where(call => call.StartsWith("check:", StringComparison.Ordinal))));
             return;
+
+            void AssertCheckBlocked(string reason)
+            {
+                ContextMenu blockedMenu = OpenBooruWatcherCardMenu(page, watcherId);
+                MenuItem item = WatcherMenuItem(blockedMenu, BooruWorkbenchView.MenuCheck);
+                Assert.False(item.IsEffectivelyEnabled);
+                Assert.Equal(reason, AutomationProperties.GetHelpText(item));
+                ContextGestures.Click(item);
+                Assert.DoesNotContain(harness.Watchers.Calls, call => call.StartsWith("check:", StringComparison.Ordinal));
+                blockedMenu.Close();
+            }
         }
 
         var (downloadsList, check) = await OpenDownloadsWatchersAsync();

@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -128,6 +130,27 @@ public sealed partial class MediaPage
         }
     }
 
+    private bool SelectFocusedExactEntry(Func<MediaLibraryEntry, bool> match)
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not ListBoxItem { DataContext: MediaLibraryTileRow row } item
+            || !ReferenceEquals(_grid.ContainerFromIndex(row.Index), item) || !match(row.Entry)
+            || !IsExactTileInViewport(item)) return false;
+
+        // This selection belongs to the handoff; the usual selection event revokes its owner.
+        _restoring = true;
+        try
+        {
+            _grid.Selection.Clear();
+            _grid.Selection.Select(row.Index);
+        }
+        finally { _restoring = false; }
+        CloseSelectionMenu();
+        ShowSelectionNote(null);
+        UpdateSelectionBar();
+        SyncPanelToRows();
+        return true;
+    }
+
     // Captures both requested and applied presentation generations: PresentCount alone cannot detect a
     // pending replacement, and PresentTask alone cannot distinguish two synchronous presentations.
     // No profile identifier is needed: the page lifetime, snapshot/index and build task pin this page's data.
@@ -155,8 +178,10 @@ public sealed partial class MediaPage
     {
         Func<bool> context = CaptureNavigationContext(run, awaitingPresent: false);
         if (!context() || !IsEffectivelyVisible || stillRequested?.Invoke() == false) return ExactEntryFocusResult.Cancelled;
-        // The main tile entry can be another post with identical bytes. Match every filter-passing occurrence.
-        int[] matches = _tiles.Select((tile, index) => (tile, index)).Where(item => item.tile.Occurrences.Any(match)).Select(item => item.index).ToArray();
+        // A byte group may also contain occurrences excluded by the current filter.
+        bool Matches(MediaLibraryTile tile) => tile.Occurrences.Any(entry => match(entry)
+            && (_passingTagOccurrences?.Contains(entry) ?? true));
+        int[] matches = _tiles.Select((tile, index) => (tile, index)).Where(item => Matches(item.tile)).Select(item => item.index).ToArray();
         if (matches.Length != 1)
         {
             // Absence from a filtered/partial presentation and duplicate identity are not proof
@@ -166,45 +191,70 @@ public sealed partial class MediaPage
                 ShowSelectionNote(missingText);
                 return ExactEntryFocusResult.Missing;
             }
-            return ExactEntryFocusResult.Failed;
+            return Failed(matches.Length == 0 ? "no exact row in the presentation" : "ambiguous exact rows in the presentation");
         }
         int index = matches[0];
         var shown = _shown;
         var tiles = _tiles;
         object? rows = _grid.ItemsSource;
-        if (index >= shown.Count || index >= _grid.ItemCount) return ExactEntryFocusResult.Failed;
+        if (index >= shown.Count || index >= _grid.ItemCount) return Failed("row index outside the bound items");
         MediaLibraryEntry exact = shown[index];
         if (!ReferenceEquals(exact, tiles[index].Entry))
-            return ExactEntryFocusResult.Failed;
+            return Failed("presented entry does not match the bound tile");
+        if (_grid.Items[index] is not MediaLibraryTileRow planned || planned.Index != index || !ReferenceEquals(planned.Tile, tiles[index]))
+            return Failed("items source was bound to a different row");
         // Full occurrence/row identity, not just byte grouping: another post may have identical bytes.
         bool Current() => context() && IsEffectivelyVisible && (stillRequested?.Invoke() ?? true)
             && ReferenceEquals(shown, _shown) && ReferenceEquals(tiles, _tiles) && ReferenceEquals(rows, _grid.ItemsSource)
             && index < _shown.Count && index < _tiles.Count && index < _grid.ItemCount
-            && ReferenceEquals(exact, _shown[index]) && ReferenceEquals(exact, _tiles[index].Entry) && _tiles[index].Occurrences.Any(match);
+            && ReferenceEquals(exact, _shown[index]) && ReferenceEquals(exact, _tiles[index].Entry) && Matches(_tiles[index]);
         if (!Current()) return ExactEntryFocusResult.Cancelled;
-        // The virtualizing panel can have a buffered container for this index before
-        // the tile has moved into the viewport. Scroll even when it already exists.
+        string failure = "exact container was not realized";
         for (int attempt = 0; attempt < 2; attempt++)
         {
+            // Let any queued popup focus restoration finish before retrying focus on the Media page.
+            if (attempt != 0) await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (!Current()) return ExactEntryFocusResult.Cancelled;
             _grid.UpdateLayout();
             if (!Current()) return ExactEntryFocusResult.Cancelled;
             _grid.ScrollIntoView(index);
-            if (!Current()) return ExactEntryFocusResult.Cancelled; // Scrolling can reenter layout/presentation.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
             if (!Current()) return ExactEntryFocusResult.Cancelled;
-            if (_grid.ContainerFromIndex(index) is { IsEffectivelyVisible: true, Bounds.Width: > 0, Bounds.Height: > 0 }) break;
+            _grid.UpdateLayout();
+            if (!Current()) return ExactEntryFocusResult.Cancelled;
+            if (_grid.ContainerFromIndex(index) is not ListBoxItem tile) continue;
+            if (tile.DataContext is not MediaLibraryTileRow row || row.Index != index
+                || !ReferenceEquals(row, _grid.Items[index]) || !ReferenceEquals(row.Tile, _tiles[index])
+                || !ReferenceEquals(row.Entry, exact))
+            {
+                failure = "realized container was bound to a different row";
+                continue;
+            }
+            if (!IsExactTileInViewport(tile))
+            {
+                failure = "exact container was outside the viewport";
+                continue;
+            }
+            tile.Focus();
+            if (!Current()) return ExactEntryFocusResult.Cancelled;
+            if (tile.IsFocused && ReferenceEquals(_grid.ContainerFromIndex(index), tile) && ReferenceEquals(tile.DataContext, row))
+                return ExactEntryFocusResult.Focused;
+            failure = "keyboard focus did not reach the exact container";
         }
-        if (!Current()) return ExactEntryFocusResult.Cancelled;
-        if (_grid.ContainerFromIndex(index) is not Control tile) return ExactEntryFocusResult.Failed;
-        // A recycled container must still carry this exact row and occurrence, never the neighbour now at index.
-        if (tile.DataContext is not MediaLibraryTileRow row || row.Index != index
-            || !ReferenceEquals(row, _grid.Items[index]) || !ReferenceEquals(row.Tile, _tiles[index])
-            || !ReferenceEquals(row.Entry, exact) || !tile.IsEffectivelyVisible
-            || tile.Bounds.Width <= 0 || tile.Bounds.Height <= 0) return ExactEntryFocusResult.Failed;
-        bool focused = tile.IsKeyboardFocusWithin || tile.Focus();
-        if (!Current()) return ExactEntryFocusResult.Cancelled;
-        return focused ? ExactEntryFocusResult.Focused : ExactEntryFocusResult.Failed;
+        return Failed(failure);
+
+        static ExactEntryFocusResult Failed(string reason)
+        {
+            Serilog.Log.Warning("Exact media focus failed: {Reason}", reason);
+            return ExactEntryFocusResult.Failed;
+        }
     }
+
+    private static bool IsExactTileInViewport(Control tile) => tile.IsEffectivelyVisible
+        && tile.Bounds.Width > 0 && tile.Bounds.Height > 0
+        && tile.FindAncestorOfType<ScrollContentPresenter>() is { } viewport
+        && tile.TranslatePoint(default, viewport) is { } position
+        && new Rect(position, tile.Bounds.Size).Intersects(new Rect(viewport.Bounds.Size));
 
     // Any own input on the page ends a pending second restore: the user has taken over.
     private void InstallReturnInterruption()

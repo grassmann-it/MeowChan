@@ -56,42 +56,76 @@ public sealed partial class MediaPage
             ShowSelectionNote(Texts.T("booru.crossLinks.navigationFailed", postId));
             throw new InvalidOperationException("The local media index or exact media focus is unavailable.");
         }
-        if (stillRequested?.Invoke() == false || _lifetime.IsCancellationRequested || !IsEffectivelyVisible || _building != null) return Cancelled();
+        if (stillRequested?.Invoke() == false || _lifetime.IsCancellationRequested || !IsEffectivelyVisible) return Cancelled();
         ResourceId thread = BooruMediaIdentity.Thread(identity);
         if (!BooruMediaIdentity.IsBooruThread(thread)) return false;
-        BooruOriginalAvailability available = SavedBooruOriginalAvailability(_snapshot, identity);
-        if (available == BooruOriginalAvailability.Unavailable) return Failed();
-        if (available == BooruOriginalAvailability.Missing)
-        {
-            ShowSelectionNote(Texts.T("booru.crossLinks.missingLocal", postId));
-            return false;
-        }
-
-        // This is navigation, not a refinement of the previous query. Like Reset all, it changes only the
-        // page's transient controls (no saved user settings). The existing chips describe the entire new
-        // context: source + exact thread/post, never a filename substring masquerading as a post identity.
-        if (!ApplyBooruNavigationFilters(thread)) return Cancelled();
         object run = new();
-        _returnRun = run; // Supersedes any earlier return/focus; own input cancels this run too.
-        RenderTagOptions();
-        PresentEditedFilters();
-        Func<bool> context = CaptureNavigationContext(run, awaitingPresent: true);
-        bool Current() => context() && IsEffectivelyVisible && (stillRequested?.Invoke() ?? true);
+        _returnRun = run;
+        Func<bool> interaction = CaptureBooruHandoffInteraction();
+        bool Current() => ReferenceEquals(_returnRun, run) && interaction()
+            && IsEffectivelyVisible && (stillRequested?.Invoke() ?? true);
         try
         {
-            await PresentTask.ConfigureAwait(true);
-            if (!Current()) return Cancelled();
-            ExactEntryFocusResult focused = await FocusExactEntryAsync(entry => IsSavedBooruEntry(entry, identity),
-                Texts.T("booru.crossLinks.missingLocal", postId), run, stillRequested).ConfigureAwait(true);
-            // Retired requests have no notice authority. A current layout/focus failure is an
-            // honest action failure, not cancellation and not proof that the saved original is gone.
-            if (!Current() || focused == ExactEntryFocusResult.Cancelled) return Cancelled();
-            if (focused == ExactEntryFocusResult.Failed) return Failed();
-            return focused == ExactEntryFocusResult.Focused;
+            return await LandAsync().ConfigureAwait(true);
         }
         catch (Exception error) when (error is not OutOfMemoryException && !Current())
         {
             return Cancelled();
+        }
+
+        async Task<bool> LandAsync()
+        {
+            bool filtersApplied = false;
+            while (Current())
+            {
+                Task build = BuildTask;
+                await build.ConfigureAwait(true);
+                if (!Current()) break;
+                if (!ReferenceEquals(build, BuildTask) || _building != null) continue;
+
+                string missing = Texts.T("booru.crossLinks.missingLocal", postId);
+                BooruOriginalAvailability available = SavedBooruOriginalAvailability(_snapshot, identity);
+                if (available == BooruOriginalAvailability.Unavailable) return Failed();
+                if (available == BooruOriginalAvailability.Missing)
+                {
+                    ShowSelectionNote(missing);
+                    return false;
+                }
+
+                // Reset the transient query once. A replacement build presents the same exact thread.
+                if (!filtersApplied)
+                {
+                    if (!ApplyBooruNavigationFilters(thread)) return Failed();
+                    filtersApplied = true;
+                    RenderTagOptions();
+                    PresentEditedFilters();
+                }
+
+                Task present = PresentTask;
+                int expected = PresentCount + (_presentPending ? 1 : 0);
+                Func<bool> context = CaptureNavigationContext(run, awaitingPresent: true);
+                bool Replaced() => !ReferenceEquals(build, BuildTask) || !ReferenceEquals(present, PresentTask)
+                    || PresentCount > expected;
+                if (!await AwaitPresentationAsync()) return false;
+                if (Replaced()) continue;
+                if (!context()) return Failed();
+
+                ExactEntryFocusResult focused = await FocusExactEntryAsync(entry => IsSavedBooruEntry(entry, identity),
+                    missing, run, stillRequested).ConfigureAwait(true);
+                if (Current() && Replaced()) continue;
+                if (!Current() || focused == ExactEntryFocusResult.Cancelled) return Cancelled();
+                if (focused == ExactEntryFocusResult.Failed) return Failed();
+                if (focused == ExactEntryFocusResult.Missing) return false;
+                return SelectFocusedExactEntry(entry => IsSavedBooruEntry(entry, identity)) || Failed();
+            }
+            return Cancelled();
+        }
+
+        async Task<bool> AwaitPresentationAsync()
+        {
+            await PresentTask.ConfigureAwait(true);
+            if (!Current()) return Cancelled();
+            return true;
         }
     }
 
