@@ -167,7 +167,7 @@ def prepare_environment(base: dict[str, str], isolated: bool, directory: Path) -
 
 
 def owned_process_group_is_empty(process: subprocess.Popen) -> bool:
-    """Confirm absence, not permission to signal, using a complete POSIX process table.
+    """Confirm the leader exited and the POSIX process table has no live group members.
 
     Do not use ``ps -g``: its selector is not portable between BSD/macOS and
     Linux, and a no-match exit status is not proof that the query succeeded.
@@ -176,17 +176,21 @@ def owned_process_group_is_empty(process: subprocess.Popen) -> bool:
     if os.name == "nt" or process.poll() is None:
         return False
     try:
-        probe = subprocess.run(["ps", "-A", "-o", "pid=,pgid="],
+        probe = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="],
                                capture_output=True, text=True, check=False, timeout=5)
         if probe.returncode != 0 or not probe.stdout.strip():
             return False
-        groups = []
+        live_groups = set()
         for line in probe.stdout.splitlines():
-            pid, pgid = map(int, line.split())
-            if pid <= 0 or pgid <= 0:
+            pid_text, pgid_text, state = line.split()
+            pid, pgid = int(pid_text), int(pgid_text)
+            if pid < 0 or pgid < 0:
                 return False
-            groups.append(pgid)
-        return process.pid not in groups
+            # macOS can list kernel_task as PID/PGID 0. A defunct group member
+            # has exited and cannot hold the display or the profile open.
+            if sys.platform != "darwin" or not state.startswith("Z"):
+                live_groups.add(pgid)
+        return process.pid not in live_groups
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
 
@@ -213,12 +217,17 @@ def stop_owned_processes(process: subprocess.Popen) -> None:
             return True
         except ProcessLookupError:
             return False
-        except PermissionError:
-            # EPERM is not absence. Accept only independently verified absence;
-            # an alive child, failed ps, or malformed inventory remains fatal.
+        except PermissionError as error:
+            # Darwin can return EPERM during the last member's exit. Give the
+            # leader a short chance to be reaped before checking the whole group.
+            if sys.platform == "darwin" and process.poll() is None:
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
             if owned_process_group_is_empty(process):
                 return False
-            raise
+            raise PermissionError(error.errno, f"{error.strerror} (signal {sig}, owned group {process.pid})") from error
 
     def wait_for_group(seconds: float) -> bool:
         deadline = time.monotonic() + seconds
@@ -227,7 +236,7 @@ def stop_owned_processes(process: subprocess.Popen) -> None:
             if not signal_group(0):
                 return True
             if time.monotonic() >= deadline:
-                return False
+                return sys.platform == "darwin" and owned_process_group_is_empty(process)
             time.sleep(0.05)
 
     if signal_group(signal.SIGTERM) and not wait_for_group(2):

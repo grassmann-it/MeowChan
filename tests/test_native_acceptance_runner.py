@@ -31,9 +31,9 @@ CI_SPEC.loader.exec_module(ci_scenes)
 
 class NativeAcceptanceRunnerTests(unittest.TestCase):
     def test_inventory_matches_run_gui_ci_scenes_and_registry(self) -> None:
-        self.assertEqual(len(runner_mod.BASE_29_SCENES), 29)
+        self.assertEqual(len(runner_mod.BASE_SCENES), 33)
         self.assertEqual(len(runner_mod.GALLERY_ERROR_SCENES), 4)
-        self.assertEqual(list(runner_mod.ALL_33_SCENES), ci_scenes.full_scene_inventory())
+        self.assertEqual(list(runner_mod.ALL_SCENES), ci_scenes.full_scene_inventory())
 
         scenarios_src = SMOKE_SCENARIOS.read_text(encoding="utf-8")
         runs_src = SMOKE_RUNS.read_text(encoding="utf-8")
@@ -70,7 +70,7 @@ class NativeAcceptanceRunnerTests(unittest.TestCase):
             if "scripts/run-gui-ci-scenes.py" in command:
                 out = Path(command[command.index("--output") + 1])
                 out.mkdir(parents=True, exist_ok=True)
-                ids = list(runner_mod.ALL_33_SCENES)
+                ids = list(runner_mod.ALL_SCENES)
                 (out / "collection.json").write_text(
                     json.dumps(
                         {
@@ -135,7 +135,7 @@ class NativeAcceptanceRunnerTests(unittest.TestCase):
             report = json.loads((out_dir / "native-acceptance-report.json").read_text(encoding="utf-8"))
             self.assertTrue(report["passed"])
             by_phase = {p["phase"]: p for p in report["phases"]}
-            self.assertEqual(by_phase["scenes"]["passed_count"], 33)
+            self.assertEqual(by_phase["scenes"]["passed_count"], 37)
             self.assertEqual(by_phase["dedicated"]["passed_count"], 8)
             self.assertEqual(by_phase["registry"]["passed_count"], len(runner_mod.ALL_REGISTRY_IDS))
             summary = (out_dir / "native-acceptance-summary.md").read_text(encoding="utf-8")

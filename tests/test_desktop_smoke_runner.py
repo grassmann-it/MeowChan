@@ -53,6 +53,7 @@ class DesktopSmokeRunnerTests(unittest.TestCase):
                         mock.patch.object(runner.sys, "platform", platform), \
                         mock.patch.object(runner.os, "name", "posix"), \
                         mock.patch.object(runner.os, "killpg", create=True, side_effect=calls) as kill, \
+                        mock.patch.object(runner, "owned_process_group_is_empty", return_value=False), \
                         mock.patch.object(runner.time, "monotonic", side_effect=[0, 3, 4, 5]), \
                         mock.patch.object(runner.time, "sleep"):
                     process = mock.Mock(pid=12345)
@@ -64,9 +65,11 @@ class DesktopSmokeRunnerTests(unittest.TestCase):
     def test_eperm_requires_exited_leader_and_complete_group_inventory(self):
         for platform in ("darwin", "linux"):
             for poll, status, table, absent in (
-                (None, 0, "1 1\n", False),
-                (0, 0, "1 1\n99 12345\n", False),
-                (0, 0, "1 1\n99 99\n", True),
+                (None, 0, "1 1 S\n", False),
+                (0, 0, "1 1 S\n99 12345 S\n", False),
+                (0, 0, "1 1 S\n99 99 S\n", True),
+                (0, 0, "0 0 I\n1 1 S\n99 12345 Z+\n", platform == "darwin"),
+                (0, 0, "0 0 I\n1 1 S\n99 12345 Z\n100 12345 S\n", False),
                 (0, 1, "", False),
                 (0, 0, "", False),
                 (0, 0, "bad table\n", False),
@@ -85,12 +88,28 @@ class DesktopSmokeRunnerTests(unittest.TestCase):
                     else:
                         with self.assertRaises(PermissionError):
                             runner.stop_owned_processes(process)
-                        process.wait.assert_not_called()
+                        if platform == "darwin" and poll is None:
+                            process.wait.assert_called_once_with(timeout=2)
+                        else:
+                            process.wait.assert_not_called()
                     kill.assert_called_once_with(12345, signal.SIGTERM)
                     if poll is not None:
-                        self.assertEqual(["ps", "-A", "-o", "pid=,pgid="], inventory.call_args.args[0])
+                        self.assertEqual(["ps", "-A", "-o", "pid=,pgid=,stat="], inventory.call_args.args[0])
                     else:
                         inventory.assert_not_called()
+
+    @posix_signal_constants()
+    def test_darwin_permission_denial_while_leader_exits_requires_a_clean_inventory(self):
+        with mock.patch.object(runner.sys, "platform", "darwin"), \
+                mock.patch.object(runner.os, "name", "posix"), \
+                mock.patch.object(runner.os, "killpg", create=True, side_effect=PermissionError(1, "denied")) as kill, \
+                mock.patch.object(runner.subprocess, "run", return_value=mock.Mock(
+                    returncode=0, stdout="0 0 I\n1 1 S\n99 12345 Z\n")):
+            process = mock.Mock(pid=12345)
+            process.poll.side_effect = [None, 0]
+            runner.stop_owned_processes(process)
+            kill.assert_called_once_with(12345, signal.SIGTERM)
+            self.assertEqual([mock.call(timeout=2), mock.call(timeout=10)], process.wait.call_args_list)
 
     @posix_signal_constants()
     def test_permission_denial_during_probe_or_escalation_stays_fatal(self):

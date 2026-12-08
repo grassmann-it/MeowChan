@@ -18,7 +18,8 @@ SPEC.loader.exec_module(collector)
 
 # Independent inventory: dropping a collector entry must fail, not shrink the expected coverage.
 NORMAL = ['normal-core', 'normal-grid', 'normal-settings-page', 'normal-diagnostics',
-          'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core']
+          'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core',
+          'settings-fields-en-1', 'settings-fields-en-2', 'settings-fields-de-1', 'settings-fields-de-2']
 MODES = ['locked-profile', 'no-tray', 'tray-failure', 'download-session', 'selection']
 READER = ['reader-navigation', 'reader-owned-navigation', 'reader-gallery-roundtrip',
           'reader-list-gallery-return', 'reader-returns', 'reader-stability',
@@ -104,12 +105,12 @@ class NormalSplitTests(unittest.TestCase):
         self.assertEqual(len(expected), 8)
         observed = []
         calls = self.execute()
-        for command, env in calls[:9]:
+        for command, env in calls[:len(NORMAL)]:
             selector, = env
             identifier = re.search(r'Root\("([^"]+)", "' + selector + '"', registry)[1]
             self.assertEqual(command[command.index('--expect-scenario') + 1], 'normal+' + selector)
             body = runs.split('["' + identifier + '"] = ', 1)[1].split('\n', 1)[0]
-            observed += re.findall(r'(\w+Checks)\.RunAsync\(mainWindow\)', body)
+            observed += re.findall(r'(\w+Checks)(?:\.RunAsync\(mainWindow\)|\.RunCoreAsync\))', body)
         self.assertCountEqual(observed, expected)
         self.assertEqual(len(observed), len(set(observed)))
         self.assertIn('RunSelectedAsync(SmokeStage.NormalHead, mainWindow)', tail)
@@ -145,8 +146,11 @@ class NormalSplitTests(unittest.TestCase):
                         self.assertEqual(cmd[cmd.index('--timeout') + 1],
                                          '300' if platform == 'macOS' or identifier in GIF + ERRORS else '180')
                         self.assertEqual('--allow-native-desktop' in cmd, platform != 'Linux')
-                    self.assertEqual([cmd[cmd.index('--mode') + 1] for cmd, _ in calls[9:14]], MODES)
-                    self.assertEqual([cmd[cmd.index('--mode') + 1] for cmd, _ in calls[14:24]], ['reader-ux'] * 10)
+                    first_mode = len(NORMAL)
+                    first_reader = first_mode + len(MODES)
+                    self.assertEqual([cmd[cmd.index('--mode') + 1] for cmd, _ in calls[first_mode:first_reader]], MODES)
+                    self.assertEqual([cmd[cmd.index('--mode') + 1] for cmd, _ in calls[first_reader:first_reader + len(READER)]],
+                                     ['reader-ux'] * len(READER))
 
     def test_selection_bypasses_normal_scenes(self):
         calls = self.execute(scenario='selection')
@@ -154,6 +158,37 @@ class NormalSplitTests(unittest.TestCase):
         cmd, env = calls[0]
         self.assertEqual(env, {})
         self.assertEqual(cmd[cmd.index('--mode') + 1], 'selection')
+
+    def test_settings_app_timeout_only_blocks_followups_when_cleanup_is_unproven(self):
+        settings = {'id': 'settings-core', 'mode': 'normal', 'scenario': 'normal+MEOWCHAN_SETTINGS_CORE_ONLY', 'environment': []}
+        followup = {'id': 'locked-profile', 'mode': 'locked-profile', 'scenario': 'locked-profile', 'environment': []}
+        for cleanup_error in (None, 'Process cleanup failed: [Errno 1] Operation not permitted'):
+            with self.subTest(cleanup_error=cleanup_error), tempfile.TemporaryDirectory() as tmp:
+                calls = []
+
+                def run(command, **_):
+                    entry = settings if not calls else followup
+                    calls.append(entry['id'])
+                    passed = entry is followup
+                    output = Path(command[command.index('--output') + 1])
+                    (output / 'results.json').write_text(json.dumps({
+                        'selected_modes': [entry['mode']], 'passed': passed,
+                        'results': [{'mode': entry['mode'], 'scenario': entry['scenario'],
+                                     'error': None if passed else cleanup_error, 'passed': passed,
+                                     'exit_code': 0 if passed else 124, 'timed_out': not passed}],
+                    }))
+                    return mock.Mock(returncode=0 if passed else 1, outer_timeout=False, forced_kill=False)
+
+                entries = [settings, followup]
+                required = [entry['id'] for entry in entries]
+                output = Path(tmp)
+                self.assertEqual(collector.collect(entries, required, 'fixture.dll', output, 300, native=True, run=run), 1)
+                report = json.loads((output / 'collection.json').read_text())
+                self.assertEqual(report['results'][0]['app_exit_code'], 124)
+                self.assertIs(report['results'][0]['app_timed_out'], True)
+                self.assertEqual(calls, required[:1] if cleanup_error else required)
+                self.assertEqual((output / 'unsafe-cleanup').exists(), bool(cleanup_error))
+                self.assertEqual(report['coverage_complete'], cleanup_error is None)
 
 
 if __name__ == '__main__':

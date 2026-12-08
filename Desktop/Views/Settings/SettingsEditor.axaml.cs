@@ -1351,6 +1351,14 @@ namespace MeowChan
                 if (_isClosed)
                     return;
 
+                bool wasRefreshing = _refreshingLanguageLabels;
+                _refreshingLanguageLabels = true;
+                try { RefreshPresentation(); }
+                finally { _refreshingLanguageLabels = wasRefreshing; }
+            }
+
+            void RefreshPresentation()
+            {
                 TextBox? input = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as TextBox;
                 Rect visibleInput = default;
                 if (input is { IsEffectivelyVisible: true }
@@ -1442,13 +1450,8 @@ namespace MeowChan
                 RaiseResetTextsChanged();
                 RefreshGoToFieldButtonTexts();
                 _rowMenu?.Close();
-                _refreshingLanguageLabels = true;
-                try
-                {
-                    RefreshLocalizedMessages();
-                    RefreshFieldErrorMessages();
-                }
-                finally { _refreshingLanguageLabels = false; }
+                RefreshLocalizedMessages();
+                RefreshFieldErrorMessages();
                 ApplyCommandIcons();
                 RefreshSectionNavigation();
                 RefreshModifiedRowsLanguage();
@@ -1513,18 +1516,12 @@ namespace MeowChan
             string headerTaglineFixed = SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId;
             string viewerBackdropMode = SelectedViewerBackdropMode?.Value ?? _config.ViewerBackdropMode;
             string accentColorMode = SelectedAccentColorMode?.Value ?? _config.AccentColorMode;
-            bool wasRefreshing = _refreshingLanguageLabels;
-            _refreshingLanguageLabels = true;
-            try
-            {
-                RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed, viewerBackdropMode, accentColorMode);
-                RefreshEffectsTexts();
-                RefreshBooruSearchLabels();
-                RefreshWindowMaterialLabels();
-                RefreshYtDlpLabels();
-                RefreshPlatformMannersLabels();
-            }
-            finally { _refreshingLanguageLabels = wasRefreshing; }
+            RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed, viewerBackdropMode, accentColorMode);
+            RefreshEffectsTexts();
+            RefreshBooruSearchLabels();
+            RefreshWindowMaterialLabels();
+            RefreshYtDlpLabels();
+            RefreshPlatformMannersLabels();
         }
 
         private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null, string? viewerBackdropMode = null, string? accentColorMode = null)
@@ -2048,14 +2045,12 @@ namespace MeowChan
             if (!EqualityComparer<T>.Default.Equals(field, value))
             {
                 field = value;
-                bool rebindingChoice = _refreshingLanguageLabels && propertyName is
-                    nameof(SelectedTheme) or nameof(SelectedIconPack) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedAccentColorMode) or nameof(SelectedOverlayDepth) or nameof(SelectedMotionEasing) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
-                    nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
-                    or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
-                    or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5)
-                    or nameof(SelectedUiFont) or nameof(SelectedReadingFont) or nameof(SelectedMonoFont)
-                    or nameof(SelectedMascotMode);
-                if (!rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage)))
+                // Replacing a translated ItemsSource can write a new choice object or
+                // a transient null through the binding during the language refresh.
+                bool rebindingChoice = _refreshingLanguageLabels &&
+                    (typeof(T) == typeof(SettingsChoice) || typeof(T) == typeof(LanguageInfo));
+                bool draftEdit = !rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage));
+                if (draftEdit)
                 {
                     _draftRevision++;
                     RetireSavedStatus();
@@ -2070,7 +2065,7 @@ namespace MeowChan
                 if (!_isClosed)
                 {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-                    if (!rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage)))
+                    if (draftEdit)
                         NotifyDraftStatusChanged();
                 }
             }

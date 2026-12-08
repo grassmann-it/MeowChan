@@ -12,7 +12,8 @@ import time
 from types import SimpleNamespace
 
 NORMAL = ['normal-core', 'normal-grid', 'normal-settings-page', 'normal-diagnostics',
-          'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core']
+          'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core',
+          'settings-fields-en-1', 'settings-fields-en-2', 'settings-fields-de-1', 'settings-fields-de-2']
 # Coverage-equivalent split supplied by the sole C# reader-dispatch owner.
 # Requires the complete registry from shared reader dispatch commit 98f6dc213.
 READER = ['reader-navigation', 'reader-owned-navigation', 'reader-gallery-roundtrip',
@@ -164,15 +165,16 @@ def collect(entries, required, assembly, output, timeout, native=False, run=boun
                     or receipts[0].get('mode') != entry['mode']
                     or not {'error', 'passed', 'exit_code'}.issubset(receipts[0])):
                 raise ValueError('Invalid runner cleanup receipt')
-            if any('Process cleanup failed' in str(r.get('error', '')) for r in evidence.get('results', [])):
-                unsafe = True
-                (output / 'unsafe-cleanup').write_text(identifier + '\n')
-            row['cleanup_proven'] = not unsafe
-            row.update(exit_code=result.returncode, passed=audio_passed and not unsafe and not row['outer_timeout'] and result.returncode == 0 and
-                       evidence.get('passed') is True and evidence.get('selected_modes') == [entry['mode']]
-                       and len(evidence.get('results', [])) == 1
-                       and evidence['results'][0].get('scenario') == entry['scenario']
-                       and evidence['results'][0].get('passed') is True)
+            receipt = receipts[0]
+            row.update(exit_code=result.returncode, app_exit_code=receipt['exit_code'],
+                       app_timed_out=receipt.get('timed_out', False))
+            if 'Process cleanup failed' in str(receipt['error']):
+                raise RuntimeError(receipt['error'])
+            if receipt.get('interrupted'):
+                raise RuntimeError('Runner interrupted: desktop safety unproven')
+            row.update(cleanup_proven=True, passed=audio_passed and result.returncode == 0
+                       and evidence.get('passed') is True and receipt.get('scenario') == entry['scenario']
+                       and receipt['passed'] is True)
         except RunnerNotStarted as error:
             row['error'] = 'Runner not started: ' + str(error)
         except Exception as error:

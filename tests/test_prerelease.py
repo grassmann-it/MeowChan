@@ -1152,7 +1152,8 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         # planner must fail, even if its own self-reported coverage says PASS.
         families = {
             'NORMAL': ['normal-core', 'normal-grid', 'normal-settings-page', 'normal-diagnostics',
-                       'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core'],
+                       'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core',
+                       'settings-fields-en-1', 'settings-fields-en-2', 'settings-fields-de-1', 'settings-fields-de-2'],
             'MODES': ['locked-profile', 'no-tray', 'tray-failure', 'download-session', 'selection'],
             'READER': ['reader-navigation', 'reader-owned-navigation', 'reader-gallery-roundtrip',
                        'reader-list-gallery-return', 'reader-returns', 'reader-stability',
@@ -1164,7 +1165,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         for family, expected in families.items():
             self.assertEqual(expected, getattr(runner, family), family)
         inventory = sum(families.values(), [])
-        self.assertEqual(33, len(inventory))
+        self.assertEqual(37, len(inventory))
         self.assertEqual(len(inventory), len(set(inventory)))
         self.assertEqual(families['READER'], runner.reader_baseline([{'id': name} for name in inventory]))
         for missing in families['READER']:
@@ -1176,7 +1177,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
             shards = [plan.scenes_for(inventory, shard, workers) for shard in range(1, workers + 1)]
             self.assertTrue(all(shards), 'No distributed worker may silently lose its scene subset')
             self.assertCountEqual(inventory, sum(shards, []))  # multiplicity, not just set equality
-            self.assertEqual(33, len(set(sum(shards, []))))
+            self.assertEqual(37, len(set(sum(shards, []))))
 
         bodies = dict(re.findall(r'^      - name: ([^\n]+)\n(.*?)(?=^      - |\Z)',
                                  self.jobs['validate'], re.M | re.S))
