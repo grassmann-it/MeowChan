@@ -140,7 +140,8 @@ public partial class App : Application
         Texts.Initialize();
         Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
         DesktopStartup startup = new();
-        ProfileCopyWindow progress = new("MeowChan");
+        // Wait for the saved mascot mode before showing artwork in the splash.
+        ProfileCopyWindow progress = new("MeowChan", modal: false, openLink: null, mascotMode: Config.MascotModeHidden);
         desktop.MainWindow = progress;
         progress.Opened += async (_, _) =>
         {
