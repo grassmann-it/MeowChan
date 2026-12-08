@@ -12,6 +12,7 @@ using System.ComponentModel;
 using MeowChan.Persistence;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
@@ -356,14 +357,20 @@ internal static class DownloadSearchChecks
             window.UpdateLayout();
             await native.KeyAsync(MediaNativeInput.Tab);
             window.UpdateLayout();
-            Require(action.IsFocused && action.Focusable,
-                $"The priority action did not take Tab focus (focused={FocusName()}, focusable={action.Focusable}).");
-            Require(AutomationProperties.GetName(action) == first.PriorityActionDescription,
-                "The priority action has no accessible description of the current thread action.");
-            Require(window.GetVisualDescendants().OfType<Border>().Any(border =>
-                    ReferenceEquals(border.GetValue(AdornerLayer.AdornedElementProperty), action)
-                    && border.BorderThickness == new Thickness(2) && border.IsEffectivelyVisible),
-                "The focused priority action has no visible 2 DIP ring.");
+            Require(action.IsFocused && ReferenceEquals(window.FocusManager?.GetFocusedElement(), action),
+                $"Native Tab did not focus the priority action (focused={FocusName()}).");
+            Require(action.Focusable, "The focused priority action is not focusable.");
+            string? actionName = AutomationProperties.GetName(action);
+            Require(!string.IsNullOrWhiteSpace(actionName) && actionName == first.PriorityActionDescription,
+                $"Priority action accessible name was '{actionName}', expected '{first.PriorityActionDescription}'.");
+
+            var rings = AdornerLayer.GetAdornerLayer(action)?.Children.OfType<WorkspaceFocusRing>()
+                .Where(ring => ReferenceEquals(AdornerLayer.GetAdornedElement(ring), action)).ToArray() ?? [];
+            // Row actions use the shared inset keyboard focus ring.
+            Require(rings.Length == 1 && rings[0] is { IsEffectivelyVisible: true, Opacity: > 0,
+                Bounds: { Width: > 0, Height: > 0 }, BorderBrush: ISolidColorBrush { Color.A: > 0, Opacity: > 0 } }
+                && rings[0].BorderThickness == new Thickness(1),
+                $"The priority action needs one visible 1-DIP focus ring. Observed: {string.Join(", ", rings.Select(ring => $"{ring.BorderThickness}, bounds={ring.Bounds}, visible={ring.IsEffectivelyVisible}"))}.");
             AssertRowFocus(Row(first));
         }
         finally { first.ApplyUserPriority(false); }

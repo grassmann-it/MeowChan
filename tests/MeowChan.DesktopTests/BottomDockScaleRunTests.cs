@@ -3,7 +3,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -57,22 +59,28 @@ public sealed class BottomDockScaleRunTests
             Assert.Empty(run.Loads);
 
             host.Open();
-            Settle(window);
+            SettleViewport(window);
             Assert.True(host.IsTabRealized("posts"));
             Assert.False(host.IsTabRealized("media"));
-            AssertRealizationBounded(run.PostsList!, PostCount);
+            ListBox posts = Assert.IsType<ListBox>(run.PostsList);
+            AssertRealizationBounded(posts, PostCount);
             AssertNoLoadStorm(run);
 
-            run.PostsList!.ScrollIntoView(PostCount - 1);
-            Settle(window);
-            AssertRealizationBounded(run.PostsList, PostCount);
+            posts.ScrollIntoView(PostCount - 1);
+            SettleViewport(window);
+            Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(PostCount - 1));
+            AssertRealizationBounded(posts, PostCount);
             AssertNoLoadStorm(run);
 
             host.SelectTab("media");
-            Settle(window);
-            run.MediaList!.ScrollIntoView(MediaCount - 1);
-            Settle(window);
-            AssertRealizationBounded(run.MediaList, MediaCount);
+            SettleViewport(window);
+            Assert.True(host.IsTabRealized("media"));
+            ListBox media = Assert.IsType<ListBox>(run.MediaList);
+            AssertRealizationBounded(media, MediaCount);
+            media.ScrollIntoView(MediaCount - 1);
+            SettleViewport(window);
+            Assert.IsType<ListBoxItem>(media.ContainerFromIndex(MediaCount - 1));
+            AssertRealizationBounded(media, MediaCount);
             AssertNoLoadStorm(run);
 
             Border body = Find<Border>(host, "BottomDockBody");
@@ -128,7 +136,7 @@ public sealed class BottomDockScaleRunTests
     {
         int realized = list.GetVisualDescendants().OfType<ListBoxItem>().Count();
         Assert.True(realized > 0 && realized < RealizationCeiling,
-            $"BD-07 Virtualisierung: {realized} realized containers for {items} items.");
+            $"BD-07 Virtualisierung: {list.Name} ({list.Bounds}) realized {realized} containers for {items} items.");
     }
 
     private static void AssertNoLoadStorm(ScaleRun run)
@@ -160,6 +168,14 @@ public sealed class BottomDockScaleRunTests
     {
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
+    }
+
+    private static void SettleViewport(Window window)
+    {
+        Settle(window);
+        // Drain headless render and layout work before counting realized containers.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Settle(window);
     }
 
     private static void PumpUntil(Func<bool> condition, TimeSpan timeout, string what)
@@ -296,6 +312,9 @@ public sealed class BottomDockScaleRunTests
                 ItemTemplate = new FuncDataTemplate<ScaleItem>((_, _) => new ScaleRow(this), supportsRecycling: true),
                 ItemsSource = group == "posts" ? Posts : Media
             };
+            bool horizontal = orientation == Orientation.Horizontal;
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, horizontal ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+            ScrollViewer.SetVerticalScrollBarVisibility(list, horizontal ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Visible);
             if (group == "posts") PostsList = list;
             else MediaList = list;
             return list;
