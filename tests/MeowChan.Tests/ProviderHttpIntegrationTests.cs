@@ -167,7 +167,8 @@ public sealed class ProviderHttpIntegrationTests
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.Equal(2, handler.ThreadRequests);
             Assert.Equal(1, observed.Clock.Waits);
-            await TestWait.UntilAsync(() => registry.Threads.Count == 0);
+            await TestWait.UntilAsync(() => registry.Threads.Count == 0
+                && registry.GetWorkSnapshots().Single().Intent == WorkIntent.Completed);
             Assert.Equal(WorkIntent.Completed, Assert.Single(registry.GetWorkSnapshots()).Intent);
             Assert.Equal(0, observed.RemovalRequests);
         }
@@ -223,7 +224,8 @@ public sealed class ProviderHttpIntegrationTests
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.Equal(2, handler.ThreadRequests);
             Assert.Equal(1, observed.Clock.Waits);
-            await TestWait.UntilAsync(() => registry.Threads.Count == 0);
+            await TestWait.UntilAsync(() => registry.Threads.Count == 0
+                && registry.GetWorkSnapshots().Single().Intent == WorkIntent.Completed);
             Assert.Equal(WorkIntent.Completed, Assert.Single(registry.GetWorkSnapshots()).Intent);
             Assert.Equal(0, observed.RemovalRequests);
         }
