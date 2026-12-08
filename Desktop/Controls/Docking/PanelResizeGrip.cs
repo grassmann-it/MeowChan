@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
@@ -35,6 +36,8 @@ internal class PanelResizeGrip : GridSplitter
             }
             catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
         };
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+        ThemeRuntime.FollowApplied(this, InvalidateVisual);
     }
 
     public Orientation Orientation { get; set; } = Orientation.Horizontal;
@@ -58,9 +61,9 @@ internal class PanelResizeGrip : GridSplitter
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        string token = IsFocused ? "Workspace.Accent"
-            : IsPointerOver ? "Workspace.ControlBorder"
-            : "Workspace.Border";
+        string token = IsFocused ? "Workspace.FocusRing"
+            : IsPointerOver ? "Workspace.DividerStrong"
+            : "Workspace.Divider";
         if (!this.TryFindResource(token, ActualThemeVariant, out object? value) || value is not IBrush brush) return;
 
         bool horizontal = Orientation == Orientation.Horizontal;

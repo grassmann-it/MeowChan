@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -416,10 +417,21 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         private readonly MediaBadgeView? _findingBadge;
+        private readonly Border _newBadge = new()
+        {
+            Name = "InspectorMediaTileNewBadge",
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(WorkspaceMetrics.Space4),
+            Padding = new Thickness(WorkspaceMetrics.Space4, 0),
+            BorderThickness = new Thickness(1),
+            IsHitTestVisible = false,
+            IsVisible = false
+        };
         private readonly TextBlock _new = new()
         {
-            Name = "InspectorMediaTileNew", Text = "●", Classes = { "workspace-meta" }, HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 2), IsHitTestVisible = false
+            Name = "InspectorMediaTileNew", Text = "●", Classes = { "workspace-meta" }, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
         };
         private GalleryEntry? _previewEntry;
         private readonly ReaderMediaSidebar.VideoFrame _fittedFrame;
@@ -438,6 +450,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         {
             _owner = owner;
             Classes.Add("inspector-preview-tile");
+            this[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
+            _placeholder[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon");
             ClipToBounds = true;
             if (owner.UseKeyedItems)
             {
@@ -445,14 +459,19 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 _findingBadge = new() { FixedSlot = true, Name = "InspectorMediaFindingBadge" };
             }
             AutomationProperties.SetAccessibilityView(_new, AccessibilityView.Raw);
+            AutomationProperties.SetAccessibilityView(_newBadge, AccessibilityView.Raw);
             _new[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+            _newBadge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.SelectionSurface");
+            _newBadge[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.SelectionBorder");
+            _newBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
+            _newBadge.Child = _new;
             _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, (Control?)_protectedPreview ?? _image } };
             _fittedFrame = new ReaderMediaSidebar.VideoFrame { Child = _frame };
             var tile = new Panel { Children = { _fittedFrame } };
             if (_findingBadge is not null)
             {
                 tile.Children.Add(_findingBadge);
-                tile.Children.Add(_new);
+                tile.Children.Add(_newBadge);
                 SizeChanged += (_, _) => RefreshBadge();
             }
             tile.Children.Add(_more);
@@ -571,7 +590,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         internal void RefreshBadge()
         {
             var item = DataContext as InspectorKeyedMediaItem;
-            _new.IsVisible = item?.Presentation.IsNew == true;
+            bool isNew = item?.Presentation.IsNew == true;
+            _newBadge.IsVisible = isNew;
+            _new.IsVisible = isNew;
             if (item is not null)
             {
                 var state = item.Presentation;

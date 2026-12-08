@@ -410,13 +410,16 @@ internal sealed class InspectorPostMediaView : Panel
             Children.Add(_field);
             // Flächen statt Linien: the accent bar marks the current image, nothing frames the cell.
             _mark[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
-            _more[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaScrim");
+            _more[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim");
+            _more[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder");
+            _more[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            _more.BorderThickness = new Thickness(1);
             ((TextBlock)_more.Child)[!TextBlock.ForegroundProperty] =
-                new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Media.PlaceholderText");
+                new DynamicResourceExtension("Workspace.OnMediaOverlayScrim");
             Panel frame = new();
             if (entry.Kind == SavedMediaKind.Video)
             {
-                _field[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevated");
+                _field[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
                 _posterBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
                 frame.Children.Add(new Border { Background = _posterBrush, IsHitTestVisible = false });
                 _videoFacts = new TextBlock

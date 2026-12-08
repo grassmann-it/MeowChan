@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -123,6 +124,7 @@ public partial class MainWindow
             return new Border
             {
                 Classes = { "inspector-preview-tile" }, Width = size, Height = size,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder"),
                 Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4), ClipToBounds = true,
                 Child = new TileLoadingSkeleton { Delay = TimeSpan.Zero, IsLoading = true }
             };
