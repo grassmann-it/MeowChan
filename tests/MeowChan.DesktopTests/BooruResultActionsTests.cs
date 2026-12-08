@@ -648,13 +648,18 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 
     internal static void Click(Control control)
     {
-        TopLevel root = TopLevel.GetTopLevel(control)!;
+        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
+        if (control is MenuItem item)
+        {
+            ContextGestures.ClickMenuItem(item, root);
+            return;
+        }
         root.UpdateLayout();
         Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0);
-        Point point = control is MenuItem item ? ContextGestures.MenuItemPointer(item, root) : Bounds(control, root).Center;
+        Point point = Bounds(control, root).Center;
         root.MouseDown(point, MouseButton.Left);
         root.MouseUp(point, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
     }
 
     private static bool IsHit(Border card) => card.Name?.StartsWith("BooruResult:", StringComparison.Ordinal) == true;

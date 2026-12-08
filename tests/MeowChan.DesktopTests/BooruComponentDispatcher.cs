@@ -51,6 +51,19 @@ internal static class BooruComponentDispatcher
 
     internal static void RecordPhase(string phase) => _current?.Record(phase);
 
+    internal static void DrainJobs(DispatcherPriority? priority = null)
+    {
+        Dispatcher owner = Dispatcher.UIThread;
+        if (_current is not { } fixture)
+        {
+            owner.RunJobs(priority);
+            return;
+        }
+        CancellationToken cancellation = fixture.Cancellation;
+        if (!cancellation.IsCancellationRequested) RunJobsUntilCanceled(owner, priority, cancellation);
+        fixture.CheckDeadline("draining queued UI jobs");
+    }
+
     internal static void DrainCleanupJobs(DispatcherPriority priority)
     {
         Dispatcher owner = Dispatcher.UIThread;
@@ -112,14 +125,12 @@ internal static class BooruComponentDispatcher
         {
             _timeout = timeout;
             _waitingFor = waitingFor;
+            MethodBase? testMethod = new StackTrace().GetFrames().Select(frame => frame.GetMethod())
+                .FirstOrDefault(method => method?.IsDefined(typeof(FactAttribute), inherit: true) == true);
+            if (testMethod != null) name = $"{testMethod.DeclaringType?.Name}.{testMethod.Name}";
             string? directory = Environment.GetEnvironmentVariable("MEOWCHAN_COMPONENT_TRACE_DIR");
             if (!string.IsNullOrEmpty(directory))
-            {
                 _tracePath = Path.Combine(directory, $"component-dispatcher-{Environment.ProcessId}.log");
-                MethodBase? testMethod = new StackTrace().GetFrames().Select(frame => frame.GetMethod())
-                    .FirstOrDefault(method => method?.IsDefined(typeof(FactAttribute), inherit: true) == true);
-                if (testMethod != null) name = $"{testMethod.DeclaringType?.Name}.{testMethod.Name}";
-            }
             _name = name;
             _deadline = new();
             _thread = new Thread(() => Execute(test)) { IsBackground = true, Name = "Booru component dispatcher" };
@@ -128,13 +139,13 @@ internal static class BooruComponentDispatcher
         internal CancellationToken Cancellation => _deadline.Token;
         internal CancellationToken CleanupDeadline => _cleanupDeadline.Token;
 
-        internal void CheckDeadline()
+        internal void CheckDeadline(string? operation = null)
         {
-            if (Cancellation.IsCancellationRequested) throw Timeout();
+            if (Cancellation.IsCancellationRequested) throw Timeout(operation);
         }
 
-        private TimeoutException Timeout() => new("The component dispatcher timed out waiting for "
-            + (_waitingFor?.Invoke() ?? "component work to finish") + ". " + Describe());
+        private TimeoutException Timeout(string? operation = null) => new("The component dispatcher timed out waiting for "
+            + (_waitingFor?.Invoke() ?? operation ?? "component work to finish") + ". " + Describe());
 
         // The watchdog reads only this snapshot and never calls into UI code or arbitrary diagnostics callbacks.
         private string Describe()

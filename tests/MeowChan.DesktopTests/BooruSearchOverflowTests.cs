@@ -8,7 +8,6 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
@@ -758,9 +757,14 @@ public sealed class BooruSearchOverflowTests
     private static void PointerClick(Control control, Window window)
     {
         TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
+        if (control is MenuItem item)
+        {
+            ContextGestures.ClickMenuItem(item, root, moveFirst: true);
+            Settle(window);
+            return;
+        }
         root.UpdateLayout();
-        Point center = control is MenuItem item ? ContextGestures.MenuItemPointer(item, root)
-            : control.TranslatePoint(new Rect(control.Bounds.Size).Center, root)!.Value;
+        Point center = control.TranslatePoint(new Rect(control.Bounds.Size).Center, root)!.Value;
         root.MouseMove(center);
         root.MouseDown(center, MouseButton.Left);
         root.MouseUp(center, MouseButton.Left);
@@ -772,7 +776,7 @@ public sealed class BooruSearchOverflowTests
 
     private static void Settle(Window window)
     {
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         window.UpdateLayout();
     }
 }
