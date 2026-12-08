@@ -136,6 +136,33 @@ public sealed class BooruTileGridTests
         Assert.Equal(heights.Length * 100 + 4 * 8, panel.DesiredSize.Height);
     }
 
+    [Theory]
+    [InlineData(20, true, 20)]
+    [InlineData(19, false, 21)]
+    [InlineData(1, true, 21)]
+    public void FullSingleRowsFillTheWidthAndSparseRowsKeepTheRegularTileSize(int count, bool fullPage, int slots)
+    {
+        const double width = 3440;
+        const double spacing = 8;
+        BooruTilePanel panel = new() { MinimumColumnWidth = 150, FillSingleRow = fullPage };
+        for (int i = 0; i < count; i++) panel.Children.Add(new Border());
+
+        panel.Measure(new Size(width, double.PositiveInfinity));
+        panel.Arrange(new Rect(0, 0, width, panel.DesiredSize.Height));
+
+        double edge = (width - spacing * (slots - 1)) / slots;
+        Assert.Equal(edge, panel.DesiredSize.Height, 6);
+        for (int i = 0; i < count; i++)
+        {
+            Rect tile = panel.Children[i].Bounds;
+            Assert.Equal(0, tile.Top);
+            Assert.Equal(i * (edge + spacing), tile.Left, 6);
+            Assert.Equal(edge, tile.Width, 6);
+            Assert.Equal(edge, tile.Height, 6);
+        }
+        if (count == slots) Assert.Equal(width, panel.Children[^1].Bounds.Right, 6);
+    }
+
     // ---- the arrow keys ---------------------------------------------------------------------------------------------------
 
     private static KeyEventArgs Press(Key key, object source) =>
@@ -277,6 +304,7 @@ public sealed class BooruTileGridTests
     [InlineData(1280)]
     [InlineData(1600)]
     [InlineData(1920)]
+    [InlineData(3440)]
     public void TwentyTilesFillTheViewportWithAndWithoutDetails(int width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

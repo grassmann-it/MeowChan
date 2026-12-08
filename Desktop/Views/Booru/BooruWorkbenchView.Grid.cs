@@ -101,6 +101,9 @@ internal sealed class BooruTilePanel : Panel
     /// <summary>The width that determines how many columns fit. A single column can shrink to fit a narrower surface.</summary>
     internal double MinimumColumnWidth { get => GetValue(MinimumColumnWidthProperty); set => SetValue(MinimumColumnWidthProperty, value); }
 
+    /// <summary>A full results page with several tiles also fills the width when all tiles fit in one row.</summary>
+    internal bool FillSingleRow { get; init; }
+
     static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(MinimumColumnWidthProperty);
 
     protected override Size MeasureOverride(Size availableSize)
@@ -131,8 +134,8 @@ internal sealed class BooruTilePanel : Panel
         for (int row = 0; row < rows; row++)
         {
             int tiles = tilesPerRow + (row < longerRows ? 1 : 0);
-            // A sparse single row keeps the usual tile size. Across several rows, distribute all tiles evenly.
-            int slots = rows == 1 ? columns : tiles;
+            // Sparse pages and single hits keep the usual tile size when they form one row.
+            int slots = rows == 1 && (!FillSingleRow || count == 1) ? columns : tiles;
             double edge = (width - spacing * (slots - 1)) / slots;
             for (int column = 0; column < tiles; column++, index++)
             {
@@ -376,7 +379,12 @@ internal sealed partial class BooruWorkbenchView
             ApplyCursor();
             return;
         }
-        BooruTilePanel tiles = new() { Name = "BooruTiles", MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize) };
+        BooruTilePanel tiles = new()
+        {
+            Name = "BooruTiles",
+            MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize),
+            FillSingleRow = view.Rows.Length >= view.PagerLimits.PostsPerPage
+        };
         // The size keys and Ctrl+wheel answer only over these tiles (the handlers sit on the panel, which is made again with every rebuild).
         TileSizeInput.Install(tiles, TileSizeCommands.Media, () => _tileSize, ChooseTileSize);
         AutomationProperties.SetName(tiles, Texts.T("booru.ui.tile.listName"));
