@@ -362,6 +362,7 @@ public sealed partial class MediaPage
             && (_panelDeferOnColdStart || _snapshot is { Complete: false });
         if (panelShown && !deferPanel)
         {
+            if (wasDeferredMount) StopPanelThumbnailWait();
             _panelMountDeferred = false;
             _panelDeferOnColdStart = false;
             ReaderMediaSidebar created = EnsurePanel();

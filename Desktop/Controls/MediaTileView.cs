@@ -113,6 +113,7 @@ internal sealed class MediaTileView : Grid
         else if (_loadingSkeleton is { } skeleton) skeleton.IsLoading = false;
     }
     internal BooruPreviewTreatment PresentedThumbnailTreatment => _booruPreview?.Treatment ?? BooruPreviewTreatment.Show;
+    internal Action? ThumbnailAssigned { get; set; }
 
     internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal)
     {
@@ -157,6 +158,9 @@ internal sealed class MediaTileView : Grid
         SetPicture(value);
         CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
         _hasThumbnailFade = arrivedAsync && CompositionMotion.FadeInThumbnail(_image, arrivedAsync: true, hasSource: true);
+        Action? assigned = ThumbnailAssigned;
+        ThumbnailAssigned = null;
+        assigned?.Invoke();
     }
 
     private bool HasBitmap => _slotImage is { } slot ? slot.Bitmap != null : _image.Source != null;

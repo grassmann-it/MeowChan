@@ -239,7 +239,8 @@ public partial class MainWindow
                 if (NavigateWorkspace(WorkspacePage.Archive))
                     _archivePage?.ReceiveCarriedSearch(MeowChan.Desktop.Controls.SearchScope.FileName, query, Texts.T("nav.media"));
             },
-            PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
+            PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth,
+            PanelThumbnailWaitMsSource = () => _session.Config.MediaPanelThumbnailWaitMs
         };
         var configure = PerformanceDiagnostics.Measure("media.host.ensure.configure");
         _mediaPage.AttachCollections(_session.MediaCollections);

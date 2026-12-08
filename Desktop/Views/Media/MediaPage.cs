@@ -200,6 +200,7 @@ public sealed partial class MediaPage : UserControl
         _deferSetup = deferSetup;
         _deferSetupPending = deferSetup;
         _panelDeferOnColdStart = deferSetup;
+        if (deferSetup) _onPanelThumbnailAssigned = OnFirstPanelThumbnailAssigned;
         _lifetime = _lifetimeSource.Token;
         // Every key of the page runs in the "media" context, as the gallery's keys do in theirs: a default that a saved binding took away only elsewhere
         // (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
@@ -247,16 +248,22 @@ public sealed partial class MediaPage : UserControl
             CacheLength = .125, NavigateAcrossRowEdges = true,
             StageInitialMediaViewport = ArchiveIndex != null
         });
-        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView(_tileAppearance, stretchToCell: true)
+        _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) =>
         {
-            ThumbnailLoader = LoadThumbnailAsync,
-            ThumbnailCached = tile => tile.Occurrences.Any(IsProviderThumbnail) ? null : MediaTileThumbnails.TryGetCached(tile),
-            ThumbnailAllowed = AllowsThumbnail,
-            ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
-            ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
-            ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
-            InTagQueue = IsInTagQueue, EditTags = EditTagsOfTile,
-            OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null
+            MediaLibraryTileView tile = new(_tileAppearance, stretchToCell: true)
+            {
+                ThumbnailLoader = LoadThumbnailAsync,
+                ThumbnailCached = item => item.Occurrences.Any(IsProviderThumbnail) ? null : MediaTileThumbnails.TryGetCached(item),
+                ThumbnailAllowed = AllowsThumbnail,
+                ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
+                ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
+                ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
+                InTagQueue = IsInTagQueue, EditTags = EditTagsOfTile,
+                OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null
+            };
+            if (tile.Content is MediaTileView content)
+                content.ThumbnailAssigned = _onPanelThumbnailAssigned;
+            return tile;
         });
         RecycledListContent.Install(_grid, content =>
         {
@@ -306,6 +313,8 @@ public sealed partial class MediaPage : UserControl
         _linkFolder.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) LinkFolderRequested?.Invoke(); };
         InstallTileEnter(); // Enter on a focused tile (MediaPage.TileEnter.cs); registered first, so it runs after the other tunnel handlers
         InstallTileInteraction(); // double click on a tile, Ctrl+wheel and Ctrl+Plus/Minus for the tile size (MediaPage.Interaction.cs)
+        if (deferSetup)
+            _grid.AddHandler(PointerPressedEvent, OnDeferredPanelTilePress, RoutingStrategies.Bubble, handledEventsToo: true);
         _grid.KeyDown += OnGridKeyDown;
         _grid.AddHandler(KeyDownEvent, OnGridPageShortcut, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnPageRateAndTagKey, RoutingStrategies.Tunnel);
@@ -2369,6 +2378,7 @@ public sealed partial class MediaPage : UserControl
         _selectionTableDialog?.Close();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
+        StopPanelThumbnailWait();
         _panelAutoplay?.Stop();
         CancelPanelLoad();
         _ = ReleasePanelVideosForShutdown();
