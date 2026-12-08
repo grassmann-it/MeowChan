@@ -14,11 +14,21 @@
         <Style Selector="Button.header-graph:pointerover StackPanel.titlebar-badge-idle">
             <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Text}" />
         </Style>
+        <Style Selector="Border#DownloadsListHeader">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Divider}" />
+        </Style>
         <Style Selector=":is(TopLevel).high-contrast Border#WorkspaceTitleBarFrame, :is(TopLevel).high-contrast Border#WorkspaceNavigation, :is(TopLevel).high-contrast Border#DownloadsListHeader">
             <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         </Style>
+        <Style Selector="Border#MediaFocusHeaderStrip">
+            <Setter Property="Opacity" Value="0.7" />
+        </Style>
         <Style Selector=":is(TopLevel).high-contrast Border#MediaFocusHeaderStrip">
             <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="ProgressBar#InspectorProgressBar">
+            <Setter Property="Height" Value="2" />
+            <Setter Property="MaxHeight" Value="2" />
         </Style>
         <Style Selector=":is(TopLevel).high-contrast ProgressBar#InspectorProgressBar">
             <Setter Property="Height" Value="4" />
@@ -207,7 +217,7 @@
         </Border>
         <!-- Reveal the floating title bar at the top edge in fullscreen and media focus mode. -->
         <Border x:Name="MediaFocusHeaderStrip" Grid.RowSpan="2" Height="6" VerticalAlignment="Top" IsVisible="False" ZIndex="119"
-                Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0" Opacity="0.7" />
+                Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0" />
         <!-- Keep the opaque canvas outside the scrolling trees. Only the Settings page can expose material here. -->
         <Border x:Name="WorkspacePageBackdrop" Grid.Row="1" Background="{DynamicResource Workspace.Background}"
                 IsHitTestVisible="False" />
@@ -316,7 +326,7 @@
                     <Grid RowDefinitions="Auto,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
                         <Border x:Name="DownloadsListHeader" Padding="8,4"
-                                BorderBrush="{DynamicResource Workspace.Divider}" BorderThickness="0,0,0,1">
+                                BorderThickness="0,0,0,1">
                             <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                                 <TabControl x:Name="DownloadsTabs" Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
                                     <TabItem x:Name="ThreadsTab" Header="Threads" />
@@ -663,7 +673,7 @@
                                 <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
                             </Style>
                             <Style Selector="Button#InspectorProblemsChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-                                <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
                                 <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
                             </Style>
                             <Style Selector="Button#InspectorProblemsChip:pressed /template/ ContentPresenter#PART_ContentPresenter">
@@ -690,7 +700,7 @@
                                 <Setter Property="BorderThickness" Value="1" />
                             </Style>
                             <Style Selector=":is(TopLevel).high-contrast Border.inspector-nested-post">
-                                <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                <Setter Property="BorderThickness" Value="2" />
                             </Style>
                             <Style Selector=":is(TopLevel).high-contrast ListBox.inspector-recent-posts > ListBoxItem:selected">
                                 <Setter Property="BorderThickness" Value="3,1,1,1" />
@@ -792,7 +802,7 @@
                         </controls:WorkspaceEmptyState>
                         <StackPanel x:Name="InspectorMediaSection" Grid.Row="1" Margin="12,0"
                                     Spacing="{StaticResource Workspace.Space.4}">
-                            <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="2" MinHeight="0" MaxHeight="2" />
+                            <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" MinHeight="0" />
                         </StackPanel>
                         <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0"
                                 Background="{DynamicResource Workspace.Raised}"
