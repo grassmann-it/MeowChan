@@ -164,7 +164,7 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
         if (result is HostHttpDeferred deferred) return new BooruSearchDeferred(request.SourceId, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new BooruSearchFailure(request.SourceId, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
-        Gelbooru02Parser.Outcome outcome = Gelbooru02Parser.Classify(response, notFoundIsAbsence: false);
+        Gelbooru02Parser.Outcome outcome = Gelbooru02Parser.Classify(response, isPostLookup: false);
         if (outcome.Deferred is not null) return new BooruSearchDeferred(request.SourceId, outcome.Deferred.RetryAt, outcome.Deferred.ReasonCode, outcome.Deferred.HttpStatusCode);
         if (outcome.Failure is not null) return new BooruSearchFailure(request.SourceId, outcome.Failure);
         try
@@ -208,11 +208,15 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
             $"https://{instance.MetadataHost}/index.php?page=dapi&s=post&q=index&json=1&id={request.Post.PostId}&limit=1")), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new BooruPostDeferred(request.Post, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
-        if (result is HostHttpFailure failure) return new BooruPostFailure(request.Post, failure.Failure);
+        if (result is HostHttpFailure failure)
+        {
+            // The host can reject an authenticated HTML 404 before making the response available to the parser.
+            FailureDetail detail = failure.Failure;
+            return new BooruPostFailure(request.Post, detail.HttpStatusCode == 404 ? detail with { Code = "http-404" } : detail);
+        }
         HostHttpResponse response = (HostHttpResponse)result;
-        Gelbooru02Parser.Outcome outcome = Gelbooru02Parser.Classify(response, notFoundIsAbsence: true);
+        Gelbooru02Parser.Outcome outcome = Gelbooru02Parser.Classify(response, isPostLookup: true);
         if (outcome.Deferred is not null) return new BooruPostDeferred(request.Post, outcome.Deferred.RetryAt, outcome.Deferred.ReasonCode, outcome.Deferred.HttpStatusCode);
-        if (outcome.NotFound) return new BooruPostNotFound(request.Post, 404);
         if (outcome.Failure is not null) return new BooruPostFailure(request.Post, outcome.Failure);
         try
         {
@@ -256,7 +260,7 @@ internal static class Gelbooru02Parser
         internal bool Unavailable { get; } = unavailable;
     }
 
-    internal sealed record Outcome(HostHttpDeferred? Deferred, FailureDetail? Failure, bool NotFound);
+    internal sealed record Outcome(HostHttpDeferred? Deferred, FailureDetail? Failure);
 
     /// <param name="Count">The provider's total "count" when it gave one; absent in the bare-array generation.</param>
     /// <param name="EmptyBody">The body was empty (old sites answer so when nothing matches).</param>
@@ -285,48 +289,49 @@ internal static class Gelbooru02Parser
 
     private static readonly string[] AcceptedMediaTypes = { "application/json", "text/json", "text/plain", "text/html" };
 
-    // Maps the HTTP status and content type. A null Failure/Deferred/NotFound means: parse the JSON body.
+    // Maps the HTTP status and content type. With no failure or deferral, parse the JSON body.
     // Old PHP sites label JSON as text/html or text/plain, so the body, not the label, decides below; an HTML or
     // XML page is rejected there.
-    internal static Outcome Classify(HostHttpResponse response, bool notFoundIsAbsence)
+    internal static Outcome Classify(HostHttpResponse response, bool isPostLookup)
     {
         int status = response.StatusCode;
         if (status == 200)
         {
             if (response.Body is null || response.Body.Length > SdkLimits.MaximumMetadataBytes)
-                return new Outcome(null, Failed("too-large", "The response exceeds the metadata size limit.", status), false);
+                return new Outcome(null, Failed("too-large", "The response exceeds the metadata size limit.", status));
             string? mediaType = MediaType(response.Headers);
             if (mediaType is not null && !AcceptedMediaTypes.Contains(mediaType, StringComparer.OrdinalIgnoreCase))
-                return new Outcome(null, Failed("not-json", "The response is not JSON.", status), false);
+                return new Outcome(null, Failed("not-json", "The response is not JSON.", status));
             ReadOnlySpan<byte> body = Trim(response.Body);
             if (body.Length > 0 && body[0] != (byte)'[' && body[0] != (byte)'{')
             {
                 // An XML error page from a site that wants authentication is an access problem, any other page is not JSON.
                 if (Encoding.UTF8.GetString(body[..Math.Min(body.Length, 4096)]).Contains("missing authentication", StringComparison.OrdinalIgnoreCase))
-                    return new Outcome(null, Failed("access-denied", "The provider requires authentication.", status), false);
-                return new Outcome(null, Failed("not-json", "The response is not JSON.", status), false);
+                    return new Outcome(null, Failed("access-denied", "The provider requires authentication.", status));
+                return new Outcome(null, Failed("not-json", "The response is not JSON.", status));
             }
-            return new Outcome(null, null, false);
+            return new Outcome(null, null);
         }
         switch (status)
         {
-            case 404:
-                return notFoundIsAbsence ? new Outcome(null, null, true) : new Outcome(null, Failed("not-found", "The provider did not find the requested resource.", status), false);
+            // A successful empty DAPI result establishes absence. Single-post 404s fall through to http-404.
+            case 404 when !isPostLookup:
+                return new Outcome(null, Failed("not-found", "The provider did not find the requested resource.", status));
             case 410:
-                return notFoundIsAbsence ? new Outcome(null, Failed("http-410", "The provider returned HTTP 410.", status), false)
-                    : new Outcome(null, Failed("page-limit", "The provider does not serve this page.", status), false);
+                return isPostLookup ? new Outcome(null, Failed("http-410", "The provider returned HTTP 410.", status))
+                    : new Outcome(null, Failed("page-limit", "The provider does not serve this page.", status));
             case 429:
-                return new Outcome(new HostHttpDeferred(RetryAt(response.Headers, DefaultThrottleSeconds), "provider-throttled", status), null, false);
+                return new Outcome(new HostHttpDeferred(RetryAt(response.Headers, DefaultThrottleSeconds), "provider-throttled", status), null);
             case 502:
             case 503:
-                return new Outcome(new HostHttpDeferred(RetryAt(response.Headers, DefaultUnavailableSeconds), "provider-unavailable", status), null, false);
+                return new Outcome(new HostHttpDeferred(RetryAt(response.Headers, DefaultUnavailableSeconds), "provider-unavailable", status), null);
             case 401:
             case 403:
-                return new Outcome(null, Failed("access-denied", "The provider denied access to this request.", status), false);
+                return new Outcome(null, Failed("access-denied", "The provider denied access to this request.", status));
             case >= 300 and < 400:
-                return new Outcome(null, Failed("redirect", "The provider answered with a redirect, which is not followed.", status), false);
+                return new Outcome(null, Failed("redirect", "The provider answered with a redirect, which is not followed.", status));
             default:
-                return new Outcome(null, Failed("http-" + status.ToString(CultureInfo.InvariantCulture), "The provider returned an unexpected HTTP status.", status), false);
+                return new Outcome(null, Failed("http-" + status.ToString(CultureInfo.InvariantCulture), "The provider returned an unexpected HTTP status.", status));
         }
     }
 
