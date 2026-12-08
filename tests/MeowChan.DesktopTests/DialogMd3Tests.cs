@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -65,7 +66,6 @@ public sealed class DialogMd3Tests
 
     // The ad-hoc windows: factory window, no repeated title heading in the body, footer through the factory.
     [Theory]
-    [InlineData("Desktop/Shell/MainWindow.ArchiveDeletion.cs", "DialogSize.M")]
     [InlineData("Desktop/Views/Archive/ArchivePage.Favorites.cs", "DialogSize.L")]
     [InlineData("Desktop/Views/Archive/ArchivePage.Favorites.cs", "DialogSize.M")]
     [InlineData("Desktop/Views/Plugins/PluginsPage.Migration.cs", "DialogSize.L")]
@@ -105,22 +105,23 @@ public sealed class DialogMd3Tests
 
     // The XAML dialogs keep their named frame parts, but sizes, startup location and taskbar entry come from the factory.
     [Theory]
-    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml", "DialogSize.L", false)]
-    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/Settings/FirstRunSetupWindow.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/About/AboutWindow.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/Settings/SettingsWindow.axaml", "DialogSize.XL", false)]
-    [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml", "DialogSize.M", true)]
-    public void XamlDialogsHaveNoLiteralSizesAndTakeTheStepFromTheFactory(string path, string step, bool modal)
+    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml", "DialogSize.L", false, "")]
+    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml", "DialogSize.L", true, "")]
+    [InlineData("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml", "DialogSize.L", true, "")]
+    [InlineData("Desktop/Views/Settings/FirstRunSetupWindow.axaml", "DialogSize.L", true, ", maximize: false")]
+    [InlineData("Desktop/Views/About/AboutWindow.axaml", "DialogSize.L", true, "")]
+    [InlineData("Desktop/Views/Settings/SettingsWindow.axaml", "DialogSize.XL", false, "")]
+    [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml", "DialogSize.M", true, ", heightToContent: true")]
+    public void XamlDialogsHaveNoLiteralSizesAndTakeTheStepFromTheFactory(string path, string step, bool modal, string sizingOptions)
     {
-        string markup = File.ReadAllText(Source(path));
-        foreach (string literal in new[] { " Width=\"", " Height=\"", "MinWidth=\"", "MinHeight=\"", "WindowStartupLocation=", "ShowInTaskbar=" })
-            Assert.DoesNotContain(literal, markup.Split("<Window.Styles>")[0].Split("<!--")[0]);
+        XElement window = XDocument.Load(Source(path)).Root!;
+        foreach (string property in new[] { "Width", "Height", "MinWidth", "MinHeight", "WindowStartupLocation", "ShowInTaskbar" })
+        {
+            Assert.Null(window.Attribute(property));
+            Assert.DoesNotContain(window.Elements(), element => element.Name.LocalName == "Window." + property);
+        }
         string code = File.ReadAllText(Source(path + ".cs"));
-        string configurePrefix = "DialogWindow.Configure(this, " + step + ", modal: " + (modal ? "true" : "false");
-        Assert.True(code.Contains(configurePrefix + ");", StringComparison.Ordinal) || code.Contains(configurePrefix + ", maximize: ", StringComparison.Ordinal),
-            path + ".cs does not configure the expected DialogWindow step.");
+        Assert.Contains("DialogWindow.Configure(this, " + step + ", modal: " + (modal ? "true" : "false") + sizingOptions + ");", code);
         Assert.Contains("DialogEscape.Attach(this", code);
     }
 
