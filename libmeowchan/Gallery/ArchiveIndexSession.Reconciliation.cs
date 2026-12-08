@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.Gallery;
 
@@ -18,8 +20,10 @@ internal readonly record struct ArchiveIndexWork(long FullBuilds, long CatalogPa
 
 internal sealed partial class ArchiveIndexSession
 {
+    internal const string ReconciliationPhase = "archive.reconciliation";
+    internal const string ManifestCheckPhase = "archive.reconciliation.manifests";
+    internal const int ManifestChecksPerPoll = 64;
     private const int BatchSize = ArchiveReader.MediaIndexPageSize;
-    private const int ManifestChecksPerPoll = 64;
     private const int MinProbeSeconds = 2;
     private const int MaxProbeSeconds = 30;
 
@@ -105,6 +109,9 @@ internal sealed partial class ArchiveIndexSession
 
     private async Task ReconcileCoreAsync(bool external, IndexContext context, CatalogVersion version)
     {
+        bool measure = PerformanceDiagnostics.Enabled;
+        using var reconciliation = measure ? PerformanceDiagnostics.Measure(ReconciliationPhase) : default;
+        long? cpuStart = measure ? ReadThreadCpuNanoseconds() : null;
         HashSet<ResourceId> affected;
         lock (_gate)
         {
@@ -116,6 +123,7 @@ internal sealed partial class ArchiveIndexSession
         if (_projection is not { } projection || !context.DatabaseExists)
         {
             if (external) BackOffProbe();
+            RecordThreadCpu(ReconciliationPhase, cpuStart);
             return;
         }
 
@@ -124,17 +132,26 @@ internal sealed partial class ArchiveIndexSession
             if (external || affected.Count != 0) _manifests.Invalidate();
             if (external)
             {
-                AddManifestChanges(projection, affected);
+                using (measure ? PerformanceDiagnostics.Measure(ManifestCheckPhase) : default)
+                {
+                    long? manifestCpuStart = measure ? ReadThreadCpuNanoseconds() : null;
+                    try { AddManifestChanges(projection, affected); }
+                    finally { RecordThreadCpu(ManifestCheckPhase, manifestCpuStart); }
+                }
                 // File timestamps can lag on some filesystems. Recheck a bounded page even
                 // when the database and WAL have reported the same identity for a long time.
                 if (_catalogSweep != null || !version.CanVerify || version != _checkedVersion
                     || Stopwatch.GetElapsedTime(_lastCatalogCheck) >= TimeSpan.FromMinutes(10))
+                {
+                    cpuStart = null;
                     await ReadCatalogChangesAsync(projection, version, affected).ConfigureAwait(false);
+                }
             }
 
             ArchiveIndexProjection next = projection;
             if (affected.Count != 0)
             {
+                cpuStart = null;
                 await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
                 var blocks = projection.ById.ToBuilder();
                 foreach (ResourceId[] ids in affected.Chunk(BatchSize))
@@ -175,7 +192,29 @@ internal sealed partial class ArchiveIndexSession
             MarkDirty(affected);
             throw;
         }
+        finally { RecordThreadCpu(ReconciliationPhase, cpuStart); }
     }
+
+    // The usual idle pass is synchronous. Passes that can await keep their wall timings, since a continuation
+    // can land on another pool thread. The synchronous manifest timing remains available in either case.
+    private static void RecordThreadCpu(string phase, long? start)
+    {
+        if (start is { } before && ReadThreadCpuNanoseconds() is { } after)
+            PerformanceDiagnostics.Record(phase, "cpu-ns", value: after - before);
+    }
+
+    private static long? ReadThreadCpuNanoseconds()
+    {
+        const int ThreadCpuClock = 3; // Linux CLOCK_THREAD_CPUTIME_ID
+        return OperatingSystem.IsLinux() && Environment.Is64BitProcess && ReadClock(ThreadCpuClock, out CpuTime time) == 0
+            ? time.Seconds * 1_000_000_000L + time.Nanoseconds : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CpuTime { internal long Seconds; internal long Nanoseconds; }
+
+    [DllImport("libc", EntryPoint = "clock_gettime")]
+    private static extern int ReadClock(int clock, out CpuTime time);
 
     private void AddManifestChanges(ArchiveIndexProjection projection, HashSet<ResourceId> affected)
     {
