@@ -1184,6 +1184,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     internal int MediaRequestGeneration => _request;
 
+    // Hide the pixels during revalidation so an allowed still can keep its decode and tag panel.
+    internal bool WithholdImageForContentRefresh()
+    {
+        if (_entry?.Kind != SavedMediaKind.Image || _image.Source is null || _gif is not null) return false;
+        _viewport.Opacity = 0;
+        return true;
+    }
+
+    internal void RevealImageAfterContentRefresh() => _viewport.Opacity = 1;
+
     // Capture expectedRequestGeneration before asynchronous shell resolution. Admission
     // and native retirement happen synchronously; only the guarded UI teardown awaits.
     internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null, bool showDiagnosis = false, string? displayReason = null)

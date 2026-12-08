@@ -66,6 +66,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _downloadAll = new() { Name = DownloadAllName };
     private readonly Button _downloadPage = new() { Name = DownloadPageName, Classes = { "booru-search-action" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _bulkHost = new() { Name = BulkStatusName, Classes = { "workspace-status" }, IsVisible = false };
+    private long? _renderedBulkOperationId;
     private readonly TextBlock _bulkText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _portabilityNotice = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border _portabilityHost = new() { Classes = { "workspace-status", "workspace-status-warning" }, IsVisible = false };
@@ -219,8 +220,8 @@ internal sealed partial class BooruWorkbenchView
             Children = { _bulkText, _downloadAll, _downloadPage }
         };
         AutomationProperties.SetLiveSetting(_bulkText, AutomationLiveSetting.Polite);
-        _downloadAll.Click += (_, _) => CancelCurrentBulk(pageOnly: false);
-        _downloadPage.Click += (_, _) => CancelCurrentBulk(pageOnly: true);
+        _downloadAll.Click += (_, _) => StopRenderedBulk(pageOnly: false);
+        _downloadPage.Click += (_, _) => StopRenderedBulk(pageOnly: true);
         _searchNotices.Children.AddRange([_portabilityHost, _bulkHost]);
         return _searchNotices;
     }
@@ -1004,6 +1005,7 @@ internal sealed partial class BooruWorkbenchView
         BooruBulkView bulk = model.Bulk;
         bool belongsToTab = bulk.TabId == tabs.ActiveId && bulk.Scope == (view.ProviderId, view.InstanceId);
         bool running = bulk.IsRunning && belongsToTab;
+        _renderedBulkOperationId = running ? bulk.OperationId : null;
         bool runningAll = running && !bulk.PageOnly;
         bool runningPage = running && bulk.PageOnly;
         string stop = Texts.T("booru.bulk.stop");
@@ -1046,6 +1048,11 @@ internal sealed partial class BooruWorkbenchView
         if (bulk.HiddenCount > 0) _bulkText.Text += " " + Texts.T("booru.content.hidden", bulk.HiddenCount);
         ApplyTone(_bulkHost, bulk.End is BooruBulkEnd.Blocked or BooruBulkEnd.Canceled || bulk.Failed > 0 ? BooruNoticeKind.Warning : BooruNoticeKind.Info);
     }
+    private void StopRenderedBulk(bool pageOnly)
+    {
+        if (_renderedBulkOperationId is { } operationId) CancelCurrentBulk(pageOnly, operationId);
+    }
+
     private void RenderStopButton(Button button, bool visible, string label, string? command = null)
     {
         bool hadFocus = button.IsFocused;
@@ -1062,15 +1069,14 @@ internal sealed partial class BooruWorkbenchView
             FocusSearchInput();
     }
 
-    private bool CancelCurrentBulk(bool pageOnly)
+    private bool CancelCurrentBulk(bool pageOnly, long? operationId = null)
     {
         if (!IsCurrentSearchSurface()) return false;
         BooruSearchView view = _model.Search.View;
         BooruBulkView bulk = _model.Search.Bulk;
         if (!bulk.IsRunning || bulk.TabId != SearchTabs.ActiveId || bulk.Scope != (view.ProviderId, view.InstanceId)
             || bulk.PageOnly != pageOnly) return false;
-        _model.Search.CancelBulk(bulk.TabId);
-        return true;
+        return _model.Search.CancelBulk(bulk.TabId, operationId ?? bulk.OperationId);
     }
 
 }

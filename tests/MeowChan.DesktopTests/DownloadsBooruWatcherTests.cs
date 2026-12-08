@@ -660,17 +660,21 @@ public sealed class DownloadsBooruWatcherTests
 
         actions = OpenBooruWatcherCardMenu(page, watcherId);
         MenuItem retiredCopy = WatcherMenuItem(actions, BooruWorkbenchView.MenuCopyLink);
+        var oldCopyCommand = Assert.IsAssignableFrom<System.Windows.Input.ICommand>(retiredCopy.Command);
+        Assert.True(oldCopyCommand.CanExecute(retiredCopy.CommandParameter));
         await ReclassifyAsync("42");
         await BooruTestSupport.WaitAsync(() => !actions.IsOpen && page.Model.Watchers.View.Rows.Any(row => row.Watcher.LatestPostId == "41"),
             "the old popup to close and the new latest finding to publish");
-        Assert.False(retiredCopy.Command!.CanExecute(retiredCopy.CommandParameter));
+        Assert.False(oldCopyCommand.CanExecute(retiredCopy.CommandParameter));
         BooruWatcherView refreshed = Assert.Single(page.Model.Watchers.View.Rows).Watcher;
         Assert.Equal((1, "41"), (refreshed.HitCount, refreshed.LatestPostId));
         Assert.DoesNotContain("42", footer.Text!);
         Assert.Same(before, content.Snapshot);
         actions = OpenBooruWatcherCardMenu(page, watcherId);
         ContextGestures.Click(WatcherMenuItem(actions, BooruWorkbenchView.MenuCopyLink));
-        Assert.Equal("https://danbooru.donmai.us/posts/41", await window.Clipboard!.TryGetTextAsync());
+        await BooruCompositionHostTests.WaitAsync(
+            async () => await window.Clipboard!.TryGetTextAsync() == "https://danbooru.donmai.us/posts/41",
+            "the copy of the remaining allowed finding");
 
         BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
         content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
@@ -692,12 +696,23 @@ public sealed class DownloadsBooruWatcherTests
 
     private static ContextMenu OpenBooruWatcherCardMenu(BooruPage page, string watcherId)
     {
-        Border card = Assert.Single(page.GetVisualDescendants().OfType<Border>(),
+        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(page));
+        Button? trigger = null;
+        // A findings refresh replaces the card. Resolve the trigger after UI jobs and layout have run.
+        BooruComponentDispatcher.WaitUntil(() =>
+        {
+            ContextGestures.Settle(root);
+            trigger = page.GetVisualDescendants().OfType<Button>().SingleOrDefault(
+                candidate => candidate.Name == "BooruWatcherActions:" + watcherId && candidate.IsEffectivelyVisible);
+            if (trigger is null) return false;
+            trigger.BringIntoView();
+            root.UpdateLayout();
+            return ReferenceEquals(TopLevel.GetTopLevel(trigger), root) && trigger.Bounds.Width > 0 && trigger.Bounds.Height > 0;
+        }, "the current watcher menu button to be arranged");
+        Button current = Assert.IsType<Button>(trigger);
+        Border card = Assert.Single(current.GetVisualAncestors().OfType<Border>(),
             candidate => candidate.Name == "BooruWatcher:" + watcherId && candidate.IsEffectivelyVisible);
-        Button trigger = Assert.Single(card.GetVisualDescendants().OfType<Button>(),
-            candidate => candidate.Name == "BooruWatcherActions:" + watcherId && candidate.IsEffectivelyVisible);
-        trigger.BringIntoView();
-        ContextGestures.Click(trigger);
+        ContextGestures.Click(current);
         ContextMenu menu = Assert.IsType<ContextMenu>(card.ContextMenu);
         Assert.True(menu.IsOpen);
         PopupContentAssertions.Rendered(menu, "Booru watcher actions");
