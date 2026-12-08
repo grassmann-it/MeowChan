@@ -39,6 +39,7 @@ internal sealed partial class BooruWorkbenchView
 {
     internal const string RefreshSearchCommand = "booru.search.refresh";
     private readonly Button _refresh = new() { Name = "BooruRefresh", Classes = { "icon-square" } };
+    private readonly Border _refreshSlot = new();
     private readonly Border _navigationSlot = new() { Name = "BooruNavigationSlot" };
     private readonly Border _viewSlot = new() { Name = "BooruViewSlot" };
     private readonly StackPanel _resultSlots = new() { Name = "BooruResultSlots", Orientation = Orientation.Horizontal };
@@ -109,7 +110,8 @@ internal sealed partial class BooruWorkbenchView
         _viewBar.HorizontalAlignment = HorizontalAlignment.Right;
         _viewBar.VerticalAlignment = VerticalAlignment.Center;
         _viewSlot.Child = _viewBar;
-        _resultSlots.Children.AddRange([_refresh, _selectionSlot, _navigationSlot, _viewSlot]);
+        _refreshSlot.Child = _refresh;
+        _resultSlots.Children.AddRange([_refreshSlot, _selectionSlot, _navigationSlot, _viewSlot]);
         _inlineToolbarFocus = PointerFocusReclaim.Attach(_resultSlots, FocusGalleryStage);
     }
 
@@ -336,9 +338,11 @@ internal sealed partial class BooruWorkbenchView
         _pageStepper.Jump += page => OpenActions.Start(() => GoToPageAsync(page), "booru.page.jump");
         _pageStepper.EvaluateJump = text =>
         {
-            if (!IsCurrentSearchSurface() || !CanPage(_model.Search.View) || _model.Search.IsPaused)
+            BooruSearchView view = _model.Search.View;
+            if (view.IsBusy) return (null, null);
+            if (!IsCurrentSearchSurface() || !CanPage(view) || _model.Search.PauseEnd(view) is not null)
                 return (null, Texts.T("booru.pageJump.unavailable"));
-            BooruPageJumpEvaluation result = EvaluateJump(text, _model.Search.View);
+            BooruPageJumpEvaluation result = EvaluateJump(text, view);
             return (result.TargetPage, JumpFeedbackText(result));
         };
         _itemStepper.Step += MoveItem;
@@ -445,6 +449,7 @@ internal sealed partial class BooruWorkbenchView
             else FocusSearchInput();
         }
         _pageStepper.IsVisible = _canPage;
+        _refresh.IsVisible = view.ExecutedQuery is not null || view.ExecutedPostId is not null;
         _refresh.IsEnabled = CanRefreshSearch(view);
         string refresh = CommandCatalog.Label(RefreshSearchCommand);
         ToolTip.SetTip(_refresh, refresh);

@@ -18,7 +18,7 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruSearchTabsViewToggleTests
 {
     [Fact]
-    public void EmptyTabKeepsRefreshAndShowsViewChoicesAfterSearching() => BooruComponentDispatcher.Run(() =>
+    public void EmptyTabShowsRefreshAndViewChoicesOnlyAfterSearching() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -30,7 +30,7 @@ public sealed class BooruSearchTabsViewToggleTests
             window.Show();
             ContextGestures.Settle(window);
             Button refresh = SidePanelDesignTests.ById<Button>(page, "BooruRefresh");
-            Assert.True(refresh.IsEffectivelyVisible);
+            Assert.False(refresh.IsEffectivelyVisible);
             Assert.False(refresh.IsEnabled);
             Assert.False(page.View.ViewToggle.IsEffectivelyVisible);
 

@@ -273,7 +273,7 @@ internal sealed partial class BooruWorkbenchView
             _view._detailsLabel.ShowLabel = _searchTier < IconDetailsTier;
             _view._mediaToggle.Width = _searchTier < IconDetailsTier ? detailsText : h;
 
-            _view._refresh.Width = h;
+            _view._refreshSlot.Width = _view._refresh.Width = h;
             _view._pager.Spacing = ToolbarGap;
         }
 

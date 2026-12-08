@@ -267,7 +267,7 @@ internal static class BooruText
             "booru.ui.tab.search", "booru.ui.tab.watchers", "booru.ui.tab.watchers.one",
             "booru.ui.mode.label", "booru.ui.mode.tags", "booru.ui.mode.post",
             "booru.ui.input.label", "booru.ui.input.placeholder.tags", "booru.ui.input.placeholder.post", "booru.ui.search",
-            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint.tagLimit",
+            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.search.refresh", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint.tagLimit",
             "booru.ui.query.hint.philomena", "booru.ui.query.aibooruGeneralOnly", "booru.ui.post.sent",
             "booru.ui.page.jump", "booru.ui.page.loadMore", "booru.ui.page.providerLimit",
             "booru.ui.page.previous", "booru.ui.page.next", "booru.ui.page.limit",
