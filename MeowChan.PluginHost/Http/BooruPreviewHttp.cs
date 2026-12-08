@@ -426,21 +426,13 @@ public sealed partial class BooruPreviewHttp : IDisposable
         DateTimeOffset freshUntil = _providerFreshness
             ? DerpibooruHttpCache.FreshUntil(response, _clock.GetUtcNow()) : DateTimeOffset.MaxValue;
         HttpContent content = response.Content;
-        if (content.Headers.ContentLength is long length && (length <= 0 || length > maximumBytes)) return default;
-        if (content.Headers.ContentEncoding.Any(encoding => !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+        long? length = content.Headers.ContentLength;
+        if (length <= 0 || length > maximumBytes) return default;
+        if (!PooledMetadataBuffer.HasIdentityEncoding(content.Headers.ContentEncoding))
             return default;
         await using Stream body = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using MemoryStream buffer = new();
-        byte[] chunk = new byte[16 * 1024];
-        while (true)
-        {
-            int read = await body.ReadAsync(chunk, token).ConfigureAwait(false);
-            if (read == 0) break;
-            if (buffer.Length + read > maximumBytes) return default;
-            buffer.Write(chunk, 0, read);
-        }
-        byte[] bytes = buffer.ToArray();
-        return LooksLikeImage(bytes) ? (bytes, freshUntil) : default;
+        byte[]? bytes = await PooledMetadataBuffer.ReadIdentityAsync(body, length, maximumBytes, token).ConfigureAwait(false);
+        return bytes != null && LooksLikeImage(bytes) ? (bytes, freshUntil) : default;
 
         Task<HttpResponseMessage> Send()
         {
