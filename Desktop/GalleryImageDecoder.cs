@@ -175,9 +175,11 @@ internal static class GalleryImageDecoder
 
     // Preserve InvalidDataException for existing decoder callers. The viewer only shows details inline for
     // errors created here from a localized template and a configured number, not arbitrary codec errors.
-    internal static InvalidDataException LimitError(string key, int value)
+    internal static InvalidDataException LimitError(string key, int value) => LimitError(Localization.Texts.T(key, value));
+
+    internal static InvalidDataException LimitError(string message)
     {
-        InvalidDataException error = new(Localization.Texts.T(key, value));
+        InvalidDataException error = new(message);
         error.Data[UserVisibleLimit] = true;
         return error;
     }

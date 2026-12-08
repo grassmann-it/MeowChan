@@ -279,7 +279,7 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal(Texts.T("booru.ui.post.title", "102"), ById<TextBlock>(sidebar, "BooruMediaTitle").Text);
         // Variante A, §1: “Die Fakten stehen in der Infoleiste unten.”
         Assert.Equal("0", ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
-        Assert.Contains("2", AutomationProperties.GetName(ById<TextBlock>(sidebar, "BooruMediaPosition")));
+        Assert.Equal("2/2", ById<TextBlock>(view, "BooruItemStepperValue").Text);
         Assert.True(ById<CheckBox>(Hit(view, "101"), "BooruSelect:101").IsChecked);
         Assert.False(ById<CheckBox>(Hit(view, "102"), "BooruSelect:102").IsChecked);
         Image preview = ById<Image>(sidebar, "BooruMediaPreview");
@@ -991,12 +991,12 @@ public sealed class BooruMediaSidebarTests
         Control tags = ById<Control>(sidebar, "BooruMediaTags");
         Control media = ById<Control>(sidebar, "BooruMediaOpenGallery");
         Control close = ById<Control>(sidebar, "BooruMediaClose");
-        TextBlock position = ById<TextBlock>(sidebar, "BooruMediaPosition");
-        Assert.Equal("1/2", position.Text);
+        TextBlock title = ById<TextBlock>(sidebar, "BooruMediaTitle");
+        Assert.Equal(Texts.T("booru.ui.post.title", "101"), title.Text);
         Assert.Contains("101.png", AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaFile")));
         Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaSize")));
-        Assert.Equal(In(ById<TextBlock>(sidebar, "BooruMediaTitle"), sidebar).Center.Y, In(position, sidebar).Center.Y, precision: 0);
-        Assert.True(In(position, sidebar).Bottom <= In(media, sidebar).Top);
+        Assert.Equal(In(sidebar.Select, sidebar).Center.Y, In(title, sidebar).Center.Y, precision: 0);
+        Assert.True(In(title, sidebar).Bottom <= In(media, sidebar).Top);
         Assert.True(In(media, sidebar).Height > 0);
         Assert.True(In(media, sidebar).Bottom <= In(actions, sidebar).Top);
         // booru-design-final 3.3: the facts (fixed height) come before the source tags, which take the rest and scroll alone.
@@ -1088,18 +1088,18 @@ public sealed class BooruMediaSidebarTests
         BooruMediaSidebar sidebar = Sidebar(view);
         Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
         TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
-        TextBlock position = ById<TextBlock>(header, "BooruMediaPosition");
+        Assert.Equal("1/2", ById<TextBlock>(view, "BooruItemStepperValue").Text);
         foreach (int width in new[] { 240, 320, 400, 560, 900 })
         {
             view.ApplyMediaSidebarWidthForTests(width);
             Settle(window);
             Assert.Equal(32, header.Bounds.Height);
-            Assert.Equal("1/2", position.Text);
+            Assert.Contains("101", title.Text);
             double center = In(sidebar.Select, header).Center.Y;
-            Assert.All(new Control[] { title, position, sidebar.Close },
+            Assert.All(new Control[] { title, sidebar.Close },
                 control => Assert.Equal(center, In(control, header).Center.Y, precision: 0));
             Assert.True(In(sidebar.Select, header).Right < In(title, header).Left);
-            Assert.True(In(title, header).Right < In(position, header).Left);
+            Assert.True(In(title, header).Right <= In(sidebar.Close, header).Left);
             Assert.Equal(header.Bounds.Width, In(sidebar.Close, header).Right, precision: 0);
         }
         Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));

@@ -49,7 +49,7 @@ internal static class BooruResultViewerChecks
             Require(localTools.Length == 0, "Local-original gallery tools leaked into the Booru preview: " + string.Join(", ", localTools));
             Require(h.Queue.Loads.Count == 0 && h.Search.Requests == 1 && h.Previews.Requests == 2,
                 "Opening the preview fetched an original or repeated a provider request.");
-            Require(Find<TextBlock>(viewer, "BooruViewerPosition").Text == "Post 1 of 3"
+            Require(Find<TextBlock>(viewer, "BooruViewerItemStepperValue").Text == "1/3"
                 && Find<Button>(viewer, "BooruViewerOpenPost").IsVisible
                 && Find<Button>(viewer, "BooruViewerFullscreen").IsVisible
                 && Find<BooruGalleryTags>(viewer, "BooruGalleryTags").GetVisualDescendants()

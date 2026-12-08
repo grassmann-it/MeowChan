@@ -44,7 +44,7 @@ internal static class BooruTilePreferences
     };
 }
 
-/// <summary>Square Booru slots use the Media grid's small, default and large widths.</summary>
+/// <summary>Square Booru slots use the Media grid's small, default and large widths as their minimums.</summary>
 internal static class BooruTileMetrics
 {
     /// <summary>The border of the card style on each side, in dip.</summary>
@@ -91,44 +91,86 @@ internal static class BooruTileMetrics
 }
 
 /// <summary>
-/// The panel reserves square slots before measuring its children. <see cref="Columns"/> is the count used by the arrow keys.
+/// The panel fits square tiles to the viewport and balances rows so a short last row can fill the width too.
 /// </summary>
 internal sealed class BooruTilePanel : Panel
 {
-    internal static readonly StyledProperty<double> ColumnWidthProperty =
-        AvaloniaProperty.Register<BooruTilePanel, double>(nameof(ColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
+    private const double MaximumColumnWidthFactor = 2.25;
+    private double _measuredWidth;
 
-    /// <summary>The selected column width. A single column can shrink to fit a narrower surface.</summary>
-    internal double ColumnWidth { get => GetValue(ColumnWidthProperty); set => SetValue(ColumnWidthProperty, value); }
+    internal static readonly StyledProperty<double> MinimumColumnWidthProperty =
+        AvaloniaProperty.Register<BooruTilePanel, double>(nameof(MinimumColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
 
-    /// <summary>The number of columns of the last layout (1 before the first).</summary>
-    internal int Columns { get; private set; } = 1;
+    /// <summary>The width that determines how many columns fit. A single column can shrink to fit a narrower surface.</summary>
+    internal double MinimumColumnWidth { get => GetValue(MinimumColumnWidthProperty); set => SetValue(MinimumColumnWidthProperty, value); }
 
-    static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(ColumnWidthProperty);
+    /// <summary>A full results page with several tiles also fills the width when all tiles fit in one row.</summary>
+    internal bool FillSingleRow { get; init; }
 
-    private double TileEdge(double width) => double.IsFinite(width) ? Math.Clamp(width, 0, ColumnWidth) : ColumnWidth;
+    static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(MinimumColumnWidthProperty);
 
     protected override Size MeasureOverride(Size availableSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
-        Columns = BooruTileMetrics.Columns(availableSize.Width, ColumnWidth);
-        double edge = TileEdge(availableSize.Width);
-        Size slot = new(edge, edge);
-        foreach (Control child in Children) child.Measure(slot);
-        int rows = (Children.Count + Columns - 1) / Columns;
-        double height = rows * edge + Math.Max(0, rows - 1) * BooruTileMetrics.Spacing;
-        return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : edge, height);
+        _measuredWidth = double.IsFinite(availableSize.Width) ? availableSize.Width : MinimumColumnWidth;
+        return new Size(_measuredWidth, LayoutTiles(_measuredWidth, arrange: false));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
-        Columns = BooruTileMetrics.Columns(finalSize.Width, ColumnWidth);
-        double edge = TileEdge(finalSize.Width);
-        double stride = edge + BooruTileMetrics.Spacing;
-        for (int index = 0; index < Children.Count; index++)
-            Children[index].Arrange(new Rect(index % Columns * stride, index / Columns * stride, edge, edge));
+        // The parent allocated the height of the measured rows. Keep their column breaks even if arrange supplies a different width.
+        double scale = _measuredWidth > 0 ? Math.Min(1, finalSize.Width / _measuredWidth) : 1;
+        LayoutTiles(_measuredWidth, arrange: true, scale);
         return finalSize;
+    }
+
+    private double LayoutTiles(double width, bool arrange, double scale = 1)
+    {
+        int count = Children.Count;
+        if (count == 0) return 0;
+        const double spacing = BooruTileMetrics.Spacing;
+        int columns = BooruTileMetrics.Columns(width, MinimumColumnWidth);
+        int rows = (count - 1) / columns + 1;
+        int tilesPerRow = count / rows;
+        int longerRows = count % rows;
+        double top = 0;
+        int index = 0;
+        for (int row = 0; row < rows; row++)
+        {
+            int tiles = tilesPerRow + (row < longerRows ? 1 : 0);
+            // Sparse pages and single hits keep the usual tile size when they form one row.
+            int slots = rows == 1 && (!FillSingleRow || count == 1) ? columns : tiles;
+            double edge = Math.Min((width - spacing * (slots - 1)) / slots, MinimumColumnWidth * MaximumColumnWidthFactor);
+            for (int column = 0; column < tiles; column++, index++)
+            {
+                Control child = Children[index];
+                if (arrange) child.Arrange(new Rect(column * (edge + spacing) * scale, top * scale, edge * scale, edge * scale));
+                else child.Measure(new Size(edge, edge));
+            }
+            top += edge + spacing;
+        }
+        return top - spacing;
+    }
+
+    internal int AdjacentRowTile(int index, bool down)
+    {
+        if (index < 0 || index >= Children.Count) return -1;
+        int direction = down ? 1 : -1;
+        Rect origin = Children[index].Bounds;
+        int closest = index;
+        double distance = double.PositiveInfinity;
+        for (int candidate = index + direction; candidate >= 0 && candidate < Children.Count; candidate += direction)
+        {
+            Rect bounds = Children[candidate].Bounds;
+            if (bounds.Y == origin.Y) continue;
+            if (closest != index && bounds.Y != Children[closest].Bounds.Y) break;
+            double offset = Math.Abs(bounds.Center.X - origin.Center.X);
+            if (offset >= distance) continue;
+            closest = candidate;
+            distance = offset;
+        }
+        return closest;
     }
 }
 
@@ -163,6 +205,9 @@ internal sealed partial class BooruWorkbenchView
     private BooruTileInfo _tileInfo;
     private BooruTilePanel? _tiles;
     private readonly TileHoverPreview _tileHoverPreview = new();
+    private TopLevel? _gridPreviewScaleOwner;
+    private (double Width, double Scale, int BudgetMiB)? _gridPreviewLayout;
+    private IDisposable? _gridPreviewResize;
     private bool _syncingView;
 
     internal void ConfigureTileHoverPreview(bool enabled, int delayMilliseconds = Config.TileHoverDelayMillisecondsDefault,
@@ -278,7 +323,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderResultViewBar(BooruSearchView view)
     {
-        _viewBar.IsVisible = view.Rows.Any() || _pager.IsVisible;
+        _viewBar.IsVisible = !view.Rows.IsEmpty || CanPage(view);
         foreach ((ToggleButton button, ToolbarLabel content, string key) in ResultSegments())
         {
             string label = Texts.T(key);
@@ -296,8 +341,14 @@ internal sealed partial class BooruWorkbenchView
         Describe(_sizeLarge, "L", "media.layout.size.large");
         // Row 2 has no budget for the tile size: it is chosen in the view segments' context menu (booru-design-final 3.1).
         _sizeGroup.IsVisible = false;
-        _resultScroll.VerticalScrollBarVisibility = _resultView == BooruResultView.Gallery
-            ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+        // A fixed gutter keeps the viewport width stable when square rows cross the scrolling threshold.
+        _resultScroll.AllowAutoHide = _resultView != BooruResultView.Grid;
+        _resultScroll.VerticalScrollBarVisibility = _resultView switch
+        {
+            BooruResultView.Grid => ScrollBarVisibility.Visible,
+            BooruResultView.Gallery => ScrollBarVisibility.Hidden,
+            _ => ScrollBarVisibility.Auto
+        };
         SyncViewBar();
 
         // The letters S, M and L are the size marks themselves (the same in every language); the words are the tooltip and the accessible name.
@@ -325,6 +376,7 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>Builds the hits of <paramref name="view"/> into the results panel: the cards of the list, or the one tile panel.</summary>
     private void RebuildResults(BooruSearchView view, bool preserveFocus)
     {
+        ResetGridPreviewLayout();
         _tileHoverPreview.Clear();
         _resultMiddleClick.Cancel();
         if (_resultView == BooruResultView.Gallery && view.Rows.Any())
@@ -342,33 +394,100 @@ internal sealed partial class BooruWorkbenchView
             ApplyCursor();
             return;
         }
-        BooruTilePanel tiles = new() { Name = "BooruTiles", ColumnWidth = BooruTileMetrics.CellWidth(_tileSize) };
+        BooruTilePanel tiles = new()
+        {
+            Name = "BooruTiles",
+            MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize),
+            FillSingleRow = view.Rows.Length >= view.PagerLimits.PostsPerPage
+        };
         // The size keys and Ctrl+wheel answer only over these tiles (the handlers sit on the panel, which is made again with every rebuild).
         TileSizeInput.Install(tiles, TileSizeCommands.Media, () => _tileSize, ChooseTileSize);
         AutomationProperties.SetName(tiles, Texts.T("booru.ui.tile.listName"));
         AutomationProperties.SetControlTypeOverride(tiles, Avalonia.Automation.Peers.AutomationControlType.List);
         _tiles = tiles;
-        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        // A crop retains up to two square slots' worth of pixels for the hover preview.
-        int bytesPerSlotPixel = _tileFit == BooruTileFit.Crop ? 8 : 4;
-        double budget = Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576d;
-        double budgetEdge = Math.Floor(Math.Sqrt(budget / (view.Rows.Length * bytesPerSlotPixel)));
-        int decodeEdge = (int)Math.Min(Math.Ceiling(BooruTileMetrics.PictureSize(_tileSize) * scale), budgetEdge);
         RebuildPanel(_results, () =>
         {
-            foreach (Control tile in NumberHits(view.Rows.Select(row => CreateResultTile(row, BindResult(view, row), decodeEdge)).ToList())) tiles.Children.Add(tile);
+            foreach (Control tile in NumberHits(view.Rows.Select(row => CreateResultTile(row, BindResult(view, row))).ToList())) tiles.Children.Add(tile);
             return new List<Control> { tiles };
         }, preserveFocus: preserveFocus && !returningFromGallery, resultRevision: view.ResultRevision);
         ApplyCursor();
     }
 
-    private Control CreateResultTile(BooruResultRowView row, ResultActions result, int decodeEdge)
+    private void AttachGridPreviewLayout()
+    {
+        LayoutUpdated += OnGridPreviewLayoutChanged;
+        _gridPreviewScaleOwner = TopLevel.GetTopLevel(this);
+        if (_gridPreviewScaleOwner is not null) _gridPreviewScaleOwner.ScalingChanged += OnGridPreviewLayoutChanged;
+    }
+
+    private void DetachGridPreviewLayout()
+    {
+        LayoutUpdated -= OnGridPreviewLayoutChanged;
+        if (_gridPreviewScaleOwner is not null) _gridPreviewScaleOwner.ScalingChanged -= OnGridPreviewLayoutChanged;
+        _gridPreviewScaleOwner = null;
+        ResetGridPreviewLayout();
+    }
+
+    private void ResetGridPreviewLayout()
+    {
+        _gridPreviewResize?.Dispose();
+        _gridPreviewResize = null;
+        _gridPreviewLayout = null;
+    }
+
+    private void OnGridPreviewLayoutChanged(object? sender, EventArgs e)
+    {
+        if (_closed || _tiles is not { IsArrangeValid: true, Bounds.Width: > 0 } tiles) return;
+        var layout = (Width: tiles.Bounds.Width, Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
+            BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB);
+        if (_gridPreviewLayout == layout) return;
+        bool firstLayout = _gridPreviewLayout is null;
+        _gridPreviewLayout = layout;
+        if (firstLayout)
+        {
+            UpdateGridPreviewTargets(layout.Scale, layout.BudgetMiB);
+            return;
+        }
+
+        // Keep the existing bitmaps while a window or splitter drag changes the tile widths.
+        _gridPreviewResize?.Dispose();
+        _gridPreviewResize = DispatcherTimer.RunOnce(() =>
+        {
+            _gridPreviewResize = null;
+            UpdateGridPreviewTargets(layout.Scale, layout.BudgetMiB);
+        }, TimeSpan.FromMilliseconds(120));
+    }
+
+    private void UpdateGridPreviewTargets(double scale, int budgetMiB)
+    {
+        if (_resultPreviews.Count == 0) return;
+        // A crop retains up to two square slots' worth of pixels for the hover preview.
+        int bytesPerSlotPixel = _tileFit == BooruTileFit.Crop ? 8 : 4;
+        double budget = budgetMiB * 1048576d;
+        double budgetEdge = Math.Floor(Math.Sqrt(budget / (_resultPreviews.Count * bytesPerSlotPixel)));
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        foreach (var (post, preview) in _resultPreviews)
+        {
+            Rect bounds = preview.Frame.Bounds;
+            if (bounds.Width <= 0 || bounds.Height <= 0) continue;
+            int edge = (int)Math.Min(Math.Ceiling(Math.Max(bounds.Width, bounds.Height) * scale), budgetEdge);
+            ThumbnailTarget previous = preview.Target;
+            if (previous.Edge == edge) continue;
+            preview.Target = previous with { Edge = edge };
+            if (preview.Row is not { Preview: BooruPreviewState.Ready } row) continue;
+            _bitmaps.Remove((post, previous), out CachedBitmap? obsolete);
+            using (obsolete) BindPreviewBitmap(row, preview, limits);
+        }
+        PruneBitmaps();
+    }
+
+    private Control CreateResultTile(BooruResultRowView row, ResultActions result)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Template);
         BooruPostView post = row.Post;
         string postId = post.PostId;
         Stretch stretch = _tileFit == BooruTileFit.Crop ? Stretch.UniformToFill : Stretch.Uniform;
-        Border preview = CreatePreview(row, double.NaN, decodeEdge, stretch);
+        Border preview = CreatePreview(row, double.NaN, decodeEdge: 0, tileStretch: stretch);
         ResultPreview picturePreview = _resultPreviews[post.Identity];
         Func<Bitmap?> readThumbnail = () => result.IsCurrent()
             && _resultPreviews.TryGetValue(post.Identity, out ResultPreview? current) && ReferenceEquals(picturePreview, current)

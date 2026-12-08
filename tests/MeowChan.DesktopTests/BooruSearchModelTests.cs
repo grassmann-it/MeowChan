@@ -1,3 +1,4 @@
+using MeowChan.Booru;
 using MeowChan.PluginSdk;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
@@ -62,6 +63,95 @@ public sealed class BooruSearchModelTests : IDisposable
         await BooruTestSupport.SearchAsync(_model, "https://example.com/posts/12345", BooruInputMode.Tags);
         Assert.Equal(BooruInputIssue.PostLink, _model.View.Parsed.Issue);
         Assert.Equal(0, _h.ProviderRequests);
+    }
+
+    [Fact]
+    public async Task SubmitIsDiscardedIfItsTabChangesBeforeRequestAdmission()
+    {
+        _h.Serve();
+        _model.ReadPagerLimits = () =>
+        {
+            _model.Restore(null, 2);
+            _model.SetInput("new tab");
+            return BooruPagerLimits.Default;
+        };
+
+        await BooruTestSupport.SearchAsync(_model, "cat");
+
+        Assert.Empty(_h.Search.Searches);
+        Assert.Equal(2, _model.View.ResultRevision.TabId);
+        Assert.Equal("new tab", _model.View.Input);
+        Assert.Null(_model.View.ExecutedQuery);
+    }
+
+    [Fact]
+    public async Task PreviewBackoffAndRetryLimitSurviveATabSwitchAndResetOnRefresh()
+    {
+        _h.Serve(pages: 1, perPage: 1);
+        _h.Previews.OnPreview = _ => null;
+        _model.ReadPreviewRetryLimits = () => new(Retries: 2, BackoffSeconds: 3);
+        await BooruTestSupport.SearchAsync(_model, "cat");
+        await BooruTestSupport.SettleAsync(_model);
+        BooruPostKey post = Assert.Single(_model.View.Rows).Post.Identity;
+
+        _h.Clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.False(Request());
+        _h.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(Request());
+        await BooruTestSupport.SettleAsync(_model);
+        Assert.Equal(2, _h.Previews.Requests);
+
+        BooruSearchView saved = _model.View;
+        _model.Restore(null, 2);
+        _model.Restore(saved, 1);
+        _h.Clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.False(Request());
+        _h.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(Request());
+        await BooruTestSupport.SettleAsync(_model);
+        Assert.Equal(3, _h.Previews.Requests);
+
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.False(Request());
+        Assert.Equal(BooruPreviewState.Unavailable, Assert.Single(_model.View.Rows).Preview);
+        Assert.Equal(3, _h.Previews.Requests);
+
+        _h.Previews.OnPreview = _ => BooruUiFixtures.Png(101);
+        await _model.RefreshAsync();
+        await BooruTestSupport.SettleAsync(_model);
+        Assert.Equal(BooruPreviewState.Ready, Assert.Single(_model.View.Rows).Preview);
+        Assert.Equal(4, _h.Previews.Requests);
+
+        bool Request() => _model.RequestVisiblePreview(_model.View.ResultRevision, post);
+    }
+
+    [Fact]
+    public async Task APreviewDeferredByContentAuthorizationCanLoadWhenAllowedAgain()
+    {
+        _h.Serve(pages: 1, perPage: 1);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<byte[]?> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _h.Previews.OnPreviewAsync = (_, token) =>
+        {
+            started.TrySetResult();
+            return response.Task.WaitAsync(token);
+        };
+        await BooruTestSupport.SearchAsync(_model, "cat");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        _h.Queue.OnResolveContent = _ => null;
+        response.SetResult(BooruUiFixtures.Png(101));
+        await BooruTestSupport.SettleAsync(_model);
+        BooruResultRowView row = Assert.Single(_model.View.Rows);
+        Assert.Equal(BooruPreviewState.Pending, row.Preview);
+        Assert.Null(row.PreviewBytes);
+        Assert.False(_model.RequestVisiblePreview(_model.View.ResultRevision, row.Post.Identity));
+
+        _h.Queue.OnResolveContent = null;
+        Assert.True(_model.RequestVisiblePreview(_model.View.ResultRevision, row.Post.Identity));
+        await BooruTestSupport.SettleAsync(_model);
+        Assert.Equal(BooruPreviewState.Ready, Assert.Single(_model.View.Rows).Preview);
+        Assert.Equal(2, _h.Previews.Requests);
     }
 
     // ---- no hidden rating filter ------------------------------------------------------------------

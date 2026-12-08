@@ -9,6 +9,8 @@ using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
+using MeowChan.Desktop.Localization;
+using MeowChan.Booru;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -30,7 +32,9 @@ internal sealed partial class BooruWorkbenchView
     private string? _cursorPostId;
     private BooruResultView _galleryReturn = BooruResultView.List;
     // A page change backwards from the gallery shows the new page's last post (forwards: its first).
-    private bool _galleryEntryFromEnd;
+    private (BooruResultRevision Revision, int Page, bool FromEnd)? _galleryPageEntry;
+    private bool _galleryShown;
+    private (BooruResultRevision Revision, BooruPostKey Post)? _galleryPreviewTarget;
 
     /// <summary>The setting "largest gallery image" in MiB (read at each load); the default without a host.</summary>
     internal Func<int>? GallerySampleMiB { get; set; }
@@ -107,13 +111,68 @@ internal sealed partial class BooruWorkbenchView
             if (CurrentGalleryTarget(postId) is { } target) OpenResultViewer(target);
         };
         // The stage reports its picture and sample through the panel's refresh (the "Shown" fact of the Details panel).
-        _gallery.StageChanged = () => _mediaSidebar.FactsRefreshRequested?.Invoke();
+        _gallery.StageChanged = () =>
+        {
+            RequestGalleryPreview();
+            _mediaSidebar.FactsRefreshRequested?.Invoke();
+        };
+        _gallery.PreviewDecodeFailed = _model.Search.ReportPreviewDecodeFailure;
+        ThumbnailViewport.TrackWindow(_gallery, shown =>
+        {
+            _galleryShown = shown;
+            if (shown) RequestGalleryPreview();
+            else _galleryPreviewTarget = null;
+        }, resumeAfterInput: true);
+        _gallery.PageBoundary = GalleryPageBoundary;
+        _gallery.PageBoundaryConfirmed = direction =>
+            OpenActions.Start(() => GoToPageAsync(_model.Search.View.Page + direction), "booru.page.step");
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
         {
             if (e.Property == ScrollViewer.ViewportProperty) UpdateGalleryStageHeight();
         };
         _gallery.SizeChanged += (_, _) => UpdateGalleryStageHeight();
+    }
+
+    private BooruGalleryPageBoundary? GalleryPageBoundary(int direction)
+    {
+        BooruSearchView view = _model.Search.View;
+        if (!CanPage(view) || _gallery.CurrentPostId is not { } id || CurrentGalleryTarget(id) is null
+            || direction < 0 && view.Page == 1) return null;
+        if (direction > 0 && view.PageLimitReached) return new(PageLimitText(view), null);
+        if (direction > 0 && AtLastPage(view)) return new(Texts.T("booru.gallery.endCard.last"), null);
+        bool forward = direction > 0;
+        string title = Texts.T(forward ? "booru.gallery.endCard.end" : "booru.gallery.endCard.start", view.Page);
+        string? action = CanGoToPage(view, direction)
+            ? Texts.T(forward ? "booru.gallery.endCard.next" : "booru.gallery.endCard.previous", view.Page + direction)
+            : null;
+        return new(title, action);
+    }
+
+    private void RequestGalleryPreview()
+    {
+        if (!_galleryShown || _bitmapsHidden || !IsCurrentSearchSurface() || _resultView != BooruResultView.Gallery
+            || _gallery.CurrentPostId is not { } id || _gallery.TargetFor(id) is not { } result
+            || _model.Search.ResultRow(result) is not { } row)
+        {
+            _galleryPreviewTarget = null;
+            return;
+        }
+        RequestPanelPreview(ref _galleryPreviewTarget, result.Revision, row);
+    }
+
+    private void RequestPanelPreview(ref (BooruResultRevision Revision, BooruPostKey Post)? attempted,
+        BooruResultRevision revision, BooruResultRowView row)
+    {
+        var target = (revision, row.Post.Identity);
+        if (PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide)
+        {
+            attempted = null;
+            return;
+        }
+        if (attempted == target) return;
+        attempted = null;
+        if (AcceptVisiblePreview(revision, row)) attempted = target;
     }
 
     private BooruGallerySampleLimits ReadGallerySampleSettings() => BooruGallerySampleLimits.FromSettings(
@@ -150,6 +209,7 @@ internal sealed partial class BooruWorkbenchView
             _cursorPostId = postId;
             ApplyCursor();
             BooruSearchView view = _model.Search.View;
+            if (_resultView != BooruResultView.Gallery) RenderItemStepper(view);
             RenderSearchNotice(view, view.VisibleRows);
         }
         else if (!requestSidebarSample) return;
@@ -218,8 +278,14 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>The post the gallery shows: the cursor when it is on this page, else the first hit (the cursor follows).</summary>
     private string? ResolveGalleryPost(BooruSearchView view)
     {
+        if (!view.Rows.IsEmpty && _galleryPageEntry is { } entry && entry.Revision == view.ResultRevision
+            && entry.Page == view.Page)
+        {
+            _galleryPageEntry = null;
+            return _cursorPostId = (entry.FromEnd ? view.Rows[^1] : view.Rows[0]).Post.PostId;
+        }
         if (_cursorPostId is { } id && view.Rows.Any(row => row.Post.PostId == id)) return id;
-        _cursorPostId = view.Rows.IsEmpty ? null : (_galleryEntryFromEnd ? view.Rows[^1] : view.Rows[0]).Post.PostId;
+        _cursorPostId = view.Rows.IsEmpty ? null : view.Rows[0].Post.PostId;
         return _cursorPostId;
     }
 
@@ -230,7 +296,7 @@ internal sealed partial class BooruWorkbenchView
         _gallery.Show(visible, ResolveGalleryPost(visible), requestSample);
         if (!_applying)
         {
-            RenderPager(view);
+            RenderItemStepper(view);
             RenderGalleryActions(view);
             RenderSearchNotice(view, visible.Rows);
         }
@@ -255,11 +321,11 @@ internal sealed partial class BooruWorkbenchView
             && IsSearchItem(_tabs.SelectedItem) && _gallery.IsEffectivelyVisible) _gallery.FocusStage(WorkspaceFocusInput.Current);
     }
 
-    private async Task ChangePageAsync(int delta, bool fromPagerButton = false)
+    private async Task ChangePageAsync(int delta, bool fromPagerButton = false, BooruResultRevision? expected = null)
     {
         BooruSearchModel search = _model.Search;
-        int? tab = SearchTabs.ActiveId;
         BooruSearchView before = search.View;
+        if (expected is { } current && current != before.ResultRevision || !CanGoToPage(before, delta)) return;
         int page = before.Page + delta;
         TopLevel? topLevel = TopLevel.GetTopLevel(this);
         IFocusManager? focus = topLevel?.FocusManager;
@@ -267,13 +333,13 @@ internal sealed partial class BooruWorkbenchView
         bool fromStage = ReferenceEquals(origin, _gallery.Stage);
         bool focusMoved = false;
         topLevel?.AddHandler(GotFocusEvent, TrackFocus, handledEventsToo: true);
-        _galleryEntryFromEnd = delta < 0 && _resultView == BooruResultView.Gallery;
+        var entry = (Revision: before.ResultRevision with { Generation = before.ResultRevision.Generation + 1 }, Page: page, FromEnd: delta < 0);
+        if (_resultView == BooruResultView.Gallery) _galleryPageEntry = entry;
         try
         {
-            await search.GoToPageAsync(page);
+            await search.GoToPageAsync(page, before.ResultRevision);
             BooruSearchView after = search.View;
-            if (_closed || SearchTabs.ActiveId != tab || after.Page != page
-                || after.ProviderId != before.ProviderId || after.InstanceId != before.InstanceId || after.ExecutedQuery != before.ExecutedQuery
+            if (_closed || after.ResultRevision != entry.Revision || after.Page != page
                 || _resultView != BooruResultView.Gallery || after.VisibleRows.IsEmpty) return;
             // The queued render must see the direction before it picks a cursor on the new page.
             Render(force: false);
@@ -284,7 +350,7 @@ internal sealed partial class BooruWorkbenchView
         }
         finally
         {
-            _galleryEntryFromEnd = false;
+            if (_galleryPageEntry == entry) _galleryPageEntry = null;
             topLevel?.RemoveHandler(GotFocusEvent, TrackFocus);
         }
 

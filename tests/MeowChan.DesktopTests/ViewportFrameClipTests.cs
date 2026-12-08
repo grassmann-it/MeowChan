@@ -142,15 +142,21 @@ public sealed class ViewportFrameClipTests
                 Assert.Equal(width, viewport.Bounds.Width);
             }
 
+            if (decoration == BooruDecoration.RatingTip)
+            {
+                const double tooltipReserve = 64;
+                double tallestTile = view.TilePanel!.Children.Max(tile => tile.Bounds.Height);
+                scroll.MaxHeight = Math.Max(scroll.MaxHeight, tallestTile + tooltipReserve);
+                Layout(window);
+            }
+
             if (decoration is BooruDecoration.FocusTop or BooruDecoration.FocusBottom)
             {
                 Control first = Find<Border>(view, "BooruResult:1");
                 Control second = Find<Border>(view, "BooruResult:2");
                 // The first tile of the row below the second tile: the footer is no longer inside the scroll content,
                 // so the last row cannot be scrolled past the viewport top.
-                int columns = view.TilePanel!.Columns;
-                int lowerRow = (1 / columns + 1) * columns + 1;
-                Control clipped = Find<Border>(view, "BooruResult:" + lowerRow);
+                Control clipped = view.TilePanel!.Children.First(tile => tile.Bounds.Top > second.Bounds.Top);
                 CheckBooruTileFocus(window, scroll, viewport, first, second, clipped, decoration == BooruDecoration.FocusBottom);
                 return;
             }

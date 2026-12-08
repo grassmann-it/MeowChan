@@ -429,7 +429,7 @@ public sealed class BooruMediaSidebarBooruDataTests
             Settle(window);
             BooruMediaSidebar sidebar = Sidebar(view);
             Assert.Equal(660, sidebar.Bounds.Width);
-            Assert.Equal("6/20", ById<TextBlock>(sidebar, "BooruMediaPosition").Text);
+            Assert.Equal("6/20", ById<TextBlock>(view, "BooruItemStepperValue").Text);
             Assert.False(sidebar.Info.IsChecked);
             Assert.True(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
             Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:" + postId);

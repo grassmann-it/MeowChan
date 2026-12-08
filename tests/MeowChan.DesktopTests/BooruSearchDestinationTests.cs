@@ -334,7 +334,8 @@ public sealed class BooruSearchDestinationTests
             Control search = FindVisual<Control>(page.View.Header, "BooruSearchToolbar");
             // booru-design-final 3.1: the result tools are the trailing slots of toolbar row 2.
             Panel resultTools = Named<Panel>("BooruResultSlots");
-            Panel pager = Named<Panel>("BooruResultNavigation");
+            Control pager = Named<Control>("BooruResultNavigation");
+            Control viewSlot = Named<Control>("BooruViewSlot");
             ScrollViewer viewport = Named<ScrollViewer>("BooruResultScroll");
             Control band = Named<Control>(BooruWorkbenchView.NoticeBandName);
             double gap = WorkspaceTokens.Space(8);
@@ -356,13 +357,13 @@ public sealed class BooruSearchDestinationTests
                     AssertAligned(tabs.Bounds.Height * 2 + gap, toolbar.Bounds.Height);
                     AssertAligned(InPage(toolbar).Right, InPage(resultTools).Right);
                     AssertAligned(InPage(toolbar).Right, InPage(help).Right);
-                    AssertAligned(InPage(resultTools).Left, InPage(pager).Left);
+                    Assert.True(InPage(resultTools).Left < InPage(pager).Left);
+                    Assert.True(InPage(pager).Right < InPage(viewSlot).Left);
                     // No result line under the hits; the notice band takes no room without a notice.
                     Assert.False(band.IsVisible);
-                    Button position = Named<Button>("BooruResultPosition");
-                    Assert.True(position.IsEffectivelyVisible);
+                    TextBox status = Named<TextBox>("BooruPageNumber");
                     Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false),
-                        Assert.IsType<string>(ToolTip.GetTip(position)));
+                        Assert.IsType<string>(ToolTip.GetTip(status)));
                     AssertAligned(gap, InPage(search).Top - InPage(tabs).Bottom);
                     AssertAligned(InPage(search).Top, InPage(resultTools).Top);
                     Assert.True(InPage(search).Right <= InPage(resultTools).Left);

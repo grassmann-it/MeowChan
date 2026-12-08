@@ -112,8 +112,10 @@ internal sealed partial class BooruWorkbenchView
         }
         var post = result.Target.Post.Identity;
         MediaMenuTarget target = new(BooruMediaIdentity.Thread(post), null, null, post.PostId, null, null, null, null);
-        return MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, handlers,
+        ContextMenu built = MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, handlers,
             extraItems: extra, hasProviderPost: true);
+        Avalonia.Automation.AutomationProperties.SetName(built, Texts.T("booru.ui.post.title", result.PostId));
+        return built;
     }
 
     private static void AddResultItem(ContextMenuBuilder menu, ResultActions result, ResultCommand command, string id, Func<bool>? current = null) =>

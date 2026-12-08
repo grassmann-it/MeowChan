@@ -87,13 +87,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private readonly HashSet<string> _expandedTagPosts = new(StringComparer.Ordinal);
 
-    private sealed class CachedBitmap(byte[] bytes, int maximumPixels) : IDisposable
+    private sealed class CachedBitmap(byte[] bytes, int maximumPixels, BooruResultRevision revision) : IDisposable
     {
         internal byte[] Bytes { get; } = bytes;
         internal int MaximumPixels { get; } = maximumPixels;
+        internal BooruResultRevision Revision { get; } = revision;
         internal CancellationTokenSource Cancellation { get; } = new();
         internal Bitmap? Bitmap { get; set; }
-        internal bool Completed { get; set; }
+        internal long RejectedBitmapBytes { get; set; }
+        internal BooruPreviewState State { get; set; } = BooruPreviewState.Loading;
 
         public void Dispose()
         {
@@ -109,10 +111,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private readonly record struct ThumbnailTarget(int Edge, bool Crop);
 
-    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, Panel PlaceholderHost,
-        TileLoadingSkeleton Skeleton, TextBlock Placeholder, ThumbnailTarget Target)
+    private sealed class ResultPreview(Border frame, Image image, BooruPreviewPresentation presentation, Panel placeholderHost,
+        TileLoadingSkeleton skeleton, TextBlock placeholder, ThumbnailTarget target)
     {
+        internal Border Frame { get; } = frame;
+        internal Image Image { get; } = image;
+        internal BooruPreviewPresentation Presentation { get; } = presentation;
+        internal Panel PlaceholderHost { get; } = placeholderHost;
+        internal TileLoadingSkeleton Skeleton { get; } = skeleton;
+        internal TextBlock Placeholder { get; } = placeholder;
+        internal ThumbnailTarget Target { get; set; } = target;
         internal BooruResultRowView? Row { get; set; }
+        internal bool IsInViewport { get; set; }
         internal Action<BooruPreviewTreatment>? TreatmentChanged { get; set; }
 
         internal void SetTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
@@ -160,9 +170,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly Border _statusHost = new() { Name = StatusName };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _retry = new() { Name = RetryName, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly StackPanel _pager = new() { Name = "BooruResultNavigation", Orientation = Orientation.Horizontal, Spacing = WorkspaceTokens.Space(6), HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly Button _previous = new() { Name = PreviousName, Classes = { "icon-square" } };
-    private readonly Button _next = new() { Name = NextName, Classes = { "icon-square" } };
     private readonly Border _noticeHost = new();
     internal const string NoticeBandName = "BooruNoticeBand";
     internal const string PausedNoticeName = "BooruPausedNotice";
@@ -218,6 +225,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         int TagsShown, int HiddenTagTooltipLimit, int DecodeEdge, int PreviewBytes, int PreviewPixels)? _resultsLayout;
     private ImmutableArray<BooruResultRowView> _renderedRows;
     private BooruResultRevision _renderedResultRevision;
+    private readonly HashSet<BooruPostKey> _visiblePreviewAttempts = new();
     // The cards are rebuilt on every change; their newest state is repeated in the persistent notice lines (live regions).
     private BooruLiveMirror<(BooruRowLoad, string?)?> _loadMirror = new();
     private readonly BooruLiveMirror<BooruNotice> _watcherMirror = new(ReferenceEqualityComparer.Instance);
@@ -316,7 +324,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     /// <summary>
     /// First-show hook (UI thread). Reads the stored watcher list once, focuses the query, and enables
-    /// the render-only clock while attached. Repeated activation/reparenting never starts a provider request.
+    /// the render-only clock while attached.
     /// </summary>
     internal Task ActivateAsync()
     {
@@ -345,6 +353,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
         LayoutUpdated += OnListLayoutUpdated;
         LayoutUpdated += OnClockLayoutUpdated;
+        AttachGridPreviewLayout();
         // Keep subscriptions through transient detaches: late results remain in the model and are
         // rendered here too, even if their queued notification ran while no host was attached.
         Render(force: true);
@@ -360,6 +369,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         LayoutUpdated -= OnClockLayoutUpdated;
         DismissResultViewer();
         LayoutUpdated -= OnListLayoutUpdated;
+        DetachGridPreviewLayout();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -1094,6 +1104,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             DisposeResultTagMenus();
             ClearResultPreviewSources();
             _resultPreviews.Clear();
+            if (_renderedResultRevision != view.ResultRevision || !hasThumbnails) _visiblePreviewAttempts.Clear();
+            else _visiblePreviewAttempts.IntersectWith(shown.Select(row => row.Post.Identity));
             RebuildResults(view with { Rows = shown }, preserveFocus: _renderedResultRevision == view.ResultRevision);
             _renderedResultRevision = view.ResultRevision;
             PruneBitmaps();
@@ -1557,8 +1569,53 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             new ThumbnailTarget(decodeEdge, tileStretch == Stretch.UniformToFill));
         preview.SetTreatment(PreviewTreatment(row.Post));
         _resultPreviews.Add(row.Post.Identity, preview);
+        ThumbnailViewport.Track(frame, visible =>
+        {
+            if (preview.IsInViewport == visible) return;
+            preview.IsInViewport = visible;
+            if (visible) ResumeResultPreview(preview);
+            else if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current == preview)
+                _visiblePreviewAttempts.Remove(row.Post.Identity);
+        }, resumeAfterInput: true);
+        // A rebuilt frame starts without a viewport. Keep the attempt until layout proves it left the viewport.
+        frame.EffectiveViewportChanged += (_, e) =>
+        {
+            if (!new Rect(frame.Bounds.Size).Intersects(e.EffectiveViewport)
+                && _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current == preview)
+                _visiblePreviewAttempts.Remove(row.Post.Identity);
+        };
         return frame;
     }
+
+    private bool AcceptVisiblePreview(BooruResultRevision revision, BooruResultRowView row) =>
+        row.Preview is BooruPreviewState.Loading or BooruPreviewState.Ready
+        || _model.Search.RequestVisiblePreview(revision, row.Post.Identity);
+
+    private void RequestResultPreview(BooruResultRowView row)
+    {
+        if (!_visiblePreviewAttempts.Contains(row.Post.Identity) && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide
+            && AcceptVisiblePreview(_renderedResultRevision, row))
+            _visiblePreviewAttempts.Add(row.Post.Identity);
+    }
+
+    private void ResumeResultPreview(ResultPreview preview)
+    {
+        if (_bitmapsHidden || !IsCurrentSearchSurface() || preview.Row is not { } row
+            || !_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) || current != preview) return;
+        RequestResultPreview(row);
+        var key = (row.Post.Identity, preview.Target);
+        if (_bitmaps.TryGetValue(key, out CachedBitmap? cached) && cached.State == BooruPreviewState.Pending
+            && PreviewBudgetHasRoom(cached.RejectedBitmapBytes))
+        {
+            _bitmaps.Remove(key);
+            cached.Dispose();
+            preview.Row = null;
+            UpdatePreview(row, preview, ReadGallerySampleSettings());
+        }
+    }
+
+    private static bool PreviewBudgetHasRoom(long bytes) =>
+        bytes <= Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L - PreviewPixelBudget.Shared.PreviewBytes;
 
     private void UpdatePreview(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits, bool resetReveal = false)
     {
@@ -1574,7 +1631,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             WithdrawResultPreview(preview);
             return;
         }
+        if (preview.IsInViewport && !_bitmapsHidden && IsCurrentSearchSurface()) RequestResultPreview(row);
         if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
+        BindPreviewBitmap(row, preview, limits);
+    }
+
+    private void BindPreviewBitmap(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
+    {
         var key = (Post: row.Post.Identity, preview.Target);
         if (_bitmapsHidden)
         {
@@ -1584,30 +1647,45 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             return;
         }
         if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
-            || row.PreviewBytes is not { Length: > 0 } bytes || bytes.Length > limits.Bytes)
+            || row.PreviewBytes is not { Length: > 0 } bytes)
         {
-            ShowPreview(preview, null, row.Preview);
+            ShowPreview(preview, null, row.Preview == BooruPreviewState.Ready ? BooruPreviewState.None : row.Preview);
             if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            return;
+        }
+        if (bytes.Length > limits.Bytes)
+        {
+            ShowPreview(preview, null, BooruPreviewState.ByteLimit);
+            if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            return;
+        }
+        if (key.Target.Edge == 0)
+        {
+            // Grid thumbnails wait for the first arranged image frame.
+            ShowPreview(preview, null, BooruPreviewState.Loading);
             return;
         }
 
         if (_bitmaps.TryGetValue(key, out CachedBitmap? cached) && ReferenceEquals(cached.Bytes, bytes)
-            && cached.MaximumPixels == limits.MaximumPixels)
+            && cached.MaximumPixels == limits.MaximumPixels
+            && (cached.State != BooruPreviewState.Loading || cached.Revision == _renderedResultRevision)
+            && (cached.State != BooruPreviewState.Pending || !preview.IsInViewport || !PreviewBudgetHasRoom(cached.RejectedBitmapBytes)))
         {
-            if (cached.Completed && cached.Bitmap is not null) ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
-            ShowPreview(preview, cached.Bitmap, cached.Completed ? row.Preview : BooruPreviewState.Loading);
+            if (cached.Bitmap is not null) ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
+            ShowPreview(preview, cached.Bitmap, cached.State);
             return;
         }
 
         using var request = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
         ShowPreview(preview, null, BooruPreviewState.Loading);
         cached?.Dispose();
-        CachedBitmap pending = _bitmaps[key] = new(bytes, limits.MaximumPixels);
+        BooruResultRevision revision = _renderedResultRevision;
+        CachedBitmap pending = _bitmaps[key] = new(bytes, limits.MaximumPixels, revision);
         OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher,
             () => DecodeThumbnail(bytes, key.Target, limits.MaximumPixels),
-            bitmap =>
+            decoded =>
             {
-                if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != _renderedResultRevision
+                if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != revision
                     || !_bitmaps.TryGetValue(key, out CachedBitmap? current) || current != pending
                     || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.Target != key.Target
                     || live.Row is not { } latest || !ReferenceEquals(latest.PreviewBytes, bytes)) return false;
@@ -1618,12 +1696,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                     WithdrawResultPreview(live);
                     return false;
                 }
-                bool accepted = bitmap == null || PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.BooruGrid, direct: true);
-                pending.Bitmap = accepted ? bitmap : null;
-                pending.Completed = true;
-                ShowPreview(live, pending.Bitmap, latest.Preview);
+                bool accepted = decoded.Bitmap is { } bitmap && PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.BooruGrid, direct: true);
+                pending.Bitmap = accepted ? decoded.Bitmap : null;
+                if (!accepted && decoded.Bitmap is { } rejected)
+                    pending.RejectedBitmapBytes = MediaTileThumbnails.BitmapBytes(rejected);
+                if (decoded.Bitmap is null && !decoded.PixelLimit)
+                    _model.Search.ReportPreviewDecodeFailure(revision, key.Post, bytes);
+                pending.State = accepted ? BooruPreviewState.Ready : decoded.PixelLimit ? BooruPreviewState.PixelLimit
+                    : decoded.Bitmap is null ? BooruPreviewState.Unavailable : BooruPreviewState.Pending;
+                ShowPreview(live, pending.Bitmap, pending.State);
                 return accepted;
-            }, bitmap => bitmap?.Dispose(), pending.Cancellation.Token), "booru.thumbnail.decode");
+            }, decoded => decoded.Bitmap?.Dispose(), pending.Cancellation.Token), "booru.thumbnail.decode");
     }
 
     private void ShowPreview(ResultPreview preview, Bitmap? bitmap, BooruPreviewState state)
@@ -1637,12 +1720,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         preview.Image.Source = bitmap;
         preview.Skeleton.IsLoading = bitmap is null && state == BooruPreviewState.Loading;
-        preview.Placeholder.Text = bitmap is not null ? null : Texts.T(state switch
-        {
-            BooruPreviewState.Loading => "booru.ui.post.previewLoading",
-            BooruPreviewState.None => "booru.ui.post.noPreview",
-            _ => "booru.ui.post.previewUnavailable"
-        });
+        preview.Placeholder.Text = bitmap is not null ? null : BooruText.PreviewPlaceholder(state);
         preview.Frame.Child = bitmap is null && preview.Presentation.Treatment != BooruPreviewTreatment.Hide
             ? preview.PlaceholderHost : preview.Presentation;
     }
@@ -1650,6 +1728,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private void WithdrawResultPreview(ResultPreview preview)
     {
         if (preview.Row is not { } row) return;
+        _visiblePreviewAttempts.Remove(row.Post.Identity);
         preview.Row = null; // A later allowance must rebind the preview even when its encoded bytes are unchanged.
         ShowPreview(preview, null, BooruPreviewState.None);
         if (_bitmaps.Remove((row.Post.Identity, preview.Target), out CachedBitmap? cached)) cached.Dispose();
@@ -1696,19 +1775,19 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private static string Size(long bytes) => SizeText.Format(bytes);
 
-    private static Bitmap? DecodeThumbnail(byte[] bytes, ThumbnailTarget target, int maximumPixels)
+    private static (Bitmap? Bitmap, bool PixelLimit) DecodeThumbnail(byte[] bytes, ThumbnailTarget target, int maximumPixels)
     {
         try
         {
             using MemoryStream stream = new(bytes, writable: false);
             using SKManagedStream managedStream = new(stream, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managedStream);
-            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0
-                || (long)codec.Info.Width * codec.Info.Height > maximumPixels) return null;
+            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return default;
+            if ((long)codec.Info.Width * codec.Info.Height > maximumPixels) return (null, true);
             PixelSize display = ImageOrientation.DisplaySize(codec);
-            return ImageOrientation.DecodeScaled(codec, ThumbnailDecodeSize(display, target.Edge, target.Crop));
+            return (ImageOrientation.DecodeScaled(codec, ThumbnailDecodeSize(display, target.Edge, target.Crop)), false);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException) { return null; }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { return default; }
     }
 
     internal static PixelSize ThumbnailDecodeSize(PixelSize image, int edge, bool crop)
@@ -1724,7 +1803,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private void PruneBitmaps()
     {
         foreach (var key in _bitmaps.Keys.Where(key => !_resultPreviews.TryGetValue(key.Post, out ResultPreview? preview)
-            || preview.Target != key.Target).ToArray())
+            || preview.Target != key.Target && (preview.Target.Edge != 0 || preview.Target.Crop != key.Target.Crop
+                || _bitmaps[key].State != BooruPreviewState.Pending)).ToArray())
         {
             _bitmaps[key].Dispose();
             _bitmaps.Remove(key);
@@ -1737,13 +1817,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     /// <summary>
     /// Releases all decoded result thumbnails, inline gallery bitmaps and sidebar preview bitmaps while
-    /// the Booru page or main window is hidden. Keeps search rows and their encoded preview bytes so
-    /// returning re-decodes locally without any provider/network requests or selection/scroll loss.
+    /// the Booru page or main window is hidden. Keeps search rows and their active encoded preview bytes.
     /// </summary>
     internal void ReleaseHiddenBitmaps()
     {
         if (_closed || _bitmapsHidden) return;
         _bitmapsHidden = true;
+        _visiblePreviewAttempts.Clear();
         _tileHoverPreview.Clear();
         foreach (ResultPreview preview in _resultPreviews.Values)
         {
@@ -1757,16 +1837,23 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _bitmaps.Clear();
         _gallery.ReleaseHiddenPictures();
         _mediaSidebar.ReleaseHiddenPicture();
+        _sidebarPreviewTarget = _galleryPreviewTarget = null;
         _model.Search.ReleaseParkedPreviews();
         _sidebarContent = null;
     }
 
-    /// <summary>Re-decodes result, gallery and sidebar previews from in-memory bytes when shown again.</summary>
+    /// <summary>Re-decodes retained previews and resumes visible preview requests after memory release.</summary>
     internal void RestoreVisibleBitmaps()
     {
         if (_closed || !_bitmapsHidden) return;
         _bitmapsHidden = false;
         BooruSearchView view = _model.Search.View;
+        if (_renderedResultRevision != view.ResultRevision)
+        {
+            Render(force: false);
+            _gallery.RestoreHiddenPictures();
+            return;
+        }
         ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
         BooruGallerySampleLimits limits = ReadGallerySampleSettings();
         foreach (BooruResultRowView row in shown)
@@ -2153,6 +2240,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _clock.Stop();
         _clock.Tick -= OnClockTick;
         LayoutUpdated -= OnClockLayoutUpdated;
+        DetachGridPreviewLayout();
         _keyContextHost.Dispose();
         DisposeResultTagMenus();
         foreach (SearchTabControl tab in _searchItems.Values) tab.Dispose();

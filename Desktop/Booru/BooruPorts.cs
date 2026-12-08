@@ -190,8 +190,7 @@ internal interface IBooruQueuePort
 }
 
 /// <summary>
-/// Preview bytes through the safe media path. The UI never loads a URL itself: a null result
-/// shows "preview unavailable" and no request is made by the view.
+/// Preview bytes through the safe media path. The search model owns requests and the view reports visibility.
 /// </summary>
 internal interface IBooruPreviewPort
 {

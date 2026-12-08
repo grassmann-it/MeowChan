@@ -212,9 +212,10 @@ internal sealed partial class BooruWorkbenchView
         {
             object? closedTab = overflowTab;
             bool returnToOptions = restoreOverflowFocus;
-            _searchOptionsTarget = null;
+            SearchMenuTarget? closedTarget = _searchOptionsTarget;
             Dispatcher.UIThread.Post(() =>
             {
+                if (ReferenceEquals(_searchOptionsTarget, closedTarget)) _searchOptionsTarget = null;
                 if (_closed || menu.IsOpen || !ReferenceEquals(_tabs.SelectedItem, closedTab) || !_input.IsEffectivelyVisible) return;
                 if (TopLevel.GetTopLevel(this) is Window window && window.OwnedWindows.Any(child => child.IsVisible)) return;
                 if (!returnToOptions || !_searchOverflow.IsEffectivelyVisible || !_searchOverflow.Focus())
@@ -258,7 +259,10 @@ internal sealed partial class BooruWorkbenchView
     private void RenderSearchToolbar(BooruSearchView view)
     {
         if (_searchOptionsTarget is { } target && !IsCurrentSearchMenuTarget(target))
+        {
+            _searchOptionsTarget = null;
             _searchOverflow.Flyout?.Hide();
+        }
         RenderSearchMemoryActions(view);
         _inputModes[0].Header = Texts.T("booru.ui.mode.tags");
         _inputModes[1].Header = Texts.T("booru.ui.mode.post");

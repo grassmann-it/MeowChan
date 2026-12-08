@@ -24,6 +24,7 @@ public partial class SettingsEditor
     public int BooruSearchPagesMaximum => Config.BooruSearchPagesMaximum;
     public string BooruSearchPagesLabel => Texts.T("settings.booru.searchPages");
     public string BooruSearchPagesHint => Texts.T("settings.booru.searchPages.hint") + " "
+        + Texts.T("settings.booruList.default", Config.BooruSearchPagesDefault) + " "
         + Texts.T("settings.reader.range", BooruSearchPagesMinimum, BooruSearchPagesMaximum);
     public string BooruSearchPagesHelp => FieldHelp(nameof(BooruSearchPagesInput), BooruSearchPagesHint);
 
@@ -32,8 +33,29 @@ public partial class SettingsEditor
     public int BooruSearchPostsPerPageMaximum => Config.BooruSearchPostsPerPageMaximum;
     public string BooruSearchPostsPerPageLabel => Texts.T("settings.booru.searchPostsPerPage");
     public string BooruSearchPostsPerPageHint => Texts.T("settings.booru.searchPostsPerPage.hint") + " "
+        + Texts.T("settings.booruList.default", Config.BooruSearchPostsPerPageDefault) + " "
         + Texts.T("settings.reader.range", BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum);
     public string BooruSearchPostsPerPageHelp => FieldHelp(nameof(BooruSearchPostsPerPageInput), BooruSearchPostsPerPageHint);
+
+    private decimal? _booruPreviewRetries;
+    public decimal? BooruPreviewRetries { get => _booruPreviewRetries; set => SetField(ref _booruPreviewRetries, value, nameof(BooruPreviewRetries)); }
+    public int BooruPreviewRetriesMinimum => Config.BooruPreviewRetriesMinimum;
+    public int BooruPreviewRetriesMaximum => Config.BooruPreviewRetriesMaximum;
+    public string BooruPreviewRetriesLabel => Texts.T("settings.booru.previewRetries");
+    public string BooruPreviewRetriesHint => Texts.T("settings.booru.previewRetries.hint") + " "
+        + Texts.T("settings.booruList.default", Config.BooruPreviewRetriesDefault) + " "
+        + Texts.T("settings.reader.range", BooruPreviewRetriesMinimum, BooruPreviewRetriesMaximum);
+    public string BooruPreviewRetriesHelp => FieldHelp(nameof(BooruPreviewRetriesInput), BooruPreviewRetriesHint);
+
+    private decimal? _booruPreviewBackoffSeconds;
+    public decimal? BooruPreviewBackoffSeconds { get => _booruPreviewBackoffSeconds; set => SetField(ref _booruPreviewBackoffSeconds, value, nameof(BooruPreviewBackoffSeconds)); }
+    public int BooruPreviewBackoffSecondsMinimum => Config.BooruPreviewBackoffSecondsMinimum;
+    public int BooruPreviewBackoffSecondsMaximum => Config.BooruPreviewBackoffSecondsMaximum;
+    public string BooruPreviewBackoffSecondsLabel => Texts.T("settings.booru.previewBackoffSeconds");
+    public string BooruPreviewBackoffSecondsHint => Texts.T("settings.booru.previewBackoffSeconds.hint", BooruPreviewBackoffSecondsMaximum) + " "
+        + Texts.T("settings.booruList.default", Config.BooruPreviewBackoffSecondsDefault) + " "
+        + Texts.T("settings.reader.range", BooruPreviewBackoffSecondsMinimum, BooruPreviewBackoffSecondsMaximum);
+    public string BooruPreviewBackoffSecondsHelp => FieldHelp(nameof(BooruPreviewBackoffSecondsInput), BooruPreviewBackoffSecondsHint);
 
     private decimal? _booruLocalTagSuggestionCount;
     internal decimal? BooruLocalTagSuggestionCount { get => _booruLocalTagSuggestionCount; set => SetField(ref _booruLocalTagSuggestionCount, value, nameof(BooruLocalTagSuggestionCount)); }
@@ -74,6 +96,10 @@ public partial class SettingsEditor
         ResetNumber(BooruSearchPagesInput, config.BooruSearchPages);
         BooruSearchPostsPerPage = config.BooruSearchPostsPerPage;
         ResetNumber(BooruSearchPostsPerPageInput, config.BooruSearchPostsPerPage);
+        BooruPreviewRetries = config.BooruPreviewRetries;
+        ResetNumber(BooruPreviewRetriesInput, config.BooruPreviewRetries);
+        BooruPreviewBackoffSeconds = config.BooruPreviewBackoffSeconds;
+        ResetNumber(BooruPreviewBackoffSecondsInput, config.BooruPreviewBackoffSeconds);
         BooruLocalTagSuggestionCount = config.BooruLocalTagSuggestionCount;
         ResetNumber(BooruLocalTagSuggestionCountInput, config.BooruLocalTagSuggestionCount);
         BooruClosedTabsDepth = config.BooruClosedTabsDepth;
@@ -92,6 +118,8 @@ public partial class SettingsEditor
             BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum);
         candidate.BooruSearchPages = GetInteger(BooruSearchPages, BooruSearchPagesLabel, BooruSearchPagesMinimum, BooruSearchPagesMaximum);
         candidate.BooruSearchPostsPerPage = GetInteger(BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum);
+        candidate.BooruPreviewRetries = GetInteger(BooruPreviewRetries, BooruPreviewRetriesLabel, BooruPreviewRetriesMinimum, BooruPreviewRetriesMaximum);
+        candidate.BooruPreviewBackoffSeconds = GetInteger(BooruPreviewBackoffSeconds, BooruPreviewBackoffSecondsLabel, BooruPreviewBackoffSecondsMinimum, BooruPreviewBackoffSecondsMaximum);
         candidate.BooruClosedTabsDepth = GetInteger(BooruClosedTabsDepth, BooruClosedTabsDepthLabel, BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum);
         candidate.BooruTabMinWidth = GetInteger(BooruTabMinWidth, BooruTabMinWidthLabel, BooruTabWidthMinimum, BooruTabWidthMaximum);
         candidate.BooruTabMaxWidth = GetInteger(BooruTabMaxWidth, BooruTabMaxWidthLabel, candidate.BooruTabMinWidth, BooruTabWidthMaximum);
@@ -103,6 +131,8 @@ public partial class SettingsEditor
         yield return (BooruLocalTagSuggestionCountInput, BooruLocalTagSuggestionCount, BooruLocalTagSuggestionCountLabel, string.Empty,
             BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum, true);
         yield return (BooruSearchPostsPerPageInput, BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, string.Empty, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum, true);
+        yield return (BooruPreviewRetriesInput, BooruPreviewRetries, BooruPreviewRetriesLabel, string.Empty, BooruPreviewRetriesMinimum, BooruPreviewRetriesMaximum, true);
+        yield return (BooruPreviewBackoffSecondsInput, BooruPreviewBackoffSeconds, BooruPreviewBackoffSecondsLabel, string.Empty, BooruPreviewBackoffSecondsMinimum, BooruPreviewBackoffSecondsMaximum, true);
         yield return (BooruClosedTabsDepthInput, BooruClosedTabsDepth, BooruClosedTabsDepthLabel, string.Empty,
             BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum, true);
         yield return (BooruTabMinWidthInput, BooruTabMinWidth, BooruTabMinWidthLabel, string.Empty,
@@ -113,6 +143,7 @@ public partial class SettingsEditor
     }
 
     private void NotifyBooruSearchHelpChanged() => Raise([nameof(BooruSearchPagesHelp), nameof(BooruSearchPostsPerPageHelp),
+        nameof(BooruPreviewRetriesHelp), nameof(BooruPreviewBackoffSecondsHelp),
         nameof(BooruLocalTagSuggestionCountHelp), nameof(BooruClosedTabsDepthHelp), nameof(BooruTabMinWidthHelp), nameof(BooruTabMaxWidthHelp)]);
 
     private void RefreshBooruSearchLabels()
@@ -120,6 +151,7 @@ public partial class SettingsEditor
         RefreshBooruTabTitleLabels();
         Raise([nameof(RestoreBooruSearchTabsLabel), nameof(RestoreBooruSearchTabsHint), nameof(BooruSearchPagesLabel),
             nameof(BooruSearchPagesHint), nameof(BooruSearchPostsPerPageLabel), nameof(BooruSearchPostsPerPageHint),
+            nameof(BooruPreviewRetriesLabel), nameof(BooruPreviewRetriesHint), nameof(BooruPreviewBackoffSecondsLabel), nameof(BooruPreviewBackoffSecondsHint),
             nameof(BooruLocalTagSuggestionCountLabel), nameof(BooruLocalTagSuggestionCountHint),
             nameof(BooruClosedTabsDepthLabel), nameof(BooruClosedTabsDepthHint), nameof(BooruTabMinWidthLabel), nameof(BooruTabMaxWidthLabel),
             nameof(BooruTabMinWidthHint), nameof(BooruTabMaxWidthHint)]);

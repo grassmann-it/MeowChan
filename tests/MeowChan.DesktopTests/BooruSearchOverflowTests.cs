@@ -36,7 +36,8 @@ public sealed class BooruSearchOverflowTests
         Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
         Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
         Control row = Find<Control>(page, "BooruSearchToolbar");
-        Assert.True(input.Bounds.Width >= 160);
+        // r30-booru-nav-unified: single-row 800 DIP reserves the unified item/page navigation (CompactFieldMinimum = 96).
+        Assert.True(input.Bounds.Width >= (width < 1000 ? 96 : 320), $"Field width at {width} DIP: {input.Bounds.Width} DIP");
         Assert.InRange(InWindow(row).Right - InWindow(filter).Right, -1, 1);
         Assert.InRange(InWindow(submit).Left - InWindow(input).Right, 5, 7);
         Assert.InRange(InWindow(filter).Left - InWindow(submit).Right, 5, 7);
@@ -574,6 +575,64 @@ public sealed class BooruSearchOverflowTests
         finally { provider.TrySetCanceled(); }
     });
 
+    [Fact]
+    public void SearchActionShortcutsRespectImeCompositionOtherInputsAndOpenPopups() => WithPage(1280, (window, page, harness) =>
+    {
+        TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
+        Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
+        Button overflow = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        input.Text = "cat";
+        Settle(window);
+        PointerClick(submit, window);
+        Assert.Equal("cat", page.Model.Search.View.ExecutedQuery);
+        Assert.True(input.Focus());
+        Settle(window);
+
+        var presenter = Assert.Single(input.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>());
+        presenter.SetCurrentValue(Avalonia.Controls.Presenters.TextPresenter.PreeditTextProperty, "candidate");
+        try
+        {
+            Assert.True(input.IsComposing);
+            PressSearchAction(window, PhysicalKey.F7);
+            PressSearchAction(window, PhysicalKey.F8);
+            Assert.Empty(harness.Watchers.Calls);
+            Assert.False(page.Model.Search.Bulk.IsRunning);
+        }
+        finally
+        {
+            presenter.SetCurrentValue(Avalonia.Controls.Presenters.TextPresenter.PreeditTextProperty, null);
+        }
+        Assert.False(input.IsComposing);
+
+        TextBox pageNumber = Find<TextBox>(page, "BooruPageNumber");
+        Assert.True(pageNumber.IsEffectivelyVisible && pageNumber.Focus());
+        Settle(window);
+        PressSearchAction(window, PhysicalKey.F7);
+        PressSearchAction(window, PhysicalKey.F8);
+        Assert.Empty(harness.Watchers.Calls);
+        Assert.False(page.Model.Search.Bulk.IsRunning);
+
+        MenuFlyout menu = Open(window, overflow);
+        try
+        {
+            PressSearchAction(window, PhysicalKey.F7);
+            PressSearchAction(window, PhysicalKey.F8);
+            Assert.Empty(harness.Watchers.Calls);
+            Assert.False(page.Model.Search.Bulk.IsRunning);
+        }
+        finally
+        {
+            menu.Hide();
+            Settle(window);
+        }
+
+        Assert.True(input.Focus());
+        Settle(window);
+        PressSearchAction(window, PhysicalKey.F7);
+        Assert.Single(harness.Watchers.Calls, call => call == "create:cat");
+        Assert.Same(input, window.FocusManager?.GetFocusedElement());
+    });
+
     [Theory]
     [InlineData(ShortcutPlatform.Linux, KeyModifiers.Control)]
     [InlineData(ShortcutPlatform.Windows, KeyModifiers.Control)]
@@ -679,7 +738,20 @@ public sealed class BooruSearchOverflowTests
     private static void PointerClick(Control control, Window window)
     {
         TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
+        root.UpdateLayout();
+        if (control is MenuItem)
+        {
+            control.BringIntoView();
+            Settle(window);
+            root.UpdateLayout();
+        }
         Point center = control.TranslatePoint(new Rect(control.Bounds.Size).Center, root)!.Value;
+        if (control is MenuItem)
+        {
+            Visual? hit = root.InputHitTest(center) as Visual;
+            Assert.True(hit is not null && hit.GetSelfAndVisualAncestors().Contains(control),
+                $"MenuItem {AutomationProperties.GetAutomationId(control) ?? control.Name} at {center} was not hit-tested (hit {hit?.GetType().Name ?? "null"}).");
+        }
         root.MouseMove(center);
         root.MouseDown(center, MouseButton.Left);
         root.MouseUp(center, MouseButton.Left);

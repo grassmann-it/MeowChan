@@ -251,6 +251,7 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("shell.tagline.quip.acmeanvils", "ACME")]
     [InlineData("downloads.copySessionUrls", "Copiar URL de la sesión ({0})")]
     [InlineData("booru.ui.post.favorites.few", "{0} favoritos en Danbooru")]
+    [InlineData("booru.ui.page.resultsPerPage", "Resultados por página")]
     [InlineData("plugins.filesHint", "Elige un archivo con «{0}».")]
     [InlineData("archive.media.selection.help", "Ayuda de selección")]
     [InlineData("booru.media.provider.seen", "Visto: {0:g}, {1:g}")]

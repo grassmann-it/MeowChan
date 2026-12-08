@@ -13,6 +13,15 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal static class BooruText
 {
+    internal static string PreviewPlaceholder(BooruPreviewState state) => Texts.T(state switch
+    {
+        BooruPreviewState.None => "booru.ui.post.noPreview",
+        BooruPreviewState.Pending or BooruPreviewState.Unavailable => "booru.ui.post.previewUnavailable",
+        BooruPreviewState.ByteLimit => "booru.ui.post.previewByteLimit",
+        BooruPreviewState.PixelLimit => "booru.ui.post.previewPixelLimit",
+        _ => "booru.ui.post.previewLoading"
+    });
+
     internal const string Prefix = "booru.ui.";
 
     /// <summary>
@@ -258,9 +267,9 @@ internal static class BooruText
             "booru.ui.tab.search", "booru.ui.tab.watchers", "booru.ui.tab.watchers.one",
             "booru.ui.mode.label", "booru.ui.mode.tags", "booru.ui.mode.post",
             "booru.ui.input.label", "booru.ui.input.placeholder.tags", "booru.ui.input.placeholder.post", "booru.ui.search",
-            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint.tagLimit",
+            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.search.refresh", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint.tagLimit",
             "booru.ui.query.hint.philomena", "booru.ui.query.aibooruGeneralOnly", "booru.ui.post.sent",
-            "booru.ui.page.jump", "booru.ui.page.loadMore", "booru.ui.page.resultsPerPage", "booru.ui.page.providerLimit",
+            "booru.ui.page.jump", "booru.ui.page.loadMore", "booru.ui.page.providerLimit",
             "booru.ui.page.previous", "booru.ui.page.next", "booru.ui.page.limit",
             "booru.ui.loadFilter.name", "booru.ui.loadFilter.all", "booru.ui.loadFilter.toLoad", "booru.ui.loadFilter.saved",
             "booru.ui.loadFilter.summary", "booru.ui.loadFilter.noMatches", "booru.ui.loadFilter.unknown",
@@ -275,7 +284,8 @@ internal static class BooruText
             "booru.ui.repair.busy", "booru.ui.repair.notOpened",
             "booru.ui.post.title", "booru.ui.post.providerRating", "booru.ui.post.score", "booru.ui.post.favorites",
             "booru.ui.post.created", "booru.ui.post.urlLabel", "booru.ui.post.noPreview", "booru.ui.post.previewLoading",
-            "booru.ui.post.previewUnavailable", "booru.ui.tags.label", "booru.ui.tags.none", "booru.ui.tags.more",
+            "booru.ui.post.previewUnavailable", "booru.ui.post.previewByteLimit", "booru.ui.post.previewPixelLimit",
+            "booru.ui.tags.label", "booru.ui.tags.none", "booru.ui.tags.more",
             "booru.ui.post.field.rating", "booru.ui.post.field.score", "booru.ui.post.field.favorites", "booru.ui.post.field.created",
             "booru.ui.post.field.file", "booru.ui.tags.addFor", "booru.ui.tags.addedToSearch", "booru.ui.tags.alreadyInSearch",
             "booru.ui.attribution.artist", "booru.ui.attribution.source", "booru.ui.attribution.copy", "booru.ui.attribution.copied",

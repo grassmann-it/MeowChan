@@ -51,6 +51,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private byte[]? _shownBytes;
     private GalleryEntry? _shownEntry;
     private BooruPreviewState? _shownPreview;
+    private BooruPreviewState? _previewDisplayState;
+    private bool _previewDecoded;
     private string? _shownId;
     private bool _ended;
 
@@ -78,14 +80,38 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _viewer.Configure(false, false, false, true, 0);
         _viewer.SetViewportBackgroundResource(BooruGalleryPanel.StageBackground);
         decoder ??= new BooruPreviewDecoder();
-        _viewer.DecodeImageAsync = (entry, request, token) =>
+        _viewer.DecodeImageAsync = async (entry, request, token) =>
         {
             token.ThrowIfCancellationRequested();
             // Capture this entry's immutable preview on the dispatcher, never query mutable rows
             // from a worker. Gallery owns cancellation, UI adoption and stale-bitmap disposal.
             if (!ReferenceEquals(_shownEntry, entry) || _shownBytes is not { } bytes)
                 throw new InvalidOperationException("The current Booru preview is unavailable.");
-            return decoder.DecodeAsync(bytes, request, _appliedLimits, token);
+            BooruResultTarget target = _target;
+            try
+            {
+                var decoded = await decoder.DecodeAsync(bytes, request, _appliedLimits, token);
+                if (!token.IsCancellationRequested && ReferenceEquals(_shownEntry, entry) && !_previewDecoded)
+                {
+                    _previewDecoded = true;
+                    OnChanged();
+                }
+                return decoded;
+            }
+            catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+            {
+                if (!token.IsCancellationRequested && ReferenceEquals(_shownEntry, entry)
+                    && _search.ResultRow(target) is { } current && ReferenceEquals(current.PreviewBytes, bytes)
+                    && PreviewTreatment(current.Post) != BooruPreviewTreatment.Hide)
+                {
+                    _previewDecoded = false;
+                    bool pixelLimit = GalleryImageDecoder.IsLimitError(error);
+                    _previewDisplayState = pixelLimit ? BooruPreviewState.PixelLimit : BooruPreviewState.Unavailable;
+                    if (pixelLimit) OnChanged();
+                    else _search.ReportPreviewDecodeFailure(target.Revision, target.Post.Identity, bytes);
+                }
+                throw;
+            }
         };
         _toolbar = new("BooruViewer", popout: true, panelToggle: _tagsToggle);
         _tagsToggle.Content = CommandBindings.ButtonIcon("panel-right", 16, byKey: true);
@@ -283,11 +309,13 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             return;
         }
         Title = Texts.T("booru.ui.post.title", CurrentPostId);
-        _toolbar.Present(row, index, rows.Length, _selected.Contains(CurrentPostId));
+        Button? focusedArrow = _toolbar.Items is { } items
+            ? items.Previous.IsFocused ? items.Previous : items.Next.IsFocused ? items.Next : null
+            : null;
+        _toolbar.Present(row, index, rows.Length, _selected.Contains(CurrentPostId), directPost: view.IsPostResult);
         RenderTags(row.Post);
         _attribution.Present(row.Post);
-        if (!_toolbar.Previous.IsEnabled && _toolbar.Previous.IsFocused || !_toolbar.Next.IsEnabled && _toolbar.Next.IsFocused)
-            _viewer.Focus();
+        if (focusedArrow is { IsEnabled: false }) _viewer.Focus();
 
         BooruGallerySampleLimits limits = PreviewLimits();
         bool postChanged = _shownId != CurrentPostId;
@@ -306,6 +334,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             && (_shownPreview != row.Preview || !ReferenceEquals(_shownBytes, row.PreviewBytes)))
             ShowPreview(row);
 
+        if (IsVisible && !hidden && (postChanged || wasHidden))
+            _search.RequestVisiblePreview(view.ResultRevision, row.Post.Identity);
         if (!hidden && IsVisible)
             _sample.Start(_search.Samples, row.Post, _sampleSettings, BooruGallerySampleLoader.DefaultDelay,
                 (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels), image => ApplySample(row, image),
@@ -330,6 +360,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private void WithdrawPicture()
     {
         _sample.Reset(offered: false);
+        _previewDecoded = false;
+        _previewDisplayState = null;
         _shownBytes = null;
         _shownEntry = null;
         if (_shownId is null) return;
@@ -342,14 +374,17 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private void ShowPreview(BooruResultRowView row)
     {
         _shownPreview = row.Preview;
+        _previewDecoded = false;
+        _previewDisplayState = null;
         _shownId = row.Post.PostId;
         _shownBytes = _presentation.Treatment == BooruPreviewTreatment.Hide ? null : row.PreviewBytes;
         if (row.Preview != BooruPreviewState.Ready || _shownBytes is not { Length: > 0 } bytes || bytes.Length > _appliedLimits.Bytes)
         {
             _shownEntry = null;
-            OpenActions.Start(() => _viewer.SetEmpty(Texts.T(row.Preview == BooruPreviewState.Loading ? "booru.ui.post.previewLoading"
-                : row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable"), false),
-                "booru.viewer.empty");
+            if (row.Preview == BooruPreviewState.Ready)
+                _previewDisplayState = _shownBytes is { Length: > 0 } ? BooruPreviewState.ByteLimit : BooruPreviewState.None;
+            string message = BooruText.PreviewPlaceholder(_previewDisplayState ?? row.Preview);
+            OpenActions.Start(() => _viewer.SetEmpty(message, false), "booru.viewer.empty");
             return;
         }
         GalleryEntry entry = _shownEntry = CreatePreviewEntry(row);
@@ -377,10 +412,10 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private void RenderCaption(BooruResultRowView row)
     {
         BooruGalleryPicture picture = _sample.State == BooruGallerySampleState.Shown ? BooruGalleryPicture.Sample
-            : _shownEntry is not null ? BooruGalleryPicture.Preview : BooruGalleryPicture.None;
+            : _previewDecoded ? BooruGalleryPicture.Preview : BooruGalleryPicture.None;
         BooruGallerySampleLimits limits = _sample.Limits;
         _caption.Text = BooruGalleryStatus.Line(row, picture, _sample.State,
-            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds);
+            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds, _previewDisplayState);
     }
 
     /// <summary>Builds the synthetic display identity without losing the provider that owns the post.</summary>

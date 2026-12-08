@@ -140,7 +140,7 @@ internal readonly record struct BooruResultLocalState(BooruLocalState State, lon
 
 internal enum BooruLoadFilter { All, ToLoad, Saved }
 
-internal enum BooruPreviewState { None, Loading, Ready, Unavailable }
+internal enum BooruPreviewState { None, Pending, Loading, Ready, Unavailable, ByteLimit, PixelLimit }
 
 /// <summary>Immutable row snapshot; every change produces a new row so views never see torn state.</summary>
 internal sealed record BooruResultRowView(
@@ -152,6 +152,9 @@ internal sealed record BooruResultRowView(
 {
     internal BooruResultLocalState Local { get; init; }
     internal BooruPreviewBodies.Handle StoredPreview { get; init; }
+    // Keep retry eligibility when the in-memory tab snapshot is parked and restored.
+    internal int PreviewFailures { get; init; }
+    internal DateTimeOffset? PreviewRetryAt { get; init; }
     internal BooruLocalState LocalState => Local.State;
 
     internal bool MatchesLoadFilter(BooruLoadFilter filter) => filter switch

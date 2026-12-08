@@ -11,6 +11,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -59,6 +60,8 @@ internal sealed partial class BooruWorkbenchView
     private (BooruResultTarget Target, string Language)? _sidebarTagContent;
     private (string Source, string Instance, BooruInputMode Mode, string Input)? _sidebarTagDraft;
     private bool _mediaSidebarOpen;
+    private bool _sidebarShown;
+    private (BooruResultRevision Revision, BooruPostKey Post)? _sidebarPreviewTarget;
     private double _mediaSidebarPageWidth;
     private int _savingSidebarFacts;
     private Grid? _mediaLayout;
@@ -95,6 +98,14 @@ internal sealed partial class BooruWorkbenchView
         // The sidebar reports through this that the page is shown again: a width changed in Media, Tagging or the settings arrives here.
         // The gallery's stage reports its picture and sample through the same call.
         _mediaSidebar.AllowsMedia = _model.Search.IsMediaAllowed;
+        _mediaSidebar.PreviewDecodeFailed = (target, bytes) =>
+            _model.Search.ReportPreviewDecodeFailure(target.Revision, target.Post.Identity, bytes);
+        ThumbnailViewport.TrackWindow(_mediaSidebar, shown =>
+        {
+            _sidebarShown = shown;
+            if (!shown) _sidebarPreviewTarget = null;
+            else if (_sidebarContent is { } content) RequestSidebarPreview(content.Revision, content.Row);
+        }, resumeAfterInput: true);
         _mediaSidebar.FactsRefreshRequested = () =>
         {
             RefreshSidebarFacts();
@@ -386,7 +397,11 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, true);
         // In the gallery the stage shows the post: the panel holds no picture of its own and requests no sample. Back in the
         // list or grid the panel presents its post again, so it decodes its preview anew.
-        if (_mediaSidebar.ShowPreview == gallery) _sidebarContent = null;
+        if (_mediaSidebar.ShowPreview == gallery)
+        {
+            _sidebarContent = null;
+            _sidebarPreviewTarget = null;
+        }
         _mediaSidebar.ShowPreview = !gallery;
         if (visible && !wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
@@ -408,8 +423,9 @@ internal sealed partial class BooruWorkbenchView
         int cursor = view.Rows.IndexWhere(row => row.Post.PostId == shownId);
         int index = Math.Max(cursor, 0);
         BooruResultRowView row = view.Rows[index];
+        if (!gallery) RequestSidebarPreview(view.ResultRevision, row);
         // Paging through the gallery quickly: one pending update, the last post wins (no timer). A selection change on the same
-        // post only sets the check box and the pill below.
+        // post only sets the check box.
         if (gallery && !_sidebarRefreshing && (_sidebarContent is not { } shownContent
             || shownContent.Revision != view.ResultRevision || !ReferenceEquals(shownContent.Row.Post, row.Post)))
         {
@@ -418,7 +434,7 @@ internal sealed partial class BooruWorkbenchView
         }
         BooruResultTarget target = BooruResultTarget.From(view, row);
         ResultActions result = new(this, target);
-        _mediaSidebar.PresentPosition(index, view.Rows.Length, _selectedResults.Contains(result.PostId), result.PostId);
+        _mediaSidebar.PresentSelection(_selectedResults.Contains(result.PostId), result.PostId);
         int maximumPixels = ReadGallerySampleSettings().MaximumPixels;
         bool saved = result.IsAvailable(ResultAction.ShowInMedia, row);
         bool canSimilar = result.IsAvailable(ResultAction.FindSimilar, row);
@@ -460,6 +476,12 @@ internal sealed partial class BooruWorkbenchView
                 });
     }
 
+    private void RequestSidebarPreview(BooruResultRevision revision, BooruResultRowView row)
+    {
+        if (_sidebarShown && _mediaSidebar.ShowPreview && !_bitmapsHidden && IsCurrentSearchSurface())
+            RequestPanelPreview(ref _sidebarPreviewTarget, revision, row);
+    }
+
     private void QueueSidebarRefresh()
     {
         if (_sidebarRefreshQueued) return;
@@ -479,7 +501,7 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || _resultView != BooruResultView.Gallery || !_mediaSidebar.IsVisible
             || _sidebarContent is not { } content || content.Row.Post.PostId != _gallery.CurrentPostId) return;
-        _mediaSidebar.PresentStage(_gallery.Picture, _gallery.SampleState, _gallery.SampleLimits);
+        _mediaSidebar.PresentStage(_gallery.Picture, _gallery.SampleState, _gallery.SampleLimits, _gallery.PreviewDisplayState);
     }
 
     private double MediaSidebarRoom => _mediaSidebarPageWidth - SidebarHitsMinimum - SidebarGap;

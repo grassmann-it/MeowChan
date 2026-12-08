@@ -122,5 +122,6 @@
   "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "mediaTrash.deleteKey": {"text": "Delete", "reason": "Name printed on the Delete key."},
   "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."},
-  "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."}
+  "bookmarks.flyout.count": {"text": "{0:N0} / {1:N0}", "reason": "The two tabular counts use the same slash format."},
+  "tagging.page.progress.compact": {"text": "{0:N0}/{1:N0}", "reason": "The compact progress counter uses the same slash format."}
 }

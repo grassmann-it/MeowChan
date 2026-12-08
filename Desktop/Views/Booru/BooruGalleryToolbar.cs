@@ -19,7 +19,7 @@ internal sealed class BooruGalleryToolbar : Border
     private readonly Button _openWindow;
     private readonly Button _close;
     private readonly Button _fullscreen;
-    private readonly TextBlock _position;
+    private readonly ItemStepper? _items;
     private readonly TextBlock _selectionLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _selectionKey = new();
     private GalleryToolbarActionContent? _downloadContent;
@@ -37,9 +37,6 @@ internal sealed class BooruGalleryToolbar : Border
         _inline = inline;
         _shortcutContext = popout ? CommandCatalog.BooruViewer : CommandCatalog.BooruInlineGallery;
         Name = prefix + "Bar";
-        Previous = new() { Name = prefix + "Previous" };
-        Next = new() { Name = prefix + "Next" };
-        _position = new() { Name = prefix + "Position", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
         Select = new() { Name = prefix + "Select", [!MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl) };
         Download = new() { Name = prefix + "Download", Classes = { "primary" } };
         _openPost = new() { Name = prefix + "OpenPost" };
@@ -55,25 +52,23 @@ internal sealed class BooruGalleryToolbar : Border
 
         if (!inline)
         {
+            _items = new ItemStepper(prefix + "ItemStepper", prefix + "Previous", prefix + "Next");
+            _items.Step += delta => Move?.Invoke(delta);
             Download.Classes.Add("gallery-toolbar-action");
             StackPanel actions = Group(Download, _openPost, _openWindow, _fullscreen);
             if (panelToggle is not null) actions.Children.Add(panelToggle);
             Child = new GalleryToolbarPanel
             {
                 WrapWhenNarrow = true,
-                Children = { popout ? Group(_close) : Group(_close, Select), Group(Previous, _position, Next), actions }
+                Children = { popout ? Group(_close) : Group(_close, Select), _items, actions }
             };
         }
-        Previous.Click += (_, _) => Move?.Invoke(-1);
-        Next.Click += (_, _) => Move?.Invoke(1);
         Select.Click += (_, _) => ToggleSelection?.Invoke();
         Download.Click += (_, _) => DownloadOriginal();
         _openPost.Click += (_, _) => OpenPost?.Invoke();
         _openWindow.Click += (_, _) => OpenWindow?.Invoke();
         _close.Click += (_, _) => Close?.Invoke();
         _fullscreen.Click += (_, _) => ToggleFullscreen();
-        ToolTip.SetShowOnDisabled(Previous, true);
-        ToolTip.SetShowOnDisabled(Next, true);
         ToolTip.SetShowOnDisabled(Download, true);
         // The two quiet navigation actions carry their label while the bar has room, like Download (Tom 05.12.2026,
         // ux-fable-details-actions): the panel fits the labels; the full action name stays in tooltip and accessible name.
@@ -103,11 +98,11 @@ internal sealed class BooruGalleryToolbar : Border
         };
     }
 
-    internal Button Previous { get; }
-    internal Button Next { get; }
+    internal ItemStepper? Items => _items;
     internal Button Download { get; }
     internal CheckBox Select { get; }
     internal Action<int>? Move { get; set; }
+    internal Func<int, bool>? ShowBoundary { get; set; }
     internal Action<bool>? MoveToBoundary { get; set; }
     internal Action? ToggleSelection { get; set; }
     internal Action? Load { get; set; }
@@ -122,15 +117,22 @@ internal sealed class BooruGalleryToolbar : Border
         return group;
     }
 
-    internal void Present(BooruResultRowView row, int index, int count, bool selected)
+    internal void Present(BooruResultRowView row, int index, int count, bool selected, bool directPost = false)
     {
-        PresentCommand(Previous, "gallery.previous");
-        PresentCommand(Next, "gallery.next");
         PresentCommand(_fullscreen, "window.fullscreen");
         PresentCommand(_close, "gallery.close");
-        Previous.IsEnabled = index > 0;
-        Next.IsEnabled = index < count - 1;
-        _position.Text = Texts.T("booru.gallery.position", index + 1, count);
+        if (_items is { } items)
+        {
+            items.IsVisible = !directPost;
+            items.PresentLabel(Texts.T("booru.nav.item"));
+            int maximum = Math.Max(Config.BooruSearchPostsPerPageMaximum, count);
+            items.Reserve($"{maximum}/{maximum}");
+            items.Present(index + 1, count, Texts.T("booru.gallery.position", index + 1, count), selected);
+            NavStepper.PresentArrow(items.Previous, index > 0, "gallery.previous", _shortcutContext,
+                index == 0 ? CommandCatalog.Label("gallery.first") : null);
+            NavStepper.PresentArrow(items.Next, index < count - 1, "gallery.next", _shortcutContext,
+                index == count - 1 ? CommandCatalog.Label("gallery.last") : null);
+        }
 
         string title = Texts.T("booru.ui.post.title", row.Post.PostId);
         string selectionLabel = Texts.T("media.tile.selected");
@@ -258,6 +260,7 @@ internal sealed class BooruGalleryToolbar : Border
 
         void Browse(int delta)
         {
+            if (ShowBoundary?.Invoke(delta) == true) return;
             Move?.Invoke(delta);
             if (!stage.IsKeyboardFocusWithin) stage.Focus(NavigationMethod.Directional);
         }

@@ -126,6 +126,8 @@ public partial class SettingsEditor
             Number(BooruTabMinWidthInput, () => BooruTabMinWidth, value => BooruTabMinWidth = value, config => config.BooruTabMinWidth),
             Number(BooruTabMaxWidthInput, () => BooruTabMaxWidth, value => BooruTabMaxWidth = value, config => config.BooruTabMaxWidth),
             Number(BooruSearchPostsPerPageInput, () => BooruSearchPostsPerPage, value => BooruSearchPostsPerPage = value, config => config.BooruSearchPostsPerPage),
+            Number(BooruPreviewRetriesInput, () => BooruPreviewRetries, value => BooruPreviewRetries = value, config => config.BooruPreviewRetries),
+            Number(BooruPreviewBackoffSecondsInput, () => BooruPreviewBackoffSeconds, value => BooruPreviewBackoffSeconds = value, config => config.BooruPreviewBackoffSeconds),
             Number(BooruSavedTabsInput, () => BooruSavedTabs, value => BooruSavedTabs = value, config => config.BooruSavedTabs),
             Number(BooruSavedResultsPerTabInput, () => BooruSavedResultsPerTab, value => BooruSavedResultsPerTab = value, config => config.BooruSavedResultsPerTab),
             Number(BooruSearchTabsInput, () => BooruSearchTabs, value => BooruSearchTabs = value, config => config.BooruSearchTabs),

@@ -1916,6 +1916,40 @@
     <Style Selector="ToggleButton.status-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
+    <Style Selector="Border.nav-stepper">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
+    </Style>
+    <Style Selector="TextBlock.nav-stepper-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Caption}" />
+    </Style>
+    <Style Selector="TextBlock.nav-stepper-value, TextBox.nav-stepper-field">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Body}" />
+    </Style>
+    <Style Selector="TextBlock.nav-stepper-marked"><Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" /></Style>
+    <Style Selector="Button.icon-square.nav-stepper-arrow">
+        <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="Height" Value="NaN" /><Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="0,12,0,0" /><Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.nav-stepper-arrow.segment-first"><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
+    <Style Selector="Button.nav-stepper-arrow.segment-last"><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" /></Style>
+    <Style Selector="TextBox.nav-stepper-field">
+        <Setter Property="MinHeight" Value="0" /><Setter Property="MinWidth" Value="40" /><Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontFeatures" Value="tnum" />
+    </Style>
+    <Style Selector="TextBox.nav-stepper-field /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.nav-stepper-field:focus-visible /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
     <!-- Workspace segments share geometry and selection feedback across toolbar and sidebar groups. -->
     <Style Selector="ToggleButton.segment">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
@@ -2393,7 +2427,7 @@
     <Style Selector="TextBox.workspace-invalid, ComboBox.workspace-invalid, NumericUpDown.workspace-invalid">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
     </Style>
-    <Style Selector="TextBox#BooruPageNumber.workspace-invalid /template/ Border#PART_ContentPresenterBorder, TextBox#BooruMenuPageNumber.workspace-invalid /template/ Border#PART_ContentPresenterBorder">
+    <Style Selector="TextBox.nav-stepper-field.workspace-invalid /template/ Border#PART_ContentPresenterBorder">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
     </Style>
     <!-- The Ursa TagInput draws its edge on a template border that does not follow the control's own BorderBrush. -->

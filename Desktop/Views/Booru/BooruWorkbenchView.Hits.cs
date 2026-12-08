@@ -7,6 +7,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -17,7 +18,7 @@ namespace MeowChan.Desktop.Booru;
 
 /// <summary>What a key on a focused Booru hit asks for.</summary>
 internal enum BooruHitKey { None, Activate, Previous, Next, First, Last,
-    /// <summary>Tile view only: the tile one row up or down (the column count steps).</summary>
+    /// <summary>Tile view only: the closest tile one row up or down.</summary>
     RowUp, RowDown }
 
 /// <summary>
@@ -48,15 +49,11 @@ internal static class BooruHitKeys
     }
 
     /// <summary>The index of the hit that <paramref name="key"/> moves to (without wrapping); -1 when there is none.</summary>
-    internal static int Target(BooruHitKey key, int index, int count, int columns = 1)
+    internal static int Target(BooruHitKey key, int index, int count)
     {
         if (count <= 0 || index < 0 || index >= count) return -1;
-        columns = Math.Max(1, columns);
         return key switch
         {
-            // One row up stays put in the first row; one row down from a row above a shorter last row lands on the last tile, in the last row it stays put.
-            BooruHitKey.RowUp => index >= columns ? index - columns : index,
-            BooruHitKey.RowDown => index + columns < count ? index + columns : index / columns < (count - 1) / columns ? count - 1 : index,
             BooruHitKey.Previous => Math.Max(0, index - 1),
             BooruHitKey.Next => Math.Min(count - 1, index + 1),
             BooruHitKey.First => 0,
@@ -117,7 +114,13 @@ internal sealed partial class BooruWorkbenchView
         });
         bool OwnsTarget() => card.IsAttachedToVisualTree() && card.IsEffectivelyVisible;
         bool Activate() => OwnsTarget() && result.IsCurrent() && CanOpenResultMedia(result) && OpenGallery(postId);
-        ContextMenuHost.InstallForMedia(card, () => BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu), () =>
+        ContextMenuHost.InstallForMedia(card, () =>
+        {
+            ContextMenu built = BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu);
+            built.Closed += (_, _) => Dispatcher.UIThread.Post(() => RestoreHitFocusAfterMenuClose(card, built, result, postId),
+                DispatcherPriority.Background);
+            return built;
+        }, () =>
         {
             if (result.IsCurrent()) FocusHit(postId);
         });
@@ -213,7 +216,9 @@ internal sealed partial class BooruWorkbenchView
     private static void MoveHitFocus(Panel list, Border card, BooruHitKey key)
     {
         int index = list.Children.IndexOf(card);
-        int target = BooruHitKeys.Target(key, index, list.Children.Count, (list as BooruTilePanel)?.Columns ?? 1);
+        int target = list is BooruTilePanel tiles && key is BooruHitKey.RowUp or BooruHitKey.RowDown
+            ? tiles.AdjacentRowTile(index, down: key == BooruHitKey.RowDown)
+            : BooruHitKeys.Target(key, index, list.Children.Count);
         if (target < 0 || target == index) return;
         Control next = list.Children[target];
         next.BringIntoView();
@@ -232,6 +237,20 @@ internal sealed partial class BooruWorkbenchView
             card.Focus(NavigationMethod.Directional);
         }
         else FocusSearchInput();
+    }
+
+    private void RestoreHitFocusAfterMenuClose(Border card, ContextMenu menu, ResultActions result, string postId)
+    {
+        // ContextMenuHost restores focus itself while the card remains mounted; if a menu action rebuilt
+        // the result panel, detaching the old card disposed its host before the fallback could run.
+        if (_closed || menu.IsOpen || card.IsAttachedToVisualTree() || !result.IsCurrent() || !IsCurrentSearchSurface()) return;
+        TopLevel? top = TopLevel.GetTopLevel(this);
+        if (top is Window owner && owner.OwnedWindows.Any(window => window.IsVisible)) return;
+        if (top?.FocusManager?.GetFocusedElement() is Control current && current is not TopLevel
+            && current.Focusable && current.IsAttachedToVisualTree() && current.IsEffectivelyVisible && current.IsEffectivelyEnabled
+            && !current.GetSelfAndVisualAncestors().OfType<ContextMenu>().Any())
+            return;
+        FocusHit(postId);
     }
 
     // ---- watcher cards ---------------------------------------------------------------------------------------

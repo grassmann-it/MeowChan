@@ -191,11 +191,11 @@ public sealed class BooruGalleryInlineTests
                 Assert.Equal("101", view.CursorPostId);
                 Assert.Same(gallery, Results(view).Children.Single());
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
-                Button position = GalleryPosition(view);
-                Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3), PostCounter(view).Text);
-                Assert.StartsWith(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
-                Assert.False(gallery.PreviousButton.IsEnabled);
-                Assert.True(gallery.NextButton.IsEnabled);
+                TextBox position = GalleryPosition(view);
+                Assert.Equal("1/3", PostCounter(view).Text);
+                Assert.Contains(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
+                Assert.False(ItemArrow(view, "BooruPreviousItem").IsEnabled);
+                Assert.True(ItemArrow(view, "BooruNextItem").IsEnabled);
 
                 await BooruTestSupport.WaitAsync(() => gallery.Picture == BooruGalleryPicture.Sample, "the sample of 101");
                 Assert.Equal(BooruGallerySampleState.Shown, gallery.SampleState);
@@ -209,19 +209,19 @@ public sealed class BooruGalleryInlineTests
                 gallery.Stage.RaiseEvent(right);
                 Assert.True(right.Handled);
                 Assert.Equal("102", gallery.CurrentPostId);
-                Assert.Equal(Texts.T("booru.toolbar.postCounter", 2, 3), PostCounter(view).Text);
+                Assert.Equal("2/3", PostCounter(view).Text);
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
                 await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 2, "the request of 102");
                 Assert.Equal(BooruGallerySampleState.Loading, gallery.SampleState);
                 gallery.Stage.RaiseEvent(Press(Key.Right, gallery.Stage));
                 Assert.Equal("103", gallery.CurrentPostId);
-                Assert.Equal(Texts.T("booru.toolbar.postCounter", 3, 3), PostCounter(view).Text);
+                Assert.Equal("3/3", PostCounter(view).Text);
                 await BooruTestSupport.WaitAsync(() => secondCanceled, "the cancellation of the sample of 102");
                 Assert.Equal(BooruGallerySampleState.NotOffered, gallery.SampleState);
                 Assert.Contains("offers no reduced-size version", gallery.StatusText);
                 Assert.Equal(new[] { "101", "102" }, harness.Previews.SampleRequests);
-                Assert.False(gallery.NextButton.IsEnabled);
-                Assert.True(gallery.PreviousButton.IsEnabled);
+                Assert.False(ItemArrow(view, "BooruNextItem").IsEnabled);
+                Assert.True(ItemArrow(view, "BooruPreviousItem").IsEnabled);
 
                 // Escape goes back to the view the person came from; the cursor stays on the post.
                 gallery.Stage.RaiseEvent(Press(Key.Escape, gallery.Stage));
@@ -687,7 +687,7 @@ public sealed class BooruGalleryInlineTests
             Dispatcher.UIThread.RunJobs();
             Assert.Single(toasts);
             BooruResultActionsTests.Click(Assert.Single(view.GetLogicalDescendants().OfType<Button>(),
-                button => button.Name == BooruWorkbenchView.NextName));
+                button => button.Name == "BooruNextItem"));
             Assert.Equal("102", view.Gallery.CurrentPostId);
             Assert.Single(toasts);
             Assert.False(notice.IsEffectivelyVisible);
@@ -706,26 +706,28 @@ public sealed class BooruGalleryInlineTests
             Assert.True(view.OpenGallery("101"));
             CheckBox selection = view.Gallery.SelectBox;
             TextBlock label = Assert.IsType<TextBlock>(selection.Content);
-            Button position = GalleryPosition(view);
-            Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3), PostCounter(view).Text);
-            Assert.StartsWith(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
+            TextBox position = GalleryPosition(view);
+            Assert.Equal("1/3", PostCounter(view).Text);
+            Assert.Contains(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
             Assert.Equal("Ausgewählt", label.Text);
             Assert.Equal("Leertaste", AutomationProperties.GetAcceleratorKey(selection));
 
             Texts.SetLanguage("ja");
             await BooruTestSupport.WaitAsync(() => AutomationProperties.GetAcceleratorKey(selection) == Texts.Own("key.space"),
                 "the localized gallery shortcut");
-            Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3), PostCounter(view).Text);
+            Assert.Equal("1/3", PostCounter(view).Text);
             Assert.Equal(Texts.Own("media.tile.selected"), label.Text);
         }
     });
 
-    private static Button GalleryPosition(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<Button>()
-        .Single(button => button.Name == "BooruResultPosition");
+    private static TextBox GalleryPosition(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<TextBox>()
+        .Single(field => field.Name == "BooruPageNumber");
 
-    /// <summary>The counter between the gallery's post arrows ("1/3"); the page menu beside it names only the page.</summary>
+    private static Button ItemArrow(BooruWorkbenchView view, string name) => view.GetLogicalDescendants().OfType<Button>()
+        .Single(button => button.Name == name);
+
     private static TextBlock PostCounter(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<TextBlock>()
-        .Single(block => block.Name == "BooruGalleryPostCounter");
+        .Single(block => block.Name == "BooruItemStepperValue");
 
     private sealed class WindowScope : IDisposable
     {

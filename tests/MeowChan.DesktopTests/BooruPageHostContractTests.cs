@@ -110,6 +110,15 @@ public sealed class BooruPageHostContractTests
         Button previous = Assert.Single(view.Header.GetLogicalDescendants().OfType<Button>(),
             control => control.Name == BooruWorkbenchView.PreviousName);
         Assert.DoesNotContain(previous, view.Body.GetLogicalDescendants());
+        Control pageStepper = Assert.Single(view.Header.GetLogicalDescendants().OfType<Control>(),
+            control => control.Name == "BooruPageStepper");
+        Control itemStepper = Assert.Single(view.Header.GetLogicalDescendants().OfType<Control>(),
+            control => control.Name == "BooruItemStepper");
+        Control refresh = Assert.Single(view.Header.GetLogicalDescendants().OfType<Control>(),
+            control => control.Name == "BooruRefresh");
+        Assert.Same(pageStepper.Parent, itemStepper.Parent);
+        Assert.Contains(previous, pageStepper.GetLogicalDescendants());
+        Assert.DoesNotContain(refresh, pageStepper.GetLogicalDescendants());
 
         view.SetSearchTabsRestoring(true);
         Assert.False(input.IsEffectivelyEnabled);
