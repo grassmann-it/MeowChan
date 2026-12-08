@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -101,10 +102,13 @@ internal sealed partial class GalleryViewer
 
         GalleryEntryKey entry = controller.Entry.EntryKey;
         bool returnFocus = _copyPreviousTags.IsKeyboardFocusWithin;
+        CancellationToken writeToken = controller.WriteToken;
         controller.Session.Target.Reload();
-        await controller.Session.ApplyFocusTagsAsync(offer, controller.WriteToken);
-        if (returnFocus && ReferenceEquals(surface, _taggingSurface) && _entry?.EntryKey == entry)
-            surface.FocusField();
+        await controller.Session.ApplyFocusTagsAsync(offer, writeToken);
+        if (writeToken.IsCancellationRequested || !ReferenceEquals(surface, _taggingSurface)
+            || !ReferenceEquals(controller, _tagController) || _entry?.EntryKey != entry
+            || AllowsMedia?.Invoke(controller.Entry) == false) return;
+        if (returnFocus) surface.FocusField();
         RefreshFocusTagTransfer();
     }
 

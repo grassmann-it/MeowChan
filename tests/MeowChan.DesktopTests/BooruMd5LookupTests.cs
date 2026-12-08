@@ -188,6 +188,7 @@ public sealed class BooruMd5LookupTests
         threadSection.Input.Text = "thread draft";
         surface.Input.Text = "media draft";
         int generation = viewer.MediaRequestGeneration;
+        CancellationToken previousWrites = controller.WriteToken;
 
         BooruMd5Lookup lookup = Assert.IsType<BooruMd5Lookup>(MainWindow.Md5LookupFor(main));
         await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Sensitive, ""));
@@ -205,6 +206,7 @@ public sealed class BooruMd5LookupTests
         Assert.True(gallery.IsEffectivelyVisible);
         Assert.Same(viewer, gallery.Content);
         Assert.Equal(allowed.EntryKey, viewer.CurrentEntry?.EntryKey);
+        Assert.True(previousWrites.IsCancellationRequested);
         Assert.Equal(generation, viewer.MediaRequestGeneration);
         Assert.Equal(1, viewer.Filmstrip.Count);
         Assert.Equal(0, viewer.Filmstrip.CurrentIndex);
@@ -316,11 +318,14 @@ public sealed class BooruMd5LookupTests
         Assert.True(viewer.IsTaggingMode);
         Assert.Equal(2, viewer.Filmstrip.Count);
         QuickTagSurface walkingPanel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
-        GalleryDecisionSession walkingDecisions = Assert.IsType<GalleryDecisionSession>(viewer.TagPanelController?.Decisions);
+        GalleryTagPanelController walkingController = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
+        GalleryDecisionSession walkingDecisions = Assert.IsType<GalleryDecisionSession>(walkingController.Decisions);
         await walkingDecisions.SetRatingAsync([allowed], 3);
         Assert.Single(walkingDecisions.UndoSteps);
         Assert.Equal("group_stamp", Assert.Single(walkingPanel.Session.Stamp.ToNames()));
         Assert.NotSame(main.QuickTagStampSet, walkingPanel.Session.Stamp);
+        CancellationToken walkingWrites = walkingController.WriteToken;
+        int generation = viewer.MediaRequestGeneration;
 
         await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Sensitive, ""));
         await BooruTestSupport.WaitAsync(() => viewer.Filmstrip.Count == 1, "the content filter to remove the blocked image");
@@ -328,7 +333,9 @@ public sealed class BooruMd5LookupTests
         Assert.Null(main.GalleryTagging);
         Assert.False(viewer.IsTaggingMode);
         Assert.Equal(allowed.EntryKey, viewer.CurrentEntry?.EntryKey);
+        Assert.True(walkingWrites.IsCancellationRequested);
         QuickTagSurface refreshedPanel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        Assert.Equal(generation, viewer.MediaRequestGeneration);
         Assert.NotSame(walkingPanel.Session, refreshedPanel.Session);
         Assert.Same(main.QuickTagStampSet, refreshedPanel.Session.Stamp);
         Assert.Empty(Assert.IsType<GalleryDecisionSession>(viewer.TagPanelController?.Decisions).UndoSteps);
@@ -379,23 +386,27 @@ public sealed class BooruMd5LookupTests
         {
             Texts.SetLanguage("en");
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             CheckBox optIn = ById<CheckBox>(window, "booru.md5.batch.optIn");
             TextBlock status = ById<TextBlock>(window, "booru.md5.batch.status");
-            TextBlock error = ById<TextBlock>(window, "booru.md5.batch.error");
             await BooruTestSupport.WaitAsync(() => optIn.IsFocused, "the opt-in checkbox to have initial focus");
             Assert.Equal(Texts.T("booru.md5.batch.contentRequired"), status.Text);
-            optIn.IsChecked = true;
-            Click(optIn);
+            ContextGestures.Click(optIn);
+            await BooruTestSupport.WaitAsync(() => optIn.IsEffectivelyEnabled && attempts == 1, "the failed opt-in to finish");
             Assert.False(optIn.IsChecked);
-            // The failure is the local error strip, not the footer status.
+            TextBlock error = ById<TextBlock>(window, "booru.md5.batch.error");
+            Assert.True(error.IsEffectivelyVisible);
             Assert.Equal(Texts.T("booru.md5.batch.saveFailed"), error.Text);
             Assert.Equal(string.Empty, status.Text);
-            optIn.IsChecked = true;
-            Click(optIn);
+            Texts.SetLanguage("de");
+            Assert.Equal(Texts.T("booru.md5.batch.saveFailed"), error.Text);
+            ContextGestures.Click(optIn);
+            await BooruTestSupport.WaitAsync(() => optIn.IsEffectivelyEnabled && attempts == 2, "the opt-in retry to finish");
             Assert.True(optIn.IsChecked);
+            Assert.False(error.IsEffectivelyVisible);
             Assert.Equal(Texts.T("booru.md5.batch.contentRequired"), status.Text);
             Assert.False(ById<Button>(window, "booru.md5.batch.run").IsEnabled);
-            Texts.SetLanguage("de");
+            Texts.SetLanguage("en");
             Assert.Equal(Texts.T("booru.md5.batch.contentRequired"), status.Text);
             Assert.Equal(Texts.T("booru.md5.batch.title"), window.Title);
         }
@@ -490,6 +501,7 @@ public sealed class BooruMd5LookupTests
     {
         BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             FakeBooruSearchPort search = new();
             BooruWorkbenchServices danbooru = Services(search);
             BooruWorkbenchServices unsupported = Services(new FakeBooruSearchPort { ProviderId = "e926", ProviderName = "e926" });
@@ -530,11 +542,23 @@ public sealed class BooruMd5LookupTests
             Assert.False(page.Model.Search.CanCreateWatcher);
 
             Assert.True(page.View.TryShowQueryInNewTab("cat"));
-            action.Command.Execute(null);
-            TextBlock notice = Assert.Single(page.View.Header.GetVisualDescendants().OfType<TextBlock>(),
-                block => AutomationProperties.GetAutomationId(block) == BooruWorkbenchView.TabLimitNoticeName);
-            Assert.Equal(Texts.T("booru.tabs.limit", 2), notice.Text);
-            Assert.Single(search.Searches);
+            int[] tabs = page.View.SearchTabs.Ids.ToArray();
+            Assert.Equal(2, tabs.Length);
+            Window window = new() { Content = page, Width = 1280, Height = 760 };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                Assert.False(page.View.Footer.IsEffectivelyVisible);
+                action.Command.Execute(null);
+                ContextGestures.Settle(window);
+                TextBlock notice = ById<TextBlock>(page.View.Footer, BooruWorkbenchView.TabLimitNoticeName);
+                Assert.True(notice.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("booru.tabs.limit", 2), notice.Text);
+                Assert.Equal(tabs, page.View.SearchTabs.Ids);
+                Assert.Single(search.Searches);
+            }
+            finally { window.Close(); }
         });
     }
 

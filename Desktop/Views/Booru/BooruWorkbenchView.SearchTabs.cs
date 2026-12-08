@@ -970,7 +970,7 @@ internal sealed partial class BooruWorkbenchView
         bool runningPage = running && bulk.PageOnly;
         string stop = Texts.T("booru.bulk.stop");
         if (running && bulk.ResultId != view.ResultId) stop += " · " + bulk.Query;
-        RenderStopButton(_downloadAll, runningAll, AddSearchShortcut(stop, DownloadAllCommand));
+        RenderStopButton(_downloadAll, runningAll, stop, DownloadAllCommand);
         RenderStopButton(_downloadPage, runningPage, stop);
 
         // The counts belong to one search: they are shown only beside the results of that same search.
@@ -1008,18 +1008,17 @@ internal sealed partial class BooruWorkbenchView
         if (bulk.HiddenCount > 0) _bulkText.Text += " " + Texts.T("booru.content.hidden", bulk.HiddenCount);
         ApplyTone(_bulkHost, bulk.End is BooruBulkEnd.Blocked or BooruBulkEnd.Canceled || bulk.Failed > 0 ? BooruNoticeKind.Warning : BooruNoticeKind.Info);
     }
-    private void RenderStopButton(Button button, bool visible, string tip)
+    private void RenderStopButton(Button button, bool visible, string label, string? command = null)
     {
         bool hadFocus = button.IsFocused;
         button.IsVisible = visible;
         button.IsEnabled = visible;
         if (visible)
         {
-            string label = Texts.T("booru.bulk.stop");
             button.Content = label;
             if (IconButtons.KeyOf(button) != "square") CommandBindings.ShowIconBeforeText(button, "square");
             AutomationProperties.SetName(button, label);
-            ToolTip.SetTip(button, tip);
+            ToolTip.SetTip(button, command is null ? label : AddSearchShortcut(label, command));
         }
         else if (hadFocus && !_searchOverflow.Focus())
             FocusSearchInput();

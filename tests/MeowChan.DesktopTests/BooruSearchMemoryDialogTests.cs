@@ -135,9 +135,12 @@ public sealed class BooruSearchMemoryDialogTests
             Assert.Same(selected, history.SelectedItem);
             Assert.Equal(["blue_fox", "red_fox"], await store.ReadAsync(scope, pins: false));
             window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             await shown;
             Assert.False(window.IsVisible);
+            // Closing on key down transfers the physical key release to the live owner.
+            owner.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.True(owner.IsVisible);
+            Assert.Equal(["blue_fox", "red_fox"], await store.ReadAsync(scope, pins: false));
         }
         finally
         {
