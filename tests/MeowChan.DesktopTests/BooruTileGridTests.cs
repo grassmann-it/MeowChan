@@ -370,7 +370,19 @@ public sealed class BooruTileGridTests
                 Rect[][] rows = panel.Children.Select(tile => tile.Bounds).GroupBy(bounds => bounds.Y)
                     .Select(row => row.ToArray()).ToArray();
                 int columns = BooruTileMetrics.Columns(viewport.Viewport.Width, panel.MinimumColumnWidth);
-                Assert.Equal((20 + columns - 1) / columns, rows.Length);
+                int minimumRows = (20 + columns - 1) / columns;
+                Assert.True(rows.Length >= minimumRows);
+                Assert.True(rows[^1][0].Bottom >= viewport.Viewport.Height - 1);
+                if (rows.Length > minimumRows)
+                {
+                    int fewerRows = rows.Length - 1;
+                    double previousHeight = Enumerable.Range(0, fewerRows).Sum(row =>
+                    {
+                        int tiles = 20 / fewerRows + (row < 20 % fewerRows ? 1 : 0);
+                        return (panel.Bounds.Width - (tiles - 1) * 8) / tiles;
+                    }) + (fewerRows - 1) * 8;
+                    Assert.True(previousHeight < viewport.Viewport.Height + 1);
+                }
                 Assert.InRange(rows.Max(row => row.Length) - rows.Min(row => row.Length), 0, 1);
                 foreach (Rect[] row in rows)
                 {
@@ -699,12 +711,21 @@ public sealed class BooruTileGridTests
             Border first = Find<Border>(panel, "BooruPreviewFrame:101");
             Border last = Find<Border>(panel, "BooruPreviewFrame:120");
 
+            WaitForThumbnail(first);
+            last.BringIntoView();
+            ContextGestures.Settle(window);
             int originalEdge = WaitForThumbnail(last);
             BooruReviewTestPlatform.Resize(window, 1920);
             int stretchedEdge = WaitForThumbnail(last);
             Assert.True(stretchedEdge > originalEdge);
             Assert.True(stretchedEdge > WaitForThumbnail(first));
             Assert.True(stretchedEdge > BooruTileMetrics.PictureSize(MediaTileSize.Medium));
+
+            double widthBefore = panel.Bounds.Width;
+            window.PlatformImpl!.Resize(window.ClientSize.WithHeight(1000), WindowResizeReason.User);
+            ContextGestures.Settle(window);
+            Assert.Equal(widthBefore, panel.Bounds.Width);
+            Assert.True(WaitForThumbnail(last) > stretchedEdge);
 
             window.SetRenderScaling(2);
             BooruReviewTestPlatform.Resize(window, 1920);
