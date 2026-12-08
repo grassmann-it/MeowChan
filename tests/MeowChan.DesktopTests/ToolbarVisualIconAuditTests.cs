@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -12,7 +13,11 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.PluginHost.Compilation;
+using MeowChan.PluginHost.Configuration;
+using MeowChan.PluginHost.Installation;
 using MeowChan.Tags;
 using MeowChan.Tests.Shared;
 
@@ -132,7 +137,8 @@ public sealed class ToolbarVisualIconAuditTests
     public void BooruSearchAndWatcherCardsRenderIcons() => Run(() =>
     {
         BooruUiHarness harness = new();
-        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock),
+            BooruUiFixtures.Watcher("w2", "dog", clock: harness.Clock));
         using BooruPage page = new(harness.Services);
         using TestWindow window = new(page);
         BooruComponentDispatcher.Wait(page.ActivateAsync());
@@ -143,17 +149,55 @@ public sealed class ToolbarVisualIconAuditTests
         Button watchers = Bar<Button>(page.View.Header, BooruWorkbenchView.OpenWatchersName);
         Assert.True(HasRenderedIcon(watchers));
         Assert.Equal("eye", IconButtons.KeyOf(watchers));
-        Assert.Equal(Texts.Count("booru.ui.tab.watchers", 1), AutomationProperties.GetName(watchers));
+        Assert.Equal(Texts.Count("booru.ui.tab.watchers", 2), AutomationProperties.GetName(watchers));
         // booru-design-final 3.6: the tooltip names the source, all and active watchers.
-        Assert.Equal(Texts.T("booru.tabs.watchersSummary", page.Model.Search.View.ProviderName, 1, 1), ToolTip.GetTip(watchers));
-        page.View.ShowWatchers();
+        Assert.Equal(Texts.T("booru.tabs.watchersSummary", page.Model.Search.View.ProviderName, 2, 2), ToolTip.GetTip(watchers));
+        ContextGestures.Click(watchers);
+        BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<Border>()
+            .Any(card => card.Name == "BooruWatcher:w1" && card.IsEffectivelyVisible), "the rendered watcher card"));
+        Border watcher = Bar<Border>(page, "BooruWatcher:w1");
+        Button watcherActions = Bar<Button>(watcher, "BooruWatcherActions:w1");
+        Audit(watcher, BooruWorkbenchView.WatcherSearchPrefix + "w1", "BooruWatcherActions:w1");
+        AssertRenderedMask(watcherActions, "more-horizontal");
+        Assert.Equal(Texts.T("plugins.actions") + " · cat", ToolTip.GetTip(watcherActions));
+
+        ContextGestures.Click(watcherActions);
+        ContextMenu menu = Assert.IsType<ContextMenu>(watcher.ContextMenu);
+        Assert.True(menu.IsOpen);
+        MenuItem check = WatcherAction(menu, BooruWorkbenchView.MenuCheck, "watch.check");
+        WatcherAction(menu, BooruWorkbenchView.MenuRemove, "watch.remove");
+        ContextGestures.ClickMenuItem(check, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(check)));
+        BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => harness.Watchers.Checks == 1
+            && page.Model.Watchers.View.Rows.Any(row => row.WatcherId == "w1" && !row.Busy),
+            "check dispatched for w1"));
         Settle(window);
-        Control watcher = Bar(page, "BooruWatcher:w1");
-        string check = BooruWorkbenchView.CheckPrefix + "w1";
-        string remove = BooruWorkbenchView.RemovePrefix + "w1";
-        Audit(watcher, check, remove);
-        Assert.Equal(CommandCatalog.Get("watch.check").Icon, IconButtons.KeyOf(Bar<Button>(watcher, check)));
-        Assert.Equal(CommandCatalog.Get("watch.remove").Icon, IconButtons.KeyOf(Bar<Button>(watcher, remove)));
+        Assert.Equal(new[] { "check:w1" }, harness.Watchers.Calls.Where(call => call.StartsWith("check:", StringComparison.Ordinal)));
+
+        watcher = Bar<Border>(page, "BooruWatcher:w1");
+        ContextGestures.Click(Bar<Button>(watcher, "BooruWatcherActions:w1"));
+        menu = Assert.IsType<ContextMenu>(watcher.ContextMenu);
+        Assert.True(menu.IsOpen);
+        MenuItem remove = WatcherAction(menu, BooruWorkbenchView.MenuRemove, "watch.remove");
+        ContextGestures.ClickMenuItem(remove, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(remove)));
+        Assert.DoesNotContain("remove:w1", harness.Watchers.Calls);
+        Button confirm = Bar<Button>(Bar(page, "BooruWatcher:w1"), BooruWorkbenchView.RemoveConfirmPrefix + "w1");
+        AssertRenderedMask(confirm, CommandCatalog.Get("watch.remove").Icon);
+        ContextGestures.Click(confirm);
+        BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => !harness.Watchers.Snapshot.Any(row => row.WatcherId == "w1"), "removal of w1"));
+        Assert.Equal(new[] { "remove:w1" }, harness.Watchers.Calls.Where(call => call.StartsWith("remove:", StringComparison.Ordinal)));
+        Assert.Equal("w2", Assert.Single(harness.Watchers.Snapshot).WatcherId);
+
+        static MenuItem WatcherAction(ContextMenu menu, string id, string command)
+        {
+            MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), row => Equals(row.Tag, id));
+            Assert.True(item.IsEffectivelyVisible && item.IsEffectivelyEnabled);
+            Assert.Equal(CommandCatalog.Get(command).Icon, MenuIcons.KeyOf(item));
+            AssertRenderedMask(item, CommandCatalog.Get(command).Icon);
+            string label = Assert.IsType<string>(item.Header);
+            Assert.False(string.IsNullOrWhiteSpace(label));
+            Assert.Equal(label, AutomationProperties.GetName(item));
+            return item;
+        }
     });
 
     [Fact]
@@ -214,6 +258,15 @@ public sealed class ToolbarVisualIconAuditTests
             Audit(Bar(page, "ArchiveResultActions"), "ArchiveThreadColumnsButton");
             ActionToolBar mediaTools = Bar<ActionToolBar>(page, "ReaderMediaTools");
             Audit(mediaTools, "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable");
+            Button tiles = Bar<Button>(mediaTools, "ArchiveMediaLayoutTiles");
+            Button table = Bar<Button>(mediaTools, "ArchiveMediaLayoutTable");
+            AssertRenderedMask(tiles, "grid");
+            AssertRenderedMask(table, "columns");
+            bool startedInTiles = page.MediaShowsTiles;
+            ContextGestures.Click(startedInTiles ? table : tiles);
+            Assert.Equal(!startedInTiles, page.MediaShowsTiles);
+            ContextGestures.Click(startedInTiles ? tiles : table);
+            Assert.Equal(startedInTiles, page.MediaShowsTiles);
             Button rate = page.FindControl<Button>("ArchiveEditRatingButton")!;
             Assert.Equal(CommandCatalog.Get("media.rating.edit").Icon, IconButtons.KeyOf(rate));
 
@@ -240,10 +293,8 @@ public sealed class ToolbarVisualIconAuditTests
             media.ApplyWorkView(WorkView.Advanced, viewChanged: true);
             Settle(window);
             var layoutIcon = Assert.IsType<IconLabel>(media.LayoutButton.Content).Icon;
-            var focusIcon = Assert.IsAssignableFrom<Control>(media.FocusButton.Content);
             Assert.Equal("columns", MenuIcons.KeyOf(layoutIcon));
-            Assert.Equal(CommandCatalog.Get("media.focus-mode").Icon, MenuIcons.KeyOf(focusIcon));
-            Assert.Equal(16, focusIcon.Bounds.Width);
+            AssertRenderedMask(media.LayoutButton, "columns");
             Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(media.FocusButton)));
             Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(media.FocusButton) as string));
 
@@ -254,17 +305,15 @@ public sealed class ToolbarVisualIconAuditTests
                 MediaLayoutMenu.SizeLargeId, MediaLayoutMenu.PresetStandardId, MediaLayoutMenu.PresetBooruId, MediaLayoutMenu.PresetGridSidebarId
             ];
             bool wasShown = media.PageLayout.TagList;
-            media.LayoutFlyout.ShowAt(media.LayoutButton);
-            Settle(window);
+            ContextGestures.Click(media.LayoutButton);
+            Assert.True(media.LayoutFlyout.IsOpen);
             MenuIconAudit.Verify("media-layout", media.LayoutMenuRows.Children, layoutChoices.Select(id =>
                 new MenuIconAudit.Exception("media-layout", id, "Media layout choice.")).ToArray());
             Button wideTagList = Assert.IsAssignableFrom<Button>(media.LayoutMenuRows.ButtonOf(MediaLayoutMenu.TagListId));
-            wideTagList.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Click(wideTagList);
             Assert.Equal(!wasShown, media.PageLayout.TagList);
             media.LayoutFlyout.Hide();
 
-            BooruReviewTestPlatform.Resize(window, 760);
-            Settle(window);
             Button more = Bar<Button>(media, "MediaMore");
             Button refreshButton = Bar<Button>(media, "MediaRefresh");
             var flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
@@ -272,8 +321,8 @@ public sealed class ToolbarVisualIconAuditTests
             MenuItem[] OpenAndAuditMore()
             {
                 Assert.True(more.IsEffectivelyVisible);
-                flyout.ShowAt(more);
-                Settle(window);
+                ContextGestures.Click(more);
+                PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, more);
                 MenuItem[] rows = flyout.Items.OfType<MenuItem>().Where(row => row.IsVisible && row.Name != "MediaMenuSection").ToArray();
                 var layouts = rows.Where(row => row.Name == "MediaLayoutSubmenu").ToArray();
                 Assert.Equal(media.LayoutButton.IsEffectivelyVisible ? 0 : 1, layouts.Length);
@@ -287,8 +336,16 @@ public sealed class ToolbarVisualIconAuditTests
                 {
                     MenuItem[] entries = rows.Where(matches).ToArray();
                     Assert.Equal(direct.IsEffectivelyVisible ? 0 : 1, entries.Length);
-                    if (entries.Length == 1) Assert.Equal(key, MenuIcons.KeyOf(entries[0]));
-                    else Assert.True(HasRenderedIcon(direct));
+                    if (entries.Length == 1)
+                    {
+                        Assert.Equal(key, MenuIcons.KeyOf(entries[0]));
+                        Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(entries[0]) as string));
+                    }
+                    else
+                    {
+                        AssertRenderedMask(direct, key);
+                        Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(direct) as string));
+                    }
                 }
                 CheckAction(refreshButton, row => Equals(row.Tag, "media.toolbar.refresh"), "refresh-cw");
                 CheckAction(media.FocusButton, row => CommandBindings.ActionId(row) == "media.focus-mode", CommandCatalog.Get("media.focus-mode").Icon);
@@ -296,6 +353,11 @@ public sealed class ToolbarVisualIconAuditTests
             }
 
             Assert.Equal("refresh-cw", IconButtons.KeyOf(refreshButton));
+            MenuItem wideFocus = Assert.Single(OpenAndAuditMore(), row => CommandBindings.ActionId(row) == "media.focus-mode");
+            Assert.Equal(16, Assert.IsAssignableFrom<Control>(wideFocus.Icon).Bounds.Width);
+            flyout.Hide();
+            BooruReviewTestPlatform.Resize(window, 760);
+            Settle(window);
             OpenAndAuditMore();
             flyout.Hide();
             // The measured row can still fit individual tools at 760 DIP. Exercise the fully overflowed strip too.
@@ -306,11 +368,24 @@ public sealed class ToolbarVisualIconAuditTests
             Assert.Equal(490, media.ToolbarRow.Bounds.Width);
             Assert.False(media.FocusButton.IsEffectivelyVisible);
             Assert.False(refreshButton.IsEffectivelyVisible);
-            MenuItem layout = Assert.Single(OpenAndAuditMore(), row => row.Name == "MediaLayoutSubmenu");
+            MenuItem[] compactRows = OpenAndAuditMore();
+            MenuItem layout = Assert.Single(compactRows, row => row.Name == "MediaLayoutSubmenu");
+            Assert.Equal(Texts.T("media.layout.tip"), ToolTip.GetTip(layout));
+            ContextGestures.KeyStroke(layout, Key.Right, PhysicalKey.ArrowRight);
+            Assert.True(layout.IsSubMenuOpen);
             MenuItem tagList = Assert.Single(layout.Items.OfType<MenuItem>(), row => Equals(row.Tag, MediaLayoutMenu.TagListId));
-            tagList.Command!.Execute(null);
+            ContextGestures.KeyStroke(tagList, Key.Enter, PhysicalKey.Enter);
             Assert.Equal(wasShown, media.PageLayout.TagList);
             flyout.Hide();
+
+            MenuItem focus = Assert.Single(OpenAndAuditMore(), row => CommandBindings.ActionId(row) == "media.focus-mode");
+            ContextGestures.ClickMenuItem(focus, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(focus)));
+            Assert.True(media.IsFocusMode && media.FocusExitButton.IsEffectivelyVisible);
+            ContextGestures.Click(media.FocusExitButton);
+            Assert.False(media.IsFocusMode);
+            Assert.True(media.NameFilter.IsEffectivelyVisible);
+            media.FocusSearch();
+            Assert.True(media.NameFilter.IsKeyboardFocusWithin);
 
             string? carried = null;
             media.SearchInArchiveRequested = value => carried = value;
@@ -323,6 +398,12 @@ public sealed class ToolbarVisualIconAuditTests
             carry.Command!.Execute(null);
             Assert.Equal("lamp", carried);
             scope.Close();
+
+            MenuItem refresh = Assert.Single(OpenAndAuditMore(), row => Equals(row.Tag, "media.toolbar.refresh"));
+            Task previousBuild = media.BuildTask;
+            ContextGestures.ClickMenuItem(refresh, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(refresh)));
+            Assert.NotSame(previousBuild, media.BuildTask);
+            BooruComponentDispatcher.Wait(media.BuildTask);
         }
         finally { window.Close(); media.EndLifetime(); }
     });
@@ -331,6 +412,7 @@ public sealed class ToolbarVisualIconAuditTests
     public void MediaPluginsRulesStatusAndSettingsRenderIconsInTheirActionRows() => Run(() =>
     {
         MediaPage media = new(_ => throw new InvalidOperationException("The toolbar does not need a media library."));
+        using TempDirectory pluginProfile = new();
         using PluginsPage plugins = new();
         RulesPage rules = new() { IsAvailable = true };
         SettingsEditor settings = new() { IsAvailable = true };
@@ -349,9 +431,7 @@ public sealed class ToolbarVisualIconAuditTests
             Audit(media.ToolbarRow, "MediaSortDirection");
             Audit(Bar(media, "MediaTitleBar"), "MediaMore");
             AssertRenderedMask(Bar(media, "MediaFilters"), "filter");
-            window.ShowPage(plugins);
-            Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder");
-            Assert.Contains(Bar(plugins, "PluginListTools").GetVisualDescendants().OfType<Control>(), control => control.Name == "PluginCategory");
+            BooruComponentDispatcher.Wait(AuditPluginInventory(window, plugins, pluginProfile.Path));
             window.ShowPage(rules);
             Audit(Bar(rules, "RulesHeaderRow"), "RulesHelpButton");
             Audit(Bar(rules, "RulesOverviewEmptyActions"), "CreateFirstRuleButton");
@@ -394,6 +474,70 @@ public sealed class ToolbarVisualIconAuditTests
             settings.Dispose();
         }
     });
+
+    private static async Task AuditPluginInventory(TestWindow window, PluginsPage plugins, string profile)
+    {
+        AvaloniaSynchronizationContext.InstallIfNeeded();
+        string directory = Directory.CreateDirectory(Path.Combine(profile, "plugins")).FullName;
+        File.WriteAllText(Path.Combine(directory, "fixture.cs"), "// A local inventory entry.");
+        await using PluginCompilationService compiler = new(new PluginCompilerOptions(
+            Path.Combine(profile, "unused-compiler"), profile, Path.Combine(profile, "cache")));
+        plugins.Attach(new PluginManagementServices(new PluginProfileStore(profile), compiler, new PluginInstallationInventory(),
+            directory, (_, _) => throw new InvalidOperationException("The inventory audit does not describe plugins."),
+            (_, _, _) => throw new InvalidOperationException("The inventory audit does not launch plugins."),
+            (_, _, _, _, _) => throw new InvalidOperationException("The inventory audit does not probe plugins.")));
+        plugins.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+        window.ShowPage(plugins);
+        await plugins.ActivateMergedAsync(SourcesPluginsFilter.AllPlugins);
+        Settle(window);
+        Assert.True(plugins.HasPluginInventory);
+        Assert.Contains(plugins.CatalogEntries, entry => entry.Name == "fixture.cs");
+        Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd");
+        Button add = Bar<Button>(plugins, "PluginsAdd");
+        AssertRenderedMask(add, "plus");
+        Assert.Equal(Texts.T("plugins.add.help"), ToolTip.GetTip(add));
+        Assert.Contains(Bar(plugins, "PluginListTools").GetVisualDescendants().OfType<Control>(), control => control.Name == "PluginCategory");
+
+        Button folder = plugins.FindControl<Button>("PluginsFolder")!;
+        int folderRequests = 0;
+        // Verify dispatch to the folder button without starting the system file manager in a headless run.
+        folder.Command = new DelegateCommand(() => folderRequests++);
+        int publications = 0;
+        plugins.CatalogChanged += (_, _) => publications++;
+        foreach (WorkView view in WorkViewSetting.All)
+        {
+            plugins.ApplyWorkView(view, viewChanged: true);
+            Settle(window);
+            Button more = Bar<Button>(plugins, "PluginsMoreButton");
+            ContextGestures.Click(more);
+            ContextMenu menu = Assert.IsType<ContextMenu>(plugins.PluginSurfaceMenu);
+            Assert.True(menu.IsOpen);
+            AuditPluginAction(menu, "plugins.folder");
+            MenuItem refresh = AuditPluginAction(menu, "plugins.refresh");
+            int beforeRefresh = publications;
+            ContextGestures.ClickMenuItem(refresh, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(refresh)));
+            await BooruTestSupport.WaitAsync(() => publications > beforeRefresh, $"the inventory refresh in {view}");
+
+            ContextGestures.Click(more);
+            menu = Assert.IsType<ContextMenu>(plugins.PluginSurfaceMenu);
+            Assert.True(menu.IsOpen);
+            MenuItem openFolder = AuditPluginAction(menu, "plugins.folder");
+            int beforeFolder = folderRequests;
+            ContextGestures.ClickMenuItem(openFolder, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(openFolder)));
+            Assert.Equal(beforeFolder + 1, folderRequests);
+        }
+
+        static MenuItem AuditPluginAction(ContextMenu menu, string id)
+        {
+            MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), row => CommandBindings.ActionId(row) == id);
+            Assert.True(item.IsEffectivelyVisible && item.IsEffectivelyEnabled);
+            Assert.Equal(CommandCatalog.Get(id).Icon, MenuIcons.KeyOf(item));
+            Assert.Equal(Texts.T(id), item.Header);
+            Assert.Equal(Texts.T(id), AutomationProperties.GetName(item));
+            Assert.StartsWith(Texts.T(id), Assert.IsType<string>(ToolTip.GetTip(item)), StringComparison.Ordinal);
+            return item;
+        }
+    }
 
     private static void Run(Action test) => BooruComponentDispatcher.Run(() =>
     {

@@ -33,7 +33,10 @@ public partial class MainWindow
 
     private void StartSpeedSampling()
     {
-        TitleBarDownloadIcon.Content = CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact);
+        Control downloadIcon = CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact);
+        // The tray beneath the arrow shifts the mask's ink 1.5% below the slot center.
+        downloadIcon.RenderTransform = new TranslateTransform(0, -0.015 * WorkspaceMetrics.IconCompact);
+        TitleBarDownloadIcon.Content = downloadIcon;
         TitleBarProblemIcon.Content = CommandBindings.NamedIcon("x-circle", (int)WorkspaceMetrics.IconCompact);
         TitleBarMonitor.Status = TitleBarStatus;
         TitleBarMonitor.Network = new TitleBarMonitorPanel.RateBlock(TransferSpeedGraph, TransferDownMark,
@@ -68,7 +71,8 @@ public partial class MainWindow
     /// </summary>
     private void ApplyHeaderGraphMode(bool refreshDisplays = true)
     {
-        IoStatsDisplay.HeaderLayout layout = ResolveTitleBarLayout(_config, Bounds.Width <= 0 ? double.PositiveInfinity : Bounds.Width);
+        double width = ClientSize.Width;
+        IoStatsDisplay.HeaderLayout layout = ResolveTitleBarLayout(_config, width <= 0 ? double.PositiveInfinity : width);
         HeaderRateTypography type = HeaderRateTypography.Resolve(DesignTokenRuntime.Current(ActualThemeVariant).Typography, layout);
         if (!IoStatsDisplay.HeaderIsOff(_config.StatsHeaderGraph)) _lastShownHeaderGraph = _config.StatsHeaderGraph;
         if (_headerLayoutApplied && _headerIcons == _config.StatsHeaderIcons && layout == _headerLayout && type == _headerRateType
@@ -246,7 +250,7 @@ public partial class MainWindow
         if (statusFits) fixedParts += statusWidth + TitleBarMonitor.Spacing;
 
         double readingRoom = ContinueReadingGroup.IsVisible ? ReadingControlsWidth + WorkspaceHeaderTools.Spacing : 0;
-        bool full = HeaderMonitorShown(_headerLayout.Hidden, Bounds.Width, readingRoom / HeaderIconRoom)
+        bool full = HeaderMonitorShown(_headerLayout.Hidden, ClientSize.Width, readingRoom / HeaderIconRoom)
             && HeaderMonitorFitsMeasured(room, fixedParts, gap);
         Thickness padding = TransferSpeed.Padding, border = TransferSpeed.BorderThickness;
         double iconWidth = TransferCompactIcon.Width + padding.Left + padding.Right + border.Left + border.Right;
@@ -307,7 +311,7 @@ public partial class MainWindow
     // The widget has to fit beside branding, the menu, and the window controls.
     private (double Room, double FixedParts, double Gap) HeaderDisplayRoom()
     {
-        double width = Bounds.Width;
+        double width = ClientSize.Width;
         bool captions = WindowCaptionButtons.IsVisible;
         if (width <= 0 || WorkspaceBrand.DesiredSize.Width <= 0 || WorkspaceMenuBar.DesiredSize.Width <= 0
             || (captions && WindowCaptionButtons.DesiredSize.Width <= 0)) return default;

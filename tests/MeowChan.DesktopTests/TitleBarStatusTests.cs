@@ -281,15 +281,48 @@ public sealed class TitleBarStatusTests : IDisposable
 
                 SetWindowField("_storageProgress", (int.MaxValue - 1, int.MaxValue));
                 fixture.ShowThreads([queuedOnly with { Snapshot = queuedOnly.Snapshot with { Downloads = new(0, int.MaxValue) } }, failed]);
-                BooruReviewTestPlatform.Resize(window, window.MinWidth);
                 fixture.Layout();
+                Assert.True(progress.IsEffectivelyVisible);
+                ContentControl compactIcon = fixture.Find<ContentControl>("TransferCompactIcon");
+                Control tagline = fixture.Find<Control>("WorkspaceTaglineHost");
+                // Leave enough client space for the compact button beside fixed chrome, but not the live counters.
+                double chromeWidth = window.ClientSize.Width - tagline.Bounds.Width - status.Bounds.Width
+                    - rates.Bounds.Width - monitor.Spacing;
+                double compactWidth = compactIcon.Width + rates.Padding.Left + rates.Padding.Right
+                    + rates.BorderThickness.Left + rates.BorderThickness.Right;
+                double narrowWidth = Math.Max(window.MinWidth, Math.Ceiling(chromeWidth + compactWidth + 8));
+                Assert.True(narrowWidth < MainWindow.HeaderMonitorMinimumWidth);
+                BooruReviewTestPlatform.Resize(window, narrowWidth);
+                fixture.Layout();
+                Assert.Equal(narrowWidth, window.ClientSize.Width);
                 Assert.Equal(2, footer.ColumnDefinitions.Count);
-                Assert.True(fixture.Find<Control>("TransferCompactIcon").IsEffectivelyVisible);
+                Assert.True(compactIcon.IsEffectivelyVisible);
+                Assert.False(fixture.Find<Grid>("TransferLayoutGrid").IsEffectivelyVisible);
+                Assert.Equal("activity", MenuIcons.KeyOf(compactIcon.Content as Control));
+                Assert.Equal(compactWidth, rates.Bounds.Width);
+                string compactTip = Assert.IsType<string>(ToolTip.GetTip(rates));
+                Assert.NotEmpty(compactTip);
+                AssertBadgeTip(rates, compactTip);
                 Assert.False(status.IsVisible);
                 Assert.True(new Rect(header.Bounds.Size).Inflate(1).Contains(BoundsIn(rates, header)));
+                Rect compactBounds = BoundsIn(rates, header);
+                Click(rates);
+                Assert.Equal(MainWindow.WorkspacePage.Status, window.SelectedPage);
+                Assert.Equal(StatusSegment.Statistics, window.StatusSegmentSelected);
+                Assert.Equal(compactBounds.Width, rates.Bounds.Width);
+
+                BooruReviewTestPlatform.Resize(window, window.MinWidth);
+                fixture.Layout();
+                Assert.Equal(window.MinWidth, window.ClientSize.Width);
+                Assert.Equal(2, footer.ColumnDefinitions.Count);
+                if (compactIcon.IsEffectivelyVisible)
+                    Assert.True(new Rect(header.Bounds.Size).Contains(BoundsIn(rates, header)));
                 BooruReviewTestPlatform.Resize(window, 1920);
                 fixture.Layout();
                 Assert.True(status.IsEffectivelyVisible);
+                Assert.False(compactIcon.IsEffectivelyVisible);
+                Click(fixture.Find<Button>("DownloadsNavigationButton"));
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
 
                 SetWindowField("_storageProgress", (0, 74));
                 fixture.ShowThreads([]);
