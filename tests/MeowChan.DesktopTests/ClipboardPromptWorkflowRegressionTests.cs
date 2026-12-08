@@ -179,7 +179,7 @@ public sealed class ClipboardPromptWorkflowRegressionTests
     [Fact]
     public void SourceWiringRefreshesBothRowBusyBoundariesWithoutRepolling()
     {
-        string shell = ReadSource("Desktop/Shell/MainWindow.axaml.cs");
+        string shell = ReadSource("Desktop/Shell/MainWindow.DownloadsRows.cs");
         string begin = Between(shell, "private void BeginSessionRows(", "private void PostSessionRowSlice()");
         string complete = Between(shell, "private void ContinueSessionRows()", "_sessionRowsApplied?.TrySetResult();");
 

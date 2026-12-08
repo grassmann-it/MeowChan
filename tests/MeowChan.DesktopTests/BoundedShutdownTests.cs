@@ -369,7 +369,7 @@ public sealed class BoundedShutdownTests
     [Fact]
     public void AFailingRowFrameClearsTheRowCommandGuard()
     {
-        string window = Source("Desktop/Shell/MainWindow.axaml.cs");
+        string window = Source("Desktop/Shell/MainWindow.DownloadsRows.cs");
         string continueRows = window[window.IndexOf("private void ContinueSessionRows()", StringComparison.Ordinal)..];
         continueRows = continueRows[..continueRows.IndexOf("private void ContinueSessionRowsCore()", StringComparison.Ordinal)];
         Assert.Contains("try { ContinueSessionRowsCore(); }", continueRows);

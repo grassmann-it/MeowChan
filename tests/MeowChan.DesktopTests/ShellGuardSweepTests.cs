@@ -70,7 +70,7 @@ public sealed class ShellGuardSweepTests
     [Fact]
     public void AnAbandonedRowFrameAsksForTheNextFrameAFewTimesOnly()
     {
-        string window = Source("Desktop/Shell/MainWindow.axaml.cs");
+        string window = Source("Desktop/Shell/MainWindow.DownloadsRows.cs");
         string abandon = window[window.IndexOf("private void AbandonSessionRows()", StringComparison.Ordinal)..];
         abandon = abandon[..abandon.IndexOf("private void BeginSessionRows(", StringComparison.Ordinal)];
         int closing = abandon.IndexOf("if (_isClosing) return;", StringComparison.Ordinal);

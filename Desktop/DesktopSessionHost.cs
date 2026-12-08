@@ -151,6 +151,26 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     public string? StartupError => Volatile.Read(ref _startupError);
     public event Action? StateChanged;
 
+    private int _pluginsReady;
+    internal bool PluginsReady => Volatile.Read(ref _pluginsReady) == 1
+        && State is DesktopSessionState.Starting or DesktopSessionState.Ready;
+    internal event Action? PluginsReadyChanged;
+
+    partial void StartEarlyLocalReads();
+    partial void OnPluginsRegistered();
+
+    private void PublishPluginsReady()
+    {
+        lock (_lifecycle)
+        {
+            if (_state != DesktopSessionState.Starting) return;
+            if (Interlocked.Exchange(ref _pluginsReady, 1) != 0) return;
+        }
+        Startup?.Mark("plugins-ready");
+        foreach (Delegate observer in PluginsReadyChanged?.GetInvocationList() ?? Array.Empty<Delegate>())
+            try { ((Action)observer)(); } catch (Exception error) { _logger.Debug(error, "Plugins ready observer failed."); }
+    }
+
     public DesktopSessionHost() : this(global::MeowChan.Config.GetConfigDirectory(), admitProfileUpgrade: true,
         temporaryProfile: ProfileStartup.FolderSession != null, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins) { }
 
@@ -412,6 +432,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             Config.EnsureOrdinaryWritesAllowed();
             if (Startup is { } startup) Plugins?.BeginProbe(_startupCancellation.Token, startup);
+            StartEarlyLocalReads();
             BooruContentProfileStore booruContent = new(_profileLease);
             if (!booruContent.TryRedactSavedTabsAdmitted(_profileStartupAdmission
                 ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token))
@@ -452,6 +473,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 await PluginRegistryAdapter.RegisterBeforeRestoreAsync(_registry, Plugins.Sources, _startupCancellation.Token).ConfigureAwait(false);
             }
             Plugins?.AttachContent(_content);
+            OnPluginsRegistered();
+            PublishPluginsReady();
             using IDisposable? sharedJournal = _booruWatcherVisits?.ShareValidatedPayloads(_registry.JournalStartupCacheMiB);
             using (Startup?.Measure("registry-restore"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.registry", epoch: _epoch))
