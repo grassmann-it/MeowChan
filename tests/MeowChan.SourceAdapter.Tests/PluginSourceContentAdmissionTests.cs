@@ -177,7 +177,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             thread.MarkMediaAsDownloaded(before.MediaIdentifier, otherDestination);
             thread.MarkMediaPending(before.MediaIdentifier, path);
             Assert.True(thread.IsMediaDownloaded(before.MediaIdentifier));
-            Assert.False(IsExactDestinationDownloaded());
+            Assert.False(IsExactDestinationDownloaded(thread, before));
         }
         else if (change != "expired")
         {
@@ -195,12 +195,12 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         object? beforeReceipt = Property(before, "VerificationReceipt");
         Assert.Equal(canProve, beforeReceipt != null);
         if (beforeReceipt != null)
-            Assert.Equal(change is "expired" or "destinationPending" or "destinationPendingWithCurrentReceipt",
-                ReceiptMatches(beforeReceipt));
+            AssertReceiptMatch(before, change is "expired" or "destinationPending" or "destinationPendingWithCurrentReceipt");
 
         using IDisposable run = BeginDiagnostics("verify-receipt");
         second.Release.TrySetResult();
         await thread.checkThreadAsync(queue).WaitAsync(Deadline);
+        Assert.Equal(2, f.Reads);
         if (repairs)
             await WaitForMediaAsync(store, generation, rows => f.HttpRequests == 2
                 && Assert.Single(rows).Status == MediaWorkStatus.Succeeded && File.Exists(path));
@@ -212,8 +212,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
         Assert.Null(thread.LastCheckFailure);
         MediaWork after = Assert.Single(store.LoadMedia(Url, generation));
+        WriteCheckEvidence(run, after);
         Assert.True(after.Status == MediaWorkStatus.Succeeded, $"The original check ended with {after.Status}. {after.Failure}");
-        Assert.True(IsExactDestinationDownloaded());
+        Assert.Equal(path, after.DestinationPath);
+        Assert.True(IsExactDestinationDownloaded(thread, after));
         Assert.Equal(canProve && !repairs, Property(after, "VerificationReceipt") != null);
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
         Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
@@ -239,12 +241,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             await WaitForHashesAsync(queue, run, hashesBeforeRenewal + 1);
             await WaitForMediaAsync(store, generation, rows =>
                 Property(Assert.Single(rows), "VerificationReceipt") is { } receipt && !Equals(receipt, beforeReceipt));
+            AssertReceiptMatch(Assert.Single(store.LoadMedia(Url, generation)), true);
+            Assert.Equal(3, f.Reads);
             Assert.Equal(2, f.HttpRequests);
         }
-
-        bool IsExactDestinationDownloaded() => Assert.IsType<bool>(typeof(BaseThread)
-            .GetMethod("IsMediaDownloaded", Hidden, [typeof(string), typeof(string), typeof(string)])!
-            .Invoke(thread, [before.MediaIdentifier, before.Variant, path]));
     }
 
     [Theory]
@@ -288,8 +288,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             await File.WriteAllBytesAsync(path, CorruptPng());
             File.SetLastWriteTimeUtc(path, timestamp);
         }
-        if (Property(before, "VerificationReceipt") is { } receipt)
-            Assert.Equal(mutation == "unchanged", ReceiptMatches(receipt));
+        if (canProve) AssertReceiptMatch(before, mutation == "unchanged");
 
         clock.Advance(TimeSpan.FromHours(71));
         WorkStateStore reopened = new(f.Lease.ProfileDirectory, f.Lease);
@@ -297,6 +296,9 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         Registry successor = f.NewRegistry(session: session, workStore: reopened, clock: clock);
         await successor.RestoreAsync().WaitAsync(Deadline);
         await restored.Entered.Task.WaitAsync(Deadline);
+        MediaWork restarted = Assert.Single(reopened.LoadMedia(Url, generation));
+        Assert.Equal(path, restarted.DestinationPath);
+        Assert.Equal(MediaWorkStatus.Succeeded, restarted.Status);
         BaseThread reopenedThread = Assert.IsAssignableFrom<BaseThread>(Assert.Single(successor.Threads));
         using (Completion settled = new(reopenedThread))
         {
@@ -307,9 +309,13 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         await f.Queues[1].WaitForIdleAsync().WaitAsync(Deadline);
         await reopenedThread.StopMonitoringAsync().WaitAsync(Deadline);
         Assert.Null(reopenedThread.LastCheckFailure);
+        Assert.Equal(2, f.Reads);
         Assert.Equal(mutation == "unchanged" ? 1 : 2, f.HttpRequests);
         MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));
+        WriteCheckEvidence(run, after);
         Assert.True(after.Status == MediaWorkStatus.Succeeded, $"The offline journal check ended with {after.Status}. {after.Failure}");
+        Assert.Equal(path, after.DestinationPath);
+        Assert.True(IsExactDestinationDownloaded(reopenedThread, after));
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
         Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
         if (mutation == "unchanged")
@@ -317,6 +323,11 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             Assert.Equal(before, after);
             if (canProve) Assert.DoesNotContain(DiagnosticEvents(run), item => Equals(Property(item, "Phase"), "media.file.hash")
                 || Equals(Property(item, "Phase"), "queue.worker"));
+        }
+        else
+        {
+            string backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".corrupt-*"));
+            Assert.Equal(CorruptPng(), await File.ReadAllBytesAsync(backup));
         }
         Assert.Equal(0, ((IDictionary)Field(f.Queues[1], "_scheduled")).Count);
 
@@ -330,10 +341,34 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         Assert.Equal(1L, Property(Property(check, "Result")!, "Damaged"));
     }
 
-    private static bool ReceiptMatches(object receipt)
+    private static bool IsExactDestinationDownloaded(BaseThread thread, MediaWork row) => Assert.IsType<bool>(typeof(BaseThread)
+        .GetMethod("IsMediaDownloaded", Hidden, [typeof(string), typeof(string), typeof(string)])!
+        .Invoke(thread, [row.MediaIdentifier, row.Variant, row.DestinationPath]));
+
+    private void AssertReceiptMatch(MediaWork row, bool expected)
     {
+        object receipt = Property(row, "VerificationReceipt") ?? throw new InvalidOperationException("The journal receipt is missing.");
         object stamp = Property(receipt, "Stamp")!;
-        return Assert.IsType<bool>(stamp.GetType().GetMethod("Matches", Hidden, Type.EmptyTypes)!.Invoke(stamp, null));
+        bool matches = Assert.IsType<bool>(stamp.GetType().GetMethod("Matches", Hidden, Type.EmptyTypes)!.Invoke(stamp, null));
+        string path = row.DestinationPath;
+        string manifest = Path.Combine(Path.GetDirectoryName(path)!, ".meowchan-manifest.json");
+        output.WriteLine($"Journal receipt. Matches: {matches}; expected: {expected}.");
+        output.WriteLine($"Original: saved {Property(stamp, "File")}; current {ReadReceiptFile(path)}.");
+        output.WriteLine($"Manifest: saved {Property(stamp, "Manifest")}; current {ReadReceiptFile(manifest)}.");
+        Assert.Equal(expected, matches);
+    }
+
+    private void WriteCheckEvidence(IDisposable run, MediaWork row)
+    {
+        var counts = DiagnosticEvents(run).ToLookup(item => (string)Property(item, "Phase")!);
+        output.WriteLine($"Unchanged response: hashes={counts["media.file.hash"].Count()}, journal={row.Status}, path={row.DestinationPath}");
+        foreach (object failure in counts["media.original.replace"])
+        {
+            uint hresult = unchecked((uint)(long)Property(failure, "Value")!);
+            output.WriteLine((hresult & 0xFFFF0000) == 0x80070000
+                ? $"File.Replace failed with Win32 error {hresult & 0xFFFF} (HRESULT 0x{hresult:X8})."
+                : $"File.Replace failed with HRESULT 0x{hresult:X8}.");
+        }
     }
 
     [Fact]

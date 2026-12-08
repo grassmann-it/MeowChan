@@ -612,11 +612,14 @@ public sealed partial class MediaStore
                     : await LocalOriginalPublication.OpenAsync(reused ? publishedPath : temporaryPath, localSource.StagedTargetIdentity,
                         localFlushedIdentity, digest, reused, cancellationToken).ConfigureAwait(false);
                 using var networkDirectory = localSource == null ? ProfileDirectoryIdentity.OpenDirectory(directory) : null;
-                using var stagedFile = networkDirectory == null ? null
+                bool windowsRepair = OperatingSystem.IsWindows() && damagedOriginal != null;
+                using var stagedFile = networkDirectory == null || windowsRepair ? null
                     : RegularProfileFile.OpenReadRelative(networkDirectory, Path.GetFileName(temporaryPath));
-                if (stagedFile != null)
+                if (stagedFile != null) VerifyStagedFile(stagedFile);
+
+                void VerifyStagedFile(FileStream file)
                 {
-                    if (stagedStamp is not { } flushed || RegularProfileFile.TryGetIdentity(stagedFile) is not { } opened
+                    if (stagedStamp is not { } flushed || RegularProfileFile.TryGetIdentity(file) is not { } opened
                         || !NamesSameLocalFile(flushed, opened) || opened.Size != digest.Length
                         || RegularProfileFile.TryGetIdentity(temporaryPath) != opened)
                         throw ChangedDownload();
@@ -624,8 +627,8 @@ public sealed partial class MediaStore
                     // generation needs another measurement before accepting it.
                     if (flushed != opened && !reused)
                     {
-                        var measured = HashFile(stagedFile, cancellationToken, counters, AdditionalDigests.None, digest.Length);
-                        if (measured.Sha256 != digest.Sha256 || RegularProfileFile.TryGetIdentity(stagedFile) != opened)
+                        var measured = HashFile(file, cancellationToken, counters, AdditionalDigests.None, digest.Length);
+                        if (measured.Sha256 != digest.Sha256 || RegularProfileFile.TryGetIdentity(file) != opened)
                             throw ChangedDownload();
                     }
                     stagedStamp = opened;
@@ -650,14 +653,31 @@ public sealed partial class MediaStore
                         RequireTargetVolume(directory, item);
                         if (HasConflictingBinding(publishedPath))
                             throw new InvalidDataException("Another attachment binding claims different bytes at the original asset path.");
-                        if (stagedFile != null && RegularProfileFile.TryGetIdentity(temporaryPath) != stagedStamp) throw ChangedDownload();
                         if (damagedOriginal is { } damaged)
                         {
+                            if (windowsRepair)
+                            {
+                                // ReplaceFileW opens the replacement exclusively. Release our read handle
+                                // under the publication lease, then recheck both names at the exchange.
+                                using FileStream replacement = RegularProfileFile.OpenReadRelative(networkDirectory!, Path.GetFileName(temporaryPath));
+                                VerifyStagedFile(replacement);
+                            }
+                            string backup = publishedPath + ".corrupt-" + Guid.NewGuid().ToString("N");
+                            if (RegularProfileFile.TryGetIdentity(temporaryPath) != stagedStamp) throw ChangedDownload();
                             if (RegularProfileFile.TryGetIdentity(publishedPath) != damaged)
                                 throw new InvalidDataException("The damaged bound asset changed during repair.");
-                            File.Replace(temporaryPath, publishedPath, publishedPath + ".corrupt-" + Guid.NewGuid().ToString("N"));
+                            try { File.Replace(temporaryPath, publishedPath, backup); }
+                            catch (Exception error) when (windowsRepair && error is (IOException or UnauthorizedAccessException))
+                            {
+                                MeowChan.Diagnostics.PerformanceDiagnostics.Record("media.original.replace", "error", value: error.HResult);
+                                throw;
+                            }
                         }
-                        else if (localPublication == null) _moveFile(temporaryPath, publishedPath, false);
+                        else if (localPublication == null)
+                        {
+                            if (RegularProfileFile.TryGetIdentity(temporaryPath) != stagedStamp) throw ChangedDownload();
+                            _moveFile(temporaryPath, publishedPath, false);
+                        }
                         else localPublication.RenameTo(publishedPath);
                         ownsTemporary = false;
                         publishedStamp = ReadRenamedStamp(publishedPath, stagedStamp);
@@ -673,10 +693,14 @@ public sealed partial class MediaStore
                     source.EnsureCurrent(publishing: true);
                 }
 
+                // Reopen the installed replacement relative to the same parent and keep it
+                // pinned while the manifest is saved, just as for other network publications.
+                using var repairedFile = windowsRepair
+                    ? RegularProfileFile.OpenReadRelative(networkDirectory!, Path.GetFileName(publishedPath), pinName: true) : null;
+                FileStream? verifiedNetworkFile = repairedFile ?? reusedFile ?? stagedFile;
                 Action? verifyLocalManifest = null;
-                if (stagedFile != null)
+                if (verifiedNetworkFile is { } verified)
                 {
-                    var verified = reusedFile ?? stagedFile;
                     RequireTargetVolume(directory, item);
                     if (publishedStamp == null || RegularProfileFile.TryGetIdentity(verified) != publishedStamp)
                         throw ChangedDownload();
@@ -769,14 +793,16 @@ public sealed partial class MediaStore
                     }
                     if (handoverIndex != null) handoverIndex.Identity = manifestIdentity;
                     if (retiredPreviewFiles != null) DeleteRetiredPreviewFiles(directory, publishedPath, retiredPreviewFiles);
-                    if (stagedFile != null) verifyLocalManifest!();
+                    if (verifiedNetworkFile != null) verifyLocalManifest!();
                     // A journalled download publishes its measured bytes now. If the rename invalidated
                     // the original proof, the next completed-media check can issue it under the read budget.
                     if (manifestProof != null && (item.AcquirePublicationFence == null || item.WorkResourceUrl == null)
                         && (!reused || localPublication != null))
                     {
-                        // A local publication handle can own DELETE access on Windows. Release it
-                        // before measuring the final name under the receipt's stronger sharing mode.
+                        // NTFS can advance the rename's USN at the last close. Release our publication
+                        // handle before reading the final version. A local handle can also carry DELETE
+                        // access, which is incompatible with the receipt's stronger sharing mode.
+                        if (OperatingSystem.IsWindows()) verifiedNetworkFile?.Dispose();
                         localPublication?.Dispose();
                         originalProof = await ReadPublishedOriginalProofAsync(publishedPath, digest, counters).ConfigureAwait(false);
                     }
