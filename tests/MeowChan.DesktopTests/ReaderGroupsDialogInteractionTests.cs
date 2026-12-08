@@ -145,10 +145,12 @@ public sealed class ReaderGroupsDialogInteractionTests
                 Settle(dialog);
                 Assert.Equal(new[] { threads[0], threads[3] }, MemberIds(members));
                 Assert.Equal(threads[0], Assert.IsType<ReaderGroupsDialog.MemberRow>(members.SelectedItem).Item.Id);
-                ContextGestures.KeyStroke(members, Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.Alt);
+                ContextGestures.KeyStroke(TabToSelectedMember(dialog, name, members), Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.Alt);
                 Assert.Equal(new[] { threads[3], threads[0] }, MemberIds(members));
-                ContextGestures.KeyStroke(members, Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt);
+                Assert.Equal(threads[0], Assert.IsType<ReaderGroupsDialog.MemberRow>(members.SelectedItem).Item.Id);
+                ContextGestures.KeyStroke(TabToSelectedMember(dialog, name, members), Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt);
                 Assert.Equal(new[] { threads[0], threads[3] }, MemberIds(members));
+                Assert.Equal(threads[0], Assert.IsType<ReaderGroupsDialog.MemberRow>(members.SelectedItem).Item.Id);
                 Assert.Equal(Texts.T("readerGroups.unsaved"), dialog.FindControl<TextBlock>("GroupMessage")!.Text);
 
                 await dialog.ExecuteCommandAsync("reader-groups.save");
@@ -224,6 +226,30 @@ public sealed class ReaderGroupsDialogInteractionTests
         list.ScrollIntoView(index);
         list.UpdateLayout();
         return ButtonIn(Assert.IsType<ListBoxItem>(list.ContainerFromIndex(index)), name);
+    }
+
+    private static ListBoxItem TabToSelectedMember(Window dialog, TextBox name, ListBox members)
+    {
+        int index = members.SelectedIndex;
+        Assert.True(index >= 0);
+        members.ScrollIntoView(index);
+        ContextGestures.Settle(dialog);
+        ListBoxItem row = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(index));
+        Assert.True(row.IsEffectivelyVisible);
+        Assert.True(row.Bounds.Width > 0 && row.Bounds.Height > 0);
+        if (row.IsFocused) return row;
+
+        Assert.True(name.Focus(NavigationMethod.Tab));
+        HashSet<IInputElement?> visited = [];
+        while (!row.IsFocused && visited.Add(dialog.FocusManager?.GetFocusedElement()))
+        {
+            dialog.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            dialog.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            ContextGestures.Settle(dialog);
+            row = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(index));
+        }
+        Assert.Same(row, dialog.FocusManager?.GetFocusedElement());
+        return row;
     }
 
     private static ResourceId[] MemberIds(ListBox list) =>

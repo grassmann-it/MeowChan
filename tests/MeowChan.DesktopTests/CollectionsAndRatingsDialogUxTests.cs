@@ -440,7 +440,6 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     SearchBox search = dialog.GetVisualDescendants().OfType<SearchBox>().Single(control => control.Name == "MediaRatingsSearch");
                     TextBox identity = dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "MediaRatingsIdentity");
                     TextBlock summary = dialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsSummary");
-                    TextBlock error = dialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsError");
                     Button remove = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsRemove");
                     Button confirm = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsConfirmRemove");
                     WrapPanel actions = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
@@ -460,7 +459,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     // Failing the boundary re-read in normal mode must fail closed: clear list and identity and lock row actions.
                     failBoundary = true;
                     dialog.RefreshContentBoundary();
-                    Dispatcher.UIThread.RunJobs();
+                    (Border errorStrip, TextBlock error) = RenderedError();
 
                     Assert.Equal(0, list.ItemCount);
                     Assert.Null(list.SelectedItem);
@@ -497,9 +496,10 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     // A successful reload unlocks the list and actions again, then open confirmation for the Booru entry.
                     failBoundary = false;
                     dialog.RefreshContentBoundary();
-                    Dispatcher.UIThread.RunJobs();
+                    ContextGestures.Settle(dialog);
 
                     Assert.Equal(string.Empty, error.Text);
+                    Assert.False(errorStrip.IsEffectivelyVisible);
                     Assert.True(list.IsEnabled);
                     Assert.True(search.IsEnabled);
                     Assert.Equal(2, list.ItemCount);
@@ -521,7 +521,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     // Failing the boundary re-read during an open deletion confirmation must dismiss it, clear list/identity, and lock actions.
                     failBoundary = true;
                     dialog.RefreshContentBoundary();
-                    Dispatcher.UIThread.RunJobs();
+                    (errorStrip, error) = RenderedError();
 
                     Assert.False(confirm.IsVisible);
                     Assert.False(confirm.IsEnabled);
@@ -539,6 +539,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.False(empty.IsVisible);
                     Assert.False(summary.IsVisible);
                     Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), error.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.Contains("Injected Booru boundary read failure", error.Text ?? string.Empty, StringComparison.Ordinal);
 
                     // Raising Click on the dismissed confirmation button must not remove any saved rating.
                     confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -549,9 +550,10 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     WriteContentCeiling(rulesPath, "general", 2);
                     failBoundary = false;
                     dialog.RefreshContentBoundary();
-                    Dispatcher.UIThread.RunJobs();
+                    ContextGestures.Settle(dialog);
 
                     Assert.Equal(string.Empty, error.Text);
+                    Assert.False(errorStrip.IsEffectivelyVisible);
                     Assert.True(list.IsEnabled);
                     Assert.True(search.IsEnabled);
                     Assert.Equal(1, list.ItemCount);
@@ -561,6 +563,18 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.True(identity.IsVisible);
                     Assert.True(remove.IsEnabled);
                     Assert.True(remove.Command.CanExecute(remove.CommandParameter));
+
+                    (Border Strip, TextBlock Message) RenderedError()
+                    {
+                        ContextGestures.Settle(dialog);
+                        Border strip = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(),
+                            control => control.Name == DialogFrame.ErrorStripName);
+                        TextBlock message = Assert.Single(strip.GetVisualDescendants().OfType<TextBlock>(),
+                            control => control.Name == "MediaRatingsError");
+                        Assert.True(message.IsEffectivelyVisible);
+                        Assert.True(message.Bounds.Width > 0 && message.Bounds.Height > 0);
+                        return (strip, message);
+                    }
                 }
                 finally { if (dialog.IsVisible) dialog.Close(); }
             }
