@@ -258,7 +258,11 @@ public sealed class DownloadStatusFilterTests
             AssertOption(waitingRow, "downloads.statusFilter.waiting", 1);
             AssertOption(problemsRow, "downloads.statusFilter.problems", 2);
 
+            Assert.True(filter.Focus(NavigationMethod.Tab));
+            Assert.Same(filter, window.FocusManager!.GetFocusedElement());
             Click(fixture, filter);
+            await BooruTestSupport.WaitAsync(() => filter.Flyout?.IsOpen == true && allRow.IsFocused,
+                "the Downloads filter popup to focus its checked All row");
             RadioButton[] rows = [allRow, activeRow, waitingRow, problemsRow];
             double previousY = -1;
             double? countRight = null;
@@ -279,7 +283,7 @@ public sealed class DownloadStatusFilterTests
             string expectedProblemsCopy = Texts.T("downloads.copyResultUrls", 2);
             await WaitUntilAsync(() => window.VisibleThreads.Count == 2 && window.VisibleBoards.Count == 1
                 && AutomationProperties.GetName(problemsRow) == expectedProblemsLabel
-                && AutomationProperties.GetName(copy) == expectedProblemsCopy);
+                && AutomationProperties.GetName(copy) == expectedProblemsCopy && filter.Flyout?.IsOpen == false);
             fixture.Layout();
 
             Assert.Equal(DownloadStatusFilter.Problems, window.DownloadStatusFilter);
@@ -299,7 +303,9 @@ public sealed class DownloadStatusFilterTests
 
             // Combining with text search produces the exact intersection and scopes Copy URLs.
             window.FocusDownloadSearch();
-            fixture.Find<TextBox>("DownloadSearchInput").Text = "Alpha";
+            TextBox search = fixture.Find<TextBox>("DownloadSearchInput");
+            await BooruTestSupport.WaitAsync(() => search.IsKeyboardFocusWithin, "the Downloads search field to own text input");
+            search.Text = "Alpha";
             string filteredCopyLabel = Texts.T("downloads.copyResultUrls", 1);
             await WaitUntilAsync(() => window.VisibleThreads.Count == 1 && window.VisibleBoards.Count == 0
                 && AutomationProperties.GetName(copy) == filteredCopyLabel);
@@ -307,7 +313,16 @@ public sealed class DownloadStatusFilterTests
 
             Assert.Equal([3L], window.VisibleThreads.Select(row => row.WatchId).ToArray());
             await window.Clipboard!.SetTextAsync("");
+            ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
+            if (toolbar.OverflowHost?.Children.Contains(copy) == true)
+            {
+                ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(toolbar.More);
+                Click(fixture, more);
+            }
             Click(fixture, copy);
+            TextBlock copied = fixture.Find<TextBlock>("CopyListUrlsStatus");
+            await BooruTestSupport.WaitAsync(() => copied.IsEffectivelyVisible && copied.Text == Texts.T("downloads.listUrlsCopied", 1),
+                "Copy URLs to confirm it copied one filtered URL");
             Assert.Equal(threads[2].Snapshot.Url, await window.Clipboard.TryGetTextAsync());
 
             // Switching to Boards updates the row counts for the Boards tab; Booru Watchers hides the filter button.
@@ -341,7 +356,7 @@ public sealed class DownloadStatusFilterTests
             fixture.Layout();
 
             Assert.False(searchBar.IsVisible);
-            Assert.Equal(Texts.T("downloads.searchEmpty"), fixture.Find<TextBlock>("ThreadsEmptyState").Text);
+            Assert.Equal(Texts.T("emptyState.downloads.searchDescription"), fixture.Find<TextBlock>("ThreadsEmptyState").Text);
             Assert.False(fixture.Find<Button>("ThreadsEmptyImportButton").IsVisible);
             Assert.Equal(resetLabel, emptyReset.Content);
 

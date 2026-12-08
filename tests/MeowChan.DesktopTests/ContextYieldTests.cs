@@ -17,7 +17,7 @@ public sealed class ContextYieldTests
     private static KeyEventArgs Press(Key key, KeyModifiers modifiers = KeyModifiers.None) => new() { Key = key, KeyModifiers = modifiers };
 
     [Fact]
-    public void FavoriteToggleAlsoRunsInTaggingAndTheSavedCommandsUsedBelowRunInOneContextEach()
+    public void FavoriteToggleAlsoRunsInTaggingAndSavedCommandsUseTheirOwnContexts()
     {
         foreach (string id in new[] { "favorites.add", "favorites.remove" })
             Assert.Equal(FavoriteContexts, EffectiveShortcutBindings.ConflictContexts(id).Order(StringComparer.Ordinal));
@@ -25,7 +25,8 @@ public sealed class ContextYieldTests
         string[] toggleContexts = [.. FavoriteContexts, "tagging"];
         Assert.Equal(toggleContexts, EffectiveShortcutBindings.ConflictContexts("favorites.toggle").Order(StringComparer.Ordinal));
         Assert.Equal(new[] { "archive" }, EffectiveShortcutBindings.ConflictContexts("archive.refresh"));
-        Assert.Equal(new[] { "gallery" }, EffectiveShortcutBindings.ConflictContexts("gallery.close"));
+        Assert.Equal(new[] { "gallery", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer },
+            EffectiveShortcutBindings.ConflictContexts("gallery.close"));
         Assert.Equal(new[] { "tagging" }, EffectiveShortcutBindings.ConflictContexts("tagging.start"));
     }
 
@@ -148,8 +149,19 @@ public sealed class ContextYieldTests
     }
 
     [Fact]
-    public void TheGalleryHandlesEveryKeyInItsOwnContext() =>
-        Assert.Contains("EffectiveShortcutBindings.EnterKeyContext(\"gallery\")", Source("Desktop/GalleryViewer.cs"));
+    public void TheGalleryHandlesEveryKeyInItsOwnContext()
+    {
+        string source = Source("Desktop/GalleryViewer.cs");
+        Assert.Contains("GalleryViewer(bool externalChrome, string shortcutContext = \"gallery\")", source);
+        Assert.Contains("_shortcutContext = shortcutContext;", source);
+        int handler = source.IndexOf("private void OnKeyDown(", StringComparison.Ordinal);
+        int end = source.IndexOf("private void RouteKeyDown(", StringComparison.Ordinal);
+        Assert.True(handler >= 0 && end > handler);
+        string body = source[handler..end];
+        int context = body.IndexOf("using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);", StringComparison.Ordinal);
+        int route = body.IndexOf("RouteKeyDown(sender, e);", StringComparison.Ordinal);
+        Assert.True(context >= 0 && route > context, body);
+    }
 
     /// <summary>Every default of revisions 17 to 20 that runs in several contexts, against a saved binding of one command in each single context it
     /// shares: the key is gone in exactly that context, kept in the others, never rejected, and a context without a saved binding is untouched.</summary>

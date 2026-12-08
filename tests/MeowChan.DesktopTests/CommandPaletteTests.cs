@@ -70,22 +70,30 @@ public sealed class CommandPaletteTests : IDisposable
         window.PlatformImpl!.Activated?.Invoke();
         Button origin = window.FindControl<Button>("DownloadsNavigationButton")!;
         Assert.True(origin.Focus(NavigationMethod.Tab));
+        Assert.Same(origin, window.FocusManager!.GetFocusedElement());
 
         Window palette = await OpenFromShellAsync();
         Press(palette, PhysicalKey.Escape);
         await BooruTestSupport.WaitAsync(() => !palette.IsVisible, "Escape to close the palette");
         window.PlatformImpl!.Activated?.Invoke();
-        await BooruTestSupport.WaitAsync(() => origin.IsFocused, "Escape to restore the shell origin without an explicit Focus call");
+        await BooruTestSupport.WaitAsync(() => ReferenceEquals(origin, window.FocusManager!.GetFocusedElement()),
+            "Escape to restore the Downloads tab without an explicit Focus call");
 
         palette = await OpenFromShellAsync();
         TextBox search = Assert.Single(palette.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
-        search.Text = CommandCatalog.Label("navigation.settings");
-        await BooruTestSupport.WaitAsync(() => palette.GetVisualDescendants().OfType<ListBoxItem>()
-            .Any(item => AutomationProperties.GetName(item) == CommandCatalog.Label("navigation.settings")), "the realized settings result");
-        Press(palette, PhysicalKey.Tab);
+        Assert.Same(search, palette.FocusManager!.GetFocusedElement());
+        const string settings = "navigation.settings";
+        search.Text = settings;
+        bool IsSettings(ListBoxItem item) => item.Content is CommandPaletteDialog.Entry { Id: settings };
+        await BooruTestSupport.WaitAsync(() => palette.GetVisualDescendants().OfType<ListBoxItem>().Any(IsSettings),
+            "the realized navigation.settings result");
         ListBoxItem result = Assert.Single(palette.GetVisualDescendants().OfType<ListBoxItem>(),
-            item => AutomationProperties.GetName(item) == CommandCatalog.Label("navigation.settings"));
-        Assert.True(result.IsFocused);
+            IsSettings);
+        Assert.Equal(CommandPaletteDialog.AccessibleName(Assert.IsType<CommandPaletteDialog.Entry>(result.Content)),
+            AutomationProperties.GetName(result));
+        Press(palette, PhysicalKey.Tab);
+        await BooruTestSupport.WaitAsync(() => ReferenceEquals(result, palette.FocusManager!.GetFocusedElement()),
+            "Tab to transfer focus from search to the navigation.settings row");
         string? rowIcon = result.GetVisualDescendants().OfType<Control>()
             .Select(MenuIcons.KeyOf).FirstOrDefault(key => key != null);
         Assert.Equal(CommandCatalog.Get("navigation.settings").Icon, rowIcon);

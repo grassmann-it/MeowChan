@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Platform;
+using MeowChan.Archive;
+using MeowChan.Interfaces;
 using System.Reflection;
 
 namespace MeowChan.DesktopTests;
@@ -55,14 +57,31 @@ public sealed class MenuAttachmentAndSpeedRefreshTests
 
     private static void Close(ContextMenu menu) => menu.RaiseEvent(new RoutedEventArgs(MenuBase.ClosedEvent) { Source = menu });
 
+    private static void WithReaderThreadMenu(Action<ArchivePage, Button> test) => WithPage(page =>
+    {
+        var id = new ResourceId("fixture", "board", "42");
+        var view = new ArchivedThreadView(new ArchiveThreadSummary(id, "https://example.invalid/thread/42",
+            "Thread menu fixture", "", ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1),
+            [new CapturedPost("42", 0, PostFieldPresence.All, Html: "Stored post")]);
+        page.IsAvailable = true;
+        typeof(ArchivePage).GetMethod("ShowCapturedView", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(page, [view, "42"]);
+        Assert.Same(view, page.CurrentThread);
+        Button anchor = Assert.IsAssignableFrom<Button>(page.FindControl<Button>("ReaderThreadOpen"));
+        test(page, anchor);
+    });
+
     // ---- F2: the reader's Thread menu -------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheReaderThreadMenuStaysOnItsButtonWhileOpenAndIsGoneOnceClosedSoNoLaterOpenReusesTheOldThread() => WithPage(page =>
+    public void TheReaderThreadMenuStaysOnItsButtonWhileOpenAndIsGoneOnceClosedSoNoLaterOpenReusesTheOldThread() => WithReaderThreadMenu((page, thread) =>
     {
         List<ContextMenu> shown = new();
-        page.ShowThreadMenu = (menu, _) => shown.Add(menu);
-        Button thread = new();
+        page.ShowThreadMenu = (menu, anchor) =>
+        {
+            Assert.Same(thread, anchor);
+            shown.Add(menu);
+        };
 
         Invoke(page, "OnReaderThreadMenuClick", thread);
         ContextMenu first = Assert.Single(shown);
@@ -79,14 +98,19 @@ public sealed class MenuAttachmentAndSpeedRefreshTests
     });
 
     [Fact]
-    public void TheClosingOfAnEarlierThreadMenuDoesNotDetachALaterOne() => WithPage(page =>
+    public void TheClosingOfAnEarlierThreadMenuDoesNotDetachALaterOne() => WithReaderThreadMenu((page, thread) =>
     {
         List<ContextMenu> shown = new();
-        page.ShowThreadMenu = (menu, _) => shown.Add(menu);
-        Button thread = new();
+        page.ShowThreadMenu = (menu, anchor) =>
+        {
+            Assert.Same(thread, anchor);
+            shown.Add(menu);
+        };
         Invoke(page, "OnReaderThreadMenuClick", thread);
         Invoke(page, "OnReaderThreadMenuClick", thread); // a second open before the first one's Closed arrives
         Assert.Equal(2, shown.Count);
+        Assert.NotSame(shown[0], shown[1]);
+        Assert.Same(shown[1], thread.ContextMenu);
         Close(shown[0]);
         Assert.Same(shown[1], thread.ContextMenu);
         Close(shown[1]);

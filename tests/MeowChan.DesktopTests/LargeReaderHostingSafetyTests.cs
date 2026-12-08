@@ -131,15 +131,21 @@ public sealed class LargeReaderHostingSafetyTests
     public void GalleryPlacementAlreadyUsesTheOriginalDetachDrainTransaction()
     {
         string overlay = Source("Desktop/GalleryViewer.Overlay.cs");
-        Assert.Contains("bool alongside = ContextInOwnColumn;", overlay);
-        Assert.Contains("MoveOverlayControl(_contextPanel, alongside ? _body : OverlayHost)", overlay);
+        Assert.Contains("bool overlay = ContextOverPicture;", overlay);
+        Assert.Contains("MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body)", overlay);
+        Assert.Contains("ContextOverPicture => PostOverlayEffective || Bounds.Width < CompactPostWidth;",
+            Source("Desktop/GalleryViewer.Overflow.cs"));
         Assert.Contains("MoveOverlayControl(_chrome,", overlay);
         Assert.Contains("GalleryControlTransfer.Move(control, target,", overlay);
         string transfer = Source("Desktop/GalleryControlTransfer.cs");
-        int detach = transfer.IndexOf("parent.Children.Remove(_control);", transfer.IndexOf("private void Execute", StringComparison.Ordinal), StringComparison.Ordinal);
+        int execute = transfer.IndexOf("private void Execute", StringComparison.Ordinal);
+        Assert.True(execute >= 0);
+        int detach = transfer.IndexOf("parent.Children.Remove(_control);", execute, StringComparison.Ordinal);
+        Assert.True(detach > execute, "The original source parent must detach the control.");
         int drain = transfer.IndexOf("root.UpdateLayout();", detach, StringComparison.Ordinal);
+        Assert.True(drain > detach, "The source root must drain after detaching.");
         int attach = transfer.IndexOf("target.Children.Add(_control)", drain, StringComparison.Ordinal);
-        Assert.True(detach >= 0 && drain > detach && attach > drain, "Detach, real source-root drain, then attach must retain their order.");
+        Assert.True(attach > drain, "The destination may attach the control only after the source-root drain.");
         Assert.Contains("bool sameRoot =", transfer); // same-presentation moves intentionally need no cross-root drain
     }
 

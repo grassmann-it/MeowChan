@@ -201,9 +201,13 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.Contains("_focusExit.HorizontalAlignment = HorizontalAlignment.Left;", focus);
         Assert.Contains("WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft), _focusExitLabel", focus);
         Assert.Contains("FocusExitGap = 24", focus);
-        Assert.Contains("\"Workspace.Border\"", focus); // the thin separator token of the HeaderBar back slot
+        Assert.Contains("separator.Bind(Border.BackgroundProperty, separator.GetResourceObservable(\"Workspace.Divider\"));", focus);
+        Assert.Contains("Width = FocusExitGap, Child = separator", focus);
         Assert.Contains("_focusExitLabel.IsVisible = e.NewSize.Width >= FocusExitCompactWidth", focus);
-        Assert.True(focus.IndexOf("_focusRow.Children.Add(_focusExit)", StringComparison.Ordinal) < focus.IndexOf("_focusRow.Children.Add(left)", StringComparison.Ordinal));
+        int exit = focus.IndexOf("_focusRow.Children.Add(_focusExit)", StringComparison.Ordinal);
+        int gap = focus.IndexOf("_focusRow.Children.Add(gap)", StringComparison.Ordinal);
+        int count = focus.IndexOf("_focusRow.Children.Add(left)", StringComparison.Ordinal);
+        Assert.True(exit >= 0 && gap > exit && count > gap, "The exit, separator gap and counts must keep their visual and tab order.");
         Assert.Contains("_focusSeparator.IsVisible = _focusFilters.IsVisible = count > 0;", focus);
         Assert.Contains("ToolTip.SetTip(_focusFilters, MediaFocusMode.FilterList(_renderedChips));", focus);
         // The counter is the page's status line behind a label, refreshed with it (presentation and progress ticks).

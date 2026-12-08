@@ -2,6 +2,8 @@ using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -129,16 +131,26 @@ public sealed class ContextMenuBuilderTests : IDisposable
         // Source contract: Build/Populate give the popup an ItemsSource, which makes Items read-only ("Operation is not valid while ItemsSource is in
         // use") and refuses an ItemsSource over static items. Rows go in through ContextMenuBuilder.Append, a popup is emptied with
         // ContextMenuBuilder.Clear, and the builder itself never uses another mechanism.
-        System.Text.RegularExpressions.Regex mutation = new(@"\b(menu|ContextMenu!?|_moreMenu)\.Items\.(Add|Insert|Remove|RemoveAt|Clear)\(");
+        System.Text.RegularExpressions.Regex mutation = new(@"\b(menu|ContextMenu!?|_moreMenu)\.Items\.(Add|Insert|Remove|RemoveAt|Clear)$");
         List<string> offenders = [];
         foreach (string file in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "Desktop"), "*.cs", SearchOption.AllDirectories))
         {
             string text = File.ReadAllText(file);
             if (!text.Contains("ContextMenuBuilder", StringComparison.Ordinal) || file.EndsWith("ContextMenuBuilder.cs", StringComparison.Ordinal)) continue;
-            string[] lines = text.Split('\n');
-            for (int index = 0; index < lines.Length; index++)
-                if (!lines[index].TrimStart().StartsWith("//", StringComparison.Ordinal) && mutation.IsMatch(lines[index]))
-                    offenders.Add(Path.GetRelativePath(RepositoryRoot(), file) + ":" + (index + 1) + " " + lines[index].Trim());
+            var tree = CSharpSyntaxTree.ParseText(text);
+            foreach (InvocationExpressionSyntax call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (!mutation.IsMatch(call.Expression.ToString())) continue;
+                // ComposeItems supplies rows to a MenuFlyout, whose own Items collection stays writable.
+                if (call.Expression is MemberAccessExpressionSyntax
+                    { Expression: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver } }
+                    && call.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.ParameterList.Parameters.Any(
+                        parameter => parameter.Identifier.ValueText == receiver.Identifier.ValueText
+                            && parameter.Type is IdentifierNameSyntax { Identifier.ValueText: nameof(MenuFlyout) }) == true)
+                    continue;
+                int line = tree.GetLineSpan(call.Span).StartLinePosition.Line + 1;
+                offenders.Add($"{Path.GetRelativePath(RepositoryRoot(), file)}:{line} {call}");
+            }
         }
         Assert.Empty(offenders);
         string builder = File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop/Controls/ContextMenuBuilder.cs"));

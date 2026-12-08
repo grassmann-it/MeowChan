@@ -123,12 +123,12 @@ public sealed class InspectorCheckLabelTests
             Thread(1, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume"),
             Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture-volume")
         ], 1, 2);
-        fixture.CallWindow("OpenWorkspaceDetails");
-
         Button more = fixture.Find<Button>("InspectorMoreActions");
         Button retryAction = fixture.Find<Button>("InspectorRetryAction");
 
         fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
         MenuFlyout menu = fixture.OpenInspectorMenu();
         MenuItem export = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorHtmlExport");
         Assert.True(export.IsEffectivelyVisible);
@@ -136,6 +136,7 @@ public sealed class InspectorCheckLabelTests
         Assert.Equal(CommandCatalog.Label("export.open-html-dialog"), AutomationProperties.GetName(export));
         fixture.Select();
         await BooruTestSupport.WaitAsync(() => !menu.IsOpen && !more.IsEffectivelyVisible, "the inspector to hide export after clearing selection");
+        Assert.False(export.IsVisible);
 
         fixture.Select(1, 2);
         menu = fixture.OpenInspectorMenu();
@@ -144,6 +145,7 @@ public sealed class InspectorCheckLabelTests
         Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
         fixture.Select();
         await BooruTestSupport.WaitAsync(() => !menu.IsOpen && !more.IsEffectivelyVisible, "the inspector to hide retry after clearing selection");
+        Assert.False(retry.IsVisible);
         Assert.False(retryAction.IsEffectivelyVisible);
     });
 
