@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -7,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Controls;
 
@@ -46,19 +48,28 @@ internal static class PresentationChecks
         await CheckModeColumnProfilesAsync(window, grid);
 
         await SwitchModeAsync(window, "Advanced");
-        double advancedWidth = window.Bounds.Width;
-        await SwitchModeAsync(window, "Barebones");
-        await WaitForLayoutAsync(window, () => window.Bounds.Width < advancedWidth && InViewport(window, input)
-            && InViewport(window, add) && InViewport(window, modes)
-            && InViewport(window, window.FindControl<MenuItem>("WorkspaceMenuItem")!));
-        Require(!window.FindControl<Border>("WorkspaceInspector")!.IsVisible,
-            "Barebones opened with the large inspector visible.");
-        Require(input.Text == draft && window.UrlList.Count == 1 && window.BoardsList.Count == 1
-            && ReferenceEquals(grid.SelectedItem, retained),
-            "Changing view changed the draft input, displayed watches or selection.");
+        Size entryClient = window.ClientSize;
+        PixelPoint entryPosition = window.Position;
+        Size advancedClient = await PrepareBarebonesResizeAsync(window);
+        MenuItem workspaceMenu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+        Control[] intakeControls = [input, add, modes, workspaceMenu];
+
+        await SetBarebonesShrinkAsync(window, enabled: false);
+        await CheckBarebonesSwitchAsync(shrink: false);
+        await SwitchModeAsync(window, "Advanced");
+        RequireNormalSize("Returning to Advanced with shrink disabled");
+
+        await SetBarebonesShrinkAsync(window, enabled: true);
+        await CheckBarebonesSwitchAsync(shrink: true);
         Program.CaptureWindow(window, "smoke-barebones.png");
 
         await SwitchModeAsync(window, "Simple");
+        RequireNormalSize("Leaving Barebones with shrink enabled");
+        if (!initial.ShrinkWindowForBarebones)
+            await SetBarebonesShrinkAsync(window, enabled: false);
+        window.RequestNormalWindowSize(entryClient);
+        window.Position = entryPosition;
+        await WaitForLayoutAsync(window, () => MatchesRequestedSize(window, entryClient.Width, entryClient.Height));
         Click(window.FindControl<Button>("ThemeToggleButton")!);
         await Program.WaitUntilAsync(() => PersistedConfigMatches(config => config.Theme == "Light")
             && Application.Current?.RequestedThemeVariant == ThemeVariant.Light && add.IsEnabled);
@@ -92,6 +103,124 @@ internal static class PresentationChecks
         await synthetic.DisposeAsync();
         await R08dPresentationChecks.RunAsync(window);
         Console.WriteLine("SMOKE presentation: Barebones default; Simple/Advanced/Barebones persisted; compact controls reachable; Light/Dark and EN/DE roundtrip retained pending input and selected passive row.");
+
+        async Task CheckBarebonesSwitchAsync(bool shrink)
+        {
+            RequireNormalSize("Before Advanced to Barebones");
+            string before = DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls);
+            Console.WriteLine($"SMOKE Advanced to Barebones starting: {before}.");
+            try
+            {
+                await SwitchModeAsync(window, "Barebones");
+            }
+            catch (TimeoutException)
+            {
+                Console.Error.WriteLine($"SMOKE applying Barebones failed: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}.");
+                throw;
+            }
+            await Program.WaitUntilAsync(() =>
+            {
+                window.UpdateLayout();
+                return window.WindowState == WindowState.Normal
+                    && (shrink ? window.ClientSize.Width < advancedClient.Width
+                        : MatchesRequestedSize(window, advancedClient.Width, advancedClient.Height))
+                    && intakeControls.All(control => InViewport(window, control));
+            }, () => $"Advanced to Barebones. Before: {before}. After: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}");
+            var savedNormal = SavedBarebonesGeometry(window);
+            bool savedAsExpected = shrink
+                ? savedNormal is { State: WindowState.Normal } saved && Math.Abs(saved.Width - advancedClient.Width) <= 1
+                    && Math.Abs(saved.Height - advancedClient.Height) <= 1
+                : savedNormal is null;
+            Require(savedAsExpected, $"Barebones saved the wrong Normal geometry. Before: {before}. "
+                + $"After: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}");
+            Require(!window.FindControl<Border>("WorkspaceInspector")!.IsVisible,
+                "Barebones opened with the large inspector visible.");
+            Require(input.Text == draft && window.UrlList.Count == 1 && window.BoardsList.Count == 1
+                && ReferenceEquals(grid.SelectedItem, retained) && grid.SelectedItems.Contains(retained),
+                "Changing view changed the draft input, displayed watches or selection.");
+            Require(Mode(modes) == "Barebones"
+                && AutomationProperties.GetName(workspaceMenu) == CommandCatalog.Label("navigation.app-menu"),
+                "The mode chooser or the work menu lost its accessible identity.");
+            MenuItem exit = window.FindControl<MenuItem>("ExitMenuItem")!;
+            workspaceMenu.IsSubMenuOpen = true;
+            try
+            {
+                await Program.WaitUntilAsync(() => workspaceMenu.IsSubMenuOpen && exit.IsEffectivelyVisible && exit.IsEffectivelyEnabled,
+                    () => $"The Barebones work menu did not expose its Exit action. {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}");
+            }
+            finally { workspaceMenu.IsSubMenuOpen = false; }
+            Console.WriteLine($"SMOKE Advanced to Barebones passed. Before: {before}. After: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}.");
+        }
+
+        void RequireNormalSize(string stage)
+        {
+            if (window.WindowState == WindowState.Normal && MatchesRequestedSize(window, advancedClient.Width, advancedClient.Height))
+                return;
+            throw new InvalidOperationException($"{stage}: {DescribeBarebonesLayout(window, advancedClient,
+                window.SessionHost.Config.ShrinkWindowForBarebones, intakeControls)}");
+        }
+    }
+
+    private static async Task<Size> PrepareBarebonesResizeAsync(MainWindow window)
+    {
+        window.WindowState = WindowState.Normal;
+        await Program.WaitUntilAsync(() => window.WindowState == WindowState.Normal);
+        Avalonia.Platform.Screen screen = window.Screens.ScreenFromWindow(window)
+            ?? throw new InvalidOperationException("The Barebones resize fixture has no native screen.");
+        Size client = window.ClientSize;
+        Size frame = window.FrameSize ?? client;
+        Size desired = new(1160, 650);
+        WindowStartupFit fit = WindowStartupGeometry.Fit(desired,
+            new Size(desired.Width + Math.Max(0, frame.Width - client.Width),
+                desired.Height + Math.Max(0, frame.Height - client.Height)),
+            new Size(window.MinWidth, window.MinHeight), screen.WorkingArea, window.RenderScaling,
+            window.Position, WindowStartupGeometry.NormalFrameInsetPixels);
+        Require(fit.Client.Width > 850, $"The working area cannot fit the larger Normal fixture: client={fit.Client}, area={screen.WorkingArea}, scale={window.RenderScaling}.");
+        window.RequestNormalWindowSize(fit.Client);
+        window.Position = fit.Position;
+        await Program.WaitUntilAsync(() => MatchesRequestedSize(window, fit.Client.Width, fit.Client.Height)
+            && window.ClientSize.Width > 850,
+            () => $"Larger Normal fixture: requested={fit.Client}, actual={window.ClientSize}, bounds={window.Bounds.Size}, state={window.WindowState}, area={screen.WorkingArea}.");
+        return window.ClientSize;
+    }
+
+    private static async Task SetBarebonesShrinkAsync(MainWindow window, bool enabled)
+    {
+        window.FindControl<MenuItem>("SettingsMenuItem")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Program.WaitUntilAsync(() => window.SettingsPageVisible);
+        SettingsEditor settings = window.SettingsEditor;
+        settings.FindControl<ToggleSwitch>("ShrinkWindowForBarebonesInput")!.IsChecked = enabled;
+        Click(settings.FindControl<Button>("SaveSettingsButton")!);
+        await Program.WaitUntilAsync(() => !settings.IsBusy
+            && PersistedConfigMatches(config => config.ShrinkWindowForBarebones == enabled)
+            && window.SessionHost.Config.ShrinkWindowForBarebones == enabled);
+        window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Program.WaitUntilAsync(() => !window.SettingsPageVisible);
+    }
+
+    private static string DescribeBarebonesLayout(MainWindow window, Size advancedClient, bool shrink, Control[] controls)
+    {
+        const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var restore = SavedBarebonesGeometry(window);
+        object? normalClient = typeof(MainWindow).GetField("_lastNormalClient", Fields)!.GetValue(window);
+        Config config = window.SessionHost.Config;
+        string layout = string.Join("; ", controls.Select(control =>
+        {
+            Point? origin = control.TranslatePoint(default, window);
+            Rect? rootRect = origin is Point point ? new Rect(point, control.Bounds.Size) : null;
+            return $"{control.Name}: root-rect={rootRect}, visible={control.IsEffectivelyVisible}, enabled={control.IsEffectivelyEnabled}, in-viewport={InViewport(window, control)}";
+        }));
+        return $"advanced-client={advancedClient}, current-client={window.ClientSize}, bounds={window.Bounds.Size}, requested={window.Width}x{window.Height}, "
+            + $"state={window.WindowState}, shrink-requested={shrink}, shrink-applied={config.ShrinkWindowForBarebones}, "
+            + $"last-normal-client={normalClient}, saved-normal-restore={restore?.ToString() ?? "(none)"}, "
+            + $"configured-window={config.WindowWidth}x{config.WindowHeight}, configured-maximized={config.WindowMaximized}, {layout}";
+    }
+
+    private static (double Width, double Height, WindowState State)? SavedBarebonesGeometry(MainWindow window)
+    {
+        const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object geometry = typeof(MainWindow).GetField("_barebonesGeometry", Fields)!.GetValue(window)!;
+        return ((double Width, double Height, WindowState State)?)geometry.GetType().GetField("_captured", Fields)!.GetValue(geometry);
     }
 
     private static async Task CheckCompactAdmissionMatrixAsync(MainWindow window, ThreadRow selected)
