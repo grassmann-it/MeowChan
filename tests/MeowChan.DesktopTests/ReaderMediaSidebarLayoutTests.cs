@@ -44,7 +44,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             try
             {
                 window.Show();
-                window.UpdateLayout();
+                ContextGestures.Settle(window);
                 Assert.True(panel.Frame.Focus());
                 Rect footer = panel.Details.Bounds;
                 long now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -212,6 +212,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             root.InvalidateMeasure();
             root.Measure(size);
             root.Arrange(new Rect(size));
+            BooruComponentDispatcher.DrainJobs();
         }
     }
 

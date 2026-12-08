@@ -66,7 +66,7 @@ public partial class MainWindow
         InspectorTabStatistics.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
         InspectorTabProblemActions.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorTabs(); };
         InspectorMediaSettings.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorTabs(); };
-        InspectorHeaderButtons.SizeChanged += (_, _) => { if (!_inspectorSingleLineHead || _downloadsDetailsBar) ArrangeInspectorHeader(); };
+        InspectorHeaderButtons.SizeChanged += (_, _) => { if (!_inspectorSingleLineHead || _downloadsDetailsBar) QueueInspectorHeaderLayout(); };
         InspectorTitleRow.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorSource(); };
         InspectorInfoStorage.PropertyChanged += (_, e) =>
         {
@@ -133,18 +133,18 @@ public partial class MainWindow
     // A persistent shell error or an expanded result report changes the page allocation without resizing the window.
     private void OnWorkspaceBodySizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        UpdateWorkspaceLayout();
+        QueueWorkspaceLayout();
         KeepSelectedDownloadVisible();
     }
 
     private void OnWorkspaceContentSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (e.WidthChanged) UpdateWorkspaceLayout();
+        if (e.WidthChanged) QueueWorkspaceLayout();
     }
 
     private void OnDownloadsWatcherHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        UpdateWorkspaceLayout();
+        QueueWorkspaceLayout();
     }
 
     private void KeepSelectedDownloadVisible()
@@ -170,7 +170,7 @@ public partial class MainWindow
             ShellHelpCard.MaxHeight = Math.Min(560, Math.Max(180, ClientSize.Height - 32));
         RememberNormalGeometry();
         QueueWindowPreferences();
-        UpdateWorkspaceLayout();
+        QueueWorkspaceLayout();
         UpdateDownloadsHeaderLayout(geometryChanged: true);
         // A compact intake/results panel can change the grid viewport without changing
         // the selected item. Keep that item reachable after a resize or an expanded
@@ -698,6 +698,13 @@ public partial class MainWindow
     }
 
     private void OnWorkspaceThemeVariantChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();
+
+    private DeferredLayoutUpdate? _workspaceLayoutUpdate;
+
+    private void QueueWorkspaceLayout() => (_workspaceLayoutUpdate ??= new(() =>
+    {
+        if (!_isClosing) UpdateWorkspaceLayout();
+    })).Request();
 
     private void UpdateWorkspaceLayout()
     {

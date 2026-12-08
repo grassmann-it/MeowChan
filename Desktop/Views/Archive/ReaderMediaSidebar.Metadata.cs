@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
@@ -51,7 +52,7 @@ internal sealed partial class ReaderMediaSidebar
         Func<bool> current, Action<T?> present, CancellationToken lifetime = default) where T : class
     {
         if (!_readingMetadata) BeginMetadataLoad();
-        MetadataTask = _metadataRead.RunAsync(read, available, result =>
+        MetadataTask = OpenActions.StartObserved(() => _metadataRead.RunAsync(read, available, result =>
         {
             if (!current()) return;
             _readingMetadata = false;
@@ -66,7 +67,8 @@ internal sealed partial class ReaderMediaSidebar
             RefreshFacts();
             RefreshTags();
             RefreshDecisions();
-        }, MetadataDelaySource?.Invoke() ?? Config.MediaUnavailableDelayMsDefault, lifetime);
+        }, MetadataDelaySource?.Invoke() ?? Config.MediaUnavailableDelayMsDefault, lifetime, DispatcherPriority.Background),
+            "media.sidebar.metadata");
     }
 
     private void ClearMetadataLoad()

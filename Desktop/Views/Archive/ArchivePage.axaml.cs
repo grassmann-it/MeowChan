@@ -18,6 +18,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Gallery;
@@ -1529,9 +1530,14 @@ public partial class ArchivePage : UserControl
         UpdateActions();
         FollowSavedMediaSelection();
     }
+    private DeferredLayoutUpdate? _archiveLayoutUpdate;
+
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        UpdateLayoutMode();
+        (_archiveLayoutUpdate ??= new(() =>
+        {
+            if (!_ended) UpdateLayoutMode();
+        })).Request();
     }
     private bool CanShowArchivePreviewBesideList => Bounds.Width >= (_archiveLayout == "Table" ? 1450 : 1000);
     private void OnArchiveFavoritesFilterChanged(object? sender, RoutedEventArgs e)

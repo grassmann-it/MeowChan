@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 
 namespace MeowChan.Desktop;
 
@@ -18,12 +19,14 @@ internal sealed class MediaDetailsRead
     }
 
     internal Task RunAsync<T>(Func<CancellationToken, Task<T>> read, Func<T, bool> available,
-        Action<T?> present, int failureDelayMs, CancellationToken lifetime = default) where T : class =>
-        PublishAsync(token => ReadAsync(read, token), available, present, failureDelayMs, lifetime);
+        Action<T?> present, int failureDelayMs, CancellationToken lifetime = default,
+        DispatcherPriority? presentationPriority = null) where T : class =>
+        PublishAsync(token => ReadAsync(read, token), available, present, failureDelayMs, lifetime, presentationPriority);
 
     // Combined reads keep each result and timeout independently, but publish them together.
     internal async Task PublishAsync<T>(Func<CancellationToken, Task<T?>> read, Func<T, bool> available,
-        Action<T?> present, int failureDelayMs, CancellationToken lifetime) where T : class
+        Action<T?> present, int failureDelayMs, CancellationToken lifetime,
+        DispatcherPriority? presentationPriority = null) where T : class
     {
         Cancel();
         using CancellationTokenSource request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -35,7 +38,9 @@ internal sealed class MediaDetailsRead
             if (result == null || !available(result))
                 await Task.Delay(Math.Clamp(failureDelayMs, Config.MediaUnavailableDelayMsMinimum, Config.MediaUnavailableDelayMsMaximum), token);
             token.ThrowIfCancellationRequested();
-            present(result);
+            if (presentationPriority is { } priority)
+                await Dispatcher.UIThread.InvokeAsync(() => present(result), priority, token);
+            else present(result);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally

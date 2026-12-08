@@ -104,10 +104,11 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.Margin = default;
         Grid.SetRow(_galleryHitsDock, 2);
         _mediaSidebarColumn.Children.AddRange([_mediaSidebar, _galleryHitsDock]);
-        _mediaSidebarColumn.SizeChanged += (_, e) =>
+        DeferredLayoutUpdate fitDock = new(() =>
         {
-            if (!_closed && e.HeightChanged) FitGalleryDock();
-        };
+            if (!_closed && _mediaSidebarColumn.IsAttachedToVisualTree()) FitGalleryDock();
+        });
+        _mediaSidebarColumn.SizeChanged += (_, e) => { if (e.HeightChanged) fitDock.Request(); };
         _galleryHitsDock.OpenChanged = open =>
         {
             _galleryDockPreferences.Open = open;
@@ -186,17 +187,15 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAccessibilityView(_overlayShadow, AccessibilityView.Raw);
         layout.Children.Add(_overlayShadow);
         layout.Children.Add(_mediaSidebarColumn);
-        layout.SizeChanged += (_, e) =>
+        DeferredLayoutUpdate resizeSidebar = new(() =>
         {
-            if (_closed || !e.WidthChanged) return;
-            _mediaSidebarPageWidth = e.NewSize.Width;
+            if (_closed || !layout.IsAttachedToVisualTree()) return;
+            _mediaSidebarPageWidth = layout.Bounds.Width;
             RenderMediaSidebar(_model.Search.View);
-        };
+        });
+        layout.SizeChanged += (_, e) => { if (e.WidthChanged) resizeSidebar.Request(); };
         _mediaSidebar.DetachedFromVisualTree += (_, _) => ReleaseMediaSidebar();
-        _mediaSidebar.AttachedToVisualTree += (_, _) =>
-        {
-            if (!_closed) RenderMediaSidebar(_model.Search.View);
-        };
+        _mediaSidebar.AttachedToVisualTree += (_, _) => resizeSidebar.Request();
         _mediaToggle.Click += (_, _) => ToggleMediaSidebar();
         _sidebarViewMenu = new ContextMenuHost(_viewBar, ComposeViewOptions, resolveOrigin: () => _viewToggle);
         _mediaSidebar.Close.Click += (_, _) => SetMediaSidebarOpen(open: false, returnFocus: true);
@@ -1056,6 +1055,7 @@ internal sealed partial class BooruWorkbenchView
 /// <summary>Source-tag groups share a heading column when the sidebar can give the chips enough room.</summary>
 internal sealed class BooruSidebarTagGroups : Grid
 {
+    private readonly DeferredLayoutUpdate _layoutUpdate;
     private bool _pairGroups;
 
     internal bool PairGroups
@@ -1065,30 +1065,40 @@ internal sealed class BooruSidebarTagGroups : Grid
         {
             if (_pairGroups == value) return;
             _pairGroups = value;
-            InvalidateMeasure();
+            _layoutUpdate.Request();
         }
     }
 
     internal BooruSidebarTagGroups()
     {
+        _layoutUpdate = new(ApplyLayout);
         ColumnDefinitions = new("Auto,*");
+        RowDefinitions = new("Auto");
         ColumnDefinitions[0].MaxWidth = 96;
         ColumnSpacing = WorkspaceMetrics.Space8;
     }
 
     internal void Add(Control heading, WrapPanel chips)
     {
+        int row = Children.Count;
+        while (RowDefinitions.Count <= row + 1) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        SetRow(heading, row);
+        SetRow(chips, row + 1);
+        SetColumnSpan(heading, 2);
+        SetColumnSpan(chips, 2);
         Children.Add(heading);
         Children.Add(chips);
+        _layoutUpdate.Request();
     }
 
-    protected override Size MeasureOverride(Size availableSize)
+    private void ApplyLayout()
     {
-        int rows = PairGroups ? Children.Count / 2 : Children.Count;
+        int rows = Math.Max(1, PairGroups ? Children.Count / 2 : Children.Count);
         if (RowDefinitions.Count != rows)
         {
-            RowDefinitions.Clear();
-            for (int row = 0; row < rows; row++) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            RowDefinitions definitions = new();
+            for (int row = 0; row < rows; row++) definitions.Add(new RowDefinition(GridLength.Auto));
+            RowDefinitions = definitions;
         }
         for (int i = 0; i < Children.Count; i += 2)
         {
@@ -1105,6 +1115,5 @@ internal sealed class BooruSidebarTagGroups : Grid
             SetColumnSpan(chips, PairGroups ? 1 : 2);
             SetColumn(chips, PairGroups ? 1 : 0);
         }
-        return base.MeasureOverride(availableSize);
     }
 }

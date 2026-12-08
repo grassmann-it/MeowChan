@@ -120,7 +120,6 @@ internal sealed class GalleryDecisionRow : StackPanel
         _favoriteContent.ShowLabel = labelFits;
         _favorite.Width = labelFits ? favoriteWidth : WorkspaceMetrics.InputHeight;
         _favorite.Padding = new Thickness(labelFits ? labelPadding : 0, 0);
-        _group.ColumnDefinitions[3].Width = new GridLength(FavoriteVisible ? WorkspaceMetrics.Space8 : 0);
         foreach (ToggleButton star in _stars)
         {
             star.Width = width;
@@ -139,7 +138,15 @@ internal sealed class GalleryDecisionRow : StackPanel
         ClearButton.Classes.Add("bar-flat");
     }
     /// <summary>False hides the favourite button (a popover whose host has no favourites call for its targets); the stars stay.</summary>
-    internal bool FavoriteVisible { get => _favorite.IsVisible; set => _favorite.IsVisible = value; }
+    internal bool FavoriteVisible
+    {
+        get => _favorite.IsVisible;
+        set
+        {
+            _favorite.IsVisible = value;
+            _group.ColumnDefinitions[3].Width = new GridLength(value ? WorkspaceMetrics.Space8 : 0);
+        }
+    }
     internal IReadOnlyList<ToggleButton> StarButtons => _stars;
     internal Button ClearButton => _clear;
     internal double ClearGap { set => _group.ColumnDefinitions[1].Width = new GridLength(value); }

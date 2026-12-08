@@ -276,8 +276,13 @@ public partial class MainWindow
             Child = new StackPanel { Spacing = 8, Children =
                 { _watcherCheckTitle, _watcherCheckStatus, checkMetrics, _watcherCheckNotice, _downloadsWatcherReport, _watcherShowCheckFindings } } };
         DownloadsWatcherInfoSections.Children.Add(rulesCard);
+        Grid.SetRow(_watcherCheckCard, 1);
         DownloadsWatcherInfoSections.Children.Add(_watcherCheckCard);
-        DownloadsWatcherInspector.SizeChanged += (_, _) => LayoutWatcherInfo();
+        DeferredLayoutUpdate resizeInfo = new(() =>
+        {
+            if (!_isClosing) LayoutWatcherInfo();
+        });
+        InspectorLayout.SizeChanged += (_, e) => { if (e.WidthChanged) resizeInfo.Request(); };
     }
 
     private void LayoutWatcherInfo()

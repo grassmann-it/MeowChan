@@ -42,6 +42,8 @@ public sealed partial class MediaPage
     private bool _panelDeferOnColdStart, _panelMountDeferred, _panelMountPosted;
     private bool _panelRestorePending, _panelRestorePosted, _panelResumeBooruPreviews;
     private MediaLibraryTileRow? _panelRow, _panelWanted;
+    private MediaLibraryTileRow? _pendingPanelSelection;
+    private DeferredLayoutUpdate? _panelSelectionUpdate;
     private MediaLibraryEntryState? _panelMetadata;
     internal Func<int>? PanelMetadataDelaySource { get; set; }
     private GalleryEntry? _panelSavedVersion;
@@ -103,7 +105,7 @@ public sealed partial class MediaPage
         bool fitChanged = _panelFit != fit;
         bool limitChanged = _panelFit.PreviewMaximumPixels != fit.PreviewMaximumPixels;
         _panelFit = fit;
-        _ = _panelVideoController.ConfigureAsync((video with { Enabled = true }).Clamped());
+        OpenActions.Start(() => _panelVideoController.ConfigureAsync((video with { Enabled = true }).Clamped()), "media.sidebar.video-settings");
         if (!_panelShown) return;
         if (limitChanged && _panel?.Load.ShownSource is { } source && (long)source.Width * source.Height > fit.PreviewMaximumPixels)
             _panel.ShowPlaceholder(Texts.T("archive.tooLarge"));
@@ -184,7 +186,8 @@ public sealed partial class MediaPage
         string resize = Texts.T("media.panel.resize");
         Avalonia.Automation.AutomationProperties.SetName(_panelHandle, resize);
         ToolTip.SetTip(_panelHandle, resize);
-        panel.Frame.SizeChanged += (_, _) => OnPanelFrameResized();
+        DeferredLayoutUpdate resizePreview = new(OnPanelFrameResized);
+        panel.Frame.SizeChanged += (_, _) => resizePreview.Request();
         panel.OpenTagsAsync = (anchor, token) => _panelRow is { } row
             ? OpenPanelTagsAsync(row, anchor, token) : Task.CompletedTask;
         panel.Open.Click += (_, e) => { e.Handled = true; StartOpenPanelMedia(); };
@@ -206,7 +209,11 @@ public sealed partial class MediaPage
         _grid.AddHandler(KeyDownEvent, OnPanelGridKeyDown, RoutingStrategies.Tunnel);
         // Standalone hosts also suspend the panel when their window is hidden or minimized.
         AttachedToVisualTree += (_, _) => WatchPanelWindow(TopLevel.GetTopLevel(this) as Window);
-        DetachedFromVisualTree += (_, _) => { WatchPanelWindow(null); _ = ReleasePanelVideos(); };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            WatchPanelWindow(null);
+            OpenActions.Start(ReleasePanelVideos, "media.sidebar.release-video");
+        };
         if (TopLevel.GetTopLevel(this) is Window attached) WatchPanelWindow(attached);
         return panel;
     }
@@ -403,7 +410,7 @@ public sealed partial class MediaPage
         OfferPanelVideo(null);
         _panel?.ResetInfoOverride();
         _panel?.ShowEmpty();
-        _ = ReleasePanelVideos();
+        OpenActions.Start(ReleasePanelVideos, "media.sidebar.release-video");
     }
 
     private void LocalizePanel()
@@ -423,22 +430,33 @@ public sealed partial class MediaPage
     {
         if (!_panelShown || _lifetime.IsCancellationRequested) return;
         using var phase = PerformanceDiagnostics.Measure("media.panel.selection");
-        if (_panel == null && _panelMountDeferred) MountDeferredPanel();
         MediaLibraryTileRow? lastAdded = e.AddedItems.Count > 0 ? e.AddedItems[e.AddedItems.Count - 1] as MediaLibraryTileRow : null;
-        MediaLibraryTileRow? pick = MediaPanelFollow.Pick(e.AddedItems.Count, lastAdded, _panelWanted ?? _panelRow,
+        MediaLibraryTileRow? pick = MediaPanelFollow.Pick(e.AddedItems.Count, lastAdded, _pendingPanelSelection ?? _panelWanted ?? _panelRow,
             row => _grid.Selection.IsSelected(row.Index), () => SelectedRow);
-        if (pick == null || ReferenceEquals(pick, _panelRow) && ReferenceEquals(pick, _panelWanted)) return;
-        RequestPanel(pick);
+        if (pick == null) return;
+        _pendingPanelSelection = pick;
+        (_panelSelectionUpdate ??= new(ApplyPanelSelection)).Request();
+    }
+
+    private void ApplyPanelSelection()
+    {
+        MediaLibraryTileRow? pick = _pendingPanelSelection;
+        _pendingPanelSelection = null;
+        if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
+        if (_panel == null && _panelMountDeferred) MountDeferredPanel();
+        if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted)) RequestPanel(pick);
     }
 
     // The rows were replaced (a new presentation: filter, order, new own state) or the selection restored (coming back from the gallery): the panel keeps
     // its medium when its tile is still among the results (found by its key), else follows the selection; its star and header are made anew.
     private void SyncPanelToRows()
     {
+        MediaLibraryTileRow? pending = _pendingPanelSelection;
+        _pendingPanelSelection = null;
         if (_lifetime.IsCancellationRequested) return;
         if (!_panelShown || _panel == null) { _panelRow = _panelWanted = null; return; }
         bool canRun = CanRunPanel;
-        MediaLibraryTileRow? previous = canRun ? _panelRow ?? _panelWanted : _panelWanted;
+        MediaLibraryTileRow? previous = pending ?? (canRun ? _panelRow ?? _panelWanted : _panelWanted);
         MediaLibraryTileRow? rebound = previous == null ? null : RowOfTile(MediaLibraryTileKey.Of(previous.Tile), previous.Index);
         MediaLibraryTileRow? pick = rebound != null && _grid.Selection.IsSelected(rebound.Index) ? rebound : SelectedRow ?? rebound;
         if (!canRun)
@@ -513,7 +531,7 @@ public sealed partial class MediaPage
     // A wider or taller picture frame than the shown decode covers asks for one larger decode (through the same throttle).
     private void OnPanelFrameResized()
     {
-        if (!_panelShown || _panel is not { Shown: { } shown } panel) return;
+        if (!CanRunPanel || _pendingPanelSelection != null || _panel is not { Shown: { } shown } panel) return;
         (double Width, double Height) needed = ReaderMediaSidebarRules.PhysicalTarget(panel.Frame.Bounds.Size, TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
         if (!ReaderMediaSidebarRules.NeedsLargerDecode(shown.PixelSize, needed, panel.Load.ShownSource)) return;
         RequestPanel(_panelWanted ?? _panelRow); // a resize must not replace a pending selection with the old row
@@ -593,7 +611,8 @@ public sealed partial class MediaPage
         }
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _panelLoading = loading;
-        PanelTask = Task.WhenAll(panel.MetadataTask, LoadPanelAsync(panel, row, mediumKey, ticket, target, loading.Token));
+        PanelTask = OpenActions.StartObserved(() =>
+            Task.WhenAll(panel.MetadataTask, LoadPanelAsync(panel, row, mediumKey, ticket, target, loading.Token)), "media.sidebar.load");
     }
 
     private void SetPanelRow(MediaLibraryTileRow? row)
@@ -874,7 +893,7 @@ public sealed partial class MediaPage
             || _panelVideo is not { CanAutoplay: true, IsLive: false } video
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, shown: true)) return;
         _panelAutoplayDone = _panelAutoplayKey;
-        _ = video.AutoplayAsync();
+        OpenActions.Start(() => video.AutoplayAsync(), "media.sidebar.autoplay");
     }
 
     /// <summary>Every panel player pauses (e.g. the gallery opens over the page); pending starts are cancelled.</summary>

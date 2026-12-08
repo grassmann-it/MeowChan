@@ -33,8 +33,8 @@ public partial class MainWindow
     {
         if (_config.DownloadsDetailsDockSize != DetailsDockSize.Bar)
             _downloadsDetailsLastExpanded = _config.DownloadsDetailsDockSize;
-        DownloadsIntakeSection.SizeChanged += (_, e) => { if (e.HeightChanged) UpdateWorkspaceLayout(); };
-        DownloadsResultsHeader.SizeChanged += (_, e) => { if (e.HeightChanged) UpdateWorkspaceLayout(); };
+        DownloadsIntakeSection.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWorkspaceLayout(); };
+        DownloadsResultsHeader.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWorkspaceLayout(); };
         DownloadsDetailsGrip.AllowShiftDrag = true;
         DownloadsDetailsGrip.ResizeStarted = () => _downloadsDetailsDragOrigin = _downloadsDetailsFit.Height;
         DownloadsDetailsGrip.ResizeMoved = delta =>
@@ -68,6 +68,7 @@ public partial class MainWindow
                 WorkspaceContentGrid.Children.Remove(WorkspaceInspector);
                 WorkspaceBody.RowDefinitions.Add(new RowDefinition(new GridLength(0)));
                 WorkspaceBody.RowDefinitions.Add(new RowDefinition(new GridLength(0)));
+                Grid.SetRow(DownloadsDetailsGrip, 2);
                 Grid.SetRow(WorkspaceInspector, 3);
                 Grid.SetColumn(WorkspaceInspector, 0);
                 Grid.SetColumnSpan(WorkspaceInspector, 1);
@@ -78,9 +79,11 @@ public partial class MainWindow
                 _downloadsDetailsFullHeight = false;
                 _downloadsDetailsDrag = null;
                 WorkspaceBody.Children.Remove(WorkspaceInspector);
+                Grid.SetRow(DownloadsDetailsGrip, 0);
                 WorkspaceBody.RowDefinitions.RemoveAt(3);
                 WorkspaceBody.RowDefinitions.RemoveAt(2);
                 Grid.SetRow(WorkspaceInspector, 0);
+                Grid.SetColumn(WorkspaceInspector, 2);
                 WorkspaceContentGrid.Children.Add(WorkspaceInspector);
             }
 

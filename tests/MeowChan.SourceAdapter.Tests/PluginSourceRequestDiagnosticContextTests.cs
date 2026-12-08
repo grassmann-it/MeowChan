@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Net;
 using MeowChan.Downloader;
@@ -8,6 +9,9 @@ using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Sources;
 using MeowChan.PluginSdk;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace MeowChan.SourceAdapter.Tests;
 
@@ -35,6 +39,27 @@ public sealed class PluginSourceRequestDiagnosticContextTests
         DateTimeOffset retry = DateTimeOffset.UtcNow.AddHours(1).ToOffset(TimeSpan.FromHours(5.5));
         FailureInfo failure = await ObserveDeferredAsync(path, status, Reason, retry, checkCachedRetry: true);
         AssertDeferredFacts(failure, status, retry);
+    }
+
+    [Fact]
+    public async Task DeferredThreadErrorLogsTheFailureKindAndHttpStatusAtInformationLevel()
+    {
+        ActivityLog sink = new();
+        using Logger logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        await ObserveDeferredAsync("thread", 429, Reason, DateTimeOffset.UtcNow.AddHours(1), logger: logger);
+
+        LogEvent error = Assert.Single(sink.Events, e => e.Properties.ContainsKey("FailureStage"));
+        Assert.Equal(LogEventLevel.Information, error.Level);
+        Assert.Equal(new ScalarValue("123"), error.Properties["ThreadId"]);
+        Assert.Equal(new ScalarValue("Http"), error.Properties["FailureKind"]);
+        Assert.Equal(new ScalarValue(429), error.Properties["HttpStatus"]);
+        Assert.Equal(new ScalarValue("source_check_deferred"), error.Properties["DiagnosticCode"]);
+    }
+
+    private sealed class ActivityLog : ILogEventSink
+    {
+        internal ConcurrentQueue<LogEvent> Events { get; } = new();
+        public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
     }
 
     [Theory]
@@ -207,7 +232,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
     }
 
     private static async Task<FailureInfo> ObserveDeferredAsync(string path, int status, string reason,
-        DateTimeOffset retry, bool checkCachedRetry = false)
+        DateTimeOffset retry, bool checkCachedRetry = false, ILogger? logger = null)
     {
         bool catalog = path != "thread";
         bool paged = path is "cursor" or "page";
@@ -243,7 +268,7 @@ public sealed class PluginSourceRequestDiagnosticContextTests
             return Task.FromResult<CatalogReadResult>(new CatalogDeferred(request.Board, retry, reason, status));
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
-            _ => Task.FromResult<IPluginWorkerClient>(worker), http);
+            _ => Task.FromResult<IPluginWorkerClient>(worker), http, logger);
         await using DownloadQueue queue = new(1, 1048576);
         IThread? thread = catalog ? null : source.GetThread(new Uri(ThreadUrl));
         IBoard? board = catalog ? source.GetBoard(new Uri(BoardUrl)) : null;

@@ -114,8 +114,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         _archiveOncePending = resource.CapturePending;
         if (ArchivesOnce && resource.ArchiveOnceFailure is { } failure)
         {
-            Activity = ThreadActivity.Error;
             SetCheckFailure(failure);
+            Activity = ThreadActivity.Error;
         }
         OutputDirectory = resource.OutputRoot;
         _firstEndObservation = resource.EndObservedAt;
@@ -434,6 +434,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         {
             if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
             ThreadActivity previous;
+            FailureInfo? failure = null;
+            string? stage = null;
             lock (_stateLock)
             {
                 if (_mediaFailures.Count > 0 && value is ThreadActivity.Finished or ThreadActivity.Downloading or ThreadActivity.Pending)
@@ -441,13 +443,25 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 if (_activity == value) return;
                 previous = _activity;
                 _activity = value;
+                if (value == ThreadActivity.Error)
+                {
+                    if ((failure = _lastCheckFailure) != null) stage = "source check";
+                    else if ((failure = _content?.Snapshot.SelectionFailure) != null) stage = "media selection";
+                    else if ((failure = _mediaFailures.Values.FirstOrDefault()) != null) stage = "attachment";
+                }
             }
             if (!IsRoutineActivity(previous) || !IsRoutineActivity(value)) Interlocked.Increment(ref _stateVersion);
             OnPropertyChanged();
             // A switched-off source moves every watched thread of it at once; the source itself reports that single
             // transition, so entering or leaving the state is only a debug detail per thread. Every recheck flips
             // between the routine states, so only entering or leaving an error, gone or stopped state is information.
-            Logger.Write(ActivityLogLevel(previous, value), "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
+            if (value == ThreadActivity.Error)
+            {
+                Logger.Write(ActivityLogLevel(previous, value),
+                    "Thread {ThreadId} activity changed to: {Activity} ({Source}/{Board}; stage: {FailureStage}; kind: {FailureKind}; HTTP: {HttpStatus}; code: {DiagnosticCode})",
+                    ThreadId, value, Board.ImageBoard.Name, Board.BoardCode, stage, failure?.Kind, (int?)failure?.HttpStatusCode, failure?.DiagnosticCode);
+            }
+            else Logger.Write(ActivityLogLevel(previous, value), "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
         }
     }
 
@@ -761,8 +775,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 }
                 catch (Exception exception)
                 {
-                    Activity = ThreadActivity.Error;
                     SetCheckFailure(FailureInfo.FromException(exception, media: false), queue.UtcNow);
+                    Activity = ThreadActivity.Error;
                     Logger.Error(exception, "Error checking thread {ThreadId}", ThreadId);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
@@ -826,8 +840,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
         catch (Exception exception)
         {
-            Activity = ThreadActivity.Error;
             SetCheckFailure(FailureInfo.FromException(exception, media: false));
+            Activity = ThreadActivity.Error;
             Logger.Error(exception, "Monitoring stopped unexpectedly for thread {ThreadId}", ThreadId);
         }
     }

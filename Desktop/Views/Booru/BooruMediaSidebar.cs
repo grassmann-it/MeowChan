@@ -242,10 +242,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             DescribeTagsHeader();
             TagsToggled?.Invoke();
         };
-        SizeChanged += (_, e) =>
+        DeferredLayoutUpdate fitFacts = new(() =>
         {
-            if (e.HeightChanged) FitFactsToHeight(e.NewSize.Height);
-        };
+            if (!_disposed) FitFactsToHeight(Bounds.Height);
+        });
+        SizeChanged += (_, e) => { if (e.HeightChanged) fitFacts.Request(); };
         _kind.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => _target is { } target && AllowsMedia?.Invoke(target.Post) != false

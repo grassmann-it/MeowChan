@@ -18,6 +18,7 @@ public partial class ArchivePage
     private CapturedPost? _readerReferencePost;
     private string? _readerReferenceLanguage;
     private bool _showCompactReaderReference;
+    private DeferredLayoutUpdate? _readerReferenceLayoutUpdate;
 
     private void AddReaderReferenceMenuItem(ContextMenuBuilder menu, ResourceId thread, ArchivePostRow row)
     {
@@ -143,7 +144,14 @@ public partial class ArchivePage
     private bool IsReaderReferencePaneSource(object? source) => source is Visual visual
         && (ReferenceEquals(visual, ReaderReferencePane) || ReaderReferencePane.IsVisualAncestorOf(visual));
 
-    private void OnReaderReferenceSizeChanged(object? sender, SizeChangedEventArgs e) => LayoutReaderReference();
+    private void OnReaderReferenceSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+            (_readerReferenceLayoutUpdate ??= new(() =>
+            {
+                if (!_ended) LayoutReaderReference();
+            })).Request();
+    }
 
     private void OnReaderReferenceToggle(object? sender, RoutedEventArgs e)
     {

@@ -83,8 +83,12 @@ public partial class MainWindow
         {
             if (!_presentingWatcherGrid) ++_downloadsWatcherNavigationRevision;
         };
-        DownloadsWatcherTileViewport.SizeChanged += (_, _) => LayoutWatcherFindingGrid();
-        DownloadsWatcherResultsBody.SizeChanged += (_, _) => LayoutWatcherFindingGrid();
+        DeferredLayoutUpdate resizeFindings = new(() =>
+        {
+            if (!_isClosing) LayoutWatcherFindingGrid();
+        });
+        DownloadsWatcherTileViewport.SizeChanged += (_, _) => resizeFindings.Request();
+        DownloadsWatcherResultsBody.SizeChanged += (_, _) => resizeFindings.Request();
         DownloadsWatcherNewArrivals.Click += (_, _) =>
         {
             DownloadsWatcherFindingGrid.ScrollKeyedToStart();
@@ -144,7 +148,6 @@ public partial class MainWindow
         _findingSegments.IsVisible = wide;
         DownloadsWatcherStateFilter.IsVisible = !wide;
         var grid = DownloadsWatcherResultsBody;
-        if (grid.ColumnDefinitions.Count == 0) grid.ColumnDefinitions = new("Auto,*");
         var firstWidth = compact ? GridLength.Auto : new GridLength(0);
         if (grid.ColumnDefinitions[0].Width != firstWidth) grid.ColumnDefinitions[0].Width = firstWidth;
         Grid.SetColumn(DownloadsWatcherFindingFilters, compact ? 0 : 1);
