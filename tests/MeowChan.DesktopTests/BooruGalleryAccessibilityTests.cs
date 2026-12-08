@@ -95,8 +95,16 @@ public sealed class BooruGalleryAccessibilityTests : IDisposable
         Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(focusOuter));
         Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(focusInner));
 
-        string source = File.ReadAllText(Root("Desktop/Views/Booru/BooruGalleryPanel.cs"));
-        Assert.Contains("AutomationProperties.SetHelpText(_stage, _status.Text);", source);
+        BooruUiHarness harness = new();
+        harness.Serve();
+        using BooruPage page = new(harness.Services);
+        page.ShowQuery("cat");
+        BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+        panel.Show(page.Model.Search.View, "102");
+
+        string help = Assert.IsType<string>(AutomationProperties.GetHelpText(panel.Stage));
+        Assert.Contains(Texts.T("booru.ui.post.title", "102"), help, StringComparison.Ordinal);
+        Assert.Contains(Texts.T("booru.gallery.sample.none").TrimEnd('.', '。'), help, StringComparison.Ordinal);
     });
 
     [Fact]

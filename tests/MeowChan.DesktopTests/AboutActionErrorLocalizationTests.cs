@@ -143,7 +143,10 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
             Assert.DoesNotContain(filtered, entry => entry.Name == "MeowChan");
             Assert.False(retry.IsVisible);
             Assert.False(retry.IsEnabled);
-            Assert.Equal(Texts.T("about.licenseHint"), hint.Text);
+            Assert.Null(hint.Text);
+            Assert.False(window.FindControl<StackPanel>("LicenseFeedback")!.IsVisible);
+            Assert.Equal(Texts.T("about.licenseHint"), ToolTip.GetTip(licenses));
+            Assert.Equal(Texts.T("about.licenseHint"), AutomationProperties.GetHelpText(licenses));
             Assert.False(hint.Classes.Contains("workspace-error"));
             Assert.True(hint.Classes.Contains("workspace-help"));
             Assert.Equal(2, Volatile.Read(ref loadStarts));
@@ -280,7 +283,10 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                 Assert.Equal("Full local component notice", search.Text);
                 Assert.False(retry.IsVisible);
                 Assert.False(retry.IsEnabled);
-                Assert.Equal(Texts.T("about.licenseHint"), hint.Text);
+                Assert.Null(hint.Text);
+                Assert.False(window.FindControl<StackPanel>("LicenseFeedback")!.IsVisible);
+                Assert.Equal(Texts.T("about.licenseHint"), ToolTip.GetTip(licenses));
+                Assert.Equal(Texts.T("about.licenseHint"), AutomationProperties.GetHelpText(licenses));
                 Assert.False(hint.Classes.Contains("workspace-error"));
                 Assert.True(hint.Classes.Contains("workspace-help"));
                 Assert.Equal(2, Volatile.Read(ref loadStarts));
@@ -444,7 +450,9 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                 Border bodyFrame = window.FindControl<Border>("DialogFrameBodyFrame")!;
                 Assert.Equal(Assert.IsType<Thickness>(bodyInset), bodyFrame.Padding);
                 ScrollViewer licenseScroll = Assert.IsType<ScrollViewer>(window.FindControl<TabItem>("LicensesTab")!.Content);
-                Grid licensesGrid = Assert.IsType<Grid>(licenseScroll.Content);
+                DockPanel licenseBody = Assert.IsType<DockPanel>(licenseScroll.Content);
+                Assert.Equal(default, licenseBody.Margin);
+                Grid licensesGrid = Assert.Single(licenseBody.Children.OfType<Grid>(), child => child.Name == "LicenseLayout");
                 Assert.Equal(default, licensesGrid.Margin);
 
                 string[] linkNames =

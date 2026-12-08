@@ -147,7 +147,8 @@ public sealed class ArchiveListPreviewSelectionTests
         string view = File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop/ArchiveAttachmentView.cs"));
         // The image visibility is set from the decoded bitmap alone; the provenance line has its own visibility.
         Assert.Contains("_image.IsVisible = bitmap != null;", view);
-        Assert.Contains("_provenance.IsVisible = !string.IsNullOrEmpty(_provenance.Text);", view);
+        Assert.Contains("_provenance.IsVisible = !compact && !string.IsNullOrEmpty(_provenance.Text);", view);
+        Assert.Contains("compact ? ArchiveMediaBadges.Append(row!.FileLine, _provenance.Text ?? string.Empty", view);
     }
 
     private static string RepositoryRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>

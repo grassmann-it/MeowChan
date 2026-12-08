@@ -325,12 +325,28 @@ public sealed class AnimatedWebpPlaybackTests
         });
 
     [Fact]
-    public async Task RejectsWebpAboveTheSourceLimitBeforeReadingTheAsset()
+    public async Task RejectsAnimatedWebpAboveTheSourceLimitAfterProbingItsHeader()
     {
         using TempDirectory temp = new();
-        GalleryEntry entry = await CopyAsync(temp, "animated.webp");
-        File.Delete(entry.Asset.Path);
-        entry = entry with { Asset = entry.Asset with { Length = GifFrameDecoder.MaximumBytes + 1 } };
+        const string name = "animated.webp";
+        byte[] source = await File.ReadAllBytesAsync(Fixture(name));
+        long length = GifFrameDecoder.MaximumBytes + 2; // RIFF chunks are word-aligned.
+        BinaryPrimitives.WriteUInt32LittleEndian(source.AsSpan(4), checked((uint)(length - 8)));
+        byte[] paddingHeader = new byte[8];
+        "JUNK"u8.CopyTo(paddingHeader);
+        BinaryPrimitives.WriteUInt32LittleEndian(paddingHeader.AsSpan(4), checked((uint)(length - source.Length - paddingHeader.Length)));
+        string path = Path.Combine(temp.Path, name);
+        await using (FileStream output = File.Create(path))
+        {
+            await output.WriteAsync(source);
+            await output.WriteAsync(paddingHeader);
+            output.SetLength(length);
+        }
+        string digest;
+        await using (FileStream input = File.OpenRead(path))
+            digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(input));
+        GalleryEntry entry = Entry(temp, name, length, digest);
+
         var error = await Assert.ThrowsAsync<InvalidDataException>(
             () => GifFrameDecoder.OpenAnimationAsync(entry, CancellationToken.None));
         Assert.Contains("64 MiB", error.Message, StringComparison.Ordinal);
@@ -341,9 +357,13 @@ public sealed class AnimatedWebpPlaybackTests
 
     private static async Task<GalleryEntry> WriteAsync(TempDirectory temp, string name, byte[] bytes)
     {
-        string path = Path.Combine(temp.Path, name);
-        await File.WriteAllBytesAsync(path, bytes);
-        MediaAssetReference asset = new(name, name, "original", name, path, bytes.Length, Hash(bytes), "", name, true);
+        await File.WriteAllBytesAsync(Path.Combine(temp.Path, name), bytes);
+        return Entry(temp, name, bytes.Length, Hash(bytes));
+    }
+
+    private static GalleryEntry Entry(TempDirectory temp, string name, long length, string digest)
+    {
+        MediaAssetReference asset = new(name, name, "original", name, Path.Combine(temp.Path, name), length, digest, "", name, true);
         MediaAssetSnapshot snapshot = new(temp.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
         return new(new(new("fixture", "b", "webp"), temp.Path, name), snapshot, asset, null, null, false, false);
     }

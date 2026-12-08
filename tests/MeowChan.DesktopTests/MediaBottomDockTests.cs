@@ -15,10 +15,15 @@ public sealed class MediaBottomDockTests
         MediaTileEnterTests.Run(fixture =>
         {
             MediaPage page = fixture.Page;
+            // The fixture seeds its tiles after the initial layout. Open Details from a closed state.
+            page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
             page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right }, save: false);
             Assert.Equal("MediaBodyRow", Assert.IsType<Grid>(page.Content).Name);
-            Assert.Contains(page.GetLogicalDescendants().OfType<Border>(), border => border.Name == "MediaGridSurface");
-            Assert.NotNull(page.Panel);
+            Border surface = Assert.Single(page.GetLogicalDescendants().OfType<Border>(), border => border.Name == "MediaGridSurface");
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            Assert.True(panel.IsVisible);
+            Assert.Equal(0, Grid.GetColumn(surface));
+            Assert.Equal(2, Grid.GetColumn(panel));
             Assert.Empty(page.GetLogicalDescendants().OfType<BottomDockHost>());
         });
     }
