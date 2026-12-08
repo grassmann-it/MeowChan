@@ -72,7 +72,8 @@ public partial class MainWindow
             _inspectorPreviewVisible = visible;
             UpdateInspectorPreviewVisibility();
         });
-        InspectorMediaGrid.FitCellsToViewport();
+        InspectorMediaGrid.SetFilmstripTileSize(_config.InspectorTileSize);
+        InspectorMediaGrid.FitCellsToViewport(_config.InspectorTileMinimumEdge, _config.InspectorTileMaximumEdge);
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.PreviewAllowed = entry => InspectorPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
         InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
@@ -102,6 +103,11 @@ public partial class MainWindow
         InspectorTileSize.Minimum = Config.InspectorTileSizeMinimum;
         InspectorTileSize.Maximum = Config.InspectorTileSizeMaximum;
         InspectorTileSize.Increment = 4;
+        foreach (SettingsNumberInput edge in new[] { InspectorTileMinimumEdge, InspectorTileMaximumEdge })
+        {
+            edge.Minimum = Config.InspectorTileEdgeMinimum;
+            edge.Maximum = Config.InspectorTileEdgeMaximum;
+        }
         InspectorMediaHeight.Minimum = Config.InspectorMediaHeightPercentMinimum;
         InspectorMediaHeight.Maximum = Config.InspectorMediaHeightPercentMaximum;
         InspectorMediaHeight.Increment = 5;
@@ -423,9 +429,15 @@ public partial class MainWindow
         InspectorPostCount.Value = _config.InspectorPostLimit;
         InspectorTileCountLabel.Text = Texts.T("detail.tileCount");
         InspectorTileSizeLabel.Text = Texts.T("detail.tileSize");
+        InspectorTileMinimumEdgeLabel.Text = Texts.T("detail.tileMinimumEdge");
+        InspectorTileMaximumEdgeLabel.Text = Texts.T("detail.tileMaximumEdge");
+        InspectorTileEdgeError.Text = Texts.T("detail.tileEdgeOrder");
+        InspectorTileEdgeError.IsVisible = false;
         InspectorMediaApply.Content = Texts.T("settings.save");
         InspectorTileCount.Value = _config.InspectorTileCount;
         InspectorTileSize.Value = _config.InspectorTileSize;
+        InspectorTileMinimumEdge.Value = _config.InspectorTileMinimumEdge;
+        InspectorTileMaximumEdge.Value = _config.InspectorTileMaximumEdge;
         InspectorMediaHeightLabel.Text = Texts.T("detail.mediaHeight");
         InspectorMediaHeight.Value = _config.InspectorMediaHeightPercent;
         InspectorMediaStripLabel.Text = Texts.T("detail.mediaStrip");
@@ -463,7 +475,15 @@ public partial class MainWindow
             || InspectorQuoteLines.Value is not decimal quoteLines || InspectorReplyRefs.Value is not decimal replyRefs
             || quoteLines != decimal.Truncate(quoteLines) || replyRefs != decimal.Truncate(replyRefs)
             || InspectorTileSize.Value is not decimal size || posts != decimal.Truncate(posts) || count != decimal.Truncate(count)
-            || size != decimal.Truncate(size) || !InspectorMediaApply.IsEnabled) return;
+            || size != decimal.Truncate(size) || !InspectorMediaApply.IsEnabled
+            || InspectorTileMinimumEdge.Value is not decimal minimumEdge || minimumEdge != decimal.Truncate(minimumEdge)
+            || InspectorTileMaximumEdge.Value is not decimal maximumEdge || maximumEdge != decimal.Truncate(maximumEdge)) return;
+        InspectorTileEdgeError.IsVisible = minimumEdge > maximumEdge;
+        if (InspectorTileEdgeError.IsVisible)
+        {
+            InspectorTileMaximumEdge.Focus(NavigationMethod.Tab);
+            return;
+        }
         if (InspectorDockSizeChoice.SelectedIndex is < 0 or > (int)DetailsDockSize.Custom
             || InspectorDockRows.Value is not decimal listRows || listRows != decimal.Truncate(listRows)) return;
         DetailsDockSize dockSize = (DetailsDockSize)InspectorDockSizeChoice.SelectedIndex;
@@ -502,6 +522,8 @@ public partial class MainWindow
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
                 config.InspectorTileSize = (int)size;
+                config.InspectorTileMinimumEdge = (int)minimumEdge;
+                config.InspectorTileMaximumEdge = (int)maximumEdge;
                 config.InspectorMediaHeightPercent = (int)mediaHeight;
                 config.InspectorMediaStrip = (int)mediaStrip;
                 config.InspectorQuoteLines = (int)quoteLines;
@@ -628,7 +650,8 @@ public partial class MainWindow
 
     private void RefreshInspectorMedia(InspectorThreadStamp stamp, CompiledPostFilters filters)
     {
-        InspectorMediaGrid.SetTileSize(_config.InspectorTileSize);
+        InspectorMediaGrid.SetFilmstripTileSize(_config.InspectorTileSize);
+        InspectorMediaGrid.FitCellsToViewport(_config.InspectorTileMinimumEdge, _config.InspectorTileMaximumEdge);
         ApplyInspectorContentDensity();
         if (_inspectorMediaStamp == stamp && !_inspectorMediaNeedsRead && _inspectorMediaOnly == InspectorMediaOnly)
         {

@@ -17,6 +17,8 @@ public partial class Config
 {
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
+    internal const int InspectorTileMinimumEdgeDefault = 140, InspectorTileMaximumEdgeDefault = 260;
+    internal const int InspectorTileEdgeMinimum = 56, InspectorTileEdgeMaximum = 480;
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
     // MR-02: an opened post's image may take this share of the visible list height; the strip beside a large image holds this many thumbnails.
     private const int PreviousInspectorMediaHeightPercentDefault = 60;
@@ -40,6 +42,8 @@ public partial class Config
     private int _inspectorReplyRefs = InspectorReplyRefsDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;
     private int _inspectorTileSize = InspectorTileSizeDefault;
+    private int _inspectorTileMinimumEdge = InspectorTileMinimumEdgeDefault;
+    private int _inspectorTileMaximumEdge = InspectorTileMaximumEdgeDefault;
 
     [JsonConverter(typeof(DownloadsInspectorDockWidthConverter))]
     public double DownloadsInspectorDockWidth
@@ -149,6 +153,18 @@ public partial class Config
     {
         get => _inspectorTileSize;
         set => _inspectorTileSize = Math.Clamp(value, InspectorTileSizeMinimum, InspectorTileSizeMaximum);
+    }
+
+    public int InspectorTileMinimumEdge
+    {
+        get => _inspectorTileMinimumEdge;
+        set => _inspectorTileMinimumEdge = Math.Clamp(value, InspectorTileEdgeMinimum, InspectorTileEdgeMaximum);
+    }
+
+    public int InspectorTileMaximumEdge
+    {
+        get => Math.Max(_inspectorTileMinimumEdge, _inspectorTileMaximumEdge);
+        set => _inspectorTileMaximumEdge = Math.Clamp(value, InspectorTileEdgeMinimum, InspectorTileEdgeMaximum);
     }
 }
 

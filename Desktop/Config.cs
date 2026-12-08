@@ -3000,6 +3000,8 @@ namespace MeowChan
                 SubmitUrlsOnPaste = SubmitUrlsOnPaste,
                 InspectorTileCount = InspectorTileCount,
                 InspectorTileSize = InspectorTileSize,
+                InspectorTileMinimumEdge = InspectorTileMinimumEdge,
+                InspectorTileMaximumEdge = InspectorTileMaximumEdge,
                 InspectorPostLimit = InspectorPostLimit,
                 InspectorStartupTab = InspectorStartupTab,
                 LastInspectorTab = LastInspectorTab,
@@ -3580,6 +3582,8 @@ namespace MeowChan
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
             InspectorTileSize = source.InspectorTileSize;
+            InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
+            InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
             InspectorPostLimit = source.InspectorPostLimit;
             InspectorStartupTab = source.InspectorStartupTab;
             LastInspectorTab = source.LastInspectorTab;
@@ -4023,6 +4027,8 @@ namespace MeowChan
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
             InspectorTileSize = source.InspectorTileSize;
+            InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
+            InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             StartInTray = source.StartInTray;

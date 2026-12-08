@@ -221,32 +221,63 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
     });
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(6)]
-    [InlineData(20)]
-    public void MediaTabFillsTheAvailableWidthAndHeight(int count) => BooruComponentDispatcher.Run(async () =>
+    [InlineData(1, 360)]
+    [InlineData(1, 520)]
+    [InlineData(1, 800)]
+    [InlineData(6, 360)]
+    [InlineData(6, 520)]
+    [InlineData(6, 800)]
+    [InlineData(20, 360)]
+    [InlineData(20, 520)]
+    [InlineData(20, 800)]
+    [InlineData(200, 360)]
+    [InlineData(200, 520)]
+    [InlineData(200, 800)]
+    public void MediaTabFitsBoundedCellsWithoutWrappingAtPostBoundaries(int count, int width) => BooruComponentDispatcher.Run(async () =>
     {
+        const int minimum = Config.InspectorTileMinimumEdgeDefault;
+        const int maximum = Config.InspectorTileMaximumEdgeDefault;
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
-        GalleryEntry[] entries = Enumerable.Range(1, count).Select(index => EntryFor(fixture.Snapshot, fixture.Attachment, index.ToString())).ToArray();
+        GalleryEntry first = EntryFor(fixture.Snapshot, fixture.Attachment, "1");
+        CapturedAttachment[] openingAttachments = Enumerable.Range(0, Math.Min(5, count))
+            .Select(position => fixture.Attachment with { Position = position }).ToArray();
+        CapturedPost opening = first.Post! with { Attachments = openingAttachments };
+        GalleryEntry[] entries = Enumerable.Range(0, count).Select(index => index < openingAttachments.Length
+            ? first with { Post = opening, Attachment = openingAttachments[index] }
+            : EntryFor(fixture.Snapshot, fixture.Attachment, (index - 3).ToString())).ToArray();
         InspectorMediaGrid tiles = new() { Classes = { "inspector-media-grid" } };
+        ScrollViewer.SetHorizontalScrollBarVisibility(tiles, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(tiles, Avalonia.Controls.Primitives.ScrollBarVisibility.Visible);
         tiles.FitCellsToViewport();
-        tiles.SetTileSize(72);
         tiles.SetEntries(entries, count);
         tiles.SetDecodePaused(false);
-        Window window = new() { Width = 900, Height = 460, Content = tiles };
+        Window window = new() { Width = width, Height = 460, Content = tiles };
         try
         {
             window.Show();
             Layout(window);
             ScrollViewer scroll = Assert.IsType<ScrollViewer>(tiles.Scroll);
             MediaTilePanel panel = Assert.Single(tiles.GetVisualDescendants().OfType<MediaTilePanel>());
-            Assert.InRange(panel.Columns, 1, count);
+            Assert.True(panel.Columns >= 2);
+            Assert.InRange(panel.ItemWidth, minimum, maximum);
+            Assert.InRange(panel.ItemHeight, panel.ItemWidth, maximum);
             Assert.InRange(Math.Abs(panel.ItemWidth * panel.Columns - scroll.Viewport.Width), 0, 1);
-            Assert.True(count / panel.Columns * panel.ItemHeight >= scroll.Viewport.Height - 1);
-            if (count == 1) Assert.InRange(Math.Abs(panel.ItemHeight - scroll.Viewport.Height), 0, 1);
-            else Assert.True(panel.ItemWidth > 76);
+            int rows = (count + panel.Columns - 1) / panel.Columns;
+            double expectedHeight = Math.Clamp(scroll.Viewport.Height / rows, panel.ItemWidth, maximum);
+            Assert.InRange(Math.Abs(panel.ItemHeight - expectedHeight), 0, 1);
+            if (count == 6)
+            {
+                for (int index = 0; index < count; index++)
+                {
+                    var tile = Assert.IsType<ListBoxItem>(tiles.ContainerFromIndex(index));
+                    Assert.Same(entries[index], tile.DataContext);
+                    Assert.InRange(Math.Abs(index % panel.Columns * panel.ItemWidth - tile.Bounds.Left), 0, 1);
+                    Assert.InRange(Math.Abs(index / panel.Columns * panel.ItemHeight - tile.Bounds.Top), 0, 1);
+                }
+                Assert.Equal(tiles.ContainerFromIndex(4)!.Bounds.Top, tiles.ContainerFromIndex(5)!.Bounds.Top);
+            }
+            if (count == 200) Assert.Null(tiles.ContainerFromIndex(count - 1));
         }
         finally { window.Close(); }
     });
@@ -265,7 +296,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
         tiles.UseDecodeGate(new ThumbnailDecodeGate(ThumbnailDecodeGate.InspectorPostMediaSlots));
         tiles.SetEntries([video], 1);
         tiles.SetDecodePaused(false);
-        Window window = new() { Width = 420, Height = 360, Content = tiles };
+        Window window = new() { Width = 360, Height = 360, Content = tiles };
         Bitmap? Poster() => tiles.GetVisualDescendants().OfType<Image>().Select(image => image.Source).OfType<Bitmap>().SingleOrDefault();
         try
         {
@@ -273,10 +304,10 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             Layout(window);
             await BooruTestSupport.WaitAsync(() => Poster() != null, "the initial verified video poster");
             int initialWidth = Poster()!.PixelSize.Width;
-            Assert.InRange(initialWidth, 300, 450);
-            BooruReviewTestPlatform.Resize(window, 830);
+            Assert.InRange(initialWidth, 160, 192);
+            BooruReviewTestPlatform.Resize(window, 490);
             await BooruTestSupport.WaitAsync(() => Poster()?.PixelSize.Width > initialWidth, "the larger video poster after resize");
-            Assert.InRange(Poster()!.PixelSize.Width, 750, VideoPosterDecoder.PosterMaximumWidth);
+            Assert.InRange(Poster()!.PixelSize.Width, 224, Config.InspectorTileMaximumEdgeDefault);
         }
         finally { window.Close(); }
     });

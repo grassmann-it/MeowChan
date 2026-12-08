@@ -316,6 +316,8 @@ public static class SettingsTransfer
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste,
             InspectorTileCount = source.InspectorTileCount,
             InspectorTileSize = source.InspectorTileSize,
+            InspectorTileMinimumEdge = source.InspectorTileMinimumEdge,
+            InspectorTileMaximumEdge = source.InspectorTileMaximumEdge,
             InspectorPostLimit = source.InspectorPostLimit,
             InspectorStartupTab = source.InspectorStartupTab,
             InspectorSplitMode = source.InspectorSplitMode,

@@ -81,6 +81,8 @@ public sealed class SettingsTransferTests
         Assert.Equal(480, export[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
         Assert.Equal("Bottom", export[nameof(Config.ThreadPreviewPlacement)]!.GetValue<string>());
         Assert.Equal("Media", export[nameof(Config.InspectorStartupTab)]!.GetValue<string>());
+        Assert.Equal(140, export[nameof(Config.InspectorTileMinimumEdge)]!.GetValue<int>());
+        Assert.Equal(260, export[nameof(Config.InspectorTileMaximumEdge)]!.GetValue<int>());
         Assert.False(export.ContainsKey(nameof(Config.LastInspectorTab)));
         foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
             "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
@@ -612,6 +614,8 @@ public sealed class SettingsTransferTests
         source.InspectorMediaStrip = 6;
         source.InspectorQuoteLines = 9;
         source.InspectorReplyRefs = 20;
+        source.InspectorTileMinimumEdge = 156;
+        source.InspectorTileMaximumEdge = 244;
         JsonObject expected = Serialize(source); // All profiles already present, so this read is non-materializing.
         foreach (string key in ExcludedKeys) expected.Remove(key);
         expected["ExportedBy"] = "MeowChan 1.1.0";
@@ -626,6 +630,8 @@ public sealed class SettingsTransferTests
         Assert.False(imported.GalleryThreadDockExpanded);
         Assert.Equal(source.InspectorTileCount, imported.InspectorTileCount);
         Assert.Equal(source.InspectorTileSize, imported.InspectorTileSize);
+        Assert.Equal(source.InspectorTileMinimumEdge, imported.InspectorTileMinimumEdge);
+        Assert.Equal(source.InspectorTileMaximumEdge, imported.InspectorTileMaximumEdge);
         Assert.Equal(source.InspectorPostLimit, imported.InspectorPostLimit);
         Assert.Equal(source.InspectorMediaHeightPercent, imported.InspectorMediaHeightPercent);
         Assert.Equal(source.InspectorMediaStrip, imported.InspectorMediaStrip);

@@ -2065,7 +2065,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
     </Style>
-    <!-- A uniform selection outline keeps the thumbnail frame square. -->
+    <!-- A uniform selection outline preserves the thumbnail frame's proportions. -->
     <Style Selector="ListBox.inspector-media-grid > ListBoxItem:selected">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="1" />
     </Style>
