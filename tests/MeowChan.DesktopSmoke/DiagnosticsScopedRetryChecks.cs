@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -140,7 +141,7 @@ internal static class DiagnosticsScopedRetryChecks
             query.Text = "fixture /b/ #1"; await FlushAsync();
             Require(Entries(grid).Single().ResourceId == first.Snapshot.Id, "Thread query did not expose the exact resource context.");
             Click(page, "DiagnosticClearFilters"); await FlushAsync();
-            await CheckAcknowledgementAsync(page);
+            await CheckAcknowledgementAsync(window, page);
 
             await CheckGroupedScopeAsync(window, page, grid, View(first, second), calls);
 
@@ -282,7 +283,7 @@ internal static class DiagnosticsScopedRetryChecks
         Click(page, "DiagnosticClearFilters"); await FlushAsync();
     }
 
-    private static async Task CheckAcknowledgementAsync(DiagnosticsPage page)
+    private static async Task CheckAcknowledgementAsync(MainWindow window, DiagnosticsPage page)
     {
         SessionFeedbackStore store = new();
         SessionFeedback first = store.Record(FeedbackCategory.Error, "gallery.fixture", "one", "Gallery failure", "technical details")!;
@@ -300,24 +301,47 @@ internal static class DiagnosticsScopedRetryChecks
             "Central acknowledgement missing localized selection action: enabled=" + dismiss.IsEnabled
             + "; selected=" + (grid.SelectedItem as SessionFeedback)?.Id + "; expected=" + first.Id
             + "; name=" + AutomationProperties.GetName(dismiss) + "; label=" + Texts.T("feedback.markRead"));
-        string? details = page.FindControl<TextBox>("SessionFeedbackDetails")!.Text;
+        TextBox details = page.FindControl<TextBox>("SessionFeedbackDetails")!;
+        string? originalDetails = details.Text;
         Click(page, "DismissSessionFeedbackButton");
         Require(store.IsDismissed(first) && !store.IsDismissed(other) && store.Entries.Count == 2
             && store.Entries.Single(entry => entry.Id == first.Id).Count == 2 && grid.ItemsSource!.Cast<SessionFeedback>().Count() == 2
-            && page.FindControl<TextBox>("SessionFeedbackDetails")!.Text == details && !dismiss.IsEnabled,
+            && details.Text == originalDetails && !dismiss.IsEnabled,
             "Acknowledgement cleared history/counts/details, affected another event, or left itself enabled.");
+        ScrollViewer scroll = page.FindControl<ScrollViewer>("DiagnosticsContentScroll")!;
+        Vector originalOffset = scroll.Offset;
         string language = Texts.Language;
         try
         {
             foreach (string current in new[] { "en", "de" })
             {
-                Texts.SetLanguage(current); page.AttachFeedback(store);
-                Require(AutomationProperties.GetName(dismiss) == Texts.T("feedback.markRead")
-                    && dismiss.Content is StackPanel { Children: [_, TextBlock label] } && label.Text == Texts.T("feedback.markRead") && !dismiss.IsEnabled,
-                    "Acknowledgement lost localization or dismissal state after redraw.");
+                Texts.SetLanguage(current);
+                page.AttachFeedback(store);
+                string expectedLabel = Texts.T("feedback.markRead");
+                await Program.WaitUntilAsync(() =>
+                {
+                    window.UpdateLayout();
+                    dismiss.BringIntoView();
+                    window.UpdateLayout();
+                    if (dismiss.Content is not IconLabel { Label: var label } || label.Text != expectedLabel) return false;
+                    Rect visible = VisibleBounds(window, label);
+                    return visible.Width > 0 && visible.Height > 0;
+                }, () => $"Visible acknowledgement label did not update for {current} to '{expectedLabel}'.");
+                Require(AutomationProperties.GetName(dismiss) == expectedLabel,
+                    "Acknowledgement lost its localized accessible name after redraw.");
+                Require(!dismiss.IsEnabled && store.IsDismissed(first) && !store.IsDismissed(other)
+                    && store.Entries.Count == 2 && grid.ItemsSource!.Cast<SessionFeedback>().Count() == 2
+                    && grid.SelectedItem is SessionFeedback selected && selected.Id == first.Id && selected.Count == 2
+                    && details.Text == selected.DetailText,
+                    "Redraw changed the acknowledged selection, count, details or disabled state for " + current + ".");
             }
         }
-        finally { Texts.SetLanguage(language); page.AttachFeedback(store); }
+        finally
+        {
+            Texts.SetLanguage(language);
+            page.AttachFeedback(store);
+            scroll.Offset = originalOffset;
+        }
         grid.SelectedItem = other;
         await FlushAsync();
         Require(dismiss.IsEnabled, "Acknowledging one event disabled a different selected event.");
