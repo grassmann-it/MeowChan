@@ -78,16 +78,12 @@ public sealed class BooruPaginationTests
             input.Text = "dog";
             // The page controls are inline. An unfiltered first page has no page menu.
             TextBox number = Find<TextBox>("BooruPageNumber");
-            TextBlock total = Find<TextBlock>("BooruPageTotal");
-            Button first = Find<Button>("BooruFirstPage");
             Assert.True(number.IsEffectivelyVisible && pagerBounds.Contains(Bounds(number)));
-            if (width == 640) Assert.True(stepper.Compact);
-            if (width == 1920) Assert.False(stepper.Compact);
-            Assert.Equal(!stepper.Compact, first.IsEffectivelyVisible);
-            if (first.IsEffectivelyVisible) Assert.True(pagerBounds.Contains(Bounds(first)) && !first.IsEnabled);
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "BooruFirstPage");
             Assert.Equal("1", number.Text);
-            // An unknown last page leaves the total empty and keeps the next-page arrow active.
-            Assert.False(total.IsVisible);
+            // An unknown last page shows only the page number and keeps the next-page arrow active.
+            Assert.Equal("1", stepper.DisplayText);
             Assert.Equal(CommandCatalog.Label("pagination.next"), AutomationProperties.GetName(next));
             Assert.Equal(20, Assert.Single(harness.Search.SearchLimits));
 
@@ -104,8 +100,7 @@ public sealed class BooruPaginationTests
             Assert.Equal(("cat", 9), harness.Search.Searches.Last());
             Assert.Equal(9, page.Model.Search.View.LastResultPage);
             Assert.False(next.IsEnabled);
-            Assert.True(total.IsVisible);
-            Assert.Contains("9", total.Text);
+            Assert.Equal("9/9", stepper.DisplayText);
             Assert.Equal(CommandCatalog.Label("pagination.next"), AutomationProperties.GetName(next));
             var back = new KeyEventArgs { Key = Key.PageUp, KeyModifiers = KeyModifiers.Alt, RoutedEvent = InputElement.KeyDownEvent };
             input.RaiseEvent(back);
@@ -114,19 +109,17 @@ public sealed class BooruPaginationTests
             Assert.Equal(8, page.Model.Search.View.Page);
             // The focused field follows a page change from elsewhere while nothing is typed in it.
             Assert.Equal("8", number.Text);
+            Assert.Equal("8/9", stepper.DisplayText);
             number.Text = "2";
             PressEnter(number);
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 9), ("cat", 8), ("cat", 2) }, harness.Search.Searches);
             Assert.Equal("2", number.Text);
-            if (stepper.Compact)
-            {
-                number.Text = "1";
-                PressEnter(number);
-                Layout();
-                Assert.Equal(("cat", 1), harness.Search.Searches.Last());
-                Assert.Empty(stepper.GetVisualDescendants().OfType<Button>().Where(button => button.Flyout is not null));
-            }
+            number.Text = "1";
+            PressEnter(number);
+            Layout();
+            Assert.Equal(("cat", 1), harness.Search.Searches.Last());
+            Assert.Empty(stepper.GetVisualDescendants().OfType<Button>().Where(button => button.Flyout is not null));
 
             T Find<T>(string id) where T : Control => page.GetVisualDescendants().OfType<T>()
                 .Single(control => AutomationProperties.GetAutomationId(control) == id);
@@ -517,7 +510,7 @@ public sealed class BooruPaginationTests
 
             Assert.True(nextPage.IsEnabled);
             Assert.False(previousPage.IsEnabled);
-            Assert.False(SidePanelDesignTests.ById<TextBlock>(page, "BooruPageTotal").IsVisible);
+            Assert.Equal("1", SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper").DisplayText);
             Click(nextPage);
             Assert.Equal(2, page.Model.Search.View.Page);
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
@@ -626,46 +619,57 @@ public sealed class BooruPaginationTests
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
             ContextGestures.Settle(window);
 
-            Button first = SidePanelDesignTests.ById<Button>(page, "BooruFirstPage");
+            PageStepper stepper = SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper");
             Button previous = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.PreviousName);
             Button next = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.NextName);
             TextBox number = SidePanelDesignTests.ById<TextBox>(page, "BooruPageNumber");
             Control slot = SidePanelDesignTests.ById<Control>(page, "BooruNavigationSlot");
-            // ⏮ ‹ [n] › in this order, inside the fixed navigation slot.
-            Control[] row = [first, previous, number, next];
+            Border iconHost = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
+                border => border.Classes.Contains("nav-stepper-icon"));
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "BooruFirstPage");
+            // [Icon] ‹ [n] › in this order, inside the fixed navigation slot.
+            Control[] row = [iconHost, previous, number, next];
             Assert.All(row, control => Assert.True(control.IsEffectivelyVisible, control.Name));
             for (int i = 1; i < row.Length; i++) Assert.True(Bounds(row[i - 1]).Right <= Bounds(row[i]).Left + 0.5, row[i].Name);
             Assert.True(Bounds(next).Right <= Bounds(slot).Right + 0.5);
-            Assert.False(first.IsEnabled);
             Assert.False(previous.IsEnabled);
             Assert.True(next.IsEnabled);
             Assert.Equal("1", number.Text);
+            Assert.Equal("1", stepper.DisplayText);
 
             Assert.True(number.Focus());
             number.Text = "3";
             PressEnter(number);
             WaitForPage(3);
             Assert.Equal("3", number.Text);
-            Assert.True(first.IsEnabled && previous.IsEnabled && next.IsEnabled);
+            Assert.True(previous.IsEnabled && next.IsEnabled);
 
             Click(next);
             WaitForPage(4);
             Assert.Equal("4", number.Text);
             Click(previous);
             WaitForPage(3);
-            Click(first);
+            // First page is reached via the previous-page context menu (or typing "1" and pressing Enter).
+            ContextGestures.RightClick(previous);
+            ContextMenu menu = Assert.IsType<ContextMenu>(previous.ContextMenu);
+            MenuItem first = Assert.Single(menu.Items.OfType<MenuItem>(),
+                item => AutomationProperties.GetAutomationId(item) == "booru.page.first");
+            Assert.True(first.Command!.CanExecute(null));
+            first.Command.Execute(null);
+            menu.Close();
             WaitForPage(1);
             Assert.Equal("1", number.Text);
-            Assert.False(first.IsEnabled);
+            Assert.False(previous.IsEnabled);
             Assert.Equal(new[] { ("cat", 1), ("cat", 3), ("cat", 4), ("cat", 3), ("cat", 1) }, harness.Search.Searches);
 
-            // The last page becomes known on page 5: the field reads "of 5" beside it and › is off there.
+            // The last page becomes known on page 5: the display reads "5/5", the tooltip keeps "Page 5 of 5", and › is off there.
+            Assert.True(number.Focus());
             number.Text = "5";
             PressEnter(number);
             WaitForPage(5);
-            TextBlock total = SidePanelDesignTests.ById<TextBlock>(page, "BooruPageTotal");
-            Assert.True(total.IsEffectivelyVisible);
-            Assert.Equal(Texts.T("booru.toolbar.pageTotal", "5"), total.Text);
+            Assert.Equal("5/5", stepper.DisplayText);
+            Assert.Contains(Texts.T("booru.toolbar.pageOf", "5", "5"), Assert.IsType<string>(ToolTip.GetTip(number)));
             Assert.False(next.IsEnabled);
         }
         finally { window.Close(); }

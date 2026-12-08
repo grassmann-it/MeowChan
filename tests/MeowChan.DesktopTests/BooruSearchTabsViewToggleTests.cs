@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Logging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
@@ -53,6 +55,9 @@ public sealed class BooruSearchTabsViewToggleTests
     [InlineData(800, true, "en", 1.25, 10)]
     [InlineData(800, false, "ru", 1.25, 10)]
     [InlineData(800, true, "ru", 1.5, 10)]
+    [InlineData(950, false, "de", 1.0, 1)]
+    [InlineData(950, false, "en", 1.0, 10)]
+    [InlineData(950, false, "ru", 1.25, 10)]
     [InlineData(1280, false, "de", 1.0, 1)]
     [InlineData(1280, true, "de", 1.5, 1)]
     [InlineData(1280, false, "en", 1.0, 1)]
@@ -218,6 +223,7 @@ public sealed class BooruSearchTabsViewToggleTests
                 else
                 {
                     if (width == 800) Assert.InRange(source.Bounds.Width, height - tolerance, 96 + tolerance);
+                    else if (width == 950) Assert.InRange(source.Bounds.Width, 96 - tolerance, 144 + tolerance);
                     else Near(144, source.Bounds.Width);
                     Assert.True(sourceLabel.IsTrimmed);
                 }
@@ -231,17 +237,19 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(height, refresh.Bounds.Width);
                 Near(height, refresh.Bounds.Height);
                 Near(itemsStepper.NaturalWidth(height), itemsStepper.Bounds.Width);
-                Near(pages.NaturalWidth(height, pages.Compact), pages.Bounds.Width);
+                Near(pages.NaturalWidth(height), pages.Bounds.Width);
+                Near(itemsStepper.Bounds.Width, pages.Bounds.Width);
                 Near(6, Bounds(pages).Left - Bounds(itemsStepper).Right);
-                Near(itemsStepper.NaturalWidth(height) + 6 + pages.NaturalWidth(height, pages.Compact), navigationSlot.Bounds.Width);
+                Near(itemsStepper.NaturalWidth(height) + 6 + pages.NaturalWidth(height), navigationSlot.Bounds.Width);
                 Near(Bounds(navigationSlot).Right, Bounds(pages).Right);
-                double groupGap = width < 900 ? 8 : 16;
-                Near(groupGap, Bounds(refresh).Left - Bounds(filter).Right);
+                double groupGap = width < 1000 ? 8 : 16;
+                Near(6, Bounds(refresh).Left - Bounds(filter).Right);
                 Near(groupGap, Bounds(chipSlot).Left - Bounds(refresh).Right);
                 Near(groupGap, Bounds(navigationSlot).Left - Bounds(chipSlot).Right);
                 Near(groupGap, Bounds(view.ViewToggle).Left - Bounds(navigationSlot).Right);
+                Near(groupGap, Bounds(toggle).Left - Bounds(view.ViewToggle).Right);
                 Assert.True(Bounds(refresh).Right < Bounds(itemsStepper.Previous).Left);
-                Near(height + chipSlot.Bounds.Width + navigationSlot.Bounds.Width + viewSlot.Bounds.Width + 3 * groupGap,
+                Near(chipSlot.Bounds.Width + navigationSlot.Bounds.Width + viewSlot.Bounds.Width + 2 * groupGap,
                     resultTools.Bounds.Width);
                 AssertStepper(pages, number, "booru.nav.page", "file-text");
                 AssertStepper(itemsStepper, counter, "booru.nav.item", "image");
@@ -264,12 +272,29 @@ public sealed class BooruSearchTabsViewToggleTests
                     block => block.Classes.Contains("nav-stepper-label"));
                 Assert.Equal(Texts.T(labelKey), caption.Text);
                 IconGlyph icon = Assert.Single(stepper.GetVisualDescendants().OfType<IconGlyph>(), glyph => glyph.Role == iconRole);
+                Border iconHost = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
+                    border => border.Classes.Contains("nav-stepper-icon"));
                 Near(height, stepper.Bounds.Height);
-                Near(Bounds(stepper).Center.X, Bounds(caption).Center.X);
+                Near(height, stepper.Previous.Bounds.Width);
+                Near(height, stepper.Previous.Bounds.Height);
+                Near(height, stepper.Next.Bounds.Width);
+                Near(height, stepper.Next.Bounds.Height);
+                if (stepper.ShowGroupIcon)
+                {
+                    Assert.True(iconHost.IsEffectivelyVisible && icon.IsEffectivelyVisible);
+                    Near(height, iconHost.Bounds.Width);
+                    Near(height, iconHost.Bounds.Height);
+                    Near(Bounds(stepper.Previous).Left, Bounds(iconHost).Right);
+                }
+                else
+                {
+                    Assert.False(iconHost.IsEffectivelyVisible);
+                }
+                Near((Bounds(stepper.Previous).Left + Bounds(stepper.Next).Right) / 2, Bounds(caption).Center.X);
+                Near(Bounds(value).Center.X, Bounds(caption).Center.X);
                 Assert.True(Bounds(caption).Bottom <= Bounds(value).Top + tolerance);
-                Assert.True(Bounds(icon).Right <= Bounds(value).Left + tolerance);
-                Near(Bounds(icon).Center.Y, Bounds(value).Center.Y);
                 Assert.True(caption.Bounds.Width + tolerance >= caption.DesiredSize.Width);
+                Assert.True(caption.Bounds.Height + tolerance >= caption.TextLayout.Height);
                 Assert.True(Bounds(value).Bottom <= Bounds(stepper).Bottom + tolerance);
             }
 
@@ -371,4 +396,124 @@ public sealed class BooruSearchTabsViewToggleTests
             }
         }
     });
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void NavigationSitsLeftOfTheViewToggleAndRefreshJoinsTheSearchGroup(int width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage("en");
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 3, perPage: 5);
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = width, Height = 720 };
+        try
+        {
+            window.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Settle();
+
+            Button filter = Find<Button>(BooruWorkbenchView.SearchOverflowName);
+            Button refresh = Find<Button>("BooruRefresh");
+            PageStepper pages = Find<PageStepper>("BooruPageStepper");
+            ToggleButton details = Find<ToggleButton>("BooruMediaToggle");
+
+            Assert.Contains("bar-flat", refresh.Classes);
+            Assert.DoesNotContain("icon-square", refresh.Classes);
+            Assert.InRange(Math.Abs(Bounds(refresh).Left - Bounds(filter).Right - 6), 0, 1);
+            Assert.InRange(Math.Abs(Bounds(page.View.ViewToggle).Left - Bounds(pages).Right - 16), 0, 1);
+            Assert.InRange(Math.Abs(Bounds(details).Left - Bounds(page.View.ViewToggle).Right - 16), 0, 1);
+
+            Rect pageRect = Bounds(pages);
+            foreach (BooruResultView mode in new[] { BooruResultView.Grid, BooruResultView.Gallery, BooruResultView.List })
+            {
+                page.View.SetResultView(mode, save: false);
+                Settle();
+                Assert.Equal(pageRect, Bounds(pages));
+            }
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        Rect Bounds(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+        T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        void Settle()
+        {
+            for (int pass = 0; pass < 3; pass++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+        }
+    });
+
+    [Fact]
+    public void ToolbarSweepFrom640To1920ProducesNoLayoutCycles() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage("ru");
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 3, perPage: 5);
+        BooruWorkbenchServices alternate = new(new FakeBooruSearchPort { ProviderId = "konachan", ProviderName = "Konachan" },
+            harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
+        using BooruPage page = new(harness.Services, [harness.Services, alternate]);
+        Window window = new() { Content = page, Width = 1920, Height = 720 };
+        ILogSink? previousSink = Logger.Sink;
+        LayoutCycleLog log = new(previousSink);
+        Logger.Sink = log;
+        try
+        {
+            window.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            page.View.SetResultView(BooruResultView.Gallery, save: false);
+            ContextGestures.Settle(window);
+
+            for (int width = 640; width <= 1920; width += 32)
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                ContextGestures.Settle(window);
+            }
+            for (int width = 1920; width >= 640; width -= 32)
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                ContextGestures.Settle(window);
+            }
+        }
+        finally
+        {
+            Logger.Sink = previousSink;
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+        Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
+    });
+
+    private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
+    {
+        internal ConcurrentQueue<string> Cycles { get; } = new();
+
+        public bool IsEnabled(LogEventLevel level, string area) =>
+            (area == "Layout" && level >= LogEventLevel.Warning) || previous?.IsEnabled(level, area) == true;
+
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate) =>
+            Log(level, area, source, messageTemplate, []);
+
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
+        {
+            if (area == "Layout" && level >= LogEventLevel.Warning
+                && (messageTemplate.Contains("cycle", StringComparison.OrdinalIgnoreCase)
+                    || messageTemplate.Contains("loop", StringComparison.OrdinalIgnoreCase)))
+                Cycles.Enqueue(messageTemplate + " " + string.Join(", ", propertyValues));
+            if (previous?.IsEnabled(level, area) == true)
+                previous.Log(level, area, source, messageTemplate, propertyValues);
+        }
+    }
 }

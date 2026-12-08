@@ -28,6 +28,7 @@ public sealed class BooruSearchOverflowTests
 
     [Theory]
     [InlineData(800)]
+    [InlineData(950)]
     [InlineData(1280)]
     [InlineData(1920)]
     public void FilterIsDirectlyAfterSearchAndOwnsDistinctSearchAndResultScopes(int width) => WithPage(width, (window, page, harness) =>
@@ -69,6 +70,25 @@ public sealed class BooruSearchOverflowTests
         Assert.Empty(harness.Queue.Loads);
 
         Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+    });
+
+    [Fact]
+    public void At1280SearchAndFilterKeepTheirLabels() => WithPage(1280, (window, page, _) =>
+    {
+        Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
+        Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        IconLabel submitLabel = Assert.IsAssignableFrom<IconLabel>(submit.Content);
+        IconLabel filterLabel = Assert.Single(Assert.IsAssignableFrom<Panel>(filter.Content).Children.OfType<IconLabel>());
+
+        Assert.True(submitLabel.ShowLabel);
+        Assert.Equal(1d, submitLabel.Label.Opacity);
+        Assert.True(submitLabel.Label.Bounds.Width > 0);
+        Assert.DoesNotContain(submitLabel.Label.TextLayout.TextLines, line => line.HasCollapsed);
+
+        Assert.True(filterLabel.ShowLabel);
+        Assert.Equal(1d, filterLabel.Label.Opacity);
+        Assert.True(filterLabel.Label.Bounds.Width > 0);
+        Assert.DoesNotContain(filterLabel.Label.TextLayout.TextLines, line => line.HasCollapsed);
     });
 
     [Theory]
