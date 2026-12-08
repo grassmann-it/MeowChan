@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using Avalonia;
 using Avalonia.Media;
@@ -16,21 +18,28 @@ internal static class BooruComponentDispatcher
     private const BindingFlags StaticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(10);
+    // The pinned Avalonia's public RunJobs drains without cancellation. The overload checks between jobs.
+    private static readonly Action<Dispatcher, DispatcherPriority?, CancellationToken> RunJobsUntilCanceled =
+        typeof(Dispatcher).GetMethod(nameof(Dispatcher.RunJobs), BindingFlags.Instance | BindingFlags.NonPublic,
+            [typeof(DispatcherPriority?), typeof(CancellationToken)])!
+            .CreateDelegate<Action<Dispatcher, DispatcherPriority?, CancellationToken>>();
 
     [ThreadStatic]
     private static Owner? _current;
 
-    internal static void Run(Action test, Func<string>? waitingFor = null, TimeSpan? timeout = null)
+    internal static void Run(Action test, Func<string>? waitingFor = null, TimeSpan? timeout = null,
+        [CallerMemberName] string caller = "", [CallerFilePath] string file = "")
     {
-        using Owner owner = new(test, waitingFor, timeout ?? Deadline);
+        using Owner owner = new(test, waitingFor, timeout ?? Deadline, $"{Path.GetFileNameWithoutExtension(file)}.{caller}");
         owner.Run();
     }
 
-    internal static void Run(Func<Task> test, TimeSpan? timeout = null) => Run(() =>
+    internal static void Run(Func<Task> test, TimeSpan? timeout = null,
+        [CallerMemberName] string caller = "", [CallerFilePath] string file = "") => Run(() =>
     {
         AvaloniaSynchronizationContext.InstallIfNeeded();
-        Wait(test());
-    }, timeout: timeout);
+        Wait(test(), "async test body");
+    }, timeout: timeout, caller: caller, file: file);
 
     internal static CancellationToken Cancellation => Current.Cancellation;
 
@@ -40,22 +49,36 @@ internal static class BooruComponentDispatcher
     private static Owner Current => _current
         ?? throw new InvalidOperationException("This operation must run on the component dispatcher.");
 
-    internal static T Wait<T>(Task<T> task)
+    internal static void RecordPhase(string phase) => _current?.Record(phase);
+
+    internal static void DrainCleanupJobs(DispatcherPriority priority)
     {
-        PumpUntilCompleted(task);
+        Dispatcher owner = Dispatcher.UIThread;
+        if (_current is not { } fixture)
+        {
+            owner.RunJobs(priority);
+            return;
+        }
+        CancellationToken deadline = fixture.CleanupDeadline;
+        if (!deadline.IsCancellationRequested) RunJobsUntilCanceled(owner, priority, deadline);
+    }
+
+    internal static T Wait<T>(Task<T> task, [CallerArgumentExpression(nameof(task))] string work = "task")
+    {
+        PumpUntilCompleted(task, work);
         return task.GetAwaiter().GetResult();
     }
 
-    internal static void Wait(Task task)
+    internal static void Wait(Task task, [CallerArgumentExpression(nameof(task))] string work = "task")
     {
-        PumpUntilCompleted(task);
+        PumpUntilCompleted(task, work);
         task.GetAwaiter().GetResult();
     }
 
     internal static void WaitUntil(Func<bool> condition, string expected) =>
-        Wait(BooruTestSupport.WaitAsync(condition, expected));
+        Wait(BooruTestSupport.WaitAsync(condition, expected), expected);
 
-    private static void PumpUntilCompleted(Task task)
+    private static void PumpUntilCompleted(Task task, string work)
     {
         ArgumentNullException.ThrowIfNull(task);
         Dispatcher owner = Dispatcher.UIThread;
@@ -67,24 +90,37 @@ internal static class BooruComponentDispatcher
         DispatcherFrame frame = new();
         using CancellationTokenRegistration stop = fixture.CleanupDeadline.Register(() => frame.Continue = false);
         task.ConfigureAwait(false).GetAwaiter().OnCompleted(() => frame.Continue = false);
-        owner.PushFrame(frame);
-        if (!task.IsCompleted)
-            Environment.FailFast("The component work did not finish its cancellation cleanup.");
+        fixture.Pump(owner, frame, task, work);
     }
 
     private sealed class Owner : IDisposable
     {
+        private sealed record PendingWork(Task Task, string Label);
+
         private readonly CancellationTokenSource _deadline;
         private readonly CancellationTokenSource _cleanupDeadline = new();
         private readonly TimeSpan _timeout;
         private readonly Thread _thread;
         private readonly Func<string>? _waitingFor;
+        private readonly string _name;
+        private readonly string? _tracePath;
+        private string _phase = "starting dispatcher thread";
+        private PendingWork? _activeWait;
         private ExceptionDispatchInfo? _failure;
 
-        internal Owner(Action test, Func<string>? waitingFor, TimeSpan timeout)
+        internal Owner(Action test, Func<string>? waitingFor, TimeSpan timeout, string name)
         {
             _timeout = timeout;
             _waitingFor = waitingFor;
+            string? directory = Environment.GetEnvironmentVariable("MEOWCHAN_COMPONENT_TRACE_DIR");
+            if (!string.IsNullOrEmpty(directory))
+            {
+                _tracePath = Path.Combine(directory, $"component-dispatcher-{Environment.ProcessId}.log");
+                MethodBase? testMethod = new StackTrace().GetFrames().Select(frame => frame.GetMethod())
+                    .FirstOrDefault(method => method?.IsDefined(typeof(FactAttribute), inherit: true) == true);
+                if (testMethod != null) name = $"{testMethod.DeclaringType?.Name}.{testMethod.Name}";
+            }
+            _name = name;
             _deadline = new();
             _thread = new Thread(() => Execute(test)) { IsBackground = true, Name = "Booru component dispatcher" };
         }
@@ -98,7 +134,48 @@ internal static class BooruComponentDispatcher
         }
 
         private TimeoutException Timeout() => new("The component dispatcher timed out waiting for "
-            + (_waitingFor?.Invoke() ?? "component work to finish") + ".");
+            + (_waitingFor?.Invoke() ?? "component work to finish") + ". " + Describe());
+
+        // The watchdog reads only this snapshot and never calls into UI code or arbitrary diagnostics callbacks.
+        private string Describe()
+        {
+            string description = $"Component {_name}, owner thread {_thread.ManagedThreadId}, last phase: {Volatile.Read(ref _phase)}.";
+            return Volatile.Read(ref _activeWait) is { } wait
+                ? description + $" Pumping {wait.Label} ({wait.Task.Status})."
+                : description;
+        }
+
+        internal void Record(string phase)
+        {
+            Volatile.Write(ref _phase, phase);
+            if (_tracePath == null) return;
+            string line = $"{DateTimeOffset.UtcNow:O} {_name} [thread {_thread.ManagedThreadId}] {phase}";
+            try { File.AppendAllText(_tracePath, line + Environment.NewLine); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Losing the optional trace must not interrupt dispatcher cleanup.
+            }
+        }
+
+        internal void Pump(Dispatcher owner, DispatcherFrame frame, Task task, string work)
+        {
+            var previous = _activeWait;
+            Volatile.Write(ref _activeWait, new PendingWork(task, work));
+            Record($"pumping {work}");
+            try
+            {
+                owner.PushFrame(frame);
+                if (!task.IsCompleted)
+                    Environment.FailFast($"The component work did not finish its cancellation cleanup. {Describe()} "
+                        + $"Deadline canceled: {Cancellation.IsCancellationRequested}. "
+                        + $"Cleanup deadline canceled: {CleanupDeadline.IsCancellationRequested}.");
+            }
+            finally
+            {
+                Record($"finished pumping {work} ({task.Status})");
+                Volatile.Write(ref _activeWait, previous);
+            }
+        }
 
         internal void Run()
         {
@@ -109,7 +186,7 @@ internal static class BooruComponentDispatcher
             {
                 // VSTest executes this assembly in a separate testhost. If a callback refuses
                 // to return, end that process before any test can inherit the live dispatcher.
-                Environment.FailFast("The component dispatcher did not acknowledge cancellation and shut down.");
+                Environment.FailFast("The component dispatcher did not acknowledge cancellation and shut down. " + Describe());
             }
             _failure?.Throw();
         }
@@ -119,6 +196,7 @@ internal static class BooruComponentDispatcher
             _current = this;
             try
             {
+                Record("setting up owned dispatcher and Avalonia scopes");
                 RunOnOwnedDispatcher(test);
                 CheckDeadline();
             }
@@ -127,7 +205,11 @@ internal static class BooruComponentDispatcher
                 _failure = ExceptionDispatchInfo.Capture(Timeout());
             }
             catch (Exception exception) { _failure = ExceptionDispatchInfo.Capture(exception); }
-            finally { _current = null; }
+            finally
+            {
+                Record(_failure == null ? "owner completed" : $"owner failed ({_failure.SourceException.GetType().Name})");
+                _current = null;
+            }
         }
 
         public void Dispose()
@@ -172,6 +254,7 @@ internal static class BooruComponentDispatcher
             {
                 Texts.Initialize();
                 Texts.SetLanguage("en");
+                RecordPhase("running component test body");
                 test();
             }, DispatcherPriority.Send);
         }
@@ -181,9 +264,19 @@ internal static class BooruComponentDispatcher
             {
                 // Drain queued UI work after successful fixture disposal. On timeout, shutting
                 // down cancels any remaining callbacks instead of re-entering the expired scope.
-                try { if (!Current.Cancellation.IsCancellationRequested) owner.RunJobs(DispatcherPriority.Background); }
+                try
+                {
+                    RecordPhase("preparing dispatcher shutdown");
+                    CancellationToken cancellation = Current.Cancellation;
+                    if (!cancellation.IsCancellationRequested)
+                    {
+                        RecordPhase("draining queued UI jobs before dispatcher shutdown");
+                        RunJobsUntilCanceled(owner, DispatcherPriority.Background, cancellation);
+                    }
+                }
                 finally
                 {
+                    RecordPhase("shutting down owned dispatcher");
                     // Avalonia's tray shutdown handler queries the application after the window fixture has disposed its scope.
                     if (Application.Current == null)
                         AvaloniaLocator.CurrentMutable.Bind<Application>().ToConstant(new Application());
@@ -192,6 +285,7 @@ internal static class BooruComponentDispatcher
             }
             finally
             {
+                RecordPhase("restoring language and dispatcher globals");
                 // Also handles constructor failures before a fixture can be disposed: only
                 // this scope's registrations are removed, and every previous observer survives.
                 languageHandlers.SetValue(null, null);
