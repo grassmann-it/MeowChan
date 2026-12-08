@@ -282,8 +282,8 @@ public sealed class ReaderPostSurfaceTests
         Assert.Equal("{DynamicResource Reader.Canvas}", (string?)line.Attribute("Background"));
         XElement label = Assert.Single(line.Elements(A + "TextBlock"));
         Assert.Equal("{Binding UnreadLabel}", (string?)label.Attribute("Text"));
-        Assert.Equal("{DynamicResource Workspace.Accent}", (string?)label.Attribute("Foreground"));
-        Assert.All(line.Elements(A + "Rectangle"), rule => Assert.Equal("{DynamicResource Workspace.Accent}", (string?)rule.Attribute("Fill")));
+        Assert.Equal("{DynamicResource Reader.Link}", (string?)label.Attribute("Foreground"));
+        Assert.All(line.Elements(A + "Rectangle"), rule => Assert.Equal("{DynamicResource Reader.Link}", (string?)rule.Attribute("Fill")));
         Assert.Equal(2, line.Elements(A + "Rectangle").Count()); // A rule on both sides of the count.
         Assert.Null(line.Attribute("Margin")); // No negative margin: the host places the line, the card keeps its own padding.
         Assert.Equal("8,8,8,12", (string?)PostRoot().Attribute("Margin"));

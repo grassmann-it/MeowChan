@@ -66,8 +66,11 @@ public sealed class ReaderFindHighlightTests
         Assert.Contains("internal void SetFindHighlights(IReadOnlyList<(int Start, int Length)>? ranges, int activeIndex)", body);
         Assert.Contains("internal void ScrollToFindHit(int activeIndex)", body);
         Assert.Contains("TextLayout.HitTestTextRange", body);
+        Assert.Contains("ThemeBrush(\"Reader.Selected\")", body);
+        Assert.Contains("ThemeBrush(\"Reader.Link\")", body);
         Assert.Contains("ThemeBrush(\"Workspace.AccentSurface\")", body);
         Assert.Contains("ThemeBrush(\"Workspace.Accent\")", body);
+        Assert.Contains("PushOpacity(0.25)", body);
         Assert.DoesNotContain("Color.Parse", body);
     }
 
