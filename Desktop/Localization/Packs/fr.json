@@ -8498,6 +8498,13 @@
     "settings.platform.systemAccent.source.macos": "les réglages système de macOS",
     "settings.platform.systemAccent.source.portal": "les paramètres du bureau (portail)",
     "settings.platform.systemFont": "Utiliser la police du système",
-    "settings.platform.systemFont.hint": "Utilise la police d’interface de votre système au lieu d’Inter, fournie avec l’application. Inter reste en secours pour les caractères manquants ; le texte de lecture reste en Noto Sans."
+    "settings.platform.systemFont.hint": "Utilise la police d’interface de votre système au lieu d’Inter, fournie avec l’application. Inter reste en secours pour les caractères manquants ; le texte de lecture reste en Noto Sans.",
+    "downloads.early.scope": "Recherche dans {0} éléments chargés. La recherche complète suivra.",
+    "downloads.early.snapshotStatus": "État au {0}. Vérification en cours.",
+    "downloads.early.gone": "L’élément sélectionné n’est plus disponible.",
+    "downloads.early.awaiting": "Disponible dès que les téléchargements sont prêts.",
+    "downloads.early.pausePending": "Pause demandée",
+    "downloads.early.pauseUnconfirmed": "Les téléchargements sont en pause pour cette session. La pause n’a pas pu être enregistrée pour le prochain démarrage.",
+    "downloads.early.paused": "En pause"
   }
 }

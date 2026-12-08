@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Desktop.Warmstart;
 using MeowChan.Persistence;
 
 namespace MeowChan.Desktop;
@@ -13,7 +14,15 @@ internal sealed partial class DesktopSessionHost
     // Display data has its own channel. It never enters Projection or the handle maps.
     private StartupPreviewSnapshot? _startupPreview;
     private StartupPreviewSnapshot? _startupPreviewCheckpoint;
+    private DownloadsWarmstartSnapshot? _startupDownloadsWarmstart;
+    private DownloadsWarmstartView _downloadsWarmstartView = DownloadsWarmstartView.Default;
+    private WarmstartStore? _downloadsWarmstartStore;
+    private IDisposable? _downloadsWarmstartModel;
+    private Task _downloadsWarmstartRead = Task.CompletedTask;
     internal StartupPreviewSnapshot? StartupPreview => Volatile.Read(ref _startupPreview);
+    internal DownloadsWarmstartSnapshot? StartupDownloadsWarmstart => Volatile.Read(ref _startupDownloadsWarmstart);
+    internal bool CanRememberDownloadsWarmstart => _downloadsWarmstartStore != null && State == DesktopSessionState.Ready
+        && Config.SaveUrlsOnExit;
     internal event Action? StartupPreviewChanged;
     internal Func<CancellationToken, Task>? AfterStartupPreviewForTests { get; set; }
 
@@ -21,9 +30,168 @@ internal sealed partial class DesktopSessionHost
     // always uses StartupPreviewStore; this seam must never become an authority source.
     internal Func<CancellationToken, StartupPreviewSnapshot?>? StartupPreviewReadForTests { get; set; }
 
+    internal void SeedDownloadsWarmstartForTests(ReadOnlyMemory<byte> payload)
+    {
+        lock (_lifecycle)
+        {
+            if (_state != DesktopSessionState.Starting || _startTask != null)
+                throw new InvalidOperationException("The startup display fixture must precede restoration.");
+            Volatile.Write(ref _startupDownloadsWarmstart,
+                Config.SaveUrlsOnExit ? DownloadsWarmstartSection.Decode(payload, CancellationToken.None) : null);
+        }
+    }
+
+    private void StartDownloadsWarmstartRead(ProfileAdmissionToken admission, CancellationToken token)
+    {
+        try
+        {
+            if (ProfileManifest.Read(ProfileDirectory) is not { } manifest) return;
+            _downloadsWarmstartStore = new WarmstartStore(_profileLease, manifest.ProfileId, manifest.Generation, Config);
+            _downloadsWarmstartStore.CheckpointPersisted += RetireLegacyDownloadsCache;
+        }
+        catch (Exception error) when (IsWarmstartCacheError(error))
+        {
+            _logger.Debug(error, "Downloads warmstart initialization failed.");
+            return;
+        }
+
+        if (_downloadsWarmstartStore is not { } store) return;
+        _downloadsWarmstartRead = Task.Run(() =>
+        {
+            IDisposable? reservation = null;
+            try
+            {
+                if (!Config.SaveUrlsOnExit || Config.WarmstartCacheLimitMiB == 0)
+                {
+                    store.ApplySettings(Config, admission);
+                    new StartupPreviewStore(ProfileDirectory, _profileLease).DeleteAdmitted(admission);
+                    return;
+                }
+                if (Config.StartInTray) return;
+                WarmstartRead result = store.TryRead(DownloadsWarmstartSection.Name, DownloadsWarmstartSection.Schema, token);
+                DownloadsWarmstartSnapshot? snapshot = null;
+                if (result.Header != null && !result.Payload.IsEmpty)
+                {
+                    reservation = store.TryReserveModelBytes(checked(result.Payload.Length * 3));
+                    if (reservation != null)
+                        snapshot = DownloadsWarmstartSection.Decode(result.Payload, token);
+                }
+                StartupPreviewSnapshot? legacy = result.Header == null && result.Reason == WarmstartMissReason.Missing
+                    ? new StartupPreviewStore(ProfileDirectory, _profileLease).Load(token) : null;
+                lock (_lifecycle)
+                {
+                    if (token.IsCancellationRequested || _state != DesktopSessionState.Starting) return;
+                    Volatile.Write(ref _startupDownloadsWarmstart, snapshot);
+                    Volatile.Write(ref _startupPreview, legacy);
+                    if (snapshot != null)
+                    {
+                        _downloadsWarmstartModel = reservation;
+                        reservation = null;
+                    }
+                }
+                if (snapshot != null || legacy != null) NotifyStartupPreviewChanged();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (InvalidOperationException) when (_profileLease.Admission.Phase != ProfileAdmissionPhase.Starting) { }
+            catch (Exception error) when (IsWarmstartCacheError(error))
+            {
+                _logger.Debug(error, "Downloads warmstart unavailable.");
+            }
+            finally { reservation?.Dispose(); }
+        });
+    }
+
+    private void RetireLegacyDownloadsCache(string section, ProfileAdmissionToken admission)
+    {
+        if (section != DownloadsWarmstartSection.Name) return;
+        try
+        {
+            new StartupPreviewStore(ProfileDirectory, _profileLease).DeleteAdmitted(admission);
+            if (_downloadsWarmstartStore is { } store) store.CheckpointPersisted -= RetireLegacyDownloadsCache;
+        }
+        catch (Exception error) when (IsWarmstartCacheError(error))
+        {
+            _logger.Debug(error, "Legacy Downloads preview could not be retired.");
+        }
+    }
+
+    internal void RetireStartupDownloadsWarmstart(DownloadsWarmstartSnapshot? consumed = null)
+    {
+        IDisposable? reservation;
+        lock (_lifecycle)
+        {
+            if (consumed != null && !ReferenceEquals(consumed, _startupDownloadsWarmstart)) return;
+            Volatile.Write(ref _startupDownloadsWarmstart, null);
+            reservation = _downloadsWarmstartModel;
+            _downloadsWarmstartModel = null;
+        }
+        reservation?.Dispose();
+    }
+
+    private static bool IsWarmstartCacheError(Exception error) => error is InvalidDataException or IOException
+        or UnauthorizedAccessException or PlatformNotSupportedException or System.Text.Json.JsonException or ArgumentException;
+
+    private void NotifyStartupPreviewChanged()
+    {
+        foreach (Action observer in StartupPreviewChanged?.GetInvocationList() ?? Array.Empty<Delegate>())
+            try { observer(); } catch (Exception error) { _logger.Debug(error, "Startup preview observer failed."); }
+    }
+
+    internal void RememberDownloadsWarmstartView(DownloadsWarmstartView view, bool pageChanged)
+    {
+        if (!CanRememberDownloadsWarmstart) return;
+        DownloadsWarmstartView previous = Volatile.Read(ref _downloadsWarmstartView);
+        if ((previous with { Selected = view.Selected }) == view && previous.Selected.SequenceEqual(view.Selected)) return;
+        Volatile.Write(ref _downloadsWarmstartView, view);
+        OfferDownloadsWarmstart(Projection);
+        if (pageChanged) FlushDownloadsWarmstart();
+    }
+
+    internal void FlushDownloadsWarmstart()
+    {
+        if (CanRememberDownloadsWarmstart && _downloadsWarmstartStore is { } store)
+            _ = store.Writer.FlushAsync(CancellationToken.None);
+    }
+
+    private void OfferDownloadsWarmstart(DesktopSessionProjection projection)
+    {
+        if (_downloadsWarmstartStore is not { } store || projection.View.State != DesktopSessionState.Ready
+            || projection.IsStale || !Config.SaveUrlsOnExit) return;
+        Config confirmed = Volatile.Read(ref _confirmedConfig) ?? Config;
+        WarmstartBudget budget = WarmstartBudget.FromConfig(confirmed);
+        int limit = (int)Math.Min(budget.CacheBytes, Math.Min(budget.SectionBytes, budget.MemoryBytes / 4));
+        if (limit == 0) return;
+        DownloadsWarmstartView view = Volatile.Read(ref _downloadsWarmstartView);
+        DateTimeOffset captured = DateTimeOffset.UtcNow;
+        store.Writer.Offer(DownloadsWarmstartSection.Name, DownloadsWarmstartSection.Schema,
+            FormattableString.Invariant($"{projection.Epoch}/{projection.Version}"),
+            () => DownloadsWarmstartSection.Capture(projection, view, limit, captured));
+    }
+
+    private void CommitDownloadsSettings(Config candidate, ProfileAdmissionToken admission)
+    {
+        bool revokeLegacy = Config.SaveUrlsOnExit && !candidate.SaveUrlsOnExit
+            || Config.WarmstartCacheLimitMiB > 0 && candidate.WarmstartCacheLimitMiB == 0;
+        void Persist()
+        {
+            if (revokeLegacy)
+            {
+                new StartupPreviewStore(ProfileDirectory, _profileLease).DeleteAdmitted(admission);
+                RetireStartupDownloadsWarmstart();
+                Volatile.Write(ref _startupPreview, null);
+                _startupPreviewCheckpoint = null;
+            }
+            candidate.SaveConfigAdmitted(ProfileDirectory, admission);
+        }
+        if (_downloadsWarmstartStore is { } store && WarmstartBudget.FromConfig(Config) != WarmstartBudget.FromConfig(candidate))
+            store.CommitSettings(candidate, Persist, admission);
+        else Persist();
+    }
+
     private async Task LoadStartupPreviewAsync(CancellationToken cancellationToken)
     {
-        if (Config.SaveUrlsOnExit)
+        if (Config.SaveUrlsOnExit && Config.WarmstartCacheLimitMiB > 0 && !Config.StartInTray
+            && (_downloadsWarmstartStore == null || StartupPreviewReadForTests != null))
         {
             try
             {
@@ -36,9 +204,7 @@ internal sealed partial class DesktopSessionHost
                     if (_state != DesktopSessionState.Starting) return;
                     Volatile.Write(ref _startupPreview, preview);
                 }
-                if (preview != null)
-                    foreach (Action observer in StartupPreviewChanged?.GetInvocationList() ?? Array.Empty<Delegate>())
-                        try { observer(); } catch (Exception error) { _logger.Debug(error, "Startup preview observer failed."); }
+                if (preview != null) NotifyStartupPreviewChanged();
             }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or System.Text.Json.JsonException or ArgumentException)
             {
@@ -55,7 +221,12 @@ internal sealed partial class DesktopSessionHost
     private void CaptureStartupPreviewCheckpoint()
     {
         DesktopSessionProjection projection = Projection;
-        if (!Config.SaveUrlsOnExit || _state != DesktopSessionState.Ready || projection.IsStale
+        if (_downloadsWarmstartStore != null)
+        {
+            OfferDownloadsWarmstart(projection);
+            return;
+        }
+        if (!Config.SaveUrlsOnExit || Config.WarmstartCacheLimitMiB == 0 || _state != DesktopSessionState.Ready || projection.IsStale
             || projection.View.State != DesktopSessionState.Ready) return;
         // At most256 rows/128 chars per label: even fully JSON-escaped labels fit the1MiB store cap.
         const int checkpointRows = 256;
@@ -84,6 +255,13 @@ internal sealed partial class DesktopSessionHost
     // Instance-local observers forwarded to the real checkpoint store, inside its pin.
     internal Action<ProfileAdmissionToken>? BeforeStartupPreviewAdmittedSaveMutationForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterStartupPreviewAdmittedSaveMutationForTests { get; set; }
+
+    private async Task FlushDownloadsWarmstartAsync(ProfileAdmissionToken admission)
+    {
+        if (_downloadsWarmstartStore is { } store)
+            await store.Writer.FlushTerminalAsync(admission, CancellationToken.None).ConfigureAwait(false);
+        else SaveStartupPreviewCheckpoint(admission);
+    }
 
     // The Terminal-Use owns this complete synchronous operation. Validation is
     // outside the non-authoritative cache catch; missing authority is not a cache warning.

@@ -84,6 +84,26 @@ internal sealed class StartupPreviewStore
     internal Action<ProfileAdmissionToken>? BeforeAdmittedSaveMutationForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterAdmittedSaveMutationForTests { get; set; }
 
+    internal void DeleteAdmitted(ProfileAdmissionToken admission) => _lease.RunStoreWrite(admission, () =>
+    {
+        _lease.EnsureMatches(Path.GetDirectoryName(_path)!);
+        try { File.GetAttributes(_path); }
+        catch (FileNotFoundException) { return false; }
+        File.Delete(_path); // Removes the directory entry without opening or following it.
+        FlushProfileDirectory(_lease);
+        return true;
+    });
+
+    internal static void FlushProfileDirectory(ProfileLease lease)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            using var directory = ProfileDirectoryIdentity.OpenDirectory(lease.ProfileDirectory);
+            lease.EnsureDirectoryIdentity(directory);
+            ProfileDirectoryIdentity.FlushPosixDirectory(directory);
+        }
+    }
+
     internal void Save(StartupPreviewSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);

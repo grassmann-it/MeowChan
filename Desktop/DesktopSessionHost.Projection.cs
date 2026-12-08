@@ -185,7 +185,7 @@ internal sealed partial class DesktopSessionHost
         new DesktopSessionView(Array.AsReadOnly(Array.Empty<DesktopThreadEntry>()),
             Array.AsReadOnly(Array.Empty<DesktopBoardEntry>()), Array.AsReadOnly(Array.Empty<string>()),
             DesktopSessionState.Starting, null),
-        false, false, Stopwatch.GetTimestamp(), null);
+        ConfirmedStartupPause, IsPauseTransitioning, Stopwatch.GetTimestamp(), null);
 
     private void RequestProjection() => _ = QueueProjection(urgent: false);
 
@@ -368,6 +368,8 @@ internal sealed partial class DesktopSessionHost
             {
                 if (_projectionClosed) return Projection;
                 result = result with { Version = ++_projectionVersion,
+                    IsPaused = _state == DesktopSessionState.Starting ? ConfirmedStartupPause : result.IsPaused,
+                    IsPauseTransitioning = IsPauseTransitioning,
                     View = result.View with { State = _state, StartupError = _startupError } };
                 if (!result.IsStale && _state == DesktopSessionState.Ready && downloadTracking != null
                     && IsCurrentDownloadCompletionTracking(downloadTracking))
@@ -388,6 +390,7 @@ internal sealed partial class DesktopSessionHost
             try { ThreadDownloadsCompleted?.Invoke(downloadTracking, completed); }
             catch (Exception exception) { _logger.Error(exception, "Desktop download completion observer failed."); }
         }
+        OfferDownloadsWarmstart(result);
         NotifyProjectionObservers();
         return result;
     }

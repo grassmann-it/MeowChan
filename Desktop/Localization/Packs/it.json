@@ -8504,6 +8504,13 @@
     "settings.platform.systemAccent.source.macos": "le impostazioni di sistema di macOS",
     "settings.platform.systemAccent.source.portal": "le impostazioni del desktop (portale)",
     "settings.platform.systemFont": "Usa il carattere di sistema",
-    "settings.platform.systemFont.hint": "Usa il carattere dell’interfaccia del tuo sistema invece di Inter, incluso nell’app. Inter resta come riserva per i caratteri mancanti; il testo di lettura resta in Noto Sans."
+    "settings.platform.systemFont.hint": "Usa il carattere dell’interfaccia del tuo sistema invece di Inter, incluso nell’app. Inter resta come riserva per i caratteri mancanti; il testo di lettura resta in Noto Sans.",
+    "downloads.early.scope": "Ricerca in {0} elementi caricati. Seguirà la ricerca completa.",
+    "downloads.early.snapshotStatus": "Stato al {0}. Verifica in corso.",
+    "downloads.early.gone": "L’elemento selezionato non è più disponibile.",
+    "downloads.early.awaiting": "Disponibile quando i download saranno pronti.",
+    "downloads.early.pausePending": "Pausa richiesta",
+    "downloads.early.pauseUnconfirmed": "I download sono in pausa per questa sessione. Non è stato possibile salvare la pausa per il prossimo avvio.",
+    "downloads.early.paused": "In pausa"
   }
 }

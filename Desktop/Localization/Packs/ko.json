@@ -8356,6 +8356,13 @@
     "settings.platform.systemAccent.source.portal": "데스크톱 설정(포털)",
     "settings.platform.systemFont": "시스템 글꼴 사용",
     "settings.platform.systemFont.hint": "함께 제공되는 Inter 대신 시스템의 인터페이스 글꼴을 사용합니다. 없는 글자는 Inter로 대체하며, 읽기 텍스트는 Noto Sans를 유지합니다.",
-    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개"
+    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개",
+    "downloads.early.scope": "불러온 항목 {0}개를 검색합니다. 이후 전체 검색을 실행합니다.",
+    "downloads.early.snapshotStatus": "{0} 기준 상태입니다. 확인 중입니다.",
+    "downloads.early.gone": "선택한 항목을 더 이상 사용할 수 없습니다.",
+    "downloads.early.awaiting": "다운로드가 준비되면 사용할 수 있습니다.",
+    "downloads.early.pausePending": "일시 중지 요청됨",
+    "downloads.early.pauseUnconfirmed": "이번 세션의 다운로드가 일시 중지되었습니다. 다음 시작을 위해 일시 중지 상태를 저장하지 못했습니다.",
+    "downloads.early.paused": "일시 중지됨"
   }
 }

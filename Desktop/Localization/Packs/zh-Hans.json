@@ -8356,6 +8356,13 @@
     "settings.platform.systemAccent.source.portal": "桌面设置（门户）",
     "settings.platform.systemFont": "使用系统字体",
     "settings.platform.systemFont.hint": "使用你系统的界面字体，而不是内置的 Inter。缺少的字符仍由 Inter 补充；阅读文本仍使用 Noto Sans。",
-    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个"
+    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个",
+    "downloads.early.scope": "正在搜索已加载的 {0} 项。随后将执行完整搜索。",
+    "downloads.early.snapshotStatus": "{0} 时的状态，正在核对。",
+    "downloads.early.gone": "选中的条目已不可用。",
+    "downloads.early.awaiting": "下载准备就绪后可用。",
+    "downloads.early.pausePending": "已请求暂停",
+    "downloads.early.pauseUnconfirmed": "本次会话的下载已暂停。无法为下次启动保存暂停状态。",
+    "downloads.early.paused": "已暂停"
   }
 }

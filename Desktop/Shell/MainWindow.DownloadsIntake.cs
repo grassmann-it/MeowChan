@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -34,6 +36,8 @@ public partial class MainWindow
     private int _urlInputRevision;
     private bool _clearingAcceptedInput;
     private bool _intakeCompact;
+    private object? _addUrlTipBeforeDraft;
+    private bool _draftTipApplied;
 
     private void InitializeDownloadsIntake()
     {
@@ -47,6 +51,8 @@ public partial class MainWindow
         };
         UrlInput.TextChanged += (_, _) => OnUrlInputTextChangedForDisabledSource();
         UrlInput.PastingFromClipboard += OnUrlInputPaste;
+        PauseButton.Click += OnEarlyDownloadsPauseClick;
+        PauseMenuItem.Click += OnEarlyDownloadsPauseClick;
         AdmissionStatusButton.AddHandler(KeyDownEvent, OnAdmissionStatusKeyDown, RoutingStrategies.Tunnel);
         AdmissionStatusButton.GotFocus += (_, _) => StopAdmissionStatusTimeout();
         AdmissionStatusButton.LostFocus += (_, _) =>
@@ -170,8 +176,68 @@ public partial class MainWindow
 
     private bool CanChangeIntakeSettings => _restoreCompleted && !_isClosing && !_intakeSettingSaving && !_applyingPreferences;
 
-    private void UpdateIntakeSettingsAvailability() =>
+    private void UpdateIntakeSettingsAvailability()
+    {
         _submitOnPasteItem.IsEnabled = _monitorClipboardItem.IsEnabled = CanChangeIntakeSettings;
+        RefreshEarlyDownloadsControls();
+    }
+
+    private void RefreshEarlyDownloadsControls()
+    {
+        if (_isClosing || _session.State != DesktopSessionState.Starting)
+        {
+            if (_draftTipApplied)
+            {
+                ToolTip.SetTip(AddUrlButton, _addUrlTipBeforeDraft);
+                _draftTipApplied = false;
+            }
+            return;
+        }
+        if (_session.StartupDownloadsWarmstart != null)
+        {
+            UrlInput.IsEnabled = !WorkspaceCommandBusy;
+            if (!_draftTipApplied) _addUrlTipBeforeDraft = ToolTip.GetTip(AddUrlButton);
+            _draftTipApplied = true;
+            ToolTip.SetTip(AddUrlButton, DownloadsEarlyCatalog.T("awaiting"));
+        }
+        bool canPause = !WorkspaceEditorBusy && _session.CanPauseBeforeReady;
+        PauseButton.IsEnabled = PauseMenuItem.IsEnabled = canPause;
+        string label = _session.EarlyPause switch
+        {
+            EarlyDownloadPause.Requested => DownloadsEarlyCatalog.T("pausePending"),
+            EarlyDownloadPause.SessionOnly => DownloadsEarlyCatalog.T("pauseUnconfirmed"),
+            EarlyDownloadPause.Confirmed => DownloadsEarlyCatalog.T("paused"),
+            _ when _session.Projection.IsPaused => DownloadsEarlyCatalog.T("paused"),
+            _ when canPause => Texts.T("action.pause"),
+            _ => DownloadsEarlyCatalog.T("awaiting")
+        };
+        ToolTip.SetTip(PauseButton, label);
+        AutomationProperties.SetName(PauseButton, label);
+        AutomationProperties.SetHelpText(PauseButton, label);
+        if (!canPause) PauseMenuItem.Header = label;
+    }
+
+    private async void OnEarlyDownloadsPauseClick(object? sender, RoutedEventArgs e)
+    {
+        if (_restoreCompleted || _isClosing || WorkspaceEditorBusy || _session.State != DesktopSessionState.Starting)
+            return;
+        if (!_session.CanPauseBeforeReady) return;
+
+        Task pause = _session.PauseBeforeReadyAsync();
+        RefreshEarlyDownloadsControls();
+        try { await pause; }
+        catch (InvalidOperationException)
+        {
+            if (!_isClosing)
+                ShowNotification(Texts.T("notification.session"), DownloadsEarlyCatalog.T("awaiting"),
+                    NotificationType.Warning, operation: "downloads.early.pause");
+            return;
+        }
+        if (!_isClosing && _session.EarlyPause == EarlyDownloadPause.SessionOnly)
+            ShowNotification(Texts.T("notification.session"), DownloadsEarlyCatalog.T("pauseUnconfirmed"),
+                NotificationType.Warning, operation: "downloads.early.pause");
+        RefreshEarlyDownloadsControls();
+    }
 
     private void RefreshIntakeMenu()
     {
@@ -301,7 +367,10 @@ public partial class MainWindow
         if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
             e.Handled = true;
-            OnAddUrl(sender, new RoutedEventArgs());
+            if (_session.State == DesktopSessionState.Starting)
+                ShowNotification(Texts.T("notification.session"), DownloadsEarlyCatalog.T("awaiting"),
+                    NotificationType.Information, operation: "downloads.early.intake");
+            else OnAddUrl(sender, new RoutedEventArgs());
         }
         else if (!e.Handled && IsAdmissionDetailsKey(e) && IntakeOwnsDetailsKey(e.Source))
         {

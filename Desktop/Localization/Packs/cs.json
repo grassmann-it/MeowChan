@@ -8577,6 +8577,13 @@
     "settings.platform.systemAccent.source.macos": "systémových nastavení macOS",
     "settings.platform.systemAccent.source.portal": "nastavení plochy (portál)",
     "settings.platform.systemFont": "Použít systémové písmo",
-    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans."
+    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans.",
+    "downloads.early.scope": "Hledá se v {0} načtených položkách. Úplné hledání bude následovat.",
+    "downloads.early.snapshotStatus": "Stav k {0}. Probíhá ověření.",
+    "downloads.early.gone": "Vybraná položka již není dostupná.",
+    "downloads.early.awaiting": "Dostupné, až budou stahování připravena.",
+    "downloads.early.pausePending": "Vyžádáno pozastavení",
+    "downloads.early.pauseUnconfirmed": "Stahování je v této relaci pozastaveno. Pozastavení se nepodařilo uložit pro příští spuštění.",
+    "downloads.early.paused": "Pozastaveno"
   }
 }

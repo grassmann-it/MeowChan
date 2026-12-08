@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -43,7 +44,7 @@ public partial class MainWindow
     internal bool HasActiveDownloadFilter => !string.IsNullOrWhiteSpace(DownloadSearchText) || _downloadStatusFilter != DownloadStatusFilter.All;
     // This is the cardinality of the live filtered collections, never the historical cache.
     // Only publish it after an authoritative frame AND the current query have finished applying.
-    private bool DownloadResultsCurrent => _restoreCompleted && !_isClosing && !_startupPreviewShown
+    private bool DownloadResultsCurrent => _restoreCompleted && !_isClosing && !_startupPreviewShown && !DownloadsWarmstartShown
         && !_sessionRowsApplying && !DownloadSearchNeedsReconciliation
         && _appliedSessionProjection?.View.State == DesktopSessionState.Ready
         && _session.Projection.View.State == DesktopSessionState.Ready;
@@ -107,7 +108,9 @@ public partial class MainWindow
             _downloadStatusFilter = selected;
             _downloadFilterRevision++;
             _downloadSearchQueryRevision++;
+            if (DownloadsWarmstartShown && _session.State == DesktopSessionState.Starting) FilterWarmstartDownloads();
             RefreshDownloadSearchPresentation();
+            RememberDownloadsView();
             _sessionRefresh.RequestImmediate();
         }
         DownloadFilterButton.Flyout?.Hide();
@@ -156,7 +159,9 @@ public partial class MainWindow
         if (!_workspaceInitialized) return;
         _downloadFilterRevision++;
         _downloadSearchQueryRevision++;
+        if (DownloadsWarmstartShown && _session.State == DesktopSessionState.Starting) FilterWarmstartDownloads();
         RefreshDownloadSearchPresentation();
+        RememberDownloadsView();
         _sessionRefresh.RequestImmediate();
     }
 
@@ -165,7 +170,8 @@ public partial class MainWindow
         _applyingDownloadSearchRevision = _downloadSearchQueryRevision;
         _applyingDownloadQuery = new DownloadSearch.Query(DownloadSearchText, _downloadStatusFilter);
         _retainedThreadSelection = DownloadList(false).SelectedItems.OfType<ThreadRow>().Where(row => !row.IsHistorical).ToArray();
-        _retainedBoardSelection = DownloadList(true).SelectedItems.OfType<BoardRow>().ToArray();
+        _retainedBoardSelection = DownloadList(true).SelectedItems.OfType<BoardRow>()
+            .Where(row => !_cachedBoardRows.ContainsKey(row)).ToArray();
         _retainedThreadSet = new(_retainedThreadSelection);
         _retainedBoardSet = new(_retainedBoardSelection);
         _threadSearchReconciliation = null; _boardSearchReconciliation = null;
@@ -204,6 +210,13 @@ public partial class MainWindow
 
     private bool StepDownloadSearchCore(DesktopSessionProjection projection)
     {
+        if (DownloadsWarmstartShown && (projection.View.State == DesktopSessionState.Starting
+            || projection.View.State == DesktopSessionState.Ready && projection.IsStale))
+        {
+            _appliedDownloadSearchRevision = _applyingDownloadSearchRevision;
+            _refreshingDownloadSearch = false;
+            return true;
+        }
         BeginDownloadSearch(projection);
         if (!_threadSearchReconciliation!.IsCompleted)
         {
@@ -227,6 +240,7 @@ public partial class MainWindow
                 _appliedThreadSearchReconciliation = _threadSearchReconciliation;
                 _appliedBoardSearchReconciliation = _boardSearchReconciliation;
                 _threadSearchReconciliation = null; _boardSearchReconciliation = null;
+                RestoreDownloadsAnchor();
                 return true;
             }
             _restoreDownloadSelection.Current();
@@ -251,7 +265,18 @@ public partial class MainWindow
 
     private void OnWorkspaceSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_refreshingDownloadSearch) { RefreshWorkspace(); return; }
+        if (DownloadsWarmstartShown && _session.State == DesktopSessionState.Starting)
+        {
+            RefreshWarmstartInspector();
+            return;
+        }
+        if (!_refreshingDownloadSearch)
+        {
+            if (e.AddedItems.Count > 0) _warmstartSelectionLost = false;
+            RememberDownloadsView();
+            RefreshWorkspace();
+            return;
+        }
         if (!_sessionRowsApplying || _steppingDownloadSearch || !ReferenceEquals(e.Source, sender)) return;
 
         // A selection can arrive after a slice inserts visible rows and before selection repair runs.
@@ -275,11 +300,12 @@ public partial class MainWindow
     private void RefreshDownloadSearchPresentation()
     {
         if (!_workspaceInitialized) return;
+        RefreshEarlyDownloadsControls();
         bool textActive = !string.IsNullOrWhiteSpace(DownloadSearchText);
         bool statusActive = _downloadStatusFilter != DownloadStatusFilter.All;
         bool active = textActive || statusActive;
         bool watchers = IsDownloadsWatcherTab;
-        DownloadSearchBar.IsVisible = !watchers && (_downloadSearchOpen || textActive);
+        DownloadSearchBar.IsVisible = !watchers && (_downloadSearchOpen || textActive || DownloadsWarmstartShown);
         DownloadSearchInput.IsVisible = _downloadSearchOpen;
         DownloadSearchButton.IsChecked = _downloadSearchOpen;
         // While the field is shown its own clear button is the way to empty it; the bar button covers the folded bar.
@@ -290,12 +316,14 @@ public partial class MainWindow
         summary.MaxWidth = _downloadSearchOpen ? 220 : double.PositiveInfinity;
         summary.Margin = _downloadSearchOpen ? new Thickness(WorkspaceMetrics.Space8, 0, 0, 0) : default;
         bool current = DownloadResultsCurrent;
-        string pending = current ? string.Empty : DownloadResultsPendingText;
+        bool boards = DownloadsTabs.SelectedIndex == 1;
+        string pending = current ? string.Empty : DownloadsWarmstartShown && !watchers
+            ? DownloadsEarlyCatalog.T("scope", boards ? _cachedBoardRows.Count : _cachedThreadRows.Count)
+            : DownloadResultsPendingText;
         string? foldedQuery = textActive && !_downloadSearchOpen ? DownloadSearchText : null;
         summary.Text = current ? foldedQuery : foldedQuery == null ? pending : pending + " · " + foldedQuery;
         summary.IsVisible = !string.IsNullOrEmpty(summary.Text);
         AutomationProperties.SetName(summary, summary.Text);
-        bool boards = DownloadsTabs.SelectedIndex == 1;
         RefreshDownloadStatusFilterBar(watchers, boards, current);
         RefreshDownloadsFilterButton();
         ThreadsResultPanel.IsVisible = !watchers && !boards;
@@ -341,12 +369,14 @@ public partial class MainWindow
         TextBox input = DownloadSearchInput;
         input.PlaceholderText = Texts.T("downloads.searchPlaceholder");
         AutomationProperties.SetName(input, Texts.T("downloads.searchPlaceholder"));
+        if (DownloadsWarmstartShown)
+            Dispatcher.UIThread.Post(RefreshWarmstartInspector, DispatcherPriority.Background);
     }
 
     private void RefreshDownloadStatusFilterBar(bool watchers, bool boards, bool current)
     {
         bool showBar = !watchers && !_startupPreviewShown
-            && (UrlList.Count > 0 || BoardsList.Count > 0 || _downloadStatusFilter != DownloadStatusFilter.All);
+            && (DownloadsWarmstartShown || UrlList.Count > 0 || BoardsList.Count > 0 || _downloadStatusFilter != DownloadStatusFilter.All);
         DownloadFilterButton.IsVisible = showBar;
         if (!showBar) DownloadFilterButton.Flyout?.Hide();
         (int all, int active, int waiting, int problems) = boards

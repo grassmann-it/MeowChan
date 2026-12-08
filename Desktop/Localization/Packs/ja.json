@@ -8356,6 +8356,13 @@
     "settings.platform.systemAccent.source.portal": "デスクトップの設定（ポータル）",
     "settings.platform.systemFont": "システムフォントを使う",
     "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。",
-    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}"
+    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}",
+    "downloads.early.scope": "読み込み済みの {0} 件を検索しています。全件検索は後で行います。",
+    "downloads.early.snapshotStatus": "{0} 時点の状態です。確認中です。",
+    "downloads.early.gone": "選択した項目は利用できなくなりました。",
+    "downloads.early.awaiting": "ダウンロードの準備ができると利用できます。",
+    "downloads.early.pausePending": "一時停止を要求しました",
+    "downloads.early.pauseUnconfirmed": "このセッションのダウンロードは一時停止中です。次回の起動に向けて一時停止を保存できませんでした。",
+    "downloads.early.paused": "一時停止中"
   }
 }

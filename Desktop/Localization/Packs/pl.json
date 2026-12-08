@@ -8577,6 +8577,13 @@
     "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
     "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
     "settings.platform.systemFont": "Użyj czcionki systemowej",
-    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans.",
+    "downloads.early.scope": "Wyszukiwanie wśród {0} wczytanych pozycji. Pełne wyszukiwanie nastąpi później.",
+    "downloads.early.snapshotStatus": "Stan z {0}. Trwa weryfikacja.",
+    "downloads.early.gone": "Wybrana pozycja nie jest już dostępna.",
+    "downloads.early.awaiting": "Dostępne po przygotowaniu pobierania.",
+    "downloads.early.pausePending": "Zażądano wstrzymania",
+    "downloads.early.pauseUnconfirmed": "Pobieranie wstrzymano w tej sesji. Nie udało się zapisać wstrzymania na następne uruchomienie.",
+    "downloads.early.paused": "Wstrzymano"
   }
 }

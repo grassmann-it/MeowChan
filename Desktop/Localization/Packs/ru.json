@@ -8556,6 +8556,13 @@
     "settings.platform.systemAccent.source.macos": "системных настроек macOS",
     "settings.platform.systemAccent.source.portal": "настроек рабочего стола (портал)",
     "settings.platform.systemFont": "Использовать системный шрифт",
-    "settings.platform.systemFont.hint": "Использует шрифт интерфейса вашей системы вместо встроенного Inter. Inter остаётся запасным для недостающих символов; текст для чтения остаётся в Noto Sans."
+    "settings.platform.systemFont.hint": "Использует шрифт интерфейса вашей системы вместо встроенного Inter. Inter остаётся запасным для недостающих символов; текст для чтения остаётся в Noto Sans.",
+    "downloads.early.scope": "Поиск среди загруженных записей ({0}). Полный поиск будет выполнен позже.",
+    "downloads.early.snapshotStatus": "Состояние на {0}. Идёт проверка.",
+    "downloads.early.gone": "Выбранная запись больше недоступна.",
+    "downloads.early.awaiting": "Доступно после подготовки загрузок.",
+    "downloads.early.pausePending": "Запрошена пауза",
+    "downloads.early.pauseUnconfirmed": "Загрузки приостановлены в этом сеансе. Не удалось сохранить паузу для следующего запуска.",
+    "downloads.early.paused": "Приостановлено"
   }
 }
