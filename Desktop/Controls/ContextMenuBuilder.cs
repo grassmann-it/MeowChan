@@ -189,9 +189,11 @@ internal sealed class ContextMenuBuilder
         if (menu.ItemCount > 0) menu.Items.Clear();
     }
 
-    internal IReadOnlyList<Control> ComposeItems()
+    internal IReadOnlyList<Control> ComposeItems() => ComposeItems(ToModel());
+
+    internal IReadOnlyList<Control> ComposeItems(ContextMenuModel model)
     {
-        List<Control> items = [.. BuildItems(ToModel())];
+        List<Control> items = [.. BuildItems(model)];
         if (_submenuConfigurations != null)
             foreach (MenuItem item in items.OfType<MenuItem>())
                 if (item.Tag is string id && _submenuConfigurations.TryGetValue(id, out Action<MenuItem>? configure)) configure(item);

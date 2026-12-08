@@ -111,15 +111,10 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Equal(entries.Length, bar.OverflowCount);
                     Assert.Equal(entries.Length > 0, more.IsEffectivelyVisible);
                     Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
-                        item => Assert.NotEqual(direct.Contains(item), entries.Contains(item)));
+                        item => Assert.NotEqual(direct.Contains(item), bar.IsInOverflow(item)));
 
-                    if (width is 760 or 940)
-                    {
-                        Assert.True(more.IsEffectivelyVisible);
-                        Assert.Contains(copy, entries);
-                        Assert.Contains(archiveMenu, entries);
-                    }
-                    else Assert.Contains(copy, direct);
+                    Assert.True(bar.IsInOverflow(copy), "Copy post link must remain available under More.");
+                    if (width is 760 or 940) Assert.True(bar.IsInOverflow(archiveMenu));
 
                     Assert.All(direct.Append(more).Where(item => item.IsEffectivelyVisible), item =>
                     {
@@ -549,13 +544,14 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
                 Assert.Equal(endWidth, archive.ReaderMedia.SidebarWidth);
                 Assert.True(more.IsEffectivelyVisible);
-                Control[] moved = menu.Children.Where(item => item.IsVisible && initiallyInline.Contains(item)).ToArray();
+                Control[] moved = initiallyInline.Where(item => item.IsVisible && bar.IsInOverflow(item)).ToArray();
                 Assert.NotEmpty(moved);
                 ContextGestures.Click(more);
                 try
                 {
                     Assert.True(more.IsChecked);
-                    Assert.All(moved, item => Assert.True(item.IsEffectivelyVisible && item.Bounds.Width > 0, item.Name));
+                    Assert.All(moved.Select(bar.OverflowPresentation), item =>
+                        Assert.True(item.IsEffectivelyVisible && item.Bounds.Width > 0, item.Name));
                 }
                 finally { more.IsChecked = false; }
 
@@ -591,7 +587,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Same(fullscreen, inline.Children[^2]);
                     Assert.True(threadsToggle.IsEffectivelyVisible && mediaToggle.IsEffectivelyVisible);
                     Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
-                        item => Assert.NotEqual(inline.Children.Contains(item), menu.Children.Contains(item)));
+                        item => Assert.NotEqual(inline.Children.Contains(item), bar.IsInOverflow(item)));
                     Assert.Equal(menu.Children.Count(item => item.IsVisible), bar.OverflowCount);
                     Assert.Equal(bar.OverflowCount > 0, more.IsEffectivelyVisible);
 

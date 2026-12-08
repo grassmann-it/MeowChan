@@ -21,7 +21,7 @@ namespace MeowChan.DesktopTests;
 public sealed class PostBookmarksDialogValidationTests
 {
     private const string ThreadTitle = "Bookmark note validation fixture";
-    private static readonly PostBookmarkKey Key = new(new ResourceId("4chan", "g", "7900"), "7901");
+    private static readonly PostBookmarkKey BookmarkKey = new(new ResourceId("4chan", "g", "7900"), "7901");
 
     [Fact]
     public void ValidNoteAfterOverflowClearsValidationStripAndMatchesSaveButton() => BooruComponentDispatcher.Run(async () =>
@@ -32,7 +32,7 @@ public sealed class PostBookmarksDialogValidationTests
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
         await host.StartAsync();
         Assert.Equal(DesktopSessionState.Ready, host.State);
-        await host.SavePostBookmarkAsync(Key, "original note", 0, false, BooruComponentDispatcher.Cancellation);
+        await host.SavePostBookmarkAsync(BookmarkKey, "original note", 0, false, BooruComponentDispatcher.Cancellation);
 
         using (PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false)))
         {
@@ -105,13 +105,13 @@ public sealed class PostBookmarksDialogValidationTests
         string profile = await CreateSeededProfileAsync(temp.Path, token);
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
         await host.StartAsync();
-        await host.SavePostBookmarkAsync(Key, "original note", 0, false, token);
+        await host.SavePostBookmarkAsync(BookmarkKey, "original note", 0, false, token);
         Button trigger = new();
         Window window = new() { Content = trigger };
         window.Show();
         try
         {
-            using PostBookmarkPopover editor = new(host, Key, trigger, trigger);
+            using PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger);
             await editor.ShowAsync();
             Button save = FlyoutControl<Button>(editor, "PostBookmarkSave");
             Button retry = FlyoutControl<Button>(editor, "PostBookmarkRetry");
@@ -119,7 +119,7 @@ public sealed class PostBookmarksDialogValidationTests
             Assert.True(save.IsEnabled);
             Assert.False(retry.IsVisible);
 
-            await host.RemovePostBookmarkAsync(Key, 1, token);
+            await host.RemovePostBookmarkAsync(BookmarkKey, 1, token);
             editor.Note.Text = "draft on removed bookmark";
             Click(save);
             await BooruTestSupport.WaitAsync(() => retry.IsVisible && retry.IsEnabled, "bookmark revision conflict");
@@ -152,7 +152,7 @@ public sealed class PostBookmarksDialogValidationTests
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
         await host.StartAsync();
         Assert.Equal(DesktopSessionState.Ready, host.State);
-        await host.SavePostBookmarkAsync(Key, "original note", 0, false, BooruComponentDispatcher.Cancellation);
+        await host.SavePostBookmarkAsync(BookmarkKey, "original note", 0, false, BooruComponentDispatcher.Cancellation);
 
         using (PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false)))
         {
@@ -180,7 +180,7 @@ public sealed class PostBookmarksDialogValidationTests
                 "loaded bookmark");
             Dispatcher.UIThread.RunJobs();
 
-            await host.SavePostBookmarkAsync(Key, "updated elsewhere", 1, true, BooruComponentDispatcher.Cancellation);
+            await host.SavePostBookmarkAsync(BookmarkKey, "updated elsewhere", 1, true, BooruComponentDispatcher.Cancellation);
             await EditNoteAsync(note, "stale local draft");
             Assert.True(save.Command!.CanExecute(null));
             save.Command.Execute(null);
@@ -227,19 +227,19 @@ public sealed class PostBookmarksDialogValidationTests
         string profile = await CreateSeededProfileAsync(temp.Path, token);
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
         await host.StartAsync();
-        await host.SavePostBookmarkAsync(Key, "original note", 0, false, token);
+        await host.SavePostBookmarkAsync(BookmarkKey, "original note", 0, false, token);
         Button trigger = new();
         Window window = new() { Content = trigger };
         window.Show();
         try
         {
-            using PostBookmarkPopover editor = new(host, Key, trigger, trigger);
+            using PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger);
             await editor.ShowAsync();
             Button save = FlyoutControl<Button>(editor, "PostBookmarkSave");
             Button retry = FlyoutControl<Button>(editor, "PostBookmarkRetry");
             TextBlock status = FlyoutControl<TextBlock>(editor, "PostBookmarkStatus");
             TextBlock count = FlyoutControl<TextBlock>(editor, "PostBookmarkCount");
-            await host.SavePostBookmarkAsync(Key, "updated elsewhere", 1, true, token);
+            await host.SavePostBookmarkAsync(BookmarkKey, "updated elsewhere", 1, true, token);
             editor.Note.Text = "local draft";
             Click(save);
             await BooruTestSupport.WaitAsync(() => retry.IsVisible && retry.IsEnabled, "bookmark revision conflict");
@@ -284,7 +284,7 @@ public sealed class PostBookmarksDialogValidationTests
         window.PlatformImpl?.Activated?.Invoke();
         try
         {
-            using (PostBookmarkPopover editor = new(host, Key, trigger, trigger))
+            using (PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger))
             {
                 await editor.ShowAsync();
                 Assert.True(editor.Note.Focus());
@@ -325,7 +325,7 @@ public sealed class PostBookmarksDialogValidationTests
                 Assert.True(trigger.IsFocused);
             }
 
-            using (PostBookmarkPopover editor = new(host, Key, trigger, trigger))
+            using (PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger))
             {
                 await editor.ShowAsync();
                 Assert.True(editor.Note.Focus());
@@ -336,7 +336,7 @@ public sealed class PostBookmarksDialogValidationTests
                 Assert.Equal("first line\nsecond line", Assert.Single((await host.ReadPostBookmarksAsync(token)).Bookmarks).Note);
             }
 
-            using (PostBookmarkPopover editor = new(host, Key, trigger, trigger))
+            using (PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger))
             {
                 await editor.ShowAsync();
                 editor.Note.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
@@ -362,7 +362,7 @@ public sealed class PostBookmarksDialogValidationTests
         PostBookmarkPopover? current = null;
         page.EditPostBookmark = async (target, anchor) =>
         {
-            Assert.Equal(Key, target);
+            Assert.Equal(BookmarkKey, target);
             Assert.NotNull(anchor);
             using PostBookmarkPopover editor = new(host, target, anchor, anchor);
             current = editor;
@@ -372,7 +372,7 @@ public sealed class PostBookmarksDialogValidationTests
         window.Show();
         try
         {
-            Assert.True(await page.OpenPostBookmarkAsync(Key, () => { }, token));
+            Assert.True(await page.OpenPostBookmarkAsync(BookmarkKey, () => { }, token));
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
@@ -439,13 +439,13 @@ public sealed class PostBookmarksDialogValidationTests
         {
             await catalog.CaptureAsync(
                 new CapturedThreadSnapshot(
-                    Key.Thread,
+                    BookmarkKey.Thread,
                     "https://offline.invalid/g/thread/7900",
                     ThreadTitle,
                     ThreadSourceState.Archived,
                     DateTimeOffset.UtcNow,
                     Path.Combine(profile, "media"),
-                    [new CapturedPost(Key.Post, 0, PostFieldPresence.Html, Html: "<p>Exact local post.</p>")]),
+                    [new CapturedPost(BookmarkKey.Post, 0, PostFieldPresence.Html, Html: "<p>Exact local post.</p>")]),
                 token);
         }
         return profile;

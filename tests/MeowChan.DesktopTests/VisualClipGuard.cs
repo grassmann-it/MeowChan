@@ -92,6 +92,8 @@ internal static class VisualClipGuard
         if (control is SplitButton split)
             return WorkspaceMetrics.InputHeight + (split.Flyout == null ? 0 : WorkspaceMetrics.SplitMenuWidth);
         if (control is not Button button) return 0;
+        // The text field measures its own clear affordance. It still goes through the clipping checks.
+        if (button.Name == "SearchBoxClear" && button.GetVisualAncestors().OfType<SearchBox>().Any()) return 0;
         if (button.TemplatedParent is SplitButton owner)
             return owner.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass) ? 0
                 : button.Name == "PART_SecondaryButton" ? WorkspaceMetrics.SplitMenuWidth : WorkspaceMetrics.InputHeight;

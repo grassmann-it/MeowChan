@@ -134,7 +134,7 @@ public sealed class ToolbarWidthRegressionTests
         Panel menu = bar.OverflowHost!;
         Control[] parked = menu.Children.Where(item => item.IsVisible).ToArray();
         Assert.Equal(parked.Length > 0, bar.More!.IsVisible);
-        Assert.All(actions, item => Assert.NotEqual(host.Children.Contains(item), parked.Contains(item)));
+        Assert.All(actions, item => Assert.NotEqual(host.Children.Contains(item), bar.IsInOverflow(item)));
         Assert.All(host.Children.Where(child => child.IsVisible), child => Assert.True(child.Bounds.Right <= host.Bounds.Width + 0.5));
 
         if (bar.UsesLabelPlan)
@@ -144,8 +144,8 @@ public sealed class ToolbarWidthRegressionTests
                 Assert.True(bar.StepNeeds[step] + ToolbarLabelTiers.LabelReturnRoom > host.Bounds.Width - 0.5);
         }
 
-        foreach (Control candidate in parked.Where(item => ToolBar.GetOverflowMode(item) == OverflowMode.AsNeeded
-            || item.GetValue(ActionToolBar.PreferOverflowProperty)))
+        foreach (Control candidate in actions.Where(item => bar.IsInOverflow(item)
+            && (ToolBar.GetOverflowMode(item) == OverflowMode.AsNeeded || item.GetValue(ActionToolBar.PreferOverflowProperty))))
         {
             double? iconWidth = bar.UsesLabelPlan
                 ? bar.GetActionWidths(TopLevel.GetTopLevel(bar)!.RenderScaling)[Array.IndexOf(bar.GeneratedItems, candidate)].Icon
