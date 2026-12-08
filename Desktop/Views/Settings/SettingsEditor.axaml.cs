@@ -86,6 +86,8 @@ namespace MeowChan
         // "settings.reset.done" and "settings.transfer.imported" are such messages too: they name the draft state at that moment.
         private void RetireSavedStatus()
         {
+            // Language refresh rebinds controls while the same draft is displayed.
+            if (_refreshingLanguageLabels) return;
             if (_statusMessageState?.Key is "settings.saved" or "settings.userThemes.saved" or "settings.userThemes.exported"
                 or "settings.reset.done" or "settings.transfer.imported")
                 SetStatusMessage("settings.unsaved");
@@ -103,6 +105,7 @@ namespace MeowChan
         {
             if (_errorMessageState != null) ErrorMessage = _errorMessageState.Render();
             if (_statusMessageState != null) StatusMessage = _statusMessageState.Render();
+            else Raise([nameof(BusyStatusMessage)]);
         }
         private SettingsChoice? _selectedTheme;
         private SettingsChoice? _selectedAnimations;
@@ -1575,7 +1578,7 @@ namespace MeowChan
                 // Refresh only labels/help; a language change is not a numeric Value change.
                 foreach (string property in new[]
                 {
-                    nameof(BusyStatusMessage), nameof(NotificationsTitle), nameof(InformationNotificationsLabel), nameof(WarningNotificationsLabel), nameof(ErrorNotificationsLabel), nameof(NotificationsHint), nameof(UpdatesTitle), nameof(AutomaticUpdateChecksLabel), nameof(IncludePrereleaseUpdatesLabel), nameof(UpdatePrivacyHint),
+                    nameof(NotificationsTitle), nameof(InformationNotificationsLabel), nameof(WarningNotificationsLabel), nameof(ErrorNotificationsLabel), nameof(NotificationsHint), nameof(UpdatesTitle), nameof(AutomaticUpdateChecksLabel), nameof(IncludePrereleaseUpdatesLabel), nameof(UpdatePrivacyHint),
                     nameof(UpdateIntervalLabel), nameof(UpdateRetryLabel), nameof(UpdateIntervalHint), nameof(UpdateRetryHint),
                     nameof(UpdateDisabledReason), nameof(WorkViewSwitchNoticeSecondsLabel), nameof(WorkViewSwitchNoticeSecondsHint),
                     nameof(WorkViewSwitchNoticeSecondsHelp), nameof(ReserveLabel), nameof(ReserveHint), nameof(AdvancedBudgetsLabel), nameof(StorageLimitsLabel), nameof(StorageLimitsIntro), nameof(ParallelEffectiveText),
@@ -1649,7 +1652,6 @@ namespace MeowChan
                 RaiseResetTextsChanged();
                 RefreshGoToFieldButtonTexts();
                 _rowMenu?.Close();
-                RefreshLocalizedMessages();
                 RefreshFieldErrorMessages();
                 ApplyCommandIcons();
                 UpdateCommitControlsAvailability();
@@ -1657,6 +1659,7 @@ namespace MeowChan
                 RefreshMediaFoldersNoticeText();
                 RefreshSectionNavigation();
                 RefreshModifiedRowsLanguage();
+                RefreshLocalizedMessages();
 
                 if (input != null && visibleInput is { Width: > 0, Height: > 0 })
                 {

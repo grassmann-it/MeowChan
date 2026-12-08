@@ -4365,7 +4365,7 @@
                     <ursa:LoadingIcon DockPanel.Dock="Left" Width="{StaticResource Workspace.Size.Icon}" Height="{StaticResource Workspace.Size.Icon}" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" IsLoading="{Binding IsBusy}" Focusable="False" />
                     <Button x:Name="CancelDestinationCheckButton" DockPanel.Dock="Right" Classes="subtle" Margin="8,0,0,0" Content="{Binding CancelDestinationCheckLabel}" AutomationProperties.Name="{Binding CancelDestinationCheckLabel}" Click="OnCancelDestinationCheckClick" IsVisible="{Binding IsCheckingDestination}" />
                     <TextBlock x:Name="SettingsFooterStatusText" Text="{Binding BusyStatusMessage}" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"
-                               IsVisible="{Binding BusyStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />
+                               IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />
                 </DockPanel>
                 <Grid x:Name="SettingsFooterActions" Classes="settings-actions" ColumnDefinitions="*,*" wv:WorkViewElement.Id="settings.footer.actions" Grid.Column="1" Margin="0,0,8,0" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right">
                     <Button x:Name="CancelSettingsButton" Click="OnCancelButtonClick" />

@@ -122,6 +122,7 @@ internal static partial class RulesPageChecks
             RequireScopeSelection(page, board);
             Require(page.EffectiveTypesLabel == ".png", "Open did not return to the selected board scope.");
 
+            await OpenRuleReviewAsync(window, page);
             window.WindowState = WindowState.Normal;
             double overviewWidth = Math.Max(760, Math.Min(1440,
                 Math.Floor((window.Screens.ScreenFromWindow(window)?.WorkingArea.Width ?? 3200) / window.RenderScaling) - 48));
@@ -129,10 +130,9 @@ internal static partial class RulesPageChecks
                 Math.Floor((window.Screens.ScreenFromWindow(window)?.WorkingArea.Height ?? 2000) / window.RenderScaling) - 64));
             window.Width = overviewWidth;
             window.Height = overviewHeight;
-            // A small/high-DPI work area can make this bounded overview land on
-            // the mode minimum too; use the same measured Win32 frame allowance.
+            Button overviewSave = page.FindControl<Button>("SaveRuleButton")!;
             await WaitLayoutAsync(window, () => PresentationChecks.MatchesRequestedSize(window, overviewWidth, overviewHeight)
-                && Fits(window, page.FindControl<Button>("SaveRuleButton")!));
+                && Fits(window, overviewSave), () => DescribeFooterLayout(window, page, overviewSave, overviewWidth, overviewHeight));
             Program.CaptureWindow(window, "smoke-rules-board-inheritance.png");
             RequireFooterOnContentColumn(window, page);
 
@@ -149,12 +149,14 @@ internal static partial class RulesPageChecks
                 && page.FindControl<TextBlock>("RuleMegabytesErrorText")!.Text == string.Empty,
                 "An invalid extension did not show its error text in the Rules page.");
             // The field link lives in the review step; Save from there returns to the settings step and the invalid field.
-            Click(page.FindControl<Button>("RuleWizardNextButton")!);
-            await FlushAsync();
+            await OpenRuleReviewAsync(window, page);
             Require(page.WizardStep == RuleWizardStep.Review && page.FindControl<Control>("RuleGoToInvalidFieldButton")!.IsEffectivelyVisible,
                 "The review step did not show the link to the invalid field.");
+            Button invalidDraftSave = page.FindControl<Button>("SaveRuleButton")!;
+            Require(invalidDraftSave.IsEffectivelyEnabled && Fits(window, invalidDraftSave),
+                "Save was not reachable in the review step for the invalid draft.");
             string revisionBeforeInvalidDraft = window.SessionHost.MediaRules.Revision;
-            Click(page.FindControl<Button>("SaveRuleButton")!);
+            Click(invalidDraftSave);
             await FlushAsync();
             Require(window.SessionHost.MediaRules.Revision == revisionBeforeInvalidDraft,
                 "A disabled or invalid Rules save still changed durable rules.");
@@ -212,12 +214,25 @@ internal static partial class RulesPageChecks
                     window.Width = width;
                     window.Height = height;
                     ScrollViewer scroll = page.FindControl<ScrollViewer>("RulesScroll")!;
+                    Button next = page.FindControl<Button>("RuleWizardNextButton")!;
+                    Button discard = page.FindControl<Button>("DiscardRuleButton")!;
+                    Button save = page.FindControl<Button>("SaveRuleButton")!;
                     try
                     {
                         await WaitLayoutAsync(window, () => PresentationChecks.MatchesRequestedSize(window, width, height)
-                            && Fits(window, page.FindControl<Button>("SaveRuleButton")!)
-                            && Fits(window, page.FindControl<Button>("DiscardRuleButton")!)
-                            && scroll.Viewport.Height > 40 && ContentFitsHorizontally(page, scroll));
+                            && Fits(window, next) && Fits(window, discard)
+                            && scroll.Viewport.Height > 40 && ContentFitsHorizontally(page, scroll),
+                            () => DescribeFooterLayout(window, page, next, width, height));
+                        scroll.Offset = new Vector(0, scroll.Extent.Height);
+                        await FlushAsync();
+                        Program.CaptureWindow(window, $"smoke-rules-{mode.ToLowerInvariant()}-{language}-minimum.png");
+
+                        await OpenRuleReviewAsync(window, page);
+                        await WaitLayoutAsync(window, () => PresentationChecks.MatchesRequestedSize(window, width, height)
+                            && Fits(window, save) && Fits(window, discard),
+                            () => DescribeFooterLayout(window, page, save, width, height));
+                        Click(page.FindControl<Button>("RuleWizardBackButton")!);
+                        await WaitLayoutAsync(window, () => page.WizardStep == RuleWizardStep.Settings && Fits(window, next));
                     }
                     catch
                     {
@@ -230,9 +245,6 @@ internal static partial class RulesPageChecks
                         Program.CaptureWindow(window, "smoke-rules-layout-failure.png");
                         throw;
                     }
-                    scroll.Offset = new Vector(0, scroll.Extent.Height);
-                    await FlushAsync();
-                    Program.CaptureWindow(window, $"smoke-rules-{mode.ToLowerInvariant()}-{language}-minimum.png");
                 }
             }
 
@@ -428,6 +440,7 @@ internal static partial class RulesPageChecks
             await fixture.SaveCurrentAsync();
             Require(writes == 0, "An unavailable Rules page issued a write.");
             fixture.IsAvailable = true;
+            await OpenRuleReviewAsync(window, fixture);
             Task save = fixture.SaveCurrentAsync();
             Require(fixture.IsBusy && !fixture.IsEditable && !fixture.CanSave,
                 "Saving did not disable the rule editor and save action.");
@@ -476,11 +489,13 @@ internal static partial class RulesPageChecks
 
     private static async Task SaveThroughButtonAsync(MainWindow window, RulesPage page)
     {
-        await FlushAsync();
-        Require(page.CanSave, "A valid changed rule did not enable Save.");
+        await OpenRuleReviewAsync(window, page);
+        Button save = page.FindControl<Button>("SaveRuleButton")!;
+        Require(page.CanSave && save.IsEffectivelyEnabled && Fits(window, save),
+            "A valid changed rule did not offer an enabled Save in the review footer.");
         string revision = window.SessionHost.MediaRules.Revision;
         MediaRuleScope scope = page.ActiveScope;
-        Click(page.FindControl<Button>("SaveRuleButton")!);
+        Click(save);
         await Program.WaitUntilAsync(() => !page.IsBusy && (page.HasError || window.SessionHost.MediaRules.Revision != revision));
         Require(!page.HasError && window.SessionHost.MediaRules.Revision != revision,
             "A Rules save did not commit: " + page.ErrorMessage);
@@ -534,11 +549,30 @@ internal static partial class RulesPageChecks
         return input!;
     }
 
-    private static Task WaitLayoutAsync(Window window, Func<bool> condition) => Program.WaitUntilAsync(() =>
+    private static async Task OpenRuleReviewAsync(Window window, RulesPage page)
+    {
+        Button next = page.FindControl<Button>("RuleWizardNextButton")!;
+        await WaitLayoutAsync(window, () => page.WizardStep == RuleWizardStep.Settings && next.IsEffectivelyEnabled && Fits(window, next),
+            () => DescribeFooterLayout(window, page, next, window.Width, window.Height));
+        Click(next);
+        await WaitLayoutAsync(window, () => page.WizardStep == RuleWizardStep.Review
+            && page.FindControl<Control>("RuleWizardReviewStep")!.IsEffectivelyVisible);
+    }
+
+    private static Task WaitLayoutAsync(Window window, Func<bool> condition, Func<string>? state = null) => Program.WaitUntilAsync(() =>
     {
         window.UpdateLayout();
         return condition();
-    });
+    }, state);
+
+    private static string DescribeFooterLayout(Window window, RulesPage page, Button action, double width, double height) =>
+        FormattableString.Invariant($"""
+            requested={width}x{height}; sizeMatches={PresentationChecks.MatchesRequestedSize(window, width, height)};
+            client={window.ClientSize}; bounds={window.Bounds}; frame={window.FrameSize}; minimum={window.MinWidth}x{window.MinHeight};
+            state={window.WindowState}; scale={window.RenderScaling}; workingArea={window.Screens.ScreenFromWindow(window)?.WorkingArea};
+            step={page.WizardStep}; action={action.Name}; visible={action.IsEffectivelyVisible}; enabled={action.IsEffectivelyEnabled};
+            actionOrigin={action.TranslatePoint(default, window)}; actionSize={action.Bounds.Size}; actionFits={Fits(window, action)}
+            """);
     private static async Task FlushAsync() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
     private static void RequireScopeSelection(RulesPage page, MediaRuleScope expected)
     {
