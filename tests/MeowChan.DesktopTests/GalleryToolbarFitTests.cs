@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
@@ -117,6 +118,39 @@ public sealed class GalleryToolbarFitTests : IDisposable
         Assert.True(plan.MenuTools && plan.ModeSwitchInMenu && plan.FavoriteInMenu);
         Assert.True(Demand(plan) > Room(minimum)); // the centred pager gets its own row at the window minimum
     }
+
+    [Fact]
+    public void GalleryLabelsRetainTheirStateBetweenTheHideAndReturnWidths() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        GalleryToolbarActionContent label = new(new Border(), "Gallery action");
+        Button action = new() { Content = label, Classes = { "gallery-toolbar-action" } };
+        Border pager = new() { Width = 120, Height = 32 };
+        GalleryToolbarPanel toolbar = new() { Children = { new Border { Width = 32 }, pager, action } };
+        Window window = new() { Width = 800, Height = 120, Content = toolbar };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.DrainJobs();
+            window.UpdateLayout();
+            Assert.True(label.ShowLabel);
+            double threshold = Math.Ceiling(pager.DesiredSize.Width + 2 * (action.DesiredSize.Width + GroupGap));
+            double insideBand = threshold + 4;
+            SetWidth(threshold - 4, showLabel: false);
+            SetWidth(insideBand, showLabel: false);
+            SetWidth(threshold + 2 * ToolbarLabelTiers.LabelReturnRoom + 4, showLabel: true);
+            SetWidth(insideBand, showLabel: true);
+
+            void SetWidth(double width, bool showLabel)
+            {
+                toolbar.Width = width;
+                window.UpdateLayout();
+                BooruComponentDispatcher.DrainJobs();
+                Assert.Equal(showLabel, label.ShowLabel);
+            }
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData(340)]
