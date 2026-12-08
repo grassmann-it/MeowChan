@@ -321,11 +321,11 @@ internal sealed partial class BooruWorkbenchView
             && IsSearchItem(_tabs.SelectedItem) && _gallery.IsEffectivelyVisible) _gallery.FocusStage(WorkspaceFocusInput.Current);
     }
 
-    private async Task ChangePageAsync(int delta, bool fromPagerButton = false)
+    private async Task ChangePageAsync(int delta, bool fromPagerButton = false, BooruResultRevision? expected = null)
     {
         BooruSearchModel search = _model.Search;
         BooruSearchView before = search.View;
-        if (!CanGoToPage(before, delta)) return;
+        if (expected is { } current && current != before.ResultRevision || !CanGoToPage(before, delta)) return;
         int page = before.Page + delta;
         TopLevel? topLevel = TopLevel.GetTopLevel(this);
         IFocusManager? focus = topLevel?.FocusManager;

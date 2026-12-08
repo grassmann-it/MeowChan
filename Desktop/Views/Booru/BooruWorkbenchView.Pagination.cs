@@ -321,9 +321,10 @@ internal sealed partial class BooruWorkbenchView
 
     private Task RefreshSearchAsync()
     {
-        if (!IsCurrentSearchSurface() || !CanRefreshSearch(_model.Search.View)) return Task.CompletedTask;
+        BooruSearchView view = _model.Search.View;
+        if (!IsCurrentSearchSurface() || !CanRefreshSearch(view)) return Task.CompletedTask;
         DismissLocalTags();
-        return _model.Search.RefreshAsync();
+        return _model.Search.RefreshAsync(view.ResultRevision);
     }
 
     private string WatchSearchHint(BooruSearchView view) => Texts.T(_model.Watchers.View.Creating ? "booru.ui.watcher.creating"
@@ -401,7 +402,7 @@ internal sealed partial class BooruWorkbenchView
         int delta = page - view.Page;
         if (page < 1 || delta == 0 || !CanGoToPage(view, delta)) return Task.CompletedTask;
         if (_resultView == BooruResultView.Gallery) FocusGalleryStage();
-        return ChangePageAsync(delta, fromPagerButton: true);
+        return ChangePageAsync(delta, fromPagerButton: true, expected: view.ResultRevision);
     }
 
     private static int? KnownLastPage(BooruSearchView view) =>
