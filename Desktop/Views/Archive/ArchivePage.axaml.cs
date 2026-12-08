@@ -177,32 +177,89 @@ public partial class ArchivePage : UserControl
 
     public ArchivePage()
     {
-        InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeArchiveHeaderCommands(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
-        ArchiveThreads.ItemsPanel = new FuncTemplate<Panel?>(() => new MountedStackPanel(ArchiveThreadPreviewSizePreference + ThreadRowInsetEstimate));
-        MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveThreads);
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.xaml"))
+            InitializeComponent();
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.reader"))
+        {
+            InitializeThreadFind();
+            InitializeReaderThreadInfo();
+        }
+        InitializeUnifiedSearch();
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.reader"))
+            InitializeReferencePageKeys();
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.list"))
+        {
+            InitializeArchiveHeaderCommands();
+            InitializeArchiveResultActions();
+            InitializeSuggestions();
+            InitializeSearchEditors();
+            InitializeArchiveSelection();
+        }
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.reader"))
+        {
+            InitializeArchiveMediaCommands();
+            InitializeRatingCommands();
+            InitializeMediaPositionInput();
+            InitializeMediaSelection();
+        }
+        InitializeThreadFavoriteCommands();
+        InitializePrivateTags();
+        InitializeArchiveColumnMenus();
+        InitializeStatusOverlay();
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.reader"))
+        {
+            InitializeReaderToolbarIcons();
+            InitializeThreadListToggle();
+        }
+        InitializeToolbarCustomization();
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.list"))
+        {
+            ArchiveThreads.ItemsPanel = new FuncTemplate<Panel?>(() => new MountedStackPanel(ArchiveThreadPreviewSizePreference + ThreadRowInsetEstimate)
+            {
+                MeasureDiagnosticPhase = "archive.list.panel.measure"
+            });
+            MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveThreads);
+        }
         MeowChan.Desktop.Controls.RecycledListContent.Install(ArchiveMediaTiles);
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
         ArchiveSplitter.DragCompleted += async (_, _) => await SaveArchiveSplitAsync();
-        // Navigation scrolls explicitly; selection must not re-anchor while media is loading.
-        ArchivePosts.AutoScrollToSelectedItem = false;
-        ArchiveMediaTiles.AutoScrollToSelectedItem = false;
-        InitializeReaderInteraction(); InitializeQuotePreview(); InitializeUnreadLine(); InitializeReaderUpdates(); InitializeReadingPositionInput(); InitializePostBookmarks();
-        InitializePaginationFocus();
-        InitializeArchivePresentation();
-        InitializeFilterSurface();
-        InitializeArchiveWorkView();
-        InitializeArchiveMediaCounts();
-        InitializeMediaLayoutSwitch();
-        InitializeReaderDisplay();
-        InitializeReaderColorScheme();
-        InitializeReaderView(); AttachPostFilter(); AttachConversationView();
-        AttachReaderFontZoom();
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.reader"))
+        {
+            // Navigation scrolls explicitly; selection must not re-anchor while media is loading.
+            ArchivePosts.AutoScrollToSelectedItem = false;
+            ArchiveMediaTiles.AutoScrollToSelectedItem = false;
+            InitializeReaderInteraction();
+            InitializeQuotePreview();
+            InitializeUnreadLine();
+            InitializeReaderUpdates();
+            InitializeReadingPositionInput();
+            InitializePostBookmarks();
+        }
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.list"))
+        {
+            InitializePaginationFocus();
+            InitializeArchivePresentation();
+            InitializeFilterSurface();
+            InitializeArchiveWorkView();
+            InitializeArchiveMediaCounts();
+        }
+        using (PerformanceDiagnostics.Measure("archive.page.ctor.reader"))
+        {
+            InitializeMediaLayoutSwitch();
+            InitializeReaderDisplay();
+            InitializeReaderColorScheme();
+            InitializeReaderView();
+            AttachPostFilter();
+            AttachConversationView();
+            AttachReaderFontZoom();
+        }
         AttachMouseKeyboardQuickWins();
         // Tunnel handlers on one element run in reverse registration order.
         // Enter the focus-decided context BEFORE any page-level shortcut route,
         // including when the reader is embedded (the detached pane has its own host).
         _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, e => e.Source is Visual source && ArchiveReaderPane is { } pane
             && (ReferenceEquals(source, pane) || pane.IsVisualAncestorOf(source)) ? "reader" : "archive");
+        InitializeArchiveIndexDiagnostics();
     }
     internal ArchivePage(Func<CancellationToken, Task<ArchiveReader>> openReader,
         Func<ResourceId, bool, Task> setCapture, Action<string> openFolder,
@@ -217,6 +274,23 @@ public partial class ArchivePage : UserControl
         UpdateLayoutMode();
         ArchiveVersionScope.SelectedIndex = 1;
     }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_archiveListProvisional) return base.MeasureOverride(availableSize);
+
+        using var phase = PerformanceDiagnostics.Measure("archive.page.cache.measure", request: _contentRequest);
+        return base.MeasureOverride(availableSize);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!_archiveListProvisional) return base.ArrangeOverride(finalSize);
+
+        using var phase = PerformanceDiagnostics.Measure("archive.page.cache.arrange", request: _contentRequest);
+        return base.ArrangeOverride(finalSize);
+    }
+
     internal bool IsAvailable
     {
         set
