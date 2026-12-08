@@ -5122,6 +5122,8 @@
     "booru.ui.post.noPreview": "Sin vista previa",
     "booru.ui.post.previewLoading": "Cargando vista previa…",
     "booru.ui.post.previewUnavailable": "Vista previa no disponible",
+    "booru.ui.post.previewByteLimit": "La vista previa supera el límite de tamaño del archivo",
+    "booru.ui.post.previewPixelLimit": "La vista previa supera el límite de píxeles",
     "booru.ui.original.Available": "Original disponible",
     "booru.ui.original.NotOffered": "{0} no ofrece ningún original de esta publicación",
     "booru.ui.original.Restricted": "Original restringido por {0}",

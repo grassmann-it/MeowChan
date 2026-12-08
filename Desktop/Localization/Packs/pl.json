@@ -4782,6 +4782,8 @@
     "booru.ui.post.noPreview": "Brak podglądu",
     "booru.ui.post.previewLoading": "Wczytywanie podglądu…",
     "booru.ui.post.previewUnavailable": "Podgląd niedostępny",
+    "booru.ui.post.previewByteLimit": "Podgląd przekracza limit rozmiaru pliku",
+    "booru.ui.post.previewPixelLimit": "Podgląd przekracza limit liczby pikseli",
     "booru.ui.original.Available": "Oryginał dostępny",
     "booru.ui.original.NotOffered": "{0} nie oferuje oryginału dla tego postu",
     "booru.ui.original.Restricted": "Oryginał ograniczony przez {0}",

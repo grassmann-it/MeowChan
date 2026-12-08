@@ -4911,6 +4911,8 @@
     "booru.ui.post.noPreview": "プレビューなし",
     "booru.ui.post.previewLoading": "プレビューを読み込んでいます…",
     "booru.ui.post.previewUnavailable": "プレビューを利用できません",
+    "booru.ui.post.previewByteLimit": "プレビューのファイルサイズが上限を超えています",
+    "booru.ui.post.previewPixelLimit": "プレビューの画素数が上限を超えています",
     "booru.ui.original.Available": "オリジナルあり",
     "booru.ui.original.NotOffered": "{0}はこの投稿のオリジナルを提供していません",
     "booru.ui.original.Restricted": "{0}によりオリジナルが制限されています",

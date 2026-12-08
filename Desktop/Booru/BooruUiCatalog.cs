@@ -108,6 +108,8 @@ internal static class BooruUiCatalog
         ("booru.ui.post.noPreview", "No preview", "Keine Vorschau"),
         ("booru.ui.post.previewLoading", "Loading preview…", "Vorschau wird geladen…"),
         ("booru.ui.post.previewUnavailable", "Preview unavailable", "Vorschau nicht verfügbar"),
+        ("booru.ui.post.previewByteLimit", "Preview exceeds the file size limit", "Vorschau überschreitet das Dateigrößenlimit"),
+        ("booru.ui.post.previewPixelLimit", "Preview exceeds the pixel limit", "Vorschau überschreitet das Pixellimit"),
         ("booru.ui.original.Available", "Original available", "Original verfügbar"),
         ("booru.ui.original.NotOffered", "{0} offers no original for this post", "{0} bietet für diesen Post kein Original an"),
         ("booru.ui.original.Restricted", "Original restricted by {0}", "Original von {0} eingeschränkt"),

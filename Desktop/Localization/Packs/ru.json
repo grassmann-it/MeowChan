@@ -5150,6 +5150,8 @@
     "booru.ui.post.noPreview": "Нет предпросмотра",
     "booru.ui.post.previewLoading": "Загрузка предпросмотра…",
     "booru.ui.post.previewUnavailable": "Предпросмотр недоступен",
+    "booru.ui.post.previewByteLimit": "Размер файла предпросмотра превышает лимит",
+    "booru.ui.post.previewPixelLimit": "Число пикселей предпросмотра превышает лимит",
     "booru.ui.original.Available": "Оригинал доступен",
     "booru.ui.original.NotOffered": "{0} не предоставляет оригинал этой публикации",
     "booru.ui.original.Restricted": "Оригинал ограничен {0}",

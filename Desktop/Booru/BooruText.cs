@@ -17,6 +17,8 @@ internal static class BooruText
     {
         BooruPreviewState.None => "booru.ui.post.noPreview",
         BooruPreviewState.Unavailable => "booru.ui.post.previewUnavailable",
+        BooruPreviewState.ByteLimit => "booru.ui.post.previewByteLimit",
+        BooruPreviewState.PixelLimit => "booru.ui.post.previewPixelLimit",
         _ => "booru.ui.post.previewLoading"
     });
 
@@ -282,7 +284,8 @@ internal static class BooruText
             "booru.ui.repair.busy", "booru.ui.repair.notOpened",
             "booru.ui.post.title", "booru.ui.post.providerRating", "booru.ui.post.score", "booru.ui.post.favorites",
             "booru.ui.post.created", "booru.ui.post.urlLabel", "booru.ui.post.noPreview", "booru.ui.post.previewLoading",
-            "booru.ui.post.previewUnavailable", "booru.ui.tags.label", "booru.ui.tags.none", "booru.ui.tags.more",
+            "booru.ui.post.previewUnavailable", "booru.ui.post.previewByteLimit", "booru.ui.post.previewPixelLimit",
+            "booru.ui.tags.label", "booru.ui.tags.none", "booru.ui.tags.more",
             "booru.ui.post.field.rating", "booru.ui.post.field.score", "booru.ui.post.field.favorites", "booru.ui.post.field.created",
             "booru.ui.post.field.file", "booru.ui.tags.addFor", "booru.ui.tags.addedToSearch", "booru.ui.tags.alreadyInSearch",
             "booru.ui.attribution.artist", "booru.ui.attribution.source", "booru.ui.attribution.copy", "booru.ui.attribution.copied",

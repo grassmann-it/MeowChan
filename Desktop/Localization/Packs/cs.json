@@ -4782,6 +4782,8 @@
     "booru.ui.post.noPreview": "Bez náhledu",
     "booru.ui.post.previewLoading": "Načítá se náhled…",
     "booru.ui.post.previewUnavailable": "Náhled není k dispozici",
+    "booru.ui.post.previewByteLimit": "Náhled překračuje limit velikosti souboru",
+    "booru.ui.post.previewPixelLimit": "Náhled překračuje limit počtu pixelů",
     "booru.ui.original.Available": "Originál je k dispozici",
     "booru.ui.original.NotOffered": "{0} pro tento příspěvek nenabízí originál",
     "booru.ui.original.Restricted": "Originál omezen ze strany {0}",

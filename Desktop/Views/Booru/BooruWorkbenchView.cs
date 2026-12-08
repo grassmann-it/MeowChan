@@ -1642,9 +1642,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             return;
         }
         if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
-            || row.PreviewBytes is not { Length: > 0 } bytes || bytes.Length > limits.Bytes)
+            || row.PreviewBytes is not { Length: > 0 } bytes)
         {
             ShowPreview(preview, null, row.Preview == BooruPreviewState.Ready ? BooruPreviewState.None : row.Preview);
+            if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            return;
+        }
+        if (bytes.Length > limits.Bytes)
+        {
+            ShowPreview(preview, null, BooruPreviewState.ByteLimit);
             if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
             return;
         }
@@ -1689,7 +1695,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 pending.Bitmap = accepted ? decoded.Bitmap : null;
                 if (decoded.Bitmap is null && !decoded.PixelLimit)
                     _model.Search.ReportPreviewDecodeFailure(revision, key.Post, bytes);
-                pending.State = accepted ? BooruPreviewState.Ready : decoded.PixelLimit ? BooruPreviewState.None
+                pending.State = accepted ? BooruPreviewState.Ready : decoded.PixelLimit ? BooruPreviewState.PixelLimit
                     : decoded.Bitmap is null ? BooruPreviewState.Unavailable : BooruPreviewState.Pending;
                 ShowPreview(live, pending.Bitmap, pending.State);
                 return accepted;

@@ -4911,6 +4911,8 @@
     "booru.ui.post.noPreview": "미리보기 없음",
     "booru.ui.post.previewLoading": "미리보기를 불러오는 중…",
     "booru.ui.post.previewUnavailable": "미리보기를 사용할 수 없음",
+    "booru.ui.post.previewByteLimit": "미리보기의 파일 크기가 한도를 초과했습니다",
+    "booru.ui.post.previewPixelLimit": "미리보기의 픽셀 수가 한도를 초과했습니다",
     "booru.ui.original.Available": "원본 사용 가능",
     "booru.ui.original.NotOffered": "{0}가 이 게시물의 원본을 제공하지 않음",
     "booru.ui.original.Restricted": "{0}에서 원본이 제한됨",

@@ -6,8 +6,10 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Http;
 
-/// <summary>Preview delivery. An empty result without failure can be requested again when shown.</summary>
-internal readonly record struct BooruPreviewResult(byte[]? Bytes, bool Failed = false);
+internal enum BooruPreviewFailure { None, Unavailable, ByteLimit }
+
+/// <summary>Preview delivery. An empty result without failure was deferred.</summary>
+internal readonly record struct BooruPreviewResult(byte[]? Bytes, BooruPreviewFailure Failure = BooruPreviewFailure.None);
 
 /// <summary>
 /// Preview bytes of a booru post-search source (the small provider thumbnail shown next to a search result).
@@ -217,14 +219,16 @@ public sealed partial class BooruPreviewHttp : IDisposable
             if (TryGetCached(key, revision, out byte[]? cached)) return new BooruPreviewResult(cached);
             using CancellationTokenSource deadline = new(ResponseTimeout, _clock);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-            (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
+            (byte[]? bytes, DateTimeOffset freshUntil, bool byteLimit) =
+                await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
             if (bytes != null) Remember(key, bytes, freshUntil, revision);
-            return new BooruPreviewResult(bytes, Failed: bytes is null);
+            return new BooruPreviewResult(bytes, byteLimit ? BooruPreviewFailure.ByteLimit
+                : bytes is null ? BooruPreviewFailure.Unavailable : BooruPreviewFailure.None);
         }
         catch (RequestPolicyDeferredException) { return null; }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException
-            or InvalidOperationException or ObjectDisposedException) { return new BooruPreviewResult(null, Failed: true); }
+            or InvalidOperationException or ObjectDisposedException) { return new BooruPreviewResult(null, BooruPreviewFailure.Unavailable); }
         finally { _gate.Release(); }
     }
 
@@ -426,7 +430,8 @@ public sealed partial class BooruPreviewHttp : IDisposable
         }
     }
 
-    private async Task<(byte[]? Bytes, DateTimeOffset FreshUntil)> FetchAsync(Uri url, int maximumBytes, CancellationToken token)
+    private async Task<(byte[]? Bytes, DateTimeOffset FreshUntil, bool ByteLimit)> FetchAsync(Uri url, int maximumBytes,
+        CancellationToken token)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, url);
         request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
@@ -443,9 +448,13 @@ public sealed partial class BooruPreviewHttp : IDisposable
         DateTimeOffset freshUntil = _providerFreshness
             ? DerpibooruHttpCache.FreshUntil(response, _clock.GetUtcNow()) : DateTimeOffset.MaxValue;
         HttpContent content = response.Content;
-        if (content.Headers.ContentLength is long length && (length <= 0 || length > maximumBytes)) return default;
         if (content.Headers.ContentEncoding.Any(encoding => !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
             return default;
+        if (content.Headers.ContentLength is long length)
+        {
+            if (length <= 0) return default;
+            if (length > maximumBytes) return (null, default, true);
+        }
         await using Stream body = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using MemoryStream buffer = new();
         byte[] chunk = new byte[16 * 1024];
@@ -453,11 +462,11 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             int read = await body.ReadAsync(chunk, token).ConfigureAwait(false);
             if (read == 0) break;
-            if (buffer.Length + read > maximumBytes) return default;
+            if (buffer.Length + read > maximumBytes) return (null, default, true);
             buffer.Write(chunk, 0, read);
         }
         byte[] bytes = buffer.ToArray();
-        return LooksLikeImage(bytes) ? (bytes, freshUntil) : default;
+        return LooksLikeImage(bytes) ? (bytes, freshUntil, false) : default;
 
         Task<HttpResponseMessage> Send()
         {

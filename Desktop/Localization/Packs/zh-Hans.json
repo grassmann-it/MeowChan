@@ -4911,6 +4911,8 @@
     "booru.ui.post.noPreview": "无预览",
     "booru.ui.post.previewLoading": "正在加载预览…",
     "booru.ui.post.previewUnavailable": "预览不可用",
+    "booru.ui.post.previewByteLimit": "预览文件大小超过限制",
+    "booru.ui.post.previewPixelLimit": "预览像素数超过限制",
     "booru.ui.original.Available": "原图可用",
     "booru.ui.original.NotOffered": "{0} 未提供此帖子的原图",
     "booru.ui.original.Restricted": "原图受到 {0} 限制",

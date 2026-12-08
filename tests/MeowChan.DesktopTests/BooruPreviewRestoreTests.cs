@@ -12,6 +12,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -213,13 +214,93 @@ public sealed class BooruPreviewRestoreTests
     });
 
     [Fact]
+    public void APreviewOverThePixelLimitReportsItAndRedecodesWhenTheLimitIncreases()
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 1);
+        byte[] bytes = PreviewPng(1024, 1024);
+        harness.Previews.OnPreview = _ => bytes;
+        using BooruPage page = new(harness.Services);
+        int maximumPixels = 1_000_000;
+        page.View.GalleryMaximumPixels = () => maximumPixels;
+        page.View.SetResultView(BooruResultView.List, save: false);
+        page.View.RestoreMediaSidebar(open: true);
+        Window window = new() { Content = page, Width = 1280, Height = 750 };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            string message = Texts.T("booru.ui.post.previewPixelLimit");
+            BooruMediaSidebar sidebar = SidePanelDesignTests.ById<BooruMediaSidebar>(page, "BooruMediaSidebar");
+            BooruComponentDispatcher.WaitUntil(() => HasPlaceholder(sidebar), "the sidebar pixel limit");
+            Assert.False(sidebar.HasDecodedPictureForTests);
+            Assert.True(page.View.OpenGallery("101"));
+            BooruComponentDispatcher.WaitUntil(() => HasPlaceholder(page.View.Gallery), "the gallery pixel limit");
+            Assert.Equal(BooruPreviewState.Ready, Assert.Single(page.Model.Search.View.Rows).Preview);
+            Assert.Same(bytes, Assert.Single(page.Model.Search.View.Rows).PreviewBytes);
+
+            maximumPixels = 2_000_000;
+            page.View.RefreshTabTitles();
+            BooruComponentDispatcher.WaitUntil(() => page.View.Gallery.HasDecodedPictureForTests, "the resized gallery preview");
+            page.View.SetResultView(BooruResultView.List, save: false);
+            BooruComponentDispatcher.WaitUntil(() => sidebar.HasDecodedPictureForTests, "the resized sidebar preview");
+            Assert.Equal(1, harness.Previews.Requests);
+
+            bool HasPlaceholder(Control control) => control.GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => text.IsEffectivelyVisible && text.Text == message);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APreviewOverTheHttpByteLimitHasATerminalPlaceholder(bool declaredLength)
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 1);
+        byte[] bytes = PreviewPng(768, 768, noisy: true);
+        Assert.True(bytes.Length > BooruPreviewHttp.MaximumPreviewBytes);
+        Assert.True(BooruPreviewHttp.LooksLikeImage(bytes));
+        using PreviewTransport transport = new(_ => declaredLength ? new ByteArrayContent(bytes) : new UnboundedLengthContent(bytes));
+        using HttpClient client = new(transport, disposeHandler: false);
+        SourceDescription source = PreviewSource();
+        using BooruPreviewHttp previews = new(client, source);
+        using BooruPage page = new(new BooruWorkbenchServices(harness.Search, harness.Queue, harness.Watchers,
+            new BooruHostPreviewPort(previews, source.SourceId), harness.Clock));
+        page.View.SetResultView(BooruResultView.Gallery, save: false);
+        Window window = new() { Content = page, Width = 1280, Height = 750 };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            TextBlock placeholder = Assert.Single(page.View.Gallery.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "BooruGalleryPlaceholder");
+            BooruComponentDispatcher.WaitUntil(() => placeholder.IsEffectivelyVisible
+                && placeholder.Text == Texts.T("booru.ui.post.previewByteLimit"), "the HTTP byte limit in the gallery");
+            Assert.Equal(BooruPreviewState.ByteLimit, Assert.Single(page.Model.Search.View.Rows).Preview);
+            Assert.Null(Assert.Single(page.Model.Search.View.Rows).PreviewBytes);
+            page.IsVisible = false;
+            ContextGestures.Settle(window);
+            page.IsVisible = true;
+            ContextGestures.Settle(window);
+            Assert.Equal(BooruPreviewState.ByteLimit, Assert.Single(page.Model.Search.View.Rows).Preview);
+            Assert.Equal(1, transport.Requests);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void RefreshButtonAndF5RepeatTheExecutedPageAndReloadItsPreviews() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         harness.Serve(pages: 3, perPage: 1);
-        SourceDescription source = new("danbooru", "Danbooru", new Uri("https://danbooru.donmai.us/"),
-            SourceCapabilities.Previews, [], [new("cdn.donmai.us", HttpHostPurpose.PreviewMedia)], new("1", []));
+        SourceDescription source = PreviewSource();
         using PreviewTransport transport = new();
         using HttpClient client = new(transport, disposeHandler: false);
         using BooruPreviewHttp previews = new(client, source);
@@ -275,7 +356,35 @@ public sealed class BooruPreviewRestoreTests
         Assert.False(EffectiveShortcutBindings.ContextsOverlap(refresh, "watch.check"));
     }
 
-    private sealed class PreviewTransport : HttpMessageHandler
+    private static SourceDescription PreviewSource() => new("danbooru", "Danbooru", new Uri("https://danbooru.donmai.us/"),
+        SourceCapabilities.Previews, [], [new("cdn.donmai.us", HttpHostPurpose.PreviewMedia)], new("1", []));
+
+    private static byte[] PreviewPng(int width, int height, bool noisy = false)
+    {
+        using SKBitmap bitmap = new(width, height);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        if (noisy)
+        {
+            Random random = new(1729);
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                    bitmap.SetPixel(x, y, new SKColor(0xFF000000U | (uint)random.Next(1 << 24)));
+        }
+        using SKImage image = SKImage.FromBitmap(bitmap);
+        using SKData encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
+
+    private sealed class UnboundedLengthContent(byte[] bytes) : HttpContent
+    {
+        protected override bool TryComputeLength(out long length) { length = 0; return false; }
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            stream.WriteAsync(bytes.AsMemory()).AsTask();
+        protected override Task<Stream> CreateContentReadStreamAsync() =>
+            Task.FromResult<Stream>(new MemoryStream(bytes, writable: false));
+    }
+
+    private sealed class PreviewTransport(Func<int, HttpContent>? content = null) : HttpMessageHandler
     {
         private int _requests;
         internal int Requests => Volatile.Read(ref _requests);
@@ -287,7 +396,7 @@ public sealed class BooruPreviewRestoreTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 RequestMessage = request,
-                Content = new ByteArrayContent(BooruUiFixtures.Png(requestNumber))
+                Content = content?.Invoke(requestNumber) ?? new ByteArrayContent(BooruUiFixtures.Png(requestNumber))
             });
         }
     }

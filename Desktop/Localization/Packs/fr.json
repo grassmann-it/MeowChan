@@ -5122,6 +5122,8 @@
     "booru.ui.post.noPreview": "Aucun aperçu",
     "booru.ui.post.previewLoading": "Chargement de l’aperçu…",
     "booru.ui.post.previewUnavailable": "Aperçu indisponible",
+    "booru.ui.post.previewByteLimit": "L’aperçu dépasse la taille maximale du fichier",
+    "booru.ui.post.previewPixelLimit": "L’aperçu dépasse le nombre maximal de pixels",
     "booru.ui.original.Available": "Original disponible",
     "booru.ui.original.NotOffered": "{0} ne propose aucun original pour cette publication",
     "booru.ui.original.Restricted": "Original restreint par {0}",

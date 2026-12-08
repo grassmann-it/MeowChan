@@ -501,7 +501,7 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || _resultView != BooruResultView.Gallery || !_mediaSidebar.IsVisible
             || _sidebarContent is not { } content || content.Row.Post.PostId != _gallery.CurrentPostId) return;
-        _mediaSidebar.PresentStage(_gallery.Picture, _gallery.SampleState, _gallery.SampleLimits);
+        _mediaSidebar.PresentStage(_gallery.Picture, _gallery.SampleState, _gallery.SampleLimits, _gallery.PreviewDisplayState);
     }
 
     private double MediaSidebarRoom => _mediaSidebarPageWidth - SidebarHitsMinimum - SidebarGap;

@@ -552,19 +552,28 @@ internal sealed partial class BooruSearchModel : IDisposable
             else
             {
                 byte[]? body = await previews.LoadPreviewAsync(post, token).ConfigureAwait(false);
-                result = new(body, Failed: body is not { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes });
+                result = new(body, body?.Length switch
+                {
+                    > BooruPreviewHttp.MaximumPreviewBytes => BooruPreviewFailure.ByteLimit,
+                    > 0 => BooruPreviewFailure.None,
+                    _ => BooruPreviewFailure.Unavailable
+                });
             }
             if (!IsMediaAllowed(post)) return;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         catch (OperationCanceledException) { result = default; }
-        catch (Exception exception) when (exception is not OutOfMemoryException) { result = new(null, Failed: true); }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { result = new(null, BooruPreviewFailure.Unavailable); }
         finally { if (entered) _previewSlots.Release(); }
         byte[]? bytes = result.Bytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } ? result.Bytes : null;
         UpdateRow(id, post.PostId, row => row with
         {
-            Preview = bytes != null ? BooruPreviewState.Ready
-                : result.Failed ? BooruPreviewState.Unavailable : BooruPreviewState.Pending,
+            Preview = result.Failure switch
+            {
+                BooruPreviewFailure.ByteLimit => BooruPreviewState.ByteLimit,
+                BooruPreviewFailure.Unavailable => BooruPreviewState.Unavailable,
+                _ => bytes != null ? BooruPreviewState.Ready : BooruPreviewState.Pending
+            },
             PreviewBytes = bytes,
             StoredPreview = default
         });

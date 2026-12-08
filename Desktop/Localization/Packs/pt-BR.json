@@ -4748,6 +4748,8 @@
     "booru.ui.post.noPreview": "Sem prévia",
     "booru.ui.post.previewLoading": "Carregando prévia…",
     "booru.ui.post.previewUnavailable": "Prévia indisponível",
+    "booru.ui.post.previewByteLimit": "A prévia excede o limite de tamanho do arquivo",
+    "booru.ui.post.previewPixelLimit": "A prévia excede o limite de pixels",
     "booru.ui.original.Available": "Original disponível",
     "booru.ui.original.NotOffered": "O {0} não oferece original para esta postagem",
     "booru.ui.original.Restricted": "Original restrito pelo {0}",

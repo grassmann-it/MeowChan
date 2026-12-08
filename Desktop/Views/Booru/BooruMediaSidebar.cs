@@ -17,6 +17,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
 using SkiaSharp;
 
@@ -92,11 +93,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private bool _factsPreferred = true;
     private bool _factsFoldedForHeight;
     private bool _shortPanel;
-    private (BooruGalleryPicture Picture, BooruGallerySampleState Sample, BooruGallerySampleLimits Limits)? _stage;
-    private (BooruResultRowView Row, BooruGalleryPicture Picture, BooruGallerySampleState Sample, bool Saved, string Language)? _factsKey;
+    private (BooruGalleryPicture Picture, BooruGallerySampleState Sample, BooruGallerySampleLimits Limits, BooruPreviewState? Preview)? _stage;
+    private (BooruResultRowView Row, BooruGalleryPicture Picture, BooruGallerySampleState Sample, BooruPreviewState? Preview, bool Saved, string Language)? _factsKey;
     private readonly BooruAttribution _attribution = new();
     private byte[]? _previewBytes;
     private int _previewMaximumPixels;
+    private BooruPreviewState? _previewDisplayState;
     private bool _previewAnimated;
     private IDisposable? _bitmap;
     private BooruGalleryPicture _picture;
@@ -280,12 +282,17 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         {
             _previewBytes = row.PreviewBytes;
             _previewMaximumPixels = maximumPixels;
+            _previewDisplayState = null;
             _previewAnimated = false;
             BooruPreviewWork.Cancel(ref _previewDecode);
             PreviewReady = Task.CompletedTask;
             ReplacePicture(null, BooruGalleryPicture.None);
-            if (row.Preview == BooruPreviewState.Ready && _previewBytes is { Length: > 0 } bytes)
-                DecodePreviewAsync(target, row.Post, bytes, maximumPixels);
+            if (row.Preview == BooruPreviewState.Ready)
+            {
+                if (_previewBytes is not { Length: > 0 } bytes) _previewDisplayState = BooruPreviewState.None;
+                else if (bytes.Length > BooruPreviewHttp.MaximumPreviewBytes) _previewDisplayState = BooruPreviewState.ByteLimit;
+                else DecodePreviewAsync(target, row.Post, bytes, maximumPixels);
+            }
         }
 
         BooruPostView post = row.Post;
@@ -308,7 +315,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetName(OpenGallery, CommandCatalog.Label("gallery.open") + " · " + _postTitle);
         ToolTip.SetTip(OpenGallery, AutomationProperties.GetName(OpenGallery));
         Close.Localize(Texts.T("media.panel.close"));
-        _placeholder.Text = BooruText.PreviewPlaceholder(row.Preview);
+        _placeholder.Text = BooruText.PreviewPlaceholder(_previewDisplayState ?? row.Preview);
 
         string? extension = post.Original?.Extension?.TrimStart('.');
         string? kind = extension?.ToLowerInvariant() switch
@@ -329,10 +336,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     }
 
     /// <summary>The stage of the gallery reports its picture and sample here; the panel shows them under "Shown" (it has no picture of its own there).</summary>
-    internal void PresentStage(BooruGalleryPicture picture, BooruGallerySampleState sample, BooruGallerySampleLimits limits)
+    internal void PresentStage(BooruGalleryPicture picture, BooruGallerySampleState sample, BooruGallerySampleLimits limits,
+        BooruPreviewState? preview = null)
     {
         if (_showPreview) return;
-        _stage = (picture, sample, limits);
+        _stage = (picture, sample, limits, preview);
         PresentFacts();
     }
 
@@ -343,9 +351,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         BooruGalleryPicture picture = _picture;
         BooruGallerySampleState sampleState = _sample.State;
         BooruGallerySampleLimits limits = _sample.Limits;
+        BooruPreviewState? preview = _previewDisplayState;
         if (!_showPreview)
-            (picture, sampleState, limits) = _stage ?? (BooruGalleryPicture.None, BooruGallerySampleState.Deferred, default(BooruGallerySampleLimits));
-        var key = (row, picture, sampleState, _saved, Texts.Language);
+            (picture, sampleState, limits, preview) = _stage ?? (BooruGalleryPicture.None, BooruGallerySampleState.Deferred, default, null);
+        var key = (row, picture, sampleState, preview, _saved, Texts.Language);
         if (_factsKey == key) return;
         _factsKey = key;
         BooruPostView post = row.Post;
@@ -403,7 +412,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AddWrappedFact(Texts.T("booru.facts.source"), source, "BooruMediaSource");
         facts.Add(Texts.T("booru.ui.post.field.created"), post.CreatedAt is { } created ? TimestampText.Date(created) : null,
             "BooruMediaCreated", shortFact: true);
-        BooruGalleryShown shown = BooruGalleryStatus.Shown(row, picture, sampleState, limits);
+        BooruGalleryShown shown = BooruGalleryStatus.Shown(row, picture, sampleState, limits, preview);
         if (shown.Failed)
         {
             TextBlock value = new()
@@ -621,8 +630,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
                 if (treatment == BooruPreviewTreatment.Hide) return false;
                 _previewAnimated = decoded.Animated;
                 _presentation.SetTreatment(treatment);
+                _previewDisplayState = decoded.PixelLimit ? BooruPreviewState.PixelLimit
+                    : decoded.Bitmap is null ? BooruPreviewState.Unavailable : null;
                 ReplacePicture(decoded.Bitmap, decoded.Bitmap is null ? BooruGalleryPicture.None : BooruGalleryPicture.Preview,
                     _previewAnimated ? bytes : null, maximumPixels);
+                if (_row is { } current) _placeholder.Text = BooruText.PreviewPlaceholder(_previewDisplayState ?? current.Preview);
+                PresentFacts();
                 if (decoded.Bitmap is null && !decoded.PixelLimit) PreviewDecodeFailed?.Invoke(target, bytes);
                 return true;
             }, decoded => decoded.Bitmap?.Dispose(), _previewDecode.Token), "booru.sidebar.preview");
@@ -733,6 +746,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             _sample.Reset(_target.Post.SampleUrl is not null);
         else _sample.Pause();
         _previewBytes = null;
+        _previewDisplayState = null;
         _previewAnimated = false;
         ReplacePicture(null, BooruGalleryPicture.None);
     }
@@ -757,6 +771,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         if (_attribution.Parent is Panel facts) facts.Children.Remove(_attribution);
         _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         _previewBytes = null;
+        _previewDisplayState = null;
         _previewAnimated = false;
         ReplacePicture(null, BooruGalleryPicture.None);
     }

@@ -140,7 +140,7 @@ internal readonly record struct BooruResultLocalState(BooruLocalState State, lon
 
 internal enum BooruLoadFilter { All, ToLoad, Saved }
 
-internal enum BooruPreviewState { None, Pending, Loading, Ready, Unavailable }
+internal enum BooruPreviewState { None, Pending, Loading, Ready, Unavailable, ByteLimit, PixelLimit }
 
 /// <summary>Immutable row snapshot; every change produces a new row so views never see torn state.</summary>
 internal sealed record BooruResultRowView(

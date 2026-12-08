@@ -41,12 +41,12 @@ internal static class BooruGalleryStatus
 {
     /// <summary>"Reduced-size version (sample)", "Preview · Larger version loading…", a failure in warning tone with a retry where it can help.</summary>
     internal static BooruGalleryShown Shown(BooruResultRowView row, BooruGalleryPicture picture, BooruGallerySampleState sample,
-        BooruGallerySampleLimits limits)
+        BooruGallerySampleLimits limits, BooruPreviewState? preview = null)
     {
         List<string> parts = new();
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.mediaRole.Preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.mediaRole.Sample"));
-        else parts.Add(BooruText.PreviewPlaceholder(row.Preview));
+        else parts.Add(BooruText.PreviewPlaceholder(preview ?? row.Preview));
         int limitMiB = limits.Bytes > 0 ? limits.Bytes / (1024 * 1024) : Config.BooruGallerySampleMiBDefault;
         int maximumPixels = limits.MaximumPixels > 0 ? limits.MaximumPixels : Config.BooruGalleryMaximumPixelsDefault;
         int timeout = limits.TimeoutSeconds > 0 ? limits.TimeoutSeconds : Config.BooruGalleryTimeoutSecondsDefault;
@@ -65,7 +65,8 @@ internal static class BooruGalleryStatus
 
     /// <summary>"Post #12 · Danbooru rating: General · Shown: preview · larger version loading… · Original available".</summary>
     internal static string Line(BooruResultRowView row, BooruGalleryPicture picture, BooruGallerySampleState sample, int limitMiB,
-        int maximumPixels = Config.BooruGalleryMaximumPixelsDefault, int timeoutSeconds = Config.BooruGalleryTimeoutSecondsDefault)
+        int maximumPixels = Config.BooruGalleryMaximumPixelsDefault, int timeoutSeconds = Config.BooruGalleryTimeoutSecondsDefault,
+        BooruPreviewState? preview = null)
     {
         List<string> parts = new()
         {
@@ -74,7 +75,7 @@ internal static class BooruGalleryStatus
         };
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.gallery.shown.preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.gallery.shown.sample"));
-        else parts.Add(BooruText.PreviewPlaceholder(row.Preview));
+        else parts.Add(BooruText.PreviewPlaceholder(preview ?? row.Preview));
         switch (sample)
         {
             case BooruGallerySampleState.Loading: parts.Add(Texts.T("booru.gallery.sample.loading")); break;
@@ -290,6 +291,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal BooruPostKey? CurrentPost => _currentPost;
     internal string? CurrentPostId => _currentId;
     internal BooruGalleryPicture Picture => _picture;
+    internal BooruPreviewState? PreviewDisplayState { get; private set; }
     internal bool HasDecodedPictureForTests => _previewBitmap != null || _sampleBitmap != null || _image.Source != null;
     internal BooruGallerySampleState SampleState => _sample.State;
     internal Control Stage => _stage;
@@ -521,7 +523,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void Show(BooruSearchView view, string? postId, bool requestSample = false)
     {
         if (_disposed) return;
-        if (_resultView?.ResultRevision != view.ResultRevision || _resultView?.Page != view.Page)
+        bool revisionChanged = _resultView?.ResultRevision != view.ResultRevision;
+        if (revisionChanged || _resultView?.Page != view.Page)
             DismissPageBoundary(returnFocus: false);
         _resultView = view;
         _rows = view.Rows;
@@ -541,7 +544,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (postChanged || limitsChanged) _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
         if (_presentation.Treatment == BooruPreviewTreatment.Hide)
             ReleaseHiddenPictures();
-        else if (postChanged || limitsChanged)
+        else if (postChanged || limitsChanged || revisionChanged)
         {
             _image.Source = null;
             ReleaseShown(_sampleBitmap);
@@ -577,6 +580,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             _sample.Reset(Samples?.Invoke() != null && CurrentRow?.Post.SampleUrl is not null);
         else _sample.Pause();
         _previewBytes = null;
+        PreviewDisplayState = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
         ReleaseShown(_previewBitmap);
@@ -611,6 +615,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         }
         UpdateStageOverlays();
         _previewBytes = null;
+        PreviewDisplayState = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
         _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
@@ -636,10 +641,20 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     {
         BooruPreviewWork.Cancel(ref _previewDecode);
         _previewBytes = _presentation.Treatment == BooruPreviewTreatment.Hide ? null : row.PreviewBytes;
+        PreviewDisplayState = null;
         SetPreview(null);
         BooruGallerySampleLimits limits = _appliedLimits;
-        if (_resultView is not { } view || AllowsMedia?.Invoke(row.Post) == false || row.Preview != BooruPreviewState.Ready
-            || _previewBytes is not { Length: > 0 } bytes || bytes.Length > limits.Bytes) return;
+        if (_resultView is not { } view || AllowsMedia?.Invoke(row.Post) == false || row.Preview != BooruPreviewState.Ready) return;
+        if (_previewBytes is not { Length: > 0 } bytes)
+        {
+            PreviewDisplayState = BooruPreviewState.None;
+            return;
+        }
+        if (bytes.Length > limits.Bytes)
+        {
+            PreviewDisplayState = BooruPreviewState.ByteLimit;
+            return;
+        }
         int width = Math.Min(512, limits.MaximumWidth);
         if (Decoder is { } fixture)
         {
@@ -657,6 +672,12 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
                 ApplyPreviewTreatment(row);
                 if (_presentation.Treatment == BooruPreviewTreatment.Hide) return false;
                 SetPreview(decoded.Bitmap);
+                PreviewDisplayState = decoded.State switch
+                {
+                    BooruGallerySampleState.PixelLimit => BooruPreviewState.PixelLimit,
+                    BooruGallerySampleState.Failed => BooruPreviewState.Unavailable,
+                    _ => null
+                };
                 if (decoded.State == BooruGallerySampleState.Failed)
                     PreviewDecodeFailed?.Invoke(revision, row.Post.Identity, bytes);
                 if (_rows.FirstOrDefault(current => current.Post.Identity == row.Post.Identity) is { } current) Render(current);
@@ -743,11 +764,11 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
 
         _placeholder.IsVisible = _picture == BooruGalleryPicture.None && _presentation.Treatment != BooruPreviewTreatment.Hide;
-        _placeholder.Text = BooruText.PreviewPlaceholder(row.Preview);
+        _placeholder.Text = BooruText.PreviewPlaceholder(PreviewDisplayState ?? row.Preview);
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));
         BooruGallerySampleLimits limits = _sample.Limits;
         string line = BooruGalleryStatus.Line(row, _picture, _sample.State,
-            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds);
+            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds, PreviewDisplayState);
         AutomationProperties.SetHelpText(_stage, line);
         Announce(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true, limits);
         PresentStageHints(row, IndexOf(id), limits);
@@ -777,7 +798,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _sampleProgress.IsIndeterminate = loading && MeowChan.Desktop.Motion.MotionPolicy.IsFull;
         bool failed = _sample.State is BooruGallerySampleState.Failed or BooruGallerySampleState.PixelLimit or BooruGallerySampleState.TimedOut;
         _sampleWarning.IsVisible = failed;
-        string? reason = failed ? BooruGalleryStatus.Shown(row, _picture, _sample.State, limits).Text : null;
+        string? reason = failed ? BooruGalleryStatus.Shown(row, _picture, _sample.State, limits, PreviewDisplayState).Text : null;
         ToolTip.SetTip(_sampleWarning, reason);
         AutomationProperties.SetName(_sampleWarning, reason);
     }
@@ -793,7 +814,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         List<string> facts = [BooruText.Rating(row.Post.Rating)];
         if (selected) facts.Add(Texts.T("media.tile.selected"));
         if (sample != BooruGallerySampleState.Shown)
-            facts.Add(BooruGalleryStatus.Shown(row, _picture, _sample.State, limits).Text);
+            facts.Add(BooruGalleryStatus.Shown(row, _picture, _sample.State, limits, PreviewDisplayState).Text);
         _status.Text = Texts.T("booru.gallery.announce", row.Post.PostId, index + 1, count, string.Join(", ", facts));
     }
 

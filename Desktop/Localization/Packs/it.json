@@ -4748,6 +4748,8 @@
     "booru.ui.post.noPreview": "Nessuna anteprima",
     "booru.ui.post.previewLoading": "Caricamento dell’anteprima…",
     "booru.ui.post.previewUnavailable": "Anteprima non disponibile",
+    "booru.ui.post.previewByteLimit": "L’anteprima supera il limite di dimensione del file",
+    "booru.ui.post.previewPixelLimit": "L’anteprima supera il limite di pixel",
     "booru.ui.original.Available": "Originale disponibile",
     "booru.ui.original.NotOffered": "{0} non offre alcun originale per questo post",
     "booru.ui.original.Restricted": "Originale soggetto a restrizioni da {0}",
