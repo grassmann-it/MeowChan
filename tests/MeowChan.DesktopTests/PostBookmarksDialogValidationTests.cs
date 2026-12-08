@@ -281,19 +281,21 @@ public sealed class PostBookmarksDialogValidationTests
         Button trigger = new() { Content = "Post", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         Window window = new() { Content = trigger, Width = 620, Height = 500 };
         window.Show();
-        window.PlatformImpl?.Activated?.Invoke();
         try
         {
+            // Headless Show queues activation, which sets the window's focus scope.
+            ContextGestures.Settle(window);
+            Assert.True(window.IsActive);
+            Assert.True(trigger.Focus(NavigationMethod.Tab));
+            Assert.Same(trigger, window.FocusManager?.GetFocusedElement());
+
             using (PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger))
             {
                 await editor.ShowAsync();
-                Assert.True(editor.Note.Focus());
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                TopLevel popupRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(editor.Note));
+                AssertEditorReceivesKeys(editor);
                 Point noteCenter = new(editor.Note.Bounds.Width / 2, editor.Note.Bounds.Height / 2);
-                Point pointerInside = editor.Note.TranslatePoint(noteCenter, popupRoot)!.Value;
-                popupRoot.MouseMove(pointerInside);
+                Point pointerInside = Assert.IsType<Point>(editor.Note.TranslatePoint(noteCenter, window));
+                window.MouseMove(pointerInside);
                 Assert.True(editor.Flyout.IsOpen);
 
                 double initialHeight = editor.Note.Bounds.Height;
@@ -304,17 +306,17 @@ public sealed class PostBookmarksDialogValidationTests
 
                 editor.Note.Text = "first line";
                 editor.Note.CaretIndex = editor.Note.Text.Length;
-                Assert.Same(editor.Note, popupRoot.FocusManager!.GetFocusedElement());
-                popupRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
-                popupRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+                AssertEditorReceivesKeys(editor);
+                Press(PhysicalKey.Enter, RawInputModifiers.Shift);
                 Assert.Equal("first line\n", editor.Note.Text);
 
-                editor.Note.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Press(PhysicalKey.Escape);
                 Assert.True(editor.Flyout.IsOpen);
                 Button keep = FlyoutControl<Button>(editor, "PostBookmarkKeepEditing");
                 Assert.True(keep.IsVisible);
                 Click(keep);
                 Assert.Equal("first line\n", editor.Note.Text);
+                AssertEditorReceivesKeys(editor);
                 Assert.Empty((await host.ReadPostBookmarksAsync(token)).Bookmarks);
 
                 editor.Flyout.Hide();
@@ -323,35 +325,51 @@ public sealed class PostBookmarksDialogValidationTests
                 Assert.True(discard.IsVisible);
                 Click(discard);
                 Assert.False(await editor.Result.WaitAsync(token));
-                Assert.True(trigger.IsFocused);
+                Assert.Same(trigger, window.FocusManager?.GetFocusedElement());
             }
 
             using (PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger))
             {
                 await editor.ShowAsync();
-                Assert.True(editor.Note.Focus());
-                TopLevel popupRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(editor.Note));
-                popupRoot.KeyTextInput("first line");
-                popupRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
-                popupRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
-                popupRoot.KeyTextInput("second line");
+                AssertEditorReceivesKeys(editor);
+                window.KeyTextInput("first line");
+                Press(PhysicalKey.Enter, RawInputModifiers.Shift);
+                window.KeyTextInput("second line");
                 Assert.Equal("first line\nsecond line", editor.Note.Text);
-                popupRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-                popupRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                Press(PhysicalKey.Enter);
                 Assert.True(await editor.Result.WaitAsync(token));
-                Assert.True(trigger.IsFocused);
+                Assert.Same(trigger, window.FocusManager?.GetFocusedElement());
                 Assert.Equal("first line\nsecond line", Assert.Single((await host.ReadPostBookmarksAsync(token)).Bookmarks).Note);
             }
 
             using (PostBookmarkPopover editor = new(host, BookmarkKey, trigger, trigger))
             {
                 await editor.ShowAsync();
-                editor.Note.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                AssertEditorReceivesKeys(editor);
+                Press(PhysicalKey.Escape);
                 Assert.True(editor.Result.IsCompletedSuccessfully);
                 Assert.False(await editor.Result);
             }
         }
         finally { window.Close(); }
+
+        void AssertEditorReceivesKeys(PostBookmarkPopover editor)
+        {
+            ContextGestures.Settle(window);
+            Assert.True(window.IsActive);
+            Assert.True(editor.Flyout.IsOpen);
+            Assert.Same(trigger, editor.Flyout.Target);
+            var popup = Assert.Single(window.OpenedPopups, popup => ReferenceEquals(popup.PlacementTarget, trigger));
+            Assert.True(popup.IsOpen && popup.IsUsingOverlayLayer);
+            Assert.Same(window, TopLevel.GetTopLevel(editor.Note));
+            Assert.Same(editor.Note, window.FocusManager?.GetFocusedElement());
+        }
+
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+        }
     });
 
     [Fact]

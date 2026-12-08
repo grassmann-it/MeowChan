@@ -87,19 +87,33 @@ public sealed class ArchiveReaderPopupToggleTests
     [InlineData(true)]
     public void FindHistoryRendersRememberedQueryOnFirstOpen(bool large) => WithArchive(async fixture =>
     {
-        await OpenReader(fixture, large);
+        ArchivePage page = await OpenReader(fixture, large);
         MainWindow window = fixture.Window;
+        await page.WaitForReaderViewAsync();
+        fixture.Layout();
+        Assert.Equal(large, page.IsLargeReader);
+        var posts = Find<ListBox>(window, "ArchivePosts");
+        // The shell routes Primary+F by its focused source. Enter the reader before sending the gesture.
+        FocusPost(posts);
+        Assert.True(page.IsReaderFindContext(window.FocusManager?.GetFocusedElement()), FocusState(window, posts));
+
         var bar = Find<Control>(window, "ReaderFindBar");
-        Press(fixture, CommandBindings.Gesture("reader.find")!);
         var query = Find<SearchBox>(window, "ReaderFindQuery");
-        Assert.True(query.IsFocused);
+        KeyGesture find = Assert.IsType<KeyGesture>(CommandBindings.Gesture("reader.find"));
+        Assert.False(bar.IsEffectivelyVisible);
+        Press(fixture, find);
+        Assert.True(bar.IsEffectivelyVisible, FocusState(window, query));
+        Assert.Same(query, window.FocusManager?.GetFocusedElement());
         window.KeyTextInput("fixture");
         Assert.Equal("fixture", query.Text);
         Press(fixture, new KeyGesture(Key.Escape));
         Assert.False(bar.IsEffectivelyVisible);
-        Press(fixture, CommandBindings.Gesture("reader.find")!);
+        Assert.True(posts.IsKeyboardFocusWithin, FocusState(window, posts));
+        Assert.Equal("fixture", Assert.Single(page.ReaderFindHistoryItems));
+
+        Press(fixture, find);
         Button history = Find<Button>(window, "ReaderFindHistoryFlyout");
-        Assert.True(query.IsFocused);
+        Assert.Same(query, window.FocusManager?.GetFocusedElement());
         Assert.True(history.IsEffectivelyVisible);
         Click(fixture, history);
         Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, history);
@@ -114,27 +128,80 @@ public sealed class ArchiveReaderPopupToggleTests
     });
 
     [Fact]
-    public void SavedSearchSplitButtonRendersBothActions() => WithArchive(async fixture =>
+    public void SavedSearchSplitButtonRendersBothActions()
     {
-        MainWindow window = fixture.Window;
-        var savedSearches = window.ArchivePage.FindControl<SplitButton>("ArchiveSavedSearches")!;
-        await BooruTestSupport.WaitAsync(() =>
+        ResourceId thread = new("fixture", "board", "100");
+        const string title = "Saved search fixture";
+        WithArchive(async fixture =>
         {
-            fixture.Layout();
-            return savedSearches.IsAttachedToVisualTree() && savedSearches.IsEffectivelyVisible
-                && savedSearches.IsEffectivelyEnabled && savedSearches.Bounds.Width > 0;
-        }, "the Archive saved-search split button");
-        var search = Find<SearchBox>(window, "ArchiveSearchText");
-        Assert.True(search.Focus(NavigationMethod.Tab));
-        int tabStops = window.GetVisualDescendants().OfType<Control>().Count(control => control.IsTabStop && control.IsEffectivelyVisible);
-        for (int i = 0; i < tabStops && !savedSearches.IsKeyboardFocusWithin; i++)
-            Press(fixture, new KeyGesture(Key.Tab));
-        Assert.True(savedSearches.IsKeyboardFocusWithin, FocusState(window, savedSearches));
-        Press(fixture, new KeyGesture(Key.F4));
-        Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, savedSearches);
-        PopupContentAssertions.ContainsText(presenter, CommandCatalog.Label("archive.saved-searches.save-current"));
-        PopupContentAssertions.ContainsText(presenter, CommandCatalog.Label("archive.saved-searches.open-manager"));
-    });
+            MainWindow window = fixture.Window;
+            ArchivePage page = window.ArchivePage;
+            DesktopSessionHost host = window.SessionHost;
+            CancellationToken token = BooruComponentDispatcher.Cancellation;
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.True(window.ReadStartupTimingGates().RestoreCompleted);
+            Assert.True(host.CatalogReadable);
+            Assert.False(page.IsFilenameSearchOpen);
+            await BooruTestSupport.WaitAsync(() => !page.IsBusy && !page.IsSearchLoading, "Archive navigation settled");
+            Assert.True(await page.ApplySearchSpecAsync(new ArchiveSearchSpec(title).WithScope(ArchiveSearchScope.Title), token));
+            var results = Find<DataGrid>(window, "ArchiveThreadTable");
+            Assert.Equal(thread, Assert.Single(results.ItemsSource!.Cast<ArchiveThreadRow>()).Summary.Id);
+            Assert.True(page.CanSaveCurrentSearch);
+
+            var toolbar = Find<ActionToolBar>(window, "ArchiveResultActions");
+            var savedSearches = Assert.IsType<SplitButton>(page.FindControl<SplitButton>("ArchiveSavedSearches"));
+            ToolbarLayoutSet original = ToolbarCustomization.Current;
+            ToolbarLayout layout = ToolbarLayout.Default with
+            {
+                Items = [new("archive.results.saved-searches", ToolbarPlacement.Bar, Pinned: true)]
+            };
+            try
+            {
+                // Test the direct split action via the same placement preference as the toolbar customizer.
+                ToolbarCustomization.Load(original.With("ArchiveResultActions", layout).Format());
+                fixture.Layout();
+                Assert.False(ActionToolBar.IsOmitted(savedSearches));
+                Assert.False(toolbar.IsInOverflow(savedSearches));
+                Assert.True(savedSearches.IsAttachedToVisualTree());
+                Assert.True(toolbar.IsVisualAncestorOf(savedSearches));
+                Assert.True(savedSearches.IsEffectivelyVisible);
+                Assert.True(savedSearches.IsEffectivelyEnabled);
+                Assert.True(savedSearches.Bounds.Width > 0 && savedSearches.Bounds.Height > 0);
+                Assert.True(savedSearches.Focusable && savedSearches.IsTabStop);
+
+                var search = Find<SearchBox>(window, "ArchiveSearchText");
+                Assert.True(search.Focus(NavigationMethod.Tab));
+                int tabStops = window.GetVisualDescendants().OfType<Control>().Count(control => control.IsTabStop && control.IsEffectivelyVisible);
+                for (int i = 0; i < tabStops && !savedSearches.IsKeyboardFocusWithin; i++)
+                    Press(fixture, new KeyGesture(Key.Tab));
+                Assert.True(savedSearches.IsKeyboardFocusWithin, FocusState(window, savedSearches));
+                Press(fixture, new KeyGesture(Key.F4));
+                Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, savedSearches);
+                MenuItem save = page.SaveCurrentSearchMenuItem;
+                MenuItem open = page.OpenSavedSearchesMenuItem;
+                Assert.Equal(new[] { save, open }, presenter.GetVisualDescendants().OfType<MenuItem>().ToArray());
+                Assert.True(save.IsEffectivelyEnabled);
+                Assert.True(open.IsEffectivelyEnabled);
+                PopupContentAssertions.ContainsText(presenter, CommandCatalog.Label("archive.saved-searches.save-current"));
+                PopupContentAssertions.ContainsText(presenter, CommandCatalog.Label("archive.saved-searches.open-manager"));
+                if (!save.IsFocused) Press(fixture, new KeyGesture(Key.Down));
+                Assert.Same(save, window.FocusManager?.GetFocusedElement());
+                Press(fixture, new KeyGesture(Key.Down));
+                Assert.Same(open, window.FocusManager?.GetFocusedElement());
+                Press(fixture, new KeyGesture(Key.Escape));
+                Assert.False(savedSearches.Flyout!.IsOpen);
+            }
+            finally { ToolbarCustomization.Load(original.Format()); }
+        }, async profile =>
+        {
+            CancellationToken token = BooruComponentDispatcher.Cancellation;
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease, token);
+            await catalog.CaptureAsync(new CapturedThreadSnapshot(thread, "https://fixture.invalid/thread/100", title,
+                ThreadSourceState.Archived, DateTimeOffset.UtcNow, Path.Combine(profile, "media"),
+                [new CapturedPost("100", 0, PostFieldPresence.Html, Html: "<p>Saved search fixture post.</p>")]), token);
+        });
+    }
 
     [Fact]
     public void ArchiveFilterOpenerAndShortcutCloseTheSurfaceAndFocusTheResults() => WithArchive(fixture =>
@@ -538,7 +605,7 @@ public sealed class ArchiveReaderPopupToggleTests
         return Task.CompletedTask;
     });
 
-    private static void WithArchive(Func<DownloadWindowFixture, Task> test) => DownloadWindowFixture.Run(async fixture =>
+    private static void WithArchive(Func<DownloadWindowFixture, Task> test, Func<string, Task>? seed = null) => DownloadWindowFixture.Run(async fixture =>
     {
         PopupEscape.Install();
         ShortcutBindingsSection before = ShortcutService.CurrentSection;
@@ -558,7 +625,7 @@ public sealed class ArchiveReaderPopupToggleTests
             await test(fixture);
         }
         finally { ShortcutService.Publish(before); }
-    }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+    }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), seed: seed);
 
     private static async Task<ArchivePage> OpenReader(DownloadWindowFixture fixture, bool large)
     {

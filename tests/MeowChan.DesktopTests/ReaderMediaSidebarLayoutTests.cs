@@ -564,13 +564,14 @@ public sealed class ReaderMediaSidebarLayoutTests
         void Layout()
         {
             window.UpdateLayout();
-            Assert.Equal(((MediaCompactHeader)view.HeaderRow).UsesSingleRow ? 32 : 48, view.HeaderRow.Bounds.Height);
+            double headerHeight = SidePanelDesignTests.ExpectedCompactHeaderHeight((MediaCompactHeader)view.HeaderRow);
+            Assert.Equal(headerHeight, view.HeaderRow.Bounds.Height);
             Assert.Equal(height, view.Bounds.Height);
-            // Fable §2.1: “Höhe 40 DIP (4 + 32 + 4)” (56 DIP with a second line).
+            // Fable §2.1: 4 DIP above and below the header, plus the 8 DIP gap to the card.
             Assert.Equal(view.Padding.Top + 4, view.HeaderRow.TranslatePoint(default, view)!.Value.Y);
             Control details = view.Details;
             double detailsHeight = details.IsVisible ? details.Bounds.Height + details.Margin.Top : 0;
-            Assert.Equal(height - view.Padding.Top - view.Padding.Bottom - view.HeaderRow.Bounds.Height - 16 - detailsHeight, view.Card.Bounds.Height, 1);
+            Assert.Equal(height - view.Padding.Top - view.Padding.Bottom - headerHeight - 16 - detailsHeight, view.Card.Bounds.Height, 1);
         }
         try
         {
