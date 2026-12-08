@@ -90,6 +90,11 @@ internal static class W5DownloadChecks
                 Require(app.Transport.EightKunThreadRequests == 1 && app.Transport.EightKunCatalogRequests == 1,
                     "The 8kun single-page catalog initiated another request.");
                 Program.CaptureWindow(initial, "w5-s-8kun-one-page.png");
+
+                TabControl downloadsTabs = initial.FindControl<TabControl>("DownloadsTabs")!;
+                downloadsTabs.SelectedIndex = 1;
+                await RequireLocalFileCheckHiddenAsync(initial, pointer, "BoardsDataGrid", item => item is BoardRow row && row.Url == BoardUrl);
+                downloadsTabs.SelectedIndex = 0;
             }
 
             await DownloadSessionChecks.CloseNormallyAsync(initial);
@@ -122,22 +127,28 @@ internal static class W5DownloadChecks
                 await Program.WaitUntilAsync(() => current.UrlList.Any(row => row.Url == OnceUrl
                     && row.Snapshot.Work is { ArchiveOnce: false } && row.CompletedMedia == 1 && row.Active == 0)
                     && Button(current, "AddUrlButton").IsEnabled);
+                await RequireLocalFileCheckHiddenAsync(current, pointer, "ThreadsDataGrid", item => item is ThreadRow row && row.Url == OnceUrl);
                 string original = StorageLayout.GetMediaPath(config.DownloadPath, "4chan", "g", "123", "777", ".png");
                 byte[] originalBytes = await File.ReadAllBytesAsync(original);
                 var requests = CountRequests(app.Transport);
-                await CheckLocalFileAsync(current, pointer, onceVerified: true);
+                using CancellationTokenSource checkDeadline = new(Deadline);
+                ArchiveLocalFileCheckResult intact = await current.SessionHost.CheckArchiveLocalFilesAsync(id, null, checkDeadline.Token);
+                Require(intact is { Verified: 1, Missing: 0, Damaged: 0, Unverifiable: 0, InTrash: 0, UnavailableLocations: 0 },
+                    "The local check did not verify the intact original.");
                 Require((await File.ReadAllBytesAsync(original)).SequenceEqual(originalBytes),
                     "The local check changed the verified original.");
                 byte[] changed = originalBytes.ToArray();
                 changed[^1] ^= 0x01;
                 await File.WriteAllBytesAsync(original, changed);
-                await CheckLocalFileAsync(current, pointer, onceVerified: false);
+                ArchiveLocalFileCheckResult damaged = await current.SessionHost.CheckArchiveLocalFilesAsync(id, null, checkDeadline.Token);
+                Require(damaged is { Verified: 0, Missing: 0, Damaged: 1, Unverifiable: 0, InTrash: 0, UnavailableLocations: 0 },
+                    "The local check did not identify the damaged original.");
                 Require((await File.ReadAllBytesAsync(original)).SequenceEqual(changed),
                     "The local check altered the deliberately damaged fixture file.");
                 Require(CountRequests(app.Transport) == requests,
                     "The read-only integrity check contacted the provider.");
             }
-            Console.WriteLine($"SMOKE W5: native AH review and submit, AG conflict and close/reopen, S last-page separation and T read-only outcomes passed. Cumulative requests: one-time thread {app.Transport.ArchiveThreadRequests}, other thread {app.Transport.OtherThreadRequests}, catalog {app.Transport.CatalogRequests}, media {app.Transport.MediaRequests}.");
+            Console.WriteLine($"SMOKE W5: native AH review and submit, AG conflict and close/reopen, S last-page separation, hidden T menu entries and read-only outcomes passed. Cumulative requests: one-time thread {app.Transport.ArchiveThreadRequests}, other thread {app.Transport.OtherThreadRequests}, catalog {app.Transport.CatalogRequests}, media {app.Transport.MediaRequests}.");
         }
         finally
         {
@@ -223,30 +234,24 @@ internal static class W5DownloadChecks
         }
     }
 
-    private static async Task CheckLocalFileAsync(MainWindow window, MediaNativeInput pointer, bool onceVerified)
+    private static async Task RequireLocalFileCheckHiddenAsync(MainWindow window, MediaNativeInput pointer, string gridName,
+        Func<object?, bool> matchesRow)
     {
-        DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
-        ThreadRow row = window.UrlList.Single(item => item.Url == OnceUrl);
+        DataGrid grid = window.FindControl<DataGrid>(gridName)!;
+        bool IsTarget(DataGridRow row) => row.IsEffectivelyVisible && matchesRow(row.DataContext);
         await Program.WaitUntilAsync(() => !window.SessionRowsApplying
-            && grid.GetVisualDescendants().OfType<DataGridRow>()
-                .Any(item => item.IsEffectivelyVisible && ReferenceEquals(item.DataContext, row)));
-        DataGridRow target = grid.GetVisualDescendants().OfType<DataGridRow>()
-            .First(item => item.IsEffectivelyVisible && ReferenceEquals(item.DataContext, row));
+            && grid.GetVisualDescendants().OfType<DataGridRow>().Any(IsTarget));
+        DataGridRow target = grid.GetVisualDescendants().OfType<DataGridRow>().First(IsTarget);
         await pointer.RightClickAsync(target, new Point(24, target.Bounds.Height / 2));
         await Program.WaitUntilAsync(() => grid.ContextMenu?.IsOpen == true);
-        MenuItem check = grid.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "archive.check-local-files"));
-        await pointer.ClickAsync(check);
-        await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<ArchiveLocalFileCheckDialog>().Any(dialog => dialog.IsVisible));
-        var dialog = window.OwnedWindows.OfType<ArchiveLocalFileCheckDialog>().Single(item => item.IsVisible);
-        TextBlock result = ByName<TextBlock>(dialog, "ArchiveLocalFilesStatus");
-        Button finish = ByName<Button>(dialog, "ArchiveLocalFilesFinish");
-        await Program.WaitUntilAsync(() => pointer.HasInputFocus(dialog) && finish.IsFocused,
-            () => $"The local file check did not take native Close/Cancel focus (active: {dialog.IsActive}, button: {finish.IsFocused}).");
-        string expected = Texts.T("archive.localCheck.summary", onceVerified ? 1 : 0, 0, onceVerified ? 0 : 1, 0, 0, 0);
-        await Program.WaitUntilAsync(() => result.Text == expected, () => "Expected " + expected + ", got " + result.Text);
-        Program.CaptureWindow(dialog, onceVerified ? "w5-t-intact.png" : "w5-t-damaged.png");
-        await pointer.ClickButtonAsync(finish);
-        await Program.WaitUntilAsync(() => !dialog.IsVisible && pointer.OwnerHasInputFocus());
+        ContextMenu menu = grid.ContextMenu!;
+        MenuItem[] actions = menu.Items.OfType<MenuItem>().ToArray();
+        Require(ReferenceEquals(grid.SelectedItem, target.DataContext) && actions.Any(item => Equals(item.Tag, "thread.details")),
+            $"The {gridName} context menu did not open for the fixture row.");
+        Require(!actions.Any(item => Equals(item.Tag, "archive.check-local-files")),
+            $"The {gridName} context menu still offers the local file check.");
+        menu.Close();
+        await Program.WaitUntilAsync(() => !menu.IsOpen && pointer.OwnerHasInputFocus());
     }
 
     private static async Task IntakeActionAsync(MainWindow window, MediaNativeInput pointer, string automationId)
@@ -306,8 +311,6 @@ internal static class W5DownloadChecks
     private static Button Button(MainWindow window, string name) => window.FindControl<Button>(name)!;
     private static T ById<T>(Control scope, string id) where T : Control => scope.GetVisualDescendants().OfType<T>()
         .Single(control => AutomationProperties.GetAutomationId(control) == id);
-    private static T ByName<T>(Control scope, string name) where T : Control => scope.GetVisualDescendants().OfType<T>()
-        .Single(control => control.Name == name);
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);

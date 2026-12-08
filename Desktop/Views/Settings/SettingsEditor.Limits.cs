@@ -191,7 +191,7 @@ public partial class SettingsEditor
             MediaTrashPolicy.DefaultWarning, MediaTrashPolicy.MinWarning, MediaTrashPolicy.MaxWarning,
             config => config.MediaTrashWarning, (config, value) => config.MediaTrashWarning = value,
             "settings.unitPercent", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
-        // Rows per page of the four archive/media dialogs (filename search, hash search, conflicts, local file check).
+        // Rows per page of filename search, hash search and media alternatives.
         AddCatalogLimitRow(nameof(Config.FilenameSearchPageSize), "budgets.filenameSearchPageSize",
             Config.FilenameSearchPageSizeDefault, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum,
             config => config.FilenameSearchPageSize, (config, value) => config.FilenameSearchPageSize = value,
@@ -203,10 +203,6 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.MediaConflictsPageSize), "budgets.mediaConflictsPageSize",
             Config.MediaConflictsPageSizeDefault, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum,
             config => config.MediaConflictsPageSize, (config, value) => config.MediaConflictsPageSize = value,
-            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
-        AddCatalogLimitRow(nameof(Config.ArchiveLocalFileCheckPageSize), "budgets.archiveLocalFileCheckPageSize",
-            Config.ArchiveLocalFileCheckPageSizeDefault, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum,
-            config => config.ArchiveLocalFileCheckPageSize, (config, value) => config.ArchiveLocalFileCheckPageSize = value,
             host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         // Local photo similarity index (pHash, Zuschnitt B): defaults and bounds follow phash-api-2026-12-06.
         AddCatalogToggleRow(nameof(Config.PhotoHashEnabled), "budgets.photoHashEnabled", defaultValue: false,

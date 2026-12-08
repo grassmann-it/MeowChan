@@ -76,7 +76,6 @@ internal static class CommandLabelCatalog
         ("command.thread.details", "Show details", "Details anzeigen"),
         ("command.inspector.close", "Close details", "Details schließen"),
         ("command.watch.check", "Check now", "Jetzt prüfen"),
-        ("command.archive.check-local-files", "Check local files…", "Lokale Dateien prüfen…"),
         ("command.watch.retry-media", "Retry missing media", "Fehlende Medien laden"),
         ("command.rules.edit-scope", "Media rules…", "Medienregeln…"),
         ("command.board.filters", "Thread filters…", "Threadfilter…"),

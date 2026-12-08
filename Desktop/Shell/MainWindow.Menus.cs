@@ -157,9 +157,6 @@ public partial class MainWindow
             AddCheck("watch.retry-media", frozen.Retriable, retry: true);
             AddStorageConfirmation();
         }
-        if (frozen.WatchIds.Length == 1)
-            Add("archive.check-local-files", () => OpenActions.Start(() => OpenArchiveLocalFileCheckAsync(frozen.Lead, grid),
-                "archive.check-local-files"));
         if (!frozen.Boards) AddUserPriorityMenus(builder, ready);
         Add("rules.edit-scope", () => EditFrozenRules(frozen.Lead));
         builder.Section();

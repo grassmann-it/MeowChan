@@ -334,9 +334,8 @@
   restarts. A fresh receipt can skip rereading an unchanged original. Under
   **Settings → Downloads**, set the receipt lifetime (default 72 hours, range
   1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600).
-  Expiry alone does not schedule a check. **Check local files…** works
-  independently of receipts. On Linux, receipts are issued for files on local
-  filesystems with fine-grained timestamps and only while no process holds the
+  Expiry alone does not schedule a check. On Linux, receipts are issued for files
+  on local filesystems with fine-grained timestamps and only while no process holds the
   file open for writing; network and FUSE filesystems and macOS keep hashing.
   On the first start after an upgrade, files MeowChan has already verified and
   whose size matches the manifest get a provisional receipt without being read;
@@ -345,13 +344,12 @@
 
 - **Fewer checks of unchanged media**
   Saved files on ended or paused threads are checked fully when a change is
-  detected or a check is requested.
+  detected or the files are exported.
 
   **Check saved media from ended threads only when changed** (on by default)
   checks file metadata only occasionally for ended threads and paused,
-  unwatched or unreachable sources. A detected change, a manual check or an
-  export still triggers a full check; turning it off restores the previous
-  background check schedule.
+  unwatched or unreachable sources. A detected change or an export triggers a
+  full check. Turning it off restores the previous background check schedule.
 
 - **Background disk-read budgets**
   Limit disk reads for background verification, folder hashing and similarity
@@ -359,8 +357,8 @@
 
   Background rechecks of saved files are capped by a read budget in MiB per
   minute in addition to the files-per-minute rate (default 64 MiB/min, range
-  1–256). Receipt checks, archive local file checks and the storage check share
-  this budget, and it applies within large files too. Background folder hashing
+  1–256). Receipt checks and the storage check share this budget. It applies
+  within large files too. Background folder hashing
   of media folders and optional local photo similarity indexing share their own
   budget (default 64 MiB/min, range 1–4096); gallery and manual folder requests
   read at full speed. Downloads, repairs and retries are not limited by either

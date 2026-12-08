@@ -173,7 +173,6 @@ public partial class MainWindow
         _archivePage.ReadParkedMedia = _session.ReadThreadParkedMediaAsync;
         _archivePage.ReadArchiveMediaInventoryAsync = (directories, token) =>
             ArchiveThreadMediaInventory.ReadAsync(directories, token, _session.OpenMediaManifestAsync);
-        _archivePage.CheckLocalFiles = OpenArchiveLocalFileCheckAsync;
         _archivePage.PlaybackGate = _playbackGate;
         _archivePage.AttachTransferImport(_session);
         _archivePage.AttachTransferExport(_session);

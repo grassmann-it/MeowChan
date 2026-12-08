@@ -13,6 +13,8 @@ internal static class DesktopFeatureFlags
 
     internal static bool MarketplaceEnabled => TestOverride.Value?.Marketplace ?? MarketplaceShipped;
     internal static bool LocalTaggerEnabled => TestOverride.Value?.LocalTagger ?? Enabled("MEOWCHAN_ENABLE_LOCAL_TAGGER");
+    // Keep the manual archive dialog available for development after the 1.2.0 release.
+    internal static bool ArchiveLocalFileCheckEnabled => false;
 
     private static bool Enabled(string variable) =>
         Environment.GetEnvironmentVariable(variable) is { } value &&

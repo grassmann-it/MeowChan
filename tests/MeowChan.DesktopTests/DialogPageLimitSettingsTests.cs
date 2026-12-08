@@ -16,7 +16,7 @@ namespace MeowChan.DesktopTests;
 
 // Dialog page sizes as settings (Config.DialogPageLimits): the four archive/media dialogs honor the
 // configured rows-per-page, the profile carries defaults/clamps through every copy path, the settings
-// page registers the four rows and every language pack translates them. No database or native UI PASS claim.
+// page registers the three visible rows and every language pack translates them.
 [Collection("Localization")]
 public sealed class DialogPageLimitSettingsTests : IDisposable
 {
@@ -25,7 +25,6 @@ public sealed class DialogPageLimitSettingsTests : IDisposable
         "budgets.filenameSearchPageSize", "budgets.filenameSearchPageSizeHint",
         "budgets.mediaHashSearchPageSize", "budgets.mediaHashSearchPageSizeHint",
         "budgets.mediaConflictsPageSize", "budgets.mediaConflictsPageSizeHint",
-        "budgets.archiveLocalFileCheckPageSize", "budgets.archiveLocalFileCheckPageSizeHint",
     ];
     private static readonly string Hash = new('a', 64);
     private readonly string _previousLanguage = Texts.Language;
@@ -251,7 +250,7 @@ public sealed class DialogPageLimitSettingsTests : IDisposable
     }
 
     [Fact]
-    public void SettingsEditorRegistersAllFourDialogPageLimitRows() => BooruComponentDispatcher.Run(() =>
+    public void SettingsEditorRegistersVisibleDialogPageLimitRows() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory directory = new();
@@ -264,7 +263,6 @@ public sealed class DialogPageLimitSettingsTests : IDisposable
                 ("FilenameSearchPageSizeInput", "budgets.filenameSearchPageSize", 100m),
                 ("MediaHashSearchPageSizeInput", "budgets.mediaHashSearchPageSize", 100m),
                 ("MediaConflictsPageSizeInput", "budgets.mediaConflictsPageSize", 100m),
-                ("ArchiveLocalFileCheckPageSizeInput", "budgets.archiveLocalFileCheckPageSize", 50m),
             ];
             foreach ((string id, string key, decimal value) in rows)
             {
@@ -273,6 +271,8 @@ public sealed class DialogPageLimitSettingsTests : IDisposable
                 Assert.Equal((10m, 500m, value), (input.Minimum, input.Maximum, input.Value));
                 Assert.Equal(Texts.T(key), AutomationProperties.GetName(input));
             }
+            Assert.DoesNotContain(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+                control => AutomationProperties.GetAutomationId(control) == "ArchiveLocalFileCheckPageSizeInput");
         }
         finally { editor.EndLifetime(); }
     });
