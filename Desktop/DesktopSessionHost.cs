@@ -1052,7 +1052,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     }
 
     public bool IsPaused => Projection.IsPaused;
-    private bool _pauseTransitioning;
+    private volatile bool _pauseTransitioning;
     private bool _startupPauseAdmissionClosed;
     private Task? _earlyPauseRequest;
     private Exception? _earlyPauseFenceError;

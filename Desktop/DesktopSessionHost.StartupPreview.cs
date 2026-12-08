@@ -19,6 +19,8 @@ internal sealed partial class DesktopSessionHost
     private WarmstartStore? _downloadsWarmstartStore;
     private IDisposable? _downloadsWarmstartModel;
     private Task _downloadsWarmstartRead = Task.CompletedTask;
+    private long _downloadsReadyRevision;
+    private bool _legacyDownloadsCacheRetired;
     internal StartupPreviewSnapshot? StartupPreview => Volatile.Read(ref _startupPreview);
     internal DownloadsWarmstartSnapshot? StartupDownloadsWarmstart => Volatile.Read(ref _startupDownloadsWarmstart);
     internal bool CanRememberDownloadsWarmstart => _downloadsWarmstartStore != null && State == DesktopSessionState.Ready
@@ -37,7 +39,8 @@ internal sealed partial class DesktopSessionHost
             if (_state != DesktopSessionState.Starting || _startTask != null)
                 throw new InvalidOperationException("The startup display fixture must precede restoration.");
             Volatile.Write(ref _startupDownloadsWarmstart,
-                Config.SaveUrlsOnExit ? DownloadsWarmstartSection.Decode(payload, CancellationToken.None) : null);
+                Config.SaveUrlsOnExit && Config.WarmstartCacheLimitMiB > 0
+                    ? DownloadsWarmstartSection.Decode(payload, CancellationToken.None) : null);
         }
     }
 
@@ -104,10 +107,12 @@ internal sealed partial class DesktopSessionHost
     private void RetireLegacyDownloadsCache(string section, ProfileAdmissionToken admission)
     {
         if (section != DownloadsWarmstartSection.Name) return;
+        MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.warmstart-write", section);
+        if (_legacyDownloadsCacheRetired) return;
         try
         {
             new StartupPreviewStore(ProfileDirectory, _profileLease).DeleteAdmitted(admission);
-            if (_downloadsWarmstartStore is { } store) store.CheckpointPersisted -= RetireLegacyDownloadsCache;
+            _legacyDownloadsCacheRetired = true;
         }
         catch (Exception error) when (IsWarmstartCacheError(error))
         {
@@ -156,7 +161,8 @@ internal sealed partial class DesktopSessionHost
     private void OfferDownloadsWarmstart(DesktopSessionProjection projection)
     {
         if (_downloadsWarmstartStore is not { } store || projection.View.State != DesktopSessionState.Ready
-            || projection.IsStale || !Config.SaveUrlsOnExit) return;
+            || projection.IsStale || projection.Version != Volatile.Read(ref _downloadsReadyRevision)
+            || !Config.SaveUrlsOnExit) return;
         Config confirmed = Volatile.Read(ref _confirmedConfig) ?? Config;
         WarmstartBudget budget = WarmstartBudget.FromConfig(confirmed);
         int limit = (int)Math.Min(budget.CacheBytes, Math.Min(budget.SectionBytes, budget.MemoryBytes / 4));

@@ -35,7 +35,9 @@ internal sealed record DownloadsWarmstartView(int Segment, string Filter, Downlo
 internal sealed record DownloadsWarmstartSnapshot(DownloadsWarmstartView View,
     ImmutableArray<DownloadsWarmstartRow> Threads, ImmutableArray<DownloadsWarmstartRow> Boards);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, MaxDepth = 12, AllowDuplicateProperties = false)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, MaxDepth = 12,
+    AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(DownloadsWarmstartSnapshot))]
 [JsonSerializable(typeof(DownloadsWarmstartRow))]
 internal sealed partial class DownloadsWarmstartJson : JsonSerializerContext { }

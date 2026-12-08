@@ -364,6 +364,7 @@ internal sealed partial class DesktopSessionHost
                 };
             }
             // Lifecycle is authoritative at publication time, including shutdown accepted during a slow capture.
+            bool capturedReady = result.View.State == DesktopSessionState.Ready && !result.IsStale;
             lock (_lifecycle)
             {
                 if (_projectionClosed) return Projection;
@@ -375,6 +376,8 @@ internal sealed partial class DesktopSessionHost
                     && IsCurrentDownloadCompletionTracking(downloadTracking))
                     completed = downloadTracking.CommitCapture();
                 Volatile.Write(ref _published, result);
+                if (capturedReady && _state == DesktopSessionState.Ready)
+                    Volatile.Write(ref _downloadsReadyRevision, result.Version);
             }
             long elapsed = Stopwatch.GetTimestamp() - started;
             Interlocked.Increment(ref _captureCount);
