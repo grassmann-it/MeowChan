@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -35,10 +36,13 @@ internal sealed partial class GalleryViewer
     /// (no navigation pending, interaction available) and loaded tag data. While it is false the collapsed mode is read-only on purpose: the
     /// outgoing medium must not get a panel during a change, and a medium without tag data (revoked Booru access) has nothing to write to.
     /// </summary>
-    internal bool CanOpenTagInputNow => CanReopenTagInput && _tagNames != null && CanRequestFavorite;
+    internal bool CanOpenTagInputNow => CanReopenTagInput && _tagNames != null && CanRequestFavorite && !_detailsPending;
 
     private void InitializeTagInputButton()
     {
+        // The writing layer handles this shortcut before the regular panel key route.
+        AddHandler(KeyDownEvent, OnFreeTagPanelWritingKey, RoutingStrategies.Tunnel);
+        _nativeVideoOverlay.AddHandler(KeyDownEvent, OnFreeTagPanelWritingKey, RoutingStrategies.Tunnel);
         ToolTip.SetShowOnDisabled(_tagInputButton, true);
         _panelSlot.Children.Add(_tagInputButton);
         _tagInputButton.Click += (_, _) =>

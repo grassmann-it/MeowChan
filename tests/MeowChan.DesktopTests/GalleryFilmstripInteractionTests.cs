@@ -62,6 +62,8 @@ public sealed class GalleryFilmstripInteractionTests
     public void QuickTagLoupeRoundTripAfterCollapsingThePanelTargetsTheNewMediumAndDisposesTheOldController(
         bool useKeyboard) => WithGalleryShell(800, 600, async (main, session, viewer) =>
     {
+        await BooruTestSupport.WaitAsync(() => viewer.CurrentEntry != null && viewer.TagsButton.IsEnabled,
+            "first medium and its tags loaded");
         GalleryEntry first = viewer.CurrentEntry!;
         Assert.NotNull(first);
 
@@ -75,19 +77,29 @@ public sealed class GalleryFilmstripInteractionTests
         Assert.Equal(first.EntryKey, oldController.Entry.EntryKey);
         QuickTagSurface oldSurface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
         Assert.True(oldSurface.IsEffectivelyVisible && oldSurface.IsAttachedToVisualTree());
+        Assert.True(viewer.IsContextOverPicture);
+        Assert.True(oldController.Session.Ready);
         CancellationToken oldWriteToken = oldController.WriteToken;
         RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
         if (useKeyboard)
+        {
+            Assert.True(oldSurface.Input.IsKeyboardFocusWithin);
             Press(main, Key.T, PhysicalKey.T, primary | RawInputModifiers.Shift);
+        }
         else
-            viewer.CloseTagPanel();
+        {
+            Button close = Find<Button>(viewer, "GalleryReturnImage");
+            Assert.True(close.IsEffectivelyVisible && close.IsEffectivelyEnabled);
+            Click(close);
+        }
         Settle(main);
 
         Assert.False(viewer.IsTagPanelOpen);
         Assert.Null(viewer.TagPanelController);
         Assert.False(oldSurface.IsAttachedToVisualTree());
         Assert.True(oldWriteToken.IsCancellationRequested);
+        Assert.False(oldController.Session.Ready);
         Assert.True(viewer.IsTagMode, "Free Tag mode must survive collapsing its overlay panel.");
         Assert.True(viewer.CanReopenTagInput, "Way back to tag input must remain available.");
 
@@ -99,20 +111,18 @@ public sealed class GalleryFilmstripInteractionTests
         GalleryEntry second = viewer.CurrentEntry!;
         Assert.Null(viewer.TagPanelController);
         Assert.True(viewer.IsTagMode);
+        await BooruTestSupport.WaitAsync(() => viewer.CanOpenTagInputNow, "tag input available on second medium");
+        Settle(main);
 
-        // 4. Reopen Tag input via the platform's media.tags.edit shortcut or the tag-input button.
+        // Reopen Tag input via the platform's media.tags.edit shortcut or the tag-input button.
         if (useKeyboard)
         {
             Press(main, Key.T, PhysicalKey.T, primary | RawInputModifiers.Shift);
         }
         else
         {
-            Assert.True(viewer.CanOpenTagInputNow, "CanOpenTagInputNow must be true on second medium.");
-            if (viewer.TagInputButton.IsEffectivelyVisible)
-                Click(viewer.TagInputButton);
-            else
-                Assert.True(viewer.ReopenTagInput());
-            Settle(main);
+            Assert.True(viewer.TagInputButton.IsEffectivelyVisible && viewer.TagInputButton.IsEffectivelyEnabled);
+            Click(viewer.TagInputButton);
         }
 
         await BooruTestSupport.WaitAsync(() => viewer.IsTagPanelOpen && viewer.TagPanelController != null,
@@ -120,8 +130,11 @@ public sealed class GalleryFilmstripInteractionTests
         Settle(main);
 
         Assert.Empty(viewer.GetGalleryVisualDescendants().OfType<BottomDockHost>());
-        Assert.NotSame(oldController, viewer.TagPanelController);
-        Assert.Equal(second.EntryKey, viewer.TagPanelController!.Entry.EntryKey);
+        GalleryTagPanelController newController = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
+        Assert.NotSame(oldController, newController);
+        Assert.Equal(second.EntryKey, newController.Entry.EntryKey);
+        CancellationToken newWriteToken = newController.WriteToken;
+        Assert.False(newWriteToken.IsCancellationRequested);
         QuickTagSurface newSurface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
         Assert.True(newSurface.IsEffectivelyVisible && newSurface.IsAttachedToVisualTree());
         Assert.True(newSurface.Input.IsKeyboardFocusWithin,
@@ -129,7 +142,7 @@ public sealed class GalleryFilmstripInteractionTests
 
         // Writing a tag now targets ONLY Medium 2, never Medium 1, and does not advance any queue.
         string tagName = useKeyboard ? "quick_tag_key_second" : "quick_tag_mouse_second";
-        await newSurface.Session.AddAsync(tagName);
+        await newSurface.Session.AddAsync(tagName, newWriteToken);
         Settle(main);
 
         PrivateTagStoreSnapshot snapshot = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);

@@ -176,7 +176,7 @@ internal sealed partial class GalleryViewer
         }
         _tagController = controller;
         _tagSurface = surface;
-        surface.CanEditTarget = () => _tagPanelOpen && !_detailsPending && _entry is { } current
+        surface.CanEditTarget = () => ReferenceEquals(_tagSurface, surface) && _tagPanelOpen && !_detailsPending && _entry is { } current
             && controller.Entry.EntryKey == current.EntryKey && AllowsMedia?.Invoke(current) != false;
         if (_tagging != null) CoupleTaggingPanel(surface, controller); // the tagging mode's undo and stamp (PT3)
         if (!_detailsPending) ShowUnavailableReason(controller.UnavailableReason);
@@ -763,6 +763,17 @@ internal sealed partial class GalleryViewer
         Dispatcher.UIThread.Post(() => { if (!_detailsPending && ReferenceEquals(surface, _tagSurface)) surface.Refresh(); });
     }
 
+    // In free Tag mode this chord closes the panel even when the editor has focus. Text and IME input retain priority.
+    private void OnFreeTagPanelWritingKey(object? sender, KeyEventArgs e)
+    {
+        if (!_freeTagMode || _helpOpen || IsFavoriteConfirmOpen || IsPictureOnlySlideshow || !OwnsTagWritingKeys(e.Source)
+            || !ShortcutService.Current.Matches(e, "media.tags.edit", _shortcutContext)) return;
+        if (sender is not Control owner || !CanRouteGalleryShortcut(owner, e) || QuickTagFieldOwnsKey(e)
+            || TagKeyScope.ChipOwnsCharacter(e, ShortcutService.Current.Platform)) return;
+        e.Handled = true;
+        CloseTagPanel();
+    }
+
     /// <summary>
     /// Routes the keys of the tag panel's commands (rebindable) while it is open, wherever the focus is. A key in a text field stays
     /// with the field (CommandBindings.Matches leaves it), so the surface's own routing handles those. Returns true when handled.
@@ -770,16 +781,24 @@ internal sealed partial class GalleryViewer
     private bool RouteTagPanelKey(KeyEventArgs e)
     {
         if (!_tagPanelOpen || _tagSurface is not { } surface || e.Handled) return false;
+        if (!_detailsPending && _threadSection?.Input.IsComposing != true && ShortcutService.Current.Matches(e, QuickTagCommands.ThreadSection))
+        { OnTagThreadSectionRequested(); e.Handled = true; return true; }
+        if (_freeTagMode)
+        {
+            if (CommandBindings.Matches(e, "media.tags.edit")) { CloseTagPanel(); e.Handled = true; return true; }
+        }
+        else if (CommandBindings.Matches(e, "media.tags.edit"))
+        {
+            surface.FocusFieldWithoutScrolling();
+            e.Handled = true;
+            return true;
+        }
         if (_detailsPending)
         {
-            if (CommandBindings.Matches(e, "media.tags.edit")) { surface.FocusFieldWithoutScrolling(); e.Handled = true; }
-            else if (CommandBindings.Matches(e, QuickTagCommands.Next)) { Move(1); e.Handled = true; }
+            if (CommandBindings.Matches(e, QuickTagCommands.Next)) { Move(1); e.Handled = true; }
             else if (CommandBindings.Matches(e, QuickTagCommands.Previous)) { Move(-1); e.Handled = true; }
             return e.Handled;
         }
-        if (_threadSection?.Input.IsComposing != true && ShortcutService.Current.Matches(e, QuickTagCommands.ThreadSection))
-        { OnTagThreadSectionRequested(); e.Handled = true; return true; }
-        if (CommandBindings.Matches(e, "media.tags.edit")) { surface.FocusFieldWithoutScrolling(); e.Handled = true; return true; }
         if (RouteGalleryStampKey(e)) return true;
         foreach (string id in GalleryTagPanelCommands.Handled)
         {
