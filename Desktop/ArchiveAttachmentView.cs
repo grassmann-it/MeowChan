@@ -176,7 +176,11 @@ public sealed class ArchiveAttachmentView : UserControl
         base.OnPropertyChanged(change);
         if (change.Property == LoadingSuspendedProperty)
         {
-            if (change.NewValue is true) CancelPendingLoad();
+            if (change.NewValue is true)
+            {
+                GetValue(HoverEnlargeProperty)?.Leave(this);
+                CancelPendingLoad();
+            }
             else if (_visible) _ = LoadAsync();
         }
         if (change.Property == IsVisibleProperty && change.NewValue is false) SetViewportVisible(false);

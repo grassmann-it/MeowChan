@@ -68,6 +68,7 @@ public partial class MainWindow
             DownloadsWatcherFindingGrid.DismissLargePreview();
             RenderDownloadsWatcherInspector();
         }
+        _archivePage?.RevokeReaderHoverContent();
         _mediaPage?.SetBooruPreviewPolicy(policy);
         SetBooruFilmstripPreviewPolicy(policy);
         RefreshSimilarPhotosPreviewPresentation();

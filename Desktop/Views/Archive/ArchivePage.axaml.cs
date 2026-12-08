@@ -1230,6 +1230,10 @@ public partial class ArchivePage : UserControl
             LoadSized = (maximumWidth, maximumHeight, cancellationToken) => Load(maximumWidth, maximumHeight, keep: false, cancellationToken),
             LoadStripThumbnail = (maximumWidth, maximumHeight, cancellationToken) => Load(maximumWidth, maximumHeight, keep: true, cancellationToken, small: true),
             ResolveEntry = ResolveAsync,
+            AllowsHoverPreview = () => _revealedPosts.Contains(postId) || !PostFilterConceals(post),
+            CheckHoverContentOnWorker = BooruMediaIdentity.IsProviderNamespace(resource)
+                ? () => BooruMediaIdentity.IsBooruThread(resource) && ReaderHoverPrivacy?.Invoke(resource) == true
+                : null,
             OpenPreview = () => OpenActions.Start(async () =>
             {
                 if (_ended || _lifetime.IsCancellationRequested || IsReaderDialogOpen || _busy || !_available) return;

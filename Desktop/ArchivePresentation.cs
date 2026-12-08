@@ -94,6 +94,8 @@ internal sealed class ArchiveAttachmentNotSavedException(string key) : IOExcepti
 internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
 {
     internal Action? RetryMediaRead { get; init; }
+    internal Func<bool>? AllowsHoverPreview { get; init; }
+    internal Func<bool>? CheckHoverContentOnWorker { get; init; }
     public Func<bool>? FavoriteAvailable { get; set; }
     public Func<bool>? IsFavorite { get; set; }
     public Func<Task>? ToggleFavoriteAsync { get; set; }

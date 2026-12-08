@@ -473,6 +473,7 @@ public partial class SettingsEditor
         string upscale = SelectedGalleryFitUpscale?.Value ?? (_config.GalleryFitUpscaleLimited ? "Limited" : "Unlimited");
         RefreshReaderChoices(date, spoilers, upscale, SelectedReaderColorScheme?.Value ?? _config.ReaderColorScheme);
         RefreshMediaSidebarSideChoices(SelectedReaderMediaSidebarSide?.Value ?? _config.ReaderMediaSidebarSide);
+        RefreshReaderHoverVideoMode(SelectedReaderHoverVideoIntervalMode?.Value ?? _config.ReaderHoverVideoIntervalMode);
         RefreshMediaSidebarScopeChoices(SelectedReaderMediaSidebarScope?.Value ?? _config.ReaderMediaSidebarScope);
         RefreshMediaSidebarInfoChoices(SelectedMediaSidebarInfo?.Value ?? (_config.SidebarFactsVisible ? "Always" : "Off"));
         RefreshMediaClickChoices(SelectedReaderMediaClick?.Value ?? ReaderMediaClickRules.ToKey(_config.EffectiveReaderMediaClick));
@@ -522,6 +523,16 @@ public partial class SettingsEditor
         ReaderTextlessLargeImages = config.ReaderTextlessLargeImages;
         ReaderFocusedMediaEnlarge = config.ReaderFocusedMediaEnlarge;
         ReaderHoverEnlarge = config.ReaderHoverEnlarge;
+        ReaderHoverVideoAutoplay = config.ReaderHoverVideoAutoplay;
+        RefreshReaderHoverVideoMode(config.ReaderHoverVideoIntervalMode);
+        ReaderHoverVideoDelayMs = config.ReaderHoverVideoDelayMs;
+        ResetNumber(ReaderHoverVideoDelayMsInput, config.ReaderHoverVideoDelayMs);
+        ReaderHoverVideoMaxFileMiB = config.ReaderHoverVideoMaxFileMiB;
+        ResetNumber(ReaderHoverVideoMaxFileMiBInput, config.ReaderHoverVideoMaxFileMiB);
+        ReaderHoverVideoMaxMegapixels = config.ReaderHoverVideoMaxMegapixels;
+        ResetNumber(ReaderHoverVideoMaxMegapixelsInput, config.ReaderHoverVideoMaxMegapixels);
+        ReaderHoverVideoInterval = config.ReaderHoverVideoInterval;
+        ResetNumber(ReaderHoverVideoIntervalInput, config.ReaderHoverVideoInterval);
         ReaderMediaSidebar = config.ReaderMediaSidebar;
         MediaSidebarInfoMaximumShare = config.MediaSidebarInfoMaximumShare;
         ResetNumber(MediaSidebarInfoMaximumShareInput, config.MediaSidebarInfoMaximumShare);
@@ -588,6 +599,16 @@ public partial class SettingsEditor
         candidate.ReaderTextlessLargeImages = ReaderTextlessLargeImages;
         candidate.ReaderFocusedMediaEnlarge = ReaderFocusedMediaEnlarge;
         candidate.ReaderHoverEnlarge = ReaderHoverEnlarge;
+        candidate.ReaderHoverVideoAutoplay = ReaderHoverVideoAutoplay;
+        candidate.ReaderHoverVideoIntervalMode = SelectedReaderHoverVideoIntervalMode?.Value ?? _config.ReaderHoverVideoIntervalMode;
+        candidate.ReaderHoverVideoDelayMs = GetInteger(ReaderHoverVideoDelayMs, ReaderHoverVideoDelayMsLabel,
+            ReaderHoverVideoDelayMsMinimum, ReaderHoverVideoDelayMsMaximum);
+        candidate.ReaderHoverVideoMaxFileMiB = GetInteger(ReaderHoverVideoMaxFileMiB, ReaderHoverVideoMaxFileMiBLabel,
+            ReaderHoverVideoMaxFileMiBMinimum, ReaderHoverVideoMaxFileMiBMaximum);
+        candidate.ReaderHoverVideoMaxMegapixels = GetInteger(ReaderHoverVideoMaxMegapixels, ReaderHoverVideoMaxMegapixelsLabel,
+            ReaderHoverVideoMaxMegapixelsMinimum, ReaderHoverVideoMaxMegapixelsMaximum);
+        candidate.ReaderHoverVideoInterval = GetInteger(ReaderHoverVideoInterval, ReaderHoverVideoIntervalLabel,
+            ReaderHoverVideoIntervalMinimum, ReaderHoverVideoIntervalMaximum);
         candidate.ReaderMediaSidebar = ReaderMediaSidebar;
         candidate.ReaderMediaSidebarScope = SelectedReaderMediaSidebarScope?.Value ?? _config.ReaderMediaSidebarScope;
         if (SelectedMediaSidebarInfo is { } facts)
@@ -672,6 +693,14 @@ public partial class SettingsEditor
             Config.ReaderFocusedPostTopPaddingPercentMinimum, Config.ReaderFocusedPostTopPaddingPercentMaximum, true);
         yield return (ReaderHoverEnlargeSizeInput, ReaderHoverEnlargeSize, ReaderHoverEnlargeSizeLabel, string.Empty, Config.ReaderHoverEnlargeSizeMinimum, Config.ReaderHoverEnlargeSizeMaximum, true);
         yield return (ReaderHoverEnlargeDelayMsInput, ReaderHoverEnlargeDelayMs, ReaderHoverEnlargeDelayMsLabel, string.Empty, Config.ReaderHoverEnlargeDelayMsMinimum, Config.ReaderHoverEnlargeDelayMsMaximum, true);
+        yield return (ReaderHoverVideoDelayMsInput, ReaderHoverVideoDelayMs, ReaderHoverVideoDelayMsLabel, string.Empty,
+            ReaderHoverVideoDelayMsMinimum, ReaderHoverVideoDelayMsMaximum, true);
+        yield return (ReaderHoverVideoMaxFileMiBInput, ReaderHoverVideoMaxFileMiB, ReaderHoverVideoMaxFileMiBLabel, string.Empty,
+            ReaderHoverVideoMaxFileMiBMinimum, ReaderHoverVideoMaxFileMiBMaximum, true);
+        yield return (ReaderHoverVideoMaxMegapixelsInput, ReaderHoverVideoMaxMegapixels, ReaderHoverVideoMaxMegapixelsLabel, string.Empty,
+            ReaderHoverVideoMaxMegapixelsMinimum, ReaderHoverVideoMaxMegapixelsMaximum, true);
+        yield return (ReaderHoverVideoIntervalInput, ReaderHoverVideoInterval, ReaderHoverVideoIntervalLabel, string.Empty,
+            ReaderHoverVideoIntervalMinimum, ReaderHoverVideoIntervalMaximum, true);
         yield return (MediaSidebarInfoMaximumShareInput, MediaSidebarInfoMaximumShare, MediaSidebarInfoMaximumShareLabel, "%",
             MediaSidebarInfoMaximumShareMinimum, MediaSidebarInfoMaximumShareMaximum, true);
         yield return (ReaderMediaSidebarWidthInput, ReaderMediaSidebarWidth, ReaderMediaSidebarWidthLabel, string.Empty, Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum, true);
@@ -892,6 +921,12 @@ public partial class SettingsEditor
         nameof(ReaderTextlessLargeImagesLabel), nameof(ReaderTextlessLargeImagesHint),
         nameof(ReaderFocusedMediaEnlargeLabel), nameof(ReaderFocusedMediaEnlargeHint),
         nameof(ReaderHoverEnlargeLabel), nameof(ReaderHoverEnlargeHint),
+        nameof(ReaderHoverVideoAutoplayLabel), nameof(ReaderHoverVideoAutoplayHint),
+        nameof(ReaderHoverVideoIntervalModeLabel), nameof(ReaderHoverVideoIntervalModeHint),
+        nameof(ReaderHoverVideoDelayMsLabel), nameof(ReaderHoverVideoDelayMsHint), nameof(ReaderHoverVideoDelayMsHelp),
+        nameof(ReaderHoverVideoMaxFileMiBLabel), nameof(ReaderHoverVideoMaxFileMiBHint), nameof(ReaderHoverVideoMaxFileMiBHelp),
+        nameof(ReaderHoverVideoMaxMegapixelsLabel), nameof(ReaderHoverVideoMaxMegapixelsHint), nameof(ReaderHoverVideoMaxMegapixelsHelp),
+        nameof(ReaderHoverVideoIntervalLabel), nameof(ReaderHoverVideoIntervalHint), nameof(ReaderHoverVideoIntervalHelp),
         nameof(ReaderMediaSidebarLabel), nameof(ReaderMediaSidebarHint),
         nameof(ReaderMediaSidebarScopeLabel), nameof(ReaderMediaSidebarScopeHint),
         nameof(MediaSidebarInfoLabel), nameof(MediaSidebarInfoHint),
@@ -942,6 +977,10 @@ public partial class SettingsEditor
         nameof(ReaderFocusedPostTopPaddingPercentHelp),
         nameof(ReaderHoverEnlargeSizeHelp),
         nameof(ReaderHoverEnlargeDelayMsHelp),
+        nameof(ReaderHoverVideoDelayMsHelp),
+        nameof(ReaderHoverVideoMaxFileMiBHelp),
+        nameof(ReaderHoverVideoMaxMegapixelsHelp),
+        nameof(ReaderHoverVideoIntervalHelp),
         nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthHelp),
         nameof(ReaderMediaSidebarMinimumWidthHelp),

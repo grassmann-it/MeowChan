@@ -20,10 +20,13 @@ internal static class VideoPosterDecoder
     private static int _nativeReleaseFailed;
     private static long _nativeBufferBytes;
     private static long _decodeBytes;
+    internal static bool NativeReleaseFailed => Volatile.Read(ref _nativeReleaseFailed) != 0;
     internal static long NativeBufferBytes => Interlocked.Read(ref _nativeBufferBytes);
     internal static long DecodeBytes => Interlocked.Read(ref _decodeBytes);
     /// <summary>Largest poster frame (the first-frame poster contract; <see cref="VideoPosterCache.Valid"/> checks the same bounds).</summary>
     internal const int PosterMaximumWidth = 960, PosterMaximumHeight = 640;
+    // Allowance for source-resolution codec references and conversion before output scaling.
+    internal const int EstimatedNativeBytesPerPixel = 16;
     internal sealed record Frame(byte[] Pixels, int Width, int Height, int Pitch, int CodedWidth = 0, int CodedHeight = 0);
 
     /// <summary>The first-frame poster (unchanged contract): decoded from the start, at most 960×640.</summary>
@@ -32,9 +35,10 @@ internal static class VideoPosterDecoder
 
     /// <summary>Decode a poster while retaining the verified media suffix for LibVLC's file demuxer.</summary>
     internal static Task<byte[]> DecodeAsync(Stream verifiedVideo, string? sourceName,
-        VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token, Action<long>? durationObserved = null) =>
+        VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token, Action<long>? durationObserved = null,
+        Action<ReaderHoverVideoInfo>? previewInfoObserved = null) =>
         DecodeCoreAsync(verifiedVideo, sourceName, TimeSpan.Zero, PosterMaximumWidth, PosterMaximumHeight,
-            "video.poster.decode", diagnostics, token, durationObserved: durationObserved);
+            "video.poster.decode", diagnostics, token, durationObserved: durationObserved, previewInfoObserved: previewInfoObserved);
 
     /// <summary>
     /// One scrub-preview frame near <paramref name="start"/> (LibVLC <c>:start-time</c>), scaled to fit the given bounds. Like
@@ -47,7 +51,8 @@ internal static class VideoPosterDecoder
     /// <summary>Decode a scrub frame while retaining the verified media suffix for LibVLC's file demuxer.</summary>
     /// <param name="context">P-086: the engine and private file copy shared by the decodes of one scrub session; null decodes alone.</param>
     internal static Task<byte[]> DecodeAtAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
-        int maximumWidth, int maximumHeight, CancellationToken token, VideoDecodeContext? context = null)
+        int maximumWidth, int maximumHeight, CancellationToken token, VideoDecodeContext? context = null, bool fastSeek = false,
+        long sourcePixels = 0)
     {
         if (start < TimeSpan.Zero) { verifiedVideo.Dispose(); throw new ArgumentOutOfRangeException(nameof(start)); }
         if (maximumWidth is < 1 or > PosterMaximumWidth)
@@ -55,19 +60,20 @@ internal static class VideoPosterDecoder
         if (maximumHeight is < 1 or > PosterMaximumHeight)
         { verifiedVideo.Dispose(); throw new ArgumentOutOfRangeException(nameof(maximumHeight), "The frame bounds exceed the poster limits."); }
         return DecodeCoreAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, "video.scrub.decode", diagnostics: null, token,
-            context);
+            context, fastSeek: fastSeek, sourcePixels: sourcePixels);
     }
 
     private static async Task<byte[]> DecodeCoreAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
         int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token,
-        VideoDecodeContext? context = null, Action<long>? durationObserved = null)
+        VideoDecodeContext? context = null, Action<long>? durationObserved = null, bool fastSeek = false,
+        Action<ReaderHoverVideoInfo>? previewInfoObserved = null, long sourcePixels = 0)
     {
         // The context stays alive (engine, file copy) until this decode, including its native release, has really returned.
         if (context != null && !context.TryEnter()) context = null;
         try
         {
             return await DecodeWithAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, phase, diagnostics, token, context,
-                durationObserved)
+                durationObserved, fastSeek, previewInfoObserved, sourcePixels)
                 .ConfigureAwait(false);
         }
         finally { context?.Exit(); }
@@ -75,12 +81,18 @@ internal static class VideoPosterDecoder
 
     private static async Task<byte[]> DecodeWithAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
         int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token,
-        VideoDecodeContext? context, Action<long>? durationObserved)
+        VideoDecodeContext? context, Action<long>? durationObserved, bool fastSeek, Action<ReaderHoverVideoInfo>? previewInfoObserved, long sourcePixels)
     {
-        await using var decoder = new DecodeSession(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, diagnostics, context);
+        await using var decoder = new DecodeSession(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, diagnostics, context, fastSeek, sourcePixels);
         using var measurement = PerformanceDiagnostics.Measure(phase, decoder.Id);
         await decoder.InitializeAsync(token, durationObserved).ConfigureAwait(false);
         Frame frame = await decoder.ReadAsync(token).ConfigureAwait(false);
+        if (previewInfoObserved != null)
+        {
+            try { previewInfoObserved(decoder.ReadInfo(frame)); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            { Serilog.Log.Debug(error, "Could not read optional video poster metadata."); }
+        }
         decoder.MarkPhase("encode PNG");
         token.ThrowIfCancellationRequested();
         using SKBitmap bitmap = new(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
@@ -90,6 +102,19 @@ internal static class VideoPosterDecoder
         using SKData png = image.Encode(SKEncodedImageFormat.Png, 90);
         token.ThrowIfCancellationRequested();
         return png.ToArray();
+    }
+
+    // Warm posters created before metadata was observed need one small native read. VLC 3
+    // skips preparsing callback inputs, so use the same verified first-frame decoder as posters.
+    internal static async Task<ReaderHoverVideoInfo> ReadPreviewInfoAsync(Stream verifiedVideo, string sourceName,
+        CancellationToken token)
+    {
+        await using var decoder = new DecodeSession(verifiedVideo, sourceName, TimeSpan.Zero,
+            VideoScrubPreviewOptions.ThumbnailMaximumWidth, VideoScrubPreviewOptions.ThumbnailMaximumHeight,
+            diagnostics: null, context: null, fastSeek: true, sourcePixels: 0);
+        await decoder.InitializeAsync(token, durationObserved: null).ConfigureAwait(false);
+        Frame frame = await decoder.ReadAsync(token).ConfigureAwait(false);
+        return decoder.ReadInfo(frame);
     }
 
     /// <summary>The engine options of every software poster/scrub decode.</summary>
@@ -104,6 +129,8 @@ internal static class VideoPosterDecoder
         private readonly Stream _verifiedVideo;
         private readonly string? _sourceName;
         private readonly TimeSpan _start;
+        private readonly bool _fastSeek;
+        private readonly long _sourcePixels;
         private readonly int _maximumWidth, _maximumHeight;
         private readonly object _disposeLock = new();
         private Task? _dispose;
@@ -137,29 +164,36 @@ internal static class VideoPosterDecoder
         private Frame? _last;
 
         internal DecodeSession(Stream stream, string? sourceName, TimeSpan start, int maximumWidth, int maximumHeight,
-            VideoPosterAttemptDiagnostics? diagnostics, VideoDecodeContext? context = null)
+            VideoPosterAttemptDiagnostics? diagnostics, VideoDecodeContext? context, bool fastSeek, long sourcePixels)
         {
             _context = context;
             _verifiedVideo = stream; _sourceName = sourceName;
             _start = start; _maximumWidth = maximumWidth; _maximumHeight = maximumHeight;
             _diagnostics = diagnostics;
+            _fastSeek = fastSeek;
+            _sourcePixels = sourcePixels;
             if (_diagnostics != null) _diagnostics.ReadCleanup = () => _cleanupWatch.Evidence;
             _format = Format;
             _cleanup = _ => { }; // Format allocations are released together after native teardown.
             _lock = Lock;
-            _unlock = Unlock;
-            _display = (_, _) => { };
+            _unlock = fastSeek ? (_, _, _) => { } : Unlock;
+            // A seek can initially decode frames that the vout never displays.
+            _display = fastSeek ? (opaque, picture) => Unlock(opaque, picture, IntPtr.Zero) : (_, _) => { };
         }
         internal async Task InitializeAsync(CancellationToken token, Action<long>? durationObserved)
         {
             MarkPhase("initialize native runtime");
-            if (Volatile.Read(ref _nativeReleaseFailed) != 0)
+            if (NativeReleaseFailed)
                 throw new InvalidOperationException("Video poster decoding is unavailable after a native cleanup failure.");
             // Four callback surfaces, a captured frame, the encoder's working pixels and its encoded output.
             int pitch = (_maximumWidth * 4 + 31) & ~31;
             int lines = (_maximumHeight + 31) & ~31;
             long reservation = 4L * (pitch * lines + 31) + 3L * pitch * _maximumHeight;
-            _decodeLease = await PixelDecodeAdmission.Shared.AcquireAsync(reservation, token).ConfigureAwait(false);
+            reservation += _sourcePixels * EstimatedNativeBytesPerPixel;
+            _decodeLease = _sourcePixels > 0
+                ? await PixelDecodeAdmission.Shared.AcquireWithinBudgetAsync(reservation, token).ConfigureAwait(false)
+                    ?? throw new InvalidDataException("The hover frame exceeds the configured pixel budget.")
+                : await PixelDecodeAdmission.Shared.AcquireAsync(reservation, token).ConfigureAwait(false);
             _reservedBytes = reservation;
             Interlocked.Add(ref _decodeBytes, reservation);
             NativeVideoRuntime.EnsureInitialized();
@@ -196,6 +230,11 @@ internal static class VideoPosterDecoder
                 _media = new Media(_engine, _input);
             }
             _media.AddOption(":no-audio");
+            if (_fastSeek)
+            {
+                _media.AddOption(":input-fast-seek");
+                _media.AddOption(ReaderHoverVideoFrames.DecoderThreadsOption);
+            }
             // The first-frame poster passes zero and keeps its exact former option set.
             if (_start > TimeSpan.Zero)
                 _media.AddOption(":start-time=" + _start.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
@@ -228,6 +267,14 @@ internal static class VideoPosterDecoder
             return frame;
         }
 
+        internal ReaderHoverVideoInfo ReadInfo(Frame frame)
+        {
+            MediaTrack track = _media!.Tracks.Where(track => track.TrackType == TrackType.Video)
+                .OrderByDescending(track => (ulong)track.Data.Video.Width * track.Data.Video.Height).FirstOrDefault();
+            return new(Math.Max((uint)frame.CodedWidth, track.Data.Video.Width),
+                Math.Max((uint)frame.CodedHeight, track.Data.Video.Height), Math.Max(_media.Duration, _player!.Length));
+        }
+
         internal void MarkPhase(string phase)
         {
             if (_diagnostics == null) return;
@@ -240,7 +287,8 @@ internal static class VideoPosterDecoder
             IntPtr allocation = IntPtr.Zero;
             try
             {
-                if (width == 0 || height == 0 || (ulong)width * height > 80_000_000)
+                ulong maximumPixels = _sourcePixels > 0 ? (ulong)_sourcePixels : 80_000_000;
+                if (width == 0 || height == 0 || (ulong)width * height > maximumPixels)
                 { _frame.TrySetException(new InvalidDataException("The video frame exceeds safe limits.")); return 0; }
                 int codedWidth = (int)width, codedHeight = (int)height;
                 double ratio = Math.Min(1, Math.Min((double)_maximumWidth / width, (double)_maximumHeight / height));

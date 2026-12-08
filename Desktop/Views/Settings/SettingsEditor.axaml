@@ -1163,6 +1163,74 @@
                             <Border Classes="settings-divider">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ReaderHoverVideoAutoplayFieldLabel" Text="{Binding ReaderHoverVideoAutoplayLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ReaderHoverVideoAutoplayHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="ReaderHoverVideoAutoplayInput" IsChecked="{Binding ReaderHoverVideoAutoplay, Mode=TwoWay}" AutomationProperties.HelpText="{Binding ReaderHoverVideoAutoplayHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ReaderHoverVideoAutoplayFieldLabel}" AutomationProperties.Name="{Binding ReaderHoverVideoAutoplayLabel}" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ReaderHoverVideoDelayMsFieldLabel" Text="{Binding ReaderHoverVideoDelayMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ReaderHoverVideoDelayMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <desktop:SettingsNumberInput x:Name="ReaderHoverVideoDelayMsInput" Value="{Binding ReaderHoverVideoDelayMs, Mode=TwoWay}" Minimum="{Binding ReaderHoverVideoDelayMsMinimum}" Maximum="{Binding ReaderHoverVideoDelayMsMaximum}" Increment="25" AutomationProperties.LabeledBy="{Binding ElementName=ReaderHoverVideoDelayMsFieldLabel}" AutomationProperties.Name="{Binding ReaderHoverVideoDelayMsLabel}" AutomationProperties.HelpText="{Binding ReaderHoverVideoDelayMsHelp}" />
+                                        <TextBlock x:Name="ReaderHoverVideoDelayMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ReaderHoverVideoMaxFileMiBFieldLabel" Text="{Binding ReaderHoverVideoMaxFileMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ReaderHoverVideoMaxFileMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <desktop:SettingsNumberInput x:Name="ReaderHoverVideoMaxFileMiBInput" Value="{Binding ReaderHoverVideoMaxFileMiB, Mode=TwoWay}" Minimum="{Binding ReaderHoverVideoMaxFileMiBMinimum}" Maximum="{Binding ReaderHoverVideoMaxFileMiBMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=ReaderHoverVideoMaxFileMiBFieldLabel}" AutomationProperties.Name="{Binding ReaderHoverVideoMaxFileMiBLabel}" AutomationProperties.HelpText="{Binding ReaderHoverVideoMaxFileMiBHelp}" />
+                                        <TextBlock x:Name="ReaderHoverVideoMaxFileMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ReaderHoverVideoMaxMegapixelsFieldLabel" Text="{Binding ReaderHoverVideoMaxMegapixelsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ReaderHoverVideoMaxMegapixelsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <desktop:SettingsNumberInput x:Name="ReaderHoverVideoMaxMegapixelsInput" Value="{Binding ReaderHoverVideoMaxMegapixels, Mode=TwoWay}" Minimum="{Binding ReaderHoverVideoMaxMegapixelsMinimum}" Maximum="{Binding ReaderHoverVideoMaxMegapixelsMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=ReaderHoverVideoMaxMegapixelsFieldLabel}" AutomationProperties.Name="{Binding ReaderHoverVideoMaxMegapixelsLabel}" AutomationProperties.HelpText="{Binding ReaderHoverVideoMaxMegapixelsHelp}" />
+                                        <TextBlock x:Name="ReaderHoverVideoMaxMegapixelsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                        <TextBlock x:Name="ReaderHoverVideoIntervalModeFieldLabel" Text="{Binding ReaderHoverVideoIntervalModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ReaderHoverVideoIntervalModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="ReaderHoverVideoIntervalModeInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ItemsSource="{Binding ReaderHoverVideoIntervalModeChoices}" SelectedItem="{Binding SelectedReaderHoverVideoIntervalMode, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=ReaderHoverVideoIntervalModeFieldLabel}" AutomationProperties.Name="{Binding ReaderHoverVideoIntervalModeLabel}" AutomationProperties.HelpText="{Binding ReaderHoverVideoIntervalModeHint}">
+                                        <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ReaderHoverVideoIntervalFieldLabel" Text="{Binding ReaderHoverVideoIntervalLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ReaderHoverVideoIntervalHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <desktop:SettingsNumberInput x:Name="ReaderHoverVideoIntervalInput" Value="{Binding ReaderHoverVideoInterval, Mode=TwoWay}" Minimum="{Binding ReaderHoverVideoIntervalMinimum}" Maximum="{Binding ReaderHoverVideoIntervalMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=ReaderHoverVideoIntervalFieldLabel}" AutomationProperties.Name="{Binding ReaderHoverVideoIntervalLabel}" AutomationProperties.HelpText="{Binding ReaderHoverVideoIntervalHelp}" />
+                                        <TextBlock x:Name="ReaderHoverVideoIntervalInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="ReaderMediaSidebarFieldLabel" Text="{Binding ReaderMediaSidebarLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding ReaderMediaSidebarHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                     </StackPanel>

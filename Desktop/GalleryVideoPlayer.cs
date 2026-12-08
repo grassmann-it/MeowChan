@@ -57,10 +57,13 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private Panel? _externalTransportHost;
     private bool _transportPlacementRetired;
     private Window? _transportWindow;
-    private static bool UsesSoftwareVideo => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
+    private readonly bool _hoverPreview;
+    private readonly long _hoverMaximumPixels;
+    private bool UsesSoftwareVideo => _hoverPreview || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
     private readonly VideoOperationGate _operations = new();
     private long _claimGeneration;
     internal Func<Task>? ReleaseInlineHost { get; set; }
+    internal event Action? HoverPlaybackStarted;
     private readonly VideoPlaybackLifetime _lifetime;
     private GCHandle _failedCleanupRoot;
     private (MediaPlayer? Player, Media? Media, MediaInput? Input, Stream? Stream,
@@ -502,8 +505,12 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 HasVideoEngine, IsDisposed, _releasedStreams, _cleanupFailures,
                 LoopEnabled: _intent.LoopEnabled, LoopRestarts: _loopRestarts), cancellationToken);
 
-    internal GalleryVideoPlayer()
+    internal GalleryVideoPlayer() : this(hoverMaximumPixels: 0) { }
+
+    internal GalleryVideoPlayer(long hoverMaximumPixels)
     {
+        _hoverMaximumPixels = hoverMaximumPixels;
+        _hoverPreview = hoverMaximumPixels > 0;
         _lifetime = new VideoPlaybackLifetime(CleanupAsync, ReleaseEngineAsync);
         InitializeScrubPreview();
         GalleryControlTransfer.Track(_transportPanel, () => !_transportPlacementRetired && !IsDisposed);
@@ -604,6 +611,14 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         InitializeViewTransform();
         _root.Children.Add(SurfaceControl);
         _root.Children.Add(_transportPanel); Grid.SetRow(_transportPanel, 1); Content = _root;
+        if (_hoverPreview)
+        {
+            _transportPanel.IsVisible = false;
+            _root.Background = null; // The reader's poster remains visible until the first frame arrives.
+            _softwareHost.MinHeight = _softwareVideo.MinHeight = 0;
+            IsHitTestVisible = false;
+            Focusable = false;
+        }
         _status.IsVisible = false;
         _status.PropertyChanged += (_, args) =>
         {
@@ -718,7 +733,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 
     private void SetPlayingForWindowMaterial(bool playing)
     {
-        if (_ownerWindow is not MainWindow owner || _playingForWindowMaterial == playing) return;
+        if (_hoverPreview || _ownerWindow is not MainWindow owner || _playingForWindowMaterial == playing) return;
         _playingForWindowMaterial = playing;
         owner.ChangeWindowMaterialPlaybackCount(playing);
     }
@@ -820,7 +835,13 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         bool opened = false;
         try
         {
-            Task admission = VideoPlaybackCoordinator.Shared.Claim(this, RetireForHandoffAsync);
+            var coordinator = VideoPlaybackCoordinator.Shared;
+            if (_hoverPreview && !coordinator.TryClaimIdle(this, RetireForHandoffAsync))
+            {
+                PlaybackFailed?.Invoke();
+                return;
+            }
+            Task admission = _hoverPreview ? Task.CompletedTask : coordinator.Claim(this, RetireForHandoffAsync);
             await admission.WaitAsync(request.Token);
             await request.PreviousCleanup.WaitAsync(request.Token).ConfigureAwait(true);
             if (IsCurrent(request.Generation))
@@ -911,6 +932,11 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             try
             {
                 AddInitialRotation(opened);
+                if (_hoverPreview)
+                {
+                    opened.AddOption(":no-audio");
+                    opened.AddOption(ReaderHoverVideoFrames.DecoderThreadsOption);
+                }
                 if (isoBaseMedia) opened.AddOption(":demux=avformat");
                 return opened;
             }
@@ -969,7 +995,11 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     player.Volume = initialVolume.Volume; ApplyMute(player);
                     _appliedVolumeRevision = initialVolume.Revision;
                     player.EnableKeyInput = false; player.EnableMouseInput = false;
-                    if (UsesSoftwareVideo) surface = new SoftwareVideoSurface(_softwareVideo, player);
+                    if (UsesSoftwareVideo)
+                        surface = _hoverPreview
+                            ? new SoftwareVideoSurface(_softwareVideo, player, ReaderHoverVideoFrames.PlaybackWidth,
+                                ReaderHoverVideoFrames.PlaybackHeight, _hoverMaximumPixels, () => Post(generation, () => PlaybackFailed?.Invoke()))
+                            : new SoftwareVideoSurface(_softwareVideo, player);
                 }
                 // Neither played nor attached to a drawable yet: the verified input stays for the CPU attempt.
                 void ReleaseAutomaticAttempt()
@@ -1015,11 +1045,12 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 PostPlayerIntent(intent =>
                 {
                     if (!_intent.MarkPlaying(intent)) return;
+                    if (_hoverPreview) HoverPlaybackStarted?.Invoke();
                     _isPlaying = true; _ended = false; _status.Text = string.Empty; EnableTransport(true); RefreshTransportPresentation();
-                    _ = RefreshAudioStateAsync(generation, ownedPlayer);
+                    if (!_hoverPreview) _ = RefreshAudioStateAsync(generation, ownedPlayer);
                     // A replay or repeat may re-open the input; keep the chosen speed.
                     if (!VideoRates.Same(_rate, VideoRates.Normal)) ApplyRate();
-                    RequestAudioTrackRefresh(generation, ownedPlayer);
+                    if (!_hoverPreview) RequestAudioTrackRefresh(generation, ownedPlayer);
                 });
             };
             player.Paused += (_, _) => PostPlayerIntent(intent =>
@@ -1049,6 +1080,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             });
             player.TimeChanged += (_, args) =>
             {
+                if (_hoverPreview) return;
                 long revision = _timeline.Revision;
                 PostPlayer(() =>
                 {
@@ -1063,7 +1095,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             };
             void TrackChanged()
             {
-                if (!CurrentPlayer()) return;
+                if (_hoverPreview || !CurrentPlayer()) return;
                 // Invalidate before requesting: a probe in flight may have read the old track list.
                 _audioProbe.Invalidate();
                 _ = RefreshAudioStateAsync(generation, ownedPlayer);

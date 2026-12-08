@@ -356,6 +356,7 @@ public partial class MainWindow
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(ratingsChanged);
             _mediaPage?.RefreshTagQueue(contentChanged: true);
+            _archivePage?.RevokeReaderHoverContent();
             _archivePage?.RefreshFavoriteContentBoundary();
             _trashMoveConfirmation?.Close();
             _legacyTrashDialog?.RefreshContentBoundary();
