@@ -163,20 +163,35 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                     long? contentLength = response.Content.Headers.ContentLength;
                     if (contentLength > SdkLimits.MaximumMetadataBytes)
                         return Failure("metadata-too-large", "Metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
-                    await using Stream body = await ReadDecodedBodyAsync(response.Content, bodyDeadline.Token).ConfigureAwait(false);
-                    using PooledMetadataBuffer buffer = new(SdkLimits.MaximumMetadataBytes);
-                    byte[] chunk = ArrayPool<byte>.Shared.Rent(PooledMetadataBuffer.ChunkSize);
-                    try
+                    ICollection<string> encodings = response.Content.Headers.ContentEncoding;
+                    bool isIdentity = encodings.Count <= 2 && PooledMetadataBuffer.HasIdentityEncoding(encodings);
+                    await using Stream body = isIdentity
+                        ? await response.Content.ReadAsStreamAsync(bodyDeadline.Token).ConfigureAwait(false)
+                        : await ReadDecodedBodyAsync(response.Content, bodyDeadline.Token).ConfigureAwait(false);
+                    if (isIdentity)
                     {
-                        int count;
-                        while ((count = await body.ReadAsync(chunk.AsMemory(0, PooledMetadataBuffer.ChunkSize), bodyDeadline.Token).ConfigureAwait(false)) != 0)
-                        {
-                            if (!buffer.TryAppend(chunk.AsSpan(0, count)))
-                                return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
-                        }
+                        byte[]? identity = await PooledMetadataBuffer.ReadIdentityAsync(body, contentLength,
+                            SdkLimits.MaximumMetadataBytes, bodyDeadline.Token).ConfigureAwait(false);
+                        if (identity == null)
+                            return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
+                        bytes = identity;
                     }
-                    finally { ArrayPool<byte>.Shared.Return(chunk); }
-                    bytes = buffer.ToArray();
+                    else
+                    {
+                        using PooledMetadataBuffer buffer = new(SdkLimits.MaximumMetadataBytes);
+                        byte[] chunk = ArrayPool<byte>.Shared.Rent(PooledMetadataBuffer.ChunkSize);
+                        try
+                        {
+                            int count;
+                            while ((count = await body.ReadAsync(chunk.AsMemory(0, PooledMetadataBuffer.ChunkSize), bodyDeadline.Token).ConfigureAwait(false)) != 0)
+                            {
+                                if (!buffer.TryAppend(chunk.AsSpan(0, count)))
+                                    return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
+                            }
+                        }
+                        finally { ArrayPool<byte>.Shared.Return(chunk); }
+                        bytes = buffer.ToArray();
+                    }
                 }
                 SourceValidators validators = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
                 SourceValidators? effective = validators;

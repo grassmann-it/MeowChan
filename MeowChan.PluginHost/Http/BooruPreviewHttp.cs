@@ -528,24 +528,15 @@ public sealed partial class BooruPreviewHttp : IDisposable
         DateTimeOffset freshUntil = _providerFreshness
             ? DerpibooruHttpCache.FreshUntil(response, _clock.GetUtcNow()) : DateTimeOffset.MaxValue;
         HttpContent content = response.Content;
-        if (content.Headers.ContentEncoding.Any(encoding => !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+        if (!PooledMetadataBuffer.HasIdentityEncoding(content.Headers.ContentEncoding))
             return (new(null, BooruPreviewFailure.Permanent), default);
-        if (content.Headers.ContentLength is long length)
-        {
-            if (length <= 0) return (new(null, BooruPreviewFailure.Permanent), default);
-            if (length > maximumBytes) return (new(null, BooruPreviewFailure.ByteLimit), default);
-        }
+        long? length = content.Headers.ContentLength;
+        if (length <= 0) return (new(null, BooruPreviewFailure.Permanent), default);
+        if (length > maximumBytes) return (new(null, BooruPreviewFailure.ByteLimit), default);
+
         await using Stream body = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using MemoryStream buffer = new();
-        byte[] chunk = new byte[16 * 1024];
-        while (true)
-        {
-            int read = await body.ReadAsync(chunk, token).ConfigureAwait(false);
-            if (read == 0) break;
-            if (buffer.Length + read > maximumBytes) return (new(null, BooruPreviewFailure.ByteLimit), default);
-            buffer.Write(chunk, 0, read);
-        }
-        byte[] bytes = buffer.ToArray();
+        byte[]? bytes = await PooledMetadataBuffer.ReadIdentityAsync(body, length, maximumBytes, token).ConfigureAwait(false);
+        if (bytes == null) return (new(null, BooruPreviewFailure.ByteLimit), default);
         return LooksLikeImage(bytes) ? (new(bytes), freshUntil) : (new(null, BooruPreviewFailure.Permanent), default);
 
         Task<HttpResponseMessage> Send()

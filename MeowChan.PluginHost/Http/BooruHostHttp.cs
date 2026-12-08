@@ -832,6 +832,20 @@ public sealed partial class BooruHostHttp : IDisposable
             throw new BooruBodyTooLargeException();
 
         await using Stream raw = await content.ReadAsStreamAsync(window.Token).ConfigureAwait(false);
+        ICollection<string> encodings = content.Headers.ContentEncoding;
+        if (encodings.Count <= 2 && PooledMetadataBuffer.HasIdentityEncoding(encodings))
+        {
+            try
+            {
+                return await PooledMetadataBuffer.ReadIdentityAsync(raw, length, Math.Min(MaximumWireBytes, MaximumDecodedBytes),
+                    window.Token, clearOnReturn: true).ConfigureAwait(false) ?? throw new BooruBodyTooLargeException();
+            }
+            catch (OperationCanceledException exception) when (!abort.IsCancellationRequested && window.Expired)
+            {
+                throw new BooruAttemptTimeoutException(exception);
+            }
+        }
+
         byte[] chunk = ArrayPool<byte>.Shared.Rent(PooledMetadataBuffer.ChunkSize);
         try
         {
@@ -844,14 +858,6 @@ public sealed partial class BooruHostHttp : IDisposable
                 catch (OperationCanceledException exception) when (window.Expired) { throw new BooruAttemptTimeoutException(exception); }
                 if (read == 0) break;
                 if (!wire.TryAppend(chunk.AsSpan(0, read))) throw new BooruBodyTooLargeException();
-            }
-
-            ICollection<string> encodings = content.Headers.ContentEncoding;
-            if (encodings.Count <= 2 && encodings.All(static encoding =>
-                string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
-            {
-                if (wire.Length > MaximumDecodedBytes) throw new BooruBodyTooLargeException();
-                return wire.ToArray();
             }
 
             Stream decoded = CreateDecoder(wire.CreateReadStream(), encodings);
