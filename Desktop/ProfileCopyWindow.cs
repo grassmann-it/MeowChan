@@ -19,6 +19,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using Serilog;
 
 namespace MeowChan.Desktop;
@@ -448,14 +449,14 @@ internal sealed class ProfileCopyWindow : Window
         {
             Name = "PART_Indicator",
             HorizontalAlignment = HorizontalAlignment.Left,
-            CornerRadius = new CornerRadius(ProgressBarHeight / 2),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension(WorkspaceTokens.RadiusBadge),
             [!Border.BackgroundProperty] = new TemplateBinding(ProgressBar.ForegroundProperty)
         };
         scope.Register(indicator.Name, indicator);
         Border track = new()
         {
             ClipToBounds = true,
-            CornerRadius = new CornerRadius(ProgressBarHeight / 2),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension(WorkspaceTokens.RadiusBadge),
             [!Border.BackgroundProperty] = new TemplateBinding(ProgressBar.BackgroundProperty),
             Child = indicator
         };
@@ -466,6 +467,12 @@ internal sealed class ProfileCopyWindow : Window
             if (width <= 0) return;
             indicator.Width = width / 3;
             if (ElementComposition.GetElementVisual(indicator) is not { } visual) return;
+            if (MotionPolicy.DecorationsOff || TopLevel.GetTopLevel(track)?.Classes.Contains(MotionPolicy.OffClass) == true)
+            {
+                visual.StopAnimation("Translation");
+                visual.Translation = new Vector3D(width / 3, 0, 0);
+                return;
+            }
             var sweep = visual.Compositor.CreateVector3DKeyFrameAnimation();
             sweep.Target = "Translation";
             sweep.Duration = TimeSpan.FromMilliseconds(850);

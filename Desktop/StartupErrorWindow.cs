@@ -64,7 +64,7 @@ public sealed class StartupErrorWindow : Window
         // a capped local strip; heading and exit stay fixed around it. It is an error surface, not a plain section.
         _errorPanel = new Border
         {
-            Margin = new Thickness(16, 0, 16, 16),
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
             Child = _detail
         };
         _errorPanel.Classes.Add("workspace-error");

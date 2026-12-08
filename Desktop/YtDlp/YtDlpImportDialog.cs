@@ -33,7 +33,7 @@ internal sealed class YtDlpImportDialog : Window
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
     private readonly TextBlock _missingToolText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _chooseTool = new() { Name = ChooseToolName, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly Border _missingToolHost = new() { Name = MissingToolName, Classes = { "workspace-status", "workspace-status-warning" }, IsVisible = false };
+    private readonly Border _missingToolHost = new() { Name = MissingToolName, Classes = { "workspace-warning", "dialog-banner" }, IsVisible = false };
     private readonly TextBlock _label = new() { Classes = { "workspace-field-label" } };
     private readonly TextBox _url = new() { Name = "VideoImportUrl", MaxLength = YtDlpVideoUrl.MaximumInputLength, PlaceholderText = UrlPlaceholder };
     private readonly Button _paste = new() { Name = "VideoImportPaste", VerticalAlignment = VerticalAlignment.Center };

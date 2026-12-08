@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
         x:Class="MeowChan.Desktop.FirstRunSetupWindow"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
-        Background="{DynamicResource Workspace.Background}" Foreground="{DynamicResource Workspace.Text}">
+        Background="{DynamicResource Workspace.Background}" TransparencyBackgroundFallback="{DynamicResource Workspace.Background}" Foreground="{DynamicResource Workspace.Text}">
     <Window.Resources>
         <x:Double x:Key="Setup.NumberFieldWidth">120</x:Double>
     </Window.Resources>

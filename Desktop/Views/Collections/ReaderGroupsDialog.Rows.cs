@@ -226,9 +226,22 @@ public partial class ReaderGroupsDialog
     {
         Border pill = new()
         {
-            Child = RowLabel(row, nameof(MemberRow.Status), "caption"), Classes = { "workspace-status-chip" },
+            Child = RowLabel(row, nameof(MemberRow.Status), "caption"), Classes = { "status-pill" },
             MaxWidth = 128, VerticalAlignment = VerticalAlignment.Center
         };
+        void SyncTone()
+        {
+            pill.Classes.Set("status-success", row.Item.HasLocalPosts);
+            pill.Classes.Set("status-watching", !row.Item.HasLocalPosts && row.Item.Watched);
+            pill.Classes.Set("status-paused", !row.Item.HasLocalPosts && !row.Item.Watched);
+        }
+        void OnRowChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is null or nameof(MemberRow.Status)) SyncTone();
+        }
+        SyncTone();
+        pill.AttachedToVisualTree += (_, _) => { row.PropertyChanged += OnRowChanged; SyncTone(); };
+        pill.DetachedFromVisualTree += (_, _) => row.PropertyChanged -= OnRowChanged;
         pill.Bind(ToolTip.TipProperty, RowBinding(row, nameof(MemberRow.Status)));
         return pill;
     }

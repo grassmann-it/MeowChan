@@ -5,11 +5,11 @@
              x:Class="MeowChan.StatusPage">
     <UserControl.Styles>
         <Style Selector="Border.chip-badge.workspace-status-warning">
-            <Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.Status.Paused.Background}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
         </Style>
         <Style Selector="Border.chip-badge.workspace-status-warning TextBlock.chip-label">
-            <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Paused.Foreground}" />
         </Style>
     </UserControl.Styles>
     <Grid RowDefinitions="Auto,*" AutomationProperties.Name="{Binding #StatusPageHeader.PageName}">

@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -55,7 +57,7 @@ internal static class DialogPrompt
             if (remember != null) stack.Children.Add(remember);
             content = stack;
         }
-        content.Margin = new Thickness(16, 0, 16, 16);
+        content[!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody");
         if (automationId != null)
         {
             AutomationProperties.SetAutomationId(window, automationId);
@@ -104,7 +106,7 @@ internal static class DialogPrompt
         TextBlock text = selectable ? new SelectableTextBlock { Focusable = true } : new TextBlock();
         text.Text = message;
         text.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        text.Margin = new Thickness(16, 0, 16, 16);
+        text[!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody");
         if (automationId != null)
         {
             AutomationProperties.SetAutomationId(window, automationId);

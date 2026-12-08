@@ -34,7 +34,7 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
         _preference = preference;
         BorderThickness = new Thickness(0, 1, 0, 0);
         Padding = new Thickness(0, WorkspaceMetrics.Space12, 0, 0);
-        this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
+        this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Divider");
         AutomationProperties.SetAutomationId(_input, "DanbooruUserAgentId");
         AutomationProperties.SetAutomationId(_status, "DanbooruUserAgentStatus");
         AutomationProperties.SetAutomationId(_enable, "DanbooruUserAgentEnable");

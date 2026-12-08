@@ -3,9 +3,9 @@
     <!-- Shared dialog frame (Desktop/Controls/DialogFrame.cs) rebuilt in XAML: fixed heading,
          local error strip, scrolling explanation/scope and fixed actions with the busy status.
          The hidden header means the frame's own top inset applies: 16 below the title bar. -->
-    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,16,0,0" KeyboardNavigation.TabNavigation="Cycle">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="{DynamicResource Workspace.Inset.DialogTop}" KeyboardNavigation.TabNavigation="Cycle">
         <Border x:Name="DialogFrameHeader" IsVisible="False" />
-        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="16,0,16,8" IsVisible="False">
+        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogError}" IsVisible="False">
             <Border x:Name="ActivationStatusPanel" Classes="workspace-error">
                 <ScrollViewer x:Name="ActivationStatusViewport" MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
                     <TextBlock x:Name="ActivationStatus" Classes="workspace-error" TextWrapping="Wrap"

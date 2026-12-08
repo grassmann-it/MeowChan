@@ -2,10 +2,10 @@
         x:Class="MeowChan.PostBookmarksDialog">
     <!-- UX103 P7 dialog frame: fixed header, local error strip, scrolling body, fixed footer. -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
-        <Border x:Name="DialogFrameHeader" Padding="16,16,16,8">
+        <Border x:Name="DialogFrameHeader" Padding="{DynamicResource Workspace.Inset.DialogHeader}">
             <TextBlock x:Name="Intro" Classes="dialog-subtitle" TextWrapping="Wrap" />
         </Border>
-        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="16,0,16,8" IsVisible="False">
+        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogError}" IsVisible="False">
             <Border Classes="workspace-error">
                 <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
                     <TextBlock x:Name="StatusError" Classes="workspace-error" TextWrapping="Wrap" />

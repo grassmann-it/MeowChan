@@ -617,16 +617,19 @@ public partial class PluginsPage
     {
         TextBlock text = RepairText(Texts.T(BundledRepairPresentation.StatusKey(status)));
         AutomationProperties.SetAutomationId(text, automationId);
-        Border badge = new() { Child = text, HorizontalAlignment = HorizontalAlignment.Left,
-            Classes = { "workspace-status", "status-pill" },
-            [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip"), [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control") };
-        string? tone = status switch
+        Border badge = new()
         {
-            BundledRepairStatus.Blocked or BundledRepairStatus.MissingCandidate => null,
-            BundledRepairStatus.NeedsRights or BundledRepairStatus.NeedsChangeReview => "workspace-status-warning",
-            _ => "workspace-status-active"
+            Child = text,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Classes = { "status-pill" }
         };
-        if (tone != null) badge.Classes.Add(tone);
+        string tone = status switch
+        {
+            BundledRepairStatus.Blocked or BundledRepairStatus.MissingCandidate => "status-error",
+            BundledRepairStatus.NeedsRights or BundledRepairStatus.NeedsChangeReview => "status-paused",
+            _ => "status-watching"
+        };
+        badge.Classes.Add(tone);
         return badge;
     }
 

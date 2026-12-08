@@ -30,6 +30,26 @@
         <Style Selector="Button.diagnostic-group-toggle">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button.diagnostic-group-toggle /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.diagnostic-group-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        </Style>
+        <Style Selector="Button.diagnostic-group-toggle:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast Button.diagnostic-group-toggle /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast Button.diagnostic-group-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+            <Setter Property="BorderThickness" Value="2" />
         </Style>
         <Style Selector="controls|IconGlyph.diagnostic-group-chevron"><Setter Property="Role" Value="chevron-right" /></Style>
         <Style Selector="DataGridRowGroupHeader:expanded /template/ controls|IconGlyph.diagnostic-group-chevron">
@@ -173,7 +193,7 @@
                                 <DataGridTextColumn Width="*" MinWidth="160" Binding="{Binding Description, DataType=feedback:SessionFeedback}" />
                             </DataGrid.Columns>
                         </controls:RowFocusDataGrid>
-                        <TextBox x:Name="SessionFeedbackDetails" Classes="mono" IsReadOnly="True" TextWrapping="Wrap" MinHeight="36" MaxHeight="90" />
+                        <TextBox x:Name="SessionFeedbackDetails" Classes="mono" IsReadOnly="True" TextWrapping="Wrap" MinHeight="{DynamicResource Workspace.Size.Input}" MaxHeight="90" />
                         <WrapPanel Classes="workspace-toolbar">
                             <Button x:Name="CopySessionFeedbackButton" Click="OnCopyFeedback" />
                             <Button x:Name="DismissSessionFeedbackButton" Click="OnDismissFeedback" />

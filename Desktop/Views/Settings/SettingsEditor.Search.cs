@@ -128,6 +128,8 @@ public partial class SettingsEditor
         _searchList.SelectionChanged += (_, _) => AnnounceSearchSelection();
 
         _searchNone = new TextBlock { Name = "SettingsSearchNone", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(Space(8), Space(4)), IsVisible = false };
+        _searchNone[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
+        _searchNone[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Body.Size");
         // Avalonia has no active-descendant link from the field to the list: the hit the arrow keys have reached is spoken by this
         // polite line (and mirrored in the field's help text), "3 of 12: Download folder, Downloads".
         _searchCurrent = new TextBlock { Name = "SettingsSearchCurrent", TextWrapping = TextWrapping.Wrap, IsVisible = false,

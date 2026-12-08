@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
@@ -94,7 +95,7 @@ internal sealed class NewProfileDialog : Window, IDisposable
             return row;
         }
         _downloadsRow.Children.Add(_downloadsLabel); _downloadsRow.Children.Add(FolderRow(_downloads, _chooseDownloads)); _downloadsRow.Children.Add(_downloadsHint);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
+        StackPanel body = new() { Spacing = 12, [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody") };
         StackPanel nameRow = new() { Spacing = 4, Children = { _nameLabel, _name } };
         StackPanel folderRow = new() { Spacing = 4, Children = { _folderLabel, FolderRow(_folder, _chooseFolder), _folderHint, _existing } };
         _mediaRow.Children.Add(_mediaLabel); _mediaRow.Children.Add(FolderRow(_media, _chooseMedia)); _mediaRow.Children.Add(_mediaHint);
@@ -417,7 +418,12 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         _newProfile = Commands.CommandBindings.CreateButton("profile.new",
             () => { if (!_busy) Close(new ProfileSwitchOutcome(null, false, NewProfileRequested: true)); }, () => !_busy);
         _newProfile.Name = "SwitchProfileNew";
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16), Children = { _listLabel, _listState, _rows, _empty, _closeAfter } };
+        StackPanel body = new()
+        {
+            Spacing = 12,
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
+            Children = { _listLabel, _listState, _rows, _empty, _closeAfter }
+        };
         Border footer = DialogFooter.Build(_close, leading: [_newProfile]);
         DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "SwitchProfileChrome");
         _close.Click += (_, _) => { if (!_busy) Close(); };

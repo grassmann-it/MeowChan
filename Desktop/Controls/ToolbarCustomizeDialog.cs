@@ -142,7 +142,7 @@ internal sealed class ToolbarCustomizeDialog : Window
                 _list.Children.Add(new Border
                 {
                     Height = 1, Margin = new Thickness(0, WorkspaceMetrics.Space4), IsHitTestVisible = false,
-                    [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Border")
+                    [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Divider")
                 });
             }
             AddRow(row);

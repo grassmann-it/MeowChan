@@ -3,10 +3,10 @@
     <!-- R15 modal pass: DialogFrame with subtitle header, local error strip, fillBody master-detail (list actions above
          list + growing details) and a lean footer (Reload/Recover leading, Close and Apply right-most). -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
-        <Border x:Name="DialogFrameHeader" Padding="16,16,16,8">
+        <Border x:Name="DialogFrameHeader" Padding="{DynamicResource Workspace.Inset.DialogHeader}">
             <TextBlock x:Name="SavedSearchHint" Classes="dialog-subtitle" TextWrapping="Wrap" />
         </Border>
-        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="16,0,16,8" IsVisible="False">
+        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogError}" IsVisible="False">
             <Border Classes="workspace-error">
                 <ScrollViewer MaxHeight="64" HorizontalScrollBarVisibility="Disabled">
                     <TextBlock x:Name="SavedSearchError" Classes="workspace-error" TextWrapping="Wrap" />

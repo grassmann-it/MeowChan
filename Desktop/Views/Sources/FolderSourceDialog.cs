@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
@@ -67,7 +68,7 @@ internal sealed class FolderSourceDialog : Window
 
         Grid folderRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         folderRow.Children.Add(_folder); folderRow.Children.Add(_choose); Grid.SetColumn(_choose, 1);
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody") };
         if (renaming == null)
             body.Children.Add(new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _folderLabel, folderRow, _folderHint } });
         body.Children.Add(new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _nameLabel, _name } });
