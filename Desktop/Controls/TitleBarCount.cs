@@ -5,6 +5,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -18,6 +19,16 @@ internal sealed class TitleBarCount : TemplatedControl
     {
         AffectsMeasure<TitleBarCount>(FontFamilyProperty, FontSizeProperty, FontStyleProperty, FontWeightProperty, FontStretchProperty);
         AffectsRender<TitleBarCount>(TextElement.ForegroundProperty);
+    }
+
+    public TitleBarCount()
+    {
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            InvalidateMeasure();
+            InvalidateVisual();
+        });
     }
 
     internal string Text { get; private set; } = "–";

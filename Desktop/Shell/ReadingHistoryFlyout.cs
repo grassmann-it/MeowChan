@@ -90,7 +90,7 @@ internal sealed class ReadingHistoryPanel : StackPanel
         Border separator = new()
         {
             Height = 1, Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2), IsHitTestVisible = false,
-            [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border")
+            [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Divider")
         };
         _showAll = new Button { Name = "ReadingHistoryShowAll", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
         _showAll.Classes.Add("gallery-overflow-item");

@@ -101,8 +101,8 @@ public partial class MainWindow
 
         TitleBarDownloadCount.SetCount(activity.Active);
         TitleBarProblemCount.SetCount(activity.Problems);
-        TitleBarDownloadBadge.Opacity = activity.Active > 0 ? 1 : 0.55;
-        TitleBarProblemBadge.Opacity = activity.Problems > 0 ? 1 : 0.55;
+        TitleBarDownloadBadge.Classes.Set("titlebar-badge-idle", !(activity.Active > 0));
+        TitleBarProblemBadge.Classes.Set("titlebar-badge-idle", !(activity.Problems > 0));
         TitleBarProblems.Classes.Set("has-problems", activity.Problems > 0);
         SetTitleBarBadgeTip(TitleBarActiveDownloads, activeTip);
         SetTitleBarBadgeTip(TitleBarProblems, problemTip);

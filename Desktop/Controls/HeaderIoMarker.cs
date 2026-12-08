@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -104,6 +105,8 @@ public sealed class HeaderIoMarker : Control
         IsTabStop = false;
         // Keep hit testing enabled: the parent may attach a hover tooltip to this visual without giving it an action of its own.
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+        ThemeRuntime.FollowApplied(this, InvalidateVisual);
     }
 
     public HeaderIoDirection Direction
