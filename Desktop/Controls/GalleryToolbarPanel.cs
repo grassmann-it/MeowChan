@@ -149,8 +149,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
             _optionalActionScale = scale;
             _optionalActionWidth = 0;
         }
-        // Recover the icon-only width from either presentation. Keep pagination centred with an 8 DIP gap on each
-        // side, then use the same budget on every measure so the result is independent of previous window sizes.
+        // Recover the icon-only width from either presentation and budget room around the centred pager.
         double sideRoom = (availableSize.Width - Children[1].DesiredSize.Width) / 2 - RegionGap;
         if (_optionalActionOffered && double.IsFinite(sideRoom) && _optionalAction is { } action && _keepOptionalAction?.Invoke() != true)
         {
@@ -182,8 +181,11 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         foreach (GalleryToolbarActionContent label in _labels)
         {
             if (!label.IsEffectivelyVisible) continue;
-            bool show = label.AllowLabel && labelRoom >= label.LabelWidth;
-            if (show) labelRoom -= label.LabelWidth;
+            double labelWidth = label.LabelWidth;
+            // Button layout rounding can shift the recovered icon width when its label changes.
+            double returnRoom = label.ShowLabel ? 0 : ToolbarLabelTiers.LabelReturnRoom;
+            bool show = label.AllowLabel && labelRoom >= labelWidth + returnRoom;
+            if (show) labelRoom -= labelWidth;
             if (label.ShowLabel == show) continue;
             label.ShowLabel = show;
             // Remeasure only when the presentation changes. Both modes use the same controls, including the tooltip anchor.
