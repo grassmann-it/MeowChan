@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Gallery;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Tests;
@@ -49,6 +53,192 @@ public sealed class ArchiveFilenameSearchPagingRegressionTests
         var pathOnly = await reader.SearchFilenamesAsync(new("path-only-marker"), limit: 500);
         Assert.Equal(0L, pathOnly.TotalCount);
         Assert.Empty(pathOnly.Items);
+    }
+
+    [Fact]
+    public async Task EmptyFilenamePagesSkipThePageSelectAndPreserveUnicodeCountsAndCancellation()
+    {
+        using TempDirectory directory = new();
+        using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
+        await using (var catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease)) { }
+        string databasePath = Path.Combine(directory.Path, "archive.db");
+        using (SqliteConnection write = ArchiveSql.OpenConnection(databasePath, SqliteOpenMode.ReadWrite))
+        using (SqliteTransaction writeTx = write.BeginTransaction())
+        {
+            using SqliteCommand seed = ArchiveSql.Command(write, writeTx, """
+                INSERT INTO archive_threads(source,board,thread,url,title,media_directory,source_state,capture_enabled,first_seen_at,revision)
+                VALUES('4chan','g','100','https://example.org/thread/100','unicode',$media,2,0,'2026-11-05T00:00:00.0000000+00:00',4);
+                INSERT INTO archive_posts(source,board,thread,post,ordinal,fields,is_deleted)
+                VALUES('4chan','g','100','100',0,0,0);
+                INSERT INTO archive_attachments(source,board,thread,post,position,variant,original_name,planned_path,is_deleted,attachment_revision_key)
+                VALUES('4chan','g','100','100',0,'original','ÄΩ-é_first.jpg',$path,0,'rev-0'),
+                      ('4chan','g','100','100',1,'original','äω-É_second.jpg',$path,0,'rev-1'),
+                      ('4chan','g','100','100',2,'original','猫_bild.png',$path,0,'rev-2'),
+                      ('4chan','g','100','100',3,'original',NULL,$path,0,NULL);
+                """);
+            seed.Parameters.AddWithValue("$media", Path.Combine(directory.Path, "absent-media"));
+            seed.Parameters.AddWithValue("$path", Path.Combine(directory.Path, "absent-media", "path-only.jpg"));
+            seed.ExecuteNonQuery();
+            writeTx.Commit();
+        }
+
+        using SqliteConnection connection = ArchiveSql.OpenConnection(databasePath, SqliteOpenMode.ReadOnly);
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        List<string> statements = new();
+        SQLitePCL.raw.sqlite3_trace(connection.Handle!, (SQLitePCL.strdelegate_trace)((_, sql) =>
+        {
+            if (!string.IsNullOrEmpty(sql)) statements.Add(sql);
+        }), null);
+
+        // Zero hits (Unicode): only the count statement runs; zero page SELECTs.
+        ArchiveFilenamePage none = ArchiveSql.SearchFilenames(connection, transaction, new("不存在"), offset: 0, limit: 100, CancellationToken.None);
+        Assert.Equal(0L, none.TotalCount);
+        Assert.Equal(0, none.Offset);
+        Assert.Empty(none.Items);
+        Assert.Single(statements);
+        Assert.DoesNotContain(statements, sql => sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase));
+
+        // Offset equals total (Unicode case-insensitive): zero page SELECTs.
+        statements.Clear();
+        ArchiveFilenamePage atEnd = ArchiveSql.SearchFilenames(connection, transaction, new("äω-é"), offset: 2, limit: 100, CancellationToken.None);
+        Assert.Equal(2L, atEnd.TotalCount);
+        Assert.Equal(2, atEnd.Offset);
+        Assert.Empty(atEnd.Items);
+        Assert.Single(statements);
+        Assert.DoesNotContain(statements, sql => sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase));
+
+        // Offset beyond total: zero page SELECTs, requested offset preserved.
+        statements.Clear();
+        ArchiveFilenamePage beyond = ArchiveSql.SearchFilenames(connection, transaction, new("äω-é"), offset: 25, limit: 100, CancellationToken.None);
+        Assert.Equal(2L, beyond.TotalCount);
+        Assert.Equal(25, beyond.Offset);
+        Assert.Empty(beyond.Items);
+        Assert.Single(statements);
+        Assert.DoesNotContain(statements, sql => sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase));
+
+        // Real follow-up page (Unicode): count + schema pragma + 1 page SELECT.
+        statements.Clear();
+        ArchiveFilenamePage followUp = ArchiveSql.SearchFilenames(connection, transaction, new("ÄΩ-É"), offset: 1, limit: 1, CancellationToken.None);
+        Assert.Equal(2L, followUp.TotalCount);
+        Assert.Equal(1, followUp.Offset);
+        ArchiveFilenameHit item = Assert.Single(followUp.Items);
+        Assert.Equal("äω-É_second.jpg", item.OriginalName);
+        Assert.Equal(1, item.Position);
+        Assert.Equal(1, statements.Count(sql => sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase)));
+
+        // Cancellation triggered during the count is still observed before returning an empty page.
+        using CancellationTokenSource cancellation = new();
+        int traced = 0;
+        SQLitePCL.raw.sqlite3_trace(connection.Handle!, (SQLitePCL.strdelegate_trace)((_, _) =>
+        {
+            if (++traced == 1) cancellation.Cancel();
+        }), null);
+        OperationCanceledException canceled = Assert.Throws<OperationCanceledException>(() =>
+            ArchiveSql.SearchFilenames(connection, transaction, new("不存在"), offset: 0, limit: 100, cancellation.Token));
+        Assert.Equal(cancellation.Token, canceled.CancellationToken);
+        Assert.Equal(1, traced);
+    }
+
+    [Fact]
+    public void BatchedMediaDirectoriesForSixHundredThreadsExecuteExactlyTwoDirectorySelects()
+    {
+        using SqliteConnection connection = new("Data Source=:memory:");
+        connection.Open();
+        using (SqliteCommand seed = connection.CreateCommand())
+        {
+            seed.CommandText = """
+                CREATE TABLE archive_media_directories(source TEXT,board TEXT,thread TEXT,directory TEXT);
+                WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i+1 FROM n WHERE i<599)
+                INSERT INTO archive_media_directories SELECT '4chan','g',printf('%04d',i),'/media/'||printf('%04d',i) FROM n;
+                INSERT INTO archive_media_directories VALUES('4chan','g','0000','/z/root2'),('4chan','g','0000','/a/root1');
+                """;
+            seed.ExecuteNonQuery();
+        }
+
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        ResourceId[] ids = Enumerable.Range(0, 600).Select(index => new ResourceId("4chan", "g", index.ToString("D4"))).ToArray();
+        List<string> statements = new();
+        SQLitePCL.raw.sqlite3_trace(connection.Handle!, (SQLitePCL.strdelegate_trace)((_, sql) =>
+        {
+            if (!string.IsNullOrEmpty(sql)) statements.Add(sql);
+        }), null);
+
+        IReadOnlyDictionary<ResourceId, IReadOnlyList<string>> batch =
+            ArchiveSql.ReadMediaDirectoriesBatch(connection, transaction, ids, CancellationToken.None);
+
+        Assert.Equal(2, statements.Count);
+        Assert.All(statements, sql => Assert.Contains("archive_media_directories", sql, StringComparison.Ordinal));
+        Assert.Equal(600, batch.Count);
+        Assert.Equal(new[] { "/a/root1", "/z/root2" }, batch[ids[0]]);
+        Assert.Empty(batch[ids[1]]);
+        foreach (ResourceId id in ids)
+            Assert.Equal(ArchiveSql.ReadMediaDirectories(connection, transaction, id), batch[id]);
+    }
+
+    [Fact]
+    public async Task GalleryResolutionAcrossMultipleThreadsAndRootsPreservesOrderAndPostText()
+    {
+        using TempDirectory profile = new();
+        ResourceId first = new("4chan", "g", "10");
+        ResourceId second = new("4chan", "g", "20");
+        ResourceId third = new("4chan", "g", "30");
+        string firstRootA = Path.Combine(profile.Path, "media", "10-a");
+        string firstRootB = Path.Combine(profile.Path, "media", "10-b");
+        string secondRoot = Path.Combine(profile.Path, "media", "20");
+        string thirdRoot = Path.Combine(profile.Path, "media", "30");
+
+        byte[] bytesA = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1 };
+        byte[] bytesB = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 2 };
+        byte[] bytesC = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 3 };
+        byte[] bytesD = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 4 };
+
+        await MediaLibraryIndexTests.WriteManifestAsync(firstRootA, first, new MediaLibraryIndexTests.File_("d_rootA.png", "m1", bytesA, "100", 0));
+        await MediaLibraryIndexTests.WriteManifestAsync(firstRootB, first, new MediaLibraryIndexTests.File_("b_rootB.png", "m2", bytesB, "101", 0));
+        await MediaLibraryIndexTests.WriteManifestAsync(secondRoot, second, new MediaLibraryIndexTests.File_("c_second.png", "m3", bytesC, "200", 0));
+        await MediaLibraryIndexTests.WriteManifestAsync(thirdRoot, third, new MediaLibraryIndexTests.File_("a_third.png", "m4", bytesD, "300", 0));
+
+        await MediaLibraryIndexTests.CaptureAsync(profile.Path, first, "Thread 10", firstRootA,
+            new CapturedPost("100", 0, PostFieldPresence.All, Subject: "Subject 10A", Html: "body 10A",
+                Attachments: [MediaLibraryIndexTests.Attachment(0, "m1", "d_rootA.png", bytesA)]),
+            new CapturedPost("101", 1, PostFieldPresence.All, Subject: "Subject 10B", Html: "body 10B",
+                Attachments: [MediaLibraryIndexTests.Attachment(0, "m2", "b_rootB.png", bytesB)]));
+        await MediaLibraryIndexTests.CaptureAsync(profile.Path, second, "Thread 20", secondRoot,
+            new CapturedPost("200", 0, PostFieldPresence.All, Subject: "Subject 20", Html: "body 20",
+                Attachments: [MediaLibraryIndexTests.Attachment(0, "m3", "c_second.png", bytesC)]));
+        await MediaLibraryIndexTests.CaptureAsync(profile.Path, third, "Thread 30", thirdRoot,
+            new CapturedPost("300", 0, PostFieldPresence.All, Subject: "Subject 30", Html: "body 30",
+                Attachments: [MediaLibraryIndexTests.Attachment(0, "m4", "a_third.png", bytesD)]));
+
+        using (SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(profile.Path, "archive.db"), SqliteOpenMode.ReadWrite))
+        using (SqliteTransaction transaction = connection.BeginTransaction())
+        {
+            ArchiveSql.RegisterMediaDirectory(connection, transaction, first, firstRootB);
+            transaction.Commit();
+        }
+
+        MediaLibrarySnapshot snapshot = await MediaLibraryIndexTests.BuildAsync(profile.Path);
+        MediaLibraryEntry[] shown = MediaLibraryView.Select(snapshot.Entries, MediaLibrarySort.Name, includeMissing: false).ToArray();
+        Assert.Equal(new[] { "a_third.png", "b_rootB.png", "c_second.png", "d_rootA.png" }, shown.Select(entry => entry.Name));
+
+        List<string> openedDirectories = new();
+        IReadOnlyList<GalleryEntry> resolved = await MediaLibraryGallery.ResolveAsync(shown,
+            token => ArchiveReader.OpenAsync(profile.Path, token),
+            (dir, token) =>
+            {
+                openedDirectories.Add(dir);
+                return MediaAssetReader.OpenAsync(dir, profile.Path, token);
+            });
+
+        Assert.Equal(4, resolved.Count);
+        Assert.Equal(shown.Select(entry => (entry.Thread, entry.AssetId, entry.PostId)),
+            resolved.Select(entry => (entry.Key.Thread, (string?)entry.Key.AssetId, entry.Post?.PostId)));
+        Assert.Equal(new[] { "Subject 30", "Subject 10B", "Subject 20", "Subject 10A" },
+            resolved.Select(entry => entry.Post?.Subject));
+        Assert.Equal(new[] { "body 30", "body 10B", "body 20", "body 10A" },
+            resolved.Select(entry => entry.Post?.Html));
+        Assert.Contains(firstRootA, openedDirectories);
+        Assert.Contains(firstRootB, openedDirectories);
+        Assert.Equal(4, openedDirectories.Count);
     }
 
     private static async Task AssertPages(ArchiveReader reader, string text,
