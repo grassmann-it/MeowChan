@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -104,6 +103,7 @@ internal sealed class PerformanceMonitorSubscription : IDisposable
 internal sealed class PerformanceMonitorHub : IDisposable
 {
     private static readonly TimeSpan MinuteBucketSpan = TimeSpan.FromSeconds(60);
+    private const double SampleGapTolerance = 1.5;
 
     private readonly object _gate = new();
     private readonly IPerformanceProbe _probe;
@@ -128,12 +128,16 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private int _sampleIntervalMs;
     private int _sampleGeneration;
     private int _recordingGeneration;
+    private PerformanceGapReason _gapReason;
+    private double _sampleGapAllowanceMs;
     private bool _disposed;
     private bool _sampleInFlight;
 
     private PerformanceProbeReading? _previousReading;
     private PerformanceProbeReading? _minuteStartReading;
     private PerformanceProbeReading? _latestReading;
+    private PerformancePhaseSnapshot _minuteStartPhases;
+    private PerformancePhaseSnapshot _latestPhases;
     private PerformanceLiveSample _latestSample;
     private DateTimeOffset? _recordingStartedUtc;
     private bool _hasBaseline;
@@ -258,7 +262,11 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _minuteHistory?.TrimExcess();
             _partialHistory?.TrimExcess();
             if (_mode != PerformanceMonitorMode.None && _sampleTimer != null && _sampleIntervalMs != options.SampleIntervalMs)
+            {
+                // The old interval may have nearly elapsed before this timer is rescheduled.
+                _sampleGapAllowanceMs += _sampleIntervalMs;
                 RestartTimerLocked(options.SampleIntervalMs);
+            }
         }
     }
 
@@ -270,14 +278,16 @@ internal sealed class PerformanceMonitorHub : IDisposable
             if (_disposed) return;
             // A timer or baseline probe may already be reading outside the lock.
             _recordingGeneration++;
+            _gapReason = PerformanceGapReason.Inactive;
+            _sampleGapAllowanceMs = 0;
             _ring?.Clear();
             _minuteHistory?.Clear();
             _partialHistory?.Clear();
-            _phaseObserver?.TakeDelta();
             _windowMaterialLoad?.Clear();
             _previousReading = null;
             _minuteStartReading = null;
             _latestReading = null;
+            _minuteStartPhases = _latestPhases = default;
             _latestSample = default;
             _recordingStartedUtc = null;
             _hasBaseline = false;
@@ -377,9 +387,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private PerformanceMinuteDelta? BuildPartialRowLocked()
     {
         if (!HasExportablePartialLocked()) return null;
-        PerformancePhaseSnapshot phases = _phaseObserver?.PeekDelta()
-            ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
-        return BuildMinuteDelta(_minuteStartReading!.Value, _latestReading!.Value, phases, isFinal: true);
+        return BuildMinuteDelta(_minuteStartReading!.Value, _latestReading!.Value, isFinal: true);
     }
 
     private void TrimExportHistoryLocked(Queue<PerformanceMinuteDelta>? history)
@@ -456,23 +464,29 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     private void StopActiveLocked()
     {
-        // Seal only the sampled part of this segment, before disposing its phase observer.
-        // Clear the start immediately so repeated inactive transitions cannot append it again.
+        SealPartialLocked();
+        _sampleTimer?.Dispose();
+        _sampleTimer = null;
+        _sampleGeneration++;
+        _recordingGeneration++;
+        _gapReason = PerformanceGapReason.Inactive;
+        _sampleGapAllowanceMs = 0;
+        _workCountersActivation?.Dispose();
+        _workCountersActivation = null;
+        _phaseObserver?.Dispose();
+        _phaseObserver = null;
+        StopWindowMaterialLoadLocked();
+    }
+
+    private void SealPartialLocked()
+    {
         if (BuildPartialRowLocked() is { } partial)
         {
             (_partialHistory ??= new Queue<PerformanceMinuteDelta>()).Enqueue(partial);
             TrimExportHistoryLocked(_partialHistory);
         }
         _minuteStartReading = null;
-        _sampleTimer?.Dispose();
-        _sampleTimer = null;
-        _sampleGeneration++;
-        _recordingGeneration++;
-        _workCountersActivation?.Dispose();
-        _workCountersActivation = null;
-        _phaseObserver?.Dispose();
-        _phaseObserver = null;
-        StopWindowMaterialLoadLocked();
+        _minuteStartPhases = _latestPhases = default;
     }
 
     private void StopWindowMaterialLoadLocked()
@@ -530,10 +544,31 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _ring ??= new PerformanceRing(_options.HistoryCapacity);
             _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportCapacity, 64));
 
+            if (_previousReading is { } last)
+            {
+                TimeSpan elapsed = current.Minute.Uptime - last.Minute.Uptime;
+                if (elapsed <= TimeSpan.Zero) return;
+                if (elapsed.TotalMilliseconds > _sampleIntervalMs * SampleGapTolerance + _sampleGapAllowanceMs)
+                {
+                    // This tick is the next baseline. Keep chart rates and TSV buckets on either side of the interruption.
+                    SealPartialLocked();
+                    _windowMaterialLoad?.Clear();
+                    _recordingGeneration++;
+                    recordingGeneration = _recordingGeneration;
+                    if (_hasRates) _gapReason = PerformanceGapReason.Delayed;
+                    _previousReading = null;
+                    _hasRates = false;
+                    _highUnattributedMinutes = 0;
+                }
+            }
+            _sampleGapAllowanceMs = 0;
+            _latestPhases = _phaseObserver?.SnapshotTotals() ?? default;
+
             if (_previousReading is not { } previous)
             {
                 _previousReading = current;
                 _minuteStartReading = current;
+                _minuteStartPhases = _latestPhases;
                 _minuteProcessReadContinuous = true;
                 _latestReading = current;
                 _recordingStartedUtc ??= current.Minute.TimestampUtc;
@@ -543,7 +578,6 @@ internal sealed class PerformanceMonitorHub : IDisposable
             }
             else
             {
-                if (current.Minute.Uptime <= previous.Minute.Uptime) return;
                 double elapsedSeconds = (current.Minute.Uptime - previous.Minute.Uptime).TotalSeconds;
                 double elapsedMs = elapsedSeconds * 1000.0;
 
@@ -578,9 +612,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     _ring.ComputeRollingPerMinuteRates(elapsedSeconds, transferDelta.DiskRead, transferDelta.DiskWritten,
                         rawRecheckBytes, processRead, recordingGeneration);
 
-                PerformancePhaseSnapshot currentPhases = _phaseObserver?.SnapshotTotals()
-                    ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
-                PerformancePhaseSummary phaseSummary = PerformancePhaseSummary.FromSnapshot(currentPhases);
+                PerformancePhaseSummary phaseSummary = PerformancePhaseSummary.FromSnapshot(_latestPhases);
 
                 _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(current.PeakRssBytes, current.Minute.Runtime.WorkingSetBytes));
                 _peakCpuPct = Math.Max(_peakCpuPct, procCpuPct);
@@ -623,11 +655,13 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     RawProcessDiskRead = processRead,
                     ProcessDiskReadBytesPerMinute = processReadPerMin,
                     UptimeExactSeconds = current.Minute.Uptime.TotalSeconds,
-                    RecordingGeneration = recordingGeneration
+                    RecordingGeneration = recordingGeneration,
+                    GapReason = _gapReason
                 };
 
                 _windowMaterialLoad?.Observe(elapsedSeconds, procCpuPct, _sampleIntervalMs / 1000.0);
                 _ring.Add(in sample);
+                _gapReason = PerformanceGapReason.Inactive;
                 _latestSample = sample;
                 _previousReading = current;
                 _latestReading = current;
@@ -637,9 +671,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 // Roll completed 60-second buckets into the TSV minute ring (identical format to MEOWCHAN_PERF_MINUTES_FILE).
                 if (_minuteStartReading is { } minuteStart && current.Minute.Uptime - minuteStart.Minute.Uptime >= MinuteBucketSpan)
                 {
-                    PerformancePhaseSnapshot minutePhaseDelta = _phaseObserver?.TakeDelta()
-                        ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
-                    PerformanceMinuteDelta minuteDelta = BuildMinuteDelta(minuteStart, current, minutePhaseDelta, isFinal: false);
+                    PerformanceMinuteDelta minuteDelta = BuildMinuteDelta(minuteStart, current, isFinal: false);
                     double thresholdBytesPerMinute = _options.UnattributedReadThresholdMiB * 1048576.0;
                     _highUnattributedMinutes = minuteDelta.UnattributedDiskReadBytes is long bytes
                         && bytes * 60.0 / minuteDelta.ElapsedSeconds >= thresholdBytesPerMinute
@@ -647,6 +679,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     _minuteHistory.Enqueue(minuteDelta);
                     TrimExportHistoryLocked(_minuteHistory);
                     _minuteStartReading = current;
+                    _minuteStartPhases = _latestPhases;
                     _minuteProcessReadContinuous = true;
                 }
             }
@@ -666,11 +699,32 @@ internal sealed class PerformanceMonitorHub : IDisposable
         }
     }
 
-    private PerformanceMinuteDelta BuildMinuteDelta(PerformanceProbeReading start, PerformanceProbeReading end,
-        PerformancePhaseSnapshot phases, bool isFinal)
+    private PerformanceMinuteDelta BuildMinuteDelta(PerformanceProbeReading start, PerformanceProbeReading end, bool isFinal)
     {
-        PerformanceMinuteDelta delta = PerformanceMinuteDelta.Between(start.Minute, end.Minute, phases, isFinal);
+        PerformanceMinuteDelta delta = PerformanceMinuteDelta.Between(start.Minute, end.Minute, SampledPhaseDelta(), isFinal);
         return _minuteProcessReadContinuous ? delta : delta with { ProcessDiskRead = null };
+    }
+
+    private PerformancePhaseSnapshot SampledPhaseDelta()
+    {
+        // Use the totals at the same two sample times as the other TSV counters.
+        // Reading the observer at export or pause time would include events during the gap.
+        if (_latestPhases.Phases is not { Length: > 0 } phases || _minuteStartPhases.Phases is not { } start)
+            return _latestPhases;
+
+        var baseline = start.ToDictionary(phase => phase.Phase, StringComparer.Ordinal);
+        List<PerformancePhaseTotal> delta = new(phases.Length);
+        foreach (PerformancePhaseTotal phase in phases)
+        {
+            baseline.TryGetValue(phase.Phase, out PerformancePhaseTotal prior);
+            long count = phase.Count - prior.Count;
+            if (count > 0)
+                delta.Add(new PerformancePhaseTotal(phase.Phase, count, Math.Max(0L, phase.DurationTicks - prior.DurationTicks),
+                    MaxDurationTicks: 0, ValueSum: phase.ValueSum - prior.ValueSum));
+        }
+        return new PerformancePhaseSnapshot(_latestPhases.Frequency,
+            Math.Max(0L, _latestPhases.TotalEvents - _minuteStartPhases.TotalEvents),
+            Math.Max(0L, _latestPhases.OverflowEvents - _minuteStartPhases.OverflowEvents), delta.ToArray());
     }
 
     public void Dispose()

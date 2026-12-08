@@ -45,6 +45,7 @@ internal readonly record struct PerformanceLiveSample(
         ? Math.Max(0.0, read - DiskReadBytesPerMinute) : null;
     internal int RecordingGeneration { get; init; }
     internal double UptimeExactSeconds { get; init; }
+    internal PerformanceGapReason GapReason { get; init; }
 
     internal static PerformanceLiveSample FromBaseline(PerformanceProbeReading reading, long peakRssBytes) => new(
         TimestampUtc: reading.Minute.TimestampUtc,
@@ -79,6 +80,11 @@ internal readonly record struct PerformanceLiveSample(
         Verification: reading.Verification,
         Phases: new PerformancePhaseSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "none"));
 }
+
+internal enum PerformanceGapReason { Inactive, Delayed }
+
+/// <summary>A gap within the shared chart timeline, expressed as fractions of the plotted width.</summary>
+internal readonly record struct PerformanceChartGap(double Start, double End, PerformanceGapReason Reason);
 
 /// <summary>Oldest-first float series extracted from <see cref="PerformanceRing"/> for the mini-graphs.</summary>
 internal sealed class PerformanceSeries
@@ -150,6 +156,7 @@ internal sealed class PerformanceSeries
     internal double SpanSeconds { get; init; }
     internal double[] Positions { get; init; } = [];
     internal bool[] SegmentStarts { get; init; } = [];
+    internal PerformanceChartGap[] Gaps { get; init; } = [];
     internal float[] CpuPct { get; }
     internal float[] RssMiB { get; }
     internal float[] ManagedHeapMiB { get; }
@@ -289,9 +296,7 @@ internal sealed class PerformanceRing
         {
             PerformanceLiveSample first = _items[start];
             PerformanceLiveSample prior = _items[(start - 1 + capacity) % capacity];
-            if (first.RecordingGeneration != prior.RecordingGeneration)
-                startTime = first.UptimeExactSeconds;
-            else if (first.UptimeExactSeconds > startTime)
+            if (first.RecordingGeneration == prior.RecordingGeneration && first.UptimeExactSeconds > startTime)
             {
                 // A slightly late reading can otherwise erase the entire line at the longest sample interval.
                 interpolateStart = true;
@@ -308,17 +313,24 @@ internal sealed class PerformanceRing
         int length = retained?.Count ?? count;
         double[] positions = new double[length];
         bool[] segmentStarts = new bool[length];
+        List<PerformanceChartGap>? gaps = null;
         float[][] metrics = new float[MetricCount][];
         for (int metric = 0; metric < MetricCount; metric++) metrics[metric] = new float[length];
         Span<float> values = stackalloc float[MetricCount];
-        int? previousGeneration = null;
+        int? previousGeneration = count < _count ? _items[(start - 1 + capacity) % capacity].RecordingGeneration : null;
         for (int i = 0; i < length; i++)
         {
             int index = retained?[i] ?? i;
             PerformanceLiveSample sample = _items[(start + index) % capacity];
             positions[i] = index == 0 && interpolateStart ? 0
                 : span > 0 ? (sample.UptimeExactSeconds - startTime) / span : 0.5;
-            segmentStarts[i] = previousGeneration != sample.RecordingGeneration;
+            segmentStarts[i] = i == 0 || previousGeneration != sample.RecordingGeneration;
+            if (previousGeneration is int generation && generation != sample.RecordingGeneration)
+            {
+                double gapStart = i == 0 ? 0 : positions[i - 1];
+                if (positions[i] > gapStart)
+                    (gaps ??= []).Add(new PerformanceChartGap(gapStart, positions[i], sample.GapReason));
+            }
             previousGeneration = sample.RecordingGeneration;
             ReadChartMetrics(start, index, boundaryFraction, interpolateStart, values);
             for (int metric = 0; metric < MetricCount; metric++) metrics[metric][i] = values[metric];
@@ -339,7 +351,8 @@ internal sealed class PerformanceRing
         {
             SpanSeconds = span,
             Positions = positions,
-            SegmentStarts = segmentStarts
+            SegmentStarts = segmentStarts,
+            Gaps = gaps?.ToArray() ?? []
         };
     }
 

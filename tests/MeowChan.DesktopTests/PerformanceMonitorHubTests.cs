@@ -211,6 +211,7 @@ public sealed class PerformanceMonitorHubTests
         PerformanceMonitorSnapshot restored = hub.Snapshot();
         Assert.Equal(7, restored.SampleCount);
         Assert.Equal(7, restored.Series.Count);
+        Assert.Empty(restored.Series.Gaps);
         Assert.True(restored.HasRates);
         Assert.True(restored.Latest.CpuPct > 20.0);
         Assert.True(restored.Latest.DiskReadBytesPerMinute > 0.0);
@@ -422,6 +423,100 @@ public sealed class PerformanceMonitorHubTests
         clock.Advance(TimeSpan.Zero);
         Assert.False(hub.Snapshot().CanExport);
         Assert.Equal((PerformanceMinuteFormatter.ExportTsvHeader + "\n", 0), hub.BuildExportTsv());
+    }
+
+    [Fact]
+    public void TabPauseAndMissedTickCreateSeparateGapsAndExportRowsWhileJitterStaysConnected()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000 });
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        Assert.True(hub.HasPhaseObserver);
+        clock.Advance(TimeSpan.Zero);
+        Tick(2000, 1);
+        Tick(2900, 1);
+        Assert.Empty(hub.Snapshot().Series.Gaps);
+
+        sub.Mode = PerformanceMonitorMode.None;
+        int capturesBeforePause = probe.CaptureCount;
+        Tick(150_000, 100);
+        Assert.Equal(capturesBeforePause, probe.CaptureCount);
+        sub.Mode = PerformanceMonitorMode.Visible;
+        clock.Advance(TimeSpan.Zero);
+        Tick(2000, 2);
+        Tick(3000, 2); // Exactly 1.5 intervals is still contiguous.
+        Assert.Equal(PerformanceGapReason.Inactive, Assert.Single(hub.Snapshot().Series.Gaps).Reason);
+
+        Tick(8000, 100); // The timer is due, but cannot run for several intervals.
+        Assert.False(hub.Snapshot().HasRates);
+        Assert.Equal(2, hub.BuildExportTsv().RowCount);
+        Tick(2000, 3);
+        Tick(2800, 3);
+
+        PerformanceMonitorSnapshot snapshot = hub.Snapshot(pixelColumns: 1);
+        Assert.Equal(6, snapshot.SampleCount);
+        PerformanceSeries series = snapshot.Series;
+        Assert.Equal(new[] { true, false, true, false, true, false }, series.SegmentStarts);
+        Assert.Collection(series.Gaps,
+            gap => Assert.Equal(new PerformanceChartGap(series.Positions[1], series.Positions[2], PerformanceGapReason.Inactive), gap),
+            gap => Assert.Equal(new PerformanceChartGap(series.Positions[3], series.Positions[4], PerformanceGapReason.Delayed), gap));
+        Assert.Equal(2.8, snapshot.Latest.ElapsedSeconds, precision: 6);
+        Assert.Equal(6L << 20, snapshot.Latest.DiskReadBytesPerMinute * 4.8 / 60.0, precision: 5);
+
+        (string content, int rows) = hub.BuildExportTsv();
+        Assert.Equal(3, rows);
+        string[] lines = content.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(PerformanceMinuteFormatter.ExportTsvHeader, lines[0]);
+        string[] columns = lines[0].Split('\t');
+        Assert.Collection(lines.Skip(1),
+            row => AssertRow(row, uptime: "14", elapsed: "4.9", disk: "2"),
+            row => AssertRow(row, uptime: "169", elapsed: "5.0", disk: "4"),
+            row => AssertRow(row, uptime: "182", elapsed: "4.8", disk: "6"));
+
+        void Tick(int milliseconds, int diskMiB)
+        {
+            TimeSpan elapsed = TimeSpan.FromMilliseconds(milliseconds);
+            probe.Step(elapsed, 200, (long)diskMiB << 20, 0, 0);
+            PerformanceDiagnostics.Record("media.file.hash");
+            clock.AdvanceWithoutCallbacks(elapsed);
+            clock.Advance(TimeSpan.Zero);
+        }
+
+        void AssertRow(string row, string uptime, string elapsed, string disk) =>
+            AssertTsvValues(ReadTsvRow(columns, row), ("kind", "final"), ("uptime_s", uptime),
+                ("elapsed_s", elapsed), ("disk_read_mib", disk), ("diag_hashes", "2"));
+    }
+
+    [Fact]
+    public void ReschedulingTheTimerAllowsForTheOldCadenceOnlyUntilTheNextReading()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000 }, activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        clock.Advance(TimeSpan.Zero);
+        Tick(2000);
+        Tick(1900);
+        hub.Configure(hub.Options with { SampleIntervalMs = 1000 });
+        Tick(1000);
+        Assert.Equal(2, hub.Snapshot().SampleCount);
+        Assert.Empty(hub.Snapshot().Series.Gaps);
+
+        Tick(1600);
+        Assert.False(hub.Snapshot().HasRates);
+        Tick(1000);
+        Assert.Equal(PerformanceGapReason.Delayed, Assert.Single(hub.Snapshot().Series.Gaps).Reason);
+
+        void Tick(int milliseconds)
+        {
+            TimeSpan elapsed = TimeSpan.FromMilliseconds(milliseconds);
+            probe.Step(elapsed, 0, 0, 0, 0);
+            clock.AdvanceWithoutCallbacks(elapsed);
+            clock.Advance(TimeSpan.Zero);
+        }
     }
 
     [Fact]

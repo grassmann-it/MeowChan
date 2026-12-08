@@ -248,6 +248,65 @@ public sealed class PerformancePageTests
     });
 
     [Fact]
+    public void RecordingGapAppearsInTheSummaryAndOnEveryChartAndClearsWithHistory() => Run(() =>
+    {
+        IoManualClock clock = new(BaseUtc);
+        StaticProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock, activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        clock.Advance(TimeSpan.Zero);
+        Advance(TimeSpan.FromSeconds(2));
+        sub.Mode = PerformanceMonitorMode.None;
+        Advance(TimeSpan.FromMinutes(2));
+        sub.Mode = PerformanceMonitorMode.Visible;
+        clock.Advance(TimeSpan.Zero);
+        Advance(TimeSpan.FromSeconds(2));
+        Advance(TimeSpan.FromSeconds(2));
+
+        Texts.SetLanguage("de");
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Attach(hub);
+        PerformanceMonitorSnapshot snapshot = page.TakeSnapshot(hub);
+        page.Apply(snapshot);
+        Settle(window);
+
+        PerformanceChartGap gap = Assert.Single(snapshot.Series.Gaps);
+        TextBlock summary = page.FindControl<TextBlock>("RecordingSummaryText")!;
+        Assert.Contains("3/181", summary.Text);
+        Assert.Contains(Texts.T("perf.recording.gapLegend"), summary.Text);
+        MetricSparkline[] graphs =
+        [
+            page.CpuSparkline, page.MemorySparkline, page.DiskSparkline, page.WorkersSparkline,
+            page.RecheckSparkline, page.DownloadsSparkline, page.ThreadsSparkline
+        ];
+        foreach (MetricSparkline graph in graphs)
+        {
+            Assert.Equal(gap, Assert.Single(graph.Gaps));
+            Assert.Equal(Texts.T("perf.recording.gapInactive"), ToolTip.GetTip(graph));
+            Assert.Equal(Texts.T("perf.recording.gapInactive"), AutomationProperties.GetHelpText(graph));
+        }
+
+        Texts.SetLanguage("en");
+        Assert.Contains(Texts.T("perf.recording.gapLegend"), summary.Text);
+        Assert.Equal(Texts.T("perf.recording.gapInactive"), ToolTip.GetTip(page.MemorySparkline));
+
+        page.ClearHistory();
+        Assert.DoesNotContain(Texts.T("perf.recording.gapLegend"), summary.Text);
+        foreach (MetricSparkline graph in graphs)
+        {
+            Assert.Empty(graph.Gaps);
+            Assert.Null(ToolTip.GetTip(graph));
+        }
+
+        void Advance(TimeSpan elapsed)
+        {
+            probe.Advance(elapsed);
+            clock.Advance(elapsed);
+        }
+    });
+
+    [Fact]
     public void EllipsizedMetricCaptionsKeepTheirFullLocalizedTooltips() => Run(() =>
     {
         using PerformancePage page = new();

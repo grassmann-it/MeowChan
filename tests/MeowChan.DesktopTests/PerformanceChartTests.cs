@@ -32,19 +32,22 @@ public sealed class PerformanceChartTests
         Assert.Equal(40, startup.SpanSeconds);
         Assert.Equal([0, 0.225, 1], startup.Positions);
         Assert.Equal([true, false, false], startup.SegmentStarts);
+        Assert.Empty(startup.Gaps);
 
         AddReading(193, generation: 1);
         PerformanceSeries trailing = ring.ToSeries(60);
         Assert.Equal(60, trailing.SpanSeconds);
         Assert.Equal([0, 7 / 60.0, 1], trailing.Positions);
         Assert.Equal([true, false, true], trailing.SegmentStarts);
+        Assert.Equal(new PerformanceChartGap(7 / 60.0, 1, PerformanceGapReason.Inactive), Assert.Single(trailing.Gaps));
 
         AddReading(300, generation: 2);
         AddReading(305, generation: 2);
         PerformanceSeries resumed = ring.ToSeries(60);
-        Assert.Equal(5, resumed.SpanSeconds);
-        Assert.Equal([0, 1], resumed.Positions);
+        Assert.Equal(60, resumed.SpanSeconds);
+        Assert.Equal([55 / 60.0, 1], resumed.Positions);
         Assert.Equal([true, false], resumed.SegmentStarts);
+        Assert.Equal(new PerformanceChartGap(0, 55 / 60.0, PerformanceGapReason.Inactive), Assert.Single(resumed.Gaps));
 
         void AddReading(double uptime, int generation = 0) =>
             ring.Add(new PerformanceLiveSample { UptimeExactSeconds = uptime, RecordingGeneration = generation });
@@ -87,6 +90,7 @@ public sealed class PerformanceChartTests
         Assert.Equal(full.SpanSeconds, chart.SpanSeconds);
         Assert.Equal(full.Positions.Where((_, index) => full.SegmentStarts[index]),
             chart.Positions.Where((_, index) => chart.SegmentStarts[index]));
+        Assert.Equal(full.Gaps, chart.Gaps);
         Assert.True(chart.SegmentStarts[^1]);
         Assert.Equal(1d, chart.Positions[^1]);
     }

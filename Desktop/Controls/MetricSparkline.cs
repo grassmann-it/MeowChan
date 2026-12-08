@@ -62,6 +62,7 @@ public sealed class MetricSparkline : Control
     internal double ValuePeak { get; private set; }
     internal int SampleCount => _primary.Length;
     internal int SecondarySampleCount => _secondary.Length;
+    internal IReadOnlyList<PerformanceChartGap> Gaps => _timeline.Gaps;
     internal bool HasActivity => !_idle;
     internal bool IsIdle => _idle;
     /// <summary>Full-pixel guide lines: half-pixel pens washed out to half intensity, most visibly on the light theme.</summary>
@@ -133,6 +134,7 @@ public sealed class MetricSparkline : Control
         double bottom = Bounds.Height - 2;
 
         var pens = RenderPens;
+        DrawGaps(context, pens.Guide ?? pens.Baseline);
         if (pens.Guide is { } guidePen)
         {
             context.DrawLine(guidePen, new Point(2, 2), new Point(right, 2));
@@ -144,6 +146,26 @@ public sealed class MetricSparkline : Control
         if (_secondaryLine is { } secondary) context.DrawGeometry(null, pens.Secondary, secondary);
         foreach (Point dot in _primaryDots) context.DrawEllipse(Stroke, null, dot, 2, 2);
         foreach (Point dot in _secondaryDots) context.DrawEllipse(EffectiveSecondaryStroke, null, dot, 2, 2);
+    }
+
+    private void DrawGaps(DrawingContext context, Pen pen)
+    {
+        const double hatchSpacing = 8;
+        double width = Bounds.Width - 4;
+        double height = Bounds.Height - 4;
+        foreach (PerformanceChartGap gap in _timeline.Gaps)
+        {
+            double left = 2 + gap.Start * width;
+            double right = 2 + gap.End * width;
+            Rect band = new(left, 2, right - left, height);
+            // The whole band accepts the chart tooltip, including the space between hatch lines.
+            context.DrawRectangle(Brushes.Transparent, null, band);
+            using (context.PushClip(band))
+            {
+                for (double x = left - height; x < right; x += hatchSpacing)
+                    context.DrawLine(pen, new Point(x, height + 2), new Point(x + height, 2));
+            }
+        }
     }
 
     private void BuildGeometry()
