@@ -286,7 +286,9 @@ public sealed class BottomDockTests
             Press(window, Key.B, PhysicalKey.B, primary | RawInputModifiers.Shift);
             Assert.True(host.Plan.IsRail);
             Assert.False(host.IsFocusWithinDock);
-            Assert.Equal(Texts.T("bottomDock.expand"), ToolTip.GetTip(Find<Button>(host, "BottomDockExpand")));
+            Button postsTab = Find<Button>(host, "BottomDockTab_posts");
+            Assert.True(postsTab.IsEffectivelyVisible);
+            Assert.Equal("Posts", ToolTip.GetTip(postsTab));
         }, macOS: macOS);
     }
 
@@ -501,7 +503,7 @@ public sealed class BottomDockTests
 
             host.ApplyViewDefault(BottomDockViewKind.Gallery);
             Settle(window);
-            Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
+            Assert.Equal(DockMode.Hidden, host.Plan.Placement.Mode);
 
             host.ApplyState(captured);
             Settle(window);
@@ -533,7 +535,7 @@ public sealed class BottomDockTests
                 foreach (string key in keys)
                     Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{code}: {key}");
                 Assert.Equal(Texts.Own("bottomDock.name"), AutomationProperties.GetName(host.TabStrip));
-                Assert.Equal(Texts.Own("bottomDock.rail"), AutomationProperties.GetName(Find<Button>(host, "BottomDockClose")));
+                Assert.Equal(Texts.Own("bottomDock.close"), AutomationProperties.GetName(Find<Button>(host, "BottomDockClose")));
             }
         });
     }

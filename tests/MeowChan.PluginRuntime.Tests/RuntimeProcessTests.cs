@@ -957,15 +957,43 @@ public sealed class RuntimeProcessTests
         await (await first).DisposeAsync(); await (await test).DisposeAsync();
     }
     [Fact]
-    public async Task CapacityEvictionOfCrashedWorkerPreservesRestartDelay()
+    public async Task CapacityHandoffAfterWorkerCrashPreservesRestartDelay()
     {
-        using Workspace workspace = new(); await using PluginWorkerManager manager = new(new() { MaximumProductionWorkers = 1 });
-        await using IPluginWorkerClient first = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
-        await Assert.ThrowsAsync<PluginWorkerException>(() => first.ReadThreadAsync(Thread("crash"), Operation));
-        await using IPluginWorkerClient second = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
-        Stopwatch elapsed = Stopwatch.StartNew();
-        Assert.IsType<SdkThreadSnapshot>(await first.ReadThreadAsync(Thread(), Operation));
-        Assert.True(elapsed.Elapsed >= TimeSpan.FromSeconds(1));
+        using Workspace workspace = new();
+        PluginArtifact firstArtifact = Artifact();
+        int firstStarts = 0;
+        TaskCompletionSource<long> restarting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using PluginWorkerManager manager = new(new() { MaximumProductionWorkers = 1 })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                if (ReferenceEquals(artifact, firstArtifact) && Interlocked.Increment(ref firstStarts) == 2)
+                    restarting.TrySetResult(Stopwatch.GetTimestamp());
+                return Task.FromResult(artifact);
+            }
+        };
+        CancellableHttp http = new();
+        await using IPluginWorkerClient first = await manager.StartAsync(Launch(workspace.Path), firstArtifact, Configuration, new Services(http));
+        using Process process = Process.GetProcessById(Assert.IsType<int>(first.Snapshot.ProcessId));
+
+        Task<ThreadReadResult> active = first.ReadThreadAsync(Thread("http"), Operation);
+        await http.Started.Task.WaitAsync(HangGuard);
+        // The contender is already queued when the crash releases the only process slot.
+        Task<IPluginWorkerClient> queued = manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        Assert.False(queued.IsCompleted);
+        long crash = Stopwatch.GetTimestamp();
+        process.Kill();
+        await Assert.ThrowsAsync<PluginWorkerException>(() => active.WaitAsync(HangGuard));
+        await using IPluginWorkerClient second = await queued.WaitAsync(HangGuard);
+
+        // Measure the background attempt at start preparation, before verification and the handshake add time.
+        TimeSpan recoveryAge = Stopwatch.GetElapsedTime(crash, await restarting.Task.WaitAsync(HangGuard));
+        Assert.True(recoveryAge >= TimeSpan.FromSeconds(1), $"Worker restart was admitted {recoveryAge.TotalMilliseconds:0.0} ms after the crash.");
+        await WaitUntilAsync(() => first.Snapshot.RecoveryCount == 1, HangGuard);
+        Assert.Equal("idle", second.Snapshot.State);
+        Assert.NotEqual(process.Id, Assert.IsType<int>(first.Snapshot.ProcessId));
+        Assert.IsType<SdkThreadSnapshot>(await first.ReadThreadAsync(Thread(), Operation).WaitAsync(HangGuard));
+        Assert.Equal(1L, first.Snapshot.RecoveryCount);
     }
     [Fact]
     public async Task MalformedSettingsDiagnosticsAreTypedValidationErrors()

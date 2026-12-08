@@ -222,10 +222,10 @@ public sealed class ArchiveColumnFitTests : IDisposable
         string table = ThreadTableXaml();
         Assert.DoesNotContain("<DataGridTextColumn", table);
         string posts = Column(table, "Header=\"Posts\"");
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Posts}\" TextAlignment=\"Right\" />", posts);
+        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Posts}\" Classes=\"tnum\" TextAlignment=\"Right\" />", posts);
         Assert.Contains("SortMemberPath=\"Posts\"", posts);
         string capture = Column(table, "Header=\"Last capture\"");
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding LastCapture}\" />", capture);
+        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding LastCapture}\" Classes=\"tnum\" />", capture);
         Assert.Contains("SortMemberPath=\"LastCapture\"", capture);
         string versions = Column(table, "Header=\"Saved versions\"");
         Assert.Contains("TextAlignment=\"Right\" TextWrapping=\"NoWrap\" TextTrimming=\"CharacterEllipsis\"", versions);

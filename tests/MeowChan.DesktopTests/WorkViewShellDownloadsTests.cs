@@ -101,7 +101,7 @@ public sealed class WorkViewShellDownloadsTests
 
     // R4/R5: errors, the next step, the check/retry way out and the standing rejection warning are in every view; the inspector is opened on purpose.
     [Fact]
-    public void ErrorsRepairAndTheInspectorAreNeverReduced()
+    public void ErrorsAndRepairStayRequiredAndInspectorActionsStayReachable()
     {
         foreach (string id in new[] { "downloads.results.repair", "downloads.inspector.error", "downloads.inspector.check", "downloads.inspector.retry-media" })
         {
@@ -109,8 +109,11 @@ public sealed class WorkViewShellDownloadsTests
             Assert.All(Across(id), presence => Assert.Equal(Presence.Required, presence));
         }
         Assert.All(Across("downloads.inspector.next-step"), presence => Assert.Equal(Presence.Required, presence));
-        foreach (string id in new[] { "downloads.inspector.local-actions", "downloads.inspector.folder", "downloads.inspector.browser", "downloads.inspector.remove" })
+        foreach (string id in new[] { "downloads.inspector.local-actions", "downloads.inspector.folder", "downloads.inspector.browser" })
             Assert.All(Across(id), presence => Assert.True(WorkViewPolicy.OnSurface(presence) && presence != Presence.Collapsed, id));
+        const string remove = "downloads.inspector.remove";
+        Assert.All(Across(remove), presence => Assert.Equal(Presence.Overflow, presence));
+        Assert.Equal("watch.remove", WorkViewPolicy.Get(remove).CommandId);
         Assert.All(Across("downloads.inspector.source-details"), presence => Assert.Equal(Presence.Direct, presence));
         Assert.All(Across("downloads.results.panel"), presence => Assert.Equal(Presence.Collapsed, presence));
     }

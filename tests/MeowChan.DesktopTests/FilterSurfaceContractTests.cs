@@ -123,6 +123,7 @@ public sealed class FilterSurfaceContractTests
         // The toggle and the removal share one search path, so a refused definition and a late draft edit behave the same.
         Assert.Contains("SearchFromAppliedChip(applied.WithTags(filter), \"tags\")", toggle);
         Assert.Contains("await SearchFromAppliedChip(CopySearch(", chips);
-        Assert.Contains("ArchiveTagFilter.MaximumTagsPerList", toggle);
+        Assert.Contains("ToggledTagFilter(tags, id, ArchiveTagFilterTagsPerListPreference)", toggle);
+        Assert.Contains("DraftTagRefusal(included ? tags.Exclude : tags.Include, Array.Empty<Guid>(), id, tagsPerList)", toggle);
     }
 }

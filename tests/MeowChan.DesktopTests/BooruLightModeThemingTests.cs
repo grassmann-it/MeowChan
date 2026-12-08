@@ -95,7 +95,7 @@ public sealed class BooruLightModeThemingTests
     }
 
     [Fact]
-    public void ChangedBooruElementsMeetWcagContrastAcrossLightDarkPresetsAccentsAndHighContrast()
+    public void ChangedBooruElementsMeetWcagContrastAcrossLightDarkPresetsAccentsAndHighContrast() => BooruComponentDispatcher.Run(() =>
     {
         int paletteCount = 0;
         foreach (var (name, theme, colors) in AllBooruPalettes())
@@ -193,7 +193,7 @@ public sealed class BooruLightModeThemingTests
         }
 
         Assert.Equal(19, paletteCount);
-    }
+    });
 
     [Fact]
     public void ChangedBooruSourceFilesHaveZeroDesignLintViolationsAndBindSemanticTokens()

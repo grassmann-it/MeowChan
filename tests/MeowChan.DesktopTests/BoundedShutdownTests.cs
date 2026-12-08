@@ -133,7 +133,7 @@ public sealed class BoundedShutdownTests
         string close = source[source.IndexOf("private async Task CloseApplicationAsync()", StringComparison.Ordinal)..];
         int veto = close.IndexOf("ShutdownPreparation.ConfirmAsync", StringComparison.Ordinal);
         int closing = close.IndexOf("_isClosing = true;", StringComparison.Ordinal);
-        int hide = close.IndexOf("HideForShutdown();", StringComparison.Ordinal);
+        int hide = close.IndexOf("budget.Run(\"window-hide\", HideForShutdown);", StringComparison.Ordinal);
         int begin = close.IndexOf("_session.BeginShutdown()", StringComparison.Ordinal);
         Assert.True(veto > 0 && veto < closing && closing < hide && hide < begin, "veto, then closing state, then hide, then the session stop");
         // Every awaited step goes through the budget; none is awaited bare.
@@ -226,8 +226,8 @@ public sealed class BoundedShutdownTests
     {
         string source = Source("Desktop/Shell/MainWindow.Shutdown.cs");
         string close = CloseApplication();
-        int capture = close.IndexOf("CaptureOwnedWindowsForShutdown", StringComparison.Ordinal);
-        int hide = close.IndexOf("HideForShutdown();", StringComparison.Ordinal);
+        int capture = close.IndexOf("budget.Run(\"owned-windows\", CaptureOwnedWindowsForShutdown);", StringComparison.Ordinal);
+        int hide = close.IndexOf("budget.Run(\"window-hide\", HideForShutdown);", StringComparison.Ordinal);
         Assert.True(capture > 0 && capture < hide, "the owned windows are remembered before the hide disowns them");
         int closeOwned = close.IndexOf("budget.Run(\"owned-windows-close\", CloseOwnedWindowsForShutdown);", StringComparison.Ordinal);
         int finalClose = close.IndexOf("_allowClose = true;\n            Close();", StringComparison.Ordinal);

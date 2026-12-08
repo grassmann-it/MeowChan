@@ -56,7 +56,7 @@ public sealed class ArchiveReaderLightModeContrastTests
     }
 
     [Fact]
-    public void ModifiedArchiveAndReaderElementsMeetWcagAaAcrossLightDarkPresetsAccentsAndHighContrast()
+    public void ModifiedArchiveAndReaderElementsMeetWcagAaAcrossLightDarkPresetsAccentsAndHighContrast() => BooruComponentDispatcher.Run(() =>
     {
         int checkedPalettes = 0;
         foreach (var (name, palette, highContrast) in AllArchivePalettes())
@@ -143,7 +143,7 @@ public sealed class ArchiveReaderLightModeContrastTests
         }
 
         Assert.Equal(19, checkedPalettes);
-    }
+    });
 
     [Fact]
     public void ClassicReaderSchemesMeetWcagAaForAllModifiedReaderElements()

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -193,7 +194,7 @@ public sealed class ApngPlaybackTests
         {
             window.Show();
             ContextGestures.Settle(window);
-            TextBlock status = SidePanelDesignTests.ById<TextBlock>(viewer, "GalleryStatus");
+            TextBlock status = Assert.Single(viewer.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "GalleryStatus");
             Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
             Config settings = new() { GalleryImageFileMiB = 128, GalleryAnimationFileMiB = 64 };
             Config.MediaDecoderOptions.Configure(settings.GetMediaDecoderOptions());

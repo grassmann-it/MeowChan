@@ -27,7 +27,7 @@ public sealed class ChevronSourceTests
                 foreach (var token in root.DescendantTokens().Where(token =>
                     token.Parent is LiteralExpressionSyntax || token.IsKind(SyntaxKind.InterpolatedStringTextToken)))
                 {
-                    if (AllowedText(relative, token.ValueText)) continue;
+                    if (AllowedText(relative, token)) continue;
                     if (Glyphs.IsMatch(token.ValueText))
                         errors.Add($"{relative}:{token.GetLocation().GetLineSpan().StartLinePosition.Line + 1}");
                 }
@@ -63,10 +63,22 @@ public sealed class ChevronSourceTests
         Assert.True(errors.Count == 0, "Chevron artwork must use IconGlyph:\n" + string.Join("\n", errors));
     }
 
-    private static bool AllowedText(string file, string value) =>
-        Path.GetFileName(file) == "EffectiveShortcutBindings.cs" && value == "\u2303"
-        || file.StartsWith("Localization" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            && value.Contains(" \u203A ", StringComparison.Ordinal) && !Glyphs.IsMatch(value.Replace(" \u203A ", " ", StringComparison.Ordinal));
+    private static bool AllowedText(string file, SyntaxToken token)
+    {
+        string value = token.ValueText;
+        if (Path.GetFileName(file) == "EffectiveShortcutBindings.cs" && value == "\u2303") return true;
+        if (!file.StartsWith("Localization" + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return false;
+        if (value.Contains(" \u203A ", StringComparison.Ordinal) && !Glyphs.IsMatch(value.Replace(" \u203A ", " ", StringComparison.Ordinal)))
+            return true;
+
+        // The end-of-page tooltips refer to the rendered page button by its direction.
+        return Path.GetFileName(file) == "BooruGalleryCatalog.cs"
+            && token.Parent?.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple }
+            && tuple.Arguments[0].Expression is LiteralExpressionSyntax key
+            && key.Token.ValueText is "booru.gallery.pageEnd.previous" or "booru.gallery.pageEnd.previousNoKey"
+            && value.Contains(" \u2039 ", StringComparison.Ordinal)
+            && !Glyphs.IsMatch(value.Replace(" \u2039 ", " ", StringComparison.Ordinal));
+    }
 
     private static IEnumerable<string> SourceFiles() =>
         Directory.EnumerateFiles(Root(), "*.*", SearchOption.AllDirectories)

@@ -22,7 +22,9 @@ public sealed class MediaBooruOverflowRegistrationTests
         Assert.Contains("HeaderOverflow() => CustomizableHeaderTools().Where(WorkViewGate.HiddenByView)", view);
         Assert.Contains("List<Control> headerItems = HeaderOverflow();", view);
         Assert.Contains("UpdateMore(_more, headerItems);", view);
-        Assert.Contains("FillMore((MenuFlyout)_more.Flyout!, HeaderOverflow());", view);
+        Assert.Contains("var headerMenu = (MenuFlyout)_more.Flyout!;", view);
+        Assert.Contains("MenuFlyoutContent.PopulateOnOpening(headerMenu, () =>", view);
+        Assert.Contains("FillMore(headerMenu, HeaderOverflow());", view);
         Assert.Contains("WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true)", view);
         Assert.Contains("_panelToggle.IsVisible = _headerBody.IsVisible && CanTogglePanel;", view);
         Assert.DoesNotContain("AddBooruOverflow", toolbar);

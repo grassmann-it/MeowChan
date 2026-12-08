@@ -306,8 +306,9 @@ public sealed class ExternalJsonThemesTests
         Assert.Equal(ThemeImportOrigin.VsCode, foreign.Origin);
 
         // A later native version still gets its own failure reason.
-        string later = Encoding.UTF8.GetString(native).Replace("\"version\": 1", "\"version\": 2", StringComparison.Ordinal);
-        Assert.Equal(ThemeFileError.UnsupportedVersion, (await Assert.ThrowsAsync<ThemeFileException>(() => ReadAsync(later, "later.json"))).Reason);
+        JsonObject later = JsonNode.Parse(native)!.AsObject();
+        later["version"] = DesignTokenContract.FormatVersionV2 + 1;
+        Assert.Equal(ThemeFileError.UnsupportedVersion, (await Assert.ThrowsAsync<ThemeFileException>(() => ReadAsync(later.ToJsonString(), "later.json"))).Reason);
     }
 
     [Fact]

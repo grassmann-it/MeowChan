@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Interfaces;
@@ -26,31 +28,53 @@ public sealed class ArchiveBottomDockTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ArchivePage page = Page();
+        Window embedded = new() { Content = page, Width = 1280, Height = 800 };
         try
         {
+            embedded.Show();
             ArchivedThreadView thread = View(7);
             await page.LoadThreadAsync(thread.Summary.Id, true, thread);
             Border content = page.FindControl<Border>("ArchiveReaderContent")!;
             TabControl tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
+            ContentPresenter presenter = page.FindControl<ContentPresenter>("ReaderTabContent")!;
             ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
 
-            Assert.Contains(tabs, content.GetLogicalDescendants());
-            Assert.Contains(posts, content.GetLogicalDescendants());
+            ContextGestures.Settle(embedded);
+            Assert.Contains(tabs, page.GetVisualDescendants());
+            Assert.Contains(presenter, content.GetVisualDescendants());
+            Assert.Contains(posts, presenter.GetVisualDescendants());
+            Assert.True(posts.IsEffectivelyVisible);
             Assert.Equal(7, posts.ItemCount);
             Assert.Empty(page.GetLogicalDescendants().OfType<BottomDockHost>());
 
             Control largeReader = page.DetachReader();
+            Window large = new() { Content = largeReader, Width = 1280, Height = 800 };
             try
             {
-                Assert.Contains(posts, largeReader.GetLogicalDescendants());
+                large.Show();
+                ContextGestures.Settle(large);
+                Assert.Contains(tabs, largeReader.GetVisualDescendants());
+                Assert.Contains(posts, presenter.GetVisualDescendants());
+                Assert.True(posts.IsEffectivelyVisible);
                 Assert.Equal(7, posts.ItemCount);
                 Assert.Empty(largeReader.GetLogicalDescendants().OfType<BottomDockHost>());
             }
-            finally { page.AttachReader(largeReader); }
+            finally
+            {
+                large.Content = null;
+                large.Close();
+                page.AttachReader(largeReader);
+            }
 
-            Assert.Contains(posts, content.GetLogicalDescendants());
+            ContextGestures.Settle(embedded);
+            Assert.Contains(posts, presenter.GetVisualDescendants());
+            Assert.True(posts.IsEffectivelyVisible);
             Assert.Empty(content.GetLogicalDescendants().OfType<BottomDockHost>());
         }
-        finally { page.EndLifetime(); }
+        finally
+        {
+            embedded.Close();
+            page.EndLifetime();
+        }
     });
 }
