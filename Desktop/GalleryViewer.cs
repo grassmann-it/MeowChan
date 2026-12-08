@@ -153,6 +153,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private GalleryEntry? _videoDiagnosticEntry;
     private long _videoDiagnosticRevision;
     private bool _videoSuspended;
+    private bool? _suspendedVideoAutoplay;
     private bool _nativeOverlayActive;
     private bool _nativeOverlayFallback;
     private bool _nativeOverlayUnsupported;
@@ -1591,6 +1592,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ResetSavedRotation();
         _info = null; SetImageCommands(false); ClearBitmaps();
         _sessionCancellation = cancellationToken; _videoSuspended = false;
+        _suspendedVideoAutoplay = resumeAutoplay;
         bool switchingMedium = _entry != null && _entry.Key != entry.Key;
         _imageSwitchTransitionRequest = switchingMedium && entry.Kind != SavedMediaKind.Video && entry.Kind != SavedMediaKind.Other
             ? request : -1;
@@ -1663,6 +1665,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (_video == null)
             {
                 _video = new GalleryVideoPlayer { VideoDecoding = VideoDecoding ?? new() };
+                _video.AttachedToVisualTree += (_, _) =>
+                {
+                    if (_videoSuspended) OnPlaybackHostVisibilityChanged(true);
+                };
                 _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
@@ -1706,8 +1712,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             _video.PrepareRotation(_rotation, _flipped);
             UpdateBlurredBackdropForCurrentVideo();
             NotifyAccentVideoShown(entry);
+            if (!VideoPlaybackHost.CanPlay(_video))
+            {
+                _videoSuspended = true;
+                return;
+            }
             await _video.ShowAsync(entry, cancellationToken);
-            if (request != _request || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
+            if (request != _request || _videoSuspended || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
             _videoReadyRequest = request;
             _slideshow.VideoReady(_slideshowGeneration);
             // Initial selection already honored autoplay. Only a slideshow explicitly started
@@ -2606,6 +2617,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         NotifyAccentCleared();
         _gif?.SetActive(false);
         _videoSuspended = _entry?.Kind == SavedMediaKind.Video;
+        // A selection that has never been admitted still owns its initial autoplay policy.
+        // Returning to a selection that already started keeps the existing paused behavior.
+        if (_videoReadyRequest == _request) _suspendedVideoAutoplay = false;
         if (_videoSuspended && _video is { } video)
         {
             int request = _request;
@@ -2620,14 +2634,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal Task ResumeMediaAsync()
     {
         UpdateGifPresentation();
-        if (!_videoSuspended || _entry == null || !VideoPlaybackHost.CanPlay(this))
+        if (!_videoSuspended || _entry == null || _sessionCancellation.IsCancellationRequested
+            || !VideoPlaybackHost.CanPlay(this))
         {
             ResumeMediaDetails();
             return Task.CompletedTask;
         }
         _videoSuspended = false;
         _metadataSuspended = false;
-        return ShowMediaAsync(_entry, _sessionCancellation, resumeAutoplay: false);
+        return ShowMediaAsync(_entry, _sessionCancellation, resumeAutoplay: _suspendedVideoAutoplay);
     }
     public ValueTask DisposeAsync() => new(StopAsync());
 

@@ -96,58 +96,31 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
         finally { window.Close(); }
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ClickingStartsTheInlinePlayerAndScrollingAwayPausesAndReleasesIt(bool mediaTab) => BooruComponentDispatcher.Run(async () =>
+    [Fact]
+    public void ClickingStartsTheInlinePostPlayerAndScrollingAwayPausesAndReleasesIt() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
         GalleryEntry video = EntryFor(fixture.Snapshot, fixture.Attachment with { Width = 540, Height = 960 }, "1");
         ReaderInlineVideoController controller = new();
         await controller.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true, MaxPlayers = 1 });
-        Grid tab = new() { RowDefinitions = new RowDefinitions("*,Auto") };
-        ScrollViewer? scroll = null;
-        InspectorMediaGrid? tiles = null;
         int galleryOpens = 0;
-        if (mediaTab)
+        PostMediaView post = new() { VideoController = controller };
+        post.Configure(null, () => (280, 4), null);
+        post.SetEntries([video]);
+        post.SetDecodePaused(false);
+        post.OpenRequested += _ => galleryOpens++;
+        ScrollViewer scroll = new()
         {
-            Panel transport = new();
-            Grid.SetRow(transport, 1);
-            tiles = new InspectorMediaGrid
-            {
-                Classes = { "inspector-media-grid" }, VideoController = controller, VideoTransportHost = transport
-            };
-            ScrollViewer.SetVerticalScrollBarVisibility(tiles, Avalonia.Controls.Primitives.ScrollBarVisibility.Visible);
-            tiles.FitSquareCellsToViewport();
-            tiles.SetTileSize(132);
-            tiles.SetEntries(Enumerable.Range(1, 60).Select(index => EntryFor(fixture.Snapshot, video.Attachment!, index.ToString())).ToArray(), 60);
-            tiles.SetDecodePaused(false);
-            tiles.OpenRequested += (_, _) => galleryOpens++;
-            tab.Children.Add(tiles);
-            tab.Children.Add(transport);
-        }
-        else
-        {
-            PostMediaView post = new() { VideoController = controller };
-            post.Configure(null, () => (280, 4), null);
-            post.SetEntries([video]);
-            post.SetDecodePaused(false);
-            post.OpenRequested += _ => galleryOpens++;
-            scroll = new ScrollViewer
-            {
-                Content = new StackPanel { Children = { post, new Border { Height = 800 } } }
-            };
-            tab.Children.Add(scroll);
-        }
-        Window window = new() { Width = 460, Height = 430, Content = tab };
+            Content = new StackPanel { Children = { post, new Border { Height = 800 } } }
+        };
+        Window window = new() { Width = 460, Height = 430, Content = scroll };
         TaskCompletionSource releaseNativeAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
         object outgoing = new();
         try
         {
             window.Show();
             Layout(window);
-            scroll ??= Assert.IsType<ScrollViewer>(tiles!.Scroll);
             var play = window.GetVisualDescendants().OfType<Button>().First(button =>
                 button.Name == "ReaderInlineVideoPlay" && button.IsEffectivelyVisible && button.Bounds.Width > 0);
             Panel field = Assert.IsAssignableFrom<Panel>(play.GetVisualParent());
@@ -156,8 +129,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             Point click = field.TranslatePoint(new Rect(posterSize).Center, window)!.Value;
             Assert.Equal(0, controller.LiveCount);
             Assert.Equal(0L, controller.Created);
-            if (!mediaTab)
-                Assert.DoesNotContain(window.GetVisualDescendants().OfType<Panel>(), panel => panel.Name == "ReaderInlineVideoTransport");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Panel>(), panel => panel.Name == "ReaderInlineVideoTransport");
 
             // Hold the real application's admission barrier. The click builds the real slot and sets its playback intent
             // while native decoding waits, so the viewport retirement can be tested without VLC or a working audio device.
@@ -201,6 +173,151 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             VideoPlaybackCoordinator.Shared.Release(outgoing, Task.CompletedTask);
             window.Close();
             await controller.CloseForShutdownAsync();
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaTabClickOpensTheExactVideoWithoutCreatingAnInlinePlayer(bool doubleClick) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        GalleryEntry first = EntryFor(fixture.Snapshot, fixture.Attachment, "1");
+        GalleryEntry video = EntryFor(fixture.Snapshot, fixture.Attachment, "2");
+        InspectorMediaGrid tiles = new() { Classes = { "inspector-media-grid" } };
+        tiles.FitCellsToViewport();
+        tiles.SetEntries([first, video], 2);
+        tiles.SetDecodePaused(false);
+        TaskCompletionSource finishOpen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<GalleryEntryKey> opened = [];
+        tiles.OpenRequested = (entry, _) => { opened.Add(entry.EntryKey); return finishOpen.Task; };
+        Window window = new() { Width = 880, Height = 360, Content = tiles };
+        try
+        {
+            window.Show();
+            Layout(window);
+            var tile = Assert.IsType<ListBoxItem>(tiles.ContainerFromIndex(1));
+            var play = Assert.Single(tile.GetVisualDescendants().OfType<VideoPlayMarkView>());
+            Assert.True(play.IsEffectivelyVisible);
+            Assert.False(play.IsHitTestVisible);
+            Point click = tile.TranslatePoint(new Rect(tile.Bounds.Size).Center, window)!.Value;
+            window.MouseDown(click, MouseButton.Left);
+            window.MouseUp(click, MouseButton.Left);
+            if (doubleClick)
+            {
+                window.MouseDown(click, MouseButton.Left);
+                window.MouseUp(click, MouseButton.Left);
+            }
+            Assert.Equal(video.EntryKey, Assert.Single(opened));
+            Assert.DoesNotContain(tiles.GetVisualDescendants(), child => child is GalleryVideoPlayer
+                || child is Button { Name: "ReaderInlineVideoPlay" } || child is InlineVideoBarPanel);
+        }
+        finally
+        {
+            finishOpen.TrySetResult();
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    [InlineData(20)]
+    public void MediaTabFillsTheAvailableWidthAndHeight(int count) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        GalleryEntry[] entries = Enumerable.Range(1, count).Select(index => EntryFor(fixture.Snapshot, fixture.Attachment, index.ToString())).ToArray();
+        InspectorMediaGrid tiles = new() { Classes = { "inspector-media-grid" } };
+        ScrollViewer.SetVerticalScrollBarVisibility(tiles, Avalonia.Controls.Primitives.ScrollBarVisibility.Visible);
+        tiles.FitCellsToViewport();
+        tiles.SetTileSize(72);
+        tiles.SetEntries(entries, count);
+        tiles.SetDecodePaused(false);
+        Window window = new() { Width = 900, Height = 460, Content = tiles };
+        try
+        {
+            window.Show();
+            Layout(window);
+            ScrollViewer scroll = Assert.IsType<ScrollViewer>(tiles.Scroll);
+            MediaTilePanel panel = Assert.Single(tiles.GetVisualDescendants().OfType<MediaTilePanel>());
+            Assert.InRange(panel.Columns, 1, count);
+            Assert.InRange(Math.Abs(panel.ItemWidth * panel.Columns - scroll.Viewport.Width), 0, 1);
+            Assert.True(count / panel.Columns * panel.ItemHeight >= scroll.Viewport.Height - 1);
+            if (count == 1) Assert.InRange(Math.Abs(panel.ItemHeight - scroll.Viewport.Height), 0, 1);
+            else Assert.True(panel.ItemWidth > 76);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void MediaTabDecodesThePosterAtTheResizedTileWidth() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(fixture.Directory, fixture.Directory, CancellationToken.None);
+        GalleryEntry video = EntryFor(manifest, fixture.Attachment, "1");
+        string cache = Directory.CreateDirectory(Path.Combine(fixture.Directory, "cache", VideoPosterCache.DirectoryName)).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(cache, video.Asset.Sha256.ToLowerInvariant() + ".png"), PosterPng(960, 240));
+        InspectorMediaGrid tiles = new() { Classes = { "inspector-media-grid" } };
+        tiles.FitCellsToViewport();
+        tiles.UseDecodeGate(new ThumbnailDecodeGate(ThumbnailDecodeGate.InspectorPostMediaSlots));
+        tiles.SetEntries([video], 1);
+        tiles.SetDecodePaused(false);
+        Window window = new() { Width = 420, Height = 360, Content = tiles };
+        Bitmap? Poster() => tiles.GetVisualDescendants().OfType<Image>().Select(image => image.Source).OfType<Bitmap>().SingleOrDefault();
+        try
+        {
+            window.Show();
+            Layout(window);
+            await BooruTestSupport.WaitAsync(() => Poster() != null, "the initial verified video poster");
+            int initialWidth = Poster()!.PixelSize.Width;
+            Assert.InRange(initialWidth, 300, 450);
+            BooruReviewTestPlatform.Resize(window, 830);
+            await BooruTestSupport.WaitAsync(() => Poster()?.PixelSize.Width > initialWidth, "the larger video poster after resize");
+            Assert.InRange(Poster()!.PixelSize.Width, 750, VideoPosterDecoder.PosterMaximumWidth);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstGalleryVideoKeepsItsAutoplayPolicyWhileItsHostIsHidden(bool autoplay) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        GalleryEntry video = EntryFor(fixture.Snapshot, fixture.Attachment, "1");
+        GalleryViewer viewer = new() { IsVisible = false };
+        viewer.Configure(contextOpen: false, showShortcutHelp: false, videoAutoplay: autoplay, videoStartMuted: true, videoVolume: 0);
+        Window window = new() { Width = 640, Height = 480, Content = viewer };
+        TaskCompletionSource nativeAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        object outgoing = new();
+        try
+        {
+            window.Show();
+            Layout(window);
+            await VideoPlaybackCoordinator.Shared.Claim(outgoing, () => nativeAdmission.Task);
+            await viewer.ShowAsync(video, CancellationToken.None);
+            Assert.DoesNotContain(viewer.GetVisualDescendants(), child => child is GalleryVideoPlayer);
+            viewer.IsVisible = true;
+            GalleryVideoPlayer? player = null;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                player = viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().SingleOrDefault();
+                return player?.InspectPlaybackLifecycle().Generation > 0;
+            }, "admission of the initial gallery video after its host became visible");
+            Assert.Equal(autoplay ? VideoPlaybackMode.Playing : VideoPlaybackMode.Stopped, player!.PlaybackMode);
+            Assert.Equal(video.EntryKey, viewer.CurrentEntry?.EntryKey);
+        }
+        finally
+        {
+            Task stop = viewer.StopAsync();
+            nativeAdmission.TrySetResult();
+            VideoPlaybackCoordinator.Shared.Release(outgoing, Task.CompletedTask);
+            await stop;
+            window.Close();
         }
     });
 
