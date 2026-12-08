@@ -55,7 +55,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly Grid _header = new()
     {
         Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,Auto,*,Auto"),
-        Height = WorkspaceMetrics.InputHeight, Margin = new Thickness(Inset, 0)
+        Height = WorkspaceMetrics.InputHeight, Margin = new Thickness(Inset, WorkspaceMetrics.Space8, Inset, 0)
     };
     private readonly IconGlyph _infoChevron = WorkspaceIcons.CreateChevron(compact: true);
     private readonly TextBlock _infoHeading = new() { Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center };
@@ -109,11 +109,14 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal Task SampleLoad { get; private set; } = Task.CompletedTask;
     internal bool HasDecodedPictureForTests => _bitmap != null || _image.Source != null;
 
-    internal PanelCloseButton Close { get; } = new("BooruMediaClose") { Focusable = true, IsTabStop = true };
+    internal PanelCloseButton Close { get; } = new("BooruMediaClose")
+    {
+        Focusable = true, IsTabStop = true, Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight
+    };
     internal DisclosureButton Info { get; } = new()
     {
         Name = "BooruMediaInfo", Classes = { "disclosure" }, Focusable = true, IsTabStop = true, IsChecked = true,
-        HorizontalContentAlignment = HorizontalAlignment.Stretch
+        HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
     internal Action? FactsToggled { get; set; }
     internal Action? FactsRefreshRequested { get; set; }
@@ -240,7 +243,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         SetRow(Tags, 6);
         Children.AddRange([_header, OpenGallery, Actions, Info, _facts, TagsHeader, Tags]);
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
-        AttachedToVisualTree += (_, _) => ObserveVisibility();
+        AttachedToVisualTree += (_, _) =>
+        {
+            ObserveVisibility();
+            if (_target is { } target) DescribeSelectionPosition(target.Post.PostId, Select.IsChecked == true);
+        };
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
     }
 
@@ -253,7 +260,21 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             ?.Replace("␣", Texts.T("key.space"), StringComparison.Ordinal);
         AutomationProperties.SetName(Select, name);
         AutomationProperties.SetAcceleratorKey(Select, key ?? string.Empty);
+        DescribeSelectionPosition(postId, marked);
         ToolTip.SetTip(Select, key is null ? label : label + " · " + key);
+    }
+
+    private void DescribeSelectionPosition(string postId, bool marked)
+    {
+        GalleryTagPanelPosition? position = null;
+        if (this.FindAncestorOfType<BooruWorkbenchView>() is { } workbench)
+        {
+            // Use the same filtered result order as the item stepper.
+            var rows = workbench.Model.Search.View.VisibleRows;
+            int index = rows.IndexWhere(row => row.Post.PostId == postId);
+            if (index >= 0) position = new GalleryTagPanelPosition(index + 1, rows.Length, More: false);
+        }
+        AutomationProperties.SetHelpText(Select, MediaPositionText.Long(position, marked));
     }
 
     internal void Present(BooruResultTarget target, BooruResultRowView row, bool saved, int maximumPixels, string provider)
@@ -688,7 +709,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         bool paired = width - 2 * Inset >= WideSectionWidth;
         if (_facts.Content is MediaFactGrid facts) facts.PairShortFacts = paired;
         if (Tags.Content is BooruSidebarTagGroups groups) groups.PairGroups = paired;
-        double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - PanelCloseButton.Size
+        double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - Close.Width
             - _title.Margin.Left);
         _title.MaxWidth = titleRoom;
         _title.Text = _postTitle.Length > 0 && new FormattedText(_postTitle, Texts.Culture, _title.FlowDirection,
