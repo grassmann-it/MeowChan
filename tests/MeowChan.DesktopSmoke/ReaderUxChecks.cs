@@ -543,26 +543,16 @@ internal static class ReaderUxChecks
                 results.SelectedItem = selected;
                 await Program.WaitUntilAsync(() => !page.IsBusy);
                 await page.MediaLoadTask;
+                ScrollViewer scroll = results.Scroll as ScrollViewer
+                    ?? throw new InvalidOperationException("The archive results have no scroll viewer.");
+                double listOffset = scroll.Offset.Y;
                 ItemsControl menu = SmokeActionClick.OpenArchiveMenu(page);
                 await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
                 MenuItem action = menu.Items.OfType<MenuItem>()
                     .Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open-results");
                 await Program.WaitUntilAsync(() => GalleryActionIsReachable(action),
                     () => $"Gallery entry at {width} DIP: bounds={action.Bounds}, root={TopLevel.GetTopLevel(action)}");
-                Require(action.Focus(NavigationMethod.Tab) && action.IsFocused, "The list-origin gallery entry could not receive focus.");
-                int galleryClicks = 0;
-                void ObserveGalleryClick(object? sender, RoutedEventArgs args) => galleryClicks++;
-                action.Click += ObserveGalleryClick;
-                try
-                {
-                    RawKeyboardInput.Press(TopLevel.GetTopLevel(action)!, Key.Enter);
-                    await Program.WaitUntilAsync(() => !SmokeActionClick.IsOpen(menu));
-                }
-                finally { action.Click -= ObserveGalleryClick; }
-                Require(galleryClicks == 1, "Enter did not activate exactly one list-origin gallery menu entry.");
-
-                await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
-                GalleryViewer viewer = (GalleryViewer)gallery.Content!;
+                GalleryViewer viewer = await EnterListGalleryAsync(window, gallery, menu, action, width);
                 if (!viewer.CaptureState().ContextOpen) Click(GalleryButton(viewer, "GalleryToggleContext"));
                 await Program.WaitUntilAsync(() => viewer.CaptureState().ContextOpen
                     && viewer.GetGalleryVisualDescendants().OfType<Button>().Any(button => button.Name == "GalleryReadPost"
@@ -570,6 +560,8 @@ internal static class ReaderUxChecks
                 Click(GalleryButton(viewer, "GalleryReadPost"));
                 await Program.WaitUntilAsync(() => reader.IsVisible && !gallery.IsVisible && !page.IsBusy);
                 Click(page.FindControl<Button>("ArchiveGalleryReturn")!);
+                Require(gallery.IsVisible && ReferenceEquals(gallery.Content, viewer),
+                    "Reader return did not bring back the same list-origin gallery.");
                 Click(GalleryButton(viewer, "GalleryClose"));
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
 
@@ -578,6 +570,8 @@ internal static class ReaderUxChecks
                     "List-origin gallery close lost the search or page.");
                 Require(results.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id).SequenceEqual([selected.Summary.Id]),
                     "List-origin gallery close changed the selected result.");
+                Require(Math.Abs(scroll.Offset.Y - listOffset) <= 1,
+                    $"List-origin gallery close changed the results scroll position at {width} DIP: {listOffset} → {scroll.Offset.Y}.");
                 Require(!SmokeActionClick.IsOpen(menu), "Returning from the list-origin gallery reopened the Archive menu.");
                 Control? focus = window.FocusManager?.GetFocusedElement() as Control;
                 string focusState = $"type={focus?.GetType().Name}; id={focus?.Name}; bounds={focus?.Bounds}; "
@@ -595,6 +589,49 @@ internal static class ReaderUxChecks
             }
         }
         finally { page.ArchiveSplitPreference = originalSplit; }
+    }
+
+    private static async Task<GalleryViewer> EnterListGalleryAsync(Window window, ContentControl gallery,
+        ItemsControl menu, MenuItem action, double width)
+    {
+        Require(action.Command?.CanExecute(action.CommandParameter) == true,
+            "The list-origin gallery entry has no executable command.");
+        Require(action.Focus(NavigationMethod.Tab) && action.IsFocused,
+            "The list-origin gallery entry could not receive focus.");
+
+        int commandActivations = 0, galleryMounts = 0;
+        void ObserveActivation(object? sender, RoutedEventArgs args)
+        {
+            // MenuItem.OnClick handles this event after executing its bound command.
+            if (args.Handled && ReferenceEquals(args.Source, action)) commandActivations++;
+        }
+        void ObserveGallery(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == ContentControl.ContentProperty && gallery.Content is GalleryViewer) galleryMounts++;
+        }
+
+        action.AddHandler(MenuItem.ClickEvent, ObserveActivation, RoutingStrategies.Bubble, handledEventsToo: true);
+        gallery.PropertyChanged += ObserveGallery;
+        try
+        {
+            RawKeyboardInput.Press(TopLevel.GetTopLevel(action)!, Key.Enter);
+            await Program.WaitUntilAsync(() => !SmokeActionClick.IsOpen(menu),
+                () => $"Enter did not dismiss the Archive menu at {width} DIP. Command activations: {commandActivations}.");
+            Require(commandActivations == 1,
+                $"One Enter at {width} DIP executed the list-origin gallery command {commandActivations} times.");
+            await Program.WaitUntilAsync(() => gallery is { IsVisible: true, Content: GalleryViewer }
+                && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap),
+                () => $"The gallery opened by Enter at {width} DIP did not show an image. Gallery mounts: {galleryMounts}.");
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Require(commandActivations == 1 && galleryMounts == 1,
+                $"One Enter at {width} DIP must execute one command and mount one gallery, got {commandActivations} and {galleryMounts}.");
+            return (GalleryViewer)gallery.Content!;
+        }
+        finally
+        {
+            gallery.PropertyChanged -= ObserveGallery;
+            action.RemoveHandler(MenuItem.ClickEvent, ObserveActivation);
+        }
     }
 
     private static bool GalleryActionIsReachable(Control action)
