@@ -107,6 +107,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             window.Activated += OnNativeWindowChanged;
             window.Deactivated += OnNativeWindowChanged;
             window.ScalingChanged += OnNativeWindowChanged;
+            Theming.ThemeRuntime.Applied += OnThemeApplied;
             _platformSettings = Application.Current?.PlatformSettings;
             if (_platformSettings != null) _platformSettings.ColorValuesChanged += OnColorValuesChanged;
             if (OperatingSystem.IsWindows()) WindowMaterialSystem.WindowsMonitor.Subscribe(RefreshVisibleEnvironment);
@@ -187,7 +188,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         if (_micaAltApplied && !_reapplyMicaAlt) return true;
 
         _reapplyMicaAlt = false;
-        _micaAltApplied = Backdrop.TryApplyMicaAlt(window, window.ActualThemeVariant == ThemeVariant.Dark);
+        _micaAltApplied = Backdrop.TryApplyMicaAlt(window, Theming.ThemePreference.IsDark(window.ActualThemeVariant));
         if (!_micaAltApplied)
         {
             RestoreOpaqueSurfaces();
@@ -243,6 +244,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         window.Activated -= OnNativeWindowChanged;
         window.Deactivated -= OnNativeWindowChanged;
         window.ScalingChanged -= OnNativeWindowChanged;
+        Theming.ThemeRuntime.Applied -= OnThemeApplied;
         RestoreOpaqueSurfaces();
         ClearMicaAlt();
         SetHints(WindowMaterialPolicy.Opaque);
@@ -323,6 +325,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnPaletteChanged();
 
+    private void OnThemeApplied() => OnPaletteChanged();
+
     private void OnPaletteChanged()
     {
         bool wasOpaque = _alpha == byte.MaxValue;
@@ -337,16 +341,37 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         bool dark = Theming.ThemePreference.IsDark(window.ActualThemeVariant);
         Color background = ResolveColor("Workspace.Background", dark ? Colors.Black : Colors.White);
         Color text = ResolveColor("Workspace.Text", dark ? Colors.White : Colors.Black);
+        Color muted = ResolveColor("Workspace.Muted", text);
+        Color accent = ResolveColor("Workspace.Accent", text);
+        Color panel = ResolveColor("Workspace.Panel", background);
         // The theme's surface.tintHint is a floor above the user's slider; the worst-case gate then decides the rest.
         double? hint = Theming.ThemeRuntime.CurrentTokens(dark ? Theming.ThemeTokenTheme.Dark : Theming.ThemeTokenTheme.Light)
             ?.Elevation.SurfaceTintHint;
-        _alpha = WindowMaterialPolicy.ContrastSafeAlpha(background, WindowMaterialPolicy.WithThemeHint(_settings, hint), text,
-            ResolveColor("Workspace.Muted", text), ResolveColor("Workspace.Accent", text));
+        WindowMaterialPreferences requested = WindowMaterialPolicy.WithThemeHint(_settings, hint);
+        byte backgroundAlpha = WindowMaterialPolicy.ContrastSafeAlpha(background, requested, text, muted, accent);
+        byte panelAlpha = panel != background && HasOpaqueTextContrast(panel, text, muted, accent)
+            ? WindowMaterialPolicy.ContrastSafeAlpha(panel, requested, text, muted, accent)
+            : backgroundAlpha;
+        _alpha = Math.Max(backgroundAlpha, panelAlpha);
         _tint ??= new SolidColorBrush();
         _tint.Color = Color.FromArgb(_alpha, background.R, background.G, background.B);
         if (_opaqueTint != null) _opaqueTint.Color = Color.FromRgb(background.R, background.G, background.B);
         WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(_settings, hint, _alpha);
         Tint = tint;
+    }
+
+    private static bool HasOpaqueTextContrast(Color surface, Color text, Color muted, Color accent)
+    {
+        double surfaceLum = Theming.ContrastRules.Luminance(surface.R, surface.G, surface.B);
+        return Ratio(surfaceLum, text) >= Theming.ContrastRules.MaterialMinimum
+            && Ratio(surfaceLum, muted) >= Theming.ContrastRules.MaterialMinimum
+            && Ratio(surfaceLum, accent) >= Theming.ContrastRules.MaterialMinimum;
+
+        static double Ratio(double bgLum, Color fg)
+        {
+            double fgLum = Theming.ContrastRules.Luminance(fg.R, fg.G, fg.B);
+            return (Math.Max(bgLum, fgLum) + 0.05) / (Math.Min(bgLum, fgLum) + 0.05);
+        }
     }
 
     private IBrush MaterialBrush() => _settings.Grain ? _grain ??= CreateGrain(_tint!) : _tint!;
