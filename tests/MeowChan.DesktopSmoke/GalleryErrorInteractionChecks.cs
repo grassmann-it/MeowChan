@@ -750,8 +750,15 @@ internal static partial class GalleryPlaybackFeatureChecks
             && (availableAudio ? !intent.Muted : intent.Muted == audioBefore.Muted && intent.Volume == audioBefore.Volume),
             "Real save failure altered Playing/Paused/repeat or available/unavailable audio intent.");
         SessionFeedbackStore store = ShellErrorField<SessionFeedbackStore>(shell, "_feedback");
-        Require(store.Entries.Any(entry => entry.Operation == "preferences.gallery" && entry.Category == FeedbackCategory.Error),
-            "Actual shell preference failure was not retained centrally.");
+        SessionFeedback failure = store.Entries.LastOrDefault(entry => entry.Operation == "preferences.gallery" && entry.Category == FeedbackCategory.Error)
+            ?? throw new InvalidOperationException("Actual gallery preference failure was not retained centrally.");
+        await UntilAsync(() => viewer.GetGalleryVisualDescendants().OfType<FeedbackToastContent>().Any(content =>
+            content.Entry is { } entry && SessionFeedbackStore.SameOccurrence(entry, failure)
+            && content.IsEffectivelyVisible && content.IsAttachedToVisualTree()
+            && content.GetVisualDescendants().OfType<SelectableTextBlock>().Any(text => text.IsEffectivelyVisible
+                && text.Bounds.Width > 0 && text.Bounds.Height > 0 && text.Text == failure.Summary)),
+            "The recorded failure did not appear on the active gallery surface.");
+        Require(!store.IsDismissed(failure), "Presenting the gallery preference failure acknowledged it.");
         await HoldAsync(TimeSpan.FromMilliseconds(600), () =>
         {
             Require(viewer.CaptureState() == intendedSelection
@@ -876,6 +883,8 @@ internal static partial class GalleryPlaybackFeatureChecks
         await HoldAsync(TimeSpan.FromMilliseconds(700), () =>
         {
             RequireNoShellErrorPresentation(shell);
+            Require(!viewer.GetGalleryVisualDescendants().OfType<FeedbackToastContent>().Any(content => content.IsEffectivelyVisible),
+                "Returning to the gallery replayed a previous warning or error locally.");
             SessionFeedback kept = store.Entries.Single(entry => entry.Id == warning.Id);
             Require(kept.Count == warning.Count && !store.IsDismissed(kept),
                 "Hiding Reader feedback on gallery return deleted/acknowledged/requeued diagnostic history.");

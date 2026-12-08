@@ -36,6 +36,7 @@ internal static class DiagnosticsScopedRetryChecks
         string language = Texts.Language;
         MainWindow.WorkspacePage previousPage = window.SelectedPage;
         DiagnosticsPage? page = null;
+        Exception? primaryFailure = null;
         DesktopThreadEntry Thread(long watch, string id, string source = "fixture")
         {
             DesktopThreadEntry entry = SnapshotFixtures.Thread(watch, id, "Identical displayed title");
@@ -212,12 +213,23 @@ internal static class DiagnosticsScopedRetryChecks
             await ending.WaitAsync(Deadline);
             Require(calls.Count == 1 && page.FindControl<TextBlock>("DiagnosticsActionError")!.Text == beforeEnd,
                 "Ended page submitted more targets or rendered a late result.");
+            Console.WriteLine("SMOKE diagnostics: frozen retry targets, revoked admission and ended page verified.");
+        }
+        catch (Exception error)
+        {
+            primaryFailure = error;
+            throw;
         }
         finally
         {
-            pending?.TrySetCanceled(); page?.EndLifetime(); host.Content = previous;
-            Texts.SetLanguage(language);
-            await SmokeNavigation.GoToAsync(window, previousPage);
+            await SmokeCleanup.RunAsync(primaryFailure, async () =>
+            {
+                pending?.TrySetCanceled();
+                page?.EndLifetime();
+                host.Content = previous;
+                Texts.SetLanguage(language);
+                await SmokeNavigation.GoToAsync(window, previousPage);
+            }, error => Console.Error.WriteLine("SMOKE scoped diagnostics cleanup failed: " + error));
         }
     }
 

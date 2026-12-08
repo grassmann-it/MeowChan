@@ -85,6 +85,9 @@ public partial class SourcesPage : UserControl
         {
             if (!_applyingSourceFocus) ++_focusRequest;
         }, RoutingStrategies.Bubble, handledEventsToo: true);
+        // A pointer gesture owns its target from press through release. A queued
+        // detail handoff can otherwise clear a pressed button before its Click.
+        AddHandler(PointerPressedEvent, (_, _) => ++_focusRequest, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     /// <param name="openDiagnostics">Opens Status › Diagnostics with the source filter preset to the canonical id of the source.</param>

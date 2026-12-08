@@ -10,6 +10,9 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class DiagnosticsFooterLayoutTests
 {
+    private static readonly double[] NarrowButtonWidths = [142, 230, 90, 200];
+    private static readonly double[] WideButtonWidths = [111, 189, 75, 161];
+
     [Theory]
     [InlineData(760, 196, 124, 16)] // CI: old scroll viewport + footer exceeded the segment by 4 DIP.
     [InlineData(640, 160, 124, 16)] // A narrower, wrapped action row.
@@ -23,11 +26,11 @@ public sealed class DiagnosticsFooterLayoutTests
         {
             using IDisposable scope = AvaloniaLocator.EnterScope();
             AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
-            TokenApplication.Bind();
+            TokenApplication app = TokenApplication.Bind();
             using DiagnosticsPage page = new();
             try
             {
-                Panel layout = Assert.IsAssignableFrom<Panel>(page.Content);
+                DockPanel layout = Assert.IsType<DockPanel>(page.Content);
                 StackPanel actions = layout.Children.OfType<StackPanel>().Single();
                 WrapPanel toolbar = actions.Children.OfType<WrapPanel>().Single();
                 ScrollViewer error = actions.Children.OfType<ScrollViewer>().Single();
@@ -38,12 +41,17 @@ public sealed class DiagnosticsFooterLayoutTests
                 Border errorBox = new() { Height = errorHeight };
                 actions.Children[actions.Children.IndexOf(error)] = errorBox;
                 toolbar.Children.Clear();
-                foreach (double buttonWidth in width == 640 ? new[] { 142d, 230d, 90d, 200d } : new[] { 111d, 189d, 75d, 161d })
+                foreach (double buttonWidth in width == 640 ? NarrowButtonWidths : WideButtonWidths)
                     toolbar.Children.Add(new Border { Width = buttonWidth, Height = 32 });
                 // A retained scroll minimum must affect only the scroll child, never footer placement.
                 int scrollIndex = layout.Children.IndexOf(page.FindControl<ScrollViewer>("DiagnosticsContentScroll")!);
                 layout.Children[scrollIndex] = new Border { MinHeight = contentMinimum };
                 page.Content = null;
+                // This detached layout has no application resource parent. Supply the production token
+                // through its resource dictionary so the original XAML margin binding still runs.
+                const string insetKey = "Workspace.Inset.Page";
+                layout.Resources[insetKey] = Assert.IsType<Thickness>(app.FindResource(insetKey));
+                Assert.Equal(new Thickness(12), layout.Margin);
                 toolbar.ItemSpacing = toolbar.LineSpacing = 8;
                 // Native resize can arrange a smaller segment than the last measure pass. The old
                 // star/auto Grid retained that star-row minimum and put the footer 16 DIP too low.
