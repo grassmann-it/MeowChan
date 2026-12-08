@@ -89,16 +89,28 @@ public sealed class ArchiveReaderPopupToggleTests
     {
         await OpenReader(fixture, large);
         MainWindow window = fixture.Window;
+        var bar = Find<Control>(window, "ReaderFindBar");
         Press(fixture, CommandBindings.Gesture("reader.find")!);
-        Find<SearchBox>(window, "ReaderFindQuery").Text = "fixture";
+        var query = Find<SearchBox>(window, "ReaderFindQuery");
+        Assert.True(query.IsFocused);
+        window.KeyTextInput("fixture");
+        Assert.Equal("fixture", query.Text);
         Press(fixture, new KeyGesture(Key.Escape));
+        Assert.False(bar.IsEffectivelyVisible);
         Press(fixture, CommandBindings.Gesture("reader.find")!);
         Button history = Find<Button>(window, "ReaderFindHistoryFlyout");
+        Assert.True(query.IsFocused);
         Assert.True(history.IsEffectivelyVisible);
         Click(fixture, history);
         Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, history);
         PopupContentAssertions.ContainsText(presenter, "fixture");
-        PopupContentAssertions.ContainsText(presenter, Texts.T("readerFind.historyClear"));
+        string clearLabel = Texts.T("readerFind.historyClear");
+        PopupContentAssertions.ContainsText(presenter, clearLabel);
+        var clear = Assert.Single(presenter.GetVisualDescendants().OfType<MenuItem>(), item => Equals(item.Header, clearLabel));
+        Click(fixture, clear);
+        Assert.Empty(window.ArchivePage.ReaderFindHistoryItems);
+        Assert.False(history.IsEffectivelyVisible);
+        Assert.True(query.IsFocused);
     });
 
     [Fact]
@@ -109,9 +121,15 @@ public sealed class ArchiveReaderPopupToggleTests
         await BooruTestSupport.WaitAsync(() =>
         {
             fixture.Layout();
-            return savedSearches.IsEffectivelyVisible && savedSearches.IsEffectivelyEnabled;
+            return savedSearches.IsAttachedToVisualTree() && savedSearches.IsEffectivelyVisible
+                && savedSearches.IsEffectivelyEnabled && savedSearches.Bounds.Width > 0;
         }, "the Archive saved-search split button");
-        Assert.True(savedSearches.Focus());
+        var search = Find<SearchBox>(window, "ArchiveSearchText");
+        Assert.True(search.Focus(NavigationMethod.Tab));
+        int tabStops = window.GetVisualDescendants().OfType<Control>().Count(control => control.IsTabStop && control.IsEffectivelyVisible);
+        for (int i = 0; i < tabStops && !savedSearches.IsKeyboardFocusWithin; i++)
+            Press(fixture, new KeyGesture(Key.Tab));
+        Assert.True(savedSearches.IsKeyboardFocusWithin, FocusState(window, savedSearches));
         Press(fixture, new KeyGesture(Key.F4));
         Control presenter = PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, savedSearches);
         PopupContentAssertions.ContainsText(presenter, CommandCatalog.Label("archive.saved-searches.save-current"));
@@ -287,11 +305,20 @@ public sealed class ArchiveReaderPopupToggleTests
         Assert.Null(opener.ContextMenu);
         Assert.True(opener.IsKeyboardFocusWithin, FocusState(fixture.Window, opener));
 
+        var bindings = ShortcutService.CurrentSection.Set("reader.quick-settings", []);
+        if (rebind) bindings = bindings.Set("reader.thread-menu", [ShortcutGesture.Parse("Primary+F9")]);
+        ShortcutService.Publish(bindings);
+        KeyGesture key = Assert.IsType<KeyGesture>(CommandBindings.Gesture("reader.thread-menu"));
+        FocusPost(posts);
+        Press(fixture, key);
+        Assert.True(opener.ContextMenu?.IsOpen);
+        Press(fixture, key);
+        Assert.Null(opener.ContextMenu);
+        Assert.True(posts.IsKeyboardFocusWithin);
+
         page.ArchiveColumnModePreference = WorkViewSetting.BarebonesName;
-        toolbar.MaxWidth = 480;
-        Assert.Equal(Ursa.Controls.OverflowMode.Never, Ursa.Controls.ToolBar.GetOverflowMode(opener));
-        // Force the placement to exercise the shortcut's fallback anchor as well as its default inline opener.
-        Ursa.Controls.ToolBar.SetOverflowMode(opener, Ursa.Controls.OverflowMode.Always);
+        toolbar.Width = 160;
+        Assert.Equal(Ursa.Controls.OverflowMode.AsNeeded, Ursa.Controls.ToolBar.GetOverflowMode(opener));
         fixture.Layout();
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
         Assert.False(more.IsChecked);
@@ -299,10 +326,6 @@ public sealed class ArchiveReaderPopupToggleTests
         Assert.True(toolbar.IsInOverflow(opener));
         Assert.True(opener.Focusable && opener.IsTabStop);
         FocusPost(posts);
-        var bindings = ShortcutService.CurrentSection.Set("reader.quick-settings", []);
-        if (rebind) bindings = bindings.Set("reader.thread-menu", [ShortcutGesture.Parse("Primary+F9")]);
-        ShortcutService.Publish(bindings);
-        KeyGesture key = Assert.IsType<KeyGesture>(CommandBindings.Gesture("reader.thread-menu"));
         Press(fixture, key);
         Assert.True(more.ContextMenu?.IsOpen);
         Assert.False(more.IsChecked);

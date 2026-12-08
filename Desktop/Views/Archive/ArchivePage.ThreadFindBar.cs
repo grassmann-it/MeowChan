@@ -184,7 +184,7 @@ public partial class ArchivePage
             {
                 ReaderFindQuery.Text = chosen;
                 RefreshThreadFindNow();
-                ReaderFindQuery.Focus();
+                RestoreThreadFindQueryFocus();
             };
             flyout.Items.Add(item);
         }
@@ -195,9 +195,19 @@ public partial class ArchivePage
         {
             _findHistory.Clear();
             UpdateReaderFindHistoryVisibility();
-            ReaderFindQuery.Focus();
+            RestoreThreadFindQueryFocus();
         };
         flyout.Items.Add(clear);
+    }
+
+    private void RestoreThreadFindQueryFocus()
+    {
+        // The menu restores its opener as it closes.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReaderFindQuery.IsEffectivelyVisible && ReaderScope == SearchScope.Text)
+                ReaderFindQuery.Focus();
+        }, DispatcherPriority.Input);
     }
 
     // ---- own-tag filter ---------------------------------------------------------------------------------------------------------------

@@ -158,6 +158,17 @@ public sealed partial class ActionToolBar
         }
     }
 
+    internal bool HasUnplacedCoreAction(bool[] shown)
+    {
+        foreach (ToolbarSpaceStep step in Steps)
+        {
+            if (step.Operation == ToolbarSpaceOperation.Show && !shown[step.Item]
+                && _labelPlan!.RankOf(WorkViewElement.GetId(GeneratedItems[step.Item])).Class == ToolbarLabelClass.Core)
+                return true;
+        }
+        return false;
+    }
+
     internal bool CanCustomizeLabel(Control item) => GetPanelSlot(item) == ToolBarPanelSlot.None
         && ToolbarBarPresenter.IsLabelled(item) && !item.Classes.Contains("icon-only")
         && (_labelPlan == null || _labelPlan.RankOf(WorkViewElement.GetId(item)).Class != ToolbarLabelClass.Never);
@@ -208,8 +219,8 @@ public sealed partial class ActionToolBar
     internal static double FittedActionWidth(Control item, ActionWidth width) =>
         IsCompactLabel(item) ? width.Icon : width.Text;
 
-    // r25: record the actual inline variant, then let the dispatcher coalesce a new fit.
-    internal bool RecordWiderInlineActions()
+    // Record the mounted variant and let the dispatcher coalesce a new fit.
+    internal bool RecordInlineActionWidths(bool includeNarrower)
     {
         if (_actionWidths is not { } widths) return false;
         bool changed = false;
@@ -219,7 +230,8 @@ public sealed partial class ActionToolBar
             if (!item.IsVisible || IsOmitted(item) || item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)) continue;
             double actual = item.DesiredSize.Width;
             ActionWidth old = widths[i];
-            if (actual <= FittedActionWidth(item, old)) continue;
+            double difference = actual - FittedActionWidth(item, old);
+            if (includeNarrower ? actual <= 0 || Math.Abs(difference) <= 0.5 : difference <= 0) continue;
             widths[i] = !old.Adaptive ? new(actual, actual, false)
                 : IsCompactLabel(item) ? old with { Icon = actual } : old with { Text = actual };
             changed = true;
