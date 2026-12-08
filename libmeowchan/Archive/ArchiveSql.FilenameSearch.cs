@@ -19,7 +19,6 @@ internal static partial class ArchiveSql
             cancellationToken.ThrowIfCancellationRequested();
             return value != null && value.Contains(text, StringComparison.OrdinalIgnoreCase);
         });
-        string revision = GetPragma(connection, "user_version", transaction) >= 4 ? "a.attachment_revision_key" : "NULL";
         const string from = """
              FROM archive_attachments a
              JOIN archive_posts p ON p.source=a.source AND p.board=a.board AND p.thread=a.thread AND p.post=a.post
@@ -30,6 +29,8 @@ internal static partial class ArchiveSql
         total.Parameters.AddWithValue("$text", query.Text);
         long count = Convert.ToInt64(total.ExecuteScalar(), CultureInfo.InvariantCulture);
         cancellationToken.ThrowIfCancellationRequested();
+        if (offset >= count) return new(Array.Empty<ArchiveFilenameHit>(), count, offset);
+        string revision = GetPragma(connection, "user_version", transaction) >= 4 ? "a.attachment_revision_key" : "NULL";
         using SqliteCommand page = Command(connection, transaction,
             "SELECT a.source,a.board,a.thread,a.post,a.position," + revision + """
             ,a.variant,a.original_name,p.is_deleted,a.is_deleted,t.revision

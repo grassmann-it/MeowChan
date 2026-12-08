@@ -49,9 +49,13 @@ internal sealed partial class DesktopSessionHost
     }
 
     private int _booruCatalogReads;
+    private long _favoritesArchiveReaderOpens;
 
     /// <summary>Number of catalog reads so far; lets tests prove that one resolution reads the document once.</summary>
     internal int BooruCatalogReads => Volatile.Read(ref _booruCatalogReads);
+
+    /// <summary>Number of archive reader opens during favorite resolution (tests).</summary>
+    internal long FavoritesArchiveReaderOpensForTests => Interlocked.Read(ref _favoritesArchiveReaderOpens);
 
     /// <summary>
     /// The local Booru catalog for read-only views (media page, gallery, favorites). Null when it cannot be read; an
@@ -264,106 +268,160 @@ internal sealed partial class DesktopSessionHost
 
         using var reads = _downloadQueue.MeasureVerificationReads();
         Dictionary<FavoriteAssetKey, FavoriteExportAsset> found = new();
-        ArchiveReader? reader = null;
         // The catalog is one JSON document that is parsed and validated whole on every read: read it once for all provider
         // posts of this resolution (and not at all when no favorite is a provider post), never once per favorite group.
         BooruCatalogSnapshot? booruCatalog = null;
         bool booruCatalogRead = false;
         Import.ManualImportCatalogSnapshot? manualImportCatalog = null;
         bool manualImportCatalogRead = false;
-        try
+        List<IGrouping<ResourceId, FavoriteEntry>> archiveGroups = new();
+
+        foreach (IGrouping<ResourceId, FavoriteEntry> group in frozen.GroupBy(entry => entry.Key.Thread))
         {
-            try { reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false); }
-            catch (FileNotFoundException) { /* A profile may retain favorites without an archive catalog. */ }
-
-            foreach (IGrouping<ResourceId, FavoriteEntry> group in frozen.GroupBy(entry => entry.Key.Thread))
+            token.ThrowIfCancellationRequested();
+            // Resolve each group by source first: provider posts, manual imports and folder sources are never archived threads.
+            if (BooruMediaIdentity.TryGetPostKey(group.Key, out var booruPost))
             {
-                token.ThrowIfCancellationRequested();
-                HashSet<FavoriteAssetKey> wanted = group.Select(entry => entry.Key).ToHashSet();
+                if (!booruCatalogRead) { booruCatalog = ReadBooruCatalog(); booruCatalogRead = true; }
+                // Never fall through to the archive/folder or legacy thread layout for a provider post: a refused or
+                // unlinked post has no verified original, and the old danbooru/posts path is not its current geometry.
+                if (booruCatalog?.VisiblePost(booruPost) is not { } booruRecord
+                    || BooruMediaProjection.DirectoryOf(booruRecord) is not { } booruDirectory)
+                    continue;
+                await ResolveFavoriteGroupAsync(group, new[] { booruDirectory }, found, token).ConfigureAwait(false);
+            }
+            else if (Import.ManualImportIdentity.TryGetBatchId(group.Key, out Guid importBatchId))
+            {
+                // A manually imported or yt-dlp file is no archived thread: its batch folder is tracked in local-imports.json
+                // (and updated there across storage relocations), never under the chan source/board/thread layout.
+                if (!manualImportCatalogRead) { manualImportCatalog = ReadManualImportCatalog(); manualImportCatalogRead = true; }
+                if (manualImportCatalog?.Find(importBatchId) is not { Directory: { Length: > 0 } importDirectory })
+                    continue;
+                await ResolveFavoriteGroupAsync(group, new[] { importDirectory }, found, token).ConfigureAwait(false);
+            }
+            else if (FolderSources.FolderSourceIdentity.TryGetRootId(group.Key, out Guid folderRoot))
+            {
+                // A folder source file has no folder of its own: each favorite names its virtual item folder.
                 List<string> directories = new();
-                if (reader != null)
-                {
-                    IReadOnlyList<string> archived = await reader.GetMediaDirectoriesAsync(group.Key, token)
-                        .ConfigureAwait(false);
-                    directories.AddRange(archived);
-                }
-                // A downloaded provider post is no archived thread: its folder is the one the catalog linked to its original.
-                if (BooruMediaIdentity.TryGetPostKey(group.Key, out var booruPost))
-                {
-                    if (!booruCatalogRead) { booruCatalog = ReadBooruCatalog(); booruCatalogRead = true; }
-                    // Never fall through to the archive/folder or legacy thread layout for a provider post: a refused or
-                    // unlinked post has no verified original, and the old danbooru/posts path is not its current geometry.
-                    if (booruCatalog?.VisiblePost(booruPost) is not { } booruRecord
-                        || BooruMediaProjection.DirectoryOf(booruRecord) is not { } booruDirectory)
-                        continue;
-                    directories.Clear();
-                    directories.Add(booruDirectory);
-                }
-                else if (Import.ManualImportIdentity.TryGetBatchId(group.Key, out Guid importBatchId))
-                {
-                    // A manually imported or yt-dlp file is no archived thread: its batch folder is tracked in local-imports.json
-                    // (and updated there across storage relocations), never under the chan source/board/thread layout.
-                    if (!manualImportCatalogRead) { manualImportCatalog = ReadManualImportCatalog(); manualImportCatalogRead = true; }
-                    if (manualImportCatalog?.Find(importBatchId) is not { Directory: { Length: > 0 } importDirectory })
-                        continue;
-                    directories.Clear();
-                    directories.Add(importDirectory);
-                }
-                else
-                {
-                    // A folder source file has no folder of its own: each favorite names its virtual item folder.
-                    if (FolderSources.FolderSourceIdentity.TryGetRootId(group.Key, out Guid folderRoot))
-                        foreach (FavoriteEntry folderFavorite in group)
-                            if (FolderSources.FolderSourceIdentity.TryParseId(folderFavorite.Key.MediaIdentifier, out Guid folderItem))
-                                directories.Add(FolderSources.FolderSourceIdentity.VirtualDirectory(_profileLease.ProfileDirectory, folderRoot, folderItem));
-                    try
-                    {
-                        directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath,
-                            group.Key.Source, group.Key.Board, group.Key.Thread!));
-                    }
-                    catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
-                }
+                foreach (FavoriteEntry folderFavorite in group)
+                    if (FolderSources.FolderSourceIdentity.TryParseId(folderFavorite.Key.MediaIdentifier, out Guid folderItem))
+                        directories.Add(FolderSources.FolderSourceIdentity.VirtualDirectory(_profileLease.ProfileDirectory, folderRoot, folderItem));
+                await ResolveFavoriteGroupAsync(group, directories, found, token).ConfigureAwait(false);
+            }
+            else
+            {
+                archiveGroups.Add(group);
+            }
+        }
 
-                foreach (string directory in directories.Distinct(StringComparer.Ordinal)
-                    .OrderBy(path => path, StringComparer.Ordinal))
+        if (archiveGroups.Count > 0)
+        {
+            ArchiveReader? reader = null;
+            try
+            {
+                Interlocked.Increment(ref _favoritesArchiveReaderOpens);
+                try { reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false); }
+                catch (FileNotFoundException) { /* A profile may retain favorites without an archive catalog. */ }
+
+                int blockSize = ArchiveDirectoryBatchLimits.BlockThreads;
+                for (int start = 0; start < archiveGroups.Count; start += blockSize)
                 {
-                    if (wanted.All(found.ContainsKey)) break;
                     token.ThrowIfCancellationRequested();
-                    MediaAssetSnapshot manifest;
-                    try { manifest = await MediaAssetReader.OpenAsync(directory, ProfileDirectory, token, throttle: true).ConfigureAwait(false); }
-                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-                    { continue; }
-                    if (manifest.Status != MediaManifestStatus.Available) continue;
-                    for (int offset = 0; offset < manifest.Count; offset += 500)
+                    int count = Math.Min(blockSize, archiveGroups.Count - start);
+                    IReadOnlyDictionary<ResourceId, IReadOnlyList<string>>? batchDirectories = null;
+                    if (reader != null)
+                    {
+                        ResourceId[] blockThreads = new ResourceId[count];
+                        for (int offset = 0; offset < count; offset++)
+                            blockThreads[offset] = archiveGroups[start + offset].Key;
+                        batchDirectories = await TryReadMediaDirectoriesBatchAsync(reader, blockThreads, token)
+                            .ConfigureAwait(false);
+                    }
+                    for (int offset = 0; offset < count; offset++)
                     {
                         token.ThrowIfCancellationRequested();
-                        foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
+                        IGrouping<ResourceId, FavoriteEntry> group = archiveGroups[start + offset];
+                        List<string> directories = new();
+                        if (reader != null)
                         {
-                            if (asset.Variant != "original") continue;
-                            FavoriteAssetKey key = FavoriteAssetKey.From(group.Key, asset);
-                            if (!wanted.Contains(key) || found.ContainsKey(key)) continue;
-                            FavoriteEntry stored = group.First(entry => entry.Key == key);
-                            if (asset.Length != stored.Length) continue;
-                            try
+                            if (batchDirectories != null && batchDirectories.TryGetValue(group.Key, out IReadOnlyList<string>? archived))
                             {
-                                await using Stream verified = await manifest.OpenSessionVerifiedReadAsync(asset.AssetId, _favoriteVerifiedFiles, token)
-                                    .ConfigureAwait(false);
-                                found.Add(key, FavoriteExportAsset.From(group.Key, manifest, asset));
+                                directories.AddRange(archived);
                             }
-                            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-                            { /* A later recorded directory may still have the same original. */ }
+                            else
+                            {
+                                try
+                                {
+                                    directories.AddRange(await ReadMediaDirectoriesSingleAsync(reader, group.Key, token)
+                                        .ConfigureAwait(false));
+                                }
+                                catch (Exception ex) when (!token.IsCancellationRequested
+                                    && ex is IOException or InvalidDataException or UnauthorizedAccessException
+                                        or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+                                { /* A per-thread catalog failure still checks the conventional thread directory below. */ }
+                            }
                         }
+                        try
+                        {
+                            directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath,
+                                group.Key.Source, group.Key.Board, group.Key.Thread!));
+                        }
+                        catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
+                        await ResolveFavoriteGroupAsync(group, directories, found, token).ConfigureAwait(false);
                     }
                 }
             }
-        }
-        finally
-        {
-            if (reader != null) await reader.DisposeAsync().ConfigureAwait(false);
+            finally
+            {
+                if (reader != null) await reader.DisposeAsync().ConfigureAwait(false);
+            }
         }
         return new FavoriteResolutionSnapshot(
             Array.AsReadOnly(frozen.Where(entry => found.ContainsKey(entry.Key)).Select(entry => found[entry.Key]).ToArray()),
             Array.AsReadOnly(frozen.Where(entry => !found.ContainsKey(entry.Key)).ToArray()));
+    }
+
+    private async Task ResolveFavoriteGroupAsync(IGrouping<ResourceId, FavoriteEntry> group,
+        IReadOnlyList<string> directories, Dictionary<FavoriteAssetKey, FavoriteExportAsset> found, CancellationToken token)
+    {
+        if (directories.Count == 0) return;
+        Dictionary<FavoriteAssetKey, FavoriteEntry> wanted = new();
+        int remaining = 0;
+        foreach (FavoriteEntry entry in group)
+            if (!found.ContainsKey(entry.Key) && wanted.TryAdd(entry.Key, entry)) remaining++;
+        if (remaining == 0) return;
+
+        foreach (string directory in directories.Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (remaining == 0) break;
+            token.ThrowIfCancellationRequested();
+            MediaAssetSnapshot manifest;
+            try { manifest = await MediaAssetReader.OpenAsync(directory, ProfileDirectory, token, throttle: true).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            { continue; }
+            if (manifest.Status != MediaManifestStatus.Available) continue;
+            for (int offset = 0; offset < manifest.Count && remaining > 0; offset += 500)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
+                {
+                    if (asset.Variant != "original") continue;
+                    FavoriteAssetKey key = FavoriteAssetKey.From(group.Key, asset);
+                    if (!wanted.TryGetValue(key, out FavoriteEntry? stored) || found.ContainsKey(key)) continue;
+                    if (asset.Length != stored.Length) continue;
+                    try
+                    {
+                        await using Stream verified = await manifest.OpenSessionVerifiedReadAsync(asset.AssetId, _favoriteVerifiedFiles, token)
+                            .ConfigureAwait(false);
+                        found.Add(key, FavoriteExportAsset.From(group.Key, manifest, asset));
+                        if (--remaining == 0) break;
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                    { /* A later recorded directory may still have the same original. */ }
+                }
+            }
+        }
     }
 
     // Called only while holding _favoritesSync. The profile lease is the sole writer for this
