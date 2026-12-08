@@ -19,6 +19,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 
@@ -38,6 +39,8 @@ public sealed partial class MediaPage
     private ReaderInlineVideoSlot? _panelVideo;
     private readonly ReaderInlineVideoController _panelVideoController = new();
     private bool _panelShown, _panelCollapsed;
+    private bool _panelDeferOnColdStart, _panelMountDeferred, _panelMountPosted;
+    private bool _panelRestorePending, _panelRestorePosted, _panelResumeBooruPreviews;
     private MediaLibraryTileRow? _panelRow, _panelWanted;
     private MediaLibraryEntryState? _panelMetadata;
     internal Func<int>? PanelMetadataDelaySource { get; set; }
@@ -116,12 +119,43 @@ public sealed partial class MediaPage
     {
         bool shown = _panelShown;
         if (!shown && id == "media.sidebar.info" && !_layout.Panel) TogglePanelByShortcut();
+        if (_panelMountDeferred) MountDeferredPanel();
         return EnsurePanel().RunBarCommand(id, shown) ?? (_panelShown ? null : PanelHint());
+    }
+
+    private void ScheduleDeferredPanelMount()
+    {
+        if (_panelMountPosted || _lifetime.IsCancellationRequested) return;
+        _panelMountPosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _panelMountPosted = false;
+            if (_panelMountDeferred && _panelShown && _panel == null && !_lifetime.IsCancellationRequested)
+                MountDeferredPanel();
+        }, DispatcherPriority.Background);
+    }
+
+    private void MountDeferredPanel()
+    {
+        _panelMountDeferred = false;
+        _panelDeferOnColdStart = false;
+        if (_lifetime.IsCancellationRequested || !_panelShown || _panel != null) return;
+        if (_plan is { } plan)
+        {
+            _panelShown = false;
+            LayoutBody(plan);
+        }
+        else
+        {
+            EnsurePanel();
+            OnPanelShownChanged(true);
+        }
     }
 
     private ReaderMediaSidebar EnsurePanel()
     {
         if (_panel is { } existing) return existing;
+        using var phase = PerformanceDiagnostics.Measure("media.panel.create");
         ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true)
         {
             Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
@@ -247,7 +281,7 @@ public sealed partial class MediaPage
         {
             if (!_panelHidden && !_lifetime.IsCancellationRequested) StopHiddenPanel();
         }
-        else RefreshSuspendedPanel();
+        else SchedulePanelRestore();
     }
 
     private bool _panelObscured, _panelDirty, _panelHidden, _panelVideoStopping;
@@ -295,6 +329,7 @@ public sealed partial class MediaPage
         // Withdrawing the offer cancels a resolving activation and disarms autoplay.
         OfferPanelVideo(null);
         _panelDirty |= _panelShown && (_panelWanted != null || _panelRow != null);
+        _panelRestorePending = true;
         _panel?.ReleasePicture();
     }
 
@@ -304,7 +339,32 @@ public sealed partial class MediaPage
         if (_lifetime.IsCancellationRequested) return;
         bool returning = _panelHidden;
         _panelHidden = false;
-        if (returning) PrepareBooruPreviews();
+        if (returning)
+        {
+            _panelRestorePending = true;
+            _panelResumeBooruPreviews = true;
+        }
+        SchedulePanelRestore();
+    }
+
+    private void SchedulePanelRestore()
+    {
+        if (_panelRestorePosted || _lifetime.IsCancellationRequested) return;
+        _panelRestorePosted = true;
+        Dispatcher.UIThread.Post(FlushPanelRestore, DispatcherPriority.Background);
+    }
+
+    private void FlushPanelRestore()
+    {
+        _panelRestorePosted = false;
+        if (_lifetime.IsCancellationRequested || _panelHidden || !PanelWindowVisible) return;
+        using var phase = PerformanceDiagnostics.Measure("media.panel.restore");
+        _panelRestorePending = false;
+        if (_panelResumeBooruPreviews)
+        {
+            _panelResumeBooruPreviews = false;
+            PrepareBooruPreviews();
+        }
         RefreshSuspendedPanel();
     }
 
@@ -328,6 +388,8 @@ public sealed partial class MediaPage
 
     private void HidePanelContent()
     {
+        _panelRestorePending = false;
+        _panelResumeBooruPreviews = false;
         CancelPanelLoad();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
@@ -358,6 +420,8 @@ public sealed partial class MediaPage
     private void OnPanelSelectionChanged(SelectionChangedEventArgs e)
     {
         if (!_panelShown || _lifetime.IsCancellationRequested) return;
+        using var phase = PerformanceDiagnostics.Measure("media.panel.selection");
+        if (_panel == null && _panelMountDeferred) MountDeferredPanel();
         MediaLibraryTileRow? lastAdded = e.AddedItems.Count > 0 ? e.AddedItems[e.AddedItems.Count - 1] as MediaLibraryTileRow : null;
         MediaLibraryTileRow? pick = MediaPanelFollow.Pick(e.AddedItems.Count, lastAdded, _panelWanted ?? _panelRow,
             row => _grid.Selection.IsSelected(row.Index), () => SelectedRow);
@@ -423,6 +487,7 @@ public sealed partial class MediaPage
         }
         _panelWanted = row;
         if (!CanRunPanel || _panelObscured) { _panelDirty = true; return; }
+        if (_panelRestorePending) { _panelDirty = true; SchedulePanelRestore(); return; }
         long now = _panelClock.ElapsedMilliseconds;
         if (_panelThrottle.Request(now)) { RefreshPanel(); return; }
         DispatcherTimer timer = _panelFollowTimer ??= CreatePanelTimer(() =>

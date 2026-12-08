@@ -14,6 +14,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using MeowChan.Archive;
@@ -35,6 +36,7 @@ public partial class MainWindow
     private int _boundaryRefreshRuns;
     private volatile MediaPersonSnapshot? _mediaPeopleSeen;
     private volatile object? _mediaQueueSeen;
+    private MediaLibraryUserData? _mediaUserDataCache;
     internal bool HasMediaPageForTests => _mediaPage != null;
     internal MediaPage? MediaPageForTests
     {
@@ -122,6 +124,18 @@ public partial class MainWindow
         ConfigureInspectorSplitMedia();
     }
 
+    // First-visit setup for the newly created media page alone (leaves already-configured sibling pages untouched).
+    private void ConfigureMediaPagePanel(MediaPage page)
+    {
+        Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
+        page.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        page.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
+        GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
+        page.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
+        if (_galleryScrubHost != null) page.ConfigureScrubPreviewCache(_galleryScrubHost.Cache);
+        else ConfigureGalleryScrubPreview();
+    }
+
     private void InitializeMediaHostAutomation()
     {
         AutomationProperties.SetAutomationId(GalleryHost, "GalleryHost");
@@ -136,8 +150,9 @@ public partial class MainWindow
             if (!ReferenceEquals(MediaPageHost.Content, _mediaPage)) MediaPageHost.Content = _mediaPage;
             return;
         }
+        using var phase = PerformanceDiagnostics.Measure("media.host.ensure");
         InitializeMediaHostAutomation();
-        _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, profileDirectory: _session.ProfileDirectory)
+        _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, profileDirectory: _session.ProfileDirectory, deferSetup: true)
         {
             ArchiveIndex = _archiveIndex,
             SidebarVideoSettings = CreateQuickSettingsHost(),
@@ -161,6 +176,9 @@ public partial class MainWindow
             DragOriginalAsync = StartMediaOriginalDragAsync,
             PendingFavorite = PendingMediaFavorite,
             ReadUserData = ReadMediaLibraryUserData,
+            ReadUserDataSources = ReadMediaLibraryUserDataSources,
+            TryGetCachedUserData = () => Volatile.Read(ref _mediaUserDataCache),
+            CacheUserData = CacheMediaLibraryUserData,
             PersonFilterEnabled = true,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadManagedSource = token => _session.ListManagedImagesAsync(trashed: false, token),
@@ -231,7 +249,7 @@ public partial class MainWindow
         // MP5: the rest of the page's layout (side, width, chips, status line, subtitle, tile caption and size) is the profile's view preference too;
         // the tag list switch stays in its own key (MediaBooruMode), so both ways of switching it write the same state.
         _mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));
-        ConfigureMediaPanel();
+        ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {
             bool previous = _config.SidebarFactsVisible;
@@ -242,7 +260,11 @@ public partial class MainWindow
         _mediaPage.AttachSavedFilters(_session);
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });
         _session.StateChanged += OnMediaSessionChanged;
-        Closed += (_, _) => _session.StateChanged -= OnMediaSessionChanged;
+        Closed += (_, _) =>
+        {
+            _session.StateChanged -= OnMediaSessionChanged;
+            Volatile.Write(ref _mediaUserDataCache, null);
+        };
         _mediaPage.InitializeSharedMediaMenus();
         _mediaPage.FocusModeChanged += on => { _mediaFocusActive = on; UpdateMediaFocusChrome(); };
         // Work views (WV5): the page applies the window's view now and again whenever the window applies another one.
@@ -267,6 +289,7 @@ public partial class MainWindow
         };
         MediaPageHost.Content = _mediaPage;
         AttachBooruOverflow(_mediaPage);
+        _mediaPage.CompleteInitialSetup();
         RegisterMediaPageCommands();
         RegisterMediaPageSidebarInfoCommands();
     }
@@ -358,7 +381,7 @@ public partial class MainWindow
     }
 
     // Passive in-memory views only; an unavailable store stays null so a filter needing it is refused.
-    private MediaLibraryUserData ReadMediaLibraryUserData()
+    private MediaLibraryUserDataSources ReadMediaLibraryUserDataSources()
     {
         PrivateTagLoadSnapshot tags = _session.GetPublishedPrivateTagSnapshot();
         IReadOnlyList<Favorites.FavoriteEntry>? favorites;
@@ -370,8 +393,21 @@ public partial class MainWindow
         IReadOnlyList<Ratings.MediaLabelEntry>? labels;
         try { labels = _session.GetMediaLabels(); }
         catch (InvalidDataException) { labels = null; }
-        return new MediaLibraryUserData(tags.State == PrivateTagLoadState.Ready ? tags.Snapshot : null, favorites, ratings, labels,
+        return new MediaLibraryUserDataSources(tags.State == PrivateTagLoadState.Ready ? tags.Snapshot : null, favorites, ratings, labels,
             _session.GetPublishedMediaPersonSnapshot());
+    }
+
+    private void CacheMediaLibraryUserData(MediaLibraryUserData data) => Volatile.Write(ref _mediaUserDataCache, data);
+
+    // Kept for sibling callers (TaggingPage) and benchmark seams: compares immutable sources before rebuilding lookups.
+    private MediaLibraryUserData ReadMediaLibraryUserData()
+    {
+        MediaLibraryUserDataSources sources = ReadMediaLibraryUserDataSources();
+        MediaLibraryUserData? cached = Volatile.Read(ref _mediaUserDataCache);
+        if (sources.SameAs(cached)) return cached!;
+        MediaLibraryUserData built = MediaLibraryUserData.Create(sources, cached);
+        Volatile.Write(ref _mediaUserDataCache, built);
+        return built;
     }
 
     private async Task OpenMediaLibraryGalleryAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool>? current = null,
