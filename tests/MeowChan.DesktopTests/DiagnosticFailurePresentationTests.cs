@@ -211,6 +211,8 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), inspector);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), inspector);
         AssertTransportStages(inspector, "diagnostics.observed.proxyTunnel");
+        if (status is null)
+            Assert.DoesNotContain(inspector.Split(Environment.NewLine), line => line.StartsWith("HTTP ", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -234,8 +236,10 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     [InlineData(HttpStatusCode.ProxyAuthenticationRequired, (int)DiagnosticOperation.Thread)]
     [InlineData(HttpStatusCode.Forbidden, (int)DiagnosticOperation.Thread)]
     [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Thread)]
-    [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Media)]
     [InlineData(HttpStatusCode.Forbidden, (int)DiagnosticOperation.Board)]
+    [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Board)]
+    [InlineData(HttpStatusCode.Forbidden, (int)DiagnosticOperation.Media)]
+    [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Media)]
     public void ProxyTunnelCauseIsShownSeparatelyFromTheHttpStatus(HttpStatusCode status, int operationValue)
     {
         DiagnosticOperation operation = (DiagnosticOperation)operationValue;
@@ -250,7 +254,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
         Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), inspector);
         Assert.Contains("Http · " + httpText, details);
-        Assert.Contains(httpText, inspector);
+        Assert.Contains(httpText, inspector.Split(Environment.NewLine));
         Assert.DoesNotContain(Texts.T("diagnostics.observed.unknown"), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), details);
@@ -265,6 +269,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.checkSourceRetry",
             DiagnosticFailurePresentation.RetryButton(operation)), details);
         AssertTransportStages(details, "diagnostics.observed.proxyTunnel");
+        AssertTransportStages(inspector, "diagnostics.observed.proxyTunnel");
 
         if (operation == DiagnosticOperation.Thread)
         {
@@ -752,7 +757,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
         Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
         Assert.Contains("HTTP 407", details);
-        AssertTransportStages(details);
+        AssertTransportStages(details, "diagnostics.observed.proxyTunnel");
     }
 
     [Theory]

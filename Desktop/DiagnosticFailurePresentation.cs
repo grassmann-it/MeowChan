@@ -77,13 +77,15 @@ internal static class DiagnosticFailurePresentation
         Redact(Headline(failure, operation) + (string.IsNullOrEmpty(failure.Message) ? string.Empty : " · " + failure.Message));
 
     /// <summary>
-    /// Downloads inspector form: the headline, the same observed-result sentences Diagnostics shows, then the
+    /// Downloads inspector form: the headline, observed results, any reported proxy HTTP status, and the
     /// producer's own message. No action text; the inspector has its own buttons.
     /// </summary>
     internal static string Inspector(FailureInfo failure, DiagnosticOperation operation)
     {
         List<string> lines = new() { Headline(failure, operation) };
         lines.AddRange(Facts(failure, operation).Select(fact => fact.Long));
+        if (IsProxyTunnel(failure) && failure.HttpStatusCode is System.Net.HttpStatusCode status)
+            lines.Add(HttpStatusText((int)status));
         if (!string.IsNullOrEmpty(failure.Message)) lines.Add(failure.Message);
         return Redact(string.Join(Environment.NewLine, lines));
     }
@@ -97,7 +99,7 @@ internal static class DiagnosticFailurePresentation
         lines.AddRange(evidence);
         // Keep the established technical category, HTTP spelling and original message intact.
         lines.Add(failure.Kind + (failure.HttpStatusCode is System.Net.HttpStatusCode code
-            ? " · HTTP " + ((int)code).ToString(CultureInfo.InvariantCulture) : string.Empty));
+            ? " · " + HttpStatusText((int)code) : string.Empty));
         if (!string.IsNullOrEmpty(failure.Message)) lines.Add(failure.Message);
         if (!string.IsNullOrWhiteSpace(failure.DiagnosticCode))
             lines.Add(Texts.T("diagnostics.observed.code", failure.DiagnosticCode));
@@ -203,6 +205,8 @@ internal static class DiagnosticFailurePresentation
     }
 
     private static string Redact(string text) => DesktopLog.RedactText(text);
+
+    private static string HttpStatusText(int status) => "HTTP " + status.ToString(CultureInfo.InvariantCulture);
 
     private static string FormatTime(DateTimeOffset value) => TimestampText.Detail(value);
 
