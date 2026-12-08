@@ -12,6 +12,7 @@ using Avalonia.Skia;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using Semi.Avalonia;
 using Semi.Avalonia.ColorPicker;
 using Ursa.Themes.Semi;
@@ -22,6 +23,7 @@ internal static class BooruReviewTestPlatform
 {
     internal static IDisposable Enter(bool overlayPopups = true, bool? macOS = null)
     {
+        BooruComponentDispatcher.RecordPhase("setting up headless rendering platform");
         PlatformScope scope = new();
         try
         {
@@ -45,6 +47,7 @@ internal static class BooruReviewTestPlatform
                     new PlatformHotkeyConfiguration(primary) { SelectionModifiers = primary });
                 ContextClick.MacOSForTests = model;
             }
+            BooruComponentDispatcher.RecordPhase("headless rendering platform ready");
             return scope;
         }
         catch
@@ -63,9 +66,13 @@ internal static class BooruReviewTestPlatform
 
     internal static void Resize(Window window, double width)
     {
+        BooruComponentDispatcher.RecordPhase($"resizing {window.GetType().Name} to {width} DIP ({Texts.Language})");
         window.PlatformImpl!.Resize(window.ClientSize.WithWidth(width), WindowResizeReason.User);
+        BooruComponentDispatcher.RecordPhase($"running resize jobs at {width} DIP ({Texts.Language})");
         Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.RecordPhase($"laying out {window.GetType().Name} at {width} DIP ({Texts.Language})");
         window.UpdateLayout();
+        BooruComponentDispatcher.RecordPhase($"window arranged at {width} DIP ({Texts.Language})");
     }
 
     internal static MenuItem OpenContentProfiles(Control workbench)
@@ -110,6 +117,7 @@ internal static class BooruReviewTestPlatform
 
         public void Dispose()
         {
+            BooruComponentDispatcher.RecordPhase("closing headless fixture windows");
             try { _windows.Dispose(); }
             finally
             {
@@ -121,16 +129,25 @@ internal static class BooruReviewTestPlatform
                         // render-loop task that owns the headless dispatcher timer.
                         try
                         {
+                            BooruComponentDispatcher.RecordPhase("ticking headless render timer before input drain");
                             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                            Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
+                            BooruComponentDispatcher.RecordPhase("draining headless input jobs");
+                            BooruComponentDispatcher.DrainCleanupJobs(DispatcherPriority.Input);
+                            BooruComponentDispatcher.RecordPhase("ticking headless render timer before render drain");
                             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                            Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+                            BooruComponentDispatcher.RecordPhase("draining headless render jobs");
+                            BooruComponentDispatcher.DrainCleanupJobs(DispatcherPriority.Render);
                         }
-                        finally { RemoveRenderTask.Invoke(_loop, [_server]); }
+                        finally
+                        {
+                            BooruComponentDispatcher.RecordPhase("removing headless compositor render task");
+                            RemoveRenderTask.Invoke(_loop, [_server]);
+                        }
                     }
                 }
                 finally
                 {
+                    BooruComponentDispatcher.RecordPhase("restoring headless platform globals and services");
                     ContextClick.MacOSForTests = _previousMacOS;
                     HeadlessCompositor.SetValue(null, _previousCompositor);
                     RenderTimer.SetValue(null, _previousTimer);

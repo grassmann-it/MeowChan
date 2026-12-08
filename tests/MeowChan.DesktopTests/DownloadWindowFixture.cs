@@ -56,21 +56,41 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
 
             async Task RunAsync()
             {
+                BooruComponentDispatcher.RecordPhase($"seeding Downloads fixture ({workspaceMode}, {language})");
                 if (seed != null) await seed(profile.Path);
                 await using DesktopSessionHost host = new(profile.Path, [],
                     updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
-                await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };
-                window.Show();
-                window.PlatformImpl!.Activated?.Invoke();
-                await window.StartupTimingRestoreTask.WaitAsync(Deadline);
-                // Keep the real host ready while this fixture publishes controlled offline rows.
-                await ((Task)typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync", PrivateInstance)!.Invoke(host, null)!).WaitAsync(Deadline);
-                DesktopSessionProjection original = host.Projection;
-                try { await exercise(new DownloadWindowFixture(window, host)); }
+                try
+                {
+                    BooruComponentDispatcher.RecordPhase("creating Downloads shell");
+                    await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };
+                    try
+                    {
+                        BooruComponentDispatcher.RecordPhase("showing Downloads shell and waiting for startup restore");
+                        window.Show();
+                        window.PlatformImpl!.Activated?.Invoke();
+                        await window.StartupTimingRestoreTask.WaitAsync(Deadline);
+                        // Keep the real host ready while this fixture publishes controlled offline rows.
+                        BooruComponentDispatcher.RecordPhase("closing live projection for controlled Downloads rows");
+                        await ((Task)typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync", PrivateInstance)!.Invoke(host, null)!).WaitAsync(Deadline);
+                        DesktopSessionProjection original = host.Projection;
+                        try
+                        {
+                            BooruComponentDispatcher.RecordPhase("exercising Downloads fixture");
+                            await exercise(new DownloadWindowFixture(window, host));
+                        }
+                        finally
+                        {
+                            BooruComponentDispatcher.RecordPhase("restoring Downloads projection and capture admission");
+                            Publish(host, original);
+                            typeof(DesktopSessionHost).GetField("_captureAdmissionClosed", PrivateInstance)!.SetValue(host, false);
+                        }
+                    }
+                    finally { BooruComponentDispatcher.RecordPhase("disposing Downloads shell"); }
+                }
                 finally
                 {
-                    Publish(host, original);
-                    typeof(DesktopSessionHost).GetField("_captureAdmissionClosed", PrivateInstance)!.SetValue(host, false);
+                    BooruComponentDispatcher.RecordPhase("disposing Downloads session");
                 }
             }
         });
@@ -106,8 +126,11 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
 
     internal void Layout()
     {
+        BooruComponentDispatcher.RecordPhase("running Downloads layout jobs");
         Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.RecordPhase("arranging Downloads shell");
         Window.UpdateLayout();
+        BooruComponentDispatcher.RecordPhase("Downloads shell arranged");
     }
 
     internal object? CallWindow(string name) => typeof(MainWindow).GetMethod(name, PrivateInstance)!.Invoke(Window, null);
