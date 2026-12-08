@@ -27,7 +27,7 @@ internal readonly record struct BooruPreviewResult(byte[]? Bytes, BooruPreviewFa
 /// </list>
 /// A small in-memory cache keeps paging back and forth from fetching the same thumbnail twice. It is bounded by
 /// <see cref="MaximumCachedPreviews"/> entries and by the configured byte budget (<see cref="PreviewCacheBytes"/>). Nothing is
-/// stored on disk. Concurrent misses of the same URL, variant and access revision share one GET; each waiter can cancel on
+/// stored on disk. Concurrent misses of the same URL, variant and revision share one GET; each waiter can cancel on
 /// its own and the last one to leave ends the transfer. <see cref="InvalidateAccess"/> (account change, logout, revocation)
 /// retires every kept body and every transfer that started before it.
 /// </summary>
@@ -58,6 +58,14 @@ public sealed partial class BooruPreviewHttp : IDisposable
     private readonly Dictionary<string, LinkedListNode<CachedMedia>> _cache = new(StringComparer.Ordinal);
     private readonly LinkedList<CachedMedia> _order = new();
     private readonly Dictionary<string, Inflight> _inflight = new(StringComparer.Ordinal);
+    // Keep URL versions only while callers are using them. A retired transfer may still finish after its callers leave.
+    private readonly Dictionary<string, PreviewVersion> _activePreviews = new(StringComparer.Ordinal);
+    private long _previewVersion;
+    private sealed class PreviewVersion
+    {
+        internal long Number;
+        internal int Callers;
+    }
     // Retired transfers can outlive every waiter and their entry in _inflight.
     private int _runningTransfers;
     private TaskCompletionSource? _drained;
@@ -158,6 +166,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
             ClearSamples();
             retired = [.. _inflight.Values];
             _inflight.Clear();
+            _activePreviews.Clear();
         }
         foreach (Inflight flight in retired) flight.Retire();
     }
@@ -183,17 +192,40 @@ public sealed partial class BooruPreviewHttp : IDisposable
         if (_disposed || !IsAllowed(url) || HasForbiddenTransportDefaults()) return default;
         string key = url!.AbsoluteUri;
         long revision;
+        long version;
+        PreviewVersion active;
         lock (_cacheSync)
         {
+            if (_disposed) return default;
             revision = AccessRevision;
+            if (!refresh && TryGetCached(key, revision, out byte[]? cached)) return new(cached);
+            if (!_activePreviews.TryGetValue(key, out active!))
+                _activePreviews.Add(key, active = new PreviewVersion { Number = ++_previewVersion });
+            else if (refresh)
+                active.Number = ++_previewVersion;
             if (refresh) ForgetPreview(key);
-            else if (TryGetCached(key, revision, out byte[]? cached)) return new(cached);
+            version = active.Number;
+            active.Callers++;
         }
-        object? result = await JoinAsync("p\0" + revision + "\0" + key, revision, cancellationToken,
-            token => LoadPreviewAsync(url, key, revision, token)).ConfigureAwait(false);
-        lock (_cacheSync)
-            return IsCurrentAccess(revision) && result is BooruPreviewResult preview ? preview : default;
+        try
+        {
+            object? result = await JoinAsync("p\0" + revision + "\0" + version + "\0" + key, revision, cancellationToken,
+                token => LoadPreviewAsync(url, key, revision, version, token)).ConfigureAwait(false);
+            lock (_cacheSync)
+                return IsCurrentPreview(key, revision, version) && result is BooruPreviewResult preview ? preview : default;
+        }
+        finally
+        {
+            lock (_cacheSync)
+            {
+                if (--active.Callers == 0 && _activePreviews.GetValueOrDefault(key) == active) _activePreviews.Remove(key);
+            }
+        }
     }
+
+    // Call while holding _cacheSync.
+    private bool IsCurrentPreview(string key, long revision, long version) =>
+        IsCurrentAccess(revision) && _activePreviews.TryGetValue(key, out PreviewVersion? active) && active.Number == version;
 
     internal void ForgetPreview(Uri url, byte[] bytes)
     {
@@ -209,19 +241,22 @@ public sealed partial class BooruPreviewHttp : IDisposable
         node.Value.Body.Forget();
     }
 
-    private async Task<object?> LoadPreviewAsync(Uri url, string key, long revision, CancellationToken token)
+    private async Task<object?> LoadPreviewAsync(Uri url, string key, long revision, long version, CancellationToken token)
     {
         if (!await _gate.WaitAsync(highPriority: false, token).ConfigureAwait(false)) return null;
         try
         {
-            // A preview queued behind the gate may have waited across disposal: it must not start a request.
-            if (!IsCurrentAccess(revision)) return null;
-            if (TryGetCached(key, revision, out byte[]? cached)) return new BooruPreviewResult(cached);
+            lock (_cacheSync)
+            {
+                if (!IsCurrentPreview(key, revision, version)) return null;
+                if (TryGetCached(key, revision, out byte[]? cached)) return new BooruPreviewResult(cached);
+            }
             using CancellationTokenSource deadline = new(ResponseTimeout, _clock);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
             (byte[]? bytes, DateTimeOffset freshUntil, bool byteLimit) =
                 await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
-            if (bytes != null) Remember(key, bytes, freshUntil, revision);
+            token.ThrowIfCancellationRequested();
+            if (bytes != null) Remember(key, bytes, freshUntil, revision, version);
             return new BooruPreviewResult(bytes, byteLimit ? BooruPreviewFailure.ByteLimit
                 : bytes is null ? BooruPreviewFailure.Unavailable : BooruPreviewFailure.None);
         }
@@ -509,13 +544,12 @@ public sealed partial class BooruPreviewHttp : IDisposable
         return false;
     }
 
-    private void Remember(string key, byte[] bytes, DateTimeOffset freshUntil, long revision)
+    private void Remember(string key, byte[] bytes, DateTimeOffset freshUntil, long revision, long version)
     {
         lock (_cacheSync)
         {
             if (PreviewCacheBudget is { } budget) _previewBudget = Math.Clamp(budget(), 0, MaximumPreviewCacheBytes);
-            // A request that was in flight at disposal or across an access change must not repopulate the cleared cache.
-            if (_disposed || revision != AccessRevision || _cache.ContainsKey(key) || bytes.Length > _previewBudget
+            if (!IsCurrentPreview(key, revision, version) || _cache.ContainsKey(key) || bytes.Length > _previewBudget
                 || freshUntil <= _clock.GetUtcNow()) return;
             BooruPreviewBodies.Handle body = PreviewBodies.Keep(bytes);
             if (body.Owner == null) return;

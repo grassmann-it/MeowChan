@@ -295,6 +295,63 @@ public sealed class BooruPreviewRestoreTests
     });
 
     [Fact]
+    public async Task RefreshStartsAFreshGetWhileAnEarlierConsumerStillWaits()
+    {
+        TaskCompletionSource firstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource refreshStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseRefresh = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[] firstBytes = BooruUiFixtures.Png(1);
+        byte[] refreshedBytes = BooruUiFixtures.Png(2);
+        using PreviewTransport transport = new(request => new ByteArrayContent(request == 1 ? firstBytes : refreshedBytes),
+            async (request, token) =>
+            {
+                if (request == 1)
+                {
+                    firstStarted.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(token);
+                }
+                else
+                {
+                    refreshStarted.TrySetResult();
+                    await releaseRefresh.Task.WaitAsync(token);
+                }
+            });
+        using HttpClient client = new(transport, disposeHandler: false);
+        using BooruPreviewHttp previews = new(client, PreviewSource());
+        Uri url = new("https://cdn.donmai.us/180x180/101.jpg");
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        try
+        {
+            Task<byte[]?> first = previews.LoadAsync(url);
+            await firstStarted.Task.WaitAsync(timeout);
+            Task<BooruPreviewResult> refresh = previews.LoadPreviewResultAsync(url, refresh: true, CancellationToken.None);
+            await refreshStarted.Task.WaitAsync(timeout);
+            Task<byte[]?> joined = previews.LoadAsync(url);
+            Assert.False(first.IsCompleted);
+            Assert.False(joined.IsCompleted);
+
+            releaseFirst.SetResult();
+            Assert.Null(await first.WaitAsync(timeout));
+            Assert.Null(previews.ReadCachedPreview(url));
+            Assert.False(refresh.IsCompleted);
+            Assert.False(joined.IsCompleted);
+
+            releaseRefresh.SetResult();
+            var result = await refresh.WaitAsync(timeout);
+            Assert.Equal(refreshedBytes, result.Bytes);
+            Assert.Same(result.Bytes, await joined.WaitAsync(timeout));
+            Assert.Same(result.Bytes, await previews.LoadAsync(url).WaitAsync(timeout));
+            Assert.Equal(2, transport.Requests);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseRefresh.TrySetResult();
+        }
+    }
+
+    [Fact]
     public void RefreshButtonAndF5RepeatTheExecutedPageAndReloadItsPreviews() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -384,20 +441,22 @@ public sealed class BooruPreviewRestoreTests
             Task.FromResult<Stream>(new MemoryStream(bytes, writable: false));
     }
 
-    private sealed class PreviewTransport(Func<int, HttpContent>? content = null) : HttpMessageHandler
+    private sealed class PreviewTransport(Func<int, HttpContent>? content = null,
+        Func<int, CancellationToken, Task>? waitForReply = null) : HttpMessageHandler
     {
         private int _requests;
         internal int Requests => Volatile.Read(ref _requests);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int requestNumber = Interlocked.Increment(ref _requests);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            if (waitForReply is not null) await waitForReply(requestNumber, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 RequestMessage = request,
                 Content = content?.Invoke(requestNumber) ?? new ByteArrayContent(BooruUiFixtures.Png(requestNumber))
-            });
+            };
         }
     }
 }
