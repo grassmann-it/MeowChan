@@ -552,13 +552,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         AttachedToVisualTree += OnAttached;
         DetachedFromVisualTree += OnDetached;
         ActualThemeVariantChanged += OnActualThemeVariantChanged;
+        MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(this, UpdateSidebarDockTheme);
         Localize();
         Refresh();
     }
 
     private static Control BuildTagInput(IdentitySuggestionBox input, INameScope scope)
     {
-        TextBox editor = new() { Name = "PART_TextBox", Height = WorkspaceMetrics.InputHeight, Classes = { "quick-tag-input" } };
+        TextBox editor = new()
+        {
+            Name = "PART_TextBox",
+            [!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput),
+            Classes = { "quick-tag-input" }
+        };
         editor.Bind(TextBox.PlaceholderTextProperty, input.GetObservable(IdentitySuggestionBox.PlaceholderTextProperty));
         editor.Bind(AutomationProperties.NameProperty, input.GetObservable(AutomationProperties.NameProperty));
         AutomationProperties.SetAutomationId(editor, input.Name + "Editor");
@@ -731,8 +737,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private void OnActualThemeVariantChanged(object? sender, EventArgs e) => UpdateSidebarDockTheme();
 
-    private void UpdateSidebarDockTheme() =>
-        _sidebarDockShadow?.Classes.Set("thread-dock-dark", MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant));
+    private void UpdateSidebarDockTheme()
+    {
+        if (_sidebarDockShadow is null) return;
+        _sidebarDockShadow.Classes.Set("thread-dock-dark", MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant));
+        _sidebarDockShadow.IsVisible = _extra.IsVisible && !VideoPlayMark.IsHighContrast(this);
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -878,7 +888,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             _extra.Content = value;
             _extra.IsVisible = value != null;
             if (_sidebarDock != null) _sidebarDock.IsVisible = _extra.IsVisible;
-            if (_sidebarDockShadow != null) _sidebarDockShadow.IsVisible = _extra.IsVisible;
+            if (_sidebarDockShadow != null) _sidebarDockShadow.IsVisible = _extra.IsVisible && !VideoPlayMark.IsHighContrast(this);
         }
     }
 
@@ -2014,6 +2024,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         Localize();
         ApplyFooterMode();
         UpdateSidebarDockTheme();
+        UpdateSidebarDockTheme();
         Refresh();
         if (!FocusOnAttach) return;
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
@@ -2113,7 +2124,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         {
             Width = 12, Height = 12, Stretch = Stretch.None, IsHitTestVisible = false, StrokeThickness = 1.5,
             StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
-            [!Shape.StrokeProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Text")
+            [!Shape.StrokeProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.OnAccent")
         };
         pulse.AttachedToVisualTree += (_, _) => pulse.Data ??= Geometry.Parse("M1,6 L3.5,6 L5,2 L7,10 L8.5,6 L11,6");
         Border badge = new() { Child = pulse, Name = "StampBadge", Classes = { WorkspaceChips.Chip, WorkspaceChips.Badge, "chip-key" }, IsHitTestVisible = false };
