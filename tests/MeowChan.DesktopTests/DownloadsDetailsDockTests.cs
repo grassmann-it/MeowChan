@@ -16,6 +16,38 @@ namespace MeowChan.DesktopTests;
 public sealed class DownloadsDetailsDockTests
 {
     [Theory]
+    [InlineData(950, ThreadPreviewPlacement.Auto)]
+    [InlineData(1280, ThreadPreviewPlacement.Bottom)]
+    [InlineData(1920, ThreadPreviewPlacement.Bottom)]
+    public void BottomDockHeaderStaysWithinTwelvePixelsOfTheGripWithAndWithoutBanner(int width, ThreadPreviewPlacement placement) =>
+        RunWithGrid(fixture =>
+        {
+            MainWindow window = fixture.Window;
+            window.SessionHost.Config.ThreadPreviewPlacement = placement;
+            Open(fixture, width, 1000);
+
+            Control grip = fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip");
+            Control header = fixture.Find<Grid>("InspectorHeader");
+            Control banner = fixture.Find<Control>("ShellActionErrorBanner");
+            fixture.Find<TextBlock>("ShellActionError").Text = "Download error for layout fixture";
+
+            Assert.Equal(width, window.Bounds.Width, 0);
+            foreach (bool showBanner in new[] { false, true, false })
+            {
+                banner.IsVisible = showBanner;
+                fixture.Layout();
+
+                Assert.Equal(showBanner, banner.IsEffectivelyVisible);
+                Assert.True(grip.IsEffectivelyVisible);
+                Assert.True(header.IsEffectivelyVisible);
+                double gripTop = grip.TranslatePoint(default, window)!.Value.Y;
+                double headerTop = header.TranslatePoint(default, window)!.Value.Y;
+                Assert.InRange(headerTop - gripTop, grip.Bounds.Height - 0.5, 12);
+            }
+            return Task.CompletedTask;
+        });
+
+    [Theory]
     [InlineData(800, 600, DetailsDockSize.Compact, 80)]
     [InlineData(1000, 730, DetailsDockSize.Half, 200)]
     [InlineData(1120, 800, DetailsDockSize.Half, 220)]

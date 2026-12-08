@@ -54,10 +54,6 @@ public partial class MainWindow
             if (e.WidthChanged) ArrangeDownloadsTabsHeader(e.NewSize.Width);
         };
         DownloadsResultsHeader.SizeChanged += (_, _) => ArrangeDownloadsInspectorInset();
-        WorkspaceInspector.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == Grid.ColumnProperty) ArrangeDownloadsInspectorInset();
-        };
         RefreshWorkspaceModeDescriptions();
     }
 
@@ -249,7 +245,7 @@ public partial class MainWindow
     private void ArrangeDownloadsInspectorInset()
     {
         // The narrow inspector overlays the table. Leave its toolbar and the open search and filter controls exposed.
-        double top = Grid.GetColumn(WorkspaceInspector) == 0 && !IsDownloadsWatcherTab
+        double top = _workspaceInspectorOverlayStyle && !IsDownloadsWatcherTab
             ? DownloadsResultsHeader.Bounds.Height : 0;
         DownloadsInspectorSurface.Margin = new Thickness(0, top, 0, 0);
     }

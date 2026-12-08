@@ -782,6 +782,7 @@ public partial class MainWindow
             inspector.Width = overlay ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0,
                 Config.DownloadsInspectorDockWidthDefault) : double.NaN;
             inspector.Margin = overlay && watchTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
+            ArrangeDownloadsInspectorInset();
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
