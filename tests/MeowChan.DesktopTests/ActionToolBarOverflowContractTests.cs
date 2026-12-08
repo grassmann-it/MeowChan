@@ -213,7 +213,7 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
-    public void MoreKeepsItsEntriesOpenThroughResizeAndAppliesTheNewWidthAfterDismissal() => BooruComponentDispatcher.Run(() =>
+    public void MoreKeepsItsEntriesUntilTheArrangedSlotCanReturnThemToTheBar() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         TransientPopupPolicy.Install();
@@ -245,20 +245,25 @@ public sealed class ActionToolBarOverflowContractTests
 
             ContextGestures.Click(more);
             Assert.True(popup.IsOpen);
-            BooruReviewTestPlatform.Resize(window, 680);
-            BooruComponentDispatcher.Wait(Task.Delay(TimeSpan.FromSeconds(1)));
+            Control returning = overflow[0];
+            Assert.True(returning.Focus(NavigationMethod.Tab));
+            host.Measure(new Size(680, host.Bounds.Height));
             ContextGestures.Settle(window);
             Assert.Equal(new[] { true }, transitions);
             Assert.True(more.IsChecked);
             Assert.Same(more, popup.PlacementTarget);
             Assert.Equal(inline, host.Children);
             Assert.Equal(overflow, menu.Children);
+            Assert.Same(returning, window.FocusManager!.GetFocusedElement());
 
-            ContextGestures.Click(more);
+            BooruReviewTestPlatform.Resize(window, 680);
+            ContextGestures.Settle(window);
             Assert.Equal(new[] { true, false }, transitions);
             Assert.False(popup.IsOpen);
             Assert.False(more.IsVisible);
             Assert.Empty(menu.Children);
+            Assert.Equal(actions, host.Children.OfType<Button>());
+            Assert.Same(returning, window.FocusManager.GetFocusedElement());
 
             BooruReviewTestPlatform.Resize(window, 320);
             ContextGestures.Settle(window);

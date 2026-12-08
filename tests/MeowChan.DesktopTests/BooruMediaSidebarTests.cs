@@ -858,7 +858,8 @@ public sealed class BooruMediaSidebarTests
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Grid layout = Assert.IsType<Grid>(sidebar.Parent);
+        Grid column = Assert.IsType<Grid>(sidebar.Parent);
+        Grid layout = Assert.IsType<Grid>(column.Parent);
         Resize(window, 1840);
         Assert.Equal(600, sidebar.Bounds.Width);
 
@@ -919,7 +920,8 @@ public sealed class BooruMediaSidebarTests
 
         view.SetResultView(BooruResultView.Gallery, save: false);
         Settle(window);
-        Assert.False(handle.IsVisible);
+        Assert.True(handle.IsEffectivelyVisible && handle.Focusable);
+        Assert.Equal(saved[0], (int)Math.Round(sidebar.Bounds.Width));
         view.SetResultView(BooruResultView.List, save: false);
         Settle(window);
         Assert.True(handle.IsVisible);
@@ -965,29 +967,23 @@ public sealed class BooruMediaSidebarTests
         Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
         Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
         Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:101");
-        // Barebones keeps the links in the result menu and omits them from the details panel.
         Assert.True(load.IsEffectivelyVisible);
-        Assert.False(open.IsEffectivelyVisible);
-        Assert.False(copy.IsEffectivelyVisible);
-        Button search = ById<Button>(sidebar, "BooruPanelPostActions:101");
-        Assert.Equal("search", IconButtons.KeyOf(search));
-        Assert.Equal(ActionLabelRow.ItemGap, In(search, sidebar).Left - In(load, sidebar).Right, precision: 0);
-        Click(search);
-        ContextMenu directSearch = Assert.IsType<ContextMenu>(search.ContextMenu);
-        Assert.True(directSearch.Items.OfType<MenuItem>().Count() >= 2);
-        Assert.DoesNotContain(directSearch.Items.OfType<MenuItem>(), item =>
-            AutomationProperties.GetAutomationId(item) is BooruWorkbenchView.MenuCopyLink or BooruWorkbenchView.MenuOpenPost);
-        directSearch.Close();
-
-        view.ApplyWorkView(WorkView.Advanced, viewChanged: true);
-        Settle(window);
-        Assert.True(open.IsEffectivelyVisible);
-        Assert.True(copy.IsEffectivelyVisible);
-
-        view.ApplyWorkView(WorkView.Barebones, viewChanged: true);
-        Assert.True(load.IsEffectivelyVisible);
-        Assert.False(open.IsEffectivelyVisible);
-        Assert.False(copy.IsEffectivelyVisible);
+        Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
+        foreach (WorkView mode in new[] { WorkView.Barebones, WorkView.Advanced, WorkView.Barebones })
+        {
+            view.ApplyWorkView(mode, viewChanged: true);
+            Settle(window);
+            Assert.True(load.IsEffectivelyVisible);
+            Assert.True(open.IsEffectivelyVisible && open.IsEnabled && open.Focusable && open.IsTabStop);
+            Assert.True(copy.IsEffectivelyVisible && copy.IsEnabled && copy.Focusable && copy.IsTabStop);
+            Click(more);
+            ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+            Assert.True(menu.IsOpen);
+            Assert.True(menu.Items.OfType<MenuItem>().Count() >= 2);
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item =>
+                AutomationProperties.GetAutomationId(item) is BooruWorkbenchView.MenuCopyLink or BooruWorkbenchView.MenuOpenPost);
+            menu.Close();
+        }
     });
 
     [Fact]
@@ -999,8 +995,7 @@ public sealed class BooruMediaSidebarTests
         window.Activate();
         Settle(window);
         ToggleButton toggle = ById<ToggleButton>(view, "BooruMediaToggle");
-        Assert.False(toggle.Focusable);
-        Assert.False(toggle.IsTabStop);
+        Assert.True(toggle.Focusable && toggle.IsTabStop);
         string? shortcut = CommandCatalog.ShortcutTooltipDisplay("media.panel.toggle", "booru");
         Assert.NotNull(shortcut);
         Assert.Contains(shortcut, Assert.IsType<string>(ToolTip.GetTip(toggle)));
@@ -1156,7 +1151,7 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Focus(ById<Button>(Sidebar(view), "BooruPanelTag:blue_eyes"));
         Button close = ById<Button>(Sidebar(view), "BooruMediaClose");
-        Assert.False(close.Focusable);
+        Assert.True(close.Focusable && close.IsTabStop);
         PressPointer(window, close);
         Assert.False(Sidebar(view).IsVisible);
         Assert.True(Hit(view, "102").IsFocused);
@@ -1338,6 +1333,7 @@ public sealed class BooruMediaSidebarTests
             window.Show();
             try
             {
+                window.PlatformImpl!.Activated?.Invoke();
                 Dispatcher.UIThread.RunJobs();
                 test(harness, model, view, window);
             }

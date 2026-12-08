@@ -64,6 +64,7 @@ public sealed partial class ActionToolBar
         menu.Bind(IsEnabledProperty, source.GetObservable(IsEffectivelyEnabledProperty));
         menu.Bind(IsVisibleProperty, source.GetObservable(IsVisibleProperty));
         menu.Row.GotFocus += (_, _) => _lastOverflowFocus = source;
+        menu.SubmenuStateChanged += open => { if (!open) ResumeActionFit(); };
         _overflowMenus.Add(source, menu);
         DirectHost?.RefreshOverflow();
         return menu;

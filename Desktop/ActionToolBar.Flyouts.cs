@@ -76,7 +76,10 @@ public sealed partial class ActionToolBar
     internal bool HoldsActionProjection => _popup?.IsOpen == true
         || (_pressedFlyoutAction is { IsEffectivelyVisible: true, IsPressed: true } button
             && FindActionAnchor(button) is { } pressed && !IsOmitted(pressed.Action))
-        || _openActionPopups.Keys.Any(popup => popup.IsOpen);
+        || _openActionPopups.Any(entry => entry.Key.IsOpen
+            && entry.Value.IsEffectivelyVisible && !IsOmitted(entry.Value))
+        || _overflowMenus.Any(entry => entry.Value is { IsEffectivelyVisible: true, Row.IsSubMenuOpen: true }
+            && !IsOmitted(entry.Key));
 
     private void CloseActionPopups()
     {

@@ -34,6 +34,8 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     internal Panel? OverflowHost;
     internal ToggleButton? More;
     private Popup? _popup;
+    internal bool UsesArrangedWidthForOpenOverflow =>
+        _popup?.IsOpen == true && double.IsNaN(Width) && !double.IsFinite(HeaderActionWidth);
     private Control? _lastOverflowFocus;
     private Control? _singleOverflowAction;
     private int _focusRepairRevision;
@@ -86,7 +88,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             DirectHost?.InvalidateMeasure();
         }
     }
-    private double _overflowHysteresis = ToolbarLabelTiers.OverflowReturnRoom;
+    private double _overflowHysteresis;
 
     /// <summary>Use the full slot supplied by the parent's measure constraint while retaining ranked labels.</summary>
     public bool FillAvailableWidth { get; set; }
@@ -530,14 +532,16 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// Disabled actions remain entries under the existing explanatory-state policy. Zero entries hides the affordance
     /// and closes its popup immediately; the pseudo-class and accessible count follow the same projection.
     /// </summary>
-    internal void SetOverflow(int count, Control? single = null)
+    internal void SetOverflow(int count, Control? single = null, bool repairFocus = true)
     {
         bool hasItems = count > 0;
         ToggleButton? more = More;
-        bool leavingMore = !hasItems && more != null && (more.IsChecked == true || more.IsKeyboardFocusWithin);
+        bool leavingMore = repairFocus && !hasItems && more != null
+            && (more.IsKeyboardFocusWithin || OverflowHost?.IsKeyboardFocusWithin == true);
         Control? focusTarget = null;
         if (leavingMore && OverflowHost is { } overflow)
-            focusTarget = _lastOverflowFocus != null && IsInOverflow(_lastOverflowFocus) ? _lastOverflowFocus
+            focusTarget = _lastOverflowFocus is { IsVisible: true } previous && _generatedItems.Contains(previous)
+                && !IsOmitted(previous) ? previous
                 : overflow.Children.FirstOrDefault(item => item.IsVisible && item.IsEffectivelyEnabled && item.Focusable && !IsOmitted(item));
         // The custom panel owns overflow, not Ursa's built-in panel. Drive the toggle from that same count,
         // including when the last item becomes hidden while reparented into a closed popup.
@@ -562,10 +566,10 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         }
     }
 
-    internal void Moving(Control control, bool toOverflow)
+    internal bool Moving(Control control, bool toOverflow)
     {
         Control presentation = IsInOverflow(control) ? OverflowPresentation(control) : control;
-        if (!presentation.IsKeyboardFocusWithin) return;
+        if (!presentation.IsKeyboardFocusWithin) return false;
         Control focused = TopLevel.GetTopLevel(presentation)?.FocusManager?.GetFocusedElement() as Control ?? control;
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused);
         _lastOverflowFocus = control;
@@ -574,18 +578,20 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         // remain available behind the same More toggle.
         if (!toOverflow && More?.IsChecked == true) More.IsChecked = false;
         Control? target = toOverflow ? More : ReferenceEquals(presentation, control) ? focused : control;
-        if (target == null) return;
+        if (target == null) return false;
         int revision = ++_focusRepairRevision;
         Dispatcher.UIThread.Post(() =>
         {
-            if (revision != _focusRepairRevision || !target.IsEffectivelyVisible || !target.IsEffectivelyEnabled
-                || TopLevel.GetTopLevel(target) == null) return;
+            if (revision != _focusRepairRevision) return;
             object? current = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
             // Reparenting may clear focus or return it to More. An explicit focus
             // move to any other control wins over this queued layout repair.
             if (current != null && !ReferenceEquals(current, focused) && !ReferenceEquals(current, More)) return;
-            target.Focus(method);
+            if (target.IsEffectivelyVisible && target.IsEffectivelyEnabled && TopLevel.GetTopLevel(target) != null)
+                target.Focus(method);
+            else QueueAvailableActionFocus(control, method);
         }, DispatcherPriority.Loaded);
+        return true;
     }
 
     private void OnPopupOpened(object? sender, EventArgs e)
@@ -873,6 +879,7 @@ public sealed class ActionToolBarPanel : StackPanel
             width = _slotCorrection?.Slot ?? width;
             if (!double.IsFinite(width)) width = _arrangedWidth;
         }
+        if (owner.UsesArrangedWidthForOpenOverflow && double.IsFinite(_arrangedWidth)) width = _arrangedWidth;
         owner.MeasuringActions = true;
         try
         {
@@ -908,7 +915,8 @@ public sealed class ActionToolBarPanel : StackPanel
                 && owner.RecordInlineActionWidths(owner.FillAvailableWidth)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
             _measuredHeight = height;
-            return new Size(owner.FillAvailableWidth && double.IsFinite(width) ? width : _fittedWidth, height);
+            double desiredWidth = double.IsFinite(_measureWidth) ? _measureWidth : width;
+            return new Size(owner.FillAvailableWidth && double.IsFinite(desiredWidth) ? desiredWidth : _fittedWidth, height);
         }
         finally { owner.MeasuringActions = false; }
     }
@@ -1008,7 +1016,7 @@ public sealed class ActionToolBarPanel : StackPanel
         {
             if (_overflowed[i]) _overflow.Add(items[i]);
         }
-        owner.SetOverflow(_overflow.Count, _overflow.Count == 1 ? _overflow.First() : null);
+        bool repairedFocus = false;
         int directIndex = 0, popupIndex = 0, omittedIndex = 0;
         foreach (Control item in items)
         {
@@ -1021,7 +1029,7 @@ public sealed class ActionToolBarPanel : StackPanel
                 {
                     if (!popup.Children.Contains(presentation))
                     {
-                        owner.Moving(item, toOverflow: true);
+                        repairedFocus |= owner.Moving(item, toOverflow: true);
                         Children.Remove(item);
                         if (!owner.OmittedHost.Children.Contains(item)) owner.OmittedHost.Children.Add(item);
                     }
@@ -1031,7 +1039,7 @@ public sealed class ActionToolBarPanel : StackPanel
                 }
                 if (popup.Children.Contains(presentation))
                 {
-                    owner.Moving(item, toOverflow: omitted);
+                    repairedFocus |= owner.Moving(item, toOverflow: omitted);
                     popup.Children.Remove(presentation);
                 }
             }
@@ -1040,13 +1048,15 @@ public sealed class ActionToolBarPanel : StackPanel
             int currentIndex = destination.Children.IndexOf(item);
             if (currentIndex < 0)
             {
-                owner.Moving(item, overflow || omitted);
+                repairedFocus |= owner.Moving(item, overflow || omitted);
                 Children.Remove(item); popup.Children.Remove(item); owner.OmittedHost.Children.Remove(item);
                 destination.Children.Insert(Math.Min(index, destination.Children.Count), item);
                 MarkReduced(item, overflow || omitted);
             }
             else if (currentIndex != index) destination.Children.Move(currentIndex, index);
         }
+        owner.SetOverflow(_overflow.Count, _overflow.Count == 1 ? _overflow.First() : null,
+            repairFocus: !repairedFocus);
 
         static void Place(Panel destination, Control control, int index)
         {
@@ -1150,11 +1160,11 @@ public sealed class ActionToolBarPanel : StackPanel
     private const double SlotTolerance = 0.5;
 
     private bool NeedsSlotCorrection() =>
-        _lastFit is { } fit && Owner is { FillAvailableWidth: false } owner
+        _lastFit is { } fit && Owner is { } owner
         && (_slotCorrection is not { } correction || Math.Abs(_arrangedWidth - correction.Slot) > SlotTolerance)
-        && (double.IsFinite(owner.HeaderActionWidth)
-            ? _arrangedWidth + SlotTolerance < _fittedWidth
-            : Math.Abs(_arrangedWidth - fit.Width) > SlotTolerance);
+        && (owner.UsesArrangedWidthForOpenOverflow
+            ? Math.Abs(_arrangedWidth - fit.Width) > SlotTolerance
+            : !owner.FillAvailableWidth && _arrangedWidth + SlotTolerance < _fittedWidth);
 
     private void QueueFitCorrection()
     {

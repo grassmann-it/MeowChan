@@ -44,9 +44,9 @@ public partial class MainWindow
         // Barebones and Simple keep "Columns" under "More": with that list closed the button is not on screen, and the shortcut
         // opens the menu at the visible "More" of the same bar (or at the table when the bar shows no "More").
         anchor ??= DownloadColumnsAnchor(button, boards);
+        menu.PlacementTarget = anchor;
         if (!ReferenceEquals(anchor, button))
         {
-            menu.PlacementTarget = anchor;
             menu.Placement = PlacementMode.AnchorAndGravity;
             bool table = anchor is DataGrid;
             menu.PlacementAnchor = table ? PopupAnchor.TopRight : PopupAnchor.BottomRight;

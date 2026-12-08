@@ -720,7 +720,8 @@ internal sealed partial class BooruWorkbenchView
     {
         _mediaSidebarWidth = width;
         SaveMediaSidebarWidth?.Invoke(width);
-        ApplyMediaSidebarColumns(_mediaSidebar.IsVisible && !_sidebarOverlay);
+        if (_sidebarOverlay) PlaceMediaSidebar(overlay: true);
+        else ApplyMediaSidebarColumns(_mediaSidebar.IsVisible);
     }
 
     /// <summary>The same path as a save after dragging, for tests that need a given sidebar width.</summary>
@@ -803,9 +804,18 @@ internal sealed partial class BooruWorkbenchView
             }
             if (projection == previous) return;
             previous = projection;
+            ContextMenu? openMenu = menuHost.OpenMenu;
+            Button? returning = null;
+            NavigationMethod method = WorkspaceFocusInput.Current;
+            if (openMenu?.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsKeyboardFocusWithin) is { } focused)
+            {
+                string? id = AutomationProperties.GetAutomationId(focused);
+                returning = secondary.FirstOrDefault(entry => entry.MenuId == id && ActionLabelRow.OnRow(entry.Button)).Button;
+            }
             menuHost.Close();
             ContextMenuEntry[] entries = ComposeMenu().ToModel().Entries.ToArray();
             single = entries.Length == 1 ? entries[0] : null;
+            more.IsVisible = entries.Length > 0;
             string label = single?.Label ?? title;
             string icon = single?.Icon ?? "more-horizontal";
             if (IconButtons.KeyOf(more) != icon)
@@ -820,6 +830,16 @@ internal sealed partial class BooruWorkbenchView
             if (single is { Invoke: not null } or { Children.Count: 0 })
                 AutomationProperties.SetItemStatus(more, string.Empty);
             else PopupToggle.Present(more, false);
+            if (returning is { } target)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!Current() || !target.IsEffectivelyVisible || !target.IsEffectivelyEnabled
+                        || menuHost.OpenMenu != null) return;
+                    object? focus = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
+                    if (focus == null || ReferenceEquals(focus, more)
+                        || (focus is Control control && !control.IsAttachedToVisualTree()))
+                        target.Focus(method);
+                }, DispatcherPriority.Loaded);
         }
 
         ContextMenuBuilder ComposeMenu()
@@ -869,8 +889,15 @@ internal sealed partial class BooruWorkbenchView
             {
                 if (Current() && button.IsEffectivelyVisible && button.IsEffectivelyEnabled) result.Run(command.Action);
             };
-            string label = command.Action == ResultAction.Retry && row.Load != BooruRowLoad.RefusalPending
-                ? Texts.T("booru.ui.result.short.again") : command.Label;
+            // Keep the full descriptions in the menu and tooltips. The single-row
+            // panel uses the same compact labels as the result actions.
+            string label = command.Action switch
+            {
+                ResultAction.Copy => Texts.T("booru.ui.result.short.copy"),
+                ResultAction.Open => Texts.T("booru.ui.result.short.open"),
+                ResultAction.Retry when row.Load != BooruRowLoad.RefusalPending => Texts.T("booru.ui.result.short.again"),
+                _ => command.Label
+            };
             string? shortLabel = command.Action switch
             {
                 ResultAction.Load => Texts.T("booru.ui.result.short.load"),
