@@ -219,7 +219,8 @@ public sealed class DownloadsBooruWatcherTests
         new Config
         {
             DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
-            ShowBooruTools = true, AutomaticUpdateChecks = false
+            ShowBooruTools = true, AutomaticUpdateChecks = false, Language = "en", ThreadPreviewPlacement = ThreadPreviewPlacement.Right,
+            DownloadsInspectorDockWidth = 520
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost session = new(profile.Path, [],
             updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
@@ -241,17 +242,26 @@ public sealed class DownloadsBooruWatcherTests
         Record("41", BooruOriginalIntent.None);
         Record("42", BooruOriginalIntent.None);
         Record("43", BooruOriginalIntent.Cancelled);
+        for (int id = 44; id <= 180; id++)
+        {
+            string postId = id.ToString();
+            string path = Path.Combine(profile.Path, postId + ".png");
+            File.WriteAllBytes(path, BooruUiFixtures.Png(1));
+            Record(postId, BooruOriginalIntent.None);
+            using var admission = session.ProfileLeaseForTests.Admission.EnterStoreWriter();
+            catalog.LinkLocalAssetAdmitted(new BooruPostKey(search.ProviderId, search.InstanceId, postId), "asset-" + postId, path, admission);
+        }
+        for (int id = 181; id <= 231; id++) Record(id.ToString(), BooruOriginalIntent.Requested);
         window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab");
         ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
         TabControl tabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
         TabItem findingsTab = window.FindControl<TabItem>("InspectorMediaTab")!;
         TabItem problemsTab = window.FindControl<TabItem>("InspectorProblemsTab")!;
-        Button chip = window.FindControl<Button>("InspectorProblemsChip")!;
         ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingGrid")!;
         await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "watcher list");
         watchers.SelectedIndex = 0;
         tabs.SelectedItem = findingsTab;
-        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 3, "clean findings");
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 191, "clean findings");
         Assert.False(problemsTab.IsEffectivelyVisible);
 
         SetIntent("41", BooruOriginalIntent.NotAdmitted);
@@ -259,6 +269,14 @@ public sealed class DownloadsBooruWatcherTests
         harness.Queue.RaiseLocalStatesChanged();
         await BooruTestSupport.WaitAsync(() => problemsTab.IsEffectivelyVisible, "problems from the failed findings");
         Assert.Equal(Texts.T("detail.problemsTab", 2), AutomationProperties.GetName(problemsTab));
+        Assert.Equal("2", window.FindControl<TextBlock>("InspectorProblemsTabCount")!.Text);
+        window.UpdateLayout();
+        Assert.InRange(window.FindControl<Control>("InspectorLayout")!.Bounds.Width, 519, 521);
+        Assert.Null(window.FindControl<Control>("InspectorProblemsChip"));
+        TextBlock progress = window.FindControl<TextBlock>("InspectorCondensedStatistics")!;
+        Assert.True(progress.IsEffectivelyVisible);
+        Assert.Equal("137/191", progress.Text);
+        Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
         Assert.Same(findingsTab, tabs.SelectedItem);
 
         harness.Queue.OnRetry = id =>
@@ -267,9 +285,10 @@ public sealed class DownloadsBooruWatcherTests
             harness.Queue.RaiseLocalStatesChanged();
             return Task.FromResult(new BooruLoadResult(BooruLoadStatus.Queued));
         };
-        chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ContextGestures.KeyStroke(findingsTab, Key.Left, PhysicalKey.ArrowLeft);
         window.UpdateLayout();
         Assert.Same(problemsTab, tabs.SelectedItem);
+        Assert.True(problemsTab.IsFocused);
         Button retry = window.FindControl<Button>("InspectorMediaRetryButton")!;
         Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
         ListBox problems = window.FindControl<ListBox>("InspectorProblemList")!;
@@ -278,7 +297,6 @@ public sealed class DownloadsBooruWatcherTests
         await BooruTestSupport.WaitAsync(() => !problemsTab.IsEffectivelyVisible && harness.Queue.Retries.Count == 2,
             "both retries admitted and the problems tab removed");
         Assert.Equal(new[] { "41", "42" }, harness.Queue.Retries.Order(StringComparer.Ordinal));
-        Assert.False(chip.IsEffectivelyVisible);
         Assert.Same(window.FindControl<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
 
         void Record(string id, BooruOriginalIntent intent) => catalog.RecordObservation(post with { PostId = id },

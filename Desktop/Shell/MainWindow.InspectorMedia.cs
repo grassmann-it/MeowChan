@@ -177,7 +177,7 @@ public partial class MainWindow
         bool watcher = IsDownloadsWatcherTab;
         int? mediaCount = watcher ? _downloadsWatcherFindingCount : _inspectorMediaCount;
         InspectorMediaTabLabel.Text = mediaCount is int count
-            ? Texts.T(watcher ? "downloads.watcher.findingsCount" : "detail.mediaCount", count)
+            ? Texts.T(watcher ? "downloads.watcher.findingsCount" : "detail.mediaCount", FormatInspectorCount(count))
             : Texts.T(watcher ? "downloads.watcher.findings" : "detail.mediaTab");
         AutomationProperties.SetName(InspectorMediaTab, InspectorMediaTabLabel.Text);
     }
@@ -364,7 +364,12 @@ public partial class MainWindow
         InspectorProblemsBody.Classes.Set("compact-contents", compact);
         Panel retryHost = compact ? InspectorTabProblemActions : InspectorProblemBodyActions;
         MoveInspectorControl(InspectorMediaRetryButton, retryHost);
-        InspectorTabProblemActions.IsVisible = compact && InspectorProblemsBody.IsVisible;
+        bool showTabRetry = compact && InspectorProblemsBody.IsVisible;
+        if (InspectorTabProblemActions.IsVisible != showTabRetry)
+        {
+            InspectorTabProblemActions.IsVisible = showTabRetry;
+            ArrangeInspectorTabs();
+        }
         InspectorNextStep.IsVisible = !compact;
         if (InspectorInfoBody.IsVisible) UpdateInspectorInfoMetricsLayout();
     }

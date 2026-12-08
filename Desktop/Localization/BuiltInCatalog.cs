@@ -400,7 +400,6 @@ internal static class BuiltInCatalog
         ("detail.infoRetry", "Retry", "Erneut versuchen"),
         ("detail.infoProblems", "Problems", "Probleme"),
         ("detail.problemsTab", "Problems ({0})", "Probleme ({0})"),
-        ("detail.problemCount", "{0} problems", "{0} Probleme"),
         ("detail.problemsRetry", "Retry missing media", "Fehlende Medien erneut versuchen"),
         ("detail.problemsHelp", "Choose an action for each affected file.", "Wähle für jede betroffene Datei eine passende Aktion."),
         ("detail.problemAttempts", "Attempts: {0}", "Versuche: {0}"),

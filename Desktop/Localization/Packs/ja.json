@@ -1871,7 +1871,6 @@
     "detail.infoRetry": "再試行",
     "detail.infoProblems": "問題",
     "detail.problemsTab": "問題（{0} 件）",
-    "detail.problemCount": "問題 {0} 件",
     "detail.problemsRetry": "未取得のメディアを再試行",
     "detail.problemsHelp": "対象ファイルごとに操作を選んでください。",
     "detail.problemAttempts": "試行回数: {0}",

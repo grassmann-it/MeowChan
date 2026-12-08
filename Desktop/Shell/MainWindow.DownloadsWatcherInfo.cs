@@ -98,16 +98,17 @@ public partial class MainWindow
         SetWatcherInspectorMode(true);
         var watcher = row.Watcher;
         if (InspectorTitle.Text != watcher.Query) InspectorTitle.Text = watcher.Query;
-        SetInspectorTip(InspectorTitle, watcher.Query);
         SetInspectorText(InspectorSource, selected.Source);
         string source = selected.Source;
         if (GetWatcherAccount(selected.Owner.Services) is { } account
             && _watcherAccountReads.GetValueOrDefault(account.Scope) is { State: PluginHost.Secrets.BooruAccountState.Ready })
             source += " · " + Texts.T("downloads.watcher.details.account");
+        SetInspectorTip(InspectorTitle, watcher.Query + Environment.NewLine + source);
         SetInspectorTip(InspectorSource, source);
         AutomationProperties.SetHelpText(InspectorSource, source);
         bool retrying = DownloadsWatcherProjection.RetryAt(watcher, selected.Owner.Services.Clock.GetUtcNow()).HasValue;
         string statusText = (watcher.PauseUntilUtc is not null || retrying) && selected.Next is { } timing ? timing : selected.Status;
+        InspectorStatusChip.IsVisible = true;
         SetInspectorText(InspectorStatus, statusText);
         AutomationProperties.SetName(InspectorStatus, statusText);
         SetInspectorTip(InspectorStatusChip, statusText == selected.Next ? statusText
@@ -144,15 +145,27 @@ public partial class MainWindow
         string more = Texts.T("downloads.watcher.more");
         SetInspectorControlText(InspectorMoreActions, more, blocked ?? more);
 
-        _inspectorStatsParts = findings is null ? ["…"] :
-        [
-            Texts.T("downloads.watcher.findingsCount", findings.Hits),
-            Texts.T("downloads.watcher.count.Local", findings.Count(DownloadsWatcherFindingState.Local)),
-            Texts.T("downloads.watcher.count.Pending", findings.Count(DownloadsWatcherFindingState.Pending))
-        ];
-        if (selected.Next is { } next) _inspectorStatsParts = [.. _inspectorStatsParts, next];
-        _inspectorStatsShort = findings is null ? "…" :
-            $"{findings.Hits} · {findings.Count(DownloadsWatcherFindingState.Local)} ✓ · {findings.Count(DownloadsWatcherFindingState.Pending)} ◷";
+        if (findings is null)
+        {
+            _inspectorStatsShort = "…";
+            _inspectorStatsParts = ["…"];
+            _inspectorStatsDetails = "…";
+        }
+        else
+        {
+            string local = FormatInspectorCount(findings.Count(DownloadsWatcherFindingState.Local));
+            string hits = FormatInspectorCount(findings.Hits);
+            string pending = Texts.T("downloads.watcher.count.Pending", FormatInspectorCount(findings.Count(DownloadsWatcherFindingState.Pending)));
+            _inspectorStatsShort = local + "/" + hits;
+            _inspectorStatsParts = [_inspectorStatsShort, pending];
+            _inspectorStatsDetails = string.Join(" · ", _inspectorStatsShort, Texts.T("downloads.watcher.findingsCount", hits),
+                Texts.T("downloads.watcher.count.Local", local), pending);
+        }
+        if (selected.Next is { } next)
+        {
+            _inspectorStatsParts = [.. _inspectorStatsParts, next];
+            _inspectorStatsDetails += " · " + next;
+        }
         InspectorProgress.IsVisible = false;
         bool updating = !HasDownloadsWatcherDetails(selected) || selected.State == DownloadsWatcherFilter.Checking;
         InspectorMediaSection.IsVisible = !_downloadsDetailsBar;

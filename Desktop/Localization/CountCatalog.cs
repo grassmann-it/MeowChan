@@ -110,7 +110,6 @@ internal static class CountCatalog
         ("tags.suggest.count.one", "{0} tag suggestion shown, at most {1}. Up and Down choose, Enter adds, Tab completes, Escape closes the list.", "{0} Tagvorschlag sichtbar, höchstens {1}. Pfeil hoch und runter wählen, Enter fügt hinzu, Tab vervollständigt, Escape schließt die Liste."),
         ("work.missingAndErrors.one", "{0} / {1} error", "{0} / {1} Fehler"),
         ("work.interventionCount.one", "{0} requires manual retry ({1})", "{0} manuell wiederholen ({1})"),
-        ("detail.problemCount.one", "{0} problem", "{0} Problem"),
         ("booru.ui.status.results.one", "{0} result on page {1} for “{2}”", "{0} Treffer auf Seite {1} für „{2}“"),
         ("booru.accounts.cleanupPending.one", "Keyring deletion is pending for {0} account entry. Unlock the system keyring and retry.", "Für {0} Kontoeintrag steht eine Löschung im Schlüsselbund aus. Entsperre den Systemschlüsselbund und versuche es erneut."),
         ("booru.ui.post.favorites.one", "{0} favorite at {1}", "{0} Favorit bei {1}"),

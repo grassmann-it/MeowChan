@@ -118,7 +118,7 @@ public sealed class DownloadsWatcherPolishTests
         }
         window.UpdateLayout();
         Assert.InRange(Find<Control>("InspectorLayout").Bounds.Width, dockWidth - 1, dockWidth + 1);
-        Assert.Equal(query, ToolTip.GetTip(title));
+        Assert.Equal(query + Environment.NewLine + ToolTip.GetTip(Find<TextBlock>("InspectorSource")), ToolTip.GetTip(title));
         Assert.Equal(TextTrimming.CharacterEllipsis, title.TextTrimming);
         if (dockWidth == 880) Assert.Equal(0, Grid.GetRow(Find<Control>("InspectorActionRow")));
         else Assert.Equal(1, Grid.GetRow(Find<Control>("InspectorActionRow")));
@@ -295,7 +295,7 @@ public sealed class DownloadsWatcherPolishTests
 
         fixture.ShowThreads([entry with
         {
-            Snapshot = entry.Snapshot with { Activity = ThreadActivity.Downloading, Work = null, KnownMedia = 123456789, CompletedMedia = 12345678 }
+            Snapshot = entry.Snapshot with { Activity = ThreadActivity.Downloading, Work = null, KnownMedia = 2, CompletedMedia = 1 }
         }], 1);
         Assert.Equal(Texts.T("status.downloading"), label.Text);
         Assert.NotEqual(initialProgress, fixture.Find<TextBlock>("InspectorProgress").Text);

@@ -1,5 +1,4 @@
 {
-  "detail.problemCount.one": {"text": "{0} problem", "reason": "The Polish singular noun problem has the same spelling."},
   "footer.statistics.problems.count.one": {"text": "{0:N0} problem", "reason": "Same-spelling Polish singular noun after a formatted count."},
   "footer.statistics.progress": {"text": "{0:N0}/{1:N0}", "reason": "Progress template consisting of numeric placeholders and punctuation."},
   "gallery.toolbar.album": {"text": "Album…", "reason": "The local term for an album has the same spelling as in English."},

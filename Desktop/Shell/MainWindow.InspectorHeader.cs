@@ -44,50 +44,64 @@ public partial class MainWindow
         InspectorSelectionHeader.RowSpacing = singleLine ? 0 : WorkspaceMetrics.Space4;
         Grid.SetRow(InspectorBarStatistics, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorBarStatistics, singleLine ? 1 : 2);
-        // Leave space for the actions, even when the progress summary or Problems label is long.
-        // The standard side dock has room for six thread icons when the summary uses its compact numbers.
-        double minimumProgressWidth = InspectorProblemsChip.IsVisible ? 144 : IsDownloadsWatcherTab ? 72 : 56;
-        double progressWidth = Math.Clamp(width - 420, minimumProgressWidth, 320);
-        InspectorBarStatistics.MaxWidth = singleLine ? 100 : progressWidth;
-        InspectorBarStatistics.Width = singleLine ? double.NaN : progressWidth;
-        InspectorSource.IsVisible = InspectorSource.Text?.Length > 0 && !_downloadsDetailsBar;
-
         double chrome = _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32;
-        double source = singleLine && InspectorSource.IsVisible ? InspectorSource.MaxWidth + 6 : 0;
+        double source = singleLine && !_downloadsDetailsBar && !string.IsNullOrEmpty(InspectorSource.Text)
+            ? InspectorSource.MaxWidth + InspectorSource.Margin.Left : 0;
         double barSummary = _downloadsDetailsBar && InspectorSelection.IsVisible ? 106 : 0;
-        double actionBudget = Math.Max(170, width - chrome - source - barSummary - 20 - 120 - InspectorStatusChip.MaxWidth - 24);
+        double actionBudget = Math.Max(170, width - chrome - source - barSummary - 20 - InspectorTitleMinimumWidth - InspectorStatusBudget - 24);
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
-        InspectorActionRow.MaxWidth = singleLine ? actionBudget : double.PositiveInfinity;
-        InspectorActionRow.PreferOptionalLabels = singleLine;
-        if (formChanged)
+        bool coreActionsOptional = !singleLine || _downloadsDetailsBar;
+        InspectorActionRow.PreferOptionalLabels = !coreActionsOptional;
+        if (ActionLabelRow.GetOptional(InspectorReadPosts) != coreActionsOptional)
         {
             foreach (Button action in new[] { InspectorReadPosts, InspectorPauseButton, InspectorCheckButton })
             {
-                ActionLabelRow.SetOptional(action, !singleLine);
+                ActionLabelRow.SetOptional(action, coreActionsOptional);
                 action.IsVisible = ActionLabelRow.GetOffered(action);
             }
-            PresentInspectorPause();
         }
+        if (formChanged) PresentInspectorPause();
 
-        // The compact progress stands beside the actions in the stacked head and in the collapsed bar; the one-line head
-        // leaves it to the tab row. The collapsed bar shows the text alone, the other two also the problems chip.
-        if (_downloadsDetailsBar)
-        {
-            MoveInspectorControl(InspectorStatistics, InspectorTabStatistics);
-            MoveInspectorControl(InspectorCondensedStatistics, InspectorBarStatistics);
-        }
-        else
-        {
-            MoveInspectorControl(InspectorCondensedStatistics, InspectorStatistics);
-            MoveInspectorControl(InspectorStatistics, singleLine ? InspectorTabStatistics : InspectorBarStatistics);
-        }
-        InspectorBarStatistics.IsVisible = _downloadsDetailsBar ? _inspectorStatsParts.Length > 0
-            : !singleLine && (_inspectorStatsParts.Length > 0 || InspectorProblemsChip.IsVisible);
+        // The expanded one-line head leaves the numbers to the tab row.
+        MoveInspectorControl(InspectorCondensedStatistics, singleLine && !_downloadsDetailsBar ? InspectorTabStatistics : InspectorBarStatistics);
+        ArrangeInspectorSource();
         ArrangeInspectorTabs();
         RefreshInspectorCondensedStatistics();
+        if (_downloadsDetailsBar && InspectorCondensedStatistics.IsVisible)
+        {
+            double progressWidth = MeasureInspectorHeaderText(InspectorCondensedStatistics.Text!, InspectorCondensedStatistics);
+            double statusWidth = InspectorStatusChip.IsVisible ? InspectorStatusWidth() : 0;
+            double room = width - InspectorHeader.Margin.Left - InspectorHeader.Margin.Right - buttonsWidth
+                - progressWidth - InspectorBarStatistics.Margin.Left - statusWidth - InspectorTitleRow.Margin.Right;
+            actionBudget = Math.Clamp(room, WorkspaceMetrics.InputHeight, actionBudget);
+        }
+        InspectorActionRow.MaxWidth = singleLine ? actionBudget : double.PositiveInfinity;
     }
 
-    private const double InspectorHeadEndInset = 4, InspectorTabSegmentWidth = 112;
+    private const double InspectorHeadEndInset = 4, InspectorTabSegmentWidth = 112, InspectorTitleMinimumWidth = 120;
+    private const double InspectorStatusBudget = 180;
+
+    private void ArrangeInspectorSource()
+    {
+        TextBlock source = InspectorSource;
+        if (_downloadsDetailsBar || string.IsNullOrEmpty(source.Text))
+        {
+            source.IsVisible = false;
+            return;
+        }
+
+        double statusWidth = InspectorStatusChip.IsVisible ? InspectorStatusWidth() : 0;
+        double sourceWidth = Math.Min(source.MaxWidth, MeasureInspectorHeaderText(source.Text, source)) + source.Margin.Left;
+        double titleWidth = Math.Min(InspectorTitleMinimumWidth, MeasureInspectorHeaderText(InspectorTitle.Text ?? string.Empty, InspectorTitle));
+        source.IsVisible = InspectorTitleRow.Bounds.Width >= statusWidth + sourceWidth + titleWidth;
+    }
+
+    private double InspectorStatusWidth()
+    {
+        Border pill = InspectorStatusChip;
+        double text = Math.Max(InspectorStatus.MinWidth, MeasureInspectorHeaderText(InspectorStatus.Text ?? string.Empty, InspectorStatus));
+        return text + pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right + pill.Margin.Left;
+    }
 
     /// <summary>
     /// Gives every visible detail tab the same width: the whole row beside the settings button under the stacked head, a fixed
@@ -98,9 +112,16 @@ public partial class MainWindow
         double width = InspectorLayout.Bounds.Width;
         bool statistics = _inspectorSingleLineHead && !_downloadsDetailsBar;
         int tabs = Math.Max(1, VisibleInspectorTabs().Length);
-        GridLength segments = statistics
-            ? new GridLength(Math.Min(tabs * InspectorTabSegmentWidth, Math.Max(80, width / 2)))
-            : GridLength.Star;
+        GridLength segments = GridLength.Star;
+        if (statistics)
+        {
+            double statsWidth = InspectorCondensedStatistics.IsVisible ? InspectorCondensedStatistics.MinWidth
+                + InspectorTabStatistics.Margin.Left + InspectorTabStatistics.Margin.Right : 0;
+            double retryWidth = InspectorTabProblemActions.IsVisible ? InspectorTabProblemActions.Bounds.Width : 0;
+            double settingsWidth = InspectorMediaSettings.Bounds.Width + InspectorMediaSettings.Margin.Left + InspectorMediaSettings.Margin.Right;
+            double room = width - InspectorPreviewHeader.Margin.Left - InspectorPreviewHeader.Margin.Right - statsWidth - retryWidth - settingsWidth;
+            segments = new GridLength(Math.Min(Math.Min(tabs * InspectorTabSegmentWidth, Math.Max(80, width / 2)), Math.Max(0, room)));
+        }
         if (InspectorTabsLayout.ColumnDefinitions[0].Width != segments) InspectorTabsLayout.ColumnDefinitions[0].Width = segments;
         GridLength rest = statistics ? GridLength.Star : new GridLength(0);
         if (InspectorTabsLayout.ColumnDefinitions[1].Width != rest) InspectorTabsLayout.ColumnDefinitions[1].Width = rest;
@@ -110,19 +131,38 @@ public partial class MainWindow
     {
         if (ReferenceEquals(control.Parent, host)) return;
         (control.Parent as Panel)?.Children.Remove(control);
-        if (host is ShrinkRowPanel) host.Children.Insert(1, control);
-        else host.Children.Add(control);
+        host.Children.Add(control);
     }
 
     private string[] _inspectorStatsParts = [];
     private string? _inspectorStatsShort;
+    private string? _inspectorStatsDetails;
+
+    private static string FormatInspectorCount(long count) => count.ToString("N0", Texts.Culture);
+
+    private static double MeasureInspectorHeaderText(string text, TextBlock block)
+    {
+        if (text.Length == 0) return 0;
+        var typeface = new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch);
+        using TextLayout layout = new(text, typeface, block.FontSize, textWrapping: TextWrapping.NoWrap,
+            flowDirection: block.FlowDirection, letterSpacing: block.LetterSpacing, fontFeatures: block.FontFeatures);
+        return Math.Ceiling(layout.Width);
+    }
 
     private void RefreshInspectorCondensedStatistics()
     {
         TextBlock block = InspectorCondensedStatistics;
-        bool hasStatistics = IsDownloadsWatcherTab ? SelectedDownloadsWatcher is not null : GetWorkspaceSelection() is ThreadRow;
+        bool watcher = IsDownloadsWatcherTab;
+        bool hasStatistics = watcher ? SelectedDownloadsWatcher is not null : GetWorkspaceSelection() is ThreadRow;
+        bool wasVisible = block.IsVisible;
         block.IsVisible = hasStatistics && _inspectorStatsParts.Length > 0;
-        if (!block.IsVisible) return;
+        bool inTabRow = _inspectorSingleLineHead && !_downloadsDetailsBar;
+        InspectorBarStatistics.IsVisible = block.IsVisible && !inTabRow;
+        if (!block.IsVisible || _inspectorStatsShort is not { } brief)
+        {
+            if (inTabRow && wasVisible) ArrangeInspectorTabs();
+            return;
+        }
 
         List<string> parts = new(_inspectorStatsParts);
         if (GetWorkspaceSelection() is ThreadRow row && SelectedThreads().Length == 1)
@@ -130,7 +170,7 @@ public partial class MainWindow
             if (_inspectorThreadInfoKey?.Thread.Watch == row.WatchId && _inspectorThreadInfoKey?.Thread.Thread == row.Snapshot.Id)
             {
                 if (_inspectorThreadFacts?.PostCount is int count)
-                    parts.Add(Texts.T("detail.dock.posts", count));
+                    parts.Add(Texts.T("detail.dock.posts", FormatInspectorCount(count)));
                 if (!string.IsNullOrWhiteSpace(InspectorInfoStorage.Text) && InspectorInfoStorage.Text != "—")
                     parts.Add(InspectorInfoStorage.Text);
             }
@@ -138,25 +178,22 @@ public partial class MainWindow
                 parts.Add(Texts.T("detail.infoNextCheck") + " " + nextCheck);
         }
 
-        SetInspectorTip(block, string.Join(" · ", parts));
-        double chip = InspectorProblemsChip.IsVisible ? InspectorProblemsChip.Bounds.Width + WorkspaceMetrics.Space4 : 0;
-        double available = _downloadsDetailsBar ? InspectorBarStatistics.MaxWidth
-            : _inspectorSingleLineHead ? InspectorTabStatistics.Bounds.Width - chip : InspectorBarStatistics.MaxWidth - chip;
-        string visible = parts[0];
-        if (available > 0)
+        SetInspectorTip(block, watcher ? _inspectorStatsDetails : string.Join(" · ", parts) + Environment.NewLine + _inspectorStatsDetails);
+        double minimum = MeasureInspectorHeaderText(brief, block);
+        double budget = Math.Min(InspectorLayout.Bounds.Width - 420, _downloadsDetailsBar ? 100 : 320);
+        if (inTabRow) budget = Math.Min(budget, InspectorTabStatistics.Bounds.Width);
+        double available = Math.Max(minimum, budget);
+        bool minimumChanged = block.MinWidth != minimum;
+        block.MinWidth = minimum;
+        block.MaxWidth = available;
+        if (inTabRow && (minimumChanged || !wasVisible)) ArrangeInspectorTabs();
+
+        string visible = brief;
+        for (int count = 1; count <= parts.Count; count++)
         {
-            var typeface = new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch);
-            // The stacked head at its narrowest has room for the numbers only ("96/96"); the tooltip keeps the words.
-            if (!_inspectorSingleLineHead && _inspectorStatsShort is { } brief && new FormattedText(visible, Texts.Culture,
-                    block.FlowDirection, typeface, block.FontSize, Brushes.Transparent).Width > available)
-                visible = brief;
-            for (int count = 2; count <= parts.Count; count++)
-            {
-                string candidate = string.Join(" · ", parts.Take(count));
-                var text = new FormattedText(candidate, Texts.Culture, block.FlowDirection, typeface, block.FontSize, Brushes.Transparent);
-                if (text.Width > available) break;
-                visible = candidate;
-            }
+            string candidate = string.Join(" · ", parts.Take(count));
+            if (MeasureInspectorHeaderText(candidate, block) > available) break;
+            visible = candidate;
         }
         SetInspectorText(block, visible);
     }
