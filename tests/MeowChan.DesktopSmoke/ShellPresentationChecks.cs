@@ -47,7 +47,8 @@ internal static class ShellPresentationChecks
         config.StatsHeaderGraph = IoStatsDisplay.HeaderGraphNetworkAndDisk;
         config.SaveConfig(profile);
 
-        await using MainWindow shell = new(new DesktopSessionHost(profile, [])) { Width = 1440, Height = 850 };
+        await using DesktopSessionHost session = new(profile, []);
+        await using MainWindow shell = new(session) { Width = 1440, Height = 850 };
         shell.Show(owner);
         await shell.StartupTimingRestoreTask;
         Require(shell.SessionHost.State == DesktopSessionState.Ready && shell.ActualThemeVariant == ThemeVariant.Light,
