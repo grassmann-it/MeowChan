@@ -1,10 +1,12 @@
 using System;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia;
 
 namespace MeowChan;
 
+[JsonConverter(typeof(DesktopPreferenceBooruGalleryDockViewConverter))]
 public enum BooruGalleryDockView { Tiles, List }
 
 public partial class Config
@@ -47,9 +49,10 @@ public partial class Config
     internal const int BooruGalleryDockHeightMinimum = 128;
     internal const int BooruGalleryDockHeightMaximum = 640;
 
+    [JsonConverter(typeof(DesktopPreferenceBooruGalleryDockHeightConverter))]
     public int BooruGalleryDockHeight { get; set; } = BooruGalleryDockHeightDefault;
+    [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
     public bool BooruGalleryDockOpen { get; set; } = true;
-    [JsonConverter(typeof(JsonStringEnumConverter<BooruGalleryDockView>))]
     public BooruGalleryDockView BooruGalleryDockView { get; set; } = global::MeowChan.BooruGalleryDockView.Tiles;
 
     private void ValidateBooruGalleryLimits()
@@ -76,4 +79,40 @@ public partial class Config
         BooruGalleryMaximumWidth = source.BooruGalleryMaximumWidth;
         BooruGalleryTimeoutSeconds = source.BooruGalleryTimeoutSeconds;
     }
+}
+
+internal sealed class DesktopPreferenceBooruGalleryDockHeightConverter : JsonConverter<int>
+{
+    public DesktopPreferenceBooruGalleryDockHeightConverter() { }
+    public override bool HandleNull => true;
+
+    public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value))
+            return Math.Clamp(value, Config.BooruGalleryDockHeightMinimum, Config.BooruGalleryDockHeightMaximum);
+        reader.Skip();
+        return Config.BooruGalleryDockHeightDefault;
+    }
+
+    public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value);
+}
+
+internal sealed class DesktopPreferenceBooruGalleryDockViewConverter : JsonConverter<BooruGalleryDockView>
+{
+    public DesktopPreferenceBooruGalleryDockViewConverter() { }
+    public override bool HandleNull => true;
+
+    public override BooruGalleryDockView Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && Enum.TryParse(reader.GetString(), ignoreCase: true, out BooruGalleryDockView view)
+            && Enum.IsDefined(view)) return view;
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
+            && Enum.IsDefined((BooruGalleryDockView)value)) return (BooruGalleryDockView)value;
+        reader.Skip();
+        return BooruGalleryDockView.Tiles;
+    }
+
+    public override void Write(Utf8JsonWriter writer, BooruGalleryDockView value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
 }

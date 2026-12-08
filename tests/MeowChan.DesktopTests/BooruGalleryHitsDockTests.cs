@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -9,6 +10,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -69,19 +71,121 @@ public sealed class BooruGalleryHitsDockTests
     [Fact]
     public void SettingsRoundTripAndLegacySettingsGetTheDefaults()
     {
+        Assert.Equal((240, 128, 640),
+            (Config.BooruGalleryDockHeightDefault, Config.BooruGalleryDockHeightMinimum, Config.BooruGalleryDockHeightMaximum));
         Config legacy = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
         Assert.Equal((240, true, BooruGalleryDockView.Tiles), Read(legacy));
 
-        Config config = new() { BooruGalleryDockHeight = 432, BooruGalleryDockOpen = false, BooruGalleryDockView = BooruGalleryDockView.List };
-        string json = JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config);
-        Assert.Equal(Read(config), Read(JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!));
-        Config copy = new();
-        copy.CopyFrom(config);
-        Assert.Equal(Read(config), Read(copy));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Config { BooruGalleryDockHeight = 127 }.Validate());
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Config { BooruGalleryDockHeight = 641 }.Validate());
+        foreach ((int height, bool open, BooruGalleryDockView view) in new[]
+        {
+            (128, false, BooruGalleryDockView.List),
+            (432, false, BooruGalleryDockView.List),
+            (640, true, BooruGalleryDockView.Tiles),
+        })
+        {
+            using TempDirectory directory = new();
+            Config config = new()
+            {
+                DownloadPath = Path.Combine(directory.Path, "media"),
+                BooruGalleryDockHeight = height,
+                BooruGalleryDockOpen = open,
+                BooruGalleryDockView = view,
+            };
+            config.Validate();
+            Assert.Equal(Read(config), Read(config.Clone()));
+
+            Config copy = new();
+            copy.CopyFrom(config);
+            Assert.Equal(Read(config), Read(copy));
+
+            Config settingsCopy = new();
+            settingsCopy.CopySettingsFieldsFrom(config.Clone());
+            Assert.Equal(Read(config), Read(settingsCopy));
+
+            string json = JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config);
+            Assert.Equal(Read(config), Read(JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!));
+
+            config.SaveConfig(directory.Path);
+            Config loaded = Config.LoadConfig(directory.Path);
+            Assert.Equal(ProfileOrigin.ExistingValid, loaded.Origin);
+            Assert.Null(loaded.LoadWarning);
+            Assert.Equal(Read(config), Read(loaded));
+
+            Assert.Equal(Read(config), Read(SettingsTransfer.CreatePortableSnapshot(config)));
+            JsonObject exported = SettingsTransfer.Export(config, "1.2.0");
+            Assert.Equal(height, exported[nameof(Config.BooruGalleryDockHeight)]!.GetValue<int>());
+            Assert.Equal(open, exported[nameof(Config.BooruGalleryDockOpen)]!.GetValue<bool>());
+            Assert.Equal(view.ToString(), exported[nameof(Config.BooruGalleryDockView)]!.GetValue<string>());
+
+            SettingsImportResult imported = SettingsTransfer.TryImport(exported.ToJsonString());
+            Assert.Equal(SettingsImportError.None, imported.Error);
+            Assert.Equal(Read(config), Read(Assert.IsType<Config>(imported.Settings)));
+        }
+
+        foreach (int invalid in new[] { 127, 641, 0, -10, int.MinValue, int.MaxValue })
+            Assert.Equal(nameof(Config.BooruGalleryDockHeight),
+                Assert.Throws<ArgumentOutOfRangeException>(() => new Config { BooruGalleryDockHeight = invalid }.Validate()).ParamName);
+        Assert.Equal(nameof(Config.BooruGalleryDockView),
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Config { BooruGalleryDockView = (BooruGalleryDockView)99 }.Validate()).ParamName);
+
+        Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruGalleryDockHeight":127}""").Error);
+        Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruGalleryDockHeight":641}""").Error);
+        Assert.Equal(SettingsImportError.InvalidJson,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruGalleryDockOpen":"yes"}""").Error);
+        Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruGalleryDockView":"Unknown"}""").Error);
+        Assert.Equal(SettingsImportError.InvalidJson,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruGalleryDockView":1}""").Error);
+        Assert.Equal(SettingsImportError.InvalidJson,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruGalleryDockView":null}""").Error);
 
         static (int, bool, BooruGalleryDockView) Read(Config c) => (c.BooruGalleryDockHeight, c.BooruGalleryDockOpen, c.BooruGalleryDockView);
+    }
+
+    [Theory]
+    [InlineData("340", 340, "false", false, "\"List\"", BooruGalleryDockView.List)]
+    [InlineData("50", 128, "true", true, "\"list\"", BooruGalleryDockView.List)]
+    [InlineData("10000", 640, "\"yes\"", true, "1", BooruGalleryDockView.List)]
+    [InlineData("200.5", 240, "1", true, "\"Unknown\"", BooruGalleryDockView.Tiles)]
+    [InlineData("\"tall\"", 240, "null", true, "99", BooruGalleryDockView.Tiles)]
+    [InlineData("null", 240, "{}", true, "null", BooruGalleryDockView.Tiles)]
+    [InlineData("{}", 240, "[]", true, "{}", BooruGalleryDockView.Tiles)]
+    public void LoadingRepairsOnlyTheBooruGalleryDockPreferences(
+        string rawHeight, int expectedHeight,
+        string rawOpen, bool expectedOpen,
+        string rawView, BooruGalleryDockView expectedView)
+    {
+        using TempDirectory directory = new();
+        new Config { DownloadPath = Path.Combine(directory.Path, "media"), MaxParallelDownloads = 7 }.SaveConfig(directory.Path);
+        string path = Path.Combine(directory.Path, "settings.json");
+        JsonObject document = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        document[nameof(Config.BooruGalleryDockHeight)] = JsonNode.Parse(rawHeight);
+        document[nameof(Config.BooruGalleryDockOpen)] = JsonNode.Parse(rawOpen);
+        document[nameof(Config.BooruGalleryDockView)] = JsonNode.Parse(rawView);
+        File.WriteAllText(path, document.ToJsonString());
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(ProfileOrigin.ExistingValid, loaded.Origin);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal((expectedHeight, expectedOpen, expectedView),
+            (loaded.BooruGalleryDockHeight, loaded.BooruGalleryDockOpen, loaded.BooruGalleryDockView));
+        Assert.Equal(7, loaded.MaxParallelDownloads);
+
+        loaded.SaveConfig(directory.Path);
+        using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(expectedHeight, saved.RootElement.GetProperty(nameof(Config.BooruGalleryDockHeight)).GetInt32());
+        Assert.Equal(expectedOpen, saved.RootElement.GetProperty(nameof(Config.BooruGalleryDockOpen)).GetBoolean());
+        Assert.Equal(expectedView.ToString(), saved.RootElement.GetProperty(nameof(Config.BooruGalleryDockView)).GetString());
+
+        document.Remove(nameof(Config.BooruGalleryDockHeight));
+        document.Remove(nameof(Config.BooruGalleryDockOpen));
+        document.Remove(nameof(Config.BooruGalleryDockView));
+        File.WriteAllText(path, document.ToJsonString());
+        Config defaults = Config.LoadConfig(directory.Path);
+        Assert.Equal((Config.BooruGalleryDockHeightDefault, true, BooruGalleryDockView.Tiles),
+            (defaults.BooruGalleryDockHeight, defaults.BooruGalleryDockOpen, defaults.BooruGalleryDockView));
     }
 
     [Fact]

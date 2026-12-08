@@ -648,6 +648,9 @@ public static class SettingsTransfer
             BooruGalleryMaximumPixels = source.BooruGalleryMaximumPixels,
             BooruGalleryMaximumWidth = source.BooruGalleryMaximumWidth,
             BooruGalleryTimeoutSeconds = source.BooruGalleryTimeoutSeconds,
+            BooruGalleryDockHeight = source.BooruGalleryDockHeight,
+            BooruGalleryDockOpen = source.BooruGalleryDockOpen,
+            BooruGalleryDockView = source.BooruGalleryDockView,
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth,
             TagQueueFileLimitMiB = source.TagQueueFileLimitMiB,
             TagQueueHistory = source.TagQueueHistory,
@@ -916,6 +919,17 @@ public static class SettingsTransfer
             return SettingsImportError.None;
         }
 
+        if (type == typeof(BooruGalleryDockView))
+        {
+            if (value.ValueKind != JsonValueKind.String)
+                return SettingsImportError.InvalidJson;
+            string text = value.GetString()!;
+            return string.Equals(text, nameof(BooruGalleryDockView.Tiles), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(text, nameof(BooruGalleryDockView.List), StringComparison.OrdinalIgnoreCase)
+                ? SettingsImportError.None
+                : SettingsImportError.OutOfRange;
+        }
+
         return SettingsImportError.None;
     }
 
@@ -943,6 +957,8 @@ public static class SettingsTransfer
         nameof(Config.GalleryFilmstripTileGap) => rawValue is >= Config.GalleryFilmstripTileGapMinimum and <= Config.GalleryFilmstripTileGapMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryThreadDockHeight) => rawValue is >= Config.GalleryThreadDockHeightMinimum and <= Config.GalleryThreadDockHeightMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.BooruGalleryDockHeight) => rawValue is >= Config.BooruGalleryDockHeightMinimum and <= Config.BooruGalleryDockHeightMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MascotFileLimitKiB) => rawValue is >= Config.MascotFileLimitKiBMinimum and <= Config.MascotFileLimitKiBMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
