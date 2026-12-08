@@ -127,9 +127,24 @@ public sealed class SettingsUniformLayoutTests
             Assert.Equal("*,340", (string?)row.Attribute("ColumnDefinitions"));
             XElement[] cells = row.Elements().ToArray();
             Assert.True(cells.Length == 2, "A row is a label cell and one control" + where);
-            Assert.True(cells[0].Name.LocalName == "StackPanel" && HasClass(cells[0], "settings-label"), "The first cell is the label cell" + where);
+            XElement label = cells[0];
+            Assert.True(HasClass(label, "settings-label") && ((string?)label.Attribute("Grid.Column") is null or "0"),
+                "The first column is the label cell" + where);
+            if (label.Name.LocalName == "TextBlock")
+            {
+                // A lone field label can occupy the cell directly. It still names its input.
+                Assert.True(HasClass(label, "workspace-field-label") && label.Attribute("Text") != null && Name(label) != null,
+                    "A direct field label needs visible text and a name" + where);
+                string binding = "{Binding ElementName=" + Name(label) + "}";
+                Assert.Contains(cells[1].DescendantsAndSelf(),
+                    control => (string?)control.Attribute("AutomationProperties.LabeledBy") == binding);
+            }
+            else
+            {
+                Assert.Equal("StackPanel", label.Name.LocalName);
+            }
             Assert.Equal("1", (string?)cells[1].Attribute("Grid.Column"));
-            Assert.DoesNotContain(cells[0].Descendants(), e => InputKinds.Contains(e.Name.LocalName) && e.Name.LocalName != "Button" && !IsHelp(e));
+            Assert.DoesNotContain(label.Descendants(), e => InputKinds.Contains(e.Name.LocalName) && e.Name.LocalName != "Button" && !IsHelp(e));
         }
     }
 

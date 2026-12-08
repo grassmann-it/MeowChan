@@ -1,6 +1,9 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests;
@@ -10,6 +13,7 @@ namespace MeowChan.DesktopTests;
 /// GalleryFilmstrip setting, unknown and damaged members (never discarding the other settings), the independence of the two modes, the
 /// reset, the settings page's merge and the export. The viewer's own behaviour (events, the plan) is covered by the plan tests and the smokes.
 /// </summary>
+[Collection("Localization")]
 public sealed class GalleryLayoutPreferencesTests
 {
     private static readonly GalleryLayoutChoice ViewChoice = new(Filmstrip: true, FilmstripDock: GalleryFilmstripDock.Top, Tools: false, Info: true, Hints: false);
@@ -574,17 +578,37 @@ public sealed class GalleryLayoutPreferencesTests
     }
 
     [Fact]
-    public void OpeningSettingsRefreshesTheFilmstripFromTheLiveViewLayout()
-    {
-        string navigation = Source("Desktop/Shell/MainWindow.Navigation.cs");
-        int settings = navigation.IndexOf("if (page == WorkspacePage.Settings)", StringComparison.Ordinal);
-        Assert.True(settings >= 0);
-        int nextPage = navigation.IndexOf("if (page == WorkspacePage.Rules)", settings, StringComparison.Ordinal);
-        Assert.True(nextPage > settings);
+    public void OpeningSettingsRefreshesTheFilmstripFromTheLiveViewLayout() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell((host, window) =>
+        {
+            FieldInfo liveLayout = typeof(MainWindow).GetField("_desiredGalleryLayout",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            SettingsEditor editor = window.SettingsEditor;
+            Assert.True(editor.GalleryFilmstrip);
 
-        string settingsOpen = navigation[settings..nextPage];
-        Assert.Contains("_settingsEditor?.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);", settingsOpen);
-    }
+            foreach (bool shown in new[] { false, true })
+            {
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                Assert.Equal(!shown, editor.GalleryFilmstrip);
+                // Seed the pending layout separately from the gallery event, which would
+                // already update an existing editor. The navigation must read it itself.
+                liveLayout.SetValue(window, GalleryLayoutPreferences.FromConfig(host.Config)
+                    .With(GalleryChromeMode.View, new GalleryLayoutChoice(Filmstrip: shown)));
+                window.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(MainWindow.WorkspacePage.Settings, window.SelectedPage);
+                Assert.Same(editor, window.SettingsEditor);
+                editor.SelectCategory("settings.reading-media");
+                editor.FindControl<Expander>("SettingsReadingMediaGroup")!.IsExpanded = true;
+                window.UpdateLayout();
+                ToggleSwitch toggle = editor.FindControl<ToggleSwitch>("GalleryFilmstripInput")!;
+                Assert.True(toggle.IsEffectivelyVisible && toggle.IsEnabled);
+                Assert.Equal(shown, toggle.IsChecked);
+                Assert.Equal(shown, editor.GalleryFilmstrip);
+                Assert.True(host.Config.GalleryFilmstrip);
+                window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            return Task.CompletedTask;
+        }, configure: config => config.GalleryFilmstrip = true);
 
     [Fact]
     public void TheWindowLoadsBothModesAndSavesOnlyTheChangedOne()

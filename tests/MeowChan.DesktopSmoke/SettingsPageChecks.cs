@@ -1,4 +1,4 @@
-using MeowChan.Testing;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
@@ -13,6 +13,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Desktop.Controls;
+using MeowChan.Testing;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -36,19 +37,26 @@ internal static class SettingsPageChecks
         TextBox urls = window.FindControl<TextBox>("UrlInput")!;
         string? initialUrls = urls.Text;
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
-        object? selected = grid.SelectedItem;
         string file = Path.Combine(Config.GetConfigDirectory(), "settings.json");
-        string original = File.ReadAllText(file);
         string draftPath = Path.Combine(Config.GetConfigDirectory(), "draft-downloads");
+        const string urlDraft = "https://unsupported.invalid/retained-page-input";
+        const long watchId = 306;
+        await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window,
+            [SnapshotFixtures.Thread(watchId, "306", "Settings selection fixture", completed: 0)]);
         Exception? failureBeforeCleanup = null;
         try
         {
             // Always cover the wrapped->flat Downloads transition, even if another scene
             // left the shell in Advanced (where the old regression never reparented it).
             await PresentationChecks.SwitchModeAsync(window, "Barebones");
+            Navigate(window, false);
+            ThreadRow selected = rows.Threads[0];
+            await Program.WaitUntilAsync(() => grid.CollectionView.Cast<ThreadRow>().Contains(selected));
+            grid.SelectedItem = selected;
+            await Program.WaitUntilAsync(() => (grid.SelectedItem as ThreadRow)?.WatchId == watchId);
             await FlushShellPreferencesAsync(window);
-            original = File.ReadAllText(file);
-            urls.Text = "https://unsupported.invalid/retained-page-input";
+            string downloadsBaseline = File.ReadAllText(file);
+            urls.Text = urlDraft;
             Navigate(window, true);
             await Program.WaitUntilAsync(() => editor.IsEffectivelyVisible && editor.Bounds.Width > 0);
             editor.FindControl<ScrollViewer>("SettingsScrollViewer")!.Offset = new Vector(0, 0);
@@ -59,23 +67,36 @@ internal static class SettingsPageChecks
             NumericUpDown timer = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
             TextBox nativeTimer = SettingsSectionChecks.NumericEditingSurface(editor, timer);
             Require(nativeTimer.Focus(), "Could not focus the native numeric editor.");
-            nativeTimer.Text = "invalid draft";
-            Require(timer.Text == "invalid draft", "Native text input did not reach the numeric draft.");
+            const string raw = "invalid draft";
+            nativeTimer.Text = raw;
             editor.DownloadPath = draftPath;
             editor.SelectedWorkspaceMode = editor.WorkspaceChoices.Single(choice => choice.Value == "Barebones");
-            string raw = timer.Text!;
+            RequireRetainedDraft("Before navigation");
+            // Navigation records LastWorkspacePage. Assert that specific preference change and compare
+            // every other field against the fixture baseline captured after the geometry write.
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            string settingsBaseline = File.ReadAllText(file);
+            RequireSettingsFields(downloadsBaseline, settingsBaseline, "Opening Settings", Config.LastWorkspacePageSettings);
+
             Navigate(window, false);
+            Require(!window.SettingsPageVisible, "The Downloads button did not leave Settings.");
+            RequireDownloadState("After returning to Downloads");
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            string returnedDownloads = File.ReadAllText(file);
+            RequireSettingsFields(settingsBaseline, returnedDownloads, "Returning to Downloads", Config.LastWorkspacePageDownloads);
             Navigate(window, true);
-            Require(ReferenceEquals(window.SettingsEditor, editor) && timer.Text == raw && editor.DownloadPath == draftPath,
-                "Navigation reconstructed or discarded the settings draft.");
-            Require(urls.Text == "https://unsupported.invalid/retained-page-input" && ReferenceEquals(grid.SelectedItem, selected)
-                && File.ReadAllText(file) == original, "Navigation changed download state or persisted a draft.");
+            Require(window.SettingsPageVisible && ReferenceEquals(window.SettingsEditor, editor), "Navigation did not return to the same Settings editor.");
+            RequireRetainedDraft("After returning to Settings");
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            string beforeRejectedSave = File.ReadAllText(file);
+            RequireSettingsFields(returnedDownloads, beforeRejectedSave, "Returning to Settings", Config.LastWorkspacePageSettings);
             Click(editor.FindControl<Button>("SaveSettingsButton")!);
             await Program.WaitUntilAsync(() => !editor.IsBusy && editor.HasError);
-            Require(File.ReadAllText(file) == original, "Saving an invalid draft changed the settings file.");
-            Require(timer.Text == raw, $"Saving an invalid draft replaced the timer input ('{raw}' became '{timer.Text}').");
+            RequireRetainedDraft("After rejected save");
             await RequireErrorVisibleAsync(editor, "RecheckTimerInput");
-            Require(timer.Text == raw, "Revealing the field error replaced the invalid numeric draft.");
+            RequireRetainedDraft("After revealing the field error");
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            RequireSettingsFields(beforeRejectedSave, File.ReadAllText(file), "Rejected save");
             Program.CaptureWindow(window, "smoke-settings-page-dark.png");
             Texts.SetLanguage("de");
             window.UpdateLayout();
@@ -134,10 +155,14 @@ internal static class SettingsPageChecks
                 Directory.Delete(file);
                 File.Move(backup, file);
             }
+            string beforeCancel = File.ReadAllText(file);
             Click(editor.FindControl<Button>("CancelSettingsButton")!);
             Require(window.SettingsPageVisible && !editor.HasError && editor.DownloadPath == initial.DownloadPath
                 && editor.SelectedTheme?.Value == nextTheme && editor.SelectedWorkspaceMode?.Value == nextMode,
                 "Cancel closed the page or rolled back a confirmed footer action.");
+            Require(timer.Value == initial.RecheckTimer && editor.RecheckTimer == initial.RecheckTimer && timer.Text != raw,
+                "Cancel did not restore the validated numeric value.");
+            RequireSettingsFields(beforeCancel, File.ReadAllText(file), "Discarding the draft");
             editor.FindControl<ScrollViewer>("SettingsScrollViewer")!.Offset = new Vector(0, 0);
             window.UpdateLayout();
             Program.CaptureWindow(window, "smoke-settings-page-top-light.png");
@@ -166,8 +191,26 @@ internal static class SettingsPageChecks
                 + $"language={persisted.Language}/{editor.SelectedLanguage?.Code}/{Texts.Language} (expected {initial.Language}).");
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.L,
                 KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control });
-            Require(!window.SettingsPageVisible && urls.IsFocused && urls.Text == "https://unsupported.invalid/retained-page-input",
+            Require(!window.SettingsPageVisible && urls.IsFocused && urls.Text == urlDraft,
                 "The URL shortcut failed to navigate and retain the pending input.");
+
+            void RequireRetainedDraft(string checkpoint)
+            {
+                RequireDownloadState(checkpoint);
+                Require(timer.Text == raw, $"{checkpoint}: numeric text was '{timer.Text}', expected '{raw}'.");
+                TextBox currentInput = timer.GetVisualDescendants().OfType<TextBox>().Single(input => input.Name == "PART_TextBox");
+                Require(currentInput.Text == raw, $"{checkpoint}: native numeric text was '{currentInput.Text}', expected '{raw}'.");
+                Require(editor.RecheckTimer == initial.RecheckTimer && timer.Value == initial.RecheckTimer,
+                    $"{checkpoint}: validated interval was {editor.RecheckTimer}, control value was {timer.Value}, expected {initial.RecheckTimer}.");
+                Require(editor.DownloadPath == draftPath, $"{checkpoint}: download path draft was '{editor.DownloadPath}', expected '{draftPath}'.");
+            }
+
+            void RequireDownloadState(string checkpoint)
+            {
+                Require(urls.Text == urlDraft, $"{checkpoint}: Downloads URL draft was '{urls.Text}', expected '{urlDraft}'.");
+                long? actualWatchId = (grid.SelectedItem as ThreadRow)?.WatchId;
+                Require(actualWatchId == watchId, $"{checkpoint}: selected watch was {actualWatchId}, expected {watchId}.");
+            }
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
         finally
@@ -186,6 +229,20 @@ internal static class SettingsPageChecks
                 urls.Text = initialUrls;
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsPageChecks: " + exception));
         }
+    }
+
+    private static void RequireSettingsFields(string baseline, string persisted, string checkpoint, string? expectedPage = null)
+    {
+        if (expectedPage == null && string.Equals(baseline, persisted, StringComparison.Ordinal)) return;
+        JsonObject expected = JsonNode.Parse(baseline)!.AsObject();
+        JsonObject actual = JsonNode.Parse(persisted)!.AsObject();
+        if (expectedPage != null) expected[nameof(Config.LastWorkspacePage)] = expectedPage;
+        string[] changed = expected.Select(field => field.Key).Union(actual.Select(field => field.Key), StringComparer.Ordinal)
+            .Where(name => expected.ContainsKey(name) != actual.ContainsKey(name) || !JsonNode.DeepEquals(expected[name], actual[name]))
+            .Order(StringComparer.Ordinal).ToArray();
+        Require(changed.Length == 0, $"{checkpoint}: unexpected settings fields: {string.Join(", ", changed)}.");
+        if (expectedPage == null)
+            throw new InvalidOperationException($"{checkpoint}: settings.json changed without a field value changing.");
     }
 
     // UI-H5: uniform 340 dip control column, no wrap on theme action buttons, first footer up button disabled for pinned Downloads.
