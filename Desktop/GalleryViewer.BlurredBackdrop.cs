@@ -107,6 +107,13 @@ internal sealed partial class GalleryViewer
     private void InitializeBlurredBackdrop()
     {
         ActualThemeVariantChanged += (_, _) => UpdateBlurredBackdropAppearance();
+        ThemeRuntime.FollowApplied(this, OnBlurredBackdropThemeApplied);
+    }
+
+    private void OnBlurredBackdropThemeApplied()
+    {
+        RefreshBlurredBackdropEnvironment();
+        UpdateBlurredBackdropAppearance();
     }
 
     internal void ConfigureViewerBackdrop(ViewerBackdropSettings settings)

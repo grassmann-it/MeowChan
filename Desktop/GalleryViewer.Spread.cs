@@ -115,7 +115,7 @@ internal sealed partial class GalleryViewer
 
     private void InitializeSpreadStage()
     {
-        Control missingIcon = CommandBindings.TintedIcon("image", 24, "Workspace.Muted");
+        Control missingIcon = CommandBindings.TintedIcon("image", 24, "Workspace.EmptyStateIcon");
         missingIcon.HorizontalAlignment = HorizontalAlignment.Center;
         _spreadMissingPlate.Child = new StackPanel
         {

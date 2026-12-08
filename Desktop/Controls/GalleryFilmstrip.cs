@@ -756,7 +756,7 @@ internal sealed class GalleryFilmstrip : Border
 
     private void UpdateFocusVisual()
     {
-        if (_keyboardFocus) this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+        if (_keyboardFocus) this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.FocusRing");
         else BorderBrush = Brushes.Transparent;
     }
 
@@ -873,8 +873,8 @@ internal sealed class GalleryFilmstrip : Border
             Focusable = true;
             this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
             _frame.Child = _frameInner;
-            _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
-            _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+            _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
+            _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
             Grid content = new();
             content.Children.Add(_loadingSkeleton);
             content.Children.Add(_extension);

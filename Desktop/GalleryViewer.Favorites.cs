@@ -56,8 +56,10 @@ internal sealed partial class GalleryViewer
     {
         IconLabel content = (IconLabel)badge.Content!;
         IconGlyph heart = (IconGlyph)content.Icon;
+        IBrush onScrim = VideoPlayMark.ResolveOnMediaOverlayScrim(badge);
         heart.Role = saved ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart;
-        heart.Foreground = saved ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(VideoPlayMark.CurrentFavoriteColor) : Brushes.White;
+        heart.Foreground = saved ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(VideoPlayMark.CurrentFavoriteColor) : onScrim;
+        content.Label.Foreground = onScrim;
         content.Label.IsVisible = pending;
         badge.IsChecked = saved;
         AutomationProperties.SetName(badge, label);
@@ -79,6 +81,8 @@ internal sealed partial class GalleryViewer
             badge.GotFocus += (_, _) => UpdateCornerChrome();
             badge.LostFocus += (_, _) => UpdateCornerChrome();
         }
+        ActualThemeVariantChanged += (_, _) => UpdateFavoriteIndicators();
+        Theming.ThemeRuntime.FollowApplied(this, UpdateFavoriteIndicators);
         UpdateFavoriteIndicators();
     }
 

@@ -40,7 +40,7 @@ internal sealed partial class GalleryViewer
     private readonly Border _favoriteConfirmScrim = new()
     {
         Name = "GalleryFavoriteConfirmScrim", IsVisible = false, ZIndex = 39,
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Scrim")
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.OverlayScrim")
     };
     private readonly Button _favoriteConfirmClose = new() { Name = "GalleryFavoriteConfirmClose" };
     private readonly TextBlock _favoriteConfirmTitle = new() { Classes = { "dialog-title" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };

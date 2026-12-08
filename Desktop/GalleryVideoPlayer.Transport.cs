@@ -85,10 +85,14 @@ internal sealed partial class GalleryVideoPlayer
     private readonly Rectangle _markStart = LoopMark(), _markEnd = LoopMark();
     private readonly Rectangle _markRange = new()
     {
-        Height = 3, Opacity = 0.35, IsVisible = false, IsHitTestVisible = false,
+        Height = 3, Opacity = 0.78, IsVisible = false, IsHitTestVisible = false,
         [!Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent")
     };
     private Track? _seekTrack;
+
+    /// <summary>Opacity of the A–B loop range bar over the seek track: ≥ 3:1 contrast in Light and Dark, fully opaque in high-contrast mode.</summary>
+    internal static double LoopRangeOpacity(bool light, bool highContrast) =>
+        highContrast ? 1.0 : light ? 0.78 : 0.75;
 
     private readonly VideoAbLoop _abLoop = new();
     private string? _abLoopNotice;
@@ -121,10 +125,17 @@ internal sealed partial class GalleryVideoPlayer
         [!Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent")
     };
 
+    private void ApplyLoopRangeAppearance() =>
+        _markRange.Opacity = LoopRangeOpacity(!Theming.ThemePreference.IsDark(ActualThemeVariant), VideoPlayMark.IsHighContrast(this));
+
     private void InitializeTransportExtras()
     {
         _seekMarks.Children.Add(_markRange); _seekMarks.Children.Add(_markStart); _seekMarks.Children.Add(_markEnd);
         _seekMarks.SizeChanged += (_, _) => LayoutLoopMarks();
+        AttachedToVisualTree += (_, _) => ApplyLoopRangeAppearance();
+        ActualThemeVariantChanged += (_, _) => ApplyLoopRangeAppearance();
+        Theming.ThemeRuntime.FollowApplied(this, ApplyLoopRangeAppearance);
+        ApplyLoopRangeAppearance();
         _seek.TemplateApplied += (_, e) =>
         {
             _seekTrack = e.NameScope.Find<Track>("PART_Track");

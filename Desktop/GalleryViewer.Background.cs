@@ -47,6 +47,8 @@ internal sealed partial class GalleryViewer
         AutomationProperties.SetAutomationId(_backgroundPicker, BackgroundCommandId);
         _backgroundPicker.ChoiceSelected += ChangeBackground;
         _backgroundPicker.SubmenuStateChanged += open => { if (!open) RememberPlaybackMenuClose(); };
+        ActualThemeVariantChanged += (_, _) => UpdatePictureBackground();
+        Theming.ThemeRuntime.FollowApplied(this, UpdatePictureBackground);
         RefreshAppearanceMenuText();
     }
 
@@ -95,7 +97,8 @@ internal sealed partial class GalleryViewer
             _ => null
         };
         _viewport.Background = resourceKey is not null
-            && Application.Current?.TryGetResource(resourceKey, null, out object? resource) == true
+            && ((this.TryFindResource(resourceKey, ActualThemeVariant, out object? resource)
+                || Application.Current?.TryGetResource(resourceKey, ActualThemeVariant, out resource) == true))
             && resource is IBrush backdrop
             ? backdrop
             : LetterboxBrush;
