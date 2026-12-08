@@ -31,6 +31,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
 {
     internal const string TilesText = "booru.gallery.dock.tiles";
     internal const string ListText = "tagging.page.view.list";
+    private const double HairlineBorder = 1;
 
     private readonly DisclosureButton _disclosure = new()
     {
@@ -110,7 +111,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             Setters =
             {
                 new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Workspace.ControlBorder")),
-                new Setter(Border.BorderThicknessProperty, new Thickness(1))
+                new Setter(Border.BorderThicknessProperty, new Thickness(HairlineBorder))
             }
         });
         _panel = new HitsPanel(this);

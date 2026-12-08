@@ -159,6 +159,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     // Pointer zones at the stage's edges (56 DIP, full height): a click or tap moves to the neighbouring post of this page. They are not
     // keyboard stops and not in the automation tree (Left/Right and the toolbar reach the same), and they turn no page.
     internal const double EdgeZoneWidth = 56;
+    private const double HairlineBorder = 1;
     private readonly Border _previousZone = EdgeZone("BooruGalleryEdgePrevious", HorizontalAlignment.Left, WorkspaceIcons.ChevronLeft);
     private readonly Border _nextZone = EdgeZone("BooruGalleryEdgeNext", HorizontalAlignment.Right, WorkspaceIcons.ChevronRight);
     // The larger version loading: a 2 DIP line at the stage's bottom edge (still under reduced motion); a failure leaves the preview and
@@ -199,7 +200,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             Setters =
             {
                 new Setter(OpacityProperty, 0.92),
-                new Setter(BorderThicknessProperty, new Thickness(1))
+                new Setter(BorderThicknessProperty, new Thickness(HairlineBorder))
             }
         });
         Styles.Add(new Style(selector => selector.Is<TopLevel>().Class("high-contrast").Descendant().OfType<Border>().Class("booru-stage-overlay"))
@@ -215,7 +216,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             Setters =
             {
                 new Setter(BorderBrushProperty, new DynamicResourceExtension("Workspace.ControlBorder")),
-                new Setter(BorderThicknessProperty, new Thickness(1))
+                new Setter(BorderThicknessProperty, new Thickness(HairlineBorder))
             }
         });
 
