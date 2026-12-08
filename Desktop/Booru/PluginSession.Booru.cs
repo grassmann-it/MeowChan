@@ -190,6 +190,7 @@ internal sealed partial class PluginSession
 
     internal bool SetBooruSiteEnabled(string sourceId, bool enabled)
     {
+        EnsureLiveInventoryReady("sources.setBooruSiteEnabled");
         string? pluginId;
         lock (_state)
         {

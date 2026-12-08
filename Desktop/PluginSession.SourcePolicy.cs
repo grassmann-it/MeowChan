@@ -105,6 +105,7 @@ internal sealed partial class PluginSession
     /// </summary>
     internal bool SetChanSiteEnabled(string sourceId, bool enabled)
     {
+        EnsureLiveInventoryReady("sources.setChanSiteEnabled");
         lock (_state)
         {
             if (_disposed) return false;
@@ -167,6 +168,7 @@ internal sealed partial class PluginSession
     internal async Task<long> SetSourceSwitchesAsync(string pluginId, string sourceId, bool enabled, bool pluginEnabled,
         long profileRevision, CancellationToken cancellationToken = default)
     {
+        EnsureLiveInventoryReady("sources.setSwitches");
         long revision = profileRevision;
         bool? booruSite = BooruSiteEnabled(pluginId, sourceId);
         bool? siteEnabled = booruSite ?? ChanSiteEnabled(pluginId, sourceId);

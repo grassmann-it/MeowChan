@@ -27,6 +27,7 @@ internal sealed partial class PluginSession
 
     private void OnGrantChanged(PluginGrantChange change)
     {
+        InvalidateCachedProfileSnapshot();
         lock (_state) _grants = _grants with { Grants = _grants.Grants.Where(grant =>
             !(grant.PluginId == change.Grant.PluginId && grant.FilterKey == change.Grant.FilterKey && grant.Scope == change.Grant.Scope))
             .Append(change.Grant).ToArray() };

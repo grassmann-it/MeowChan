@@ -125,7 +125,9 @@ internal sealed partial class PluginSession : IAsyncDisposable
             MarketplacePackageIdForCandidatePath = MarketplaceStore.PackageIdForCandidatePath,
             CheckArtifactAsync = (artifact, id, path, token) => Marketplace!.CheckArtifactAsync(artifact, id, path, token)
         };
-        Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
+        ManagementProfileStore = new FencedPluginProfileStore(this, ProfileStore);
+        ManagementCompilationService = new FencedPluginCompilationService(this, CompilationService);
+        Marketplace = new(profileLease, ManagementProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeForManagementAsync);
         SharedPluginsPerWorkerLimit = Math.Clamp(config.PluginSourcesPerWorker,
             Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum);
         Config.PluginLimitOptions pluginLimits = config.GetPluginLimitOptions().Clamped();
@@ -179,8 +181,14 @@ internal sealed partial class PluginSession : IAsyncDisposable
         lock (_state) return SiteSwitches.UsesBundledDefaults && _bundledPluginIds.Contains(pluginId);
     }
 
-    internal Task<PluginProfileSnapshot> SetPluginEnabledAsync(string pluginId, bool enabled, long revision,
-        CancellationToken cancellationToken) => ProfileStore.SetEnabledAsync(pluginId, enabled, revision, cancellationToken);
+    internal async Task<PluginProfileSnapshot> SetPluginEnabledAsync(string pluginId, bool enabled, long revision,
+        CancellationToken cancellationToken)
+    {
+        EnsureLiveInventoryReady("plugins.setEnabled");
+        PluginProfileSnapshot snapshot = await ProfileStore.SetEnabledAsync(pluginId, enabled, revision, cancellationToken).ConfigureAwait(false);
+        UpdateCachedProfileSnapshot(snapshot);
+        return snapshot;
+    }
 
     private readonly bool _usesTestTransport;
 
@@ -368,6 +376,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         Volatile.Write(ref _startupRepairWarning, repairNotice);
         Volatile.Write(ref _warnings, warnings.Distinct(StringComparer.Ordinal).ToArray());
         LogStartupPhase("adapters-routing", null, adaptersStarted, true);
+        MarkLiveInventoryReady(activated);
     }
 
     private async Task<IReadOnlySet<string>> ReadStartupRepairIdsAsync(long revision, CancellationToken token)
@@ -546,7 +555,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     {
         if (PluginStartupDiagnostics.ReusableDescription(previous, candidateId, artifact) is not { } known ||
             (receipt is not null && !receipt.Matches(known)))
-            return DescribeTestAsync(artifact, cancellationToken);
+            return Runtime.DescribeAsync(_launch, artifact, cancellationToken);
         _logger.Debug("Plugin startup description reused candidate {PluginStartupCandidateId}", candidateId);
         return Task.FromResult(known);
     }
@@ -557,7 +566,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal async Task<IPluginWorkerClient> StartTestWorkerAsync(PluginArtifact artifact, PluginConfiguration configuration,
         CancellationToken cancellationToken = default)
     {
-        PluginDescription description = await DescribeTestAsync(artifact, cancellationToken).ConfigureAwait(false);
+        EnsureLiveInventoryReady("plugins.testWorker");
+        PluginDescription description = await DescribeForManagementAsync(artifact, cancellationToken).ConfigureAwait(false);
         PluginHostHttp? http = new(_transport, _httpPolicy, description.Sources);
         try
         {
@@ -637,6 +647,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
 
     private void OnLifecycleChanged(PluginLifecycleChange change)
     {
+        InvalidateCachedProfileSnapshot();
         IPluginWorkerClient? client = null;
         lock (_state)
         {
@@ -670,6 +681,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _liveInventoryReady = false;
             foreach (var generation in _booruSiteGenerations.Values) generation.Ended.SetResult();
         }
         _booruAccounts?.Retire();
