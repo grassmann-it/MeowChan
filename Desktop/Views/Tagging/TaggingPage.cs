@@ -167,7 +167,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _progress.Children.Add(_progressText);
         _progress.Children.Add(_bar);
         var walk = new TaggingHeaderPair(_start, _progress, WorkspaceMetrics.Space8, 0,
-            TaggingHeaderSettings.ProgressTrackFloor, firstAuto: true) { Name = "TaggingWalk" };
+            TaggingHeaderSettings.ProgressTrackFloor, firstAuto: true, secondAutoMin: true,
+            secondMaxSpan: TaggingHeaderSettings.ProgressTrackMax - TaggingHeaderSettings.ProgressTrackFloor) { Name = "TaggingWalk" };
         walk.Initialize();
 
         _filter.SelectionBoxItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });

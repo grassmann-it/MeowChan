@@ -101,7 +101,7 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
 
 /// <summary>Two fields that share a slot. At the narrowest widths they retain their individual minimums on separate lines.</summary>
 internal sealed class TaggingHeaderPair(Control first, Control second, double gap, double firstMin, double secondMin,
-    bool firstAuto = false) : Panel
+    bool firstAuto = false, bool secondAutoMin = false, double secondMaxSpan = double.PositiveInfinity) : Panel
 {
     private Rect _first, _second;
 
@@ -121,19 +121,44 @@ internal sealed class TaggingHeaderPair(Control first, Control second, double ga
         }
         double width = availableSize.Width;
         double preferred = firstAuto ? first.DesiredSize.Width : firstMin;
-        bool stack = preferred + gap + secondMin > width;
-        double firstWidth = stack ? width : firstAuto ? preferred
-            : Math.Clamp((width - gap) / 2, Math.Max(firstMin, width - gap - second.MaxWidth),
-                Math.Min(first.MaxWidth, width - gap - secondMin));
-        double secondWidth = stack ? width : width - firstWidth - gap;
-        if (stack || !firstAuto) first.Measure(new Size(firstWidth, availableSize.Height));
+        double minSecond = secondMin;
+        if (secondAutoMin)
+        {
+            second.Measure(Size.Infinity);
+            minSecond = Math.Max(minSecond, second.DesiredSize.Width);
+        }
+        double maxSecond = secondAutoMin ? Math.Min(second.MaxWidth, minSecond + secondMaxSpan) : second.MaxWidth;
+        bool stack = preferred + gap + minSecond > width + 1e-6;
+        double firstWidth, secondWidth;
+        if (stack)
+        {
+            double firstConstraint = firstAuto ? width : Math.Min(width, first.MaxWidth);
+            first.Measure(new Size(firstConstraint, availableSize.Height));
+            firstWidth = firstAuto ? Math.Min(width, first.DesiredSize.Width) : firstConstraint;
+            secondWidth = Math.Min(width, maxSecond);
+        }
+        else if (firstAuto)
+        {
+            firstWidth = preferred;
+            secondWidth = Math.Min(width - firstWidth - gap, maxSecond);
+        }
+        else
+        {
+            double target = Math.Min(width, first.MaxWidth + gap + maxSecond);
+            double low = Math.Max(firstMin, target - gap - maxSecond);
+            double high = Math.Min(first.MaxWidth, target - gap - minSecond);
+            firstWidth = Math.Clamp((target - gap) / 2, low, Math.Max(low, high));
+            secondWidth = Math.Min(maxSecond, target - firstWidth - gap);
+            first.Measure(new Size(firstWidth, availableSize.Height));
+        }
         second.Measure(new Size(secondWidth, availableSize.Height));
         double height = stack ? first.DesiredSize.Height + gap + second.DesiredSize.Height
             : Math.Max(first.DesiredSize.Height, second.DesiredSize.Height);
         _first = new Rect(0, stack ? 0 : (height - first.DesiredSize.Height) / 2, firstWidth, first.DesiredSize.Height);
         _second = new Rect(stack ? 0 : firstWidth + gap, stack ? first.DesiredSize.Height + gap : (height - second.DesiredSize.Height) / 2,
             secondWidth, second.DesiredSize.Height);
-        return new Size(width, height);
+        double desiredWidth = stack ? Math.Max(firstWidth, secondWidth) : firstWidth + gap + secondWidth;
+        return new Size(double.IsFinite(width) ? Math.Min(width, desiredWidth) : desiredWidth, height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
