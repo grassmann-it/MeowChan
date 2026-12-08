@@ -68,7 +68,7 @@ public sealed class MediaFactGridTests
             try
             {
                 window.Show();
-                window.UpdateLayout();
+                ContextGestures.Settle(window);
                 SelectableTextBlock[] values = facts.Children.OfType<SelectableTextBlock>().ToArray();
                 Assert.Equal(3, values.Length);
                 Control[] labels = facts.Children.Where((_, index) => index % 2 == 0).ToArray();

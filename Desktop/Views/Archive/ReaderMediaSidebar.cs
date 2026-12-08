@@ -983,7 +983,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshAdditionalFacts()
     {
-        _extraGrid.Children.Clear();
+        _extraGrid.ClearFacts();
         _facts.AddHiddenFields(_extraGrid, FactsVisible, SizesDiffer);
         if (_savedBytes is long saved && _sourceBytes is long source && saved != source)
         {

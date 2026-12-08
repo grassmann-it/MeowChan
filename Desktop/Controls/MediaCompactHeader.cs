@@ -28,6 +28,8 @@ internal sealed class MediaCompactHeader : Grid
     private bool _hasPostTitle;
     private double _measuredWidth = double.NaN;
     private bool _keepLayout;
+    private bool _singleRow;
+    private readonly DeferredLayoutUpdate _metadataLayout;
 
     private readonly Grid _metadata = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Center };
     internal SavedMediaIntegrityBadge Integrity { get; } = new("MediaSidebarSavedMediaIntegrity")
@@ -59,6 +61,7 @@ internal sealed class MediaCompactHeader : Grid
         _pill = pill;
         _labeled = [leading as ArchiveFavoriteButton, info, open];
         _infoKeyContext = infoKeyContext;
+        _metadataLayout = new(PlaceMetadata);
         RowDefinitions.Add(new RowDefinition(GridLength.Auto) { MinHeight = WorkspaceMetrics.InputHeight });
         RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
@@ -195,10 +198,8 @@ internal sealed class MediaCompactHeader : Grid
         _title.Text = _hasPostTitle && titleWidth > _title.MaxWidth && start > 0 && start < _fullTitle.Length &&
             char.IsWhiteSpace(_fullTitle[start - 1]) &&
             MeasureText(_title, _fullTitle[start..]) <= _title.MaxWidth ? _fullTitle[start..] : _fullTitle;
-        SetRow(_metadata, single ? 0 : 1);
-        SetColumn(_metadata, single ? 1 : 0);
-        SetColumnSpan(_metadata, single ? 1 : 3);
-        _metadata.Margin = single ? new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space8, 0) : default;
+        _singleRow = single;
+        if (UsesSingleRow != single) _metadataLayout.Request();
         double fileRoom = (single ? width - Math.Min(titleWidth, _title.MaxWidth) - actionsWidth - WorkspaceMetrics.Space24 : width)
             - (Integrity.IsVisible ? WorkspaceMetrics.Space16 : 0);
         string full = ReaderMediaSidebarRules.HeaderText(prefix, _file, _detail);
@@ -207,6 +208,14 @@ internal sealed class MediaCompactHeader : Grid
         ToolTip.SetTip(Meta, full);
         AutomationProperties.SetName(Meta, full);
         return base.MeasureOverride(availableSize);
+    }
+
+    private void PlaceMetadata()
+    {
+        SetRow(_metadata, _singleRow ? 0 : 1);
+        SetColumn(_metadata, _singleRow ? 1 : 0);
+        SetColumnSpan(_metadata, _singleRow ? 1 : 3);
+        _metadata.Margin = _singleRow ? new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space8, 0) : default;
     }
 
     private static double MeasureText(TextBlock block, string? text) => new FormattedText(text ?? "", Texts.Culture,

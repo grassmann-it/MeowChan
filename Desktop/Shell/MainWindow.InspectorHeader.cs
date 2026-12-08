@@ -14,11 +14,17 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _inspectorSingleLineHead;
+    private DeferredLayoutUpdate? _inspectorHeaderLayoutUpdate;
 
     private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (e.WidthChanged) ArrangeInspectorHeader();
+        if (e.WidthChanged) QueueInspectorHeaderLayout();
     }
+
+    private void QueueInspectorHeaderLayout() => (_inspectorHeaderLayoutUpdate ??= new(() =>
+    {
+        if (_workspaceInitialized && !_isClosing) ArrangeInspectorHeader();
+    })).Request();
 
     private void ArrangeInspectorHeader()
     {

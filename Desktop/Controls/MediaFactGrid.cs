@@ -15,7 +15,9 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class MediaFactGrid : Grid
 {
     private readonly HashSet<int> _shortFacts = new();
+    private readonly DeferredLayoutUpdate _layoutUpdate;
     private bool _pairShortFacts;
+    private double _measuredWidth = double.PositiveInfinity;
 
     internal double StackBelowWidth { get; init; } = WorkspaceMetrics.MediaFactStackWidth;
     internal bool PairShortFacts
@@ -25,7 +27,7 @@ internal sealed class MediaFactGrid : Grid
         {
             if (_pairShortFacts == value) return;
             _pairShortFacts = value;
-            InvalidateMeasure();
+            _layoutUpdate.Request();
         }
     }
 
@@ -36,7 +38,9 @@ internal sealed class MediaFactGrid : Grid
     internal MediaFactGrid(string name)
     {
         Name = name;
+        _layoutUpdate = new(ApplyLayout);
         ColumnDefinitions = new ColumnDefinitions("Auto,*");
+        RowDefinitions = new RowDefinitions("Auto");
         ColumnSpacing = WorkspaceMetrics.MediaPanelSectionGap;
         RowSpacing = WorkspaceMetrics.Space4;
     }
@@ -104,28 +108,51 @@ internal sealed class MediaFactGrid : Grid
     {
         if (shortFact) _shortFacts.Add(Children.Count / 2);
         TextBlock key = new() { Text = label, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left };
+        // Give each new fact valid tracks before attachment, including before the first measure.
+        int row = Children.Count / 2;
+        while (RowDefinitions.Count <= row) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        SetRow(key, row);
+        SetRow(value, row);
+        SetColumn(value, 1);
         Children.Add(key);
         Children.Add(value);
-        InvalidateMeasure();
+        _layoutUpdate.Request();
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        bool stacked = availableSize.Width < StackBelowWidth;
+        if (_measuredWidth != availableSize.Width)
+        {
+            _measuredWidth = availableSize.Width;
+            _layoutUpdate.Request();
+        }
+        return base.MeasureOverride(availableSize);
+    }
+
+    internal void ClearFacts()
+    {
+        Children.Clear();
+        _shortFacts.Clear();
+        _layoutUpdate.Request();
+    }
+
+    private void ApplyLayout()
+    {
+        bool stacked = _measuredWidth < StackBelowWidth;
         bool paired = !stacked && PairShortFacts && _shortFacts.Count > 1;
         int columns = paired ? 4 : 2;
         if (ColumnDefinitions.Count != columns)
             ColumnDefinitions = new ColumnDefinitions(paired ? "Auto,*,Auto,*" : "Auto,*");
         if (paired)
         {
-            double labelWidth = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, availableSize.Width * 0.2);
+            double labelWidth = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.2);
             ColumnDefinitions[0].MaxWidth = ColumnDefinitions[2].MaxWidth = labelWidth;
-            MeasurePairs();
-            return base.MeasureOverride(availableSize);
+            ArrangePairs();
+            return;
         }
 
         ColumnDefinitions[0].MaxWidth = stacked ? WorkspaceMetrics.MediaFactLabelWidth
-            : Math.Min(WorkspaceMetrics.MediaFactLabelWidth, availableSize.Width * 0.4);
+            : Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.4);
         int rows = stacked ? Children.Count : Children.Count / 2;
         EnsureRows(rows);
         RowSpacing = stacked ? 0 : WorkspaceMetrics.Space4;
@@ -138,10 +165,9 @@ internal sealed class MediaFactGrid : Grid
             SetRow(child, stacked ? i : i / 2);
             child.Margin = new Thickness(0, stacked && i > 0 ? label ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space2 : 0, 0, 0);
         }
-        return base.MeasureOverride(availableSize);
     }
 
-    private void MeasurePairs()
+    private void ArrangePairs()
     {
         int shortRows = (_shortFacts.Count + 1) / 2;
         EnsureRows(shortRows + Children.Count / 2 - _shortFacts.Count);
@@ -167,9 +193,11 @@ internal sealed class MediaFactGrid : Grid
 
     private void EnsureRows(int count)
     {
+        count = Math.Max(1, count);
         if (RowDefinitions.Count == count) return;
-        RowDefinitions.Clear();
-        for (int row = 0; row < count; row++) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        RowDefinitions rows = new();
+        for (int row = 0; row < count; row++) rows.Add(new RowDefinition(GridLength.Auto));
+        RowDefinitions = rows;
     }
 
     private sealed class FileNameValue : SelectableTextBlock

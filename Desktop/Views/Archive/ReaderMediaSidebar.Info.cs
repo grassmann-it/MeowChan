@@ -321,18 +321,30 @@ internal sealed partial class ReaderMediaSidebar
             UpdateExpansion();
         };
         DetachedFromVisualTree += (_, _) => CloseHover();
-        _facts.SizeChanged += (_, _) => UpdateExpansion(refreshFacts: true);
-        _details.SizeChanged += (_, _) => _hoverSurface.Width = _details.Bounds.Width;
+        bool resetMetadataHeight = false, refreshFacts = false;
+        DeferredLayoutUpdate update = new(() =>
+        {
+            bool resetHeight = resetMetadataHeight, rebuildFacts = refreshFacts;
+            resetMetadataHeight = refreshFacts = false;
+            if (!this.IsAttachedToVisualTree()) return;
+            if (resetHeight) _metadataSlot.ClearValue(HeightProperty);
+            _hoverSurface.Width = _details.Bounds.Width;
+            PositionBars();
+            UpdateExpansion(refreshFacts: rebuildFacts);
+        });
+        _facts.LayoutModeChanged += () => { refreshFacts = true; update.Request(); };
+        _details.SizeChanged += (_, _) => update.Request();
         SizeChanged += (_, _) =>
         {
-            _metadataSlot.ClearValue(HeightProperty);
-            UpdateExpansion();
+            resetMetadataHeight = true;
+            update.Request();
         };
+        AttachedToVisualTree += (_, _) => { refreshFacts = resetMetadataHeight = true; update.Request(); };
         _closeFace.Child = BarScope(Close);
         _frame.Children.Add(_overlayLayer);
         _layout.Children.Add(_dockedHead);
         InitializeSettingsMenu();
-        _frame.SizeChanged += (_, _) => PositionBars();
+        _frame.SizeChanged += (_, _) => update.Request();
         PositionBars();
         AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
         PointerEntered += (_, _) => OnPointerActivity();
@@ -492,10 +504,10 @@ internal sealed partial class ReaderMediaSidebar
         if (_details.Parent != foot)
         {
             (_details.Parent as Panel)?.Children.Remove(_details);
+            Grid.SetRow(_details, dockFoot ? 2 : 0);
             // In the overlay layer the floating close action stays above both bars.
             if (foot == head) foot.Children.Insert(foot.Children.IndexOf(_closeFace), _details);
             else foot.Children.Add(_details);
-            Grid.SetRow(_details, dockFoot ? 2 : 0);
             _details.Classes.Set("media-sidebar-overlay", !dockFoot);
             _details[!BackgroundProperty] = new DynamicResourceExtension(dockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
             _details.Margin = dockFoot ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;

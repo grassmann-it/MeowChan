@@ -28,7 +28,7 @@ public partial class MainWindow
             if (_isClosing) return;
             ArrangeInspectorInfoMetrics();
             UpdateInspectorInfoSectionsLayout();
-        }, DispatcherPriority.Loaded);
+        }, DispatcherPriority.Background);
     }
 
     private void ArrangeInspectorInfoMetrics()
@@ -51,6 +51,12 @@ public partial class MainWindow
         {
             columns = checks == 2 && measures % 2 == 1 ? measures * checks : System.Math.Max(measures, checks);
             rows = (measures > 0 ? 1 : 0) + (checks > 0 ? 1 : 0);
+        }
+        foreach (Control hidden in grid.Children.Where(child => !child.IsVisible))
+        {
+            Grid.SetRow(hidden, 0);
+            Grid.SetColumn(hidden, 0);
+            Grid.SetColumnSpan(hidden, 1);
         }
         SetInspectorInfoGridSize(grid, columns, rows);
         for (int column = 0; column < columns; column++)

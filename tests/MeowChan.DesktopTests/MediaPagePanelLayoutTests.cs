@@ -28,6 +28,7 @@ public sealed class MediaPagePanelLayoutTests
                     page.InvalidateMeasure();
                     page.Measure(new Size(width, 800));
                     page.Arrange(new Rect(0, 0, width, 800));
+                    BooruComponentDispatcher.DrainJobs();
                 }
             }
 
@@ -78,13 +79,14 @@ public sealed class MediaPagePanelLayoutTests
 
             void Layout(int availableHeight)
             {
-                // SizeChanged applies responsive columns; repeat a normal invalidation/layout pass to settle them.
+                // SizeChanged queues responsive columns for the next layout pass.
                 for (int pass = 0; pass < 3; pass++)
                 {
                     foreach (Layoutable child in page.GetVisualDescendants().OfType<Layoutable>().Reverse()) child.InvalidateMeasure();
                     page.InvalidateMeasure();
                     page.Measure(new Size(width, availableHeight));
                     page.Arrange(new Rect(0, 0, width, availableHeight));
+                    BooruComponentDispatcher.DrainJobs();
                 }
                 Assert.True(page.IsPanelShown);
                 panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);

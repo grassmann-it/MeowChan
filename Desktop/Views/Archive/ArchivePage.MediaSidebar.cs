@@ -44,6 +44,7 @@ public partial class ArchivePage
     // Where the sidebar sits now: the large reader's frame or the archive view's reader pane (null until it was first needed).
     private Grid? _mediaSidebarHost;
     private bool _mediaSidebarShown, _mediaSidebarRight, _mediaSidebarDirty, _movingMediaSidebar;
+    private DeferredLayoutUpdate? _mediaSidebarLayoutUpdate;
     // Width eligibility is local to each host and survives an explicit visibility toggle.
     private bool? _archiveMediaSidebarCollapsedByWidth, _largeMediaSidebarCollapsedByWidth;
     private double _mediaSidebarAppliedWidth = double.NaN;
@@ -125,8 +126,8 @@ public partial class ArchivePage
         // commands must run before the post list/strip, in both the embedded and detached hosts.
         pane.AddHandler(KeyDownEvent, OnMediaSidebarStepKey, RoutingStrategies.Tunnel);
         pane.ColumnDefinitions = new ColumnDefinitions("*,0,0");
-        pane.SizeChanged += (_, e) => { if (!_largeReader && e.WidthChanged) LayoutMediaSidebar(); };
-        pane.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !_largeReader) LayoutMediaSidebar(); };
+        pane.SizeChanged += (_, e) => { if (!_largeReader && e.WidthChanged) QueueMediaSidebarLayout(); };
+        pane.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !_largeReader) QueueMediaSidebarLayout(); };
     }
 
     // ---- hosts ---------------------------------------------------------------------------------------------------------------
@@ -178,7 +179,7 @@ public partial class ArchivePage
     private Grid CreateLargeReaderFrame()
     {
         Grid frame = new() { Name = "ReaderLargeFrame", ColumnDefinitions = new ColumnDefinitions("0,0,*") };
-        frame.SizeChanged += (_, e) => { if (_largeReader && e.WidthChanged) LayoutMediaSidebar(); };
+        frame.SizeChanged += (_, e) => { if (_largeReader && e.WidthChanged) QueueMediaSidebarLayout(); };
         return frame;
     }
 
@@ -206,7 +207,13 @@ public partial class ArchivePage
         Avalonia.Automation.AutomationProperties.SetName(splitter, Texts.T("reader.sidebar.splitter"));
         splitter.DragCompleted += (_, _) => SaveMediaSidebarWidth();
         splitter.KeyUp += (_, _) => SaveMediaSidebarWidth();
-        sidebar.Frame.SizeChanged += (_, e) => OnMediaSidebarFrameResized(e);
+        DeferredLayoutUpdate resizePreview = new(OnMediaSidebarFrameResized);
+        sidebar.Frame.SizeChanged += (_, e) =>
+        {
+            // Opening the video row takes space from the poster. Only frame growth can call for more pixels.
+            if (e.NewSize.Width > e.PreviousSize.Width || e.NewSize.Height > e.PreviousSize.Height)
+                resizePreview.Request();
+        };
         sidebar.OpenTagsAsync = OpenSidebarTagsAsync;
         sidebar.SidebarVideoSettings = QuickSettingsHost;
         sidebar.SaveSidebarSetting = update =>
@@ -397,6 +404,11 @@ public partial class ArchivePage
     // The window supplies a provisional width before the detached host's first layout.
     private double MediaSidebarReaderWidth(double hostWidth, bool? previousCollapse) =>
         hostWidth > 0 || !_largeReader || previousCollapse.HasValue ? hostWidth : TopLevel.GetTopLevel(this)?.ClientSize.Width ?? 0;
+
+    private void QueueMediaSidebarLayout() => (_mediaSidebarLayoutUpdate ??= new(() =>
+    {
+        if (!_ended) LayoutMediaSidebar();
+    })).Request();
 
     // Columns, side, width, visibility and the Tab scope from the preferences and the reader's width, in the host of the current view.
     private void LayoutMediaSidebar(bool force = false)
@@ -785,12 +797,10 @@ public partial class ArchivePage
 
     // A wider or taller picture frame than the shown decode covers asks for one larger decode (through the same throttle).
     // Within NeedsLargerDecode's margin (the alignment's inset corrections, sub-dip layout jitter) nothing is decoded; the larger decode swaps in place.
-    private void OnMediaSidebarFrameResized(SizeChangedEventArgs e)
+    private void OnMediaSidebarFrameResized()
     {
-        // Opening the video row takes space from the poster. Only frame growth can call for more pixels.
-        if (e.NewSize.Width <= e.PreviousSize.Width && e.NewSize.Height <= e.PreviousSize.Height) return;
-        if (!_mediaSidebarShown || _mediaSidebar is not { Shown: { } shown } sidebar) return;
-        (double Width, double Height) needed = ReaderMediaSidebarRules.PhysicalTarget(e.NewSize,
+        if (_ended || !_mediaSidebarShown || _mediaSidebar is not { Shown: { } shown } sidebar) return;
+        (double Width, double Height) needed = ReaderMediaSidebarRules.PhysicalTarget(sidebar.Frame.Bounds.Size,
             TopLevel.GetTopLevel(sidebar)?.RenderScaling ?? 1);
         if (!ReaderMediaSidebarRules.NeedsLargerDecode(shown.PixelSize, needed, sidebar.Load.ShownSource)) return;
         OnMediaSidebarSelectionChanged(selectionChanged: false);
@@ -1074,9 +1084,10 @@ public partial class ArchivePage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         AutomationProperties.SetAutomationId(detail, "ReaderSidebarPostDetail");
-        detail.AttachedToVisualTree += (_, _) => LoadSidebarPostReplies(detail, content);
+        DeferredLayoutUpdate loadReplies = new(() => LoadSidebarPostReplies(detail, content));
+        detail.AttachedToVisualTree += (_, _) => loadReplies.Request();
         // The frame can attach while the shell's reader host is still hidden.
-        detail.LayoutUpdated += (_, _) => LoadSidebarPostReplies(detail, content);
+        detail.LayoutUpdated += (_, _) => loadReplies.Request();
         return detail;
     }
 
@@ -1099,7 +1110,7 @@ public partial class ArchivePage
     private void LoadSidebarPostReplies(ScrollViewer detail, ContentControl content)
     {
         // The large reader can prepare its sidebar before its host attaches or becomes visible.
-        if (_mediaSidebarShown && !_obscuredByGallery && detail.IsAttachedToVisualTree() && detail.IsEffectivelyVisible
+        if (!_ended && _mediaSidebarShown && !_obscuredByGallery && detail.IsAttachedToVisualTree() && detail.IsEffectivelyVisible
             && content.Content is ArchivePostRow { BacklinkCount: not 0, RepliesLoaded: false, RepliesLoading: false, HasRepliesError: false } post
             && ReferenceEquals(ArchivePosts.SelectedItem, post))
             OpenActions.Start(() => LoadInlineRepliesAsync(post), "archive.sidebar.replies");

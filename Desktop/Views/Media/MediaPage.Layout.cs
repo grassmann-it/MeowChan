@@ -194,7 +194,11 @@ public sealed partial class MediaPage
         _panelHandle.AttachedToVisualTree += (_, _) => _panelHandle.ResizeDirection = GridResizeDirection.Columns;
         _panelHandle.DragCompleted += (_, _) => CommitPanelWidth();
         _panelHandle.KeyUp += (_, _) => CommitPanelWidth();
-        row.SizeChanged += (_, e) => { if (e.WidthChanged && _plan is { } plan) LayoutBody(plan); };
+        DeferredLayoutUpdate resizeBody = new(() =>
+        {
+            if (!_lifetime.IsCancellationRequested && _plan is { } plan) LayoutBody(plan);
+        });
+        row.SizeChanged += (_, e) => { if (e.WidthChanged) resizeBody.Request(); };
         return row;
     }
 
@@ -360,7 +364,12 @@ public sealed partial class MediaPage
             _panelMountDeferred = false;
             _panelDeferOnColdStart = false;
             ReaderMediaSidebar created = EnsurePanel();
-            if (!content.Children.Contains(created)) content.Children.Add(created);
+            if (!content.Children.Contains(created))
+            {
+                Avalonia.Controls.Grid.SetColumn(created, panelColumn);
+                Avalonia.Controls.Grid.SetRowSpan(created, 2);
+                content.Children.Add(created);
+            }
         }
         else _panelMountDeferred = deferPanel;
         if (_panel is { } panel)

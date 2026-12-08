@@ -77,11 +77,18 @@ internal sealed class MediaSidebarFacts : Grid
 
     private readonly Field[] _fields = [new("Location"), new("Author"), new("Posted"), new("File"), new("Size"), new("Dimensions")];
     private readonly TextBlock[] _separators = [new(), new()];
+    private readonly DeferredLayoutUpdate _layoutUpdate;
+    private double _measuredWidth, _appliedWidth = double.NaN;
+    private bool _factsChanged;
     private int _columns;
+    internal event Action? LayoutModeChanged;
 
     internal MediaSidebarFacts()
     {
         Name = "ReaderMediaSidebarFacts";
+        _layoutUpdate = new(ApplyLayout);
+        ColumnDefinitions = new("Auto,Auto,*");
+        RowDefinitions = new("Auto,Auto");
         ColumnSpacing = WorkspaceMetrics.Space12;
         RowSpacing = WorkspaceMetrics.Space4;
         foreach (Field field in _fields) Children.Add(field);
@@ -106,6 +113,8 @@ internal sealed class MediaSidebarFacts : Grid
         _fields[4].Show(Texts.T("archive.size"), size, sizeDescription);
         _fields[5].Show(Texts.T("media.fact.dimensions"), dimensions);
         UpdateVisibleFields();
+        _factsChanged = true;
+        _layoutUpdate.Request();
     }
 
     internal bool ShowsFileAndSize => _columns > 1;
@@ -122,8 +131,23 @@ internal sealed class MediaSidebarFacts : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        int columns = availableSize.Width >= 560 ? 3 : availableSize.Width >= 384 ? 2 : 1;
-        if (_columns != columns)
+        if (_measuredWidth != availableSize.Width)
+        {
+            _measuredWidth = availableSize.Width;
+            _layoutUpdate.Request();
+        }
+        return base.MeasureOverride(availableSize);
+    }
+
+    private void ApplyLayout()
+    {
+        double width = _measuredWidth;
+        if (_appliedWidth == width && !_factsChanged) return;
+        _appliedWidth = width;
+        _factsChanged = false;
+        int columns = width >= 560 ? 3 : width >= 384 ? 2 : 1;
+        bool modeChanged = _columns != columns;
+        if (modeChanged)
         {
             _columns = columns;
             ColumnDefinitions = columns switch { 3 => new("*,*,*"), 2 => new("*,*"), _ => new("Auto,Auto,*") };
@@ -154,12 +178,12 @@ internal sealed class MediaSidebarFacts : Grid
                 trailing = Math.Max(trailing, right.DesiredSize.Width);
                 separator = Math.Max(separator, _separators[row].DesiredSize.Width);
             }
-            double valuesWidth = Math.Max(0, availableSize.Width - 2 * ColumnSpacing - separator);
+            double valuesWidth = Math.Max(0, width - 2 * ColumnSpacing - separator);
             ColumnDefinitions[0].MaxWidth = valuesWidth - Math.Min(trailing, valuesWidth / 2);
         }
         else
         {
-            double columnWidth = Math.Max(0, (availableSize.Width - (columns - 1) * ColumnSpacing) / columns);
+            double columnWidth = Math.Max(0, (width - (columns - 1) * ColumnSpacing) / columns);
             for (int column = 0; column < columns; ++column)
             {
                 double labelWidth = 0;
@@ -173,7 +197,7 @@ internal sealed class MediaSidebarFacts : Grid
                     _fields[i].ColumnDefinitions[0].Width = new GridLength(Math.Min(columnWidth * 0.4, labelWidth));
             }
         }
-        return base.MeasureOverride(availableSize);
+        if (modeChanged) LayoutModeChanged?.Invoke();
     }
 
     private void UpdateVisibleFields()

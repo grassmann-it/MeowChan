@@ -394,7 +394,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (!usable) { key = null; resolve = null; name = string.Empty; }
         if (!ReferenceEquals(controller, _controller) || !string.Equals(key, _key, StringComparison.Ordinal))
         {
-            _ = ReleaseAsync();
+            OpenActions.Start(ReleaseAsync, "reader.video.release");
             _showRetiredActivator = false;
         }
         if (key != null)

@@ -887,7 +887,7 @@
                                 <ScrollViewer x:Name="InspectorInfoBody" HorizontalScrollBarVisibility="Disabled"
                                               VerticalScrollBarVisibility="Auto" IsVisible="False">
                                     <StackPanel x:Name="InspectorInfoContent" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.12}">
-                                        <Grid x:Name="InspectorThreadInfo" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                                        <Grid x:Name="InspectorThreadInfo" ColumnDefinitions="*" RowDefinitions="Auto" ColumnSpacing="{StaticResource Workspace.Space.8}"
                                               RowSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                                             <!-- The two counts open their tab: Posts the mini reader, Media the tiles. -->
                                             <Button x:Name="InspectorInfoPostsTile" Classes="inspector-info-metric" IsVisible="False"
@@ -930,7 +930,7 @@
                                                 </StackPanel>
                                             </Border>
                                         </Grid>
-                                        <Grid x:Name="InspectorInfoSections" ColumnSpacing="{StaticResource Workspace.Space.12}"
+                                        <Grid x:Name="InspectorInfoSections" ColumnDefinitions="*" RowDefinitions="Auto" ColumnSpacing="{StaticResource Workspace.Space.12}"
                                               RowSpacing="{StaticResource Workspace.Space.12}" IsVisible="False">
                                             <Border x:Name="InspectorInfoWatchCard" Classes="dialog-section-card" IsVisible="False">
                                                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
@@ -1098,13 +1098,13 @@
                                             <Button x:Name="DownloadsWatcherAccount" Classes="subtle" IsVisible="False" />
                                         </StackPanel>
                                     </Border>
-                                    <Grid x:Name="DownloadsWatcherInfoMetrics" ColumnSpacing="8" RowSpacing="8" />
-                                    <Grid x:Name="DownloadsWatcherInfoSections" ColumnSpacing="12" RowSpacing="12" />
+                                    <Grid x:Name="DownloadsWatcherInfoMetrics" ColumnDefinitions="*" RowDefinitions="Auto" ColumnSpacing="8" RowSpacing="8" />
+                                    <Grid x:Name="DownloadsWatcherInfoSections" ColumnDefinitions="*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12" />
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                         <Grid x:Name="DownloadsWatcherResultsBody" Grid.Row="3" Margin="12,4,12,8"
-                              RowDefinitions="Auto,*" IsVisible="False">
+                              ColumnDefinitions="0,*" RowDefinitions="Auto,*" IsVisible="False">
                             <Grid x:Name="DownloadsWatcherFindingFilters" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
                                 <Panel x:Name="DownloadsWatcherStateFilterHost" MinHeight="{DynamicResource Workspace.Size.Input}">
                                     <ComboBox x:Name="DownloadsWatcherStateFilter" HorizontalAlignment="Left"
