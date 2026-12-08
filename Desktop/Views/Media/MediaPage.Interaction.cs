@@ -71,15 +71,14 @@ public sealed partial class MediaPage
     /// Opens the gallery at <paramref name="row"/>, the tile that was double-clicked (not whatever else is selected), with the window
     /// around it like Enter on one tile. The tile becomes the selection first, so the gallery's return lands on it.
     /// </summary>
-    internal async Task OpenTileAsync(MediaLibraryTileRow row)
+    internal Task OpenTileAsync(MediaLibraryTileRow row)
     {
-        if (_lifetime.IsCancellationRequested || OpenGallery == null || AllowsThumbnail(row.Tile, waitForProfile: false) != true
-            || (uint)row.Index >= (uint)_shown.Count || !ReferenceEquals(_shown[row.Index], row.Entry)) return;
+        if (_lifetime.IsCancellationRequested || OpenGallery == null) return Task.CompletedTask;
+        if (IndexActionsBlocked || (uint)row.Index >= (uint)_shown.Count || !ReferenceEquals(_shown[row.Index], row.Entry))
+            return OpenRowAsync(row);
+        if (AllowsThumbnail(row.Tile, waitForProfile: false) != true) return Task.CompletedTask;
         if (!ReferenceEquals(SelectedRow, row) || _grid.Selection.Count != 1) _grid.SelectedItem = row;
-        (IReadOnlyList<MediaLibraryEntry> window, int start) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
-        if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; } // a missing file has nothing to show: say so
-        _ = PausePanelVideo();
-        await OpenGallery(window, start);
+        return OpenRowAsync(row);
     }
 
     /// <summary>The tile size one step larger (<paramref name="steps"/> &gt; 0) or smaller; the ends stay where they are.</summary>

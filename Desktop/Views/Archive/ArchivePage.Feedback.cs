@@ -146,9 +146,11 @@ public partial class ArchivePage
     }
     private void UpdateFeedbackVisuals()
     {
-        ArchiveContentLoading.IsLoading = ArchiveContentLoading.IsVisible = _busy && !_ended;
+        bool contentLoading = !_ended && (_busy || _archiveListProvisional || _activationPending && !CanRead);
+        ArchiveContentLoading.IsLoading = ArchiveContentLoading.IsVisible = contentLoading;
         ArchiveMediaLoading.IsLoading = ArchiveMediaLoading.IsVisible = _mediaLoading && !_ended;
-        ArchiveContentLoadingText.Text = _busy && !_ended ? Texts.T("archive.loading") : string.Empty;
+        ArchiveContentLoadingText.Text = contentLoading
+            ? Texts.T(_archiveListProvisional ? "archive.index.updating" : "archive.loading") : string.Empty;
         ArchiveMediaLoadingText.Text = _mediaLoading ? Texts.T("archive.loadingMedia") : string.Empty;
         if (_ended) _statusMessageTimer.Stop();
         RefreshStatusLine();

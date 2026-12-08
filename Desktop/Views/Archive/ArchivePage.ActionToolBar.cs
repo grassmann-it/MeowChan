@@ -103,7 +103,7 @@ public partial class ArchivePage
         RefreshArchiveResultActions();
     }
 
-    private bool ResultActionsReady => _available && !_busy && !_ended && !IsFilenameSearchOpen;
+    private bool ResultActionsReady => _available && !_archiveListProvisional && !_busy && !_ended && !IsFilenameSearchOpen;
     private bool CanRefreshArchive => CanRead && !_busy && !_ended && !_largeReader && !IsFilenameSearchOpen;
     private bool CanExportResults => ResultActionsReady && !_urlTextExportBusy && _openReader != null && _listTotal > 0
         && !ArchiveExportDialog.IsVisible;

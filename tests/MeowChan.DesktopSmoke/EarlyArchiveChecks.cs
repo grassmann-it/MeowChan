@@ -1,14 +1,20 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -99,10 +105,172 @@ internal static class EarlyArchiveChecks
         C<Button>(window, "DownloadsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Program.WaitUntilAsync(() => C<Grid>(window, "WorkspaceBody").IsVisible || C<Border>(window, "StartupPreviewPanel").IsVisible);
         Console.WriteLine("SMOKE early-archive: PASS (navigation, catalog search, work filter refusal, Ready keeps page/draft/focus)");
+
+        string fixtures = Path.Combine(window.SessionHost.ProfileDirectory, "early-catalog-cases");
+        await VisitBeforeReadableAsync(window, Path.Combine(fixtures, "before-readable"));
+        await PrefixMatrixAsync(window, fixtures);
+        await MediaPageChecks.RunEarlyMediaChecksAsync(window, Path.Combine(fixtures, "media"));
     }
 
-    private static int Rows(ArchivePage page) =>
-        P<ListBox>(page, "ArchiveThreads").ItemsSource?.Cast<object>().Count() ?? 0;
+    private static async Task VisitBeforeReadableAsync(MainWindow owner, string profile)
+    {
+        Directory.CreateDirectory(profile);
+        Config config = new()
+        {
+            DownloadPath = Path.Combine(profile, "Downloads"), DownloadsPaused = true,
+            CloseToTray = false, FirstRunSetupPending = false, FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        };
+        config.SaveConfig(profile);
+        Seed(profile);
+        StartupPreviewBarrier beforeCatalog = new(), beforeReady = new();
+        StartupPreviewSmokeApp app = (StartupPreviewSmokeApp)Avalonia.Application.Current!;
+        await using DesktopSessionHost host = app.CreateHost(profile, beforeCatalog, false, out var store);
+        long readableAt = 0;
+        host.CatalogReadableChanged += () => Interlocked.Exchange(ref readableAt, Stopwatch.GetTimestamp());
+        host.AfterCatalogReadableForTests = beforeReady.HoldAsync;
+        await using MainWindow window = new(host);
+        try
+        {
+            window.Show(owner);
+            await beforeCatalog.Entered.Task.WaitAsync(Deadline);
+            Button archive = C<Button>(window, "ArchiveNavigationButton");
+            await Program.WaitUntilAsync(() => archive.IsEnabled);
+            archive.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ArchivePage page = window.ArchivePage;
+            TextBox search = P<TextBox>(page, "ArchiveSearchText");
+            search.Text = "draft before readable";
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(C<ContentControl>(window, "ArchivePageHost").IsVisible && !host.CatalogReadable
+                && Rows(page) == 0 && !page.IsSearchLoading && window.ArchiveIndexForTests?.Work.FullBuilds == 0,
+                "The archive attempted a catalog or index read while startup held the catalog.");
+
+            beforeCatalog.Release.TrySetResult();
+            await beforeReady.Entered.Task.WaitAsync(Deadline);
+            await Program.WaitUntilAsync(() => Rows(page) == 2 && page.GetVisualDescendants().OfType<ListBoxItem>()
+                .Any(item => item.IsEffectivelyVisible && item.Bounds.Height > 0 && item.DataContext is ArchiveThreadRow));
+            double elapsed = Stopwatch.GetElapsedTime(Interlocked.Read(ref readableAt)).TotalMilliseconds;
+            Require(store.Loads == 0 && host.State == DesktopSessionState.Starting
+                && search.Text == "draft before readable" && page.AppliedSearchSpec?.Text == "",
+                "The automatic load consumed the draft, required Ready, or navigated away.");
+            Console.WriteLine(FormattableString.Invariant($"SMOKE early-archive: CatalogReadable to first visible row\t{elapsed:F1}\tms\t2-thread fixture"));
+        }
+        finally
+        {
+            beforeCatalog.Release.TrySetResult();
+            beforeReady.Release.TrySetResult();
+            await window.StartupTimingRestoreTask.WaitAsync(Deadline);
+        }
+    }
+
+    private static async Task PrefixMatrixAsync(MainWindow owner, string fixtures)
+    {
+        foreach (int threadCount in new[] { 3, 49, 51, 200 })
+        {
+            string profile = Path.Combine(fixtures, $"prefix-{threadCount}");
+            Directory.CreateDirectory(profile);
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+            {
+                for (int i = 1; i <= threadCount; i++)
+                {
+                    string id = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    await catalog.RegisterThreadAsync(new ArchiveThreadRegistration(new ResourceId("early", "b", id),
+                        "https://offline.invalid/early/" + id, "Thread " + id, profile, true));
+                }
+            }
+            using CancellationTokenSource lifetime = new();
+            ArchiveIndexSession index = OpenIndex(profile, lifetime.Token, Config.ArchivePageSizeMaximum);
+            Require((await index.RefreshAsync().WaitAsync(Deadline)).ArchiveThreads.Count == threadCount,
+                "Could not seed the archive index.");
+            foreach (int pageSize in new[] { 50, 100 })
+                await CheckPrefixAsync(owner, profile, threadCount, pageSize, Config.ArchivePageSizeMaximum);
+
+            if (threadCount == 200)
+            {
+                // Force the previous 50-row format to be rewritten. A 100-row request must show
+                // those 50 rows before the full cache body or live catalog has finished.
+                ArchiveIndexSession legacy = OpenIndex(profile, lifetime.Token, ArchiveIndexPreviewLimits.DefaultThreadLimit);
+                await legacy.RefreshAsync(force: true).WaitAsync(Deadline);
+                await CheckPrefixAsync(owner, profile, threadCount, 100, ArchiveIndexPreviewLimits.DefaultThreadLimit);
+            }
+            if (threadCount == 3)
+            {
+                string path = Path.Combine(profile, "cache", ArchiveIndexCache.FileName);
+                using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+                {
+                    db.Open();
+                    using SqliteCommand corrupt = db.CreateCommand();
+                    corrupt.CommandText = "UPDATE threads SET digest=zeroblob(32) WHERE thread='1'";
+                    Require(corrupt.ExecuteNonQuery() == 1, "The fixture did not corrupt one full-cache row.");
+                }
+                await CheckPrefixAsync(owner, profile, threadCount, 50, Config.ArchivePageSizeMaximum, corruptBody: true);
+            }
+        }
+    }
+
+    private static async Task CheckPrefixAsync(MainWindow owner, string profile, int threadCount, int pageSize, int savedLimit,
+        bool corruptBody = false)
+    {
+        StartupPreviewBarrier live = new(), body = new();
+        using CancellationTokenSource lifetime = new();
+        ArchiveIndexSession index = OpenIndex(profile, lifetime.Token, Config.ArchivePageSizeMaximum,
+            token => body.HoldAsync(token).GetAwaiter().GetResult());
+        ArchivePage page = new(async token =>
+        {
+            await live.HoldAsync(token);
+            return await ArchiveReader.OpenAsync(profile, token);
+        }, (_, _) => throw new InvalidOperationException("The prefix was used for capture."), _ => { })
+        {
+            ArchiveIndex = index, ArchivePageSizePreference = pageSize, IsReadable = true
+        };
+        void CacheChanged() => Dispatcher.UIThread.Post(() => page.ArchiveIndexChanged(index.Current));
+        index.Changed += CacheChanged;
+        Window window = new() { Content = page, ShowInTaskbar = false, Width = 900, Height = 670 };
+        try
+        {
+            window.Show(owner);
+            Task load = page.ActivateAsync();
+            await Task.WhenAll(live.Entered.Task, body.Entered.Task).WaitAsync(Deadline);
+            int prefixCount = Math.Min(Math.Min(threadCount, pageSize), savedLimit);
+            await Program.WaitUntilAsync(() => Rows(page) == prefixCount);
+            Require(!P<ListBox>(page, "ArchiveThreads").IsEnabled && page.IsSearchLoading && page.AppliedSearchSpec == null,
+                "The cache prefix was published as a verified result.");
+            ArchiveIndexPreview? preview = await index.ReadCachePreviewAsync(lifetime.Token).WaitAsync(Deadline);
+            Require(preview != null && P<ListBox>(page, "ArchiveThreads").ItemsSource!.Cast<ArchiveThreadRow>()
+                .Select(row => row.Summary).SequenceEqual(preview.Snapshot.ArchiveThreads.Take(prefixCount)),
+                "The displayed rows did not match the checked prefix.");
+
+            body.Release.TrySetResult();
+            await index.DrainAsync().WaitAsync(Deadline);
+            if (corruptBody)
+            {
+                await Program.WaitUntilAsync(() => Rows(page) == 0);
+                Require(page.IsSearchLoading, "Revoking a corrupt prefix cancelled the live query.");
+            }
+            live.Release.TrySetResult();
+            await load.WaitAsync(Deadline);
+            Require(Rows(page) == Math.Min(threadCount, pageSize) && P<ListBox>(page, "ArchiveThreads").IsEnabled,
+                "The verified catalog did not replace the prefix.");
+            Console.WriteLine($"SMOKE early-archive prefix: {threadCount} threads, page {pageSize}, prefix {prefixCount}, corrupt body {corruptBody}");
+        }
+        finally
+        {
+            index.Changed -= CacheChanged;
+            page.EndLifetime();
+            window.Close();
+            live.Release.TrySetResult();
+            body.Release.TrySetResult();
+            await index.DrainAsync().WaitAsync(Deadline);
+        }
+    }
+
+    private static ArchiveIndexSession OpenIndex(string profile, CancellationToken token, int threadLimit,
+        Action<CancellationToken>? beforeBody = null) =>
+        new(profile, cancellation => ArchiveReader.OpenAsync(profile, cancellation), () => profile,
+            () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit, MediaLibraryIndexCache.DefaultThreadLimit),
+            token, previewLimits: new ArchiveIndexPreviewLimits(threadLimit: threadLimit), beforeCacheBody: beforeBody);
+
+    private static int Rows(ArchivePage page) => P<ListBox>(page, "ArchiveThreads").ItemsSource?.Cast<object>().Count() ?? 0;
     private static T C<T>(MainWindow window, string name) where T : Control =>
         window.FindControl<T>(name) ?? throw new InvalidOperationException("Missing " + name);
     private static T P<T>(ArchivePage page, string name) where T : Control =>

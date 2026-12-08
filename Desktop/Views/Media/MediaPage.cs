@@ -82,7 +82,7 @@ public sealed partial class MediaPage : UserControl
     private MediaLibraryProgress? _progress;
     private CancellationTokenSource? _building;
     private bool _validatingIndex;
-    private bool IndexActionsBlocked => _archiveCachePreview || (_building != null && !_validatingIndex);
+    private bool IndexActionsBlocked => _archiveCachePreview || _shownArchiveCachePreview || (_building != null && !_validatingIndex);
     // The saved index is read once per page, off the UI thread; while it loads the status says so.
     private bool _cacheTried;
     private bool _loadingCache;
@@ -159,6 +159,7 @@ public sealed partial class MediaPage : UserControl
     internal ArchiveIndexSession? ArchiveIndex { get; init; }
     private WeakReference<MediaLibrarySnapshot>? _archiveIndexShown;
     private bool _archiveCachePreview;
+    private bool _shownArchiveCachePreview;
     private bool _archiveIndexPending;
     /// <summary>At most this often (5 times a second) does a running build update the status line (the build reports once per thread).</summary>
     internal static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(200);
@@ -1111,6 +1112,7 @@ public sealed partial class MediaPage : UserControl
         _sizeMatches = result.MatchingOccurrences;
         _sizeIncludesMissing = input.IncludeMissing;
         _presentedQueryVersion = _queryVersion;
+        _shownArchiveCachePreview = _archiveCachePreview && input.Holder != null;
         _shown = result.Shown;
         UpdatePanelEmptyAction();
         _mediaViewRanks = null;
@@ -1303,7 +1305,17 @@ public sealed partial class MediaPage : UserControl
     // The gallery around one tile (Enter, double click, the media panel's "open in gallery"): a playing panel video pauses first.
     private async Task OpenRowAsync(MediaLibraryTileRow row, MediaLibraryEntry? version = null)
     {
-        if (OpenGallery == null) return;
+        if (_lifetime.IsCancellationRequested || OpenGallery == null) return;
+        if (IndexActionsBlocked)
+        {
+            ShowSelectionNote(Texts.T("media.selection.reason.building"));
+            return;
+        }
+        if ((uint)row.Index >= (uint)_shown.Count || !ReferenceEquals(_shown[row.Index], row.Entry))
+        {
+            ShowSelectionNote(MediaMenuReasons.Unavailable);
+            return;
+        }
         (IReadOnlyList<MediaLibraryEntry> window, int start) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
         // A tile whose file is not saved (shown with "missing files") has nothing to show: say so instead of a click or Enter that does nothing.
         if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }
