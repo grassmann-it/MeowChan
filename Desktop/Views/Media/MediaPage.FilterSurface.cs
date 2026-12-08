@@ -1,4 +1,3 @@
-using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -48,6 +47,8 @@ public sealed partial class MediaPage
             IsVisible = false, Classes = { "workspace-section" }
         };
         KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
+        surface.GotFocus += (_, _) => MeasureVisibleFilterSurface(surface);
+        surface.LayoutUpdated += (_, _) => MeasureVisibleFilterSurface(surface);
         _filterSurfaceController = new FilterSurfaceController(this, _filters, surface, () => _lifetime.IsCancellationRequested, drivesVisibility: true, overlay: false);
         if (!_deferSetup) MountFilterSurfaceContent(surface, fields);
         return _filterSurface = surface;
@@ -79,21 +80,14 @@ public sealed partial class MediaPage
 
     private void BeginFilterOpenMeasurement()
     {
-        if (!PerformanceDiagnostics.Enabled || _firstFilterOpenMeasured || _measuringFirstFilterOpen
-            || _filterSurface is not { } surface) return;
+        if (!PerformanceDiagnostics.Enabled || _firstFilterOpenMeasured || _measuringFirstFilterOpen) return;
         _firstFilterOpen = PerformanceDiagnostics.Measure("media.filter.firstOpen");
         _measuringFirstFilterOpen = true;
-        surface.GotFocus += OnFilterSurfaceFocus;
-        surface.LayoutUpdated += OnFilterSurfaceLayout;
     }
 
-    private void OnFilterSurfaceFocus(object? sender, FocusChangedEventArgs e) => MeasureVisibleFilterSurface();
-
-    private void OnFilterSurfaceLayout(object? sender, EventArgs e) => MeasureVisibleFilterSurface();
-
-    private void MeasureVisibleFilterSurface()
+    private void MeasureVisibleFilterSurface(Border surface)
     {
-        if (!_measuringFirstFilterOpen || !IsFilterSurfaceOpen || _filterSurface is not { IsEffectivelyVisible: true } surface
+        if (!_measuringFirstFilterOpen || !IsFilterSurfaceOpen || !surface.IsEffectivelyVisible
             || surface.Bounds is not { Width: > 0, Height: > 0 } || !FocusWithin(surface)) return;
         _firstFilterOpenMeasured = true;
         EndFilterOpenMeasurement();
@@ -104,11 +98,6 @@ public sealed partial class MediaPage
     {
         if (!_measuringFirstFilterOpen) return;
         _measuringFirstFilterOpen = false;
-        if (_filterSurface is { } surface)
-        {
-            surface.GotFocus -= OnFilterSurfaceFocus;
-            surface.LayoutUpdated -= OnFilterSurfaceLayout;
-        }
         _firstFilterOpen.Dispose();
     }
 
