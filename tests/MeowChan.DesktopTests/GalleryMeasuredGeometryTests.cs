@@ -200,7 +200,7 @@ public sealed class GalleryMeasuredGeometryTests
         panel.UpdateLayout();
 
         Assert.False(panel.Position.IsVisible);
-        Assert.Equal(28, panel.CloseButton.Bounds.Width);
+        Assert.Equal(WorkspaceMetrics.InputHeight, panel.CloseButton.Bounds.Width, 0.5);
         panel.Width = 164;
         panel.UpdateLayout();
         AssertHeaderRow(panel);
@@ -238,9 +238,11 @@ public sealed class GalleryMeasuredGeometryTests
         ReaderMediaSidebar reader = new();
         ThemeVariantScope readerScope = new() { RequestedThemeVariant = ThemeVariant.Dark, Child = reader };
         readerScope.Resources["Workspace.Inset.Section"] = new Thickness(16);
+        readerScope.Resources["Workspace.Inset.MediaCard"] = new Thickness(8);
         readerScope.Measure(new Size(420, 720));
         readerScope.Arrange(new Rect(0, 0, 420, 720));
-        Assert.Equal(reader.Padding.Left, reader.Padding.Right);
-        Assert.Equal(8, reader.Padding.Left);
+        Assert.Equal(new Thickness(8), reader.Padding);
+        readerScope.Resources["Workspace.Inset.MediaCard"] = new Thickness(12);
+        Assert.Equal(new Thickness(12), reader.Padding);
     });
 }

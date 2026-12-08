@@ -62,12 +62,15 @@ public sealed class GalleryTagSidebarHierarchyTests
             try
             {
                 window.Show();
-                viewer.ShowTagPanel(owner);
+                viewer.ShowTagPanel(owner, focusField: false);
                 // This fixture hosts the panel directly, outside the viewer's overlay and its theme.
                 frame.ClearValue(Border.BackgroundProperty);
                 Settle(window);
                 QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
-                Assert.True(ByName<TextBlock>(surface, "GalleryTagPanelAssignedEmpty").IsVisible);
+                Assert.Empty(surface.AssignedButtons);
+                Assert.False(ByName<TextBlock>(surface, "GalleryTagPanelAssignedEmpty").IsEffectivelyVisible);
+                Assert.Contains(surface.GetVisualDescendants().OfType<TextBlock>(), block =>
+                    block.IsEffectivelyVisible && block.Text == Texts.T("tags.quick.layer.escapePicture"));
                 Assert.DoesNotContain(surface.GetVisualDescendants().OfType<TextBlock>(),
                     block => block.IsEffectivelyVisible && block.Text == Texts.T("tags.quick.assigned", 0));
                 Assert.Contains("bar-flat", panel.CloseButton.Classes);

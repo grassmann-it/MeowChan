@@ -477,14 +477,17 @@ public sealed class GalleryOverlayPointerPerformanceTests
         WithHostedGallery((viewer, host) =>
         {
             long baseTicks = Stopwatch.GetTimestamp();
-            long ticksPerMs = Stopwatch.Frequency / 1000;
             long now = baseTicks;
             SetField(viewer, "_indicatorTimestampForTests", (Func<long>)(() => now));
+            long AtMilliseconds(long milliseconds) => baseTicks + milliseconds * Stopwatch.Frequency / 1000;
 
             // Prime initial TopLevel seeds once before measuring the 500-event hot path.
             host.MouseMove(new Point(280, 200));
             Layout(host);
             Invoke(viewer, "ReleaseTransientOverlays", false);
+            Assert.Same(host, TopLevel.GetTopLevel(viewer));
+            Assert.False(CommandRouter.HasOpenPopup(viewer));
+            Assert.False(GalleryTextSelectionTracker.HasSelection(viewer));
 
             CommandRouter.OpenPopups.TreeWalks = 0;
             GalleryTextSelectionTracker.TreeWalks = 0;
@@ -492,30 +495,30 @@ public sealed class GalleryOverlayPointerPerformanceTests
 
             for (int i = 0; i < 500; i++)
             {
-                now = baseTicks + i * ticksPerMs;
+                now = AtMilliseconds(i);
                 host.MouseMove(new Point(300 + (i % 200), 200 + (i / 200) * 10));
             }
 
             Assert.Equal(1, viewer.IndicatorExpiryTimerStarts - startsBefore);
             Assert.Equal(0, CommandRouter.OpenPopups.TreeWalks);
             Assert.Equal(0, GalleryTextSelectionTracker.TreeWalks);
-            Assert.NotNull(GetField(viewer, "_lastIndicatorMotion"));
+            Assert.Equal(AtMilliseconds(499), Assert.IsType<long>(GetField(viewer, "_lastIndicatorMotion")));
 
             // First scheduled tick at 700 ms (only 201 ms after the 500th move at 499 ms): must reschedule, not clear early.
-            now = baseTicks + 700 * ticksPerMs;
+            now = AtMilliseconds(700);
             Invoke(viewer, "OnIndicatorExpiry", null!, EventArgs.Empty);
             Assert.NotNull(GetField(viewer, "_lastIndicatorMotion"));
             Assert.Equal(2, viewer.IndicatorExpiryTimerStarts - startsBefore);
 
             // A fresh move right before a queued tick runs must not be dropped by the stale tick.
-            now = baseTicks + 1198 * ticksPerMs;
+            now = AtMilliseconds(1198);
             host.MouseMove(new Point(420, 260));
-            now = baseTicks + 1199 * ticksPerMs;
+            now = AtMilliseconds(1199);
             Invoke(viewer, "OnIndicatorExpiry", null!, EventArgs.Empty);
             Assert.NotNull(GetField(viewer, "_lastIndicatorMotion"));
 
             // 700 ms after the last move: clears deterministically.
-            now = baseTicks + (1198 + 700) * ticksPerMs;
+            now = AtMilliseconds(1198 + 700);
             Invoke(viewer, "OnIndicatorExpiry", null!, EventArgs.Empty);
             Assert.Null(GetField(viewer, "_lastIndicatorMotion"));
             Assert.Equal(0, CommandRouter.OpenPopups.TreeWalks);
