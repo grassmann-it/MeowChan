@@ -48,13 +48,13 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetHelpText(input, hint);
             AutomationProperties.SetAutomationId(input, "BooruSearchTabTitleInput");
             TextBlock help = new() { Text = hint, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
-            StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8, Children = { DialogSections.Field(Texts.T("booru.tabs.rename.name"), input), help } };
+            StackPanel body = new() { Spacing = 8, Children = { DialogSections.Field(Texts.T("booru.tabs.rename.name"), input), help } };
             Button accept = new() { Content = Texts.T("settings.save"), IsDefault = true, Classes = { "primary" } };
-            Button cancel = new() { Content = Texts.T("action.cancel") };
+            Button cancel = new() { Content = Texts.T("action.cancel"), Classes = { "subtle" } };
             accept.Click += (_, _) => dialog.Close(input.Text ?? string.Empty);
             cancel.Click += (_, _) => dialog.Close();
             DialogEscape.Attach(dialog);
-            DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(accept, [cancel])), modal: true);
+            DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(accept, [cancel])), modal: true);
             dialog.Opened += (_, _) => { input.Focus(); input.SelectAll(); };
             string? name = await dialog.ShowDialog<string?>(owner);
             if (!_closed && name is not null) SearchTabs.Rename(id, name);

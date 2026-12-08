@@ -17,6 +17,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -586,6 +587,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private Popup BuildLocalTagPopup()
     {
         _localTagPopup.PlacementTarget = _input;
+        // Keyboard-selected suggestion rows carry Button.primary (accent fill): keep the right-aligned count readable in Light, Dark and High Contrast.
+        _localTagRows.Styles.Add(new Style(selector => selector.OfType<Button>().Class("primary").Descendant().OfType<TextBlock>().Class("workspace-meta"))
+        {
+            Setters = { new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("Workspace.OnAccent")) }
+        });
         Border surface = new()
         {
             Padding = new Thickness(8),
@@ -593,6 +599,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupBorderBrush"),
             [!Border.BorderThicknessProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupBorderThickness"),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupCornerRadius"),
+            [!Border.BoxShadowProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupBoxShadow"),
             Child = new StackPanel
             {
                 Spacing = 4,
@@ -1767,7 +1774,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         corners.Children.Add(badge);
         Border mark = WorkspaceChips.CreateCornerMark("BooruResultWithdrawn:" + post.PostId, HorizontalAlignment.Left,
             overlay is null ? VerticalAlignment.Bottom : VerticalAlignment.Top);
-        mark.Margin = overlay is null ? new Thickness(4, 0, 0, 4) : new Thickness(4, kind is null ? 4 : 28, 0, 0);
+        mark.Margin = overlay is null
+            ? new Thickness(WorkspaceMetrics.Space4, 0, 0, WorkspaceMetrics.Space4)
+            : new Thickness(WorkspaceMetrics.Space4, kind is null ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space24 + WorkspaceMetrics.Space4, 0, 0);
         WorkspaceChips.SetCornerMark(mark, withdrawn == null ? null : WorkspaceChips.MarkWithdrawn, withdrawn);
         corners.Children.Add(mark);
         return corners;
@@ -1899,13 +1908,36 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         chip.Classes.Add("workspace-status");
         chip.Classes.Add("status-pill");
-        chip.Classes.Add(status switch
+        switch (status)
         {
-            BooruWatcherStatus.Active or BooruWatcherStatus.Checking => "workspace-status-active",
-            BooruWatcherStatus.Cooldown => cooling is not null ? "workspace-status-warning" : "workspace-status-active",
-            BooruWatcherStatus.Error => "workspace-status-error",
-            _ => "workspace-status-none"
-        });
+            case BooruWatcherStatus.Active or BooruWatcherStatus.Checking:
+                chip.Classes.Add("status-watching");
+                chip.Classes.Add("workspace-status-active");
+                break;
+            case BooruWatcherStatus.Paused:
+                chip.Classes.Add("status-paused");
+                chip.Classes.Add("workspace-status-warning");
+                break;
+            case BooruWatcherStatus.Cooldown:
+                if (cooling is not null)
+                {
+                    chip.Classes.Add("status-paused");
+                    chip.Classes.Add("workspace-status-warning");
+                }
+                else
+                {
+                    chip.Classes.Add("status-watching");
+                    chip.Classes.Add("workspace-status-active");
+                }
+                break;
+            case BooruWatcherStatus.Error:
+                chip.Classes.Add("status-error");
+                chip.Classes.Add("workspace-status-error");
+                break;
+            default:
+                chip.Classes.Add("workspace-status-none");
+                break;
+        }
         Grid.SetColumn(chip, 1);
         head.Children.Add(chip);
         panel.Children.Add(head);
@@ -1941,8 +1973,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 Classes = { "workspace-meta" } });
         if (findingsCurrent && watcher.LatestPostId is { } latest)
         {
-            TextBlock latestFinding = new() { Text = Texts.T("booru.ui.watcher.latest", latest),
-                Classes = { "workspace-meta" }, Focusable = true };
+            TextBlock latestFinding = new()
+            {
+                Text = Texts.T("booru.ui.watcher.latest", latest),
+                Classes = { "workspace-meta" }, Focusable = true,
+                [!Control.FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner")
+            };
             panel.Children.Add(latestFinding);
             BooruPostKey identity = new(binding.Source.ProviderId, binding.Source.InstanceId, latest);
             bool CurrentFinding() => !_closed && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)

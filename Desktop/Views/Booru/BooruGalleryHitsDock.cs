@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -14,6 +15,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
@@ -34,7 +36,8 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
     {
         Name = "BooruGalleryHitsDisclosure", Classes = { "disclosure" },
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-        Height = 32, MinWidth = 0, MinHeight = 32
+        MinWidth = 0, MinHeight = 0,
+        [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
     };
     private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(compact: true);
     private readonly TextBlock _heading = new() { Classes = { "section-title", "tnum" } };
@@ -85,6 +88,31 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         Name = "BooruGalleryHitsDock";
         ClipToBounds = true;
         RowDefinitions = new RowDefinitions($"{DetailsDockRules.Head},*");
+        Styles.Add(new Style(selector => selector.OfType<HitCell>())
+        {
+            Setters =
+            {
+                new Setter(Border.BackgroundProperty, Brushes.Transparent),
+                new Setter(Border.BorderBrushProperty, Brushes.Transparent),
+                new Setter(Border.BorderThicknessProperty, new Thickness(0)),
+                new Setter(Border.CornerRadiusProperty, new DynamicResourceExtension("Workspace.Shape.Radius.Micro"))
+            }
+        });
+        Styles.Add(new Style(selector => selector.OfType<HitCell>().Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Workspace.Hover"))
+            }
+        });
+        Styles.Add(new Style(selector => selector.Is<TopLevel>().Class("high-contrast").Descendant().OfType<HitCell>().Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Workspace.ControlBorder")),
+                new Setter(Border.BorderThicknessProperty, new Thickness(1))
+            }
+        });
         _panel = new HitsPanel(this);
         _thumbnails = new FilmstripThumbnailWindow<Bitmap>(DecodeAsync, bitmap => bitmap.Dispose());
         _thumbnails.Loaded += ThumbnailLoaded;
@@ -154,7 +182,9 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
     {
         ToggleButton button = new()
         {
-            Name = name, Width = 32, Height = 32, MinWidth = 32, MinHeight = 32,
+            Name = name, MinWidth = 0, MinHeight = 0,
+            [!WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
+            [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
             Classes = { "icon-only", "toolbar-toggle" }, Padding = default,
             Content = CommandBindings.IconFromKey(icon, 16, deferMask: true)
         };
@@ -552,6 +582,8 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
 
     private sealed class HitCell : Border
     {
+        private const double RatingDotSize = 7;
+
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill };
         private readonly BooruPreviewPresentation _preview;
         private readonly Border _current, _focus, _selected;
@@ -562,13 +594,13 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         internal HitCell(BooruGalleryHitsDock owner, BooruGalleryDockView view)
         {
             ClipToBounds = true;
-            Background = Brushes.Transparent;
+            Classes.Add("booru-hit-cell");
             AutomationProperties.SetControlTypeOverride(this, AutomationControlType.ListItem);
             _preview = new(_image, canReveal: () => false, hint: BooruPreviewHint.Badge) { IsHitTestVisible = false };
             Border picture = new()
             {
                 ClipToBounds = true,
-                [!BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised"),
+                [!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder"),
                 Child = new Panel
                 {
                     Children =
@@ -576,6 +608,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                         new Border
                         {
                             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                            [!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon"),
                             Child = CommandBindings.IconFromKey("image", 18, deferMask: true)
                         },
                         _preview
@@ -583,8 +616,12 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                 }
             };
             _current = new() { IsHitTestVisible = false, Opacity = 0 };
-            _focus = new() { IsHitTestVisible = false, Opacity = 0, BorderThickness = new Thickness(1), Margin = new Thickness(3) };
-            _focus[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
+            _focus = new()
+            {
+                IsHitTestVisible = false, Opacity = 0, BorderThickness = new Thickness(2),
+                Margin = new Thickness(WorkspaceMetrics.Space2),
+                [!BorderBrushProperty] = new DynamicResourceExtension("Workspace.FocusRing")
+            };
             _selected = WorkspaceChips.CreateCornerMark("BooruGalleryHitSelected", HorizontalAlignment.Right, VerticalAlignment.Top);
             _selected.IsHitTestVisible = false;
             WorkspaceChips.SetCornerMark(_selected, BooruTileMetrics.LocalMark, Texts.T("media.tile.selected"));
@@ -593,14 +630,14 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             {
                 _selected.Margin = new Thickness(4);
                 _current.BorderThickness = new Thickness(2);
-                _current[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+                _current[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.SelectionBorder");
                 Child = new Panel { Children = { picture, _selected, _current, _focus } };
             }
             else
             {
-                _current[!BackgroundProperty] = new DynamicResourceExtension("Workspace.AccentSurface");
+                _current[!BackgroundProperty] = new DynamicResourceExtension("Workspace.SelectionSurface");
                 Border stripe = new() { Width = 3, HorizontalAlignment = HorizontalAlignment.Left };
-                stripe[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+                stripe[!BackgroundProperty] = new DynamicResourceExtension("Workspace.SelectionBorder");
                 _current.Child = stripe;
                 picture.Width = picture.Height = BooruGalleryHitsDockPlan.ListPicture;
                 picture.VerticalAlignment = VerticalAlignment.Center;
@@ -613,7 +650,8 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                 _facts = new TextBlock { Classes = { "workspace-meta", "tnum" } };
                 _ratingDot = new Border
                 {
-                    Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), VerticalAlignment = VerticalAlignment.Center
+                    Width = RatingDotSize, Height = RatingDotSize,
+                    CornerRadius = new CornerRadius(RatingDotSize / 2), VerticalAlignment = VerticalAlignment.Center
                 };
                 Grid title = new()
                 {
@@ -629,7 +667,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                 };
                 Grid content = new()
                 {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6, Margin = new Thickness(4, 0),
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8, Margin = new Thickness(4, 0),
                     Children = { picture, metadata }
                 };
                 Grid.SetColumn(metadata, 1);
