@@ -102,7 +102,8 @@ public sealed class BooruResultActionsTests
                 button => button.Name?.StartsWith(BooruWorkbenchView.OpenPostPrefix, StringComparison.Ordinal) == true);
             Rect tileBounds = Bounds(tile, scroll);
             Assert.True(tileBounds.Contains(Bounds(frame, scroll)));
-            Assert.InRange(frame.Bounds.Width, BooruTileMetrics.PictureSize(MediaTileSize.Large) - 1, BooruTileMetrics.PictureSize(MediaTileSize.Large) + 1);
+            Assert.InRange(frame.Bounds.Width - (tileBounds.Width - tile.BorderThickness.Left - tile.BorderThickness.Right), -1, 1);
+            Assert.InRange(frame.Bounds.Width - frame.Bounds.Height, -1, 1);
         }
 
         Assert.True(fixture.Hit("101").Focus());

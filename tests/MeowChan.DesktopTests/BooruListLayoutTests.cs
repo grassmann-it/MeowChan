@@ -559,9 +559,12 @@ public sealed class BooruListLayoutTests
         {
             fixture.View.RestoreResultView(BooruResultView.Grid, size);
             fixture.Settle();
-            Rect tile = fixture.Frame("102").Bounds;
-            Near(BooruTileMetrics.PictureSize(size), tile.Width);
-            Near(tile.Width, tile.Height);
+            Border tile = fixture.Card("102");
+            Rect frame = Bounds(fixture.Frame("102"), tile);
+            Near(BooruTileMetrics.CellWidth(size), fixture.View.TilePanel!.MinimumColumnWidth);
+            Near(tile.BorderThickness.Left, frame.Left);
+            Near(tile.Bounds.Width - tile.BorderThickness.Right, frame.Right);
+            Near(frame.Width, frame.Height);
         }
         Border tileWithMenu = fixture.Card("102");
         ContextMenu menu = BooruResultActionsTests.OpenContext(fixture.Window, tileWithMenu);
