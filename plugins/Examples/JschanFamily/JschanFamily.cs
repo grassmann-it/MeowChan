@@ -82,7 +82,7 @@ public sealed class JschanFamilyPlugin : ISourcePlugin
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            CatalogSnapshot snapshot = ParseCatalog(site, request.Board, document.RootElement, response.Validators);
+            CatalogSnapshot snapshot = ParseCatalog(site, request.Board, document.RootElement, response.Validators, cancellationToken);
             if (SdkValidation.ValidateCatalogResult(request, snapshot, description).Count != 0)
                 return new CatalogFailure(request.Board, InvalidPayload());
             return snapshot;
@@ -117,7 +117,7 @@ public sealed class JschanFamilyPlugin : ISourcePlugin
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            ThreadSnapshot snapshot = ParseThread(site, request.Thread, document.RootElement, response.Validators);
+            ThreadSnapshot snapshot = ParseThread(site, request.Thread, document.RootElement, response.Validators, cancellationToken);
             if (SdkValidation.ValidateThreadResult(request, snapshot, description).Count != 0)
                 return new ThreadFailure(request.Thread, InvalidPayload());
             return snapshot;
@@ -125,12 +125,14 @@ public sealed class JschanFamilyPlugin : ISourcePlugin
         catch (Exception error) when (PayloadError(error)) { return new ThreadFailure(request.Thread, InvalidPayload()); }
     }
 
-    private static CatalogSnapshot ParseCatalog(Site site, SourceBoardId board, JsonElement root, SourceValidators? validators)
+    private static CatalogSnapshot ParseCatalog(Site site, SourceBoardId board, JsonElement root,
+        SourceValidators? validators, CancellationToken cancellationToken)
     {
         List<SourceThreadReference> threads = new List<SourceThreadReference>();
         ArrayBudget(root, SdkLimits.MaximumCollectionCount);
         foreach (JsonElement entry in root.EnumerateArray())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             CheckBoard(entry, board.BoardId);
             if (entry.TryGetProperty("thread", out JsonElement parent) && parent.ValueKind != JsonValueKind.Null)
                 throw new JsonException("A catalog entry must be a thread opener.");
@@ -143,20 +145,26 @@ public sealed class JschanFamilyPlugin : ISourcePlugin
         return new CatalogSnapshot(new SourceCatalogSnapshot(board, threads.AsReadOnly(), IsComplete: false, Validators: validators));
     }
 
-    private static ThreadSnapshot ParseThread(Site site, SourceThreadId thread, JsonElement root, SourceValidators? validators)
+    private static ThreadSnapshot ParseThread(Site site, SourceThreadId thread, JsonElement root,
+        SourceValidators? validators, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (Id(root, "postId") != thread.ThreadId) throw new JsonException("The opener belongs to another thread.");
-        List<SourcePost> posts = new List<SourcePost> { Post(site, thread, root, true) };
+        List<SourcePost> posts = new List<SourcePost> { Post(site, thread, root, true, cancellationToken) };
         if (root.TryGetProperty("replies", out JsonElement replies))
         {
             ArrayBudget(replies, SdkLimits.MaximumCollectionCount - 1);
-            foreach (JsonElement reply in replies.EnumerateArray()) posts.Add(Post(site, thread, reply, false));
+            foreach (JsonElement reply in replies.EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                posts.Add(Post(site, thread, reply, false, cancellationToken));
+            }
         }
         return new ThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(site, thread), Text(root, "subject"),
             SourceThreadState.Active, posts.AsReadOnly(), validators));
     }
 
-    private static SourcePost Post(Site site, SourceThreadId thread, JsonElement entry, bool opener)
+    private static SourcePost Post(Site site, SourceThreadId thread, JsonElement entry, bool opener, CancellationToken cancellationToken)
     {
         CheckBoard(entry, thread.BoardId);
         string postId = Id(entry, "postId");
@@ -175,7 +183,11 @@ public sealed class JschanFamilyPlugin : ISourcePlugin
             ArrayBudget(files, 1024);
             attachments = new List<SourceAttachment>();
             int position = 0;
-            foreach (JsonElement file in files.EnumerateArray()) attachments.Add(Attachment(site, thread, file, postId, position++));
+            foreach (JsonElement file in files.EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                attachments.Add(Attachment(site, thread, file, postId, position++));
+            }
         }
         // Public decimal postId is authoritative. _id, array order and file hashes are not post identities.
         return new SourcePost(postId, 0, fields, PostedAt(entry), Text(entry, "subject"), Text(entry, "name"),
