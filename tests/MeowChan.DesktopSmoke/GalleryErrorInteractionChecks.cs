@@ -104,9 +104,10 @@ internal static partial class GalleryPlaybackFeatureChecks
             if (failures)
             {
                 await CheckActualMediaUnavailableAsync(owner, directory);
+                GalleryEntry still = image ?? await ImageAsync(directory, "shell-filmstrip-image", SKColors.DarkSlateBlue);
                 // Genuine shell/session IO and reader-return paths, not SetNotice stand-ins.
                 foreach (bool paused in new[] { false, true })
-                    await CheckShellFailureAndReaderReturnAsync(owner, clip!, paused);
+                    await CheckShellFailureAndReaderReturnAsync(owner, clip!, still, paused);
             }
         }
         finally { traceTimer?.Change(Timeout.Infinite, Timeout.Infinite); FlushTrace(); Directory.Delete(directory, recursive: true); }
@@ -255,7 +256,14 @@ internal static partial class GalleryPlaybackFeatureChecks
                         : WorkspaceMetrics.GalleryChromeGap;
                     Require(Math.Abs(context.Margin.Bottom - expected) < .01,
                         $"Context inherited the wrong root's footer inset: external={externalRoot}, postOverlay={postOverlay}, actual={context.Margin.Bottom}, expected={expected}.");
-                    if (!postOverlay && !externalRoot)
+                    if (postOverlay)
+                    {
+                        double contextBottom = context.TranslatePoint(new Point(0, context.Bounds.Height), footerRoot)!.Value.Y;
+                        double footerTop = footer.TranslatePoint(default, footerRoot)!.Value.Y;
+                        Require(Math.Abs(footerTop - contextBottom - WorkspaceMetrics.GalleryChromeGap) <= 1,
+                            $"Context over the picture did not clear its own footer: contextBottom={contextBottom:0.##}, footerTop={footerTop:0.##}.");
+                    }
+                    else if (!externalRoot)
                     {
                         double footerRight = footer.TranslatePoint(new Point(footer.Bounds.Width, 0), viewer)!.Value.X;
                         double contextLeft = context.TranslatePoint(default, viewer)!.Value.X;
@@ -559,7 +567,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         Console.WriteLine("SMOKE gallery-error actual failure PASS: missing verified asset, no false playback/automatic move, late notices rejected");
     }
 
-    private static async Task CheckShellFailureAndReaderReturnAsync(MainWindow owner, GalleryEntry clip, bool paused)
+    private static async Task CheckShellFailureAndReaderReturnAsync(MainWindow owner, GalleryEntry clip, GalleryEntry still, bool paused)
     {
         string profile = TemporaryWorkspacePaths.CreateDirectory("meowchan-gallery-shell-errors-");
         string language = Texts.Language;
@@ -573,7 +581,7 @@ internal static partial class GalleryPlaybackFeatureChecks
                 WorkspaceMode = "Advanced", ShowErrorNotifications = true, ShowWarningNotifications = true,
                 VideoAutoplay = true, VideoStartMuted = true, VideoVolume = 25,
                 GalleryPlaybackMode = "Manual", GalleryContextOpen = false,
-                GalleryOverlayControls = false, GalleryAutoHideControls = false
+                GalleryOverlayControls = false, GalleryAutoHideControls = false, GalleryFilmstrip = true
             }.SaveConfig(profile);
             await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
             await using MainWindow shell = new(host);
@@ -591,7 +599,7 @@ internal static partial class GalleryPlaybackFeatureChecks
                 ShellErrorStopTimers(shell);
                 await UntilAsync(() => host.PreferenceWriteCounts.Active == 0 && host.PreferenceWriteCounts.Pending == 0,
                     "Child shell startup preferences did not drain.");
-                await shell.OpenMediaGalleryLaidOutAsync([clip], clip.EntryKey).WaitAsync(Deadline);
+                await shell.OpenMediaGalleryLaidOutAsync([clip, still], clip.EntryKey).WaitAsync(Deadline);
                 GalleryViewer viewer = ShellErrorField<GalleryViewer>(shell, "_gallery");
                 GalleryVideoPlayer player = Player(viewer);
                 long? lastReadinessLog = null;
@@ -703,6 +711,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         Button context = Find<Button>(viewer, "GalleryToggleContext");
         await PresentForClickAsync(context);
         Click(context);
+        await CheckShellFooterGeometryAsync(shell, viewer, player, overlayRequested: false);
         layoutTrace.Record("before overlay");
         ToggleButton overlay = Find<ToggleButton>(viewer, "GalleryOverlayToggle");
         await PresentForClickAsync(overlay);
@@ -718,11 +727,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         Task raw = ShellErrorField<Task>(shell, "_galleryPreferenceWrite");
         await observed.WaitAsync(Deadline); // The UI observer catches; the actual writer must still fault.
         layoutTrace.Record("write observed");
-        await LayoutAsync(shell);
-        StackPanel shellFooter = Find<StackPanel>(viewer, "GalleryOverlayFooter");
-        Require(Find<Border>(viewer, "GalleryContext").Margin.Bottom ==
-            (!ErrorField<bool>(viewer, "_nativeOverlayActive") && shellFooter.IsVisible ? shellFooter.Bounds.Height + 8 : 0),
-            "Real shell docked context reserved space for a footer in the wrong layout root.");
+        await CheckShellFooterGeometryAsync(shell, viewer, player, overlayRequested: true);
         bool ioFailed = false;
         try { await raw.WaitAsync(Deadline); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ioFailed = true; }
@@ -769,6 +774,64 @@ internal static partial class GalleryPlaybackFeatureChecks
         await RequireShellNativeIntentAsync(player, intent, expected, "explicit retained-draft retry");
         RequireNoShellErrorPresentation(shell);
         Console.WriteLine($"SMOKE gallery-shell preferences PASS: {expected}, real settings.json IO fault, raw fault/draft retained, live intent unchanged, explicit retry durable");
+    }
+
+    private static async Task CheckShellFooterGeometryAsync(Window shell, GalleryViewer viewer,
+        GalleryVideoPlayer player, bool overlayRequested)
+    {
+        bool fallback = ErrorField<bool>(viewer, "_nativeOverlayFallback");
+        bool overlay = overlayRequested && !fallback;
+        StackPanel footer = ErrorField<StackPanel>(viewer, overlay ? "_overlayFooter" : "_dockStack");
+        Border context = Find<Border>(viewer, "GalleryContext");
+        Border tools = Find<Border>(viewer, "GalleryOverlayControls");
+        Control toolbar = Find<Control>(viewer, "GalleryToolbar");
+        Border info = Find<Border>(viewer, "GalleryOverlayInfo");
+        Control strip = viewer.Filmstrip;
+        Control transport = player.TransportControl;
+        Control[] surfaces = [footer, context, tools, toolbar, info, strip, transport];
+        await LayoutAsync(shell);
+        if (TopLevel.GetTopLevel(footer) is Window root && !ReferenceEquals(root, shell)) await LayoutAsync(root);
+        await UntilAsync(() => ReferenceEquals(strip.Parent, footer) && ReferenceEquals(tools.Parent, footer)
+            && ReferenceEquals(info.Parent, footer)
+            && (fallback ? player.IsVisualAncestorOf(transport) : footer.IsVisualAncestorOf(transport))
+            && surfaces.All(control => control.IsEffectivelyVisible
+                && control.IsAttachedToVisualTree() && control.Bounds.Width > 0 && control.Bounds.Height > 0),
+            $"Gallery footer or context did not settle: overlay={overlay}, fallback={fallback}.");
+        bool nativeFooter = overlay && ErrorField<bool>(viewer, "_nativeOverlayActive");
+        Require(TopLevel.GetTopLevel(footer) is Window footerRoot
+            && (nativeFooter ? viewer.OwnsOverlayWindow(footerRoot) : ReferenceEquals(footerRoot, shell)),
+            $"Gallery footer is in the wrong window: overlay={overlay}, native={nativeFooter}, fallback={fallback}.");
+
+        Rect InViewer(Control control) => control.TranslatePoint(default, viewer) is { } origin
+            ? new Rect(origin, control.Bounds.Size) : MediaInteractionSmokeHelpers.ScreenBoundsIn(control, viewer);
+        Rect footerRect = InViewer(footer), contextRect = InViewer(context), toolsRect = InViewer(tools),
+            toolbarRect = InViewer(toolbar), infoRect = InViewer(info), stripRect = InViewer(strip), transportRect = InViewer(transport);
+        const double tolerance = 1; // Layout rounding, including coordinates mapped from the native overlay window.
+        const double gap = WorkspaceMetrics.GalleryChromeGap;
+        bool Near(double actual, double expected) => Math.Abs(actual - expected) <= tolerance;
+        Require(Near(stripRect.Top - footerRect.Top, overlay || fallback ? gap : 0)
+            && (fallback ? transportRect.Bottom <= stripRect.Top + tolerance : stripRect.Bottom <= transportRect.Top + tolerance)
+            && transportRect.Bottom <= toolbarRect.Top + tolerance && toolsRect.Bottom <= infoRect.Top + tolerance
+            && (overlay || Near(toolsRect.Top, stripRect.Bottom)),
+            $"Gallery footer order or spacing changed: overlay={overlay}, fallback={fallback}, footer={footerRect}, "
+            + $"filmstrip={stripRect}, video={transportRect}, tools={toolsRect}, toolbar={toolbarRect}, info={infoRect}.");
+
+        if (viewer.IsContextOverPicture)
+        {
+            Require(contextRect.Bottom + gap <= footerRect.Top + tolerance,
+                $"Context over the picture did not clear the visible footer: context={contextRect}, footer={footerRect}.");
+        }
+        else
+        {
+            Grid body = ErrorField<Grid>(viewer, "_body");
+            Rect viewport = InViewer(Find<Grid>(viewer, "GalleryViewport"));
+            Require(ReferenceEquals(context.Parent, body) && Grid.GetRowSpan(context) == 3
+                && Near(InViewer(body).Bottom - contextRect.Bottom, gap)
+                && Near(contextRect.Left - viewport.Right, gap)
+                && footerRect.Right <= contextRect.Left + tolerance,
+                $"The docked context must span the body and clear the visible footer: context={contextRect}, "
+                + $"viewport={viewport}, footer={footerRect}, overlay={overlay}.");
+        }
     }
 
     private static async Task CheckRealShellReaderReturnAsync(MainWindow shell, GalleryViewer viewer,

@@ -106,9 +106,9 @@ internal static class ReaderStabilityChecks
         // geometry after a Loaded pass and again after Background settles.
         for (int index = 1; index < 168; index++) await Navigate(Key.Down, (1000 + index).ToString());
         for (int index = 166; index >= 0; index--) await Navigate(Key.Up, (1000 + index).ToString());
-        Require(posts.ItemsPanelRoot is VirtualizingStackPanel, "Reader navigation disabled virtualization.");
-        Require(posts.GetVisualDescendants().OfType<ListBoxItem>().Count() < 50,
-            "Mixed reader realized too many cards.");
+        Require(posts.ItemsPanelRoot is VirtualizingPanel, "Reader navigation disabled virtualization.");
+        int realized = posts.GetRealizedContainers().Count();
+        Require(realized is > 0 and < 50, $"Mixed reader realized {realized} cards after navigation.");
 
         ScrollViewer wheelTarget = posts.GetVisualDescendants().OfType<ScrollViewer>().First();
         using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))

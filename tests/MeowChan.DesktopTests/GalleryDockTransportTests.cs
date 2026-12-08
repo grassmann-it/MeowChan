@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
@@ -55,21 +56,19 @@ public sealed class GalleryDockTransportTests
     public void UnderABottomFilmstripTheToolsSurfaceFollowsTheBandWithoutAGap(bool fallback, bool infoFollows, double left, double top, double right, double bottom) =>
         Assert.Equal(new Thickness(left, top, right, bottom), GalleryTransportPlacement.DockMargin(fallback, infoFollows, filmstripAbove: true));
 
-    [Fact]
-    public void TheDockOrderIsFilmstripVideoBarToolsInfoAndOnlyTheFirstRowHasATopMargin()
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(false, true, 8)]
+    [InlineData(true, false, 8)]
+    public void TheBottomFilmstripUsesTheFirstRowOfTheActiveFooter(bool overlay, bool fallback, double top)
     {
-        string chrome = Source("Desktop/GalleryViewer.Chrome.cs"), viewer = Source("Desktop/GalleryViewer.cs"), filmstrip = Source("Desktop/GalleryViewer.Filmstrip.cs");
-        // The dock (GL1): the band is inserted first; the tools surface (_chrome, whose first row is the video bar, GL2) and the info follow.
-        Assert.Contains("MoveOverlayControlAt(_filmstrip, _dockStack, 0)", filmstrip);
-        int tools = viewer.IndexOf("_dockStack.Children.Add(_chrome);", StringComparison.Ordinal), info = viewer.IndexOf("_dockStack.Children.Add(_infoOverlay);", StringComparison.Ordinal);
-        Assert.True(tools > 0 && info > tools);
-        Assert.Contains("_chrome.Child = WithDockTransport(WithTaggingStrip(toolbar));", viewer);
-        // The band's top margin is the dock's first-row margin; the tools surface yields its own while the band heads the dock.
-        Assert.Contains("GalleryFilmstripPlan.Place(plan.FilmstripDock, overlay, show, tile, TopRowClearance, panelRight, _nativeOverlayFallback);", filmstrip);
-        Assert.Contains("bool headsDock = show && !mediaTab && !bottomBand && place.Host == GalleryFilmstripPlan.Host.Dock;", filmstrip);
-        Assert.Contains("_filmstripHeadsDock = headsDock; ApplyDockMargin();", filmstrip);
-        Assert.Equal(1, chrome.Split("_chrome.Margin =").Length - 1); // one place sets it
-        Assert.Contains("ApplyDockMargin();", chrome[chrome.IndexOf("internal void ApplyChrome", StringComparison.Ordinal)..]);
+        GalleryFilmstripPlan.Placement placement = GalleryFilmstripPlan.Place(GalleryFilmstripDock.Bottom,
+            overlay, show: true, tile: 56, topClearance: 48, panelRight: 240, transparencyFallback: fallback);
+        Assert.Equal(overlay ? GalleryFilmstripPlan.Host.OverlayFooter : GalleryFilmstripPlan.Host.Dock, placement.Host);
+        Assert.Equal(top, placement.Top);
+        Assert.Equal(0d, placement.Bottom);
+        Assert.Equal(0d, placement.PictureTopInset);
+        Assert.False(placement.PeeksAtTopEdge);
     }
 
     [Theory]
