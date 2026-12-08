@@ -118,10 +118,11 @@ public sealed class LightModeCoreContrastTests
     }
 
     [Theory]
-    [InlineData(ThemeTokenTheme.Dark)]
-    [InlineData(ThemeTokenTheme.Light)]
-    public void DesignTokensTertiaryTextMeetsWcagAaOnEveryElevationSurface(ThemeTokenTheme theme)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DesignTokensTertiaryTextMeetsWcagAaOnEveryElevationSurface(bool light)
     {
+        ThemeTokenTheme theme = light ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
         ElevationTokens elevation = DesignTokenCatalog.BuiltIn(theme).Elevation;
         string tertiary = ThemePalette.Hex(elevation.TextTertiary);
         foreach (ElevationLevel level in Enum.GetValues<ElevationLevel>())

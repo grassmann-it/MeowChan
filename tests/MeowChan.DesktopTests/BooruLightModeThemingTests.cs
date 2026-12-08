@@ -519,7 +519,7 @@ public sealed class BooruLightModeUiThemingTests
 
         BooruGalleryHitsDock dock = Assert.Single(view.GetVisualDescendants().OfType<BooruGalleryHitsDock>(), d => d.Name == "BooruGalleryHitsDock");
         BooruComponentDispatcher.WaitUntil(() => { Settle(window); return dock.RealizedCount > 0; }, "realized gallery hits");
-        Border cell = Assert.IsType<Border>(dock.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("booru-hit-cell")));
+        Border cell = dock.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("booru-hit-cell"));
         Panel cellPanel = Assert.IsType<Panel>(cell.Child);
         Border picture = Assert.IsType<Border>(cellPanel.Children[0]);
         Border current = Assert.IsType<Border>(cellPanel.Children[2]);

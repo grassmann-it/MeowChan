@@ -136,8 +136,15 @@ public sealed class BooruPageGeometryMatrixTests
                         Assert.True(bounds.Width > 0 && bounds.Height > 0, part);
                         Near(inputBounds.Height, bounds.Height, 0.5, part);
                         Near(inputBounds.Center.Y, bounds.Center.Y, 0.5, part);
-                        if (i > 0) Assert.True(row[i - 1].Bounds.Right <= bounds.Left + 0.5,
-                            $"{part}: {row[i - 1].Control.Name} {row[i - 1].Bounds} ↔ {bounds}");
+                        if (i > 0)
+                        {
+                            var (previousControl, previousBounds) = row[i - 1];
+                            bool joined = ReferenceEquals(previousControl.Parent, page.View.ViewToggle)
+                                && ReferenceEquals(control.Parent, page.View.ViewToggle);
+                            double overlap = joined ? page.View.ViewToggle.SegmentOverlap : 0;
+                            Assert.True(previousBounds.Right <= bounds.Left + overlap + 0.5,
+                                $"{part}: {previousControl.Name} {previousBounds} ↔ {bounds}");
+                        }
                         if (control is NavStepper)
                         {
                             TextBlock caption = Caption(control);

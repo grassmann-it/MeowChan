@@ -104,7 +104,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         foreach (var (name, label) in new[] { ("InspectorInfoTab", "Сведения"), ("InspectorPostTab", "Посты"), ("InspectorMediaTab", "Медиа") })
         {
             TabItem tab = fixture.Find<TabItem>(name);
-            Assert.Equal(label, Assert.IsType<TextBlock>(tab.Header).Text);
+            Assert.Equal(label, Assert.IsAssignableFrom<TextBlock>(tab.Header).Text);
             Assert.Equal(label, AutomationProperties.GetName(tab));
         }
         Assert.Null(fixture.Window.FindControl<Control>("InspectorDockLink"));

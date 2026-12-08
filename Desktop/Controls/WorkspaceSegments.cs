@@ -65,13 +65,14 @@ internal abstract class WorkspaceSegments : Grid
 
     protected ToggleButton SegmentAt(int index) => _buttons[index];
 
+    internal double SegmentOverlap => UseLayoutRounding
+        ? LayoutHelper.RoundLayoutValue(First.BorderThickness.Right, LayoutHelper.GetLayoutScale(this))
+        : First.BorderThickness.Right;
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        double overlap = First.BorderThickness.Right;
-        if (UseLayoutRounding)
-            overlap = LayoutHelper.RoundLayoutValue(overlap, LayoutHelper.GetLayoutScale(this));
         // Measure and arrange with the same rounded overlap at every seam.
-        Thickness join = new(-overlap, 0, 0, 0);
+        Thickness join = new(-SegmentOverlap, 0, 0, 0);
         for (int index = 1; index < _buttons.Length; index++) _buttons[index].Margin = join;
         return base.MeasureOverride(availableSize);
     }

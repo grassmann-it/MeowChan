@@ -226,6 +226,7 @@ internal sealed partial class BooruWorkbenchView
             double[] segmentText = Array.ConvertAll(segments, item => Math.Clamp(item.Label.NaturalWidth(h), 92, 130));
             double viewText = 0;
             foreach (double segment in segmentText) viewText += segment;
+            double viewOverlap = (segments.Length - 1) * _view._viewToggle.SegmentOverlap;
             double detailsText = Math.Clamp(_view._detailsLabel.NaturalWidth(h), 92, 134);
             double wideGap = page < TightGapPage ? WorkspaceTokens.Space(8) : ToolbarGroupGap;
 
@@ -242,7 +243,7 @@ internal sealed partial class BooruWorkbenchView
                 Refresh: h,
                 Navigation: navigation,
                 Chip: tier >= CompactTier ? 56 : 80,
-                View: tier >= IconViewTier ? 3 * h : viewText,
+                View: (tier >= IconViewTier ? segments.Length * h : viewText) - viewOverlap,
                 Details: tier >= IconDetailsTier ? h : detailsText,
                 Gap: tier >= CompactTier ? WorkspaceTokens.Space(8) : wideGap);
 

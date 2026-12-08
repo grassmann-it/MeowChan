@@ -25,7 +25,8 @@ public sealed class BooruPreviewLifetimeTests(ITestOutputHelper output)
         IdentityBodyFixture.CompareReaders(label, payload, limit, preview: true, sensitive: false, output: output);
 
         using IdentityBodyFixture body = new(payload);
-        using HttpClient transport = new(new BodyHandler(body, length, "IDENTITY"));
+        using BodyHandler handler = new(body, length, "IDENTITY");
+        using HttpClient transport = new(handler, disposeHandler: false);
         using BooruPreviewHttp previews = new(transport, Source());
         long start = Stopwatch.GetTimestamp();
         Task<byte[]?> pending = sample ? previews.LoadSampleAsync(MediaUri, limit, cacheBytes: 0) : previews.LoadAsync(MediaUri);
@@ -52,7 +53,8 @@ public sealed class BooruPreviewLifetimeTests(ITestOutputHelper output)
     {
         byte[] payload = ImageBytes(length);
         using IdentityBodyFixture body = new(payload);
-        using HttpClient transport = new(new BodyHandler(body, declared, encoding));
+        using BodyHandler handler = new(body, declared, encoding);
+        using HttpClient transport = new(handler, disposeHandler: false);
         using BooruPreviewHttp previews = new(transport, Source());
         int limit = sample ? 2 * MiB : MiB;
         Task<byte[]?> pending = sample ? previews.LoadSampleAsync(MediaUri, limit, cacheBytes: 0) : previews.LoadAsync(MediaUri);
@@ -73,7 +75,8 @@ public sealed class BooruPreviewLifetimeTests(ITestOutputHelper output)
         byte[] payload = ImageBytes(512);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using IdentityBodyFixture body = new(payload, release.Task, payload.Length);
-        using HttpClient transport = new(new BodyHandler(body, payload.Length));
+        using BodyHandler handler = new(body, payload.Length);
+        using HttpClient transport = new(handler, disposeHandler: false);
         using BooruPreviewHttp previews = new(transport, Source(), timeProvider: clock);
         using CancellationTokenSource caller = new();
         TimeSpan sampleDeadline = TimeSpan.FromSeconds(3);

@@ -157,7 +157,7 @@ public sealed class BooruFavoritesCatalogReadTests
             targets[index] = CreateSyntheticTarget(threads[index], index);
 
         MediaPerson person = new(Guid.NewGuid(), "Alex", null, []);
-        TagId tag;
+        PrivateMediaTagId tag;
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
             PrivateTagStore tagStore = new(profile, lease);
@@ -186,7 +186,7 @@ public sealed class BooruFavoritesCatalogReadTests
         Assert.True(personSnapshot.Carries(person.PersonId, new MediaTagSubject.Bound(old1002)));
         Assert.True(personSnapshot.Carries(person.PersonId, new MediaTagSubject.Bound(new1002)));
 
-        // Without an archive catalog at all, startup reconciliation still completes tag and person handovers via the conventional path.
+        // Startup creates an empty archive catalog for this profile. With no archived roots, reconciliation uses the conventional path.
         using TempDirectory noCatalogTemp = new();
         string noCatalogProfile = Path.Combine(noCatalogTemp.Path, "profile");
         string noCatalogDownloads = Path.Combine(noCatalogTemp.Path, "downloads");
@@ -197,7 +197,7 @@ public sealed class BooruFavoritesCatalogReadTests
         string offlineDir = StorageLayout.GetThreadDirectory(noCatalogDownloads, "4chan", "g", "777");
         (PrivateMediaTagTarget oldOffline, PrivateMediaTagTarget newOffline, _, _) = await WriteHandoverChainManifestAsync(
             offlineDir, offlineThread, "777", "m777", "777.png", PngBytes(7));
-        TagId offlineTag;
+        PrivateMediaTagId offlineTag;
         using (ProfileLease lease = ProfileLease.Acquire(noCatalogProfile))
         {
             PrivateTagStore tagStore = new(noCatalogProfile, lease);
@@ -211,7 +211,8 @@ public sealed class BooruFavoritesCatalogReadTests
         await using DesktopSessionHost noCatalogHost = new(noCatalogProfile, Array.Empty<IImageBoard>());
         await noCatalogHost.StartAsync().WaitAsync(Deadline);
         await noCatalogHost.MediaTagReconcileForTests.WaitAsync(Deadline);
-        Assert.Equal(0, noCatalogHost.ArchiveDirectoryBatchCallsForTests);
+        Assert.Equal(1, noCatalogHost.ArchiveDirectoryBatchCallsForTests);
+        Assert.Equal(1, noCatalogHost.ArchiveDirectoryBatchSelectsForTests);
         Assert.Equal(0, noCatalogHost.ArchiveDirectorySingleCallsForTests);
         Assert.Contains(noCatalogHost.GetPrivateTagSnapshot().Snapshot!.MediaAssignments,
             item => item.TagId == offlineTag && item.Target == newOffline);
@@ -245,7 +246,7 @@ public sealed class BooruFavoritesCatalogReadTests
         }
         await SeedArchiveThreadsAsync(profile, threads, recorded);
 
-        TagId tag;
+        PrivateMediaTagId tag;
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
             PrivateTagStore tagStore = new(profile, lease);
@@ -417,7 +418,7 @@ public sealed class BooruFavoritesCatalogReadTests
         Assert.Equal(new[] { archive2000.Key, archive2001.Key }, fallback.Available.Select(item => item.Key));
         Assert.Empty(fallback.Missing);
 
-        // 4. Missing archive catalog: archive favorites still resolve from the conventional thread directory.
+        // 4. Empty archive catalog after startup: favorites still resolve from the conventional thread directory.
         using TempDirectory missingCatalogTemp = new();
         string missingProfile = Path.Combine(missingCatalogTemp.Path, "profile");
         string missingDownloads = Path.Combine(missingCatalogTemp.Path, "downloads");
@@ -432,7 +433,8 @@ public sealed class BooruFavoritesCatalogReadTests
         await using DesktopSessionHost missingCatalogHost = new(missingProfile, Array.Empty<IImageBoard>());
         await missingCatalogHost.StartAsync().WaitAsync(Deadline);
         FavoriteResolutionSnapshot offlineResolved = await missingCatalogHost.ResolveFavoriteAssetsAsync([offlineFav]);
-        Assert.Equal(0, missingCatalogHost.ArchiveDirectoryBatchCallsForTests);
+        Assert.Equal(1, missingCatalogHost.ArchiveDirectoryBatchCallsForTests);
+        Assert.Equal(1, missingCatalogHost.ArchiveDirectoryBatchSelectsForTests);
         Assert.Equal(0, missingCatalogHost.ArchiveDirectorySingleCallsForTests);
         Assert.Equal(offlineFav.Key, Assert.Single(offlineResolved.Available).Key);
         Assert.Empty(offlineResolved.Missing);

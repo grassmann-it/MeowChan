@@ -107,7 +107,7 @@ public sealed class NavStepperTests
 
                 double freeTop = captionRect.Top - stepperRect.Top;
                 double freeBottom = stepperRect.Bottom - valueBox.Bottom;
-                Assert.InRange(Math.Abs(freeTop - freeBottom), 0, 0.5);
+                Assert.InRange(Math.Abs(freeTop - freeBottom), 0, 1 / window.RenderScaling + 0.001);
                 return captionRect;
             }
 

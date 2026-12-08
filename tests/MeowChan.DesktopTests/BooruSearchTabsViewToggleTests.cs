@@ -192,8 +192,9 @@ public sealed class BooruSearchTabsViewToggleTests
 
             void CheckGeometry()
             {
-                // booru-design-final 3.1: two chrome rows; row 2 carries the search and the result slots, the content starts at
-                // 84 DIP (76 compact) under the page's top edge.
+                // The narrow normal-density toolbar wraps its result controls to keep both stepper icons.
+                bool wraps = width == 800 && !compactDensity;
+                double row = height + 8;
                 Near(12, Bounds(Find<Control>("BooruPageToolbar")).Left);
                 Near(page.Bounds.Width - 12, Bounds(resultTools).Right);
                 Near(12, Bounds(view.Gallery.Stage).Left);
@@ -201,10 +202,10 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(Bounds(tabRow).Center.Y, Bounds(actions).Center.Y);
                 Assert.True(Bounds(tabRow).Right < Bounds(actions).Left);
                 Near(4 + height + 8 + height / 2, Bounds(input).Center.Y);
-                Near(4 + height + 8 + height / 2, Bounds(pages).Center.Y);
+                Near(4 + (wraps ? 2 : 1) * row + height / 2, Bounds(pages).Center.Y);
                 Near(Bounds(pages).Center.Y, Bounds(itemsStepper).Center.Y);
                 Near(Bounds(pages).Center.Y, Bounds(refresh).Center.Y);
-                Near(4 + 2 * (height + 8), Bounds(view.Gallery.Stage).Top);
+                Near(4 + (wraps ? 3 : 2) * row, Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - 12, Bounds(toggle).Right);
                 Assert.True(input.Bounds.Width >= (width < 1000 ? 96 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
                 // The mode is the first to move into the filter menu; only the widest page can keep it beside a long source name.
@@ -243,7 +244,8 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(itemsStepper.NaturalWidth(height) + 6 + pages.NaturalWidth(height), navigationSlot.Bounds.Width);
                 Near(Bounds(navigationSlot).Right, Bounds(pages).Right);
                 double groupGap = width < 1000 ? 8 : 16;
-                Near(6, Bounds(refresh).Left - Bounds(filter).Right);
+                if (wraps) Assert.True(Bounds(filter).Bottom < Bounds(refresh).Top);
+                else Near(6, Bounds(refresh).Left - Bounds(filter).Right);
                 Near(groupGap, Bounds(chipSlot).Left - Bounds(refresh).Right);
                 Near(groupGap, Bounds(navigationSlot).Left - Bounds(chipSlot).Right);
                 Near(groupGap, Bounds(view.ViewToggle).Left - Bounds(navigationSlot).Right);

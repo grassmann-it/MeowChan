@@ -296,7 +296,12 @@ public sealed class PostMediaView : Panel
         _largeSlots.Add(slot);
         Children.Insert(0, slot);
         slot.Refresh(_paused);
-        if (autoplay) StartCurrentMediaPlayback(fromPointer);
+        if (autoplay)
+            Dispatcher.UIThread.Post(() =>
+            {
+                // The video frame needs an arranged size and an effective viewport before it can admit playback.
+                if (ReferenceEquals(Large, slot)) StartCurrentMediaPlayback(fromPointer);
+            }, DispatcherPriority.Loaded);
     }
 
     private void StartCurrentMediaPlayback(bool fromPointer)
