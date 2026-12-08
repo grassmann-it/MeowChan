@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -24,12 +25,11 @@ internal abstract class NavStepper : Border
     };
     private readonly Grid _segments = new() { ColumnDefinitions = new("Auto,Auto,*,Auto") };
     private readonly Border _iconHost;
-    private readonly IconGlyph _icon;
-    protected readonly Border CenterHost;
-    protected readonly Grid ValueHost = new()
+    private readonly Border _iconDivider = new()
     {
-        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center
+        Classes = { "nav-stepper-divider" }, HorizontalAlignment = HorizontalAlignment.Right, IsHitTestVisible = false
     };
+    protected readonly Border CenterHost;
     private bool _showGroupIcon = true;
     private double _centerWidth = double.NaN;
 
@@ -41,31 +41,20 @@ internal abstract class NavStepper : Border
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
         AutomationProperties.SetAccessibilityView(_label, AccessibilityView.Raw);
 
-        _icon = new IconGlyph { Role = icon, SlotSize = WorkspaceMetrics.IconNormal, Classes = { "nav-stepper-glyph" } };
+        IconGlyph glyph = new() { Role = icon, SlotSize = WorkspaceMetrics.IconNormal, Classes = { "nav-stepper-glyph" } };
         _iconHost = new Border
         {
-            Classes = { "nav-stepper-icon" }, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Stretch,
+            Classes = { "nav-stepper-icon" },
             [!WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
-            Child = _icon
+            Child = new Panel { Children = { glyph, _iconDivider } }
         };
         AutomationProperties.SetAccessibilityView(_iconHost, AccessibilityView.Raw);
 
-        Previous = Arrow(previous, WorkspaceIcons.ChevronLeft, "segment-first");
-        Previous.Classes.Remove("segment-first");
-        Next = Arrow(next, WorkspaceIcons.ChevronRight, "segment-last");
+        Previous = Arrow(previous, WorkspaceIcons.ChevronLeft);
+        Next = Arrow(next, WorkspaceIcons.ChevronRight);
+        Next.Classes.Add("segment-last");
 
-        StackPanel stack = new()
-        {
-            Orientation = Orientation.Vertical, Spacing = 0,
-            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center,
-            Children = { _label, ValueHost }
-        };
-        CenterHost = new Border
-        {
-            Classes = { "nav-stepper-center" },
-            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-            Child = stack
-        };
+        CenterHost = new Border { Classes = { "nav-stepper-center" } };
 
         Grid.SetColumn(_iconHost, 0);
         Grid.SetColumn(Previous, 1);
@@ -122,6 +111,12 @@ internal abstract class NavStepper : Border
         if (change.Property == HeightProperty) SyncCompact(Height);
     }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _iconDivider.Width = DesignTokenContract.PhysicalHairlineDip(LayoutHelper.GetLayoutScale(this));
+        return base.MeasureOverride(availableSize);
+    }
+
     internal void PresentLabel(string label)
     {
         if (_label.Text != label)
@@ -146,14 +141,14 @@ internal abstract class NavStepper : Border
     internal double NaturalWidth(double height, double centerWidth, bool showGroupIcon) =>
         (showGroupIcon ? 3 : 2) * height + centerWidth;
 
-    protected static Button Arrow(string name, string icon, string segment)
+    private static Button Arrow(string name, string icon)
     {
         Button button = new()
         {
-            Name = name, Classes = { "icon-square", "subtle", "nav-stepper-arrow", segment },
+            Name = name, Classes = { "icon-square", "subtle", "nav-stepper-arrow" },
             [!WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
         };
-        button.Content = WorkspaceIcons.CreateChevron(icon);
+        button.Content = new IconGlyph { Role = icon, SlotSize = WorkspaceMetrics.IconNormal };
         IconButtons.Record(button, icon);
         AutomationProperties.SetAutomationId(button, name);
         ToolTip.SetShowOnDisabled(button, true);
@@ -183,6 +178,60 @@ internal abstract class NavStepper : Border
         reserve.IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(reserve, AccessibilityView.Raw);
         return reserve;
+    }
+
+    protected void SetValueContent(TextBlock reserve, TextBlock value, TextBox? editor = null) =>
+        CenterHost.Child = new TextStack(_label, reserve, value, editor);
+
+    private sealed class TextStack : Panel
+    {
+        private readonly TextBlock _caption;
+        private readonly TextBlock _value;
+        private readonly Border _readout;
+        private readonly TextBox? _editor;
+
+        internal TextStack(TextBlock caption, TextBlock reserve, TextBlock value, TextBox? editor)
+        {
+            _caption = caption;
+            _value = value;
+            _editor = editor;
+            _readout = new Border
+            {
+                // Reserve the same vertical space as the Page editor's focus border.
+                Padding = new Thickness(0, 1), Child = new Grid { Children = { reserve, value } }
+            };
+            Children.AddRange([caption, _readout]);
+            if (editor is not null) Children.Add(editor);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Size lineSpace = availableSize.WithHeight(double.PositiveInfinity);
+            _caption.Measure(lineSpace);
+            _readout.Measure(lineSpace);
+            _editor?.Measure(availableSize.WithHeight(_readout.DesiredSize.Height));
+            return new Size(Math.Max(_caption.DesiredSize.Width, _readout.DesiredSize.Width),
+                _caption.DesiredSize.Height + _readout.DesiredSize.Height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            double captionHeight = _caption.DesiredSize.Height;
+            double readoutHeight = _readout.DesiredSize.Height;
+            var typeface = new Typeface(_caption.FontFamily, _caption.FontStyle, _caption.FontWeight, _caption.FontStretch);
+            double captionCapTop = _caption.TextLayout.Baseline - TitleBarMonitorPanel.CapHeight(typeface, _caption.FontSize);
+            double valueBaseline = captionHeight + (readoutHeight - _value.DesiredSize.Height) / 2 + _value.TextLayout.Baseline;
+            // Align the cap-to-baseline span and keep the full caption line available for descenders.
+            double top = finalSize.Height / 2 - (captionCapTop + valueBaseline) / 2;
+            if (UseLayoutRounding) top = LayoutHelper.RoundLayoutValue(top, LayoutHelper.GetLayoutScale(this));
+            top = Math.Clamp(top, 0, Math.Max(0, finalSize.Height - captionHeight - readoutHeight));
+
+            _caption.Arrange(new Rect(0, top, finalSize.Width, captionHeight));
+            Rect valueSlot = new(0, top + captionHeight, finalSize.Width, readoutHeight);
+            _readout.Arrange(valueSlot);
+            _editor?.Arrange(valueSlot);
+            return finalSize;
+        }
     }
 }
 
@@ -216,7 +265,7 @@ internal sealed class PageStepper : NavStepper
         };
         AutomationProperties.SetAutomationId(Number, Number.Name);
 
-        ValueHost.Children.AddRange([_reserve, _display, Number]);
+        SetValueContent(_reserve, _display, Number);
 
         CenterHost.PointerPressed += (_, e) =>
         {
@@ -369,11 +418,7 @@ internal sealed class ItemStepper : NavStepper
         _value = ValueText(name + "Value");
         AutomationProperties.SetAutomationId(_value, _value.Name);
         AutomationProperties.SetLiveSetting(_value, AutomationLiveSetting.Off);
-        ValueHost.Children.Add(new Border
-        {
-            BorderThickness = new Thickness(0, 1), BorderBrush = Brushes.Transparent,
-            Child = new Grid { Children = { _reserve, _value } }
-        });
+        SetValueContent(_reserve, _value);
     }
 
     internal void Reserve(string maximum) => _reserve.Text = maximum;

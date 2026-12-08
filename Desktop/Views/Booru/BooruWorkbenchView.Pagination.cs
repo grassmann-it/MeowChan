@@ -45,7 +45,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly StackPanel _resultSlots = new() { Name = "BooruResultSlots", Orientation = Orientation.Horizontal };
     private readonly StackPanel _pager = new()
     {
-        Name = "BooruResultNavigation", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
+        Name = "BooruResultNavigation", Orientation = Orientation.Horizontal, Spacing = ToolbarGap,
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly PageStepper _pageStepper = new("Booru", PreviousName, NextName);

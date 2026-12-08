@@ -2212,12 +2212,19 @@
     </Style>
     <Style Selector="Border.nav-stepper-icon">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="0,0,1,0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" />
+    </Style>
+    <Style Selector="Border.nav-stepper-icon:pointerover:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource ButtonDefaultPointeroverBackground}" />
+    </Style>
+    <Style Selector="Border.nav-stepper-divider">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Border}" />
     </Style>
     <Style Selector="controls|IconGlyph.nav-stepper-glyph">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Border.nav-stepper-icon:pointerover:not(:disabled) controls|IconGlyph.nav-stepper-glyph">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Border.nav-stepper-center">
         <Setter Property="Background" Value="Transparent" />
