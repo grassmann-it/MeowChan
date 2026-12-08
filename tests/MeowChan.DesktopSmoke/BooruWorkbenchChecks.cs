@@ -163,7 +163,7 @@ internal static partial class BooruWorkbenchChecks
             await SettleAsync(owner);
             Require(text.Contains("Post #101", StringComparison.Ordinal), "Result card lacks the post number.");
             Require(AutomationProperties.GetName(FindById<Button>(page, BooruWorkbenchView.NextName)) == CommandCatalog.Label("pagination.next")
-                    && !FindById<TextBlock>(page, "BooruPageTotal").IsVisible,
+                    && FindById<PageStepper>(page, "BooruPageStepper").DisplayText == "1",
                 "The pager did not offer to load more when the last page was unknown.");
             Require(FindById<TextBox>(page, "BooruPageNumber").IsEffectivelyVisible && searchView.PagerLimits.PostsPerPage == 20,
                 "The unfiltered first page should use the default page size and show the page number inline.");

@@ -38,7 +38,7 @@ internal readonly record struct BooruPageJumpEvaluation(
 internal sealed partial class BooruWorkbenchView
 {
     internal const string RefreshSearchCommand = "booru.search.refresh";
-    private readonly Button _refresh = new() { Name = "BooruRefresh", Classes = { "icon-square" } };
+    private readonly Button _refresh = new() { Name = "BooruRefresh", Classes = { "bar-flat" } };
     private readonly Border _refreshSlot = new();
     private readonly Border _navigationSlot = new() { Name = "BooruNavigationSlot" };
     private readonly Border _viewSlot = new() { Name = "BooruViewSlot" };
@@ -50,6 +50,9 @@ internal sealed partial class BooruWorkbenchView
     };
     private readonly PageStepper _pageStepper = new("Booru", PreviousName, NextName);
     private readonly ItemStepper _itemStepper = new("BooruItemStepper", "BooruPreviousItem", "BooruNextItem");
+    private ContextMenuHost? _previousPageMenu;
+    private SearchMenuTarget? _previousPageMenuTarget;
+    private (string Page, string Item)? _pagerLabels;
     private PointerFocusReclaim? _inlineToolbarFocus;
     private bool _canPage;
 
@@ -111,7 +114,7 @@ internal sealed partial class BooruWorkbenchView
         _viewBar.VerticalAlignment = VerticalAlignment.Center;
         _viewSlot.Child = _viewBar;
         _refreshSlot.Child = _refresh;
-        _resultSlots.Children.AddRange([_refreshSlot, _selectionSlot, _navigationSlot, _viewSlot]);
+        _resultSlots.Children.AddRange([_selectionSlot, _navigationSlot, _viewSlot]);
         _inlineToolbarFocus = PointerFocusReclaim.Attach(_resultSlots, FocusGalleryStage);
     }
 
@@ -338,7 +341,10 @@ internal sealed partial class BooruWorkbenchView
     private void InitializePager()
     {
         _pageStepper.Step += delta => OpenActions.Start(() => GoToPageAsync(_model.Search.View.Page + delta), "booru.page.step");
-        _pageStepper.FirstRequested += () => OpenActions.Start(() => GoToPageAsync(1), "booru.page.first");
+        _previousPageMenu = new ContextMenuHost(_pageStepper.Previous, ComposePreviousPageMenu, () =>
+        {
+            if (_pageStepper.Previous.IsEffectivelyVisible) _pageStepper.Previous.Focus();
+        });
         _pageStepper.Jump += page => OpenActions.Start(() => GoToPageAsync(page), "booru.page.jump");
         _pageStepper.EvaluateJump = text =>
         {
@@ -358,8 +364,28 @@ internal sealed partial class BooruWorkbenchView
         _refresh[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
         _refresh.MinHeight = _refresh.MinWidth = 0;
         _refresh.Padding = default;
+        _refresh.HorizontalContentAlignment = HorizontalAlignment.Center;
+        _refresh.VerticalContentAlignment = VerticalAlignment.Center;
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Tunnel);
         KeyDown += OnResultToolsKeyDown;
+    }
+
+    private ContextMenuBuilder? ComposePreviousPageMenu()
+    {
+        if (!IsCurrentSearchSurface() || !_canPage) return null;
+        SearchMenuTarget target = CaptureSearchMenuTarget();
+        _previousPageMenuTarget = target;
+        BooruSearchView view = target.View;
+        bool CanFirst() => ReferenceEquals(_previousPageMenuTarget, target) && IsCurrentSearchMenuTarget(target)
+            && CanGoToPage(_model.Search.View, -1) && _model.Search.View.Page > 1;
+        string? reason = CanFirst() ? null
+            : _model.Search.IsPaused ? BooruText.SearchStatus(view, paused: true)
+            : view.Page <= 1 ? Texts.T("booru.toolbar.firstPage") : null;
+        return new ContextMenuBuilder()
+            .Named(Texts.T("booru.nav.page"))
+            .Item("booru.page.first", Texts.T("booru.toolbar.firstPage"),
+                () => OpenActions.Start(() => GoToPageAsync(1), "booru.page.first"),
+                availableWhen: CanFirst, reason: reason, icon: "corner-up-left");
     }
 
     internal static BooruPageJumpEvaluation EvaluateJump(string? text, BooruSearchView view)
@@ -452,6 +478,11 @@ internal sealed partial class BooruWorkbenchView
             if (GalleryResult(view)) FocusGalleryStage();
             else FocusSearchInput();
         }
+        if (_previousPageMenuTarget is { } previousTarget && !IsCurrentSearchMenuTarget(previousTarget))
+        {
+            _previousPageMenuTarget = null;
+            _previousPageMenu?.Close();
+        }
         _pageStepper.IsVisible = _canPage;
         _refresh.IsVisible = view.ExecutedQuery is not null || view.ExecutedPostId is not null;
         _refresh.IsEnabled = CanRefreshSearch(view);
@@ -461,21 +492,27 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_refresh, refresh);
         AutomationProperties.SetAcceleratorKey(_refresh, CommandCatalog.ShortcutTooltipDisplay(RefreshSearchCommand, "booru") ?? string.Empty);
 
-        _pageStepper.PresentLabel(Texts.T("booru.nav.page"));
-        string maximum = Config.BooruSearchPagesMaximum.ToString("N0", Texts.Culture);
-        _pageStepper.Reserve(maximum, Texts.T("booru.toolbar.pageTotal", maximum), "/" + maximum);
-        string? last = KnownLastPage(view)?.ToString("N0", Texts.Culture);
+        string pageLabel = Texts.T("booru.nav.page");
+        string itemLabel = Texts.T("booru.nav.item");
+        _pageStepper.PresentLabel(pageLabel);
+        _pageStepper.Reserve("999/999");
+        if (_pagerLabels != (pageLabel, itemLabel))
+        {
+            _pagerLabels = (pageLabel, itemLabel);
+            if (_searchHead.Parent is SearchHeaderLayout header) header.InvalidateMeasure();
+        }
+        int? knownLast = KnownLastPage(view);
+        string? last = knownLast?.ToString(Texts.Culture);
+        string? formattedLast = knownLast?.ToString("N0", Texts.Culture);
         string number = view.Page.ToString(Texts.Culture);
+        string description = formattedLast is null
+            ? Texts.T("booru.toolbar.page", number)
+            : Texts.T("booru.toolbar.pageOf", number, formattedLast);
         string fieldName = Texts.T("booru.nav.pageField");
-        if (_canPage)
-            fieldName += " · " + (last is null ? Texts.T("booru.toolbar.page", number) : Texts.T("booru.toolbar.pageOf", number, last));
-        _pageStepper.Present(number, last is null ? null : Texts.T("booru.toolbar.pageTotal", last), last is null ? null : "/" + last,
-            fieldName, _canPage ? Texts.T("booru.toolbar.pageNumberHint") : null);
+        if (_canPage) fieldName += " · " + description;
+        _pageStepper.Present(number, last, fieldName, _canPage ? Texts.T("booru.toolbar.pageNumberHint") : null, description);
         bool previous = CanGoToPage(view, -1), next = CanGoToPage(view, 1);
-        _pageStepper.First.IsEnabled = previous && view.Page > 1;
         string first = Texts.T("booru.toolbar.firstPage");
-        AutomationProperties.SetName(_pageStepper.First, first);
-        ToolTip.SetTip(_pageStepper.First, first);
         string? pause = _model.Search.IsPaused ? BooruText.SearchStatus(view, paused: true) : null;
         string? previousReason = previous ? null : pause ?? (view.Page == 1 ? first : null);
         string? nextReason = next ? null : view.PageLimitReached ? PageLimitText(view)
