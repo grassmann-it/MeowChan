@@ -592,15 +592,18 @@ public sealed partial class MediaPage : UserControl
                 (built, changed, providers) = (MediaLibrarySnapshot.Empty, !ReferenceEquals(displayed, MediaLibrarySnapshot.Empty), 0);
             }
             bool managedChanged = await managed;
-            if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
-            _progress = null;
-            if (archive != null)
+            using (PerformanceDiagnostics.Measure("media.page.dataCallback.publish"))
             {
-                _archiveIndexShown = usedArchive == null ? null : new(usedArchive);
-                _cacheWrite = archive.CacheWrite;
+                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                _progress = null;
+                if (archive != null)
+                {
+                    _archiveIndexShown = usedArchive == null ? null : new(usedArchive);
+                    _cacheWrite = archive.CacheWrite;
+                }
+                if (changed) SetSnapshot(built, providers);
+                if (changed || managedChanged) Present(keepView: true, background: archive != null);
             }
-            if (changed) SetSnapshot(built, providers);
-            if (changed || managedChanged) Present(keepView: true, background: archive != null);
             if (_cacheFile is { } file)
             {
                 long limit = CacheLimitBytes?.Invoke() ?? MediaLibraryIndexCache.DefaultLimitBytes;

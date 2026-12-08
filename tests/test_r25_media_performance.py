@@ -26,7 +26,10 @@ def step(report, name):
 
 
 def mark(marks, phase, outcome):
-    return next(item["OffsetMs"] for item in marks if item["Phase"] == phase and item["Outcome"] == outcome)
+    offsets = (item["OffsetMs"] for item in marks if item["Phase"] == phase and item["Outcome"] == outcome)
+    offset = next(offsets, None)
+    require(offset is not None, f"Missing timing mark {phase} ({outcome})")
+    return offset
 
 
 def read_run(path):
@@ -50,8 +53,8 @@ def read_run(path):
 
     ensure = span("media.host.ensure")
     attach = span("media.host.attach")
-    measure = next(item["OffsetMs"] for item in marks if item["Phase"] == "media.grid.measure"
-                   and item["Outcome"] == "begin" and item["OffsetMs"] >= click_returned)
+    after_click = [item for item in marks if item["OffsetMs"] >= click_returned]
+    measure = mark(after_click, "media.grid.measure", "begin")
     callbacks = [
         item["OffsetMs"] for item in marks
         if item["Phase"].startswith("media.page.dataCallback.") and item["Outcome"] == "begin"
@@ -77,7 +80,7 @@ def read_run(path):
     return report["at"], signature, load, metrics
 
 
-def check_runs(groups, output):
+def check_runs(groups, output, headers_reverted=False):
     summaries = {}
     seen = set()
     signature = None
@@ -106,8 +109,11 @@ def check_runs(groups, output):
 
     baseline, headers, after = (summaries[label] for label in ("baseline", "headers", "after"))
     failures = []
-    if baseline["first_tile_ms"] - headers["first_tile_ms"] < 40:
+    headers_met = baseline["first_tile_ms"] - headers["first_tile_ms"] >= 40
+    if not headers_met and not headers_reverted:
         failures.append("Header changes save less than 40 ms on first tile. Revert the header commit and measure C alone.")
+    if headers_met and headers_reverted:
+        failures.append("Header changes meet the 40 ms gate. Measure the combined revision.")
     for metric, limit in (("first_tile_ms", 500), ("first_thumbnail_ms", 750),
                           ("restore_ms", baseline["restore_ms"]), ("revisit_ms", baseline["revisit_ms"])):
         if after[metric] > limit:
@@ -120,5 +126,6 @@ if __name__ == "__main__":
     for label in ("baseline", "headers", "after"):
         parser.add_argument(f"--{label}", required=True, nargs=2, metavar=("SHA", "DIR"))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--headers-reverted", action="store_true", help="The after reports are from the build with A reverted.")
     args = parser.parse_args()
-    check_runs({label: getattr(args, label) for label in ("baseline", "headers", "after")}, args.output)
+    check_runs({label: getattr(args, label) for label in ("baseline", "headers", "after")}, args.output, args.headers_reverted)

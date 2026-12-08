@@ -37,7 +37,7 @@ public sealed partial class MediaPage
     private readonly TextBlock _selectionReason = new() { Name = "MediaSelectionReason", Classes = { "muted" }, IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.NoWrap,
         TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0) };
     private readonly StackPanel _selectionActions = new() { Name = "MediaSelectionActions", Orientation = Orientation.Horizontal, Spacing = ToolbarGap };
-    private readonly Grid _selectionRow = new() { Name = "MediaSelectionRow", ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = ToolbarGap };
+    private readonly Grid _selectionRow = new() { Name = "MediaSelectionRow", ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = ToolbarGap, IsVisible = false };
     private readonly Grid _selectionEnd = new()
     {
         Name = "MediaSelectionEnd", ColumnDefinitions = new("Auto,1,Auto"), VerticalAlignment = VerticalAlignment.Center
@@ -83,7 +83,6 @@ public sealed partial class MediaPage
         AutomationProperties.SetLiveSetting(_selectionReason, AutomationLiveSetting.Polite);
         // The action row exists only while something is selected: the counter and the actions share one line (the how-to is the tag action's tooltip).
         // It is as high as the summary line it replaces (Workspace.Size.Control, 32), so the grid does not move when the selection starts or ends.
-        _selectionRow.IsVisible = false;
         _selectionRow[!Layoutable.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.Control");
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
