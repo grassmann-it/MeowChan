@@ -15,6 +15,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
@@ -95,7 +96,7 @@ internal sealed class BottomDockHost : Decorator
             IsHitTestVisible = false,
             IsVisible = false
         };
-        _headerRule[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Border");
+        _headerRule[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Divider");
 
         // No outer ScrollViewer here: lists and media grids inside tab content must retain finite bounds and stay virtualized.
         // Using Border (Decorator) attaches lazily created tab content synchronously so FocusDock can enter it immediately.
@@ -125,7 +126,7 @@ internal sealed class BottomDockHost : Decorator
             Child = _dockGrid
         };
         _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
-        _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
+        _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Divider");
         Grid.SetRow(_dockFrame, DockRow);
 
         _grid.Children.Add(_mainSlot);
@@ -134,6 +135,8 @@ internal sealed class BottomDockHost : Decorator
 
         AddHandler(KeyDownEvent, OnHostTunnelKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnHostBubbleKeyDown, RoutingStrategies.Bubble);
+        ActualThemeVariantChanged += (_, _) => ApplyOverlayCornerRadius();
+        ThemeRuntime.FollowApplied(this, ApplyOverlayCornerRadius);
 
         RefreshText();
     }
@@ -731,10 +734,9 @@ internal sealed class BottomDockHost : Decorator
             Grid.SetRowSpan(_dockFrame, overlayOverMain ? 2 : 1);
             _dockFrame.VerticalAlignment = overlayOverMain ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
             _dockFrame.ZIndex = overlayOverMain ? 3 : 0;
-            _dockFrame.CornerRadius = overlayOverMain
-                ? new CornerRadius(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, 0) : default;
+            ApplyOverlayCornerRadius();
             _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(overlayOverMain ? "Workspace.Overlay" : "Workspace.Panel");
-            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension(overlayOverMain ? "Workspace.CardEdge" : "Workspace.Border");
+            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension(overlayOverMain ? "Workspace.CardEdge" : "Workspace.Divider");
             if (overlayOverMain) _dockFrame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
             else _dockFrame.ClearValue(Border.BoxShadowProperty);
         }
@@ -742,6 +744,17 @@ internal sealed class BottomDockHost : Decorator
         _dockFrame.BorderThickness = overlayOverMain ? new Thickness(1, 1, 1, 0)
             : plan.IsFull || plan.ShowsGrip ? default : new Thickness(0, 1, 0, 0);
         SyncOverlayReveal(overlayOverMain);
+    }
+
+    private void ApplyOverlayCornerRadius()
+    {
+        if (!_overlayFrameStyle)
+        {
+            _dockFrame.CornerRadius = default;
+            return;
+        }
+        double radius = DesignTokenRuntime.Current(ActualThemeVariant).Shape.OverlayDip;
+        _dockFrame.CornerRadius = new CornerRadius(radius, radius, 0, 0);
     }
 
     private void SyncOverlayReveal(bool isOverlay)

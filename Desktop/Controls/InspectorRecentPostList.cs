@@ -17,6 +17,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -212,6 +213,14 @@ internal sealed class InspectorRecentPostList : MountedListBox
     public InspectorRecentPostList()
     {
         VideoPosters = new(_previewGate);
+        Styles.Add(new Style(selector => selector.OfType<Border>().Class("inspector-nested-post"))
+        {
+            Setters = { new Setter(Border.BorderThicknessProperty, new Thickness(2, 0, 0, 0)) }
+        });
+        Styles.Add(new Style(selector => selector.Is<TopLevel>().Class("high-contrast").Descendant().OfType<Border>().Class("inspector-nested-post"))
+        {
+            Setters = { new Setter(Border.BorderThicknessProperty, new Thickness(2)) }
+        });
         AutoScrollToSelectedItem = false;
         ItemsPanel = new FuncTemplate<Panel?>(static () => new MountedStackPanel(56));
         ItemsSource = _items;
@@ -1019,7 +1028,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _nested[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
             _nested[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevated");
             _nested[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
-            _nested.BorderThickness = new Thickness(2, 0, 0, 0);
             _nestedMeta.Classes.Add("tnum");
             var nestedHeader = new Grid
             {

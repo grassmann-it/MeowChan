@@ -701,7 +701,7 @@ public sealed class PostMediaView : Panel
             Panel frame = new();
             if (entry.Kind == SavedMediaKind.Video)
             {
-                _field[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevated");
+                _field[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
                 _posterBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
                 frame.Children.Add(new Border { Background = _posterBrush, IsHitTestVisible = false });
                 _videoFacts = new TextBlock

@@ -6,6 +6,35 @@
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
         Title="MeowChan" TextOptions.TextRenderingMode="Antialias"
         TransparencyBackgroundFallback="{DynamicResource Workspace.Background}">
+    <Window.Styles>
+        <!-- Idle titlebar badges use the semantic SubtleText token instead of 0.55 opacity so Light mode, Mica/Acrylic and High Contrast keep WCAG AA contrast. -->
+        <Style Selector="StackPanel.titlebar-badge-idle">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.SubtleText}" />
+        </Style>
+        <Style Selector="Button.header-graph:pointerover StackPanel.titlebar-badge-idle">
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Text}" />
+        </Style>
+        <Style Selector="Border#DownloadsListHeader">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Divider}" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast Border#WorkspaceTitleBarFrame, :is(TopLevel).high-contrast Border#WorkspaceNavigation, :is(TopLevel).high-contrast Border#DownloadsListHeader">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        </Style>
+        <Style Selector="Border#MediaFocusHeaderStrip">
+            <Setter Property="Opacity" Value="0.7" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast Border#MediaFocusHeaderStrip">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="ProgressBar#InspectorProgressBar">
+            <Setter Property="Height" Value="2" />
+            <Setter Property="MaxHeight" Value="2" />
+        </Style>
+        <Style Selector=":is(TopLevel).high-contrast ProgressBar#InspectorProgressBar">
+            <Setter Property="Height" Value="4" />
+            <Setter Property="MaxHeight" Value="4" />
+        </Style>
+    </Window.Styles>
     <!-- Paint the complete allocated client root explicitly. Template/native decoration
          margins are outside this root and require separate native evidence.
          This does not change native frame geometry or normal restore behavior. -->
@@ -47,8 +76,8 @@
                                         UseLayoutRounding="False" TextOptions.BaselinePixelAlignment="Unaligned">
                                 <Button x:Name="TitleBarActiveDownloads" Classes="subtle header-graph" MinWidth="0"
                                         ToolTip.ShowOnDisabled="True" Click="OnDownloadsNavigationClick">
-                                    <StackPanel x:Name="TitleBarDownloadBadge" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
-                                                Opacity="0.55" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                    <StackPanel x:Name="TitleBarDownloadBadge" Classes="titlebar-badge-idle" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
+                                                IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                                         <controls:TitleBarCount x:Name="TitleBarDownloadCount" FontFamily="{DynamicResource Workspace.Font.UI}"
                                                                 FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
                                         <ContentControl x:Name="TitleBarDownloadIcon" VerticalAlignment="Center" />
@@ -56,8 +85,8 @@
                                 </Button>
                                 <Button x:Name="TitleBarProblems" Classes="subtle header-graph" MinWidth="0"
                                         ToolTip.ShowOnDisabled="True" Click="OnTitleBarProblemsClick">
-                                    <StackPanel x:Name="TitleBarProblemBadge" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
-                                                Opacity="0.55" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                    <StackPanel x:Name="TitleBarProblemBadge" Classes="titlebar-badge-idle" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
+                                                IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                                         <controls:TitleBarCount x:Name="TitleBarProblemCount" FontFamily="{DynamicResource Workspace.Font.UI}"
                                                                 FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
                                         <ContentControl x:Name="TitleBarProblemIcon" VerticalAlignment="Center" />
@@ -80,7 +109,7 @@
                                           TextOptions.BaselinePixelAlignment="Unaligned"
                                           Grid.IsSharedSizeScope="True" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                         <controls:IoGraph x:Name="TransferSpeedGraph" Source="NetworkIo" Width="128" MinWidth="120" Height="14" HistoryWindowSeconds="60" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
-                                                          Stroke="{DynamicResource Workspace.Accent}" SecondaryStroke="{DynamicResource Workspace.Accent}" Fill="{DynamicResource Workspace.AccentSurface}" />
+                                                          Stroke="{DynamicResource Workspace.Stats.Network}" SecondaryStroke="{DynamicResource Workspace.Stats.Network}" Fill="{DynamicResource Workspace.Stats.NetworkSurface}" />
                                         <Grid x:Name="TransferSpeedText" Grid.Column="1" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}" RowSpacing="0" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" SharedSizeGroup="HeaderIoLabel" />
@@ -91,12 +120,12 @@
                                             <TextBlock x:Name="TransferNetworkTitle" Grid.ColumnSpan="2" Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.HeaderMetricTitle}" FontWeight="SemiBold" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Network" />
                                             <Grid x:Name="TransferDownCell" Grid.Row="1" Background="Transparent" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                                 <TextBlock x:Name="TransferDownMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Caption}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Down" />
-                                                <controls:HeaderIoMarker x:Name="TransferDownMarker" Direction="NetworkDown" Stroke="{DynamicResource Workspace.Accent}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                                <controls:HeaderIoMarker x:Name="TransferDownMarker" Direction="NetworkDown" Stroke="{DynamicResource Workspace.Stats.Network}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                             </Grid>
                                             <TextBlock x:Name="TransferSpeedLabel" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
                                             <Grid x:Name="TransferUpCell" Grid.Row="2" Grid.Column="0" Background="Transparent" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                                 <TextBlock x:Name="TransferUpMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Caption}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Up" />
-                                                <controls:HeaderIoMarker x:Name="TransferUpMarker" Direction="NetworkUp" Stroke="{DynamicResource Workspace.Accent}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                                <controls:HeaderIoMarker x:Name="TransferUpMarker" Direction="NetworkUp" Stroke="{DynamicResource Workspace.Stats.Network}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                             </Grid>
                                             <TextBlock x:Name="TransferUploadLabel" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
                                         </Grid>
@@ -188,7 +217,7 @@
         </Border>
         <!-- Reveal the floating title bar at the top edge in fullscreen and media focus mode. -->
         <Border x:Name="MediaFocusHeaderStrip" Grid.RowSpan="2" Height="6" VerticalAlignment="Top" IsVisible="False" ZIndex="119"
-                Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0" Opacity="0.7" />
+                Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0" />
         <!-- Keep the opaque canvas outside the scrolling trees. Only the Settings page can expose material here. -->
         <Border x:Name="WorkspacePageBackdrop" Grid.Row="1" Background="{DynamicResource Workspace.Background}"
                 IsHitTestVisible="False" />
@@ -278,7 +307,8 @@
                         Classes="workspace-status workspace-warning-surface" IsVisible="False">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto"
                           ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                        <ContentControl x:Name="DownloadsDisabledSourceIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                        <ContentControl x:Name="DownloadsDisabledSourceIcon" VerticalAlignment="Center"
+                                        Foreground="{DynamicResource Workspace.Warning}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                         <TextBlock x:Name="DownloadsDisabledSourceText" AutomationProperties.AutomationId="DownloadsDisabledSourceText"
                                    Grid.Column="1" Classes="workspace-status-warning" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <Button x:Name="DownloadsDisabledSourceActivate" AutomationProperties.AutomationId="DownloadsDisabledSourceActivate"
@@ -296,7 +326,7 @@
                     <Grid RowDefinitions="Auto,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
                         <Border x:Name="DownloadsListHeader" Padding="8,4"
-                                BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,0,0,1">
+                                BorderThickness="0,0,0,1">
                             <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                                 <TabControl x:Name="DownloadsTabs" Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
                                     <TabItem x:Name="ThreadsTab" Header="Threads" />
@@ -553,6 +583,129 @@
                 <Border x:Name="WorkspaceInspector" Classes="toast-right-pane" Grid.Column="2" ClipToBounds="True">
                     <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,Auto,Auto,*">
+                        <Grid.Styles>
+                            <!-- Shared inspector metric & fact styles live at InspectorLayout so both thread info and DownloadsWatcherInspector receive them. -->
+                            <Style Selector="Border.inspector-info-metric">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
+                                <Setter Property="BorderThickness" Value="1" />
+                                <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
+                                <Setter Property="Padding" Value="12,8" />
+                            </Style>
+                            <Style Selector="Border.inspector-info-metric TextBlock.muted">
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.SubtleText}" />
+                            </Style>
+                            <!-- A count that opens its tab: the same tile, with the hover, press and focus feedback of a button. -->
+                            <Style Selector="Button.inspector-info-metric">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
+                                <Setter Property="BorderThickness" Value="1" />
+                                <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
+                                <Setter Property="Padding" Value="12,8" />
+                                <Setter Property="MinHeight" Value="0" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="VerticalContentAlignment" Value="Top" />
+                            </Style>
+                            <Style Selector="Button.inspector-info-metric:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.DividerStrong}" />
+                            </Style>
+                            <Style Selector="Button.inspector-info-metric:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
+                            </Style>
+                            <Style Selector="Button.inspector-info-metric:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+                                <Setter Property="BorderThickness" Value="2" />
+                            </Style>
+                            <Style Selector="Grid.inspector-info-fact">
+                                <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" />
+                            </Style>
+                            <Style Selector="TextBlock.inspector-info-label, Grid.inspector-info-source-label">
+                                <Setter Property="Width" Value="88" />
+                            </Style>
+                            <Style Selector="ScrollViewer.inspector-info-wide Grid.inspector-info-fact">
+                                <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.12}" />
+                            </Style>
+                            <Style Selector="ScrollViewer.inspector-info-wide TextBlock.inspector-info-label, ScrollViewer.inspector-info-wide Grid.inspector-info-source-label">
+                                <Setter Property="Width" Value="120" />
+                            </Style>
+                            <!-- Semantic status-pill overrides keep Watching/Paused/Error/Success/Neutral consistent over workspace-status-chip in Light, Dark and High Contrast. -->
+                            <Style Selector="Border.status-pill.status-neutral">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Neutral.Background}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Neutral.Border}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-neutral TextBlock, Border.status-pill.status-neutral SelectableTextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Neutral.Foreground}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-watching">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Watching.Background}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Watching.Border}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-watching TextBlock, Border.status-pill.status-watching SelectableTextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Watching.Foreground}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-paused">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Paused.Background}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-paused TextBlock, Border.status-pill.status-paused SelectableTextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Paused.Foreground}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-error">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Error.Background}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Error.Border}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-error TextBlock, Border.status-pill.status-error SelectableTextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Error.Foreground}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-success">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Success.Background}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Success.Border}" />
+                            </Style>
+                            <Style Selector="Border.status-pill.status-success TextBlock, Border.status-pill.status-success SelectableTextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Success.Foreground}" />
+                            </Style>
+                            <Style Selector="Button#InspectorProblemsChip">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Paused.Background}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
+                                <Setter Property="BorderThickness" Value="1" />
+                                <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
+                            </Style>
+                            <Style Selector="Button#InspectorProblemsChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
+                            </Style>
+                            <Style Selector="Button#InspectorProblemsChip:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Status.Paused.Background}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
+                                <Setter Property="BorderThickness" Value="2" />
+                            </Style>
+                            <Style Selector="Button#InspectorProblemsChip:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+                                <Setter Property="BorderThickness" Value="2" />
+                            </Style>
+                            <Style Selector="ListBox.inspector-recent-posts > ListBoxItem:pointerover">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+                            </Style>
+                            <Style Selector="ListBox.inspector-recent-posts > ListBoxItem:selected">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
+                            </Style>
+                            <Style Selector=":is(TopLevel).high-contrast Border.inspector-info-metric, :is(TopLevel).high-contrast Button.inspector-info-metric">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+                            </Style>
+                            <Style Selector=":is(TopLevel).high-contrast Border#InspectorPreviewHeader">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+                                <Setter Property="BorderThickness" Value="1" />
+                            </Style>
+                            <Style Selector=":is(TopLevel).high-contrast Border.inspector-nested-post">
+                                <Setter Property="BorderThickness" Value="2" />
+                            </Style>
+                            <Style Selector=":is(TopLevel).high-contrast ListBox.inspector-recent-posts > ListBoxItem:selected">
+                                <Setter Property="BorderThickness" Value="3,1,1,1" />
+                            </Style>
+                        </Grid.Styles>
                         <Grid x:Name="InspectorHeader" ColumnDefinitions="*,Auto" Margin="12,0,8,0" MinHeight="34"
                               AutomationProperties.Name="{Binding #InspectorHeading.Text}">
                             <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized visually-hidden" Text="Details" />
@@ -571,7 +724,7 @@
                                 <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
                                       VerticalAlignment="Top">
                                     <DockPanel x:Name="InspectorTitleRow" Grid.ColumnSpan="3" LastChildFill="True">
-                                        <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip" DockPanel.Dock="Right"
+                                        <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip status-pill status-neutral" DockPanel.Dock="Right"
                                                 MaxWidth="180" Margin="6,0,0,0" VerticalAlignment="Center">
                                             <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                                  HorizontalAlignment="Center" TextAlignment="Center"
@@ -591,8 +744,8 @@
                                             <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />
                                             <TextBlock x:Name="InspectorCondensedStatistics" Classes="workspace-meta tnum" TextAlignment="Right"
                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
-                                            <Button x:Name="InspectorProblemsChip" Classes="subtle" Padding="6,1" MinHeight="0"
-                                                    FontSize="{DynamicResource Workspace.Text.Meta}" Foreground="{DynamicResource Workspace.Warning}"
+                                            <Button x:Name="InspectorProblemsChip" Classes="subtle" Padding="8,2" MinHeight="0"
+                                                    FontSize="{DynamicResource Workspace.Text.Meta}" Foreground="{DynamicResource Workspace.Status.Paused.Foreground}"
                                                     Click="OnInspectorProblemsClick" IsVisible="False" />
                                         </controls:ShrinkRowPanel>
                                     </Panel>
@@ -649,12 +802,12 @@
                         </controls:WorkspaceEmptyState>
                         <StackPanel x:Name="InspectorMediaSection" Grid.Row="1" Margin="12,0"
                                     Spacing="{StaticResource Workspace.Space.4}">
-                            <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="2" MinHeight="0" MaxHeight="2" />
+                            <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" MinHeight="0" />
                         </StackPanel>
                         <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0"
                                 Background="{DynamicResource Workspace.Raised}"
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
-                            <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto" MinHeight="32">
+                            <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto" MinHeight="{DynamicResource Workspace.Size.Control}">
                                 <!-- Equal segments: every visible tab gets the same share of the row. -->
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
                                             HorizontalAlignment="Stretch" SelectedIndex="0">
@@ -681,7 +834,7 @@
                                         <TabItem.Header>
                                             <controls:ShrinkRowPanel Spacing="4">
                                                 <controls:TrimTipTextBlock x:Name="InspectorProblemsTabLabel" VerticalAlignment="Center" />
-                                                <Border Classes="workspace-status-chip workspace-status-warning" Padding="3,0" VerticalAlignment="Center">
+                                                <Border Classes="workspace-status-chip status-pill workspace-status-warning status-paused" Padding="4,0" VerticalAlignment="Center">
                                                     <TextBlock x:Name="InspectorProblemsTabCount" Classes="tnum" />
                                                 </Border>
                                             </controls:ShrinkRowPanel>
@@ -756,41 +909,6 @@
                             <Grid x:Name="InspectorPreviewContent">
                                 <ScrollViewer x:Name="InspectorInfoBody" HorizontalScrollBarVisibility="Disabled"
                                               VerticalScrollBarVisibility="Auto" IsVisible="False">
-                                    <ScrollViewer.Styles>
-                                        <Style Selector="Border.inspector-info-metric">
-                                            <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
-                                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
-                                            <Setter Property="Padding" Value="12,8" />
-                                        </Style>
-                                        <!-- A count that opens its tab: the same tile, with the hover and press feedback of a button. -->
-                                        <Style Selector="Button.inspector-info-metric">
-                                            <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
-                                            <Setter Property="BorderThickness" Value="0" />
-                                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
-                                            <Setter Property="Padding" Value="12,8" />
-                                            <Setter Property="MinHeight" Value="0" />
-                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                            <Setter Property="VerticalContentAlignment" Value="Top" />
-                                        </Style>
-                                        <Style Selector="Button.inspector-info-metric:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-                                            <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
-                                        </Style>
-                                        <Style Selector="Button.inspector-info-metric:pressed /template/ ContentPresenter#PART_ContentPresenter">
-                                            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-                                        </Style>
-                                        <Style Selector="Grid.inspector-info-fact">
-                                            <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" />
-                                        </Style>
-                                        <Style Selector="TextBlock.inspector-info-label, Grid.inspector-info-source-label">
-                                            <Setter Property="Width" Value="88" />
-                                        </Style>
-                                        <Style Selector="ScrollViewer.inspector-info-wide Grid.inspector-info-fact">
-                                            <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.12}" />
-                                        </Style>
-                                        <Style Selector="ScrollViewer.inspector-info-wide TextBlock.inspector-info-label, ScrollViewer.inspector-info-wide Grid.inspector-info-source-label">
-                                            <Setter Property="Width" Value="120" />
-                                        </Style>
-                                    </ScrollViewer.Styles>
                                     <StackPanel x:Name="InspectorInfoContent" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.12}">
                                         <Grid x:Name="InspectorThreadInfo" ColumnSpacing="{StaticResource Workspace.Space.8}"
                                               RowSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
@@ -842,8 +960,8 @@
                                                     <controls:MinLineWrapPanel AlignPairToEdges="True" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                                         <TextBlock x:Name="InspectorInfoWatchHeading" Classes="localized card-title" Tag="detail.infoWatchRules" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                         <controls:MinLineWrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}">
-                                                            <Button x:Name="InspectorInfoRules" Classes="subtle" Padding="8,2" MinHeight="24" Click="OnInspectorInfoRulesClick" />
-                                                            <Button x:Name="InspectorInfoWatchSettings" Classes="subtle" Padding="8,2" MinHeight="24" Click="OnInspectorInfoWatchSettingsClick" />
+                                                            <Button x:Name="InspectorInfoRules" Classes="subtle" Padding="8,2" MinHeight="{DynamicResource Workspace.Size.ControlCompact}" Click="OnInspectorInfoRulesClick" />
+                                                            <Button x:Name="InspectorInfoWatchSettings" Classes="subtle" Padding="8,2" MinHeight="{DynamicResource Workspace.Size.ControlCompact}" Click="OnInspectorInfoWatchSettingsClick" />
                                                         </controls:MinLineWrapPanel>
                                                     </controls:MinLineWrapPanel>
                                                     <StackPanel Spacing="{StaticResource Workspace.Space.4}">
@@ -921,7 +1039,7 @@
                                                 <controls:MinLineWrapPanel AlignPairToEdges="True" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                                     <TextBlock x:Name="InspectorInfoExcerptHeading" Classes="localized card-title" Tag="detail.infoOpeningPost"
                                                                TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                    <Button x:Name="InspectorInfoOpenPost" Classes="subtle" Padding="8,2" MinHeight="24" Click="OnInspectorInfoOpenPostClick" />
+                                                    <Button x:Name="InspectorInfoOpenPost" Classes="subtle" Padding="8,2" MinHeight="{DynamicResource Workspace.Size.ControlCompact}" Click="OnInspectorInfoOpenPostClick" />
                                                 </controls:MinLineWrapPanel>
                                                 <SelectableTextBlock x:Name="InspectorInfoExcerpt" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
                                                                      AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoExcerptHeading}" />
@@ -1124,7 +1242,7 @@
         <!-- Drop feedback only (MainWindow.DragDrop.cs). It is not hit-testable, so the control below
              stays the drop target and the routed drag events still bubble to WorkspaceRoot. -->
         <Grid x:Name="DropOverlay" Grid.RowSpan="3" ZIndex="150" IsVisible="False" IsHitTestVisible="False">
-            <Border Background="{DynamicResource Workspace.Background}" Opacity="0.82" />
+            <Border Background="{DynamicResource Workspace.OverlayScrim}" IsHitTestVisible="False" />
             <Border x:Name="DropOverlayCard" Classes="workspace-overlay" BorderThickness="2" BorderBrush="{DynamicResource Workspace.Accent}"
                     Padding="24,24" Margin="16" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
@@ -1148,7 +1266,7 @@
                     </controls:HeaderBar>
                     <ScrollViewer Grid.Row="1" Margin="16,0,16,16" Classes="InsetContent"
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="ShellHelpText" TextWrapping="Wrap" LineHeight="22" />
+                        <TextBlock x:Name="ShellHelpText" TextWrapping="Wrap" LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
                     </ScrollViewer>
                 </Grid>
             </Border>

@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
@@ -121,7 +122,7 @@ internal sealed class DockHost : Decorator
     {
         Border frame = new() { ClipToBounds = true, Name = $"Dock{edge}" };
         frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
-        frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
+        frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Divider");
         TextBlock label = new() { TextWrapping = TextWrapping.Wrap, Margin = new(WorkspaceMetrics.Space8) };
         Button close = new() { Name = $"Dock{edge}Close", HorizontalAlignment = HorizontalAlignment.Right };
         DockPanel content = new() { Margin = new(WorkspaceMetrics.Space4) };
@@ -211,7 +212,15 @@ internal sealed class DockHost : Decorator
         slot.Trigger.HorizontalAlignment = side && !rail ? horizontal : HorizontalAlignment.Center;
         slot.Trigger.VerticalAlignment = !side && !rail ? vertical : VerticalAlignment.Center;
         slot.Frame.ZIndex = pinned ? 0 : 2;
-        slot.Frame.CornerRadius = pinned ? default : new(WorkspaceMetrics.Space8);
+        if (pinned)
+        {
+            slot.Frame.ClearValue(Border.CornerRadiusProperty);
+            slot.Frame.CornerRadius = default;
+        }
+        else
+        {
+            slot.Frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Overlay");
+        }
         slot.Frame.BorderThickness = pinned ? default : new(1);
     }
 
@@ -342,6 +351,8 @@ internal sealed class DockHost : Decorator
                 VerticalAlignment = _sign > 0 ? VerticalAlignment.Bottom : VerticalAlignment.Top;
             }
             Template = new FuncControlTemplate<GridSplitter>((_, _) => new Border { Background = Brushes.Transparent });
+            ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+            ThemeRuntime.FollowApplied(this, InvalidateVisual);
         }
 
         protected override Type StyleKeyOverride => typeof(GridSplitter);
@@ -349,7 +360,9 @@ internal sealed class DockHost : Decorator
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            string token = IsFocused || IsPointerOver ? "Workspace.ControlBorder" : "Workspace.Border";
+            string token = IsFocused ? "Workspace.FocusRing"
+                : IsPointerOver ? "Workspace.DividerStrong"
+                : "Workspace.Divider";
             if (this.TryFindResource(token, ActualThemeVariant, out object? value) && value is IBrush brush)
             {
                 double thickness = IsFocused ? 2 : 1;

@@ -683,6 +683,11 @@ public partial class MainWindow
         InspectorStatusChip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
         InspectorStatusChip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);
         InspectorStatusChip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
+        InspectorStatusChip.Classes.Set("status-error", tone == InspectorStatusTone.Error);
+        InspectorStatusChip.Classes.Set("status-paused", tone == InspectorStatusTone.Warning);
+        InspectorStatusChip.Classes.Set("status-success", tone == InspectorStatusTone.Success);
+        InspectorStatusChip.Classes.Set("status-watching", tone == InspectorStatusTone.Accent);
+        InspectorStatusChip.Classes.Set("status-neutral", tone == InspectorStatusTone.Neutral);
     }
 
     private void OnWorkspaceThemeVariantChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();

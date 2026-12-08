@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Data;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -191,8 +192,18 @@ public sealed class TitleBarStatusTests : IDisposable
             Assert.True(status.IsEffectivelyVisible && active.IsEffectivelyVisible && problems.IsEffectivelyVisible);
             Assert.Equal("download", MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(fixture.Find<ContentControl>("TitleBarDownloadIcon").Content)));
             Assert.Equal("x-circle", MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(fixture.Find<ContentControl>("TitleBarProblemIcon").Content)));
-            Assert.Equal(0.55, ((Control)active.Content!).Opacity);
-            Assert.Equal(0.55, ((Control)problems.Content!).Opacity);
+            StackPanel activeBadge = Assert.IsType<StackPanel>(active.Content);
+            StackPanel problemBadge = Assert.IsType<StackPanel>(problems.Content);
+            Assert.Equal(1, activeBadge.Opacity);
+            Assert.Equal(1, problemBadge.Opacity);
+            Assert.Contains("titlebar-badge-idle", activeBadge.Classes);
+            Assert.Contains("titlebar-badge-idle", problemBadge.Classes);
+            Assert.True(window.TryFindResource("Workspace.SubtleText", window.ActualThemeVariant, out object? subtleResource));
+            Color subtle = Assert.IsAssignableFrom<ISolidColorBrush>(subtleResource).Color;
+            Assert.Equal(subtle, Assert.IsAssignableFrom<ISolidColorBrush>(TextElement.GetForeground(activeBadge)).Color);
+            Assert.Equal(subtle, Assert.IsAssignableFrom<ISolidColorBrush>(TextElement.GetForeground(problemBadge)).Color);
+            Assert.Equal(subtle, Assert.IsAssignableFrom<ISolidColorBrush>(activeCount.Foreground).Color);
+            Assert.Equal(subtle, Assert.IsAssignableFrom<ISolidColorBrush>(problemCount.Foreground).Color);
             Assert.True(BoundsIn(status, header).Right <= BoundsIn(rates, header).Left);
             Rect initialActive = BoundsIn(active, header), initialProblems = BoundsIn(problems, header), initialRates = BoundsIn(rates, header);
             foreach (int count in new[] { 1, 9, 99, 999, 1000, 0 })
@@ -226,8 +237,16 @@ public sealed class TitleBarStatusTests : IDisposable
                 AssertCounter(active, activeCount, "2", Texts.Count("footer.statistics.active.count", 2) + Environment.NewLine
                     + Texts.Count("footer.statistics.queued.count", 3));
                 AssertCounter(problems, problemCount, "1", Texts.Count("footer.statistics.problems.count", 1));
-                Assert.Equal(1, ((Control)active.Content!).Opacity);
-                Assert.Equal(1, ((Control)problems.Content!).Opacity);
+                Assert.Equal(1, activeBadge.Opacity);
+                Assert.Equal(1, problemBadge.Opacity);
+                Assert.DoesNotContain("titlebar-badge-idle", activeBadge.Classes);
+                Assert.DoesNotContain("titlebar-badge-idle", problemBadge.Classes);
+                Assert.Contains("has-problems", problems.Classes);
+                Assert.True(window.TryFindResource("Workspace.Warning", window.ActualThemeVariant, out object? warningResource));
+                Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(active.Foreground).Color,
+                    Assert.IsAssignableFrom<ISolidColorBrush>(activeCount.Foreground).Color);
+                Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(warningResource).Color,
+                    Assert.IsAssignableFrom<ISolidColorBrush>(problemCount.Foreground).Color);
                 Assert.Equal(initialRates, BoundsIn(rates, header));
                 Assert.False(progress.IsEffectivelyVisible);
 

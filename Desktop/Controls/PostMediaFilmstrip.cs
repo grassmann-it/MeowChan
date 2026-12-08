@@ -334,7 +334,7 @@ public sealed class PostMediaFilmstrip : ListBox
         {
             bool video = isVideoOf?.Invoke(index) == true;
             Border placeholder = new() { IsHitTestVisible = false };
-            placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
+            placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
             Image picture = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false, IsVisible = false };
             Grid content = new() { ClipToBounds = true };
             content.Children.Add(placeholder);
@@ -409,7 +409,7 @@ public sealed class PostMediaFilmstrip : ListBox
         {
             bool current = tile.Index == _current;
             tile.Frame.BorderThickness = new Thickness(current ? 2 : 1);
-            tile.Frame[!Border.BorderBrushProperty] = new DynamicResourceExtension(current ? "Workspace.Accent" : "Workspace.CardEdge");
+            tile.Frame[!Border.BorderBrushProperty] = new DynamicResourceExtension(current ? "Workspace.FocusRing" : "Workspace.CardEdge");
             tile.Item.Opacity = current ? 1 : 0.8;
         }
         int at = _current >= 0 && _current < _tiles.Count ? _current : -1;

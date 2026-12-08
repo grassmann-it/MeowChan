@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -31,9 +32,25 @@ public partial class MainWindow
     private readonly TextBlock _watcherCheckTitle = new() { Classes = { "card-title" } };
     private readonly TextBlock _watcherCheckStatus = new() { Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _watcherCheckNotice = new() { Name = "DownloadsWatcherCheckNotice", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _watcherRules = new() { Classes = { "subtle" }, MinHeight = 24, Padding = new Thickness(8, 2) };
-    private readonly Button _watcherSettings = new() { Classes = { "subtle" }, MinHeight = 24, Padding = new Thickness(8, 2) };
-    private readonly Button _watcherShowCheckFindings = new() { Name = "DownloadsWatcherShowCheckFindings", Classes = { "subtle" }, MinHeight = 24, Padding = new Thickness(8, 2) };
+    private readonly Button _watcherRules = new()
+    {
+        Classes = { "subtle" },
+        [!Button.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.ControlCompact"),
+        Padding = new Thickness(8, 2)
+    };
+    private readonly Button _watcherSettings = new()
+    {
+        Classes = { "subtle" },
+        [!Button.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.ControlCompact"),
+        Padding = new Thickness(8, 2)
+    };
+    private readonly Button _watcherShowCheckFindings = new()
+    {
+        Name = "DownloadsWatcherShowCheckFindings",
+        Classes = { "subtle" },
+        [!Button.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.ControlCompact"),
+        Padding = new Thickness(8, 2)
+    };
     private readonly (TextBlock Label, TextBlock Value)[] _watcherCheckMetrics = new (TextBlock, TextBlock)[5];
     private Border _watcherCheckCard = null!;
     private BooruWatcherCheckReportView? _presentedWatcherReport;
@@ -97,10 +114,18 @@ public partial class MainWindow
             : statusText + (selected.Next is null ? string.Empty : " · " + selected.Next));
         InspectorStatusChip.Classes.Set("workspace-status-success", false);
         bool active = selected.State is DownloadsWatcherFilter.Waiting or DownloadsWatcherFilter.Checking;
+        bool pausedOrRetry = selected.State == DownloadsWatcherFilter.Paused || retrying;
+        bool blockedState = selected.State == DownloadsWatcherFilter.Blocked && !retrying;
+        bool neutralState = !active && !pausedOrRetry && !blockedState;
         InspectorStatusChip.Classes.Set("workspace-status-active", active);
         InspectorStatusChip.Classes.Set("workspace-status-accent", active);
-        InspectorStatusChip.Classes.Set("workspace-status-warning", selected.State == DownloadsWatcherFilter.Paused || retrying);
-        InspectorStatusChip.Classes.Set("workspace-status-error", selected.State == DownloadsWatcherFilter.Blocked && !retrying);
+        InspectorStatusChip.Classes.Set("workspace-status-warning", pausedOrRetry);
+        InspectorStatusChip.Classes.Set("workspace-status-error", blockedState);
+        InspectorStatusChip.Classes.Set("status-success", false);
+        InspectorStatusChip.Classes.Set("status-watching", active);
+        InspectorStatusChip.Classes.Set("status-paused", pausedOrRetry);
+        InspectorStatusChip.Classes.Set("status-error", blockedState);
+        InspectorStatusChip.Classes.Set("status-neutral", neutralState);
         var face = new Typeface(InspectorStatus.FontFamily, InspectorStatus.FontStyle, InspectorStatus.FontWeight, InspectorStatus.FontStretch);
         InspectorStatus.MinWidth = Math.Min(96, Math.Ceiling(Enum.GetValues<DownloadsWatcherFilter>()
             .Where(state => state != DownloadsWatcherFilter.All)
@@ -228,7 +253,7 @@ public partial class MainWindow
             var value = new TextBlock { Name = "DownloadsWatcherCheckMetric" + i, Classes = { "tnum" } };
             _watcherCheckMetrics[i] = (label, value);
             AutomationProperties.SetLabeledBy(value, label);
-            checkMetrics.Children.Add(new Border { Classes = { "inspector-info-metric" }, Padding = new Thickness(6, 2),
+            checkMetrics.Children.Add(new Border { Classes = { "inspector-info-metric" }, Padding = new Thickness(8, 2),
                 Child = new StackPanel { Children = { value, label } } });
         }
         _watcherShowCheckFindings.HorizontalAlignment = HorizontalAlignment.Left;
@@ -319,7 +344,7 @@ public partial class MainWindow
         {
             _watcherCheckMetrics[i].Label.Text = Texts.T(keys[i]);
             _watcherCheckMetrics[i].Value.Text = Count(totals[i]);
-            _watcherCheckMetrics[i].Value.Opacity = totals[i] == 0 ? .55 : 1;
+            _watcherCheckMetrics[i].Value.Classes.Set("muted", totals[i] == 0);
         }
         _watcherCheckNotice.Text = row.Message is { Key: not "booru.ui.watcher.msg.checked" } message ? BooruText.Notice(message)
             : DownloadsWatcherProjection.CheckNotice(watcher, report, selected.Owner.Services.Clock.GetUtcNow()) is { } notice ? Texts.T(notice) : null;
