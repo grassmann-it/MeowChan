@@ -20,7 +20,6 @@ public sealed partial class MediaTilePanel
     private readonly MountedContainers _mounted;
     private int _mountedFirst = -1, _mountedLast = -1;
     private int? _focusedOutsideViewport;
-    private Size _mountedMeasureCell;
     private Size _mountedExtent;
     private bool _initialViewportReady, _initialViewportPosted;
 
@@ -55,7 +54,7 @@ public sealed partial class MediaTilePanel
     private Size MeasureMountedViewport(MountedListBox owner, Size cell)
     {
         int count = Items.Count;
-        if (count == 0) return default;
+        if (count == 0) return _mountedExtent = default;
 
         int lastRow = (count - 1) / Columns;
         Size extent = new(cell.Width * Columns, (lastRow + 1) * cell.Height);
@@ -64,45 +63,56 @@ public sealed partial class MediaTilePanel
         int first = Math.Min(lastRow, Math.Max(0, (int)((viewport.Top - buffer) / cell.Height))) * Columns;
         int bufferedLastRow = (int)((viewport.Bottom + buffer) / cell.Height);
         int last = bufferedLastRow >= lastRow ? count - 1 : (bufferedLastRow + 1) * Columns - 1;
+        bool staging = StageInitialMediaViewport && (!_initialViewportReady || _initialViewportPosted) && !_scrolling;
+        int bufferedFirst = first, bufferedLast = last;
+        if (staging)
+        {
+            // Start at the first visible row. Overscan should never take the
+            // first slice, especially at a restored position deep in the grid.
+            int visibleRow = Math.Clamp((int)(viewport.Top / cell.Height), 0, lastRow);
+            first = visibleRow * Columns;
+            int lastVisibleRow = Math.Clamp((int)Math.Ceiling(viewport.Bottom / cell.Height) - 1, visibleRow, lastRow);
+            last = viewport.Height > 0 ? Math.Min(count, (lastVisibleRow + 1) * Columns) - 1 : first;
+        }
 
         int? previousFocused = _focusedOutsideViewport;
-        _focusedOutsideViewport = _mounted.RecycleOutside(owner, _scrollAnchors, first, last);
+        _focusedOutsideViewport = _mounted.RecycleOutside(owner, _scrollAnchors, bufferedFirst, bufferedLast);
         if (_focusedOutsideViewport is int focused && focused != previousFocused
             && _mounted.At(focused) is ListBoxItem { Content: MediaLibraryTileView focusedView })
             focusedView.SetThumbnailSuppressed(true);
-        if (previousFocused is int returned && returned >= first && returned <= last
+        if (previousFocused is int returned && returned >= bufferedFirst && returned <= bufferedLast
             && _mounted.At(returned) is ListBoxItem { Content: MediaLibraryTileView returnedView })
             returnedView.SetThumbnailSuppressed(false);
 
-        bool cellChanged = _mountedMeasureCell != cell;
-        _mountedMeasureCell = cell;
-        bool staging = StageInitialMediaViewport && !_initialViewportReady && !_scrolling;
         long start = staging ? Stopwatch.GetTimestamp() : 0;
-        bool realized = false;
         int measuredLast = first - 1;
         for (int index = first; index <= last; index++)
         {
             Control? container = _mounted.At(index);
             if (container is null)
             {
-                if (staging && (_initialViewportPosted || realized && Stopwatch.GetElapsedTime(start) >= InitialMeasureBudget))
+                if (staging && index != first && (_initialViewportPosted || Stopwatch.GetElapsedTime(start) >= InitialMeasureBudget))
                 {
                     ScheduleInitialViewport();
                     break;
                 }
                 using var phase = StageInitialMediaViewport ? PerformanceDiagnostics.Measure("media.grid.container.realize", revision: index) : default;
                 container = _mounted.Realize(owner, index, Items[index]);
-                realized = true;
             }
             if (container is ListBoxItem { Content: MediaLibraryTileView view }) view.SetThumbnailSuppressed(false);
-            if (cellChanged || !container.IsMeasureValid) container.Measure(cell);
+            // Each container caches its own constraint, including containers
+            // retained across an incomplete pass or a viewport change.
+            container.Measure(cell);
             measuredLast = index;
         }
         _mountedFirst = measuredLast >= first ? first : -1;
         _mountedLast = measuredLast >= first ? measuredLast : -1;
-        if (staging && measuredLast == last && viewport.Height > 0) _initialViewportReady = true;
-        if (_focusedOutsideViewport is int retained && _mounted.At(retained) is { } focusedContainer
-            && (cellChanged || !focusedContainer.IsMeasureValid))
+        if (staging && measuredLast == last && viewport.Height > 0)
+        {
+            _initialViewportReady = true;
+            if (first != bufferedFirst || last != bufferedLast) ScheduleInitialViewport();
+        }
+        if (_focusedOutsideViewport is int retained && _mounted.At(retained) is { } focusedContainer)
             focusedContainer.Measure(cell);
 
         _mounted.Trim(owner.PoolVisible ? Columns : 0);
@@ -116,7 +126,7 @@ public sealed partial class MediaTilePanel
         Dispatcher.UIThread.Post(() =>
         {
             _initialViewportPosted = false;
-            if (this.IsAttachedToVisualTree() && IsEffectivelyVisible && !_initialViewportReady)
+            if (this.IsAttachedToVisualTree() && IsEffectivelyVisible)
                 InvalidateMeasure();
         }, DispatcherPriority.Background);
     }
@@ -142,6 +152,7 @@ public sealed partial class MediaTilePanel
         _mounted.Reset(owner, _scrollAnchors, reserve);
         _mountedFirst = _mountedLast = -1;
         _focusedOutsideViewport = null;
+        _initialViewportReady = false;
     }
 
     protected override void OnItemsControlChanged(ItemsControl? oldValue)
@@ -151,6 +162,7 @@ public sealed partial class MediaTilePanel
         _mounted.Detach(owner, Children);
         _mountedFirst = _mountedLast = -1;
         _focusedOutsideViewport = null;
+        _initialViewportReady = false;
     }
 
     protected override Control? ContainerFromIndex(int index) =>

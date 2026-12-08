@@ -7,9 +7,11 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -388,16 +390,20 @@ internal static class MediaScaleBenchmark
         await recorder.StepAsync("2 media cold", "navigate to first tile and thumbnail", async () =>
         {
             recorder.BeginUiSpan();
-            Stopwatch watch = Stopwatch.StartNew();
+            long startedAt = Stopwatch.GetTimestamp();
             PerformanceDiagnostics.Record("benchmark.media.cold", "click");
             double sync = Sync(() => navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            PerformanceDiagnostics.Record("benchmark.media.cold", "click-returned");
             page = window.MediaPageForTests ?? throw new InvalidOperationException("No media page.");
-            await UntilAsync(() => RealizedPresentTiles(page).Any(), Long, "first realized media tile");
-            double firstTileMs = watch.Elapsed.TotalMilliseconds;
-            PerformanceDiagnostics.Record("benchmark.media.cold", "tile-visible");
-            int firstBatchEntries = page.Snapshot?.Entries.Count ?? 0;
+            int firstBatchEntries = 0;
+            double firstTileMs = await ObserveVisibleLayoutAsync(page.Grid, () =>
+            {
+                if (!RealizedPresentTiles(page).Any()) return false;
+                firstBatchEntries = page.Snapshot?.Entries.Count ?? 0;
+                return true;
+            }, startedAt, "benchmark.media.cold", "tile-visible", Long);
             await UntilAsync(() => RealizedPresentTiles(page).Any(tile => tile.HasThumbnail), Long, "first decoded media tile");
-            double firstThumbnailMs = watch.Elapsed.TotalMilliseconds;
+            double firstThumbnailMs = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
             PerformanceDiagnostics.Record("benchmark.media.cold", "thumbnail-visible");
             bool tileTargetMet = recorder.Budget("mediaColdTile", firstTileMs < FirstViewBudgetMs);
             bool thumbnailTargetMet = recorder.Budget("mediaColdThumbnail", firstThumbnailMs < FirstViewBudgetMs);
@@ -441,6 +447,7 @@ internal static class MediaScaleBenchmark
         {
             double inputDispatchMs = 0, usableMs = 0;
             window.PropertyChanged += RecordRestoreProperty;
+            window.LayoutUpdated += RecordRestoreLayout;
             Stopwatch watch = Stopwatch.StartNew();
             PerformanceDiagnostics.Record("benchmark.media.restore", "restore-request");
             double sync;
@@ -456,13 +463,21 @@ internal static class MediaScaleBenchmark
                         || !ReferenceEquals(snapshot, page.Snapshot) || !ReferenceEquals(rows, page.Grid.ItemsSource)
                         || page.Grid.SelectedIndex != 0)
                         throw new InvalidOperationException("Restore lost the visible media index, rows or selection.");
-                    page.Grid.SelectedIndex = 1;
+                    if (page.Grid.ContainerFromIndex(0) is not ListBoxItem selected || !IsVisibleInWindow(selected, window)
+                        || !selected.Focus(NavigationMethod.Tab))
+                        throw new InvalidOperationException("The selected media row could not receive keyboard focus.");
+                    Key forward = page.Grid.FlowDirection == FlowDirection.RightToLeft ? Key.Left : Key.Right;
+                    selected.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = forward });
                     if (page.Grid.SelectedIndex != 1) throw new InvalidOperationException("The media grid did not accept selection.");
                     usableMs = watch.Elapsed.TotalMilliseconds;
                     PerformanceDiagnostics.Record("benchmark.media.restore", "selection-accepted");
                 }, DispatcherPriority.Input);
             }
-            finally { window.PropertyChanged -= RecordRestoreProperty; }
+            finally
+            {
+                window.PropertyChanged -= RecordRestoreProperty;
+                window.LayoutUpdated -= RecordRestoreLayout;
+            }
             return (sync, new { inputDispatchMs, usableMs, targetMs = RestoreBudgetMs,
                 targetMet = recorder.Budget("mediaRestoreSelection", usableMs < RestoreBudgetMs) });
 
@@ -473,6 +488,9 @@ internal static class MediaScaleBenchmark
                 else if (change.Property == TopLevel.ClientSizeProperty)
                     PerformanceDiagnostics.Record("benchmark.media.restore", "client-size");
             }
+
+            static void RecordRestoreLayout(object? sender, EventArgs e) =>
+                PerformanceDiagnostics.Record("benchmark.media.restore", "window-layout-updated");
         });
         await recorder.StepAsync("3 media restore", "verify unchanged index after background validation", async () =>
         {
@@ -517,14 +535,56 @@ internal static class MediaScaleBenchmark
             .Select(container => container.Presenter?.Child).OfType<MediaLibraryTileView>()
             .Where(tile => tile.IsEffectivelyVisible);
 
-    private static IEnumerable<MediaLibraryTileView> RealizedPresentTiles(MediaPage media) => RealizedTiles(media)
-        .Where(tile => tile.DataContext is MediaLibraryTileRow { Entry.Presence: MediaLibraryPresence.Present }
-            && tile.Bounds is { Width: > 0, Height: > 0 });
+    private static IEnumerable<MediaLibraryTileView> RealizedPresentTiles(MediaPage media) =>
+        TopLevel.GetTopLevel(media) is Window window
+            ? RealizedTiles(media).Where(tile => tile.DataContext is MediaLibraryTileRow { Entry.Presence: MediaLibraryPresence.Present }
+                && IsVisibleInWindow(tile, window))
+            : [];
+
+    private static bool IsVisibleInWindow(Control control, Window window)
+    {
+        if (!control.IsEffectivelyVisible || !control.IsArrangeValid || window.WindowState == WindowState.Minimized
+            || control.TranslatePoint(default, window) is not { } origin) return false;
+        Rect bounds = new Rect(origin, control.Bounds.Size).Intersect(new Rect(window.ClientSize));
+        foreach (Visual ancestor in control.GetVisualAncestors())
+        {
+            if (!ancestor.ClipToBounds && ancestor is not ScrollContentPresenter) continue;
+            if (ancestor.TranslatePoint(default, window) is not { } clipOrigin) return false;
+            bounds = bounds.Intersect(new Rect(clipOrigin, ancestor.Bounds.Size));
+        }
+        return bounds is { Width: > 0, Height: > 0 };
+    }
+
+    private static async Task<double> ObserveVisibleLayoutAsync(Control owner, Func<bool> visible, long startedAt,
+        string phase, string outcome, TimeSpan timeout)
+    {
+        TaskCompletionSource<double> seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        owner.LayoutUpdated += Observe;
+        try
+        {
+            Observe(owner, EventArgs.Empty);
+            return await seen.Task.WaitAsync(timeout);
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"Media scale: {phase}/{outcome} was not reached within {timeout}.", error);
+        }
+        finally { owner.LayoutUpdated -= Observe; }
+
+        void Observe(object? sender, EventArgs e)
+        {
+            if (seen.Task.IsCompleted || !visible()) return;
+            double elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+            PerformanceDiagnostics.Record(phase, outcome);
+            seen.TrySetResult(elapsed);
+        }
+    }
 
     private static ArchiveIndexSession BenchmarkIndex(string profile, Func<CancellationToken, Task<ArchiveReader>> open,
-        CancellationToken token, Func<string>? mediaRoot = null) => new(profile, open, mediaRoot ?? (() => profile),
+        CancellationToken token, Func<string>? mediaRoot = null, Action<CancellationToken>? beforeCacheBody = null) =>
+        new(profile, open, mediaRoot ?? (() => profile),
             () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
-                MediaLibraryIndexCache.DefaultThreadLimit), token);
+                MediaLibraryIndexCache.DefaultThreadLimit), token, beforeCacheBody: beforeCacheBody);
 
     private static async Task RunArchiveIndexIdleAsync(MainWindow window, Recorder recorder)
     {
@@ -690,16 +750,38 @@ internal static class MediaScaleBenchmark
         long restartStartedAt = 0;
         await recorder.StepAsync("5 archive index", "restart to archive list and media raster from disk", async () =>
         {
+            restartStartedAt = Stopwatch.GetTimestamp();
+            var (archiveMs, mediaMs, fullIndexMs) = await RestartAsync(restartStartedAt, holdCacheBody: false);
+            return (null, new { archiveMs, mediaMs, fullIndexMs, targetMs = FirstViewBudgetMs,
+                archiveTargetMet = recorder.Budget("archiveRestartList", archiveMs < FirstViewBudgetMs),
+                mediaTargetMet = recorder.Budget("archiveRestartMedia", mediaMs < FirstViewBudgetMs) });
+        });
+        recorder.Note("cacheRestartMilestones", recorder.CacheMilestones(restartStartedAt));
+
+        // The timed restart keeps normal disk contention. Independently hold
+        // the cache body and live catalog to verify what the prefix can show.
+        await SettleAsync();
+        long prefixProbeStartedAt = Stopwatch.GetTimestamp();
+        var (prefixArchiveMs, prefixMediaMs, prefixFullIndexMs) = await RestartAsync(prefixProbeStartedAt, holdCacheBody: true);
+        recorder.Note("cachePrefixProbe", new { archiveMs = prefixArchiveMs, mediaMs = prefixMediaMs,
+            fullIndexMs = prefixFullIndexMs, cache = recorder.CacheMilestones(prefixProbeStartedAt) });
+
+        async Task<(double ArchiveMs, double MediaMs, double FullIndexMs)> RestartAsync(long startedAt, bool holdCacheBody)
+        {
             using CancellationTokenSource windowLifetime = new();
             TaskCompletionSource releaseCatalog = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource? releaseBody = holdCacheBody ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
             async Task<ArchiveReader> GatedOpen(CancellationToken token)
             {
                 await releaseCatalog.Task.WaitAsync(token);
                 return await Open(token);
             }
-            restartStartedAt = Stopwatch.GetTimestamp();
-            PerformanceDiagnostics.Record("benchmark.archive.restart", "start");
-            ArchiveIndexSession restarted = BenchmarkIndex(profile, GatedOpen, windowLifetime.Token);
+            Action<CancellationToken>? beforeBody = null;
+            if (releaseBody is { } body)
+                beforeBody = token => body.Task.WaitAsync(token).GetAwaiter().GetResult();
+            string phase = holdCacheBody ? "benchmark.archive.restart.prefix" : "benchmark.archive.restart";
+            PerformanceDiagnostics.Record(phase, "start");
+            ArchiveIndexSession restarted = BenchmarkIndex(profile, GatedOpen, windowLifetime.Token, beforeCacheBody: beforeBody);
             ArchivePage archive;
             using (PerformanceDiagnostics.Measure("benchmark.archive.restart.archive-page"))
             {
@@ -714,29 +796,32 @@ internal static class MediaScaleBenchmark
             Grid.SetColumn(media, 1);
             panes.Children.Add(media);
             Window host = new() { Width = 1280, Height = 820, Content = panes, ShowInTaskbar = false };
+            Task<double> fullIndex = ObserveFullIndexAsync();
             try
             {
-                Task<double> fullIndex = ObserveFullIndexAsync();
                 using (PerformanceDiagnostics.Measure("benchmark.archive.restart.host-show"))
                     host.Show(owner);
-                PerformanceDiagnostics.Record("benchmark.archive.restart", "activate");
+                PerformanceDiagnostics.Record(phase, "activate");
                 Task list = archive.ActivateAsync();
                 Task raster = media.ActivateAsync();
-                Task<double> archiveShown = ObserveAsync(() => archive.FindControl<ListBox>("ArchiveThreads") is { IsEffectivelyVisible: true, ItemCount: > 0 }
-                    || archive.FindControl<DataGrid>("ArchiveThreadTable") is { IsEffectivelyVisible: true } table
-                        && table.ItemsSource?.Cast<object>().Any() == true,
-                    "archive rows from the snapshot", "archive-visible");
-                Task<double> mediaShown = ObserveAsync(() => media.Grid.IsEffectivelyVisible && RealizedPresentTiles(media).Any(),
-                    "media tiles from the snapshot", "media-visible");
+                Task<double> archiveShown = ObserveVisibleLayoutAsync(archive, () => archive.GetVisualDescendants()
+                    .OfType<Control>().Any(row => row is ListBoxItem or DataGridRow && row.DataContext is ArchiveThreadRow
+                        && IsVisibleInWindow(row, host)), startedAt, phase, "archive-visible", Short);
+                Task<double> mediaShown = ObserveVisibleLayoutAsync(media.Grid, () => RealizedPresentTiles(media).Any(),
+                    startedAt, phase, "media-visible", Short);
                 double[] observed = await Task.WhenAll(archiveShown, mediaShown);
-                double archiveMs = observed[0], mediaMs = observed[1];
+                if (releaseBody != null)
+                {
+                    if (fullIndex.IsCompleted || restarted.Current != null || media.Snapshot is not { Complete: false })
+                        throw new InvalidOperationException("The first archive row and media tile did not come from the verified cache prefix.");
+                    PerformanceDiagnostics.Record(phase, "cache-body-released");
+                    releaseBody.TrySetResult();
+                }
                 releaseCatalog.TrySetResult();
-                PerformanceDiagnostics.Record("benchmark.archive.restart", "live-catalog-released");
+                PerformanceDiagnostics.Record(phase, "live-catalog-released");
                 await Task.WhenAll(list, raster).WaitAsync(Long);
                 double fullIndexMs = await fullIndex.WaitAsync(Long);
-                return (null, new { archiveMs, mediaMs, fullIndexMs, targetMs = FirstViewBudgetMs,
-                    archiveTargetMet = recorder.Budget("archiveRestartList", archiveMs < FirstViewBudgetMs),
-                    mediaTargetMet = recorder.Budget("archiveRestartMedia", mediaMs < FirstViewBudgetMs) });
+                return (observed[0], observed[1], fullIndexMs);
             }
             finally
             {
@@ -744,27 +829,19 @@ internal static class MediaScaleBenchmark
                 windowLifetime.Cancel();
                 try { await restarted.DrainAsync(); }
                 catch (OperationCanceledException) { }
-            }
-
-            async Task<double> ObserveAsync(Func<bool> visible, string description, string outcome)
-            {
-                await UntilAsync(visible, Short, description);
-                double elapsed = Stopwatch.GetElapsedTime(restartStartedAt).TotalMilliseconds;
-                PerformanceDiagnostics.Record("benchmark.archive.restart", outcome);
-                return elapsed;
+                await ((Task)fullIndex).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
 
             async Task<double> ObserveFullIndexAsync()
             {
                 MediaLibrarySnapshot? loaded = await restarted.ReadAsync(windowLifetime.Token).ConfigureAwait(false);
-                double elapsed = Stopwatch.GetElapsedTime(restartStartedAt).TotalMilliseconds;
+                double elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
                 if (loaded is not { Complete: true, ArchiveThreads.Count: 800, Entries.Count: 50_000 })
                     throw new InvalidOperationException("The restarted archive did not publish the complete R25 index.");
-                PerformanceDiagnostics.Record("benchmark.archive.restart", "full-index-observed", value: loaded.Entries.Count);
+                PerformanceDiagnostics.Record(phase, "full-index-observed", value: loaded.Entries.Count);
                 return elapsed;
             }
-        });
-        recorder.Note("cacheRestartMilestones", recorder.CacheMilestones(restartStartedAt));
+        }
 
         await recorder.StepAsync("5 archive index", "reconcile five changed thread revisions", async () =>
         {
@@ -1196,6 +1273,43 @@ internal static class MediaScaleBenchmark
                 || item.Phase.Contains(".media.", StringComparison.Ordinal)
                 || item.Phase.Contains(".restore.", StringComparison.Ordinal));
 
+        private void AddMediaLayoutNotes(PerformanceEvent[] events)
+        {
+            PerformanceEvent? Mark(string phase, string outcome) =>
+                Array.Find(events, item => item.Phase == phase && item.Outcome == outcome);
+
+            PerformanceEvent[] UiEventsBetween(PerformanceEvent start, PerformanceEvent end) => events
+                .Where(item => item.Thread == start.Thread && item.Sequence >= start.Sequence && item.Sequence <= end.Sequence).ToArray();
+
+            const string cold = "benchmark.media.cold";
+            if (Mark(cold, "click") is { } click && Mark(cold, "tile-visible") is { } visible)
+            {
+                var realizations = UiEventsBetween(click, visible)
+                    .Where(item => item.Phase == "media.grid.container.realize" && item.Outcome == "end").ToArray();
+                PerformanceEvent? clickReturned = Mark(cold, "click-returned");
+                _notes["mediaColdGrid"] = new
+                {
+                    realizationsBeforeFirstTile = realizations.Length,
+                    realizationsDuringClick = clickReturned == null ? (int?)null
+                        : realizations.Count(item => item.Sequence <= clickReturned.Sequence),
+                    realizedIndices = realizations.Select(item => item.Revision).ToArray()
+                };
+            }
+
+            const string restore = "benchmark.media.restore";
+            if (Mark(restore, "restore-request") is { } request && Mark(restore, "input-dispatched") is { } input)
+            {
+                var beforeInput = UiEventsBetween(request, input);
+                _notes["mediaRestoreBeforeInput"] = new
+                {
+                    windowLayoutPasses = beforeInput.Count(item => item.Phase == restore && item.Outcome == "window-layout-updated"),
+                    phases = beforeInput.Where(item => item.Outcome == "end")
+                        .GroupBy(item => item.Phase, StringComparer.Ordinal)
+                        .ToDictionary(group => group.Key, SummarizePhase, StringComparer.Ordinal)
+                };
+            }
+        }
+
         internal void Write(MediaScaleTier tier, MediaScaleFixtureSummary? fixture, double seedMilliseconds)
         {
             if (tier == MediaScaleTier.R25)
@@ -1210,6 +1324,7 @@ internal static class MediaScaleBenchmark
             string[] budgetFailures = _budgets.Where(budget => !budget.Value).Select(budget => budget.Key).ToArray();
             if (tier == MediaScaleTier.R25) _notes["budgetStatus"] = budgetFailures.Length == 0 ? "met" : "exceeded";
             PerformanceSnapshot trace = _run.Snapshot();
+            if (tier == MediaScaleTier.R25) AddMediaLayoutNotes(trace.Events);
             TimingMark[]? timingMarks = tier == MediaScaleTier.R25
                 ? trace.Events.Where(IsMediaTimingMark).Select(item => new TimingMark(item.Phase, item.Outcome,
                     Stopwatch.GetElapsedTime(trace.StartedAt, item.Timestamp).TotalMilliseconds, item.Thread,
