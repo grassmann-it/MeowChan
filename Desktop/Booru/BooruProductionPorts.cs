@@ -967,9 +967,9 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (post is null || post.PreviewUrl is null || !string.Equals(post.SourceId, _sourceId, StringComparison.Ordinal))
-            return default;
+            return new(null, BooruPreviewFailure.Permanent);
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
-        if (operation == null) return default;
+        if (operation == null) return _availability.IsStopped ? new(null, BooruPreviewFailure.Permanent) : default;
         using MediaAuthorization authorization = new(this, post, operation.Token);
         try
         {

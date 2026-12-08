@@ -478,6 +478,7 @@ internal sealed partial class BooruWorkbenchView
             _bitmaps.Remove((post, previous), out CachedBitmap? obsolete);
             using (obsolete) BindPreviewBitmap(row, preview, limits);
         }
+        PruneBitmaps();
     }
 
     private Control CreateResultTile(BooruResultRowView row, ResultActions result)

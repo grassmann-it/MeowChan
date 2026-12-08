@@ -177,6 +177,7 @@ public sealed class BooruPreviewRestoreTests
             ContextGestures.Settle(window);
             Assert.True(scroll.Offset.Y > scroll.Viewport.Height);
             Assert.Equal(1, harness.Previews.Requests);
+            harness.Clock.Advance(TimeSpan.FromSeconds(Config.BooruPreviewBackoffSecondsDefault));
             scroll.Offset = default;
             ContextGestures.Settle(window);
             BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows[0].Preview == BooruPreviewState.Ready,
@@ -190,7 +191,7 @@ public sealed class BooruPreviewRestoreTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AFailedPreviewRetriesWhenTheTileBecomesVisibleAgain(bool corruptBytes)
+    public void AFailedPreviewRetriesOnVisibilityOnlyForATemporaryFailure(bool corruptBytes)
         => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -216,12 +217,22 @@ public sealed class BooruPreviewRestoreTests
 
             harness.Previews.OnPreviewAsync = null;
             harness.Previews.OnPreview = _ => BooruUiFixtures.Png(101);
+            harness.Clock.Advance(TimeSpan.FromSeconds(Config.BooruPreviewBackoffSecondsDefault));
             page.IsVisible = false;
+            ContextGestures.Settle(window);
             page.IsVisible = true;
+            ContextGestures.Settle(window);
+            if (corruptBytes)
+            {
+                Assert.Equal(BooruPreviewState.Unavailable, Assert.Single(page.Model.Search.View.Rows).Preview);
+                Assert.Equal(1, harness.Previews.Requests);
+                Assert.Single(harness.Search.Searches);
+                BooruComponentDispatcher.Wait(page.Model.Search.RefreshAsync());
+            }
             BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows is [{ Preview: BooruPreviewState.Ready }],
                 "the retried preview");
             Assert.Equal(2, harness.Previews.Requests);
-            Assert.Single(harness.Search.Searches);
+            Assert.Equal(corruptBytes ? 2 : 1, harness.Search.Searches.Count);
         }
         finally { window.Close(); }
     });
@@ -318,7 +329,7 @@ public sealed class BooruPreviewRestoreTests
     });
 
     [Fact]
-    public void TheResultViewerRetriesItsOwnFailedDecodeWhenReturningToThePost()
+    public void TheResultViewerKeepsItsOwnFailedDecodeUnavailableWhenReturningToThePost()
         => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -358,13 +369,15 @@ public sealed class BooruPreviewRestoreTests
 
             Navigate("Previous");
             Assert.Equal("101", popup.CurrentPostId);
+            harness.Clock.Advance(TimeSpan.FromMinutes(1));
             Navigate("Next");
-            BooruComponentDispatcher.WaitUntil(() => picture.Source is not null
-                && caption.Text?.Contains(Texts.T("booru.gallery.shown.preview"), StringComparison.Ordinal) == true,
-                "the repaired viewer picture after returning");
+            ContextGestures.Settle(popup);
             Assert.Equal("102", popup.CurrentPostId);
-            Assert.Same(repaired, page.Model.Search.View.Rows[1].PreviewBytes);
-            Assert.Equal(2, harness.Previews.Requests);
+            Assert.Equal(BooruPreviewState.Unavailable, page.Model.Search.View.Rows[1].Preview);
+            Assert.Null(page.Model.Search.View.Rows[1].PreviewBytes);
+            Assert.Null(picture.Source);
+            Assert.Contains(Texts.T("booru.ui.post.previewUnavailable"), caption.Text);
+            Assert.Equal(1, harness.Previews.Requests);
             Assert.Equal(0, harness.Search.Requests);
 
             void Navigate(string direction) => FindByName<Button>(popup, "BooruViewer" + direction)
@@ -432,6 +445,28 @@ public sealed class BooruPreviewRestoreTests
             releaseFirst.TrySetResult();
             releaseRefresh.TrySetResult();
         }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task PermanentHttpFailuresSurviveCacheReleaseAndRequireExplicitRefresh(HttpStatusCode status)
+    {
+        using PreviewTransport transport = new(status: count => count == 1 ? status : HttpStatusCode.OK);
+        using HttpClient client = new(transport, disposeHandler: false);
+        using BooruPreviewHttp previews = new(client, PreviewSource());
+        Uri url = new("https://cdn.donmai.us/180x180/101.jpg");
+
+        Assert.Equal(BooruPreviewFailure.Permanent, (await previews.LoadPreviewResultAsync(url, null, default)).Failure);
+        Assert.Equal(0, previews.ReleaseCachedBytes());
+        Assert.Null(await previews.LoadAsync(url));
+        Assert.Equal(1, transport.Requests);
+
+        BooruPreviewResult result = await previews.LoadPreviewResultAsync(url, new BooruPreviewRefresh(), default);
+        Assert.Equal(BooruPreviewFailure.None, result.Failure);
+        Assert.NotNull(result.Bytes);
+        Assert.Equal(2, transport.Requests);
     }
 
     [Fact]
@@ -528,7 +563,7 @@ public sealed class BooruPreviewRestoreTests
     }
 
     private sealed class PreviewTransport(Func<int, HttpContent>? content = null,
-        Func<int, CancellationToken, Task>? waitForReply = null) : HttpMessageHandler
+        Func<int, CancellationToken, Task>? waitForReply = null, Func<int, HttpStatusCode>? status = null) : HttpMessageHandler
     {
         private int _requests;
         internal int Requests => Volatile.Read(ref _requests);
@@ -538,7 +573,7 @@ public sealed class BooruPreviewRestoreTests
             cancellationToken.ThrowIfCancellationRequested();
             int requestNumber = Interlocked.Increment(ref _requests);
             if (waitForReply is not null) await waitForReply(requestNumber, cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(status?.Invoke(requestNumber) ?? HttpStatusCode.OK)
             {
                 RequestMessage = request,
                 Content = content?.Invoke(requestNumber) ?? new ByteArrayContent(BooruUiFixtures.Png(requestNumber))

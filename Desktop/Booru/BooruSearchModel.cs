@@ -34,6 +34,18 @@ internal readonly record struct BooruPagerLimits(int Pages, int PostsPerPage)
     }
 }
 
+internal readonly record struct BooruPreviewRetryLimits(int Retries, int BackoffSeconds)
+{
+    internal static BooruPreviewRetryLimits Default => new(Config.BooruPreviewRetriesDefault, Config.BooruPreviewBackoffSecondsDefault);
+
+    internal BooruPreviewRetryLimits Clamped() => new(
+        Math.Clamp(Retries, Config.BooruPreviewRetriesMinimum, Config.BooruPreviewRetriesMaximum),
+        Math.Clamp(BackoffSeconds, Config.BooruPreviewBackoffSecondsMinimum, Config.BooruPreviewBackoffSecondsMaximum));
+
+    internal TimeSpan Backoff(int earlierFailures) => TimeSpan.FromSeconds(Math.Min(Config.BooruPreviewBackoffSecondsMaximum,
+        BackoffSeconds * (1 << Math.Min(earlierFailures, Config.BooruPreviewRetriesMaximum))));
+}
+
 /// <summary>Immutable snapshot of the search tab. Views render it; tests assert on it.</summary>
 internal sealed record BooruSearchView(
     string ProviderId,
@@ -142,6 +154,7 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     internal BooruSearchView View { get { lock (_gate) return _view; } }
     internal Func<BooruPagerLimits> ReadPagerLimits { get; set; } = () => BooruPagerLimits.Default;
+    internal Func<BooruPreviewRetryLimits> ReadPreviewRetryLimits { get; set; } = () => BooruPreviewRetryLimits.Default;
 
     /// <summary>True while a provider pause is in force; the search is then refused locally, without a request.</summary>
     internal bool IsPaused => PauseEnd(View) is not null;
@@ -303,9 +316,9 @@ internal sealed partial class BooruSearchModel : IDisposable
         && !view.IsBusy && !view.RequiresAccount && PauseEnd(view) is null
         && (view.ExecutedQuery is not null || view.ExecutedPostId is not null);
 
-    internal Task RefreshAsync() => RepeatAsync(refresh: true, rememberSearch: false);
+    internal Task RefreshAsync(BooruResultRevision? expected = null) => RepeatAsync(refresh: true, rememberSearch: false, expected: expected);
 
-    private Task RepeatAsync(bool refresh, bool rememberSearch)
+    private Task RepeatAsync(bool refresh, bool rememberSearch, BooruResultRevision? expected = null)
     {
         string? query, postId;
         int page;
@@ -313,7 +326,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruResultRevision revision;
         lock (_gate)
         {
-            if (!CanRefresh(_view) || !refresh && !_view.CanRetry)
+            if (expected is { } current && current != _view.ResultRevision || !CanRefresh(_view) || !refresh && !_view.CanRetry)
                 return Task.CompletedTask;
             (query, postId, page) = (_view.ExecutedQuery, _view.ExecutedPostId, _view.Page);
             limits = _view.PagerLimits;
@@ -491,6 +504,9 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (index < 0) return false;
             BooruResultRowView row = _view.Rows[index];
             if (row.Preview is not (BooruPreviewState.Pending or BooruPreviewState.Unavailable)
+                || row.Preview == BooruPreviewState.Unavailable && row.PreviewRetryAt is null
+                || row.PreviewRetryAt > _clock.GetUtcNow()
+                || row.PreviewFailures > ReadPreviewRetryLimits().Clamped().Retries
                 || !row.MatchesLoadFilter(_view.LoadFilter) || row.Post.PreviewUrl is null
                 || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
             current = row.Post;
@@ -517,7 +533,8 @@ internal sealed partial class BooruSearchModel : IDisposable
             BooruResultRowView row = _view.Rows[index];
             if (BindingFor(_view)?.Previews is BooruHostPreviewPort host) host.ForgetPreview(row.Post, bytes);
             row.StoredPreview.Forget();
-            SetRow(index, row with { Preview = BooruPreviewState.Unavailable, PreviewBytes = null, StoredPreview = default });
+            SetRow(index, row with { Preview = BooruPreviewState.Unavailable, PreviewBytes = null,
+                PreviewRetryAt = null, StoredPreview = default });
         }
         RaiseChanged();
     }
@@ -550,43 +567,65 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruPreviewRefresh? refresh = null)
     {
         bool entered = false;
-        BooruPreviewResult result;
+        BooruPreviewResult result = default;
         try
         {
             await _previewSlots.WaitAsync(token).ConfigureAwait(false);
             entered = true;
             token.ThrowIfCancellationRequested();
-            if (!IsMediaAllowed(post)) return;
-            if (previews is BooruHostPreviewPort host)
-                result = await host.LoadPreviewResultAsync(post, refresh, token).ConfigureAwait(false);
-            else
+            if (IsMediaAllowed(post))
             {
-                byte[]? body = await previews.LoadPreviewAsync(post, token).ConfigureAwait(false);
-                result = new(body, body?.Length switch
+                if (previews is BooruHostPreviewPort host)
+                    result = await host.LoadPreviewResultAsync(post, refresh, token).ConfigureAwait(false);
+                else
                 {
-                    > BooruPreviewHttp.MaximumPreviewBytes => BooruPreviewFailure.ByteLimit,
-                    > 0 => BooruPreviewFailure.None,
-                    _ => BooruPreviewFailure.Unavailable
-                });
+                    byte[]? body = await previews.LoadPreviewAsync(post, token).ConfigureAwait(false);
+                    result = new(body, body?.Length switch
+                    {
+                        > BooruPreviewHttp.MaximumPreviewBytes => BooruPreviewFailure.ByteLimit,
+                        > 0 => BooruPreviewFailure.None,
+                        _ => BooruPreviewFailure.Transient
+                    });
+                }
             }
-            if (!IsMediaAllowed(post)) return;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         catch (OperationCanceledException) { result = default; }
-        catch (Exception exception) when (exception is not OutOfMemoryException) { result = new(null, BooruPreviewFailure.Unavailable); }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { result = new(null, BooruPreviewFailure.Transient); }
         finally { if (entered) _previewSlots.Release(); }
-        byte[]? bytes = result.Bytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } ? result.Bytes : null;
-        UpdateRow(id, post.PostId, row => row with
+        CompletePreview(id, post, result);
+    }
+
+    private void CompletePreview(long id, BooruPostView post, BooruPreviewResult result)
+    {
+        lock (_gate)
         {
-            Preview = result.Failure switch
+            if (id != _requestId || _disposed) return;
+            int index = _view.Rows.IndexWhere(row => row.Post.Identity == post.Identity);
+            if (index < 0 || _view.Rows[index] is not { Preview: BooruPreviewState.Loading } row) return;
+            if (row.Post.PreviewUrl != post.PreviewUrl || !IsMediaAllowed(row.Post)) result = default;
+            byte[]? bytes = result.Bytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } ? result.Bytes : null;
+            int failures = row.PreviewFailures;
+            DateTimeOffset? retryAt = result.RetryAt;
+            if (result.Failure == BooruPreviewFailure.Transient)
             {
-                BooruPreviewFailure.ByteLimit => BooruPreviewState.ByteLimit,
-                BooruPreviewFailure.Unavailable => BooruPreviewState.Unavailable,
-                _ => bytes != null ? BooruPreviewState.Ready : BooruPreviewState.Pending
-            },
-            PreviewBytes = bytes,
-            StoredPreview = default
-        });
+                retryAt = _clock.GetUtcNow() + ReadPreviewRetryLimits().Clamped().Backoff(failures);
+                failures++;
+            }
+            else if (bytes is not null) failures = 0;
+            SetRow(index, row with
+            {
+                Preview = result.Failure switch
+                {
+                    BooruPreviewFailure.ByteLimit => BooruPreviewState.ByteLimit,
+                    BooruPreviewFailure.Permanent or BooruPreviewFailure.Transient => BooruPreviewState.Unavailable,
+                    _ => bytes != null ? BooruPreviewState.Ready : BooruPreviewState.Pending
+                },
+                PreviewBytes = bytes, StoredPreview = default,
+                PreviewFailures = failures, PreviewRetryAt = retryAt
+            });
+        }
+        RaiseChanged();
     }
 
     private void OnLocalStatesChanged()
@@ -880,18 +919,6 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruLoadStatus.RefusalPending => BooruRowLoad.RefusalPending,
         _ => BooruRowLoad.Failed
     };
-
-    private void UpdateRow(long id, string postId, Func<BooruResultRowView, BooruResultRowView> update)
-    {
-        lock (_gate)
-        {
-            if (id != _requestId || _disposed) return;
-            int index = _view.Rows.IndexWhere(row => row.Post.PostId == postId);
-            if (index < 0 || !IsMediaAllowed(_view.Rows[index].Post)) return;
-            SetRow(index, update(_view.Rows[index]));
-        }
-        RaiseChanged();
-    }
 
     private void SetRow(int index, BooruResultRowView row) =>
         _view = _view with { Rows = _view.Rows.SetItem(index, row) };

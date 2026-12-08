@@ -152,6 +152,9 @@ internal sealed record BooruResultRowView(
 {
     internal BooruResultLocalState Local { get; init; }
     internal BooruPreviewBodies.Handle StoredPreview { get; init; }
+    // Keep retry eligibility when the in-memory tab snapshot is parked and restored.
+    internal int PreviewFailures { get; init; }
+    internal DateTimeOffset? PreviewRetryAt { get; init; }
     internal BooruLocalState LocalState => Local.State;
 
     internal bool MatchesLoadFilter(BooruLoadFilter filter) => filter switch

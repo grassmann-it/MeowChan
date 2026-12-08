@@ -1999,6 +1999,30 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruPreviewRetriesFieldLabel" Text="{Binding BooruPreviewRetriesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruPreviewRetriesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruPreviewRetriesInput" Value="{Binding BooruPreviewRetries, Mode=TwoWay}" Minimum="{Binding BooruPreviewRetriesMinimum}" Maximum="{Binding BooruPreviewRetriesMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruPreviewRetriesFieldLabel}" AutomationProperties.Name="{Binding BooruPreviewRetriesLabel}" AutomationProperties.HelpText="{Binding BooruPreviewRetriesHelp}" />
+                                <TextBlock x:Name="BooruPreviewRetriesInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruPreviewBackoffSecondsFieldLabel" Text="{Binding BooruPreviewBackoffSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruPreviewBackoffSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruPreviewBackoffSecondsInput" Value="{Binding BooruPreviewBackoffSeconds, Mode=TwoWay}" Minimum="{Binding BooruPreviewBackoffSecondsMinimum}" Maximum="{Binding BooruPreviewBackoffSecondsMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruPreviewBackoffSecondsFieldLabel}" AutomationProperties.Name="{Binding BooruPreviewBackoffSecondsLabel}" AutomationProperties.HelpText="{Binding BooruPreviewBackoffSecondsHelp}" />
+                                <TextBlock x:Name="BooruPreviewBackoffSecondsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruLocalTagSuggestionCountFieldLabel" Text="{Binding BooruLocalTagSuggestionCountLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruLocalTagSuggestionCountHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

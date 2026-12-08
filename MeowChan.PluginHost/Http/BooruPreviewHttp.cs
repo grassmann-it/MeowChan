@@ -7,10 +7,11 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Http;
 
-internal enum BooruPreviewFailure { None, Unavailable, ByteLimit }
+internal enum BooruPreviewFailure { Deferred, None, Transient, Permanent, ByteLimit }
 
-/// <summary>Preview delivery. An empty result without failure was deferred.</summary>
-internal readonly record struct BooruPreviewResult(byte[]? Bytes, BooruPreviewFailure Failure = BooruPreviewFailure.None);
+/// <summary>Preview delivery. A default result was deferred.</summary>
+internal readonly record struct BooruPreviewResult(byte[]? Bytes, BooruPreviewFailure Failure = BooruPreviewFailure.None,
+    DateTimeOffset? RetryAt = null);
 
 /// <summary>One explicit refresh can encounter the same preview URL in several result rows.</summary>
 internal sealed class BooruPreviewRefresh
@@ -66,6 +67,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
     internal BooruPreviewBodies PreviewBodies => SharedPreviewBodies ?? _localBodies;
     private readonly Dictionary<string, LinkedListNode<CachedMedia>> _cache = new(StringComparer.Ordinal);
     private readonly LinkedList<CachedMedia> _order = new();
+    private readonly OrderedDictionary<string, BooruPreviewFailure> _failedPreviews = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Inflight> _inflight = new(StringComparer.Ordinal);
     // Keep URL versions only while callers are using them. A retired transfer may still finish after its callers leave.
     private readonly Dictionary<string, PreviewVersion> _activePreviews = new(StringComparer.Ordinal);
@@ -172,6 +174,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             Interlocked.Increment(ref _accessRevision);
             ClearPreviews();
+            _failedPreviews.Clear();
             ClearSamples();
             retired = [.. _inflight.Values];
             _inflight.Clear();
@@ -199,7 +202,8 @@ public sealed partial class BooruPreviewHttp : IDisposable
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_disposed || !IsAllowed(url) || HasForbiddenTransportDefaults()) return default;
+        if (_disposed) return default;
+        if (!IsAllowed(url) || HasForbiddenTransportDefaults()) return new(null, BooruPreviewFailure.Permanent);
         string key = url!.AbsoluteUri;
         long revision;
         long version;
@@ -209,12 +213,20 @@ public sealed partial class BooruPreviewHttp : IDisposable
             if (_disposed) return default;
             revision = AccessRevision;
             bool startsVersion = refresh?.StartsVersion(this, revision, key) == true;
-            if (!startsVersion && TryGetCached(key, revision, out byte[]? cached)) return new(cached);
+            if (!startsVersion)
+            {
+                if (TryGetCached(key, revision, out byte[]? cached)) return new(cached);
+                if (_failedPreviews.TryGetValue(key, out BooruPreviewFailure failure)) return new(null, failure);
+            }
             if (!_activePreviews.TryGetValue(key, out active!))
                 _activePreviews.Add(key, active = new PreviewVersion { Number = ++_previewVersion });
             else if (startsVersion)
                 active.Number = ++_previewVersion;
-            if (startsVersion) ForgetPreview(key);
+            if (startsVersion)
+            {
+                ForgetPreview(key);
+                _failedPreviews.Remove(key);
+            }
             version = active.Number;
             active.Callers++;
         }
@@ -242,7 +254,18 @@ public sealed partial class BooruPreviewHttp : IDisposable
     {
         lock (_cacheSync)
             if (_cache.TryGetValue(url.AbsoluteUri, out var node) && ReferenceEquals(node.Value.Body.Read(), bytes))
+            {
                 ForgetPreview(url.AbsoluteUri);
+                RememberFailure(url.AbsoluteUri, BooruPreviewFailure.Permanent);
+            }
+    }
+
+    // Call while holding _cacheSync. These entries do not own preview bytes and survive a bitmap/cache release.
+    private void RememberFailure(string key, BooruPreviewFailure failure)
+    {
+        if (_failedPreviews.ContainsKey(key)) return;
+        if (_failedPreviews.Count == MaximumCachedPreviews) _failedPreviews.RemoveAt(0);
+        _failedPreviews.Add(key, failure);
     }
 
     private void ForgetPreview(string key)
@@ -261,20 +284,25 @@ public sealed partial class BooruPreviewHttp : IDisposable
             {
                 if (!IsCurrentPreview(key, revision, version)) return null;
                 if (TryGetCached(key, revision, out byte[]? cached)) return new BooruPreviewResult(cached);
+                if (_failedPreviews.TryGetValue(key, out BooruPreviewFailure failure)) return new BooruPreviewResult(null, failure);
             }
             using CancellationTokenSource deadline = new(ResponseTimeout, _clock);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-            (byte[]? bytes, DateTimeOffset freshUntil, bool byteLimit) =
+            (BooruPreviewResult result, DateTimeOffset freshUntil) =
                 await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (bytes != null) Remember(key, bytes, freshUntil, revision, version);
-            return new BooruPreviewResult(bytes, byteLimit ? BooruPreviewFailure.ByteLimit
-                : bytes is null ? BooruPreviewFailure.Unavailable : BooruPreviewFailure.None);
+            if (result.Bytes is { } bytes) Remember(key, bytes, freshUntil, revision, version);
+            else if (result.Failure is BooruPreviewFailure.Permanent or BooruPreviewFailure.ByteLimit)
+            {
+                lock (_cacheSync)
+                    if (IsCurrentPreview(key, revision, version)) RememberFailure(key, result.Failure);
+            }
+            return result;
         }
-        catch (RequestPolicyDeferredException) { return null; }
+        catch (RequestPolicyDeferredException exception) { return new BooruPreviewResult(null, BooruPreviewFailure.Deferred, exception.RetryAt); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException
-            or InvalidOperationException or ObjectDisposedException) { return new BooruPreviewResult(null, BooruPreviewFailure.Unavailable); }
+            or InvalidOperationException or ObjectDisposedException) { return new BooruPreviewResult(null, BooruPreviewFailure.Transient); }
         finally { _gate.Release(); }
     }
 
@@ -476,7 +504,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         }
     }
 
-    private async Task<(byte[]? Bytes, DateTimeOffset FreshUntil, bool ByteLimit)> FetchAsync(Uri url, int maximumBytes,
+    private async Task<(BooruPreviewResult Result, DateTimeOffset FreshUntil)> FetchAsync(Uri url, int maximumBytes,
         CancellationToken token)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, url);
@@ -489,17 +517,23 @@ public sealed partial class BooruPreviewHttp : IDisposable
         request.Options.Set(MeteringHandler.SourceKey, _source.SourceId);
         using HttpResponseMessage response = await (_provider is null
             ? Send() : _provider.SendMediaAsync(_source, url, Send, waitForCooldown: false, token)).ConfigureAwait(false);
-        if ((response.RequestMessage?.RequestUri ?? url) != url) return default; // the transport followed a redirect
-        if (response.StatusCode != HttpStatusCode.OK || BrowserChallengeException.IsChallenge(response)) return default;
+        if ((response.RequestMessage?.RequestUri ?? url) != url || BrowserChallengeException.IsChallenge(response))
+            return (new(null, BooruPreviewFailure.Permanent), default);
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            BooruPreviewFailure failure = response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+                || (int)response.StatusCode >= 500 ? BooruPreviewFailure.Transient : BooruPreviewFailure.Permanent;
+            return (new(null, failure), default);
+        }
         DateTimeOffset freshUntil = _providerFreshness
             ? DerpibooruHttpCache.FreshUntil(response, _clock.GetUtcNow()) : DateTimeOffset.MaxValue;
         HttpContent content = response.Content;
         if (content.Headers.ContentEncoding.Any(encoding => !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
-            return default;
+            return (new(null, BooruPreviewFailure.Permanent), default);
         if (content.Headers.ContentLength is long length)
         {
-            if (length <= 0) return default;
-            if (length > maximumBytes) return (null, default, true);
+            if (length <= 0) return (new(null, BooruPreviewFailure.Permanent), default);
+            if (length > maximumBytes) return (new(null, BooruPreviewFailure.ByteLimit), default);
         }
         await using Stream body = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using MemoryStream buffer = new();
@@ -508,11 +542,11 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             int read = await body.ReadAsync(chunk, token).ConfigureAwait(false);
             if (read == 0) break;
-            if (buffer.Length + read > maximumBytes) return (null, default, true);
+            if (buffer.Length + read > maximumBytes) return (new(null, BooruPreviewFailure.ByteLimit), default);
             buffer.Write(chunk, 0, read);
         }
         byte[] bytes = buffer.ToArray();
-        return LooksLikeImage(bytes) ? (bytes, freshUntil, false) : default;
+        return LooksLikeImage(bytes) ? (new(bytes), freshUntil) : (new(null, BooruPreviewFailure.Permanent), default);
 
         Task<HttpResponseMessage> Send()
         {
@@ -600,6 +634,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
             _disposed = true;
             _gate.Close();
             ClearPreviews();
+            _failedPreviews.Clear();
             ClearSamples();
         }
     }

@@ -41,6 +41,7 @@ public partial class MainWindow
         view.SearchTabsLimit = () => _session.Config.BooruSearchTabs;
         view.ClosedTabsDepth = () => _session.Config.BooruClosedTabsDepth;
         view.Model.Search.ReadPagerLimits = () => new(_session.Config.BooruSearchPages, _session.Config.BooruSearchPostsPerPage);
+        view.Model.Search.ReadPreviewRetryLimits = () => new(_session.Config.BooruPreviewRetries, _session.Config.BooruPreviewBackoffSeconds);
         view.GallerySampleMiB = () => _session.Config.BooruGallerySampleMiB;
         view.GalleryCacheMiB = () => _session.Config.BooruGalleryCacheMiB;
         view.GalleryMaximumPixels = () => _session.Config.BooruGalleryMaximumPixels;

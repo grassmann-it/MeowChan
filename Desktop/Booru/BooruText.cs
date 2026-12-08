@@ -16,7 +16,7 @@ internal static class BooruText
     internal static string PreviewPlaceholder(BooruPreviewState state) => Texts.T(state switch
     {
         BooruPreviewState.None => "booru.ui.post.noPreview",
-        BooruPreviewState.Unavailable => "booru.ui.post.previewUnavailable",
+        BooruPreviewState.Pending or BooruPreviewState.Unavailable => "booru.ui.post.previewUnavailable",
         BooruPreviewState.ByteLimit => "booru.ui.post.previewByteLimit",
         BooruPreviewState.PixelLimit => "booru.ui.post.previewPixelLimit",
         _ => "booru.ui.post.previewLoading"

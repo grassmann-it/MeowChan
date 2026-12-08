@@ -659,6 +659,14 @@ namespace MeowChan
         internal const int BooruSearchPostsPerPageDefault = BooruSearchPostsPerPageMaximum;
         internal const int BooruSearchPostsPerPageMinimum = 1;
         internal const int BooruSearchPostsPerPageMaximum = Desktop.Booru.BooruSearchModel.PageSize;
+        public int BooruPreviewRetries { get; set; } = BooruPreviewRetriesDefault;
+        internal const int BooruPreviewRetriesDefault = 1;
+        internal const int BooruPreviewRetriesMinimum = 0;
+        internal const int BooruPreviewRetriesMaximum = 4;
+        public int BooruPreviewBackoffSeconds { get; set; } = BooruPreviewBackoffSecondsDefault;
+        internal const int BooruPreviewBackoffSecondsDefault = 2;
+        internal const int BooruPreviewBackoffSecondsMinimum = 1;
+        internal const int BooruPreviewBackoffSecondsMaximum = 60;
         public int BooruSavedTabs { get; set; } = BooruSavedTabsDefault;
         [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         internal bool BooruMd5BatchEnabled { get; set; }
@@ -2531,6 +2539,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPages));
             if (BooruSearchPostsPerPage is < BooruSearchPostsPerPageMinimum or > BooruSearchPostsPerPageMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPostsPerPage));
+            if (BooruPreviewRetries is < BooruPreviewRetriesMinimum or > BooruPreviewRetriesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruPreviewRetries));
+            if (BooruPreviewBackoffSeconds is < BooruPreviewBackoffSecondsMinimum or > BooruPreviewBackoffSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruPreviewBackoffSeconds));
             ValidateBooruTabTitles();
             ValidateWhatsNew();
             ValidateBooruTabs();
@@ -3004,6 +3016,8 @@ namespace MeowChan
                 BooruLocalTagSuggestionCount = BooruLocalTagSuggestionCount,
                 BooruSearchPages = BooruSearchPages,
                 BooruSearchPostsPerPage = BooruSearchPostsPerPage,
+                BooruPreviewRetries = BooruPreviewRetries,
+                BooruPreviewBackoffSeconds = BooruPreviewBackoffSeconds,
                 BooruTabTitleFormat = BooruTabTitleFormat,
                 BooruTabSourcePrefixes = new(BooruTabSourcePrefixes, StringComparer.Ordinal),
                 WhatsNewSeenVersion = WhatsNewSeenVersion,
@@ -3547,6 +3561,8 @@ namespace MeowChan
             BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount;
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
+            BooruPreviewRetries = source.BooruPreviewRetries;
+            BooruPreviewBackoffSeconds = source.BooruPreviewBackoffSeconds;
             CopyBooruTabTitlesFrom(source);
             CopyWhatsNewFrom(source);
             CopyBooruTabsFrom(source);
@@ -3971,6 +3987,8 @@ namespace MeowChan
             BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount;
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
+            BooruPreviewRetries = source.BooruPreviewRetries;
+            BooruPreviewBackoffSeconds = source.BooruPreviewBackoffSeconds;
             CopyBooruTabTitlesFrom(source);
             CopyWhatsNewFrom(source);
             CopyBooruTabsFrom(source);
