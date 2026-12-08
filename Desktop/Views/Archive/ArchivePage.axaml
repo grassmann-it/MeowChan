@@ -124,7 +124,8 @@
                         <Button x:Name="ArchiveFavoritesOverview" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="archive.results.favorites" Content="Favorites" ursa:ToolBar.OverflowMode="AsNeeded" />
                         <Button x:Name="ArchiveResultsExport" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="archive.results.export" ursa:ToolBar.OverflowMode="AsNeeded" />
                         <!-- AP2: saving and opening saved searches are one split button; the arrow holds "Save applied search…". -->
-                        <SplitButton x:Name="ArchiveSavedSearches" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="archive.results.saved-searches" Click="OnSavedSearchesClick" ursa:ToolBar.OverflowMode="AsNeeded">
+                        <SplitButton x:Name="ArchiveSavedSearches" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="archive.results.saved-searches"
+                                     Focusable="True" IsTabStop="True" Click="OnSavedSearchesClick" ursa:ToolBar.OverflowMode="AsNeeded">
                             <SplitButton.Flyout><MenuFlyout Placement="BottomEdgeAlignedLeft" /></SplitButton.Flyout>
                         </SplitButton>
                         <Button x:Name="ArchiveReaderGroups" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="archive.results.reader-groups" Content="Reader groups" Click="OnReaderGroupsClick" />
@@ -825,7 +826,7 @@
                                             <Grid x:Name="ArchiveMediaSelectionStrip" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}"
                                                   AutomationProperties.AutomationId="ArchiveMediaSelectionStrip" IsVisible="False">
                                                 <desktop:ActionToolBar x:Name="ReaderMediaActions" AutomationProperties.AutomationId="ReaderMediaActions"
-                                                                       PrioritizedOverflow="True" OverflowHysteresis="16">
+                                                                       PrioritizedOverflow="True" FillAvailableWidth="True">
                                                     <Button x:Name="ArchiveMediaSelectionGallery" AutomationProperties.AutomationId="ArchiveMediaSelectionGallery"
                                                             wv:WorkViewElement.Id="reader.media.selection.gallery" Click="OnMediaSelectionGalleryClick" />
                                                     <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton"
@@ -876,7 +877,8 @@
                         </controls:PageHeader>
                     </controls:HeaderBar>
                     <Grid x:Name="ReaderToolbarRow" ColumnDefinitions="*">
-                    <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">
+                    <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar"
+                                           PrioritizedOverflow="True" FillAvailableWidth="True">
                         <desktop:ActionToolBar.Styles>
                             <Style Selector="ursa|ToolBar#ReaderToolbar > :is(Button), ursa|ToolBar#ReaderToolbar > controls|SidebarToggleGroup > :is(ToggleButton)">
                                 <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
@@ -977,6 +979,7 @@
                                                 <ColumnDefinition Width="*" MinWidth="180" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Panel>
                                                 <controls:SearchBox x:Name="ReaderFindQuery" AutomationProperties.AutomationId="ReaderFindQuery" MinWidth="180">
@@ -985,7 +988,7 @@
                                                 <controls:SearchBox x:Name="ReaderFilenameQuery" MinWidth="180" MaxLength="512" IsVisible="False" />
                                                 <controls:SearchBox x:Name="ReaderHashQuery" MinWidth="180" MaxLength="256" IsVisible="False" />
                                             </Panel>
-                                            <Button x:Name="ReaderFindHistoryButton" Grid.Column="1" AutomationProperties.AutomationId="ReaderFindHistoryButton" />
+                                            <Button x:Name="ReaderFindHistoryButton" Grid.Column="2" AutomationProperties.AutomationId="ReaderFindHistoryButton" />
                                             <StackPanel x:Name="ReaderFindOptionToggles" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.2}">
                                                 <ToggleButton x:Name="ReaderFindMatchCase" Classes="find-option" AutomationProperties.AutomationId="ReaderFindMatchCase" Content="Aa" />
                                                 <ToggleButton x:Name="ReaderFindWholeWord" Classes="find-option" AutomationProperties.AutomationId="ReaderFindWholeWord" Content="ab" />

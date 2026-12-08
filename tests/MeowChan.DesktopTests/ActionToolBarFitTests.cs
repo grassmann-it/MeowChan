@@ -261,6 +261,7 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             window.UpdateLayout();
+            Assert.True(header.IsStacked);
             Assert.True(bar.Bounds.Width > 0 && bar.More!.IsVisible);
             Assert.True(bar.More!.Focus(NavigationMethod.Tab));
             window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
@@ -279,8 +280,11 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             BooruReviewTestPlatform.Resize(window, 780);
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
+            Assert.False(header.IsStacked);
+            Assert.True(bar.HeaderActionWidth > 600);
             Assert.False(bar.More.IsVisible);
             Assert.Empty(bar.OverflowHost.Children);
+            Assert.Equal(bar.Items.OfType<Button>(), bar.DirectHost!.Children.OfType<Button>());
             Assert.Same(first, window.FocusManager.GetFocusedElement());
         }
         finally { window.Close(); }

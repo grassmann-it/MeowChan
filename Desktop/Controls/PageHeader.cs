@@ -193,12 +193,22 @@ public sealed class PageHeader : Grid
 
         double titleWidth = 0, actionsWidth = 0, asideWidth = 0, helpWidth = 0;
         bool hasOverflowActions = false;
+        ActionToolBar? actionBar = null;
         bool inlineOverflow = InlineOverflow;
         Size natural = new(double.PositiveInfinity, constraint.Height);
         foreach (Control child in Children)
         {
             if (!child.IsVisible) continue;
             PageHeaderRole role = GetRole(child);
+            if (role == PageHeaderRole.Actions && child is ActionToolBar toolbar)
+            {
+                actionBar = toolbar;
+                if (!inlineOverflow)
+                {
+                    actionsWidth = Math.Max(actionsWidth, toolbar.MeasurePreferredInlineWidth());
+                    continue;
+                }
+            }
             if (role == PageHeaderRole.Actions && inlineOverflow && child is IPageHeaderOverflowActions overflowActions)
             {
                 hasOverflowActions = true;
@@ -228,6 +238,11 @@ public sealed class PageHeader : Grid
         bool starActions = !stacked && inlineOverflow && hasOverflowActions && double.IsFinite(constraint.Width);
         double titleMax = starActions ? Math.Max(0, constraint.Width - actionsReach - titleGap) : double.PositiveInfinity;
         Apply(stacked, titleGap, helpGap, starActions, titleMax);
+        if (actionBar != null && double.IsFinite(constraint.Width))
+        {
+            double titleRoom = stacked ? 0 : Math.Min(titleWidth, EffectiveTitleMinWidth) + titleGap;
+            actionBar.SetHeaderActionWidth(Math.Max(0, constraint.Width - titleRoom - helpGap - helpWidth));
+        }
         return base.MeasureOverride(constraint);
     }
 

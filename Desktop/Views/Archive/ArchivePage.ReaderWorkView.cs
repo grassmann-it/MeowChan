@@ -90,16 +90,14 @@ public partial class ArchivePage
             }
         };
 
-        ReaderFindInputGroup.Children.Remove(ReaderFindHistoryButton);
         ReaderFindInputGroup.Children.Remove(ReaderFindOptionToggles);
         ReaderFindBar.Children.Remove(ReaderFindFilters);
-        WrapPanel togglesAndHistory = new() { ItemSpacing = 8, LineSpacing = 4, Children = { ReaderFindOptionToggles, ReaderFindHistoryButton } };
-        _readerSearchOptionRows = new StackPanel { IsVisible = false, Spacing = 8, Children = { togglesAndHistory, ReaderFindFilters } };
+        _readerSearchOptionRows = new StackPanel { IsVisible = false, Spacing = 8, Children = { ReaderFindOptionToggles, ReaderFindFilters } };
         ReaderFindBar.Children.Add(_readerSearchOptionRows);
         Grid.SetColumn(_readerSearchOptions, 1);
         ReaderFindInputGroup.Children.Add(_readerSearchOptions);
         _readerSearchActiveFilters = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta" } };
-        Grid.SetColumn(_readerSearchActiveFilters, 2);
+        Grid.SetColumn(_readerSearchActiveFilters, 3);
         ReaderFindInputGroup.Children.Add(_readerSearchActiveFilters);
         ReaderFindInputGroup.HorizontalAlignment = HorizontalAlignment.Stretch;
         ReaderFindBar.PropertyChanged += (_, e) =>
@@ -128,7 +126,7 @@ public partial class ArchivePage
                 _readerSearchOptions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 e.Handled = true;
             }
-            else if (e.Key == Key.Escape && IsThreadFindSource(e.Source))
+            else if (e.Key == Key.Escape && IsThreadFindSource(e.Source) && !ReaderInputIsComposing(e.Source))
                 e.Handled = CloseReaderFindOptions(restoreFocus: true);
         }, RoutingStrategies.Tunnel);
         LocalizeReaderFindOptions();
@@ -155,15 +153,17 @@ public partial class ArchivePage
 
     private bool CloseReaderFindOptions(bool restoreFocus)
     {
-        if (_readerSearchOptionRows is not { IsVisible: true }) return false;
         // A history popup is the topmost surface when it is open.
-        if (restoreFocus && ReaderFindHistoryButton.Flyout is { IsOpen: true } history)
+        if (ReaderFindHistoryButton.Flyout is { IsOpen: true } history)
         {
             history.Hide();
-            ReaderFindHistoryButton.Focus();
-            return true;
+            if (restoreFocus)
+            {
+                ReaderFindHistoryButton.Focus();
+                return true;
+            }
         }
-        ReaderFindHistoryButton.Flyout?.Hide();
+        if (_readerSearchOptionRows is not { IsVisible: true }) return false;
         _readerSearchOptionRows.IsVisible = false;
         PopupToggle.Present(_readerSearchOptions, false);
         if (restoreFocus) _readerSearchOptions.Focus();

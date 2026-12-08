@@ -14,6 +14,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -85,7 +86,7 @@ internal static class ReaderToolbarChecks
             }
 
             await CheckReaderToolsAsync(page, window);
-            await CheckMediaSelectionAsync(page, window);
+            await CheckMediaSelectionAsync(page, window, owner, posts);
             await CheckOrderAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-order: actions and separators follow their groups, with Full screen and the sidebar switches docked at the right in all three views.");
             CheckReadIcon(page);
@@ -144,7 +145,7 @@ internal static class ReaderToolbarChecks
         return await StrictMediaFixture.BindAsync(directory, thread, posts);
     }
 
-    private static async Task CheckMediaSelectionAsync(ArchivePage page, Window window)
+    private static async Task CheckMediaSelectionAsync(ArchivePage page, Window window, MainWindow owner, IReadOnlyList<CapturedPost> posts)
     {
         await SizeAsync(page, window, "Simple", 800);
         await page.MediaLoadTask;
@@ -155,11 +156,19 @@ internal static class ReaderToolbarChecks
         Button gallery = Named(page, "ArchiveMediaSelectionGallery"), queue = Named(page, "ArchiveMediaSelectionQueue");
         var originalOpen = page.OpenMediaGallery;
         var originalQueue = page.AddToTagQueue;
-        List<int> opened = new();
+        List<(int Count, GalleryEntryKey Start)> requests = new();
+        List<IReadOnlyList<GalleryEntry>> opened = new();
         List<int> queued = new();
+        var galleryHost = owner.FindControl<ContentControl>("GalleryHost")!;
         ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderMediaActions")!;
         double originalMaximum = bar.MaxWidth;
-        page.OpenMediaGallery = (entries, _, _) => { opened.Add(entries.Count); return Task.CompletedTask; };
+        page.OpenMediaGallery = async (entries, start, origin) =>
+        {
+            requests.Add((entries.Count, start));
+            IReadOnlyList<GalleryEntry>? visible = await owner.OpenMediaGalleryAsync(entries, start, origin,
+                stillRequested: () => window.IsVisible);
+            if (visible != null) opened.Add(visible);
+        };
         page.AddToTagQueue = entries => { queued.Add(entries.Count); return Task.FromResult(string.Empty); };
         try
         {
@@ -170,8 +179,19 @@ internal static class ReaderToolbarChecks
             tiles.Selection.Select(0);
             Require(strip.IsVisible && gallery.IsVisible && queue.IsVisible && status.Text == Texts.T("media.selection.count", 1),
                 "A single file must offer Gallery, Queue and an explicit selection count.");
-            SmokeActionClick.Execute(gallery);
-            Require(opened.SequenceEqual(new[] { 1 }), "The single-file Gallery action did not open exactly one file.");
+            ArchiveAssetRow file = page.SelectedMediaRows().Single();
+            GalleryAssetKey asset = ArchiveMediaSelection.KeyOf(page.CurrentThread!.Summary, file);
+            CapturedPost post = posts.Single(post => post.Attachments?.Any(attachment =>
+                attachment.MediaId == file.Asset.MediaIdentifier && attachment.Variant == file.Asset.Variant) == true);
+            CapturedAttachment attachment = post.Attachments!.Single();
+            GalleryEntryKey expected = new(asset, post.PostId, attachment.Position);
+            await OpenSelectionAsync(1);
+            GalleryViewer viewer = (GalleryViewer)galleryHost.Content!;
+            Require(requests.SequenceEqual(new[] { (1, expected) }) && opened.Single().Single().EntryKey == expected
+                && viewer.CurrentEntry?.EntryKey == expected,
+                $"The single-file Gallery action opened {viewer.CurrentEntry?.EntryKey} instead of {expected}.");
+            await CloseSelectionAsync();
+            Console.WriteLine($"SMOKE reader-toolbar single file: {expected.PostId}/{expected.AttachmentPosition}, {expected.Asset.AssetId}, 1 visible entry.");
 
             tiles.Selection.Select(1);
             Require(status.Text == Texts.T("media.selection.count", 2) && gallery.IsVisible && queue.IsVisible,
@@ -188,26 +208,51 @@ internal static class ReaderToolbarChecks
             more.IsChecked = true;
             await Program.WaitUntilAsync(() => bar.OverflowHost!.Children.OfType<Control>()
                 .All(action => action.IsEffectivelyVisible && action.IsAttachedToVisualTree() && action.Bounds.Width > 0 && action.Bounds.Height > 0));
-            Require(queue.IsEffectivelyVisible && queue.IsAttachedToVisualTree() && queue.Bounds.Width > 0,
-                "Queue cannot be reached on the constrained selection bar.");
+            await Program.WaitUntilAsync(() => queue.IsEffectivelyVisible && queue.IsEffectivelyEnabled
+                && queue.IsAttachedToVisualTree() && queue.Bounds.Width > 0,
+                () => "Queue cannot be reached on the constrained selection bar.");
             SmokeActionClick.Execute(queue);
+            await Program.WaitUntilAsync(() => queued.Count > 0, () => "Queue did not receive the selection.");
             Require(queued.SequenceEqual(new[] { 2 }), "The queue action did not use both selected files.");
 
             more.IsChecked = true;
             Require(more.IsChecked == true, "The selection overflow did not open.");
             tiles.Selection.Select(2);
             Require(more.IsChecked == false && status.Text == Texts.T("media.selection.count", 3), "An outdated menu survived a selection change.");
-            SmokeActionClick.Execute(gallery);
-            Require(opened.SequenceEqual(new[] { 1, 3 }), "Selection as gallery did not use the updated scope.");
+            await OpenSelectionAsync(2);
+            Require(requests.Select(request => request.Count).SequenceEqual(new[] { 1, 3 })
+                && opened.Select(entries => entries.Count).SequenceEqual(new[] { 1, 3 }),
+                "Selection as gallery did not use the updated scope.");
+            await CloseSelectionAsync();
             SmokeActionClick.Execute(Named(page, "ArchiveMediaSelectionClear"));
             Require(page.SelectedMediaRows().Count == 0 && !strip.IsVisible, "Clear selection did not restore the zero-selection state.");
         }
         finally
         {
+            if (requests.Count > 0 && galleryHost.IsEffectivelyVisible && galleryHost.Content is GalleryViewer viewer)
+                GalleryViewerChecksAccess.Click(viewer, "GalleryClose");
             bar.MaxWidth = originalMaximum;
             page.OpenMediaGallery = originalOpen;
             page.AddToTagQueue = originalQueue;
             tabs.SelectedIndex = 0;
+        }
+
+        async Task OpenSelectionAsync(int expectedCalls)
+        {
+            await Program.WaitUntilAsync(() => gallery.IsEffectivelyVisible && gallery.IsEffectivelyEnabled && gallery.Bounds.Width > 0,
+                () => "The selected-files Gallery action is not ready.");
+            SmokeActionClick.Execute(gallery);
+            await Program.WaitUntilAsync(() => opened.Count >= expectedCalls && galleryHost.IsEffectivelyVisible
+                && galleryHost.Content is GalleryViewer viewer
+                && viewer.GetGalleryVisualDescendants().OfType<Image>().Any(image =>
+                    image.Name == "GalleryImage" && image.IsEffectivelyVisible && image.Source != null),
+                () => $"Selected-files Gallery calls {opened.Count}/{expectedCalls}, visible host {galleryHost.IsEffectivelyVisible}.");
+        }
+
+        async Task CloseSelectionAsync()
+        {
+            GalleryViewerChecksAccess.Click((GalleryViewer)galleryHost.Content!, "GalleryClose");
+            await Program.WaitUntilAsync(() => !galleryHost.IsEffectivelyVisible, () => "The selected-files Gallery did not close.");
         }
     }
 

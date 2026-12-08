@@ -84,6 +84,20 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     }
     private double _overflowHysteresis;
 
+    /// <summary>Use the full slot for actions while retaining the ranked label presentation.</summary>
+    public bool FillAvailableWidth { get; set; }
+
+    private double _headerActionWidth = double.PositiveInfinity;
+    internal double HeaderActionWidth => Parent is PageHeader ? _headerActionWidth : double.PositiveInfinity;
+
+    internal void SetHeaderActionWidth(double width)
+    {
+        if (_headerActionWidth == width) return;
+        _headerActionWidth = width;
+        DirectHost?.InvalidateMeasure();
+        InvalidateMeasure();
+    }
+
     /// <summary>The keep-visible rank of an AsNeeded item on a <see cref="PrioritizedOverflow"/> toolbar (WorkViewEntry.OverflowOrder).</summary>
     public static readonly AttachedProperty<int> OverflowPriorityProperty =
         AvaloniaProperty.RegisterAttached<ActionToolBar, Control, int>("OverflowPriority");
@@ -404,7 +418,10 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// </summary>
     double Controls.IPageHeaderOverflowActions.MeasureMinimumInlineWidth() => MeasureMinimumInlineWidth();
 
-    internal double MeasureMinimumInlineWidth()
+    internal double MeasurePreferredInlineWidth() => MeasureInlineWidth(requiredOnly: false);
+    internal double MeasureMinimumInlineWidth() => MeasureInlineWidth(requiredOnly: true);
+
+    private double MeasureInlineWidth(bool requiredOnly)
     {
         if (!IsVisible) return 0;
         ApplyTemplate();
@@ -416,7 +433,11 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         try
         {
             widths = GetActionWidths(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
-            if (UsesLabelPlan) return GetSpacePlan(widths, moreWidth).Needs[0];
+            if (UsesLabelPlan)
+            {
+                var needs = GetSpacePlan(widths, moreWidth).Needs;
+                return requiredOnly ? needs[0] : needs[^1];
+            }
         }
         finally { MeasuringActions = false; }
         double width = 0;
@@ -430,9 +451,10 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             Control item = items[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
             hasVisible = true;
-            if (IsRequiredInline(item))
+            bool canReturnInline = ToolBar.GetOverflowMode(item) != OverflowMode.Always || item.GetValue(PreferOverflowProperty);
+            if (IsRequiredInline(item) || (!requiredOnly && canReturnInline))
             {
-                width += ActionToolBarPanel.LeadingGap(previous, item) + widths[i].Icon;
+                width += ActionToolBarPanel.LeadingGap(previous, item) + (requiredOnly ? widths[i].Icon : widths[i].Text);
                 previous = item;
             }
             else
@@ -445,7 +467,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (!hasVisible) return 0;
         if (overflowable == 1 && single is { } action && !IsExplicitMenuAction(action))
         {
-            width += ActionToolBarPanel.LeadingGap(previous, action) + widths[singleIndex].Icon;
+            width += ActionToolBarPanel.LeadingGap(previous, action) + (requiredOnly ? widths[singleIndex].Icon : widths[singleIndex].Text);
         }
         else if (overflowable > 0)
         {
@@ -753,12 +775,12 @@ public sealed class ActionToolBarPanel : StackPanel
         if (owner == null) return base.MeasureOverride(availableSize);
         MeasurePassCount++;
         owner.DirectHost = this;
-        _measureWidth = availableSize.Width;
-        double width = _slotCorrection is { } correction && correction.Constraint == _measureWidth
-            ? correction.Slot : _measureWidth;
-        // A wider probe must leave the open popup and its anchor in place. A real resize
-        // supplies a new arranged slot and is handled by the next measure.
-        if (owner.More?.IsChecked == true || !double.IsFinite(width))
+        _measureWidth = Math.Min(availableSize.Width, owner.HeaderActionWidth);
+        if (_slotCorrection is { } correction && correction.Constraint != _measureWidth) _slotCorrection = null;
+        double width = _slotCorrection?.Slot ?? _measureWidth;
+        // A probe may grant extra room while More still belongs to the arranged slot.
+        // A PageHeader supplies the actual slot itself, including on resize.
+        if (!double.IsFinite(width) || (owner.More?.IsChecked == true && !double.IsFinite(owner.HeaderActionWidth)))
             width = Math.Min(width, _arrangedWidth);
         owner.MeasuringActions = true;
         try
@@ -779,7 +801,8 @@ public sealed class ActionToolBarPanel : StackPanel
                 previous = item;
             }
             double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(_overflow.Count > 0, inlineWidth, more.Width);
-            if (measuredWidth > width + SlotTolerance && owner.RecordWiderInlineActions()) QueueFitCorrection();
+            if ((owner.FillAvailableWidth || measuredWidth > width + SlotTolerance)
+                && owner.RecordInlineActionWidths(owner.FillAvailableWidth)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
             return new Size(_fittedWidth, height);
         }
@@ -811,18 +834,22 @@ public sealed class ActionToolBarPanel : StackPanel
             _visible[i] = item.IsVisible && !ActionToolBar.IsOmitted(item);
             _itemWidths[i] = ActionToolBar.FittedActionWidth(item, widths[i]);
         }
-        double margin = owner.HasLegacyLabelItems ? Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom)
+        double margin = owner.FillAvailableWidth ? 0
+            : owner.HasLegacyLabelItems ? Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom)
             : owner.OverflowHysteresis;
         LoadPlacement(owner, items, margin);
         FitPassCount++;
         double inlineWidth;
-        if (owner.UsesLabelPlan)
+        if (owner.UsesLabelPlan && (!owner.FillAvailableWidth || owner.HasUnplacedCoreAction(_plannedShown)))
         {
             for (int i = 0; i < items.Length; i++) _overflowed[i] = _visible[i] && !_plannedShown[i];
             inlineWidth = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed);
         }
         else
         {
+            if (owner.UsesLabelPlan)
+                for (int i = 0; i < items.Length; i++)
+                    if (_plannedShown[i]) _modes[i] = OverflowMode.Never;
             inlineWidth = ActionOverflowLayout.Fit(items.Length, _itemWidths, _groups, _segments, _modes, _visible,
                 width, moreWidth, owner.PrioritizedOverflow ? _priorities : null,
                 _overflowed, _order, _preferred, _returning, margin, _fitScratch);
@@ -1006,7 +1033,10 @@ public sealed class ActionToolBarPanel : StackPanel
     private const double SlotTolerance = 0.5;
 
     private bool NeedsSlotCorrection() =>
-        _lastFit is { } fit && Math.Abs(_arrangedWidth - fit.Width) > SlotTolerance;
+        _lastFit is { } fit && Owner is { } owner
+        && (double.IsFinite(owner.HeaderActionWidth)
+            ? _arrangedWidth + SlotTolerance < _fittedWidth
+            : Math.Abs(_arrangedWidth - fit.Width) > SlotTolerance);
 
     private void QueueFitCorrection()
     {
