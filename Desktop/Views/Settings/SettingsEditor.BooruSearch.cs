@@ -24,6 +24,7 @@ public partial class SettingsEditor
     public int BooruSearchPagesMaximum => Config.BooruSearchPagesMaximum;
     public string BooruSearchPagesLabel => Texts.T("settings.booru.searchPages");
     public string BooruSearchPagesHint => Texts.T("settings.booru.searchPages.hint") + " "
+        + Texts.T("settings.booruList.default", Config.BooruSearchPagesDefault) + " "
         + Texts.T("settings.reader.range", BooruSearchPagesMinimum, BooruSearchPagesMaximum);
     public string BooruSearchPagesHelp => FieldHelp(nameof(BooruSearchPagesInput), BooruSearchPagesHint);
 

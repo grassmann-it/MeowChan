@@ -20,11 +20,18 @@ internal readonly record struct BooruPagerLimits(int Pages, int PostsPerPage)
 {
     internal static BooruPagerLimits Default => new(Config.BooruSearchPagesDefault, Config.BooruSearchPostsPerPageDefault);
 
-    internal BooruPagerLimits ForSource(SourceDescription? source) =>
-        source is not null && BooruEndpointPolicy.Resolve(source) is { } profile
-            ? new(Math.Min(Pages, BooruEndpointPolicy.MaximumPage(profile)),
-                Math.Min(PostsPerPage, BooruEndpointPolicy.MaximumLimit(profile)))
-            : this;
+    internal BooruPagerLimits ForSource(SourceDescription? source)
+    {
+        int pages = Config.BooruSearchPagesMaximum;
+        int posts = Config.BooruSearchPostsPerPageMaximum;
+        if (source is not null && BooruEndpointPolicy.Resolve(source) is { } profile)
+        {
+            pages = Math.Min(pages, BooruEndpointPolicy.MaximumPage(profile));
+            posts = Math.Min(posts, BooruEndpointPolicy.MaximumLimit(profile));
+        }
+        return new(Math.Clamp(Pages, Config.BooruSearchPagesMinimum, pages),
+            Math.Clamp(PostsPerPage, Config.BooruSearchPostsPerPageMinimum, posts));
+    }
 }
 
 /// <summary>Immutable snapshot of the search tab. Views render it; tests assert on it.</summary>
