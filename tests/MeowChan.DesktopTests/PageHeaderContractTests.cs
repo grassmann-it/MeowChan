@@ -458,7 +458,7 @@ public sealed class PageHeaderContractTests
             BoundsWithin(page.FilterBox, header);
             Assert.InRange(BoundsWithin(page.PanelToggle, header).Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
             Assert.Equal(page.QueueOverflowCount > 0, page.SelectionMoreButton.IsEffectivelyVisible);
-            Assert.Equal(page.QueueOverflowCount, page.HeaderMenuModel()?.Entries.Count ?? 0);
+            Assert.Equal(page.QueueOverflowCount, page.HeaderMenuModel()?.Entries.Count() ?? 0);
             Assert.All(page.Actions.Children.OfType<Button>(), action =>
                 Assert.NotEqual(action.IsEffectivelyVisible, page.IsQueueOverflowed(action)));
             Rect[] groups = header.Children.Where(group => group.IsEffectivelyVisible).Select(group => BoundsWithin(group, header)).ToArray();

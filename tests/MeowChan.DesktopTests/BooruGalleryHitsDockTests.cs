@@ -206,7 +206,7 @@ public sealed class BooruGalleryHitsDockTests
         // Repeat the fixture data with distinct IDs at the source, so realization must work on a full large page.
         Assert.Equal(200, page.VisibleRows.Length);
         BooruPreviewTreatment policy = BooruPreviewTreatment.Show;
-        BooruGalleryHitsDock dock = new() { Treatment = _ => policy, Width = 360, Height = 240 };
+        using BooruGalleryHitsDock dock = new() { Treatment = _ => policy, Width = 360, Height = 240 };
         Window window = new() { Content = dock, Width = 500, Height = 400 };
         window.Show();
         try

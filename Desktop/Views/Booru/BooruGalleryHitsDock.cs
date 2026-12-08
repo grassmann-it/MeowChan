@@ -25,7 +25,7 @@ using static MeowChan.Desktop.Controls.GalleryFilmstripPlan;
 namespace MeowChan.Desktop.Booru;
 
 /// <summary>A virtualized navigator for the current page. The stage still owns the current post.</summary>
-internal sealed class BooruGalleryHitsDock : Grid
+internal sealed class BooruGalleryHitsDock : Grid, IDisposable
 {
     internal const string TilesText = "booru.gallery.dock.tiles";
     internal const string ListText = "tagging.page.view.list";
@@ -59,6 +59,7 @@ internal sealed class BooruGalleryHitsDock : Grid
     private int _current = -1;
     private string? _focusedPost;
     private bool _expanded;
+    private bool _disposed;
     private int _pendingReveal = -1, _decodeEdge;
     private TileRange _visibleItems = TileRange.Empty;
     private bool _revealQueued;
@@ -140,12 +141,14 @@ internal sealed class BooruGalleryHitsDock : Grid
         };
         ThumbnailViewport.TrackWindow(this, visible =>
         {
+            if (_disposed) return;
             if (!visible) ClearCells();
             _panel.InvalidateMeasure();
         });
     }
 
-    private bool SurfaceAvailable => IsEffectivelyVisible && _scaleOwner is not Window { WindowState: WindowState.Minimized };
+    private bool SurfaceAvailable => !_disposed && IsEffectivelyVisible
+        && _scaleOwner is not Window { WindowState: WindowState.Minimized };
 
     private static ToggleButton ViewButton(string name, string icon)
     {
@@ -280,12 +283,23 @@ internal sealed class BooruGalleryHitsDock : Grid
 
     internal void Clear()
     {
+        if (_disposed) return;
         _rows = [];
         _revision = null;
         _current = _pendingReveal = -1;
         _focusedPost = null;
         ClearCells();
         _panel.InvalidateMeasure();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        Clear();
+        _disposed = true;
+        _thumbnails.Loaded -= ThumbnailLoaded;
+        _thumbnails.Dispose();
+        _pool.Clear();
     }
 
     private void ClearCells()

@@ -573,10 +573,17 @@ public sealed class BooruPreviewRestoreTests
             cancellationToken.ThrowIfCancellationRequested();
             int requestNumber = Interlocked.Increment(ref _requests);
             if (waitForReply is not null) await waitForReply(requestNumber, cancellationToken);
-            return new HttpResponseMessage(status?.Invoke(requestNumber) ?? HttpStatusCode.OK)
+            HttpStatusCode statusCode = status?.Invoke(requestNumber) ?? HttpStatusCode.OK;
+            if (content is null)
+                return new HttpResponseMessage(statusCode)
+                {
+                    RequestMessage = request,
+                    Content = new ByteArrayContent(BooruUiFixtures.Png(requestNumber))
+                };
+            return new HttpResponseMessage(statusCode)
             {
                 RequestMessage = request,
-                Content = content?.Invoke(requestNumber) ?? new ByteArrayContent(BooruUiFixtures.Png(requestNumber))
+                Content = content(requestNumber)
             };
         }
     }

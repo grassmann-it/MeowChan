@@ -374,8 +374,7 @@ public sealed class TaggingRowStructureTests
                 AssetId = "asset-" + index, MediaId = "media-" + index
             }).ToArray();
             BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
-            page = new TaggingPage(host);
-            page.TagServices = host.SelectionTagServices();
+            page = new TaggingPage(host) { TagServices = host.SelectionTagServices() };
             page.StartTagging = _ => Task.CompletedTask;
             page.AddRequested = () => { };
             page.RestorePanelEnabled(false);
@@ -522,8 +521,7 @@ public sealed class TaggingRowStructureTests
             }).ToArray();
             BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
             BooruComponentDispatcher.Wait(host.SetTagQueueCursorAsync(25));
-            page = new TaggingPage(host);
-            page.TagServices = host.SelectionTagServices();
+            page = new TaggingPage(host) { TagServices = host.SelectionTagServices() };
             page.StartTagging = _ => Task.CompletedTask;
             page.AddRequested = () => { };
             page.RestorePanelEnabled(false);

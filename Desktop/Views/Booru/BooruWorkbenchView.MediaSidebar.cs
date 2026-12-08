@@ -1038,8 +1038,8 @@ internal sealed partial class BooruWorkbenchView
 
     private void DisposeMediaSidebar()
     {
-        _galleryHitsDock.Clear();
         _model.Search.ContentChanged -= OnGalleryDockContentChanged;
+        _galleryHitsDock.Dispose();
         ReleaseMediaSidebar();
         _sidebarPostMenu?.Dispose();
         _sidebarPictureMenu?.Dispose();

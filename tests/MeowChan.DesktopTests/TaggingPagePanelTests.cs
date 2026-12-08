@@ -1175,7 +1175,7 @@ public sealed class TaggingPagePanelTests
         internal TagQueueItem[] Items { get; } = items;
         internal ManualClock? Clock { get; } = clock;
         internal MediaPageLayout Layout { get; set; } = MediaPageLayout.Parse(session.Config.MediaLayout, session.Config.MediaBooruMode);
-        internal Control Panel => Find<Control>(Window, PanelId);
+        internal ReaderMediaSidebar Panel => Find<ReaderMediaSidebar>(Window, PanelId);
         internal Image Picture => Find<Image>(Panel, PictureId);
         private string EntryIdPrefix => Page.ViewMode == TaggingViewMode.List ? "TaggingListEntry" : "TaggingGridEntry";
         internal ListBox List => Find<ListBox>(Window, Page.ViewMode == TaggingViewMode.List ? "tagging.list" : "TaggingGrid");

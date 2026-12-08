@@ -1029,7 +1029,7 @@ public sealed class BooruMediaSidebarTests
             Settle(window);
             Assert.True(close.IsEffectivelyVisible);
             Assert.InRange(In(close, sidebar).Right, 1, width);
-            Assert.True(In(media, sidebar).Top >= In(position, sidebar).Bottom);
+            Assert.True(In(media, sidebar).Top >= Math.Max(In(title, sidebar).Bottom, In(close, sidebar).Bottom));
         }
     });
 

@@ -592,7 +592,7 @@ public sealed class BooruSearchOverflowTests
         presenter.SetCurrentValue(Avalonia.Controls.Presenters.TextPresenter.PreeditTextProperty, "candidate");
         try
         {
-            Assert.True(input.IsComposing);
+            Assert.True(ItemActivation.IsComposing(input));
             PressSearchAction(window, PhysicalKey.F7);
             PressSearchAction(window, PhysicalKey.F8);
             Assert.Empty(harness.Watchers.Calls);
@@ -602,7 +602,7 @@ public sealed class BooruSearchOverflowTests
         {
             presenter.SetCurrentValue(Avalonia.Controls.Presenters.TextPresenter.PreeditTextProperty, null);
         }
-        Assert.False(input.IsComposing);
+        Assert.False(ItemActivation.IsComposing(input));
 
         TextBox pageNumber = Find<TextBox>(page, "BooruPageNumber");
         Assert.True(pageNumber.IsEffectivelyVisible && pageNumber.Focus());

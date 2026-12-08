@@ -750,9 +750,9 @@ public sealed class BooruPaginationTests
     });
 
     [Theory]
-    [InlineData(BooruResultView.List)]
-    [InlineData(BooruResultView.Grid)]
-    public void ItemStepperFollowsTheVisibleCursorWithoutRequestingAPage(BooruResultView mode) => BooruComponentDispatcher.Run(() =>
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ItemStepperFollowsTheVisibleCursorWithoutRequestingAPage(bool grid) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -764,7 +764,7 @@ public sealed class BooruPaginationTests
             window.Show();
             page.ShowQuery("cat");
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
-            page.View.SetResultView(mode, save: false);
+            page.View.SetResultView(grid ? BooruResultView.Grid : BooruResultView.List, save: false);
             page.View.SetCursor(null);
             ContextGestures.Settle(window);
             ItemStepper items = SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper");
