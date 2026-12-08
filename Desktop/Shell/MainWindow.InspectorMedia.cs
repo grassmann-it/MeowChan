@@ -72,11 +72,11 @@ public partial class MainWindow
             _inspectorPreviewVisible = visible;
             UpdateInspectorPreviewVisibility();
         });
-        InspectorMediaGrid.FitSquareCellsToViewport();
+        InspectorMediaGrid.FitCellsToViewport();
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.PreviewAllowed = entry => InspectorPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
         InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
-        InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
+        InspectorMediaGrid.OpenRequested = (entry, origin) => RunInspectorTileActionAsync(InspectorPreviewAction.Gallery, entry, origin);
         InspectorMediaGrid.ActionRequested += (action, entry, origin) =>
             OpenActions.Start(() => RunInspectorTileActionAsync(action, entry, origin), "inspector.media-action");
         InspectorMediaGrid.CanCopyPostLink = postId => InspectorPostLink(postId) != null;
@@ -836,9 +836,6 @@ public partial class MainWindow
             && (!concealed || entry.Post is { } post && InspectorPostProjection.IsShown(verdicts, thread.FindPostIndex(post.PostId))))
             .ToArray();
     }
-
-    private void OpenInspectorMediaTile(GalleryEntry entry, Control origin) =>
-        OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Gallery, entry, origin), "inspector.preview-gallery");
 
     private bool CanActivateInspectorThread(InspectorThreadStamp stamp) => CanShowInspectorPreviews() && _restoreCompleted
         && !WorkspaceCommandBusy && !RowCommandBusy && !_selectionCommandRunning

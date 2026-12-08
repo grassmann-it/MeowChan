@@ -76,8 +76,7 @@ public partial class MainWindow
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
         InitializeInspectorSplitActions();
         _inspectorVideoController.PlaybackGate = _playbackGate;
-        InspectorRecentList.VideoController = InspectorMediaGrid.VideoController = _inspectorVideoController;
-        InspectorMediaGrid.VideoTransportHost = InspectorMediaVideoTransport;
+        InspectorRecentList.VideoController = _inspectorVideoController;
         InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
         {
             ShortcutContext = "downloads",

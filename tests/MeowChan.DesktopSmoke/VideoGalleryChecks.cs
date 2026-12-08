@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Gallery;
@@ -100,6 +101,7 @@ internal static class VideoGalleryChecks
     internal static async Task RunAsync(MainWindow window)
     {
         await CheckSoftwareSurfaceAsync(window);
+        await CheckDownloadsVideoTileAsync(window);
         await window.OpenGalleryAsync(Id);
         ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
         GalleryViewer viewer = (GalleryViewer)host.Content!;
@@ -153,6 +155,98 @@ internal static class VideoGalleryChecks
         await Program.WaitUntilAsync(() => Control<Button>(viewer, "GalleryVideoPlayPause").IsEnabled);
         // Shutdown with a playing native video must await the verified stream and engine cleanup.
         Console.WriteLine("SMOKE production video (programmatic controls, NOT native-input acceptance): verified WebM clock, pause/play/seek, native frame capture, synthetic gallery media arrows, image switch and reader suspend/resume passed; leaving playback active for awaited shutdown.");
+    }
+
+    private static async Task CheckDownloadsVideoTileAsync(MainWindow window)
+    {
+        Click(window.FindControl<Button>("DownloadsNavigationButton")!);
+        var thread = SnapshotFixtures.Thread(980002000, Id.Thread!, "Video UX", 2, 2, board: Id.Board);
+        await using var rows = await SyntheticShellRows.CreateAsync(window, [thread]);
+        var downloadList = window.FindControl<DataGrid>("ThreadsDataGrid")!;
+        await Program.WaitUntilAsync(() => downloadList.IsEffectivelyVisible);
+        downloadList.SelectedItem = rows.Threads[0];
+        var inspector = window.FindControl<Border>("WorkspaceInspector")!;
+        if (!inspector.IsVisible) Click(window.FindControl<Button>("DetailsToggleButton")!);
+        var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+        previews.SelectedItem = window.FindControl<TabItem>("InspectorMediaTab");
+        var grid = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
+        var host = window.FindControl<ContentControl>("GalleryHost")!;
+        await Program.WaitUntilAsync(() => grid.IsEffectivelyVisible && grid.Items.OfType<GalleryEntry>().Any(entry => entry.Kind == SavedMediaKind.Video));
+        GalleryEntry selected = grid.Items.OfType<GalleryEntry>().First(entry => entry.Kind == SavedMediaKind.Video);
+        int index = grid.Items.IndexOf(selected);
+
+        // The second open uses the same verified file after the first playback has retired.
+        foreach (bool twice in new[] { true, false })
+        {
+            grid.ScrollIntoView(index);
+            await Program.WaitUntilAsync(() => grid.ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } tile
+                && tile.GetVisualDescendants().OfType<VideoPlayMarkView>().Any(mark => mark.IsEffectivelyVisible));
+            var origin = (ListBoxItem)grid.ContainerFromIndex(index)!;
+            using Pointer pointer = new(0, PointerType.Mouse, true);
+            void Tap(bool doubleTap) => origin.RaiseEvent(new TappedEventArgs(doubleTap ? InputElement.DoubleTappedEvent : InputElement.TappedEvent,
+                new PointerEventArgs(InputElement.PointerReleasedEvent, origin, pointer,
+                    null, default, 0, PointerPointProperties.None, KeyModifiers.None)));
+            Tap(doubleTap: false);
+            if (twice) Tap(doubleTap: true);
+            await Program.WaitUntilAsync(() => host.IsVisible && host.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey
+                && viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any());
+            var opened = (GalleryViewer)host.Content!;
+            var player = opened.GetVisualDescendants().OfType<GalleryVideoPlayer>().Single();
+            await WaitForPlayingFrameAsync(player);
+            Require(ReferenceEquals(host.Content, opened) && opened.CurrentEntry?.EntryKey == selected.EntryKey,
+                "The Downloads video did not start in its original gallery selection.");
+            Require(!grid.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any(),
+                "A Downloads Media tile created an inline player while opening the gallery.");
+            Click(Control<Button>(opened, "GalleryClose"));
+            await window.GalleryCleanupTask;
+            await Program.WaitUntilAsync(() => !host.IsVisible && grid.IsEffectivelyVisible);
+        }
+
+        Config config = window.SessionHost.Config;
+        InspectorSplitMode originalSplit = config.InspectorSplitMode;
+        try
+        {
+            config.InspectorSplitMode = InspectorSplitMode.Off;
+            previews.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");
+            var posts = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
+            Button? Play() => posts.GetVisualDescendants().OfType<PostMediaView>()
+                .Where(post => post.Current?.EntryKey == selected.EntryKey && post.IsEffectivelyVisible)
+                .SelectMany(post => post.GetVisualDescendants().OfType<Button>())
+                .FirstOrDefault(button => button.Name == "ReaderInlineVideoPlay" && button.IsEffectivelyVisible);
+            await Program.WaitUntilAsync(() => Play() != null);
+            Click(Play()!);
+            GalleryVideoPlayer? InlinePlayer() => posts.GetVisualDescendants().OfType<GalleryVideoPlayer>()
+                .FirstOrDefault(player => player.IsEffectivelyVisible);
+            await Program.WaitUntilAsync(() => InlinePlayer() != null);
+            GalleryVideoPlayer outgoing = InlinePlayer()!;
+            await WaitForPlayingFrameAsync(outgoing);
+            Button OpenGallery() => posts.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "ReaderInlineVideoOpen" && button.IsEffectivelyVisible);
+            Click(OpenGallery());
+            await Program.WaitUntilAsync(() => host.IsVisible && host.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey
+                && viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any());
+            var opened = (GalleryViewer)host.Content!;
+            Require((await outgoing.InspectPlaybackAsync()).Disposed, "The post player still owned playback at gallery admission.");
+            await WaitForPlayingFrameAsync(opened.GetVisualDescendants().OfType<GalleryVideoPlayer>().Single());
+            Require(opened.CurrentEntry?.EntryKey == selected.EntryKey, "The handoff changed the starting video.");
+            Click(Control<Button>(opened, "GalleryClose"));
+            await window.GalleryCleanupTask;
+        }
+        finally { config.InspectorSplitMode = originalSplit; }
+
+        Click(window.FindControl<Button>("ArchiveNavigationButton")!);
+    }
+
+    private static async Task WaitForPlayingFrameAsync(GalleryVideoPlayer player)
+    {
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            var playback = await player.InspectPlaybackAsync(cancellationToken: deadline.Token).WaitAsync(deadline.Token);
+            if (playback.State == "Playing" && (OperatingSystem.IsWindows() ? playback.DisplayedFrames > 0 : playback.SurfaceFrames > 0))
+                return;
+            await Task.Delay(50, deadline.Token);
+        }
     }
 
     private static async Task CheckSoftwareSurfaceAsync(Window owner)

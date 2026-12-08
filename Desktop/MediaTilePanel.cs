@@ -70,6 +70,16 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     internal bool FillColumns { get; init; }
     /// <summary>Use the column width as the row height after fitting to the viewport.</summary>
     internal bool FitSquareCells { get; set; }
+    internal bool FillViewportHeight { get; set; }
+    private double _fitViewportHeight;
+
+    internal void SetFitViewportHeight(double height)
+    {
+        if (!FillViewportHeight || _fitViewportHeight == height) return;
+        _fitViewportHeight = height;
+        InvalidateMeasure();
+    }
+
     internal bool NavigateAcrossRowEdges { get; init; }
     internal bool AppendWithoutReset { get; init; }
 
@@ -121,8 +131,20 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             {
                 double width = Math.Max(1, availableSize.Width);
                 int columns = Math.Max(1, (int)Math.Floor(width / _columnWidth));
+                int count = FillViewportHeight ? Items.Count : 0;
+                if (count > 0)
+                {
+                    columns = Math.Min(columns, count);
+                    // A partial last row cannot fill the bottom of the viewport.
+                    // Reflow into larger tiles until full rows reach it.
+                    while (columns > 1 && (count / columns) * (width / columns) < _fitViewportHeight)
+                        columns--;
+                }
                 double cellWidth = FillColumns || FitSquareCells ? width / columns : Math.Min(_columnWidth, width);
-                bool rowsChanged = Columns != columns || FitSquareCells && ItemHeight != cellWidth;
+                double cellHeight = cellWidth;
+                if (columns == 1 && count > 0 && _fitViewportHeight > 0)
+                    cellHeight = count == 1 ? _fitViewportHeight : Math.Max(cellWidth, _fitViewportHeight / count);
+                bool rowsChanged = Columns != columns || FitSquareCells && ItemHeight != cellHeight;
                 if (!_scrolling && rowsChanged && (!FitSquareCells || _viewport.Top > 0)
                     && _resizeAnchor is null && CaptureAnchor() is { } anchor)
                 {
@@ -131,7 +153,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
                 }
                 if (Columns != columns) SetCurrentValue(ColumnsProperty, columns);
                 if (ItemWidth != cellWidth) SetCurrentValue(ItemWidthProperty, cellWidth);
-                if (FitSquareCells && ItemHeight != cellWidth) SetCurrentValue(ItemHeightProperty, cellWidth);
+                if (FitSquareCells && ItemHeight != cellHeight) SetCurrentValue(ItemHeightProperty, cellHeight);
             }
             Size cell = new(ItemWidth, ItemHeight);
             if (MountedOwner is { } owner) return MeasureMountedViewport(owner, cell);
@@ -469,8 +491,8 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             NavigationDirection.Last => count - 1,
             NavigationDirection.Next => fromIndex + 1,
             NavigationDirection.Previous => fromIndex - 1,
-            NavigationDirection.Left when NavigateAcrossRowEdges || fromIndex % Columns > 0 => fromIndex - 1,
-            NavigationDirection.Right when NavigateAcrossRowEdges || fromIndex % Columns < Columns - 1 => fromIndex + 1,
+            NavigationDirection.Left when NavigateAcrossRowEdges || FillViewportHeight && Columns == 1 || fromIndex % Columns > 0 => fromIndex - 1,
+            NavigationDirection.Right when NavigateAcrossRowEdges || FillViewportHeight && Columns == 1 || fromIndex % Columns < Columns - 1 => fromIndex + 1,
             NavigationDirection.Up when fromIndex >= Columns => fromIndex - Columns,
             NavigationDirection.Down when fromIndex / Columns < lastRow => Math.Min(count - 1, fromIndex + Columns),
             NavigationDirection.PageUp => Math.Max(0, fromIndex - pageRows * Columns),
