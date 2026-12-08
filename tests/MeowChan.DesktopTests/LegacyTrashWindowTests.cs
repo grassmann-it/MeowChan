@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -98,11 +99,13 @@ public sealed class LegacyTrashWindowTests
                 Assert.False(File.Exists(original));
 
                 File.WriteAllBytes(original, [99]);
+                LegacyTrashEntryObservation occupant = LegacyMediaPosixFile.Inspect(approval.Snapshot.Original);
                 Click(restore);
                 Window conflict = await PromptAsync(bin, "LegacyTrashRestoreConfirm");
                 Click(Find<Button>(conflict, "LegacyTrashRestoreConfirm.accept"));
                 await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled, "refused restore and its journal refresh");
-                Assert.Equal(Texts.T("legacyTrash.nameConflict"), Find<TextBlock>(bin, "LegacyTrashError").Text);
+                await AssertDialogErrorAsync(bin, "legacyTrash.nameConflict");
+                Assert.Equal(occupant, LegacyMediaPosixFile.Inspect(approval.Snapshot.Original));
                 Assert.Equal(new byte[] { 99 }, File.ReadAllBytes(original));
                 File.Delete(original);
                 await CloseBinAsync(managed, bin);
@@ -225,10 +228,19 @@ public sealed class LegacyTrashWindowTests
             Window confirmation = await PromptAsync(dialog, "LegacyTrashRestoreConfirm");
             Assert.Contains(parked.OriginalPath, Find<TextBlock>(confirmation, "LegacyTrashRestoreConfirm.message").Text);
             Assert.Null(approved);
+            Assert.Equal(1, reads);
+            Escape(confirmation);
+            await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled, "restore available after cancelling");
+            Assert.Null(approved);
+            Assert.Equal(1, reads);
+
+            Click(restore);
+            confirmation = await PromptAsync(dialog, "LegacyTrashRestoreConfirm");
+            Assert.Contains(parked.OriginalPath, Find<TextBlock>(confirmation, "LegacyTrashRestoreConfirm.message").Text);
             Click(Find<Button>(confirmation, "LegacyTrashRestoreConfirm.accept"));
             await BooruTestSupport.WaitAsync(() => reads == 2 && restore.IsEffectivelyEnabled, "refresh after occupied destination");
             Assert.Same(parked, approved);
-            Assert.Equal(Texts.T("legacyTrash.nameConflict"), Find<TextBlock>(dialog, "LegacyTrashError").Text);
+            await AssertDialogErrorAsync(dialog, "legacyTrash.nameConflict");
             Assert.Equal(parked.OriginalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashOriginalPath").Text);
             Click(Find<Button>(dialog, "LegacyTrashClose"));
             await shown;
@@ -454,15 +466,17 @@ public sealed class LegacyTrashWindowTests
             Assert.Equal(stagePath, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath").Text);
 
             Click(recheck);
-            await BooruTestSupport.WaitAsync(() => !recheck.IsVisible, "already-returned journal row shown after recheck");
+            Button close = Find<Button>(dialog, "LegacyTrashClose");
+            await BooruTestSupport.WaitAsync(() => !recheck.IsVisible && close.IsEffectivelyEnabled,
+                "already-returned journal row shown after recheck");
             Assert.Equal(originalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath").Text);
             Assert.False(Find<Button>(dialog, "LegacyTrashReturn").IsVisible);
-            Assert.False(Find<TextBlock>(dialog, "LegacyTrashError").IsVisible);
+            Assert.False(Find<Border>(dialog, DialogFrame.ErrorStripName).IsVisible);
             Assert.Equal(LegacyTrashRecoveryReason.MismatchReturned, LegacyTrashStore.FindByOriginalPath(profile, originalPath)?.RecoveryReason);
             Assert.Equal(displaced, LegacyMediaPosixFile.Inspect(original));
             Assert.Equal(contents, File.ReadAllBytes(originalPath));
             Assert.False(File.Exists(stagePath));
-            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            Click(close);
             await shown;
         });
     }
@@ -523,10 +537,8 @@ public sealed class LegacyTrashWindowTests
             Click(release);
             if (verificationFails)
             {
-                TextBlock error = Find<TextBlock>(dialog, "LegacyTrashError");
-                await BooruTestSupport.WaitAsync(() => error.IsVisible, "unverified original path shown as an error");
+                await AssertDialogErrorAsync(dialog, "legacyTrash.releaseUnverified");
                 Assert.Equal(1, checks);
-                Assert.Equal(Texts.T("legacyTrash.releaseUnverified"), error.Text);
                 Assert.Empty(dialog.OwnedWindows);
                 Assert.Null(submitted);
             }
@@ -549,7 +561,9 @@ public sealed class LegacyTrashWindowTests
                 Assert.Same(preview, submitted);
                 Assert.Equal(!revalidationFails, Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible);
                 if (revalidationFails)
-                    Assert.Equal(Texts.T("legacyTrash.releaseUnverified"), Find<TextBlock>(dialog, "LegacyTrashError").Text);
+                    await AssertDialogErrorAsync(dialog, "legacyTrash.releaseUnverified");
+                else
+                    Assert.False(Find<Border>(dialog, DialogFrame.ErrorStripName).IsVisible);
             }
             Click(Find<Button>(dialog, "LegacyTrashClose"));
             await shown;
@@ -868,6 +882,17 @@ public sealed class LegacyTrashWindowTests
 
     private static T Find<T>(Control parent, string id) where T : Control => Assert.Single(parent.GetVisualDescendants().OfType<T>(),
         control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
+
+    private static async Task AssertDialogErrorAsync(Window dialog, string key)
+    {
+        Border strip = Find<Border>(dialog, DialogFrame.ErrorStripName);
+        // The scroll content can be outside the visual tree while the strip is collapsed.
+        await BooruTestSupport.WaitAsync(() => strip.IsEffectivelyVisible, "legacy trash error strip visible for " + key);
+        dialog.UpdateLayout();
+        TextBlock error = Find<TextBlock>(strip, "LegacyTrashError");
+        Assert.True(error.IsEffectivelyVisible);
+        Assert.Equal(Texts.T(key), error.Text);
+    }
 
     private static async Task<Window> PromptAsync(Window owner, string id)
     {
