@@ -50,6 +50,7 @@ public partial class SettingsEditor
     private decimal? _gallerySlideshowVideoSeconds = Config.GallerySlideshowVideoSecondsDefault;
     private decimal? _gallerySlideshowVideoRepeats = Config.GallerySlideshowVideoRepeatsDefault;
     private decimal? _controlsIdleHideMs = Config.ControlsIdleHideMsDefault;
+    private decimal? _fullscreenHeaderHideDelayMs = Config.FullscreenHeaderHideDelayMsDefault;
     private SettingsChoice? _selectedReaderNavigationMode;
     private bool _readerNavigationShowPosition = true;
     private bool _galleryFilmstrip = true;
@@ -113,6 +114,7 @@ public partial class SettingsEditor
     public decimal? GallerySlideshowVideoSeconds { get => _gallerySlideshowVideoSeconds; set => SetField(ref _gallerySlideshowVideoSeconds, value, nameof(GallerySlideshowVideoSeconds)); }
     public decimal? GallerySlideshowVideoRepeats { get => _gallerySlideshowVideoRepeats; set => SetField(ref _gallerySlideshowVideoRepeats, value, nameof(GallerySlideshowVideoRepeats)); }
     public decimal? ControlsIdleHideMs { get => _controlsIdleHideMs; set => SetField(ref _controlsIdleHideMs, value, nameof(ControlsIdleHideMs)); }
+    public decimal? FullscreenHeaderHideDelayMs { get => _fullscreenHeaderHideDelayMs; set => SetField(ref _fullscreenHeaderHideDelayMs, value, nameof(FullscreenHeaderHideDelayMs)); }
     public SettingsChoice? SelectedReaderNavigationMode { get => _selectedReaderNavigationMode; set => SetField(ref _selectedReaderNavigationMode, value, nameof(SelectedReaderNavigationMode)); }
     public bool ReaderNavigationShowPosition { get => _readerNavigationShowPosition; set => SetField(ref _readerNavigationShowPosition, value, nameof(ReaderNavigationShowPosition)); }
     public bool GalleryFilmstrip { get => _galleryFilmstrip; set => SetField(ref _galleryFilmstrip, value, nameof(GalleryFilmstrip)); }
@@ -218,6 +220,9 @@ public partial class SettingsEditor
     public string TileHoverPreviewHint => Texts.T("settings.tileHoverPreviewHint");
     public string MediaFocusHidesHeaderLabel => Texts.T("settings.mediaFocusHidesHeader");
     public string MediaFocusHidesHeaderHint => Texts.T("settings.mediaFocusHidesHeaderHint");
+    public string FullscreenHeaderHideDelayMsLabel => Texts.T("settings.fullscreenHeaderHideDelay");
+    public string FullscreenHeaderHideDelayMsHint => Texts.T("settings.fullscreenHeaderHideDelayHint",
+        Config.FullscreenHeaderHideDelayMsDefault, Config.FullscreenHeaderHideDelayMsMinimum, Config.FullscreenHeaderHideDelayMsMaximum);
     public string GalleryFilmstripLabel => Texts.T("settings.galleryFilmstrip");
     // The key sentence names the filmstrip command's key as bound now (never a fixed key); an unbound command adds no sentence.
     public string GalleryFilmstripHint => Texts.T("settings.galleryFilmstripHint")
@@ -287,6 +292,7 @@ public partial class SettingsEditor
     public string GallerySlideshowVideoSecondsHelp => FieldHelp(nameof(GallerySlideshowVideoSecondsInput), Texts.T("settings.unitSeconds") + ". " + GallerySlideshowVideoSecondsHint);
     public string GallerySlideshowVideoRepeatsHelp => FieldHelp(nameof(GallerySlideshowVideoRepeatsInput), Texts.T("settings.unitCount") + ". " + GallerySlideshowVideoRepeatsHint);
     public string ControlsIdleHideMsHelp => FieldHelp(nameof(ControlsIdleHideMsInput), Texts.T("stats.settings.unitMs") + ". " + ControlsIdleHideMsHint);
+    public string FullscreenHeaderHideDelayMsHelp => FieldHelp(nameof(FullscreenHeaderHideDelayMsInput), FullscreenHeaderHideDelayMsHint);
     public string GalleryFilmstripHeightHelp => FieldHelp(nameof(GalleryFilmstripHeightInput), Texts.T("settings.unitDip") + ". " + GalleryFilmstripHeightHint);
     public string GalleryFilmstripPreloadHelp => FieldHelp(nameof(GalleryFilmstripPreloadInput), Texts.T("settings.unitCount") + ". " + GalleryFilmstripPreloadHint);
     public string GalleryVideoSeekStepSecondsHelp => FieldHelp(nameof(GalleryVideoSeekStepSecondsInput), Texts.T("settings.unitSeconds") + ". " + GalleryVideoSeekStepSecondsHint);
@@ -307,6 +313,7 @@ public partial class SettingsEditor
     private static readonly string[] ViewerHelpProperties =
     {
         nameof(GallerySlideshowVideoSecondsHelp), nameof(GallerySlideshowVideoRepeatsHelp), nameof(ControlsIdleHideMsHelp),
+        nameof(FullscreenHeaderHideDelayMsHelp),
         nameof(GalleryFilmstripHeightHelp), nameof(GalleryFilmstripPreloadHelp), nameof(GalleryVideoSeekStepSecondsHelp),
         nameof(GalleryFrameDirectoryHelp),
         nameof(GalleryVideoSeekShortSecondsHelp), nameof(GalleryVideoSeekFarSecondsHelp), nameof(GalleryVideoVolumeWheelStepHelp),
@@ -324,6 +331,7 @@ public partial class SettingsEditor
         nameof(GalleryFilmstripLabel), nameof(GalleryFilmstripHint), nameof(GalleryFilmstripHeightLabel), nameof(GalleryFilmstripHeightHint),
         nameof(TileHoverPreviewLabel), nameof(TileHoverPreviewHint),
         nameof(GalleryFilmstripPreloadLabel), nameof(GalleryFilmstripPreloadHint), nameof(MediaFocusHidesHeaderLabel), nameof(MediaFocusHidesHeaderHint),
+        nameof(FullscreenHeaderHideDelayMsLabel), nameof(FullscreenHeaderHideDelayMsHint),
         nameof(GalleryLayoutResetLabel), nameof(GalleryLayoutResetHint), nameof(GalleryVideoSeekStepSecondsLabel), nameof(GalleryVideoSeekStepSecondsHint),
         nameof(GalleryFrameDirectoryLabel), nameof(GalleryFrameDirectoryHint), nameof(GalleryFrameDirectoryResetLabel),
         nameof(GalleryVideoSeekShortSecondsLabel), nameof(GalleryVideoSeekShortSecondsHint), nameof(GalleryVideoSeekFarSecondsLabel), nameof(GalleryVideoSeekFarSecondsHint),
@@ -429,6 +437,8 @@ public partial class SettingsEditor
         RefreshGalleryFilmstripFlagUntaggedChoices(config.GalleryFilmstripFlagUntagged);
         if (!layoutReset && captureBaseline) _initialGalleryFilmstrip = config.GalleryFilmstrip; // the section reset and draft import edit this draft, not a new load
         MediaFocusHidesHeader = config.MediaFocusHidesHeader;
+        FullscreenHeaderHideDelayMs = config.FullscreenHeaderHideDelayMs;
+        ResetNumber(FullscreenHeaderHideDelayMsInput, config.FullscreenHeaderHideDelayMs);
         TileHoverPreview = config.TileHoverPreview;
         GalleryFilmstripHeight = config.GalleryFilmstripHeight;
         GalleryFilmstripPreload = config.GalleryFilmstripPreload;
@@ -474,6 +484,8 @@ public partial class SettingsEditor
         candidate.GalleryFilmstripFlagUntagged = SelectedGalleryFilmstripFlagUntagged?.Value ?? _config.GalleryFilmstripFlagUntagged;
         candidate.SettingsBaselineGalleryFilmstrip = _initialGalleryFilmstrip;
         candidate.MediaFocusHidesHeader = MediaFocusHidesHeader;
+        candidate.FullscreenHeaderHideDelayMs = GetInteger(FullscreenHeaderHideDelayMs, FullscreenHeaderHideDelayMsLabel,
+            Config.FullscreenHeaderHideDelayMsMinimum, Config.FullscreenHeaderHideDelayMsMaximum);
         candidate.TileHoverPreview = TileHoverPreview;
         candidate.GalleryLayoutResetRequested = GalleryLayoutResetPending;
         candidate.HeaderTaglineIntervalMinutes = HeaderTaglineIntervalForSave();
@@ -511,6 +523,8 @@ public partial class SettingsEditor
             Config.GallerySlideshowVideoRepeatsMinimum, Config.GallerySlideshowVideoRepeatsMaximum, true);
         yield return (ControlsIdleHideMsInput, ControlsIdleHideMs, ControlsIdleHideMsLabel, Texts.T("stats.settings.unitMs"),
             Config.ControlsIdleHideMsMinimum, Config.ControlsIdleHideMsMaximum, true);
+        yield return (FullscreenHeaderHideDelayMsInput, FullscreenHeaderHideDelayMs, FullscreenHeaderHideDelayMsLabel, Texts.T("settings.unitMilliseconds"),
+            Config.FullscreenHeaderHideDelayMsMinimum, Config.FullscreenHeaderHideDelayMsMaximum, true);
         yield return (GalleryFilmstripHeightInput, GalleryFilmstripHeight, GalleryFilmstripHeightLabel, Texts.T("settings.unitDip"),
             Config.GalleryFilmstripHeightMinimum, Config.GalleryFilmstripHeightMaximum, true);
         yield return (GalleryFilmstripPreloadInput, GalleryFilmstripPreload, GalleryFilmstripPreloadLabel, Texts.T("settings.unitCount"),

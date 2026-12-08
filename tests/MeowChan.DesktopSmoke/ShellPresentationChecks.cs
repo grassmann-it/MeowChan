@@ -24,6 +24,12 @@ internal static class ShellPresentationChecks
         await WaitForSettledGeometryAsync(window, () => IsNativeFullscreen(window), "fullscreen footer");
         RequireFooter(window, visible: false);
         Require(!mode.Focus(), "The hidden work-view chooser could still take focus.");
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+            || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_NATIVE_ALLOWED") == "1")
+        {
+            using MediaNativeInput native = new(window);
+            await CheckFullscreenHeaderNativeAsync(window, native);
+        }
         Control? focused = window.FocusManager?.GetFocusedElement() as Control;
         Require(focused is { IsEffectivelyVisible: true }, "Entering fullscreen left no visible focus target.");
         Press(focused!, Key.Escape);
@@ -32,6 +38,46 @@ internal static class ShellPresentationChecks
         Require(mode.Focus(), "The restored work-view chooser could not take focus.");
         if (Environment.GetEnvironmentVariable("MEOWCHAN_SHELL_BOORU_SETTINGS") == "1")
             await CheckBooruSettingsAsync(window);
+    }
+
+    private static async Task CheckFullscreenHeaderNativeAsync(MainWindow window, MediaNativeInput native)
+    {
+        await Program.WaitUntilAsync(native.OwnerHasInputFocus);
+        Grid pages = window.FindControl<Grid>("WorkspacePages")!;
+        Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
+        Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
+        Point pagePoint = new(120, 110);
+        await native.MoveAsync(pages, pagePoint, requireHitTest: false);
+        await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
+        Rect pageBounds = pages.Bounds;
+        List<bool> visibility = [];
+        void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == Visual.IsVisibleProperty) visibility.Add(frame.IsVisible);
+        }
+        frame.PropertyChanged += Observe;
+        try
+        {
+            // Cocoa owns the outermost screen pixels for its menu bar.
+            await native.MoveAsync(strip, new Point(strip.Bounds.Width / 2, OperatingSystem.IsMacOS() ? 3 : 0));
+            await Program.WaitUntilAsync(() => Arranged(frame));
+            foreach (string name in new[] { "BrandAboutButton", "WorkspaceMenuItem", "FullscreenButton" })
+            {
+                Control target = window.FindControl<Control>(name)!;
+                await native.MoveAsync(target);
+                Require(target.IsPointerOver, $"The fullscreen header did not receive native hover on {name}.");
+            }
+            await Task.Delay(window.SessionHost.Config.FullscreenHeaderHideDelayMs + 50);
+            Require(visibility.SequenceEqual(new[] { true }) && pages.Bounds == pageBounds,
+                "The fullscreen header oscillated under the pointer or moved the page.");
+            var departure = System.Diagnostics.Stopwatch.StartNew();
+            await native.MoveAsync(pages, pagePoint, requireHitTest: false);
+            await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
+            Require(visibility.SequenceEqual(new[] { true, false })
+                && departure.ElapsedMilliseconds >= window.SessionHost.Config.FullscreenHeaderHideDelayMs - 20,
+                "The fullscreen header did not hide once after its configured delay.");
+        }
+        finally { frame.PropertyChanged -= Observe; }
     }
 
     internal static async Task CheckBooruSettingsAsync(MainWindow owner)
@@ -70,6 +116,14 @@ internal static class ShellPresentationChecks
         await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && Arranged(search));
         Require(search.Focus() && search.IsFocused && shell.SelectedPage == MainWindow.WorkspacePage.Booru
             && !settingsHost.IsEffectivelyVisible, "The Settings chord must start in the active Booru search field.");
+
+        WindowState origin = shell.WindowState;
+        Press(search, Key.F11);
+        await WaitForSettledGeometryAsync(shell, () => IsNativeFullscreen(shell), "Booru fullscreen header");
+        await CheckFullscreenHeaderNativeAsync(shell, native);
+        Press(search, Key.F11);
+        await WaitForSettledGeometryAsync(shell, () => shell.WindowState == origin, "Booru windowed header");
+        Require(search.Focus(), "The Booru search field could not retake focus after fullscreen.");
 
         int delivered = 0;
         int footerClicks = 0;

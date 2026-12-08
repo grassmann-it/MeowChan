@@ -47,6 +47,7 @@ internal static class SettingsSearchAliases
         ["GalleryOverlayPostContext"] = "post context kontext text",
         ["GalleryThreadDockHeight"] = "gallery thread dock height panel sidebar bottom tags galerie thread-dock höhe seitenleiste unten",
         ["MediaFocusHidesHeader"] = "media focus mode fullscreen header title bar hide immersive medien fokusmodus vollbild kopfzeile titelleiste ausblenden",
+        ["FullscreenHeaderHideDelayMs"] = "fullscreen header hover hide delay title bar vollbild kopfzeile titelleiste nachlauf ausblenden",
         ["GalleryFilmstrip"] = "filmstrip thumbnails strip thumbnail preview filmstreifen vorschau vorschaubilder miniaturen layout reset gallery layout blocks galerie-layout zurücksetzen blöcke",
         ["GalleryFilmstripFlagFavorite"] = "filmstrip thumbnails heart favorite favourite flag badge mark filmstreifen vorschau herz favorit markierung abzeichen",
         ["GalleryFilmstripFlagRating"] = "filmstrip thumbnails rating stars number flag badge mark filmstreifen vorschau bewertung sterne zahl markierung abzeichen",

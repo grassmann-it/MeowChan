@@ -4628,6 +4628,8 @@
     "media.focus.headerStrip": "Afficher l’en-tête de l’application",
     "settings.mediaFocusHidesHeader": "Masquer l’en-tête de l’application dans le mode focus de Médias",
     "settings.mediaFocusHidesHeaderHint": "Le mode focus de la page Médias masque le titre de la page, la barre d’outils et la navigation de la barre inférieure. Avec cette option, il masque aussi l’en-tête de l’application avec son moniteur et ses boutons. Placez le pointeur sur la fine bande du bord supérieur pour afficher l’en-tête et les boutons de la fenêtre. Échap ou « Quitter le focus » rétablit tout.",
+    "settings.fullscreenHeaderHideDelay": "Délai avant de masquer l’en-tête en plein écran",
+    "settings.fullscreenHeaderHideDelayHint": "L’en-tête reste visible après le départ du pointeur, en plein écran et en mode focus de Médias. Valeur par défaut {0} ms, plage de {1} à {2} ms.",
     "media.filter.match.all": "tous",
     "media.filter.match.any": "un",
     "media.filter.kind.count.one": "{0} type",

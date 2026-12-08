@@ -109,6 +109,9 @@ internal static class FilterSurfaceCatalog
         ("settings.mediaFocusHidesHeader", "Hide the app header in the Media focus mode", "App-Kopfzeile im Fokusmodus der Medienseite ausblenden"),
         ("settings.mediaFocusHidesHeaderHint", "The focus mode of the Media page hides the page title, the toolbar and the footer navigation. With this option it also hides the app header with its monitor and buttons. Move the pointer to the thin strip at the top edge to show the header and the window buttons. Esc or “Exit focus” brings everything back.",
             "Der Fokusmodus der Medienseite blendet Seitentitel, Werkzeugleiste und Fußnavigation aus. Mit dieser Option blendet er auch die App-Kopfzeile mit Monitor und Knöpfen aus. Bewege den Zeiger an den dünnen Streifen am oberen Rand, um Kopfzeile und Fensterknöpfe zu zeigen. Esc oder „Fokus beenden ×“ bringt alles zurück."),
+        ("settings.fullscreenHeaderHideDelay", "Time before the fullscreen header hides", "Nachlaufzeit der Vollbild-Kopfleiste"),
+        ("settings.fullscreenHeaderHideDelayHint", "Keeps the header visible after the pointer leaves it, in fullscreen and Media focus mode. Default {0} ms, range {1}–{2} ms.",
+            "Hält die Kopfleiste im Vollbild und im Medien-Fokusmodus sichtbar, nachdem der Zeiger sie verlassen hat. Standard {0} ms, Bereich {1}–{2} ms."),
         ("settings.tileHoverPreview", "Enlarge Media and Booru tiles on hover", "Medien- und Booru-Kacheln beim Überfahren vergrößern"),
         ("settings.tileHoverPreviewHint", "Rest the pointer on a picture to enlarge the available still preview. Off by default.", "Halte den Mauszeiger kurz über ein Bild, um das verfügbare Standbild zu vergrößern. Standardmäßig aus."),
         // M5: the two states of the tag mode switch (the sentences are tags.filter.matchAll / matchAny); the section labels reuse the field texts.

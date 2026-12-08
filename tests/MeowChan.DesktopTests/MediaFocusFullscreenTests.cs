@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -75,6 +76,29 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Assert.True(loaded.MediaFocusHidesHeader);
     }
 
+    [Theory]
+    [InlineData("{}", 600)]
+    [InlineData("{\"FullscreenHeaderHideDelayMs\":null}", 600)]
+    [InlineData("{\"FullscreenHeaderHideDelayMs\":[]}", 600)]
+    [InlineData("{\"FullscreenHeaderHideDelayMs\":0}", 100)]
+    [InlineData("{\"FullscreenHeaderHideDelayMs\":1200}", 1200)]
+    [InlineData("{\"FullscreenHeaderHideDelayMs\":4000}", 3000)]
+    public void FullscreenHeaderDelayLoadsAndRoundTrips(string json, int expected)
+    {
+        Config config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+        using Profile profile = new();
+        config.DownloadPath = Path.Combine(profile.Path, "Downloads");
+        config.SaveConfig(profile.Path);
+        Config loaded = Config.LoadConfig(profile.Path);
+        Config fullCopy = new();
+        fullCopy.CopyFrom(loaded);
+        Config settingsCopy = new();
+        settingsCopy.CopySettingsFieldsFrom(fullCopy);
+        Assert.Null(loaded.LoadWarning);
+        foreach (Config candidate in new[] { config, loaded, fullCopy, settingsCopy, loaded.Clone(), SettingsTransfer.CreatePortableSnapshot(loaded) })
+            Assert.Equal(expected, candidate.FullscreenHeaderHideDelayMs);
+    }
+
     [Fact]
     public void TheSettingIsASwitchOfTheReadingAndMediaGroupWithAHelpTextAndAResetAndAnAlias()
     {
@@ -117,6 +141,27 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Texts.SetLanguage(language);
             string[] own = new[] { "media.focus.headerStrip", "settings.mediaFocusHidesHeader", "settings.mediaFocusHidesHeaderHint", "media.sort" }.Select(key => Texts.T(key)).ToArray();
             for (int index = 0; index < english.Length; index++) Assert.NotEqual(english[index], own[index]);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void EveryLanguageTranslatesTheFullscreenHeaderDelay(string language)
+    {
+        Texts.SetLanguage("en");
+        string englishLabel = Texts.T("settings.fullscreenHeaderHideDelay");
+        string englishHint = Texts.T("settings.fullscreenHeaderHideDelayHint", 600, 100, 3000);
+        Texts.SetLanguage(language);
+        string label = Texts.T("settings.fullscreenHeaderHideDelay");
+        string hint = Texts.T("settings.fullscreenHeaderHideDelayHint", 600, 100, 3000);
+        Assert.NotEqual("settings.fullscreenHeaderHideDelay", label);
+        Assert.Contains("600", hint);
+        Assert.Contains("100", hint);
+        Assert.Contains("3000", hint);
+        if (language != "en")
+        {
+            Assert.NotEqual(englishLabel, label);
+            Assert.NotEqual(englishHint, hint);
         }
     }
 
@@ -345,11 +390,14 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.True(window.MediaFocusHeaderRevealed);
             Assert.True(frame.IsVisible);
             Assert.False(strip.IsVisible);
-            Assert.Equal(2, Grid.GetRowSpan(frame));
-            Assert.Equal(WorkspaceMetrics.TitleBarHeight, frame.Height);
+            Panel host = window.FindControl<Panel>("WorkspaceTitleBarHost")!;
+            Assert.Equal(2, Grid.GetRowSpan(host));
+            Assert.Equal(WorkspaceMetrics.TitleBarHeight, host.Height);
 
             window.PlatformImpl.Deactivated?.Invoke();
             Assert.False(window.IsActive);
+            Assert.True(frame.IsVisible);
+            await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the media focus header to hide after deactivation");
             Assert.False(window.MediaFocusHeaderRevealed);
             Assert.False(frame.IsVisible);
             Assert.True(strip.IsVisible);
@@ -378,6 +426,78 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Assert.DoesNotContain("WorkspaceTitleBarFrame", gallery);
         Assert.Contains("_mediaFocusHeaderHidden || WindowState == WindowState.FullScreen", Source(Chrome));
     }
+
+    [Fact]
+    public void FullscreenHeaderKeepsOneRevealAcrossPointerMovementAndOneHideAfterLeaving() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Profile profile = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1 }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, Array.Empty<IImageBoard>(),
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(session);
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+        TextBox content = window.FindControl<TextBox>("UrlInput")!;
+        Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
+        Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
+        Control[] targets =
+        [
+            window.FindControl<Button>("BrandAboutButton")!,
+            window.FindControl<MenuItem>("WorkspaceMenuItem")!,
+            window.FindControl<Button>("FullscreenButton")!
+        ];
+        Assert.True(content.Focus());
+        window.WindowState = WindowState.FullScreen;
+        window.UpdateLayout();
+        Assert.False(frame.IsVisible);
+
+        List<bool> visibility = [];
+        frame.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty) visibility.Add(frame.IsVisible);
+        };
+        Point edge = strip.TranslatePoint(new Point(strip.Bounds.Width / 3, 0), window)!.Value;
+        Point page = new(120, 110);
+        int delay = session.Config.FullscreenHeaderHideDelayMs;
+        window.MouseMove(page);
+        window.MouseMove(edge);
+        window.UpdateLayout();
+        Assert.Equal(new[] { true }, visibility);
+        Assert.Same(content, window.FocusManager!.GetFocusedElement());
+
+        foreach (Control target in targets)
+        {
+            window.MouseMove(edge);
+            window.UpdateLayout();
+            Point center = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(center);
+            Assert.True(target.IsPointerOver && target.IsEffectivelyEnabled && target.IsEffectivelyVisible, target.Name);
+        }
+
+        window.MouseMove(page);
+        Assert.True(frame.IsVisible);
+        window.MouseMove(edge);
+        await Task.Delay(delay + 50, BooruComponentDispatcher.Cancellation);
+        Assert.Equal(new[] { true }, visibility);
+
+        var departure = System.Diagnostics.Stopwatch.StartNew();
+        window.MouseMove(page);
+        Assert.True(frame.IsVisible);
+        await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the fullscreen header to hide after the pointer leaves");
+        Assert.True(departure.ElapsedMilliseconds >= delay - 20);
+        Assert.Equal(new[] { true, false }, visibility);
+
+        Assert.True(Press(content, Key.F10));
+        Assert.Same(targets[0], window.FocusManager.GetFocusedElement());
+        await Task.Delay(delay + 50, BooruComponentDispatcher.Cancellation);
+        Assert.Equal(new[] { true, false, true }, visibility);
+        Assert.True(Press(targets[0], Key.F10));
+        Assert.Same(content, window.FocusManager.GetFocusedElement());
+        await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the fullscreen header to hide after focus leaves");
+        Assert.Equal(new[] { true, false, true, false }, visibility);
+    });
 
     [Fact]
     public void FullscreenHidesTheFooterAcrossWorkspacePagesWithoutDisablingPageShortcuts() => BooruComponentDispatcher.Run(() =>
@@ -444,8 +564,11 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             AssertFooter(window, visible: true);
             Assert.True(mode.Focus());
 
+            Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
+            Grid pages = window.FindControl<Grid>("WorkspacePages")!;
+            var windowedDecorations = window.WindowDecorationsTheme;
             foreach (MainWindow.WorkspacePage page in Enum.GetValues<MainWindow.WorkspacePage>()
-                .Where(page => page != MainWindow.WorkspacePage.Booru)) // The real Booru route is covered by booru-workbench.
+                .Where(page => page != MainWindow.WorkspacePage.Booru)) // ShellPresentationChecks uses a composed Booru fixture.
             {
                 string command = "navigation." + page.ToString().ToLowerInvariant();
                 KeyGesture gesture = CommandBindings.Gesture(command)!;
@@ -455,9 +578,19 @@ public sealed class MediaFocusFullscreenTests : IDisposable
                 Assert.True(Press(window, Key.F11));
                 Assert.Equal(WindowState.FullScreen, window.WindowState);
                 AssertFooter(window, visible: false);
+                Assert.NotSame(windowedDecorations, window.WindowDecorationsTheme);
+                window.UpdateLayout();
+                Assert.False(title.IsVisible);
+                window.MouseMove(new Point(120, 110));
+                Rect pageBounds = pages.Bounds;
+                window.MouseMove(strip.TranslatePoint(new Point(strip.Bounds.Width / 2, 0), window)!.Value);
+                window.UpdateLayout();
+                Assert.True(title.IsVisible && title.IsHitTestVisible);
+                Assert.Equal(pageBounds, pages.Bounds);
                 Assert.True(Press(window, Key.F11));
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(WindowState.Normal, window.WindowState);
+                Assert.Same(windowedDecorations, window.WindowDecorationsTheme);
                 AssertFooter(window, visible: true);
                 Assert.Equal(page, window.SelectedPage);
             }
@@ -539,7 +672,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             }
             window.MouseMove(new Point(300, 250));
             Layout();
-            Assert.False(frame.IsVisible);
+            Assert.True(frame.IsVisible);
+            await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the reader header to hide after the pointer leaves");
             Assert.True(strip.IsVisible);
             Assert.Equal(readerBounds, reader.Bounds);
             Assert.Equal(paneBounds, pane.Bounds);
@@ -556,7 +690,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.True(Press(headerAction, Key.F6));
             Layout();
             Assert.Same(readerFocus, window.FocusManager.GetFocusedElement());
-            Assert.False(frame.IsVisible);
+            Assert.True(frame.IsVisible);
+            await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the reader header to hide after focus returns");
 
             Press(readerFocus, Key.LeftAlt, KeyModifiers.Alt);
             var release = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.LeftAlt };
@@ -568,7 +703,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.Equal(WindowState.Normal, window.WindowState);
             AssertFooter(window, visible: true);
             Assert.Equal(WorkspaceMetrics.TitleBarRow, root.RowDefinitions[0].Height);
-            Assert.Equal(1, Grid.GetRowSpan(frame));
+            Assert.Equal(1, Grid.GetRowSpan(window.FindControl<Panel>("WorkspaceTitleBarHost")!));
             Assert.True(frame.IsVisible && frame.IsHitTestVisible && reader.IsVisible);
             Assert.False(strip.IsVisible);
             Assert.Same(readerFocus, window.FocusManager.GetFocusedElement());
@@ -640,7 +775,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.True(frame.IsVisible);
             Assert.Equal(galleryBounds, host.Bounds);
             window.MouseMove(new Point(300, 250));
-            Assert.False(frame.IsVisible);
+            Assert.True(frame.IsVisible);
+            await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the gallery header to hide after the pointer leaves");
             Assert.Equal(galleryBounds, host.Bounds);
             Assert.True(Press(gallery, Key.Escape));
             Assert.Equal(WindowState.Normal, window.WindowState);

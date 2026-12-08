@@ -4420,6 +4420,8 @@
     "media.focus.headerStrip": "アプリのヘッダーを表示",
     "settings.mediaFocusHidesHeader": "メディアのフォーカスモードでアプリのヘッダーを隠す",
     "settings.mediaFocusHidesHeaderHint": "メディアページのフォーカスモードでは、ページタイトル、ツールバー、フッターのナビゲーションを隠します。この設定をオンにすると、モニターとボタンのあるアプリのヘッダーも隠します。上端の細い帯にポインターを置くと、ヘッダーとウィンドウのボタンが表示されます。Esc または「フォーカスを終了」ですべて元に戻ります。",
+    "settings.fullscreenHeaderHideDelay": "全画面表示でヘッダーを隠すまでの時間",
+    "settings.fullscreenHeaderHideDelayHint": "全画面表示とメディアのフォーカスモードで、ポインターが離れた後もヘッダーを表示する時間です。既定値は {0} ms、範囲は {1}～{2} ms です。",
     "media.filter.match.all": "すべて",
     "media.filter.match.any": "いずれか",
     "media.filter.ratingChip": "評価: 5段階の{0}以上",

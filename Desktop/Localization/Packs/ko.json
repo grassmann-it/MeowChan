@@ -4420,6 +4420,8 @@
     "media.focus.headerStrip": "앱 머리글 표시",
     "settings.mediaFocusHidesHeader": "미디어 집중 모드에서 앱 머리글 숨기기",
     "settings.mediaFocusHidesHeaderHint": "미디어 페이지의 집중 모드는 페이지 제목, 도구 모음, 하단 탐색을 숨깁니다. 이 옵션을 켜면 모니터와 버튼이 있는 앱 머리글도 숨깁니다. 위쪽 가장자리의 가는 띠에 포인터를 올리면 머리글과 창 버튼이 표시됩니다. Esc 또는 “집중 종료”를 누르면 모두 되돌아옵니다.",
+    "settings.fullscreenHeaderHideDelay": "전체 화면 머리글 숨기기 지연 시간",
+    "settings.fullscreenHeaderHideDelayHint": "전체 화면과 미디어 집중 모드에서 포인터가 머리글을 벗어난 후에도 표시를 유지하는 시간입니다. 기본값은 {0}ms이며 범위는 {1}~{2}ms입니다.",
     "media.filter.match.all": "모두",
     "media.filter.match.any": "하나라도",
     "media.filter.ratingChip": "평가: 5점 중 {0}점 이상",
