@@ -5760,7 +5760,7 @@
     "stats.header.write": "Zapis",
     "stats.header.read": "Odczyt",
     "stats.persistError": "Nie udało się zapisać statystyk: {0}",
-    "stats.requestsRate": "{0} na sekundę",
+    "stats.requestsPerSecond": "Na sekundę",
     "stats.reset": "Resetuj",
     "stats.copyTable": "Kopiuj tabelę (TSV)",
     "stats.reset.cancel": "Anuluj",

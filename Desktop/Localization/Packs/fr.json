@@ -3096,7 +3096,7 @@
     "stats.metric.diskWrite": "Écriture disque",
     "stats.metric.diskRead": "Lecture disque",
     "stats.metric.requests": "Requêtes",
-    "stats.requestsRate": "{0} par seconde",
+    "stats.requestsPerSecond": "Par seconde",
     "stats.history": "Historique, dernières {0} s",
     "stats.peak": "Pic {0}",
     "stats.legend.net": "Réception réseau",

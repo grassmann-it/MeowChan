@@ -3121,7 +3121,7 @@
     "stats.metric.diskWrite": "Запись на диск",
     "stats.metric.diskRead": "Чтение с диска",
     "stats.metric.requests": "Запросы",
-    "stats.requestsRate": "{0} в секунду",
+    "stats.requestsPerSecond": "В секунду",
     "stats.history": "История, последние {0} с",
     "stats.peak": "Пик {0}",
     "stats.legend.net": "Загрузка из сети",

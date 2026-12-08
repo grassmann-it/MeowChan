@@ -39,7 +39,7 @@ internal static class IoStatsPageTexts
         ("stats.metric.diskWrite", "Disk write", "Datenträger: Schreiben"),
         ("stats.metric.diskRead", "Disk read", "Datenträger: Lesen"),
         ("stats.metric.requests", "Requests", "Anfragen"),
-        ("stats.requestsRate", "{0} per second", "{0} pro Sekunde"),
+        ("stats.requestsPerSecond", "Per second", "Pro Sekunde"),
         ("stats.history", "History, last {0} s", "Verlauf, letzte {0} s"),
         ("stats.peak", "Peak {0}", "Spitze {0}"),
         ("stats.legend.net", "Network download", "Netzwerk: Download"),

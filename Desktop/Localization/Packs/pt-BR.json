@@ -5692,7 +5692,7 @@
     "stats.header.write": "Gravação",
     "stats.header.read": "Leitura",
     "stats.persistError": "Não foi possível salvar as estatísticas: {0}",
-    "stats.requestsRate": "{0} por segundo",
+    "stats.requestsPerSecond": "Por segundo",
     "stats.reset": "Redefinir",
     "stats.copyTable": "Copiar tabela (TSV)",
     "stats.reset.cancel": "Cancelar",
