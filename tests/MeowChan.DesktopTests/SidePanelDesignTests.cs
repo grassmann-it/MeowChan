@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Headless;
 using Avalonia.Input.Raw;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -522,16 +523,56 @@ public sealed class SidePanelDesignTests
     internal static T ById<T>(Visual root, string id) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 
+    private static double CompactHeaderLineHeight(TextBlock text)
+    {
+        double height = Math.Max(16, text.TextLayout.Height);
+        return text.UseLayoutRounding ? LayoutHelper.RoundLayoutValueUp(height, LayoutHelper.GetLayoutScale(text)) : height;
+    }
+
+    private static double CompactHeaderMetadataHeight(MediaCompactHeader header) => Math.Max(
+        CompactHeaderLineHeight(header.Meta), header.Position.IsVisible ? CompactHeaderLineHeight(header.Position) : 0);
+
+    internal static double ExpectedCompactHeaderHeight(MediaCompactHeader header) =>
+        header.UsesSingleRow ? 32 : 32 + CompactHeaderMetadataHeight(header);
+
+    private static void AssertCompactHeaderLine(TextBlock text, Control row)
+    {
+        var line = Assert.Single(text.TextLayout.TextLines);
+        Assert.False(line.HasCollapsed);
+        Rect bounds = In(text, row);
+        Assert.Equal(CompactHeaderLineHeight(text), bounds.Height);
+        Assert.InRange(bounds.Top, 0, row.Bounds.Height - bounds.Height);
+        // Check the drawn ink as well as the alignment bounds of the line.
+        double inkBottom = line.Height + line.OverhangAfter;
+        Assert.InRange(inkBottom, line.Extent, bounds.Height);
+    }
+
     internal static void AssertCompactHeader(ReaderMediaSidebar panel)
     {
         MediaCompactHeader header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-        // Fable §2.1: 40 DIP (4 + 32 + 4) for one row, 56 for two; actions gain whole labels only.
+        // Fable §2.1: 4 DIP above and below the 32 DIP action row. A second row adds one full text line (at least 16 DIP).
         bool single = header.UsesSingleRow;
-        Near(single ? 32 : 48, header.Bounds.Height);
+        double expectedHeight = ExpectedCompactHeaderHeight(header);
+        Assert.Equal(expectedHeight, header.Bounds.Height);
+        Assert.Equal(32, header.RowDefinitions[0].ActualHeight);
         if (panel.Bounds.Width <= 320) Assert.False(single);
         if (single) Assert.True(In(header.Meta, header).Left >= In(panel.Title, header).Right);
         if (panel.Bounds.Width >= 700) Assert.True(single);
-        Near(16, header.Meta.Bounds.Height);
+        Grid metadata = Assert.IsType<Grid>(header.Meta.GetVisualParent());
+        Rect metadataBounds = In(metadata, header);
+        Assert.Equal(CompactHeaderMetadataHeight(header), metadataBounds.Height);
+        if (single)
+        {
+            Near(16, metadataBounds.Left - In(panel.Title, header).Right);
+            Near(8, In(panel.FavoriteButton, header).Left - metadataBounds.Right);
+        }
+        else Assert.Equal(32, metadataBounds.Top);
+        AssertCompactHeaderLine(header.Meta, metadata);
+        if (header.Position.IsVisible)
+        {
+            AssertCompactHeaderLine(header.Position, metadata);
+            Near(In(header.Position, metadata).Right, In(header.Meta, metadata).Left);
+        }
         Rect? previous = null;
         foreach (Button button in new Button[] { panel.FavoriteButton, panel.InfoToggle, panel.Open, panel.SettingsButton, panel.Close })
         {
