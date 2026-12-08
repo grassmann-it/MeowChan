@@ -92,12 +92,13 @@ internal sealed class ContextMenuBuilder
     }
 
     /// <summary>A switch presented with its catalog command's icon, label and shortcut.</summary>
-    internal ContextMenuBuilder Check(string commandId, bool isChecked, Action invoke, bool available = true, string? reason = null)
+    internal ContextMenuBuilder Check(string commandId, bool isChecked, Action invoke, bool available = true,
+        string? reason = null, string? keyContext = null)
     {
         ArgumentNullException.ThrowIfNull(invoke);
         string Label() => CommandCatalog.Label(commandId);
         return Add(new(ContextMenuEntryKind.Check, commandId, Label(), commandId, null, isChecked, available, reason, invoke,
-            LabelFactory: Label));
+            LabelFactory: Label, KeyContext: keyContext));
     }
 
     /// <summary>A submenu whose children are composed with the same section and availability rules.</summary>

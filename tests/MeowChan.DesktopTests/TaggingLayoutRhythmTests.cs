@@ -315,7 +315,13 @@ public sealed class TaggingLayoutRhythmTests
     {
         Assert.Equal("Choose columns…", AutomationProperties.GetName(page.ColumnsButton));
         Assert.NotNull(ToolTip.GetTip(page.ColumnsButton));
-        Assert.True(Assert.Single(page.ColumnMenuModel()!.Entries).Checked);
+        IconLabel columnsFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
+        Assert.Equal("columns", MenuIcons.KeyOf(columnsFace.Icon));
+        IconGlyph chevron = Assert.IsType<IconGlyph>(columnsFace.Children[2]);
+        Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
+        ContextMenuEntry initialPreview = Assert.Single(page.ColumnMenuModel()!.Entries);
+        Assert.Equal("tagging.preview-column", initialPreview.Id);
+        Assert.True(initialPreview.Checked);
         page.RestorePreviewColumn(false);
         Assert.False(page.ShowPreviewColumn);
         ContextMenuEntry preview = Assert.Single(page.ColumnMenuModel()!.Entries);

@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -310,6 +311,87 @@ public sealed class TaggingPageSelectionTests
             Assert.Same(page.List, page.ShownList);
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "the list preference is saved");
             Assert.Equal("List", Config.LoadConfig(profile.Path).TaggingPageView);
+        }
+    });
+
+    [Fact]
+    public void ColumnsTriggerUsesColumnsIconAndPreviewShortcutTogglesAndPersistsInListView() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
+            DownloadPath = Path.Combine(profile.Path, "media"), TaggingPageView = "List", TaggingPreviewColumn = true,
+            WorkspaceMode = "Advanced" }.SaveConfig(profile.Path);
+        ShortcutBindingsSection originalShortcuts = ShortcutService.CurrentSection;
+        try
+        {
+            ShortcutService.Publish(originalShortcuts.Set("tagging.preview-column", [ShortcutGesture.Parse("F8")]));
+            BooruComponentDispatcher.Wait(ExerciseAsync());
+        }
+        finally { ShortcutService.Publish(originalShortcuts); }
+
+        async Task ExerciseAsync()
+        {
+            await using DesktopSessionHost host = new(profile.Path, []);
+            await host.StartAsync();
+            await using MainWindow window = new(host);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Button footer = window.FindControl<Button>("TaggingNavigationButton")!;
+            await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
+            Assert.True(window.ShowTaggingPage());
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.ColumnsButton.IsEffectivelyVisible, "Tagging page is ready");
+            ContextGestures.Settle(window);
+
+            IconLabel triggerFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
+            Assert.Equal("columns", MenuIcons.KeyOf(triggerFace.Icon));
+            IconGlyph chevron = Assert.IsType<IconGlyph>(triggerFace.Children[2]);
+            Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
+            Assert.True(page.ShowPreviewColumn);
+
+            // Opening the columns menu shows the image icon, current checkmark, and rebound shortcut.
+            ContextGestures.Click(page.ColumnsButton);
+            ContextMenu menu = Assert.IsType<ContextMenu>(window.OpenedPopups
+                .Where(popup => ReferenceEquals(popup.PlacementTarget, page.ColumnsButton))
+                .Select(popup => popup.Child).OfType<ContextMenu>().Single());
+            MenuItem previewItem = Assert.Single(menu.Items.OfType<MenuItem>());
+            Assert.Equal("tagging.preview-column", previewItem.Tag);
+            Assert.Equal("image", MenuIcons.KeyOf(previewItem));
+            Assert.True(previewItem.IsChecked);
+            Assert.Equal(CommandCatalog.ShortcutDisplay("tagging.preview-column"), MenuShortcutText.GetText(previewItem));
+
+            // Clicking the menu entry toggles the column and persists the preference.
+            ContextGestures.Click(previewItem);
+            Assert.False(page.ShowPreviewColumn);
+            await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "hiding preview column is saved");
+            Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // The rebound shortcut toggles through the same state path in list view and persists.
+            ContextGestures.KeyStroke(page.ListViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            Assert.True(page.ShowPreviewColumn);
+            Assert.True(Assert.Single(page.ColumnMenuModel()!.Entries).Checked);
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPreviewColumn, "shortcut restoring preview column is saved");
+            Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // In grid view the list-only preview shortcut leaves the preference untouched.
+            page.GridViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "Grid", "grid preference is saved");
+            ContextGestures.Settle(window);
+            Assert.Equal(TaggingViewMode.Grid, page.ViewMode);
+            ContextGestures.KeyStroke(page.GridViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            Assert.True(page.ShowPreviewColumn);
+            Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // Returning to list view restores the shortcut route.
+            page.ListViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "list preference is saved");
+            ContextGestures.Settle(window);
+            ContextGestures.KeyStroke(page.ListViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            Assert.False(page.ShowPreviewColumn);
+            await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "shortcut hiding preview column is saved");
+            Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
         }
     });
 

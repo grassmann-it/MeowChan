@@ -20,6 +20,7 @@ public sealed partial class TaggingPage
     private ContextMenuHost? _columnMenuHost, _columnTriggerHost;
 
     internal bool ShowPreviewColumn => _showPreviewColumn;
+    internal bool CanTogglePreviewColumn => !_queueWork.Ended && _viewMode == TaggingViewMode.List;
     internal Grid ColumnHeader => _columnHeader;
     internal TaggingHeader Header => _header;
     internal Button ColumnsButton => _columnsButton;
@@ -39,20 +40,25 @@ public sealed partial class TaggingPage
     private void LocalizeColumnTrigger()
     {
         string name = Texts.T("command.table.choose-columns");
-        SetHeaderContent(_columnsButton, CommandCatalog.Get("tagging.preview-column").Icon, name, opensMenu: true);
+        SetHeaderContent(_columnsButton, CommandCatalog.Get("table.choose-columns").Icon, name, opensMenu: true);
         ToolTip.SetTip(_columnsButton, name);
         AutomationProperties.SetName(_columnsButton, name);
     }
 
     internal void RestorePreviewColumn(bool visible) => SetPreviewColumnVisible(visible, save: false);
 
+    internal void TogglePreviewColumn()
+    {
+        if (!CanTogglePreviewColumn) return;
+        SetPreviewColumnVisible(!_showPreviewColumn);
+    }
+
     internal ContextMenuModel? ColumnMenuModel() => ComposeColumnMenu()?.ToModel();
 
     private ContextMenuBuilder? ComposeColumnMenu()
     {
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("command.table.choose-columns"));
-        menu.Check("tagging.columns.preview", CommandCatalog.Label("tagging.preview-column"), _showPreviewColumn,
-            () => SetPreviewColumnVisible(!_showPreviewColumn), icon: CommandCatalog.Get("tagging.preview-column").Icon);
+        menu.Check("tagging.preview-column", _showPreviewColumn, TogglePreviewColumn, keyContext: "tagging");
         return menu;
     }
 
