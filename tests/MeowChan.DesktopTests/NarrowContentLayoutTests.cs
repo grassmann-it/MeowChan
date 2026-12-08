@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
 using MeowChan.Desktop.Controls;
@@ -258,16 +259,43 @@ public sealed class NarrowContentLayoutTests
     });
 
     [Fact]
-    public void TheReaderTitleThePreviewTitleAndTheThreadRowStatusTrimWithTheirFullTextAsTooltip()
+    public void TheReaderTitleThePreviewTitleAndTheThreadRowStatusTrimWithTheirFullTextAsTooltip() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = new();
+        try
+        {
+            string title = new('W', 140);
+            foreach (string name in new[] { "ArchiveReaderTitle", "PreviewTitle" })
+            {
+                var heading = Assert.IsType<TrimTipTextBlock>(page.FindControl<TrimTipTextBlock>(name));
+                heading.Text = title;
+                AssertTrimmedTip(heading, title, 96);
+                Assert.True(heading.IsTrimmed);
+            }
+
+            ResourceId id = new("4chan", "g", "43");
+            ArchiveThreadRow row = new(new(id, "https://boards.4chan.org/g/thread/43", title, "", ThreadSourceState.Archived, true,
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, int.MaxValue, 0));
+            row.SetMatchGroup(null, title, "");
+            var threads = page.FindControl<ListBox>("ArchiveThreads")!;
+            Control card = Assert.IsAssignableFrom<Control>(threads.ItemTemplate!.Build(row));
+            card.DataContext = row;
+            Layout(card, 72);
+            TrimTipTextBlock[] labels = card.GetLogicalDescendants().OfType<TrimTipTextBlock>().ToArray();
+            foreach (string value in new[] { row.Status, title })
+            {
+                TrimTipTextBlock label = Assert.Single(labels, item => item.Text == value);
+                AssertTrimmedTip(label, value, 40);
+                Assert.True(label.IsTrimmed);
+            }
+        }
+        finally { page.EndLifetime(); }
+
         string archive = Source("Desktop/Views/Archive/ArchivePage.axaml");
-        Assert.Contains("<controls:TrimTipTextBlock x:Name=\"ArchiveReaderTitle\" Classes=\"section-title\" VerticalAlignment=\"Center\" />", archive);
-        Assert.Contains("<controls:TrimTipTextBlock x:Name=\"PreviewTitle\" Classes=\"section-title\" VerticalAlignment=\"Center\" />", archive);
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Status}\" Classes=\"workspace-meta tnum\" />", archive);
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding MatchGroupHeader}\" Classes=\"workspace-meta\" FontWeight=\"SemiBold\" />", archive);
         // "Show more replies" and its range share a line while they fit and wrap in a narrow card.
         Assert.Contains("<WrapPanel ItemSpacing=\"{StaticResource Workspace.Space.8}\" LineSpacing=\"{StaticResource Workspace.Space.4}\" IsVisible=\"{Binding HasMoreReplies}\">", archive);
-    }
+    });
 
     // ---- the head of the tag sidebar (narrow-window sweep) ----------------------------------------------------------
 

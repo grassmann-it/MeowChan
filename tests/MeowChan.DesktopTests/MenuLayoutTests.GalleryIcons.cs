@@ -399,9 +399,12 @@ public sealed partial class MenuIconLayoutTests
             Assert.Same(viewer, Focused(viewer));
 
             Assert.True(viewer.ModeViewButton.IsTabStop && viewer.ModeViewButton.Focus(NavigationMethod.Tab));
-            SendMenuKey(viewer.ModeViewButton, Key.F10, KeyModifiers.Shift);
+            Assert.True(viewer.IsLayoutMenuKeySource(viewer.ModeViewButton));
+            window.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            window.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
             ContextMenu menu = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
             Settle(menu);
+            Assert.True(menu.IsOpen && menu.IsEffectivelyVisible);
             foreach (LayoutMenuRow model in viewer.LayoutMenuNow().Interactive)
             {
                 MenuItem row = Item(menu, model.Id);
@@ -416,7 +419,7 @@ public sealed partial class MenuIconLayoutTests
             }
             MenuItem reset = Item(menu, GalleryLayoutMenu.ResetId);
             Assert.True(reset.Focus(NavigationMethod.Directional));
-            SendMenuKey(reset, Key.Enter);
+            Press(reset, Key.Enter);
             Assert.Equal(GalleryLayoutChoice.Default, viewer.LayoutChoice(GalleryChromeMode.View));
             Assert.False(menu.IsOpen);
         });

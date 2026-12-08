@@ -1,0 +1,188 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using MeowChan.Tags;
+using Semi.Avalonia.DataGrid;
+using static MeowChan.DesktopTests.DownloadWindowFixture;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class ReaderDockInteractionRegressionTests
+{
+    [Theory]
+    [InlineData(ThreadPreviewPlacement.Right)]
+    [InlineData(ThreadPreviewPlacement.Bottom)]
+    public void InfoReflowsTheCurrentThreadWhileThePreviousReadIsStillPending(ThreadPreviewPlacement placement) => Run(async fixture =>
+    {
+        fixture.Window.SessionHost.Config.ThreadPreviewPlacement = placement;
+        string media = Path.Combine(fixture.Window.SessionHost.ProfileDirectory, "fixture-media");
+        string previous = Path.Combine(media, "1");
+        string current = Path.Combine(media, "2");
+        TaskCompletionSource<CancellationToken> previousRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource currentRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releasePrevious = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseCurrent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable manifest = VirtualMediaManifests.Register(media, async (path, _, token) =>
+        {
+            if (path == previous)
+            {
+                previousRead.TrySetResult(token);
+                await releasePrevious.Task;
+            }
+            else
+            {
+                currentRead.TrySetResult();
+                await releaseCurrent.Task;
+            }
+            return new MediaAssetSnapshot(path, MediaManifestStatus.Available, 1, null, []);
+        });
+        var first = Thread(1, directory: previous);
+        fixture.ShowThreads([first with { Snapshot = first.Snapshot with
+        {
+            LastCheckAtUtc = DateTimeOffset.UtcNow, KnownMedia = 35
+        } }, Thread(2, directory: current)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        TextBlock lastCheck = fixture.Find<TextBlock>("InspectorInfoLastCheck");
+        TextBlock mediaCount = fixture.Find<TextBlock>("InspectorInfoMedia");
+        TextBlock storage = fixture.Find<TextBlock>("InspectorInfoStorage");
+        try
+        {
+            CancellationToken oldToken = await previousRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(lastCheck.IsEffectivelyVisible);
+            Assert.Equal("35", mediaCount.Text);
+
+            fixture.Select(2);
+            await currentRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(oldToken.IsCancellationRequested);
+            foreach (int width in new[] { 1000, 1440, 1000 })
+            {
+                BooruReviewTestPlatform.Resize(fixture.Window, width);
+                fixture.Layout();
+                Assert.False(lastCheck.IsEffectivelyVisible);
+                Assert.False(storage.IsEffectivelyVisible);
+                Assert.Equal("0", mediaCount.Text);
+                Assert.True(mediaCount.IsEffectivelyVisible && mediaCount.Bounds.Width > 0);
+            }
+            releaseCurrent.SetResult();
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                fixture.Layout();
+                return storage.IsEffectivelyVisible && storage.Text == "0 KiB";
+            }, "the current thread's storage tile");
+            releasePrevious.SetResult();
+            fixture.Layout();
+            Assert.False(lastCheck.IsEffectivelyVisible);
+            Assert.Equal("0", mediaCount.Text);
+
+            if (placement == ThreadPreviewPlacement.Right)
+            {
+                TabControl tabs = fixture.Find<TabControl>("InspectorPreviewTabs");
+                Button settings = fixture.Find<Button>("InspectorMediaSettings");
+                TabItem[] items = tabs.Items.OfType<TabItem>().Where(tab => tab.IsEffectivelyVisible).ToArray();
+                Assert.Equal(3, items.Length);
+                double pixel = 1 / fixture.Window.RenderScaling;
+                Rect[] slots = items.Select(tab => new Rect(tab.TranslatePoint(default, fixture.Window)!.Value, tab.Bounds.Size)).ToArray();
+                Assert.All(slots, slot => Assert.True(slot.Width > 0));
+                Assert.InRange(slots.Max(slot => slot.Width) - slots.Min(slot => slot.Width), 0, pixel + 0.01);
+                for (int i = 1; i < slots.Length; i++) Assert.InRange(Math.Abs(slots[i].Left - slots[i - 1].Right), 0, pixel + 0.01);
+                Assert.True(slots[^1].Right <= settings.TranslatePoint(default, fixture.Window)!.Value.X + pixel);
+            }
+        }
+        finally
+        {
+            releasePrevious.TrySetResult();
+            releaseCurrent.TrySetResult();
+        }
+    }, preparePlatform: () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+
+    [Theory]
+    [InlineData("de", 1280)]
+    [InlineData("ru", 800)]
+    public void CollectionCanBeDraggedFromTheToolbarAndTheOpenOverflow(string language, int width) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
+        await using GalleryViewer viewer = new()
+        {
+            DecodeImageAsync = (_, _, _) => Task.FromResult<(Bitmap, GalleryImageInfo)>(
+                (new RenderTargetBitmap(new PixelSize(64, 96)), new(64, 96, "PNG", false)))
+        };
+        string oldLanguage = Texts.Language;
+        Texts.SetLanguage(language);
+        Window window = new() { Width = 1920, Height = 880, Content = viewer, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            viewer.ApplyWorkView(WorkView.Advanced);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: GalleryPlaybackMode.Slideshow,
+                ImageSeconds: 60, OverlayControls: false, OverlayPostContext: false));
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            GalleryEntry entry = owner.Entries[0];
+            await viewer.ShowAsync(entry, owner.Entries, 1, CancellationToken.None);
+            List<GalleryEntry> opened = new();
+            viewer.AddGalleryEntryToAlbum = _ => Task.CompletedTask;
+            viewer.CheckGalleryEntryInCollection = current => { opened.Add(current); return Task.CompletedTask; };
+            viewer.SetPosition(Texts.T("reader.sidebar.position", 99999, 999999), previous: true, next: true);
+            ContextGestures.Settle(window);
+            Button toolbar = Find(viewer, "GalleryCollectionDrag");
+            Drag(toolbar, Find(viewer, "GalleryCollectionDrop"));
+            Assert.Same(entry, Assert.Single(opened));
+
+            viewer.PanelWidth = Config.GalleryPanelWidthMaximum;
+            viewer.Configure(contextOpen: true, showShortcutHelp: false, videoAutoplay: false, videoStartMuted: true, videoVolume: 0);
+            await viewer.ExecutePlaybackActionAsync("gallery.slideshow-toggle");
+            BooruReviewTestPlatform.Resize(window, width);
+            Assert.Equal(width, window.ClientSize.Width, 0);
+            Assert.False(toolbar.IsEffectivelyVisible);
+            ContextGestures.KeyStroke(viewer.OverflowButton, Key.Space, PhysicalKey.Space);
+            Assert.True(viewer.IsOverflowOpen);
+            ContextGestures.Settle(window);
+            Button row = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryCollectionMenu");
+            Button target = Find(viewer.OverflowMenuContent, "GalleryCollectionMenuDrop");
+            Drag(row, target);
+            Assert.False(viewer.IsOverflowOpen);
+            Assert.Collection(opened, targetEntry => Assert.Same(entry, targetEntry), targetEntry => Assert.Same(entry, targetEntry));
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(oldLanguage);
+        }
+
+        static Button Find(Control host, string name) => Assert.Single(host.GetVisualDescendants().OfType<Button>(), button => button.Name == name);
+
+        static void Drag(Button source, Button target)
+        {
+            Assert.True(source.IsEffectivelyVisible);
+            TopLevel root = TopLevel.GetTopLevel(source)!;
+            ContextGestures.Settle(root);
+            Point from = source.TranslatePoint(new Rect(source.Bounds.Size).Center, root)!.Value;
+            ContextGestures.Press(source, MouseButton.Left);
+            root.MouseMove(from + new Vector(8, 0), RawInputModifiers.LeftMouseButton);
+            ContextGestures.Settle(root);
+            Assert.True(target.IsEffectivelyVisible);
+            Point to = target.TranslatePoint(new Rect(target.Bounds.Size).Center, root)!.Value;
+            Assert.True(new Rect(root.ClientSize).Contains(to));
+            root.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            Assert.Contains("workspace-drop-target", target.Classes);
+            root.MouseUp(to, MouseButton.Left);
+            ContextGestures.Settle(root);
+        }
+    });
+}

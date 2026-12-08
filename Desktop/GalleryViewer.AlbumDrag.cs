@@ -58,7 +58,10 @@ internal sealed partial class GalleryViewer
         actions.Children.Add(_collectionDrop);
         AddOverflowItem(_collectionMenuSource, "gallery.collections.check",
             label: () => Texts.T("drop.collection.check"), iconKey: "search");
-        _overflowPanel.Children.Add(_collectionMenuDrop);
+        // Keep the drag pair in the visible part of the scrollable popup when More opens.
+        _overflowPanel.Children.Remove(_collectionMenuSource);
+        _overflowPanel.Children.Insert(0, _collectionMenuSource);
+        _overflowPanel.Children.Insert(1, _collectionMenuDrop);
         _toolbar.ConfigureOptionalAction(_collectionDragSource, visible =>
         {
             bool hadFocus = _collectionDragSource.IsKeyboardFocusWithin;

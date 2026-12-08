@@ -1,5 +1,6 @@
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Threading;
 
 namespace MeowChan;
 
@@ -7,15 +8,30 @@ public partial class MainWindow
 {
     private const double InspectorInfoMediumWidth = 560;
     private const double InspectorInfoWideWidth = 880;
+    private bool _inspectorInfoLayoutQueued;
 
     private void OnInspectorInfoSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (e.PreviousSize.Width == e.NewSize.Width) return;
         UpdateInspectorInfoMetricsLayout();
-        UpdateInspectorInfoSectionsLayout();
     }
 
     private void UpdateInspectorInfoMetricsLayout()
+    {
+        if (_inspectorInfoLayoutQueued) return;
+        _inspectorInfoLayoutQueued = true;
+        // SizeChanged can arrive during layout. Use the current values after that pass, including
+        // any intervening selection change, before changing the definition collections.
+        Dispatcher.UIThread.Post(() =>
+        {
+            _inspectorInfoLayoutQueued = false;
+            if (_isClosing) return;
+            ArrangeInspectorInfoMetrics();
+            UpdateInspectorInfoSectionsLayout();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void ArrangeInspectorInfoMetrics()
     {
         double width = InspectorLayout.Bounds.Width;
         bool wide = width >= InspectorInfoWideWidth || _downloadsDetailsAtBottom && InspectorCompactContent;
@@ -73,9 +89,21 @@ public partial class MainWindow
 
     private static void SetInspectorInfoGridSize(Grid grid, int columns, int rows)
     {
-        while (grid.ColumnDefinitions.Count > columns) grid.ColumnDefinitions.RemoveAt(grid.ColumnDefinitions.Count - 1);
-        while (grid.ColumnDefinitions.Count < columns) grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        while (grid.RowDefinitions.Count > rows) grid.RowDefinitions.RemoveAt(grid.RowDefinitions.Count - 1);
-        while (grid.RowDefinitions.Count < rows) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        // Keep explicit definitions even when every fact is hidden. Replacing the collection
+        // invalidates the cell structure without shrinking a collection used by a previous pass.
+        columns = System.Math.Max(1, columns);
+        rows = System.Math.Max(1, rows);
+        if (grid.ColumnDefinitions.Count != columns)
+        {
+            ColumnDefinitions definitions = new();
+            for (int i = 0; i < columns; i++) definitions.Add(new ColumnDefinition(GridLength.Star));
+            grid.ColumnDefinitions = definitions;
+        }
+        if (grid.RowDefinitions.Count != rows)
+        {
+            RowDefinitions definitions = new();
+            for (int i = 0; i < rows; i++) definitions.Add(new RowDefinition(GridLength.Auto));
+            grid.RowDefinitions = definitions;
+        }
     }
 }

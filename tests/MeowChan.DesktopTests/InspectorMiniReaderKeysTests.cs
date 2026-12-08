@@ -152,7 +152,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     && Details(row).IsEffectivelyVisible && Media(row).ImageCount == images
                     && (images == 0 || Media(row).Bounds.Height > 44), $"post {id} still expanded");
                 Assert.False(Part<Panel>(Row(recent, id), "RecentPostDisclosure").IsVisible);
-                Assert.False(Part<Border>(Row(recent, id), "RecentPostThumbnail").IsVisible);
+                Assert.False(Part<Border>(Row(recent, id), "RecentPostThumbnail").IsEffectivelyVisible);
             }
 
             void TapPost(string id)
@@ -247,11 +247,24 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             ContextMenu context = Assert.IsType<ContextMenu>(tile.ContextMenu);
             Assert.True(context.IsOpen);
             IReadOnlyList<MenuProbe.Entry> options = MenuProbe.Entries(context);
-            Assert.Equal(new[] { "thread.read", "gallery.open", "media.queue.add", "post.copy-link", "media.show-in-folder" },
-                options.Select(entry => entry.Id));
-            Assert.Equal(AutomationProperties.GetName(galleryButton), AutomationProperties.GetName(options[1].Item));
-            Assert.Equal(AutomationProperties.GetName(queue), AutomationProperties.GetName(options[2].Item));
-            options[0].Activate();
+            Assert.Equal(new[] { "gallery.open", "media.queue.add", "media.copy-file-name", "media.show-in-folder",
+                "gallery.show-in-thread", "post.copy-link" }, options.Where(entry => entry.Enabled).Select(entry => entry.Id));
+            MenuProbe.Entry tileGallery = Assert.Single(options, entry => entry.Id == "gallery.open");
+            MenuProbe.Entry tileQueue = Assert.Single(options, entry => entry.Id == "media.queue.add");
+            Assert.Equal(AutomationProperties.GetName(galleryButton), AutomationProperties.GetName(tileGallery.Item));
+            Assert.Equal(AutomationProperties.GetName(queue), AutomationProperties.GetName(tileQueue.Item));
+            tileGallery.Activate();
+            await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
+                && entry.EntryKey == expected.EntryKey, "the tile opening the same attachment as the post action");
+            Press(window, Key.Escape);
+            await UntilAsync(downloads, () => !gallery.IsVisible, "the closed tile gallery");
+
+            tiles.ScrollIntoView(index);
+            downloads.Layout();
+            tile = Assert.IsType<ListBoxItem>(tiles.ContainerFromIndex(index));
+            ContextGestures.RightClick(tile);
+            MenuProbe.Entries(Assert.IsType<ContextMenu>(tile.ContextMenu))
+                .Single(entry => entry.Id == "gallery.show-in-thread").Activate();
             ContentControl reader = downloads.Find<ContentControl>("ReaderHost");
             ListBox readerPosts = window.ArchivePage.FindControl<ListBox>("ArchivePosts")!;
             await UntilAsync(downloads, () => reader.IsVisible && readerPosts.SelectedItem is ArchivePostRow { Id: "104" },
@@ -510,6 +523,19 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }
         await UntilAsync(downloads, () => preview.Media.Shown != null, "the quoted image decoded through the inspector gate");
         Assert.Equal(Texts.T("reader.sidebar.position", 1, 2), preview.Media.CountLabel);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        downloads.Layout();
+        Rect card = WorkspaceToolTipTests.Bounds(Assert.IsType<Border>(preview.Child), window);
+        window.MouseMove(card.Center);
+        downloads.Layout();
+        Assert.True(preview.Child!.IsPointerOver);
+        Assert.True(preview.IsOpen);
+        ContextGestures.RightClick(preview.Media.Frame);
+        ContextMenu menu = Assert.IsType<ContextMenu>(preview.Media.Frame.ContextMenu);
+        Assert.True(menu.IsOpen && preview.IsOpen);
+        menu.Close();
+        window.MouseMove(image);
+        downloads.Layout();
 
         window.MouseDown(image, MouseButton.Left);
         window.MouseUp(image, MouseButton.Left);
@@ -555,7 +581,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => shown.IsVisible, "the answer inside the post");
         Assert.Contains("Third reply", Part<ReaderBodyTextBlock>(answered, "RecentPostNestedText").Document!.Text);
 
-        answered.Focus();
+        PostMediaView media = Media(answered);
+        await UntilAsync(downloads, () => media.ImageCount == 2 && media.MediaTabStops().Count() == 2,
+            "the rendered picture and filmstrip keyboard stops");
+        Control[] mediaStops = media.MediaTabStops().ToArray();
+        Assert.True(answered.Focus());
+        foreach (Control stop in mediaStops)
+        {
+            Press(window, Key.Tab);
+            Assert.True(stop.IsKeyboardFocusWithin);
+        }
         Press(window, Key.Tab);
         Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
         Press(window, Key.Tab);
@@ -569,6 +604,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab, KeyModifiers.Shift);
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
+        foreach (Control stop in mediaStops.Reverse())
+        {
+            Press(window, Key.Tab, KeyModifiers.Shift);
+            Assert.True(stop.IsKeyboardFocusWithin);
+        }
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(answered.IsFocused);
 
@@ -579,7 +619,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Escape);
         Assert.False(Details(answered).IsVisible);
         Assert.True(panel.IsVisible);
-    });
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
     public void SpaceOnTheDetailsToggleOpensThePanelAndDoesNotCloseItAgain() => RunAsync(async (window, downloads, recent) =>
@@ -591,14 +631,33 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         if (panel.IsVisible) Press(window, details.Key, details.KeyModifiers);
         Assert.False(panel.IsVisible);
 
-        Assert.True(toggle.Focus());
-        Press(window, Key.Space);
-        Assert.True(panel.IsVisible);
-        // The toggle no longer holds the focus: a second Space cannot press it again while the posts load.
-        Assert.False(toggle.IsFocused);
-        Assert.True(DetailsTabFocused(downloads));
-        Press(window, Key.Space);
-        Assert.True(panel.IsVisible);
+        TaskCompletionSource releaseRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.InspectorReads.Dispose();
+        using InspectorThreadReads reads = new(async (thread, token) =>
+        {
+            await releaseRead.Task.WaitAsync(token);
+            await using ArchiveReader reader = await window.SessionHost.OpenArchiveReaderAsync(token);
+            return await reader.ReadThreadAsync(thread, token);
+        }, async (thread, limit, token) =>
+        {
+            await releaseRead.Task.WaitAsync(token);
+            await using ArchiveReader reader = await window.SessionHost.OpenArchiveReaderAsync(token);
+            return await reader.ReadThreadExcerptAsync(thread, limit, token);
+        });
+        typeof(MainWindow).GetField("_inspectorThreadReads", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(window, reads);
+        try
+        {
+            Assert.True(toggle.Focus());
+            Press(window, Key.Space);
+            Assert.True(panel.IsVisible);
+            Assert.False(toggle.IsFocused);
+            Assert.True(DetailsTabFocused(downloads));
+            Assert.Empty(recent.Items);
+            Press(window, Key.Space);
+            Assert.True(panel.IsVisible);
+        }
+        finally { releaseRead.TrySetResult(); }
         await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.IsKeyboardFocusWithin, "the focus in the post list");
         Assert.True(Row(recent, "43").IsFocused);
         Press(window, Key.Down);
@@ -641,7 +700,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ListBoxItem row = Row(recent, "104");
         Assert.True(row.IsFocused && Details(row).IsEffectivelyVisible);
         Assert.False(Media(row).IsVisible);
-        Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
         Assert.False(Part<ActionLabelRow>(row, "RecentPostActions").IsVisible);
         Grid split = downloads.Find<Grid>("InspectorSplitPane");
         ActionLabelRow splitActions = Assert.Single(split.Children.OfType<ActionLabelRow>());
@@ -677,8 +735,22 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         downloads.Layout();
         Assert.False(recent.SplitMode);
         await UntilAsync(downloads, () => Media(row).IsEffectivelyVisible && Media(row).ImageCount == 3, "inline media at 320 pixels");
+        Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
         width.Width = new GridLength(880);
         await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitMediaCount == 3, "separate media at reading width");
+        await UntilAsync(downloads, () => media.Shown != null && !media.IsShowingStalePicture, "the current split picture");
+        ContextGestures.RightClick(media.FrameArea);
+        ContextMenu staleMenu = Assert.IsType<ContextMenu>(media.FrameArea.ContextMenu);
+        MenuProbe.Entry staleGallery = Assert.Single(MenuProbe.Entries(staleMenu), item => item.Id == "gallery.open");
+        Assert.True(staleMenu.IsOpen && staleGallery.Enabled);
+        var staleCommand = Assert.IsAssignableFrom<System.Windows.Input.ICommand>(staleGallery.Item.Command);
+        Assert.True(recent.TryRevealPost("105"));
+        Assert.False(staleCommand.CanExecute(staleGallery.Item.CommandParameter));
+        staleCommand.Execute(staleGallery.Item.CommandParameter);
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "105", "the next post's split picture");
+        Assert.False(staleMenu.IsOpen);
+        Assert.False(gallery.IsVisible);
+        Assert.True(recent.TryRevealPost("104"));
         Assert.True(recent.FocusPosts());
         downloads.Layout();
         Press(window, Key.Escape);
@@ -822,6 +894,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
             downloads.CallWindow("OpenWorkspaceDetails");
             downloads.SelectInspectorTab("InspectorMediaTab");
+            Assert.Equal(800, window.ClientSize.Width, 0);
+            Assert.InRange(downloads.Find<Grid>("InspectorPreviewSlot").Bounds.Height, 1, 119);
             InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
             await UntilAsync(downloads, () => media.ItemCount == 6 && media.GetRealizedContainers().Count() == 6, "the compact filmstrip");
             var filmstrip = Assert.Single(media.GetVisualDescendants().OfType<VirtualizingStackPanel>());
@@ -832,7 +906,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Button settings = downloads.Find<Button>("InspectorMediaSettings");
             Assert.True(settings.IsEffectivelyVisible);
             Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(settings));
-        }, configure: config => config.DownloadsDetailsDockSize = DetailsDockSize.Compact);
+        }, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Compact;
+        });
 
     [Theory]
     [InlineData(ThreadPreviewPlacement.Right, false)]
@@ -881,7 +959,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(recent.TryRevealPost("105"));
         await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the split image");
         var pane = downloads.Find<Grid>("InspectorSplitPane");
-        Assert.InRange(pane.Bounds.Height - window.InspectorSplitMedia.Frame.Bounds.Height, 0, 2);
+        ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
+        Assert.InRange(pane.RowDefinitions[0].ActualHeight - sidebar.Frame.Bounds.Height, 0, 2);
+        ActionLabelRow actions = Assert.Single(pane.Children.OfType<ActionLabelRow>());
+        Assert.True(actions.IsEffectivelyVisible);
+        Assert.True(actions.Bounds.Top >= sidebar.Bounds.Bottom);
         Assert.True(pane.Bounds.Right <= recent.Bounds.Left);
         var collapse = downloads.Find<Button>("DownloadsDetailsCollapse");
         collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

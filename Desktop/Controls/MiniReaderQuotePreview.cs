@@ -9,6 +9,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -111,6 +112,7 @@ internal sealed class MiniReaderQuotePreview : Popup
         };
         _card[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Shadow");
         ShouldUseOverlayLayer = true;
+        IsHitTestVisible = false;
         IsLightDismissEnabled = false;
         Placement = PlacementMode.Custom;
         CustomPopupPlacementCallback = placement =>
@@ -119,6 +121,11 @@ internal sealed class MiniReaderQuotePreview : Popup
             ViewportToolTip.PlacePassivePopup(placement, () => { if (revision == _revision) Hide(); });
         };
         Child = _card;
+        Opened += (_, _) =>
+        {
+            if (_card.FindAncestorOfType<OverlayPopupHost>() is { } host)
+                host.IsHitTestVisible = IsHitTestVisible;
+        };
         _card.PointerExited += (_, _) => _pointerTransferUntil = Environment.TickCount64 + QuotePreviewHoverState.CloseGraceMs;
         Closed += (_, _) => Hide();
         DetachedFromVisualTree += (_, _) => Hide();
@@ -190,6 +197,7 @@ internal sealed class MiniReaderQuotePreview : Popup
         double mediaHeight = Math.Min(MaxThumbnailHeight, Math.Floor(_card.MaxHeight * 0.45));
         bool showMedia = content.Medium != null && mediaWidth >= QuotePreviewMediaRules.MinimumSide
             && mediaHeight >= QuotePreviewMediaRules.MinimumSide;
+        IsHitTestVisible = showMedia;
         _media.View.IsVisible = showMedia;
         PlacementTarget = anchor;
         PlacementRect = area.Width > 0 ? area : null;

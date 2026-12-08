@@ -71,7 +71,7 @@ internal sealed partial class GalleryViewer
         if (source is not Visual visual || _terminalRetirement) return false;
         Visual[] chain = visual.GetSelfAndVisualAncestors().ToArray();
         if (chain.Contains(_filmstrip) || _video?.TransportControl is { } transport && chain.Contains(transport)) return false;
-        return chain.Contains(_chrome) || chain.Contains(_infoOverlay);
+        return chain.Contains(_modeTools) || chain.Contains(_chrome) || chain.Contains(_infoOverlay);
     }
 
     // ---- the Menu key and Shift+F10 (sweep S2 F4, 16.11.2026) ----

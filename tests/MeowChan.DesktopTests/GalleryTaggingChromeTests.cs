@@ -1,14 +1,21 @@
 using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
-// PLAN-TAGGING-GALERIE-UX-1.1 §6, QW1 to QW5: the gallery says everything once while the tagging mode runs (one position, one status
-// line, one rating), the slideshow line stays out of the mode, and the slideshow's seconds and mode live under More. The rules are pure
-// functions (GalleryTaggingChrome, SlideshowStatusInput); what needs a window (the strip, the panel, focus) is covered by the
-// tagging-mode smoke.
+// PLAN-TAGGING-GALERIE-UX-1.1 §6, QW1 to QW5: the gallery presents one position, one status line and one rating.
 [Collection("Localization")]
 public sealed class GalleryTaggingChromeTests : IDisposable
 {
@@ -41,19 +48,39 @@ public sealed class GalleryTaggingChromeTests : IDisposable
     // ---- QW2: the status line once ------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheStripStatusLineYieldsToThePanelAndComesBackWithoutIt()
+    public void TheStripStatusLineYieldsToThePanelAndComesBackWithoutIt() => WithViewer((viewer, window, owner) =>
     {
         Assert.False(GalleryChromePlan.StripStatusVisible(panelCoupled: true));
         Assert.True(GalleryChromePlan.StripStatusVisible(panelCoupled: false));
-        string mode = Source("Desktop/GalleryViewer.TaggingMode.cs");
-        Assert.Contains("_taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: true);", mode);
-        Assert.Contains("_taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: false);", mode);
-        // The first sentence goes through the one line (the panel's while it is open); it is no longer written to the strip alone.
-        Assert.Contains("SayTagging(TaggingModeText.Start(walk));", mode);
-        Assert.DoesNotContain("_taggingStatus.Text = TaggingModeText.Start(walk);", mode);
-        // Every sentence is remembered in the strip's line (shown when the panel closes) and announced by the panel while it is open.
-        Assert.Contains("_taggingStatus.Text = text;\n        _taggingSurface?.Announce(text);", mode.Replace("\r\n", "\n"));
-    }
+        GalleryEntry selected = owner.Entries[0];
+        TagQueueKey key = TagQueueKey.From(selected.Key.Thread, selected.Manifest.Directory, selected.Asset.AssetId, null, null, null, null);
+        using TaggingWalk walk = new([new TaggingWalkItem(selected.EntryKey, key, selected.Asset.RequestedFileName)], 0,
+            TagQueueSnapshot.Empty, new ReadOnlyQueue());
+        TextBlock strip = viewer.TaggingStatusText;
+        Assert.False(strip.IsEffectivelyVisible);
+
+        viewer.StartTaggingMode(walk, owner, focusTagField: false);
+        ContextGestures.Settle(window);
+        string sentence = TaggingModeText.Start(walk);
+        QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        TextBlock announcement = Assert.Single(panel.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Text == sentence && text.IsEffectivelyVisible);
+        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(announcement));
+        Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(strip));
+        Assert.False(strip.IsEffectivelyVisible);
+
+        viewer.CloseTagPanel();
+        ContextGestures.Settle(window);
+        Assert.False(announcement.IsEffectivelyVisible && announcement.IsAttachedToVisualTree());
+        Assert.True(strip.IsEffectivelyVisible);
+        Assert.Equal(sentence, strip.Text);
+        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(strip));
+
+        viewer.EndTaggingMode();
+        ContextGestures.Settle(window);
+        Assert.Empty(strip.Text!);
+        Assert.False(strip.IsVisible);
+    });
 
     // ---- QW3: no slideshow line in the mode ---------------------------------------------------------------------------------
 
@@ -107,17 +134,63 @@ public sealed class GalleryTaggingChromeTests : IDisposable
         Assert.Equal(expected, GalleryChromePlan.InfoRatingVisible(mediaFocus, rowVisible));
 
     [Fact]
-    public void TheViewerRefreshesTheInfoLineWhenThePanelOpensAndCloses()
+    public void TheViewerRefreshesTheInfoLineWhenThePanelOpensAndCloses() => WithViewer((viewer, window, owner) =>
     {
-        // G1: the rule is a case of the chrome plan, and the viewer applies the plan's answer in its one place (ApplyChrome).
-        Assert.Contains("_ratingStatus.IsVisible = plan.InfoRating;", Source("Desktop/GalleryViewer.Chrome.cs"));
-        Assert.Contains("InfoRating: info && InfoRatingVisible(mediaFocus: false, input.PanelDecisions)", Source("Desktop/GalleryChromePlan.cs"));
-        Assert.Contains("PanelDecisions = DecisionRowVisible", Source("Desktop/GalleryViewer.Chrome.cs"));
-        string panel = Source("Desktop/GalleryViewer.TagPanel.cs");
-        // The post segment also owns the row now; this source contract keeps the info-line hand-off
-        // in sync for both the tag and post panel paths.
-        Assert.Contains("internal bool DecisionRowVisible => _tagPanelOpen ? _decisionRow != null : PostContextVisible && _entry != null && _bottomDockSelectedPost == null;", panel);
-        Assert.Equal(2, CountOf(panel, "ApplyChrome();"));
+        viewer.SetFavorite(false, flash: false);
+        viewer.SetRating(3, null, flash: false);
+        ContextGestures.Settle(window);
+        TextBlock rating = Assert.Single(viewer.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "GalleryRatingStatus");
+        GalleryEntry selected = owner.Entries[0];
+        Assert.Same(selected, viewer.CurrentEntry);
+        Assert.True(rating.IsEffectivelyVisible);
+
+        viewer.Configure(contextOpen: true, showShortcutHelp: false, videoAutoplay: false, videoStartMuted: true, videoVolume: 0);
+        ContextGestures.Settle(window);
+        Assert.True(viewer.PostDecisionRow?.IsEffectivelyVisible);
+        Assert.False(rating.IsEffectivelyVisible);
+
+        viewer.ShowTagPanel(owner, focusField: false);
+        ContextGestures.Settle(window);
+        Assert.True(viewer.DecisionRow?.IsEffectivelyVisible);
+        GalleryDecisionRow post = Assert.IsType<GalleryDecisionRow>(viewer.PostDecisionRow);
+        Assert.False(post.IsAttachedToVisualTree() && post.IsEffectivelyVisible);
+        Assert.False(rating.IsEffectivelyVisible);
+
+        viewer.CloseTagPanel();
+        ContextGestures.Settle(window);
+        Assert.True(rating.IsEffectivelyVisible);
+        Assert.Same(selected, viewer.CurrentEntry);
+    });
+
+    private static void WithViewer(Action<GalleryViewer, Window, IGalleryTagPanelOwner> exercise) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(profile.Path, lease));
+        await using GalleryViewer viewer = new()
+        {
+            DecodeImageAsync = (_, _, _) => Task.FromResult<(Bitmap, GalleryImageInfo)>(
+                (new RenderTargetBitmap(new PixelSize(64, 96)), new(64, 96, "PNG", false)))
+        };
+        viewer.ApplyWorkView(WorkView.Advanced);
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false, OverlayPostContext: false));
+        Window window = new() { Width = 1440, Height = 880, Content = viewer, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await viewer.ShowAsync(owner.Entries[0], owner.Entries, 1, CancellationToken.None);
+            exercise(viewer, window, owner);
+        }
+        finally { window.Close(); }
+    });
+
+    private sealed class ReadOnlyQueue : ITaggingQueueWriter
+    {
+        public TagQueueSnapshot Current => TagQueueSnapshot.Empty;
+        public Task<TagQueueDecision?> DecideAsync(TagQueueKey key, TagQueueState state, CancellationToken token) => throw new NotSupportedException();
+        public Task<TagQueueDecision?> UndoAsync(TagQueueDecision decision, CancellationToken token) => throw new NotSupportedException();
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------------------------

@@ -1,10 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests;
 
-// Parsed source contracts only: no Avalonia application, GUI or profile IO. Contrast checks use the
-// dictionary hex values, not rendered pixels; theme resolution, DPI and accessibility acceptance stay smoke/capture evidence.
+// Contrast checks use the dictionary hex values. Dynamic sizing roles also have a hosted resource check.
 public sealed class ReaderPostSurfaceTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
@@ -348,8 +350,8 @@ public sealed class ReaderPostSurfaceTests
         foreach (XElement setter in blocks.SelectMany(block => block.Descendants(A + "Setter")))
         {
             string property = (string?)setter.Attribute("Property") ?? "", value = (string?)setter.Attribute("Value") ?? "";
-            if (property is "FontSize" or "Width" or "MinWidth" or "Height" or "MinHeight" && !value.StartsWith("0", StringComparison.Ordinal))
-                Assert.True(value.StartsWith("{StaticResource Workspace.", StringComparison.Ordinal), $"{property}=\"{value}\" is a literal");
+            if (property is "FontSize" or "Width" or "MinWidth" or "Height" or "MinHeight")
+                Assert.True(IsWorkspaceSize(value), $"{property}=\"{value}\" is a literal");
             if (property is "Margin" or "Padding" && !value.StartsWith("{", StringComparison.Ordinal))
                 Assert.All(value.Split(','), part => Assert.Contains(double.Parse(part, System.Globalization.CultureInfo.InvariantCulture), grid));
         }
@@ -370,7 +372,37 @@ public sealed class ReaderPostSurfaceTests
             (string?)element.Attribute(X + "Name") == "ReaderToolbar"));
         XElement readerToolbarStyle = Assert.Single(readerToolbar.Descendants(Desktop + "ActionToolBar.Styles").Elements(A + "Style"));
         Assert.Equal("{DynamicResource Workspace.Size.Input}", Setting(readerToolbarStyle, "Height"));
+        Assert.False(IsWorkspaceSize("24"));
+        Assert.False(IsWorkspaceSize("0.5"));
+
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage reader = new();
+            Window host = new() { Content = reader };
+            try
+            {
+                host.Show();
+                TabItem tab = reader.FindControl<TabItem>("ArchivePostsTab")!;
+                Assert.True(tab.TryFindResource("Workspace.Size.Input", out object? token));
+                Assert.Equal(Assert.IsType<double>(token), tab.Height);
+                Assert.Equal(tab.Height, tab.MinHeight);
+                host.Resources["Workspace.Size.Input"] = 48d;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(48, tab.Height);
+                Assert.Equal(48, tab.MinHeight);
+            }
+            finally
+            {
+                host.Close();
+                reader.EndLifetime();
+            }
+        });
     }
+
+    private static bool IsWorkspaceSize(string value) => value == "0"
+        || value.EndsWith('}') && (value.StartsWith("{StaticResource Workspace.", StringComparison.Ordinal)
+            || value.StartsWith("{DynamicResource Workspace.", StringComparison.Ordinal));
 
     private static XElement PostRoot()
     {

@@ -239,14 +239,17 @@ public partial class MainWindow
     private void FollowInspectorSplitPost(InspectorRecentPost? post, IReadOnlyList<GalleryEntry> entries)
     {
         if (ReferenceEquals(entries, _inspectorSplitEntries) && post?.Id == _inspectorSplitPostId) return;
-        if (!_inspectorSplitPaused && (post?.Id != _inspectorSplitPostId || entries.Count == 0))
+        bool changedPost = post?.Id != _inspectorSplitPostId;
+        bool cleared = entries.Count == 0 && !changedPost;
+        _inspectorSplitPostId = post?.Id;
+        _inspectorSplitEntries = entries;
+        if (!_inspectorSplitPaused && (changedPost || entries.Count == 0))
         {
+            InspectorSplitMedia.FrameArea.ContextMenu?.Close();
+            InspectorSplitMedia.Strip.ContextMenu?.Close();
             InspectorSplitVideo.Offer(null, null, null, string.Empty);
             InspectorSplitMedia.SingleClickActs = false;
         }
-        bool cleared = entries.Count == 0 && post?.Id == _inspectorSplitPostId;
-        _inspectorSplitPostId = post?.Id;
-        _inspectorSplitEntries = entries;
         if (_inspectorSplitPaused) return;
         if (post == null || cleared)
         {
@@ -614,10 +617,12 @@ public partial class MainWindow
     private void InstallInspectorSplitMediaMenus()
     {
         ReaderMediaSidebar sidebar = InspectorSplitMedia;
+        bool CurrentPostMedia(GalleryEntry entry) => ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
+            && AllowsInspectorSplitMedia(entry);
         ContextMenuHost.InstallForMedia(sidebar, () =>
         {
-            if (InspectorSplitCurrent is not { } entry || sidebar.IsShowingStalePicture) return null;
-            bool Current() => !_inspectorSplitPaused && ReferenceEquals(InspectorSplitCurrent, entry) && !sidebar.IsShowingStalePicture;
+            if (InspectorSplitCurrent is not { } entry || !CurrentPostMedia(entry) || sidebar.IsShowingStalePicture) return null;
+            bool Current() => CurrentPostMedia(entry) && ReferenceEquals(InspectorSplitCurrent, entry) && !sidebar.IsShowingStalePicture;
             return InspectorSplitMediaMenu(entry, sidebar.FrameArea, Current);
         }, resolveOrigin: () => sidebar.FrameArea,
             acceptSource: source => ReferenceEquals(source, sidebar) || ReferenceEquals(source, sidebar.Frame)
@@ -626,8 +631,8 @@ public partial class MainWindow
         ContextMenuHost.InstallForMedia(sidebar.Strip, () =>
         {
             if (stripTarget.Find<ListBoxItem>() is not { Tag: ReaderMediaSidebar.StripTarget target } item
-                || InspectorSplitEntryFor(target) is not { } entry) return null;
-            bool Current() => !_inspectorSplitPaused && ReferenceEquals(item.Tag, target)
+                || InspectorSplitEntryFor(target) is not { } entry || !CurrentPostMedia(entry)) return null;
+            bool Current() => CurrentPostMedia(entry) && ReferenceEquals(item.Tag, target)
                 && ReferenceEquals(InspectorSplitEntryFor(target), entry) && item.IsAttachedToVisualTree();
             return InspectorSplitMediaMenu(entry, item, Current);
         });
