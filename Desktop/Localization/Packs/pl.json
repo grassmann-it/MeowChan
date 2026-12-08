@@ -8577,6 +8577,27 @@
     "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
     "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
     "settings.platform.systemFont": "Użyj czcionki systemowej",
-    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans.",
+    "settings.early.savePending": "Zapisywanie będzie dostępne, gdy sesja będzie gotowa. Zmiany w wersji roboczej zostaną zachowane.",
+    "settings.early.actionPending": "Dostępne, gdy sesja będzie gotowa.",
+    "settings.early.draftBanner": "Sesja uruchamia się — można już przeglądać i edytować ustawienia. Zapisywanie stanie się dostępne po uruchomieniu.",
+    "settings.early.booruAccountsLoading": "Wczytywanie źródeł kont Booru…",
+    "settings.early.downloadStorageLoading": "Zarządzanie pamięcią pobierania będzie dostępne, gdy katalog będzie gotowy.",
+    "settings.early.mediaFoldersLoading": "Zmiany folderów mediów będą dostępne, gdy sesja będzie gotowa.",
+    "settings.early.marketplaceLoading": "Ustawienia sklepu będą dostępne, gdy wtyczki będą gotowe.",
+    "settings.early.postFiltersLoading": "Wczytywanie liczby aktywnych filtrów postów…",
+    "settings.early.booruTabSourcesLoading": "Zainstalowane źródła Booru nadal się wczytują.",
+    "status.early.verifying": "Weryfikacja: {0}",
+    "status.early.verifyingTooltip": "Weryfikacja sesji ({0}). Kliknij, aby otworzyć Stan.",
+    "status.early.recoveryFailed": "Uruchamianie nie powiodło się",
+    "status.early.recoveryFailedTooltip": "Przywracanie sesji nie powiodło się. Kliknij, aby otworzyć Stan i Diagnostykę.",
+    "status.early.phase.catalog": "Sprawdzanie katalogu",
+    "status.early.phase.plugins": "Wczytywanie wtyczek",
+    "status.early.phase.downloads": "Przywracanie pobierań",
+    "status.early.phase.starting": "Uruchamianie sesji",
+    "status.early.diagnosticsPhase": "Faza uruchamiania: {0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan nadal się uruchamia ({0}). Operacje sesji staną się dostępne automatycznie po zakończeniu weryfikacji.",
+    "status.early.statisticsRecoveryUnavailable": "Statystyki są niedostępne po nieudanym przywracaniu sesji.",
+    "status.early.performanceRecoveryUnavailable": "Monitor wydajności jest niedostępny po nieudanym przywracaniu sesji."
   }
 }

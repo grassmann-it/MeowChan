@@ -8577,6 +8577,27 @@
     "settings.platform.systemAccent.source.macos": "systémových nastavení macOS",
     "settings.platform.systemAccent.source.portal": "nastavení plochy (portál)",
     "settings.platform.systemFont": "Použít systémové písmo",
-    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans."
+    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans.",
+    "settings.early.savePending": "Ukládání bude dostupné, jakmile bude relace připravena. Vaše změny v návrhu zůstanou zachovány.",
+    "settings.early.actionPending": "Dostupné, jakmile bude relace připravena.",
+    "settings.early.draftBanner": "Relace se spouští — nastavení můžete procházet a upravovat už teď. Uložení se zpřístupní po dokončení.",
+    "settings.early.booruAccountsLoading": "Načítají se zdroje účtů Booru…",
+    "settings.early.downloadStorageLoading": "Správa úložiště stahování bude dostupná, jakmile bude katalog připraven.",
+    "settings.early.mediaFoldersLoading": "Úpravy složek médií budou dostupné, jakmile bude relace připravena.",
+    "settings.early.marketplaceLoading": "Nastavení tržiště budou dostupná, jakmile budou pluginy připraveny.",
+    "settings.early.postFiltersLoading": "Načítá se počet aktivních filtrů příspěvků…",
+    "settings.early.booruTabSourcesLoading": "Nainstalované zdroje Booru se stále načítají.",
+    "status.early.verifying": "Ověřování: {0}",
+    "status.early.verifyingTooltip": "Ověřování relace ({0}). Kliknutím otevřete Stav.",
+    "status.early.recoveryFailed": "Spuštění selhalo",
+    "status.early.recoveryFailedTooltip": "Obnovení relace selhalo. Kliknutím otevřete Stav a diagnostiku.",
+    "status.early.phase.catalog": "Kontrola katalogu",
+    "status.early.phase.plugins": "Načítání pluginů",
+    "status.early.phase.downloads": "Obnovování stahování",
+    "status.early.phase.starting": "Spouštění relace",
+    "status.early.diagnosticsPhase": "Fáze spuštění: {0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan se stále spouští ({0}). Akce relace se automaticky zpřístupní po dokončení ověření.",
+    "status.early.statisticsRecoveryUnavailable": "Statistiky nejsou po neúspěšném obnovení relace dostupné.",
+    "status.early.performanceRecoveryUnavailable": "Monitor výkonu není po neúspěšném obnovení relace dostupný."
   }
 }

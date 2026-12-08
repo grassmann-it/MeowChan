@@ -8504,6 +8504,27 @@
     "settings.platform.systemAccent.source.macos": "le impostazioni di sistema di macOS",
     "settings.platform.systemAccent.source.portal": "le impostazioni del desktop (portale)",
     "settings.platform.systemFont": "Usa il carattere di sistema",
-    "settings.platform.systemFont.hint": "Usa il carattere dell’interfaccia del tuo sistema invece di Inter, incluso nell’app. Inter resta come riserva per i caratteri mancanti; il testo di lettura resta in Noto Sans."
+    "settings.platform.systemFont.hint": "Usa il carattere dell’interfaccia del tuo sistema invece di Inter, incluso nell’app. Inter resta come riserva per i caratteri mancanti; il testo di lettura resta in Noto Sans.",
+    "settings.early.savePending": "Il salvataggio sarà disponibile non appena la sessione sarà pronta. Le modifiche in bozza vengono conservate.",
+    "settings.early.actionPending": "Disponibile non appena la sessione sarà pronta.",
+    "settings.early.draftBanner": "La sessione si sta avviando — puoi già esplorare e modificare le impostazioni. Il salvataggio sarà disponibile quando sarà pronta.",
+    "settings.early.booruAccountsLoading": "Caricamento delle fonti degli account Booru…",
+    "settings.early.downloadStorageLoading": "La gestione dell’archiviazione dei download sarà disponibile non appena il catalogo sarà pronto.",
+    "settings.early.mediaFoldersLoading": "Le modifiche alle cartelle dei media saranno disponibili non appena la sessione sarà pronta.",
+    "settings.early.marketplaceLoading": "Le impostazioni del catalogo plugin saranno disponibili non appena i plugin saranno pronti.",
+    "settings.early.postFiltersLoading": "Caricamento del numero di filtri dei post attivi…",
+    "settings.early.booruTabSourcesLoading": "Le fonti Booru installate sono ancora in caricamento.",
+    "status.early.verifying": "Verifica: {0}",
+    "status.early.verifyingTooltip": "Verifica della sessione ({0}). Fai clic per aprire Stato.",
+    "status.early.recoveryFailed": "Avvio non riuscito",
+    "status.early.recoveryFailedTooltip": "Il ripristino della sessione non è riuscito. Fai clic per aprire Stato e Diagnostica.",
+    "status.early.phase.catalog": "Verifica del catalogo",
+    "status.early.phase.plugins": "Caricamento dei plugin",
+    "status.early.phase.downloads": "Ripristino dei download",
+    "status.early.phase.starting": "Avvio della sessione",
+    "status.early.diagnosticsPhase": "Fase di avvio: {0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan si sta ancora avviando ({0}). Le azioni di sessione saranno disponibili automaticamente al termine della verifica.",
+    "status.early.statisticsRecoveryUnavailable": "Le statistiche non sono disponibili dopo un ripristino della sessione non riuscito.",
+    "status.early.performanceRecoveryUnavailable": "Il monitor delle prestazioni non è disponibile dopo un ripristino della sessione non riuscito."
   }
 }

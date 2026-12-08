@@ -8356,6 +8356,27 @@
     "settings.platform.systemAccent.source.portal": "桌面设置（门户）",
     "settings.platform.systemFont": "使用系统字体",
     "settings.platform.systemFont.hint": "使用你系统的界面字体，而不是内置的 Inter。缺少的字符仍由 Inter 补充；阅读文本仍使用 Noto Sans。",
-    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个"
+    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个",
+    "settings.early.savePending": "会话就绪后即可保存。你的草稿修改会保持不变。",
+    "settings.early.actionPending": "会话就绪后可用。",
+    "settings.early.draftBanner": "会话正在启动——你现在可以浏览和编辑设置，就绪后即可保存。",
+    "settings.early.booruAccountsLoading": "正在加载 Booru 账号来源…",
+    "settings.early.downloadStorageLoading": "目录就绪后即可使用下载存储管理。",
+    "settings.early.mediaFoldersLoading": "会话就绪后即可修改媒体文件夹。",
+    "settings.early.marketplaceLoading": "插件就绪后即可打开商店设置。",
+    "settings.early.postFiltersLoading": "正在加载已启用的帖子过滤器数量…",
+    "settings.early.booruTabSourcesLoading": "已安装的 Booru 来源仍在加载中。",
+    "status.early.verifying": "正在核验：{0}",
+    "status.early.verifyingTooltip": "正在核验会话（{0}）。点击打开状态。",
+    "status.early.recoveryFailed": "启动失败",
+    "status.early.recoveryFailedTooltip": "会话恢复失败。点击打开状态与诊断。",
+    "status.early.phase.catalog": "正在检查目录",
+    "status.early.phase.plugins": "正在加载插件",
+    "status.early.phase.downloads": "正在恢复下载",
+    "status.early.phase.starting": "正在启动会话",
+    "status.early.diagnosticsPhase": "启动阶段：{0}",
+    "status.early.diagnosticsPhaseDetails": "MeowChan 仍在启动中（{0}）。核验完成后将自动启用会话操作。",
+    "status.early.statisticsRecoveryUnavailable": "会话恢复失败后，统计不可用。",
+    "status.early.performanceRecoveryUnavailable": "会话恢复失败后，性能监视器不可用。"
   }
 }

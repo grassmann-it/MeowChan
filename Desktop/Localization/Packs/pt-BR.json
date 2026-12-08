@@ -8504,6 +8504,27 @@
     "settings.platform.systemAccent.source.macos": "as configurações do sistema do macOS",
     "settings.platform.systemAccent.source.portal": "as configurações da área de trabalho (portal)",
     "settings.platform.systemFont": "Usar a fonte do sistema",
-    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans."
+    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans.",
+    "settings.early.savePending": "Salvar ficará disponível assim que a sessão estiver pronta. Suas alterações em rascunho são mantidas.",
+    "settings.early.actionPending": "Disponível assim que a sessão estiver pronta.",
+    "settings.early.draftBanner": "A sessão está iniciando — você já pode navegar e editar configurações. Salvar ficará disponível quando estiver pronta.",
+    "settings.early.booruAccountsLoading": "Carregando fontes de contas Booru…",
+    "settings.early.downloadStorageLoading": "O gerenciamento de armazenamento de downloads ficará disponível assim que o catálogo estiver pronto.",
+    "settings.early.mediaFoldersLoading": "Alterações nas pastas de mídia ficarão disponíveis assim que a sessão estiver pronta.",
+    "settings.early.marketplaceLoading": "As configurações da loja ficarão disponíveis assim que os plugins estiverem prontos.",
+    "settings.early.postFiltersLoading": "Carregando a contagem de filtros de postagens ativos…",
+    "settings.early.booruTabSourcesLoading": "As fontes Booru instaladas ainda estão carregando.",
+    "status.early.verifying": "Verificando: {0}",
+    "status.early.verifyingTooltip": "Verificando sessão ({0}). Clique para abrir Status.",
+    "status.early.recoveryFailed": "Falha ao iniciar",
+    "status.early.recoveryFailedTooltip": "A recuperação da sessão falhou. Clique para abrir Status e Diagnóstico.",
+    "status.early.phase.catalog": "Verificando catálogo",
+    "status.early.phase.plugins": "Carregando plugins",
+    "status.early.phase.downloads": "Restaurando downloads",
+    "status.early.phase.starting": "Iniciando sessão",
+    "status.early.diagnosticsPhase": "Fase de inicialização: {0}",
+    "status.early.diagnosticsPhaseDetails": "O MeowChan ainda está iniciando ({0}). As ações da sessão ficarão disponíveis automaticamente quando a verificação terminar.",
+    "status.early.statisticsRecoveryUnavailable": "As estatísticas ficam indisponíveis após uma falha na recuperação da sessão.",
+    "status.early.performanceRecoveryUnavailable": "O monitor de desempenho fica indisponível após uma falha na recuperação da sessão."
   }
 }
