@@ -119,7 +119,7 @@ public sealed partial record MediaWork
 }
 
 /// <summary>SQLite work journal under the same exclusive lease as the session and archive.</summary>
-public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkStateStore
+public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkStateStore, IMediaVariantWorkStateStore
 {
     private readonly ProfileLease _lease;
     internal object CoordinationIdentity => _lease;
@@ -133,9 +133,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             AdmittedWriteObserver?.Invoke();
             return operation();
         }, ProfileAdmissionKind.Startup, ProfileAdmissionKind.Ordinary);
-    private long _resourcePointReads, _mediaPointReads, _resourceBatchReads, _mediaBatchReads, _materializedRows;
+    private long _resourcePointReads, _mediaPointReads, _mediaVariantReads, _resourceBatchReads, _mediaBatchReads, _materializedRows;
     internal WorkStoreQueryCounts QueryCounts => new(Interlocked.Read(ref _resourcePointReads), Interlocked.Read(ref _mediaPointReads),
         Interlocked.Read(ref _resourceBatchReads), Interlocked.Read(ref _mediaBatchReads), Interlocked.Read(ref _materializedRows));
+    /// <summary>Targeted (resource, generation, media, variant) prefix reads (tests, diagnostics).</summary>
+    internal long MediaVariantReads => Interlocked.Read(ref _mediaVariantReads);
     private readonly string _databasePath;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -260,6 +262,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
 
     private const string LoadMediaSql =
         "SELECT media_id,variant,target,payload FROM work_media WHERE resource_url=$url AND generation=$generation ORDER BY media_id,variant,target";
+    private const string FindMediaByVariantSql =
+        "SELECT target,payload FROM work_media WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant ORDER BY target";
     private const string FindMediaSql =
         "SELECT payload FROM work_media WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target";
     private const string WriteMediaSql =
@@ -318,6 +322,56 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         return FindMedia(db, transaction: null, key);
     });
+
+    IReadOnlyList<MediaWork> IMediaVariantWorkStateStore.FindMediaByVariant(string url, long generation, string mediaId, string variant)
+        => FindMediaByVariant(url, generation, mediaId, variant);
+
+    internal IReadOnlyList<MediaWork> FindMediaByVariant(string url, long generation, string mediaId, string variant)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentNullException.ThrowIfNull(mediaId);
+        ArgumentNullException.ThrowIfNull(variant);
+        return RunRead<IReadOnlyList<MediaWork>>(() =>
+        {
+            Interlocked.Increment(ref _mediaPointReads);
+            Interlocked.Increment(ref _mediaVariantReads);
+            using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
+            using ProfileSqliteSession.PreparedCommandLease lease = db.RentPrepared(FindMediaByVariantSql, transaction: null, static command =>
+            {
+                command.Parameters.Add("$url", SqliteType.Text);
+                command.Parameters.Add("$generation", SqliteType.Integer);
+                command.Parameters.Add("$id", SqliteType.Text);
+                command.Parameters.Add("$variant", SqliteType.Text);
+            });
+            try
+            {
+                SqliteCommand command = lease.Command;
+                command.Parameters[0].Value = url;
+                command.Parameters[1].Value = generation;
+                command.Parameters[2].Value = mediaId;
+                command.Parameters[3].Value = variant;
+                using SqliteDataReader reader = command.ExecuteReader();
+                List<MediaWork>? matches = null;
+                long count = 0;
+                while (reader.Read())
+                {
+                    MediaWorkKey key = new(url, generation, mediaId, variant, reader.GetString(0));
+                    MediaWork media = ReadShared<MediaWork>(reader.GetString(1), url, key);
+                    Interlocked.Increment(ref _materializedRows);
+                    count++;
+                    (matches ??= new List<MediaWork>()).Add(media);
+                }
+                PerformanceDiagnostics.Record("work.sql", "media-variant", watch: url, asset: mediaId, epoch: generation, value: count);
+                if (matches == null) return Array.Empty<MediaWork>();
+                return matches.AsReadOnly();
+            }
+            catch (SqliteException)
+            {
+                lease.Invalidate();
+                throw;
+            }
+        });
+    }
 
     bool IConditionalWorkStateStore.TryCommitMedia(MediaWork next, MediaWork? expected)
     {
