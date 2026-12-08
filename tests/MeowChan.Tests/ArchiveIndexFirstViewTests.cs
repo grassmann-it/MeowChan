@@ -1,6 +1,7 @@
 using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 using static MeowChan.Tests.MediaLibraryIndexTests;
 
@@ -8,6 +9,8 @@ namespace MeowChan.Tests;
 
 public sealed class ArchiveIndexFirstViewTests
 {
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
+
     [Fact]
     public async Task ColdMediaPublishesBeforeTheFullCatalogReadAndRechecksTheFirstThreads()
     {
@@ -46,42 +49,190 @@ public sealed class ArchiveIndexFirstViewTests
         }
     }
 
-    [Fact]
-    public async Task RestartPublishesABoundedCheckedPrefixWithTheWholeArchiveCount()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(63)]
+    public async Task SharedColdIndexPublishesAfterSparseStartingPagesAndContinuesWithoutReopening(int firstEntries)
+    {
+        using TempDirectory temp = new();
+        string first = Path.Combine(temp.Path, "media", "first"), rest = Path.Combine(temp.Path, "media", "rest");
+        int metadata = ArchiveIndexPreviewLimits.DefaultColdPageSize + 1;
+        await SeedMetadataThreadsAsync(temp.Path, metadata);
+        await WriteManifestAsync(first, A, Enumerable.Range(0, firstEntries)
+            .Select(index => new File_($"preview-{index}.png", $"media-{index}", BitConverter.GetBytes(index))).ToArray());
+        await CaptureAsync(temp.Path, A, "First thread with media", first);
+        await WriteManifestAsync(rest, B, new File_("rest.png", "rest", [1, 2, 3]));
+        await CaptureAsync(temp.Path, B, "Remaining thread", rest);
+        Execute(Path.Combine(temp.Path, "archive.db"), """
+            UPDATE archive_threads SET first_seen_at='2026-12-01T00:00:00.0000000+00:00' WHERE source='metadata'
+            """);
+        using CancellationTokenSource lifetime = new(TestTimeout);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource readingRest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<MediaLibrarySnapshot> firstTiles = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int opens = 0, firstReads = 0, publications = 0;
+        ArchiveIndexSession index = Open(temp.Path, token =>
+        {
+            Interlocked.Increment(ref opens);
+            return ArchiveReader.OpenAsync(temp.Path, token);
+        }, lifetime.Token, new MediaManifestCache(ReadManifest));
+        index.FirstTilesReady += snapshot =>
+        {
+            Interlocked.Increment(ref publications);
+            firstTiles.TrySetResult(snapshot);
+        };
+
+        Task<MediaLibrarySnapshot> refresh = index.RefreshAsync();
+        try
+        {
+            await readingRest.Task.WaitAsync(lifetime.Token);
+            MediaLibrarySnapshot preview = await firstTiles.Task.WaitAsync(lifetime.Token);
+            Assert.False(refresh.IsCompleted);
+            Assert.Same(preview, index.FirstTiles);
+            Assert.False(preview.Complete);
+            Assert.Equal(firstEntries, preview.Entries.Count);
+            Assert.All(preview.Entries, entry =>
+            {
+                Assert.Equal(A, entry.Thread);
+                Assert.Equal(MediaLibraryPresence.Present, entry.Presence);
+            });
+        }
+        finally
+        {
+            release.TrySetResult();
+            await index.DrainAsync().WaitAsync(TestTimeout);
+        }
+
+        MediaLibrarySnapshot completed = await refresh;
+        Assert.True(completed.Complete);
+        Assert.Equal(metadata + 2, completed.ArchiveThreads.Count);
+        Assert.Equal(firstEntries + 1, completed.Entries.Count);
+        Assert.Equal(1, opens);
+        Assert.Equal(1, firstReads);
+        Assert.Equal(1, publications);
+
+        async Task<MediaAssetSnapshot> ReadManifest(string directory, CancellationToken token)
+        {
+            if (directory == first) Interlocked.Increment(ref firstReads);
+            if (directory == rest)
+            {
+                readingRest.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+            return await MediaAssetReader.OpenForPreviewAsync(directory, token);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestartPublishesABoundedCheckedPrefixWhileTheCacheBodyIsHeld(bool damagedBody)
     {
         using TempDirectory temp = new();
         await SeedAsync(temp.Path);
-        await SeedMetadataThreadsAsync(temp.Path, ArchiveIndexPreview.ThreadLimit);
+        const int threads = ArchiveIndexPreviewLimits.DefaultThreadLimit;
+        await SeedMetadataThreadsAsync(temp.Path, threads);
         string database = Path.Combine(temp.Path, "archive.db");
         if (RegularProfileFile.TryGetIdentity(database) == null) return;
         Execute(database, """
-            UPDATE archive_threads SET first_seen_at='2020-01-01T00:00:00.0000000+00:00'
+            UPDATE archive_threads SET first_seen_at='2026-12-01T00:00:00.0000000+00:00'
             WHERE source='metadata'
             """);
 
-        MediaLibrarySnapshot saved = await Open().RefreshAsync();
-        ArchiveIndexSession restarted = Open();
-        ArchiveIndexPreview preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(default));
-        MediaLibrarySnapshot loaded = Assert.IsType<MediaLibrarySnapshot>(await restarted.ReadAsync(default));
-        Assert.False(preview.Snapshot.Complete);
-        Assert.True(loaded.Complete);
-        Assert.Equal(saved.ArchiveThreads.Count, preview.ThreadCount);
-        Assert.Equal(ArchiveIndexPreview.ThreadLimit, preview.Snapshot.ArchiveThreads.Count);
-        Assert.Equal(loaded.ArchiveThreads.Take(ArchiveIndexPreview.ThreadLimit), preview.Snapshot.ArchiveThreads);
-        Assert.NotEmpty(preview.Snapshot.Entries);
-        Assert.InRange(preview.Snapshot.Entries.Count, 1, ArchiveIndexPreview.EntryLimit);
-        Assert.All(preview.Snapshot.Entries, entry => Assert.Contains(entry, loaded.Entries));
-
+        MediaLibrarySnapshot saved = await Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token)).RefreshAsync();
         string cache = Path.Combine(temp.Path, "cache", ArchiveIndexCache.FileName);
-        Execute(cache, "UPDATE threads SET digest=zeroblob(32) WHERE source='src' AND thread='100'");
-        ArchiveIndexSession damaged = Open();
+        if (damagedBody) Execute(cache, "UPDATE threads SET digest=zeroblob(32) WHERE source='src' AND thread='100'");
+        using CancellationTokenSource lifetime = new(TestTimeout);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ArchiveIndexSession restarted = Open(temp.Path, _ => throw new InvalidOperationException("Live catalog is unavailable."),
+            lifetime.Token, beforeCacheBody: token => release.Task.WaitAsync(token).GetAwaiter().GetResult());
+        int revocations = 0;
+        restarted.Changed += () => Interlocked.Increment(ref revocations);
+        Task<MediaLibrarySnapshot?> whole = restarted.ReadAsync(lifetime.Token);
+        ArchiveIndexPreview preview;
+        try
+        {
+            preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(lifetime.Token));
+            Assert.False(whole.IsCompleted);
+            Assert.False(preview.Snapshot.Complete);
+            Assert.Equal(saved.ArchiveThreads.Count, preview.ThreadCount);
+            Assert.Equal(threads, preview.Snapshot.ArchiveThreads.Count);
+            Assert.All(preview.Snapshot.ArchiveThreads, summary => Assert.Equal("metadata", summary.Id.Source));
+            Assert.InRange(preview.DecodedBytes, 1, ArchiveIndexPreviewLimits.DefaultPayloadKiB * 1024);
+            Assert.NotEmpty(preview.Snapshot.Entries);
+            Assert.InRange(preview.Snapshot.Entries.Count, 1, ArchiveIndexPreviewLimits.DefaultEntryLimit);
+            Assert.All(preview.Snapshot.Entries, entry => Assert.Equal(MediaLibraryPresence.Present, entry.Presence));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await restarted.DrainAsync().WaitAsync(TestTimeout);
+        }
+
+        if (damagedBody)
+        {
+            Assert.Equal(1, revocations);
+            Assert.Null(await whole);
+            Assert.Null(await restarted.ReadCachePreviewAsync(default));
+            Assert.False(File.Exists(cache));
+            return;
+        }
+        Assert.Equal(0, revocations);
+        MediaLibrarySnapshot loaded = Assert.IsType<MediaLibrarySnapshot>(await whole);
+        Assert.True(loaded.Complete);
+        Assert.Equal(loaded.ArchiveThreads.Take(threads), preview.Snapshot.ArchiveThreads);
+        Assert.All(preview.Snapshot.Entries, entry => Assert.Contains(entry, loaded.Entries));
+    }
+
+    [Theory]
+    [InlineData("UPDATE first_page SET digest=zeroblob(32)")]
+    [InlineData("UPDATE first_page SET generation=zeroblob(16)")]
+    [InlineData("UPDATE first_page SET entries=zeroblob(1024*1024)")]
+    [InlineData("DROP TABLE first_page; ALTER TABLE snapshot DROP COLUMN generation; PRAGMA user_version=1")]
+    public async Task InvalidOrOlderFirstPageIsDiscardedAndRebuilt(string damage)
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        ArchiveIndexSession Start() => Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token));
+        MediaLibrarySnapshot saved = await Start().RefreshAsync();
+        string cache = Path.Combine(temp.Path, "cache", ArchiveIndexCache.FileName);
+        ArchiveIndexSession original = Start();
+        Assert.NotNull(await original.ReadCachePreviewAsync(default));
+        Assert.NotNull(await original.ReadAsync(default));
+        Execute(cache, damage);
+        ArchiveIndexSession damaged = Start();
         Assert.Null(await damaged.ReadCachePreviewAsync(default));
         Assert.Null(await damaged.ReadAsync(default));
-
-        ArchiveIndexSession Open() => new(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token), () => temp.Path,
-            () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
-                MediaLibraryIndexCache.DefaultThreadLimit), CancellationToken.None);
+        Assert.Equal(saved.Entries, (await damaged.RefreshAsync()).Entries);
+        ArchiveIndexSession rebuilt = Start();
+        Assert.NotNull(await rebuilt.ReadCachePreviewAsync(default));
+        Assert.NotNull(await rebuilt.ReadAsync(default));
     }
+
+    [Fact]
+    public async Task CachedFirstPageUsesTheDisplayReservationCheck()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        ArchiveIndexSession Start() => Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token));
+        await Start().RefreshAsync();
+        using ProfileLease owner = ProfileLease.Acquire(temp.Path);
+        LegacyTrashMediaAccessTests.Reserve(owner, Path.Combine(temp.Path, "media", "a", "shared.png"), [1, 2, 3], LegacyTrashPhase.Parked);
+        ArchiveIndexSession restarted = Start();
+        ArchiveIndexPreview preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(default));
+        Assert.NotNull(await restarted.ReadAsync(default));
+        Assert.Contains(preview.Snapshot.Entries, entry => entry.Thread == A);
+        MediaLibrarySnapshot display = new MediaManifestCache(profileDirectory: temp.Path).ForCachedDisplay(preview.Snapshot);
+        Assert.DoesNotContain(display.Entries, entry => entry.Thread == A);
+        Assert.Equal(B, Assert.Single(display.Entries).Thread);
+    }
+
+    private static ArchiveIndexSession Open(string profile, Func<CancellationToken, Task<ArchiveReader>> reader,
+        CancellationToken token = default, MediaManifestCache? manifests = null, Action<CancellationToken>? beforeCacheBody = null) =>
+        new(profile, reader, () => profile, () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
+            MediaLibraryIndexCache.DefaultThreadLimit), token, manifests, beforeCacheBody: beforeCacheBody);
 
     private static void Execute(string path, string sql)
     {
