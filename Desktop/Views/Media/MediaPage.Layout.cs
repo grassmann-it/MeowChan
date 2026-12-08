@@ -292,7 +292,7 @@ public sealed partial class MediaPage
     // The body row of this plan: the sides, widths and margins of the tag list and the media panel with their handles. The tag list column is its width
     // plus the page margin, a handle sits between each block and the grid (it takes the place of half the gap the grid kept before). MediaPanelColumns
     // (pure) decides the widths and whether the panel shows: it hides on a narrow page and keeps the choice; the grid keeps the rest.
-    private void LayoutBody(MediaPageLayoutPlan plan)
+    private void LayoutBody(MediaPageLayoutPlan plan, bool mountDeferredPanel = false)
     {
         if (_bodyRow is not { } row || _bodySurface is not { } surface || _contentGrid is not { } content) return;
         using var phase = PerformanceDiagnostics.Measure("media.page.layoutBody");
@@ -353,7 +353,7 @@ public sealed partial class MediaPage
         _panelCollapsed = panelColumns.CollapsedByWidth;
         bool focusLost = !panelShown && _panelShown && _panel?.IsKeyboardFocusWithin == true;
         bool wasDeferredMount = _panelMountDeferred;
-        bool deferPanel = _panel == null && panelShown && _grid.Selection.Count == 0 && _panelWanted == null
+        bool deferPanel = !mountDeferredPanel && _panel == null && panelShown && _grid.Selection.Count == 0 && _panelWanted == null
             && (_panelDeferOnColdStart || _snapshot is { Complete: false });
         if (panelShown && !deferPanel)
         {

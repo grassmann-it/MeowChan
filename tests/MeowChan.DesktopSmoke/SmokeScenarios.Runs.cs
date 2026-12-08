@@ -381,6 +381,7 @@ internal static partial class SmokeScenarios
             Configure = config => config.WorkspaceMode = "Barebones"
         },
         ["settings-core"] = new(SmokeStage.AfterCommandRefresh, SettingsChecks.RunCoreAsync),
+        ["booru-settings"] = new(SmokeStage.Ready, ShellPresentationChecks.CheckBooruSettingsAsync),
         ["settings-fields-en-1"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunFieldValidationAsync(mainWindow, "en", secondHalf: false)),
         ["settings-fields-en-2"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunFieldValidationAsync(mainWindow, "en", secondHalf: true)),
         ["settings-fields-de-1"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunFieldValidationAsync(mainWindow, "de", secondHalf: false)),

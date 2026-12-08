@@ -224,8 +224,17 @@ internal static class TaggingModeChecks
             PressFocused(Key.Enter, KeyModifiers.Alt);
             await UntilAsync(() => Shown(viewer) == looseA.EntryKey && State(host, 0) == TagQueueState.Skipped && !walk.Busy,
                 "Alt+Enter did not skip from the tag field.");
-            Require(tags.Input.IsKeyboardFocusWithin, "Skipping from the field lost the writing layer.");
+            await UntilAsync(() => ReferenceEquals(viewer.TagSurface, tags) && tags.Session.Ready
+                && tags.Input.IsKeyboardFocusWithin, "Skipping from the field lost the writing layer.");
+            if (tags.Input.HasSuggestionList)
+            {
+                PressFocused(Key.Escape);
+                Require(!tags.Input.HasSuggestionList && tags.Input.IsKeyboardFocusWithin,
+                    "Closing suggestions moved focus away from the editor.");
+            }
             PressFocused(Key.Escape);
+            Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer),
+                "Escape from the empty tag field did not return to the picture.");
             PressFocused(Key.Back);
             await UntilAsync(() => Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open && !walk.Busy,
                 "Undo did not restore the Alt+Enter skip.");

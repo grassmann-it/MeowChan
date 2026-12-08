@@ -64,9 +64,8 @@ public sealed partial class TaggingPage
         _columnsButton.TabIndex = 2;
         _panelSlot.TabIndex = 3;
         _panelToggle.TabIndex = 3;
-        // Keep the header first within the page and use the plan's group indices only inside the header.
-        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Local);
-        _header.TabIndex = 0;
+        // Local indices order the toolbar groups. The header uses its visual position
+        // amongst the surrounding controls, including when leaving it with Shift+Tab.
         KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
         foreach (Control group in _header.Children)
             if (!ReferenceEquals(group, _selMore)) KeyboardNavigation.SetTabNavigation(group, KeyboardNavigationMode.Local);

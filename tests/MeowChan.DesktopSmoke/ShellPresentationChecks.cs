@@ -34,11 +34,12 @@ internal static class ShellPresentationChecks
             await CheckBooruSettingsAsync(window);
     }
 
-    private static async Task CheckBooruSettingsAsync(MainWindow owner)
+    internal static async Task CheckBooruSettingsAsync(MainWindow owner)
     {
-        string runnerProfile = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "profile"));
+        string runnerProfile = owner.SessionHost.ProfileDirectory;
         Require(OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
-            && owner.SessionHost.ProfileDirectory == runnerProfile, "The Booru Settings probe requires the private Xvfb smoke runner.");
+            && runnerProfile == Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"),
+            "The Booru Settings probe requires the private Xvfb smoke runner and its temporary profile.");
         string profile = Path.Combine(runnerProfile, "p7-booru-settings");
         await ReviewFixtureData.GenerateAsync(profile, 100, seed: 20261117);
         Config config = Config.LoadConfig(profile);

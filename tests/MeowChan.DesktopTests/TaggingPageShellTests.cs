@@ -268,7 +268,14 @@ public sealed class TaggingPageShellTests
             await WaitAsync(window, () => viewer.CurrentEntry?.EntryKey != initial && viewer.Tagging is { Busy: false }
                 && session.GetTagQueue()!.Items.Single(item => item.Key == first).State == TagQueueState.Skipped,
                 "Alt+Enter skipping exactly one entry");
-            Assert.True(panel.Input.IsKeyboardFocusWithin);
+            await WaitAsync(window, () => panel.Session.Ready && panel.Input.IsKeyboardFocusWithin,
+                "the writing layer rebinding to the next entry");
+            if (panel.Input.HasSuggestionList)
+            {
+                Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
+                Assert.False(panel.Input.HasSuggestionList);
+                Assert.True(panel.Input.IsKeyboardFocusWithin);
+            }
             Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
             Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
             Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);

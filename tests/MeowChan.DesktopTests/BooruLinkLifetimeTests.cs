@@ -366,18 +366,28 @@ public sealed class BooruLinkLifetimeTests
             View = new(services) { CanNavigateWatcher = search => ReferenceEquals(search, Harness.Search) };
             _window = new Window { Content = View };
             _window.Show();
+            _window.PlatformImpl!.Activated?.Invoke();
         }
+
+        private Border? Card => View.GetVisualDescendants().OfType<Border>()
+            .SingleOrDefault(card => card.Name == "BooruWatcher:" + WatcherId);
 
         internal async Task ShowWatcherAsync()
         {
             await View.ActivateAsync();
             View.ShowWatchers(Harness.Search);
-            await BooruTestSupport.WaitAsync(() => View.GetVisualDescendants().OfType<Button>().Any(button =>
-                button.Name == BooruWorkbenchView.WatcherOpenPrefix + WatcherId && button.IsEffectivelyVisible), "the authorized watcher card");
+            await BooruTestSupport.WaitAsync(() => Card is { IsEffectivelyVisible: true }, "the watcher card");
+            Border card = Assert.IsType<Border>(Card);
+            ContextMenu menu = BooruResultActionsTests.OpenContext(_window, card);
+            Assert.True(BooruResultActionsTests.Item(menu, BooruWorkbenchView.MenuOpenPost).IsEffectivelyEnabled);
+            Assert.True(BooruResultActionsTests.Item(menu, BooruWorkbenchView.MenuCopyLink).IsEffectivelyEnabled);
+            menu.Close();
+            ContextGestures.Settle(_window);
         }
 
-        internal Button Action(string prefix) => Assert.Single(View.GetVisualDescendants().OfType<Button>(),
-            button => button.Name == prefix + WatcherId && button.IsEffectivelyVisible);
+        // Retain the action controls so tests can also replay them after the view retires.
+        internal Button Action(string prefix) => Assert.Single(Assert.IsType<Border>(Card).GetVisualDescendants().OfType<Button>(),
+            button => button.Name == prefix + WatcherId);
 
         internal void RevokeContent()
         {

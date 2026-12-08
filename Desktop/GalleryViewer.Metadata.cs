@@ -67,6 +67,7 @@ internal sealed partial class GalleryViewer
     private void SuspendMediaDetails()
     {
         _metadataSuspended = ReadMediaDetails != null;
+        _tagInputFocusEntry = null;
         CancelMediaDetails();
         _neighbourDetails.Clear();
     }
@@ -141,6 +142,7 @@ internal sealed partial class GalleryViewer
                 RetargetTagPanel(entry, refreshTarget: tagsChanged, markedView: marked);
             else RetargetTagPanel(entry, refreshTarget: tagsChanged);
             UpdateContext();
+            RestoreTagInputFocus(entry);
             WarmNeighbourDetails(entry, read);
         }
     }

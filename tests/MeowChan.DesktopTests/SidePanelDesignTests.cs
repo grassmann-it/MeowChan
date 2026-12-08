@@ -577,7 +577,7 @@ public sealed class SidePanelDesignTests
         foreach (Button button in new Button[] { panel.FavoriteButton, panel.InfoToggle, panel.Open, panel.SettingsButton, panel.Close })
         {
             Rect rect = In(button, header);
-            Near(32, rect.Height);
+            Near(button == panel.Close ? PanelCloseButton.Size : WorkspaceMetrics.InputHeight, rect.Height);
             if (button == panel.SettingsButton)
             {
                 Near(WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact, rect.Width);
@@ -585,7 +585,8 @@ public sealed class SidePanelDesignTests
                 var chevron = Assert.IsType<IconGlyph>(content.Children[1]);
                 Near(WorkspaceMetrics.ChevronCompact, chevron.Bounds.Width);
             }
-            else if (!single || button == panel.Close) Near(32, rect.Width);
+            else if (button == panel.Close) Near(PanelCloseButton.Size, rect.Width);
+            else if (!single) Near(WorkspaceMetrics.InputHeight, rect.Width);
             else Assert.True(rect.Width >= 32);
             if (previous.HasValue) Near(previous.Value.Right + 4, rect.Left);
             previous = rect;

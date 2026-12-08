@@ -517,7 +517,11 @@ public sealed class GalleryFooterInteractionTests
                 Assert.True(footer.IsVisible);
                 test(viewer, host, footer);
             }
-            finally { host.Close(); }
+            finally
+            {
+                try { await viewer.DisposeAsync(); }
+                finally { host.Close(); }
+            }
             return true;
         }
     });

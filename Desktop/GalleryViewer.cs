@@ -1489,6 +1489,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void OnViewportPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        _tagInputFocusEntry = null;
         if (IsPictureOnlySlideshow)
         {
             if (sender is Control surface)
@@ -1561,6 +1562,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (AllowsMedia?.Invoke(entry) == false) return;
         _metadataSuspended = false;
+        _tagInputFocusEntry = ReadMediaDetails != null && _tagging != null && TagScopeActive
+            && _tagSurface?.Input.IsKeyboardFocusWithin == true && _entry?.EntryKey != entry.EntryKey ? entry : null;
         if (_entry?.EntryKey != entry.EntryKey && QuickTagPopover.Current is { } popover
             && ReferenceEquals(popover.Anchor, _filmstrip))
             popover.Close(QuickTagPopoverCloseReason.Stale);
@@ -2197,6 +2200,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        _tagInputFocusEntry = null;
         // Every key here is handled in the gallery's context: a default that a saved binding of another page took away (a saved archive command on F, say)
         // stays active in the gallery, where nothing else has it (EffectiveShortcutBindings.YieldedContexts).
         using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);

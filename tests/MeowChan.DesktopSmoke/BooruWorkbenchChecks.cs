@@ -850,7 +850,10 @@ internal static partial class BooruWorkbenchChecks
             input.Text = "cat";
             await ResizeAsync(640);
             using MediaNativeInput native = new(window);
-            await native.ClickAsync(submit);
+            window.Activate();
+            await Program.WaitUntilAsync(native.OwnerHasInputFocus);
+            await SettleAsync(window);
+            await native.ClickButtonAsync(submit);
             await Program.WaitUntilAsync(() => page.Model.Search.View.ExecutedQuery == "cat");
             input.Text = "dog";
             await Program.WaitUntilAsync(() => alternate.IsEnabled);
@@ -903,8 +906,12 @@ internal static partial class BooruWorkbenchChecks
             $"Add-tab button does not line up with the tabs: first={firstBounds}, add={addBounds}");
         Click(add);
         await SettleAsync(owner);
+        Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_RootBorder");
         Require(tabs.SelectedItem is TabItem active && active != first && active.Tag is int
-            && active.BorderThickness.Bottom == 0 && first.BorderThickness.Bottom > 0, "The new tab did not take the connected selected style.");
+            && Marker(active).BorderThickness.Bottom == 2
+            && Marker(active).BorderBrush is ISolidColorBrush activeMark && activeMark.Color.A != 0
+            && Marker(first).BorderBrush is ISolidColorBrush previousMark && previousMark.Color.A == 0,
+            "The accent marker did not move to the new search tab.");
         Button close = ((TabItem)tabs.SelectedItem!).GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("booru-tab-close"));
         Require(close.Bounds.Size == new Size(28, 28) && !string.IsNullOrEmpty(AutomationProperties.GetName(close)),
             "The close button lost its compact target or accessible name.");
@@ -916,7 +923,6 @@ internal static partial class BooruWorkbenchChecks
             TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
             input.Focus(NavigationMethod.Tab);
             await SettleAsync(owner);
-            Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_RootBorder");
             TabItem selected = (TabItem)tabs.SelectedItem!;
             Border marker = Marker(selected);
             static string Rgb(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";

@@ -26,7 +26,10 @@ public sealed class BooruCatalogCompatibilityTests
         var cancelledDownload = Assert.Single(DownloadsWatcherCatalog.Entries, entry => entry.Key == "downloads.watcher.finding.Cancelled");
         string[] sharedKeys = BooruStatusCatalog.Entries.Concat(BooruCodeCatalog.Entries)
             .Append(cancelledDownload).Select(entry => entry.Key).ToArray();
-        Assert.Empty(required.Except(keys).Except(sharedKeys));
+        const string retry = "action.retry";
+        Assert.Contains(retry, BuiltInCatalog.English.Keys);
+        Assert.Contains(retry, BuiltInCatalog.German.Keys);
+        Assert.Empty(required.Except(keys).Except(sharedKeys).Except([retry]));
         // booru.ui.command.open is requested by the command catalog, not by a window text.
         Assert.Empty(keys.Except(required).Where(key => key != "booru.ui.command.open"));
     }

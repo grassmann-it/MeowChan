@@ -45,7 +45,11 @@ internal static class DownloadsBooruWatcherChecks
                 BooruPostView.From(post.Post with { Id = new(search.ProviderId, id), RawRating = "s" })));
         };
         BooruContentSettings rules = new(BooruPostClaimRating.General, "", []);
-        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new BooruContentFilter(1, rules)));
+        var profileLease = window.SessionHost.ProfileLeaseForTests;
+        BooruWorkspaceContent content = window.SessionHost.LocalMediaContent;
+        BooruContentProfileStore profileStore = new(profileLease);
+        using (var admission = profileLease.Admission.EnterOrdinaryWriter())
+            content.Publish(profileStore.SaveAdmitted(rules, profileStore.Load().Revision, admission));
         BooruWorkbenchServices services = new(search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock, fixture.Links.Actions)
         {
             Content = content
@@ -83,6 +87,8 @@ internal static class DownloadsBooruWatcherChecks
         {
             Texts.SetLanguage("en");
             BooruWatcherCheckReportView checkReport = await SeedFindingsAsync();
+            Require(window.SessionHost.ReadLocalMediaBoundary().ReasonFor(BooruPostKey.FromLegacy(search.ProviderId, latest))
+                == BooruContentReason.Allowed, "The saved watcher fixture did not satisfy the Media page's profile rules.");
             fixture.Watchers.OnList = () => fixture.Watchers.Snapshot.Select(watcher => watcher.WatcherId == "w-target"
                 ? watcher with { LastCheckReport = checkReport } : watcher).ToArray();
             window.SessionHost.BooruServices = services;

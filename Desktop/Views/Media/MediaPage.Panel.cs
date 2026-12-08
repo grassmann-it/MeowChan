@@ -143,7 +143,9 @@ public sealed partial class MediaPage
         if (_plan is { } plan)
         {
             _panelShown = false;
-            LayoutBody(plan);
+            // A prefix can remain current while the full index is loading. Mount once when
+            // the deferred work runs, even if the prefix still supplies the visible tiles.
+            LayoutBody(plan, mountDeferredPanel: true);
         }
         else
         {

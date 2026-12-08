@@ -128,8 +128,10 @@ internal static class ContextGestures
             releasedOnItem = source is not null && source.GetSelfAndVisualAncestors().Contains(item);
             if (!releasedOnItem) releasedPath = VisualPath(source);
         };
-        root.AddHandler(InputElement.PointerPressedEvent, onPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
-        root.AddHandler(InputElement.PointerReleasedEvent, onReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // An overlay or popup can route through its owner instead of the input top level.
+        const RoutingStrategies route = RoutingStrategies.Tunnel | RoutingStrategies.Bubble;
+        item.AddHandler(InputElement.PointerPressedEvent, onPressed, route, handledEventsToo: true);
+        item.AddHandler(InputElement.PointerReleasedEvent, onReleased, route, handledEventsToo: true);
         try
         {
             if (moveFirst) root.MouseMove(point);
@@ -138,8 +140,8 @@ internal static class ContextGestures
         }
         finally
         {
-            root.RemoveHandler(InputElement.PointerPressedEvent, onPressed);
-            root.RemoveHandler(InputElement.PointerReleasedEvent, onReleased);
+            item.RemoveHandler(InputElement.PointerPressedEvent, onPressed);
+            item.RemoveHandler(InputElement.PointerReleasedEvent, onReleased);
         }
         BooruComponentDispatcher.DrainJobs();
         string label = DescribeVisual(item);

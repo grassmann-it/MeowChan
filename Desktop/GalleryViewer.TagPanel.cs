@@ -220,6 +220,7 @@ internal sealed partial class GalleryViewer
 
     private void ParkQueueTagPanel()
     {
+        _tagInputFocusEntry = null;
         if (_tagSurface is not { } surface || _tagController is not { } controller) return;
         if (surface.IsKeyboardFocusWithin) FocusGallerySurface();
         _tagPanelOpen = false;
@@ -240,6 +241,7 @@ internal sealed partial class GalleryViewer
     // True when a tag panel was released, so closing it does not rewrite the post panel's "open" preference.
     private bool ReleaseTagPanel()
     {
+        _tagInputFocusEntry = null;
         if (_tagSurface == null)
         {
             if (_terminalRetirement) ReleaseClosedTaggingController();
@@ -550,6 +552,20 @@ internal sealed partial class GalleryViewer
             }
             catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.decision")) { /* Logged and shown. */ }
         }
+    }
+
+    private GalleryEntry? _tagInputFocusEntry;
+
+    private void RestoreTagInputFocus(GalleryEntry entry)
+    {
+        if (!ReferenceEquals(_tagInputFocusEntry, entry)) return;
+        _tagInputFocusEntry = null;
+        if (!IsGalleryWindowActive || !TagScopeActive
+            || _tagSurface is not { Input.IsEffectivelyEnabled: true, Input.IsKeyboardFocusWithin: false } surface) return;
+        // The metadata switch may have left focus on the picture. Leave any new control focus in place.
+        IInputElement? focused = TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement();
+        if (focused == null || ReferenceEquals(focused, this) || ReferenceEquals(focused, _nativeVideoOverlay))
+            surface.FocusFieldWithoutScrolling();
     }
 
     internal bool TagScopeActive => _contextOpen && _tagPanelOpen && _sidePanel.Segment == GallerySidePanelSegment.Tags

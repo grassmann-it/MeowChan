@@ -18,6 +18,7 @@ public sealed partial class ActionToolBar
     private int _legacyLabelTier;
     private (long Revision, double MoreWidth)? _legacyNeedsKey;
     private ActionWidth[]? _actionWidths;
+    private readonly HashSet<(int Index, bool Icon)> _narrowedInlineWidths = new();
     private double _labelMeasureScale;
     private ToolbarLabelPlan? _labelPlan;
     private ToolbarLayout _labelLayout = ToolbarLayout.Default;
@@ -90,6 +91,7 @@ public sealed partial class ActionToolBar
     {
         if (_actionWidths != null && _labelMeasureScale == scale) return _actionWidths;
         _labelMeasureScale = scale;
+        _narrowedInlineWidths.Clear();
         _spacePlanKey = _legacyNeedsKey = null;
         if (!UsesLabelPlan) _legacyLabelItems ??= GetLegacyLabelItems();
         var widths = new ActionWidth[GeneratedItems.Length];
@@ -232,8 +234,12 @@ public sealed partial class ActionToolBar
             ActionWidth old = widths[i];
             double difference = actual - FittedActionWidth(item, old);
             if (includeNarrower ? actual <= 0 || Math.Abs(difference) <= 0.5 : difference <= 0) continue;
+            bool icon = old.Adaptive && IsCompactLabel(item);
+            // Once an inline variant has supplied a smaller width, retain later increases until
+            // the natural widths are invalidated. Alternating templates cannot refit indefinitely.
+            if (difference < 0 && !_narrowedInlineWidths.Add((i, icon))) continue;
             widths[i] = !old.Adaptive ? new(actual, actual, false)
-                : IsCompactLabel(item) ? old with { Icon = actual } : old with { Text = actual };
+                : icon ? old with { Icon = actual } : old with { Text = actual };
             changed = true;
         }
         if (changed) LayoutRevision++;

@@ -323,6 +323,7 @@ internal static partial class SmokeScenarios
         Root("pause-controls", "MEOWCHAN_PAUSE_CONTROLS_ONLY"),
         Root("rules-page", "MEOWCHAN_RULES_PAGE_ONLY"),
         Root("settings-core", "MEOWCHAN_SETTINGS_CORE_ONLY"),
+        Root("booru-settings", "MEOWCHAN_BOORU_SETTINGS_ONLY", "native Ctrl+, and footer navigation from Booru in a 100-media Light fixture"),
         Root("settings-fields-en-1", "MEOWCHAN_SETTINGS_FIELDS_EN_1_ONLY"),
         Root("settings-fields-en-2", "MEOWCHAN_SETTINGS_FIELDS_EN_2_ONLY"),
         Root("settings-fields-de-1", "MEOWCHAN_SETTINGS_FIELDS_DE_1_ONLY"),

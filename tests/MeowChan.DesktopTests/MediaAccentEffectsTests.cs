@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
@@ -365,7 +366,7 @@ public sealed class MediaAccentEffectsTests
     }
 
     [Fact]
-    public async Task ControllerRespectsOptInVideoPosterCacheThemeSwitchAndFallbackRestoration()
+    public void ControllerRespectsOptInVideoPosterCacheThemeSwitchAndFallbackRestoration() => BooruComponentDispatcher.Run(async () =>
     {
         ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
         ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
@@ -396,7 +397,6 @@ public sealed class MediaAccentEffectsTests
             readVideoPosterAsync: (_, _, _) => { posterReads++; return Task.FromResult(currentPoster); },
             applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
             commitFinal: palette => host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette),
-            dispatchToUi: action => { action(); return Task.CompletedTask; },
             enableTransitionTimer: false);
 
         // Default System mode: zero work, zero environment probes, zero poster reads.
@@ -446,7 +446,7 @@ public sealed class MediaAccentEffectsTests
         Assert.False(controller.HasDynamicAccent);
         Assert.True(cache.TryGet(grayEntry.Asset.Sha256, out Color? cachedGray));
         Assert.Null(cachedGray);
-    }
+    });
 
     [Fact]
     public async Task VideoPosterCacheTryGetCachedPngReadsVerifiedWarmHitAndNeverDecodesMisses()
@@ -591,7 +591,7 @@ public sealed class MediaAccentEffectsTests
     }
 
     [Fact]
-    public async Task BatteryRuleDisabledRunsZeroPowerProbesWhileHighContrastBlocksImmediatelyOnUiThread()
+    public void BatteryRuleDisabledRunsZeroPowerProbesWhileHighContrastBlocksImmediatelyOnUiThread() => BooruComponentDispatcher.Run(async () =>
     {
         ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
         ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
@@ -619,7 +619,6 @@ public sealed class MediaAccentEffectsTests
             readVideoPosterAsync: (_, _, _) => Task.FromResult<byte[]?>(bluePoster),
             applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
             commitFinal: palette => host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette),
-            dispatchToUi: action => { action(); return Task.CompletedTask; },
             enableTransitionTimer: false,
             readHighContrast: () => { highContrastReads++; return highContrast; },
             readPowerAndRemoteAsync: _ => { powerProbes++; return Task.FromResult(MediaAccentPowerEnvironment.Normal); });
@@ -645,10 +644,10 @@ public sealed class MediaAccentEffectsTests
         Assert.Equal(0, powerProbes);
         Assert.Equal(0, controller.PowerProbeCount);
         Assert.True(highContrastReads > 0);
-    }
+    });
 
     [Fact]
-    public async Task SlowPowerProbeCoalescesRapidMediaChangesReusesTtlCacheAndAppliesOnlyLatestMedium()
+    public void SlowPowerProbeCoalescesRapidMediaChangesReusesTtlCacheAndAppliesOnlyLatestMedium() => BooruComponentDispatcher.Run(async () =>
     {
         ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
         ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
@@ -691,7 +690,6 @@ public sealed class MediaAccentEffectsTests
             applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
             commitFinal: palette => host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette),
             timestamp: () => Volatile.Read(ref now),
-            dispatchToUi: action => { action(); return Task.CompletedTask; },
             enableTransitionTimer: false,
             readHighContrast: () => false,
             readPowerAndRemoteAsync: token =>
@@ -746,10 +744,10 @@ public sealed class MediaAccentEffectsTests
         Color redAccent = Brush(target, "Workspace.Accent", ThemeVariant.Dark);
         Assert.True(redAccent.R > redAccent.G && redAccent.R > redAccent.B,
             $"Expected red accent after TTL refresh, got {ThemePalette.Hex(redAccent)}.");
-    }
+    });
 
     [Fact]
-    public async Task BatterySwitchHighContrastMediaReturnRuleToggleAndDisposeDiscardStaleResults()
+    public void BatterySwitchHighContrastMediaReturnRuleToggleAndDisposeDiscardStaleResults() => BooruComponentDispatcher.Run(async () =>
     {
         ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
         ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
@@ -797,13 +795,12 @@ public sealed class MediaAccentEffectsTests
             },
             applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
             commitFinal: palette => { commits++; host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette); },
-            dispatchToUi: action =>
+            dispatchToUi: action => Dispatcher.UIThread.InvokeAsync(() =>
             {
                 action();
                 if (cache.TryGet(redEntry.Asset.Sha256, out _))
                     redAppliedLatch.TrySetResult();
-                return Task.CompletedTask;
-            },
+            }, DispatcherPriority.Background).GetTask(),
             enableTransitionTimer: false,
             readHighContrast: () => highContrast,
             readPowerAndRemoteAsync: token => pendingPowerTcs is { } tcs
@@ -883,10 +880,10 @@ public sealed class MediaAccentEffectsTests
         disposeProbe.SetResult(MediaAccentPowerEnvironment.Normal);
         await controller.PendingWork;
         Assert.Equal(commitsBeforeDispose, commits);
-    }
+    });
 
     [Fact]
-    public async Task DefaultPowerProbeRunsOnBackgroundThreadWithoutBlockingCaller()
+    public void DefaultPowerProbeRunsOnBackgroundThreadWithoutBlockingCaller() => BooruComponentDispatcher.Run(async () =>
     {
         ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
         ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
@@ -910,7 +907,6 @@ public sealed class MediaAccentEffectsTests
             readVideoPosterAsync: (_, _, _) => Task.FromResult<byte[]?>(bluePoster),
             applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
             commitFinal: palette => host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette),
-            dispatchToUi: action => { action(); return Task.CompletedTask; },
             enableTransitionTimer: false,
             readHighContrast: () => false);
 
@@ -918,7 +914,7 @@ public sealed class MediaAccentEffectsTests
         controller.OnMediaVideoShown(blueEntry);
         await controller.PendingWork;
         Assert.Equal(1, controller.PowerProbeCount);
-    }
+    });
 
     private static byte[] SolidBgra(int width, int height, byte r, byte g, byte b, byte a = 255)
     {
