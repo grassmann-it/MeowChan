@@ -414,7 +414,10 @@ internal static class BuiltInCatalog
         ("detail.imageTile", "Image {0} of {1}, {2}", "Bild {0} von {1}, {2}"),
         ("detail.videoTile", "Video {0} of {1}, {2}", "Video {0} von {1}, {2}"),
         ("detail.tileCount", "Maximum tiles", "Maximale Kachelzahl"),
-        ("detail.tileSize", "Tile size (px)", "Kachelgröße (px)"),
+        ("detail.tileSize", "Filmstrip and findings tile size (DIP)", "Kachelgröße für Filmstreifen und Funde (DIP)"),
+        ("detail.tileMinimumEdge", "Minimum media tile edge (DIP)", "Minimale Kachelkante im Medienraster (DIP)"),
+        ("detail.tileMaximumEdge", "Maximum media tile edge (DIP)", "Maximale Kachelkante im Medienraster (DIP)"),
+        ("detail.tileEdgeOrder", "The maximum tile edge must be at least as large as the minimum.", "Die maximale Kachelkante muss mindestens so groß sein wie die minimale."),
         ("detail.read", "Read", "Lesen"),
         // Short form of check.action / check.boardAction for the details row only; the full label stays in tooltip and accessible name.
         ("detail.check", "Check", "Prüfen"),

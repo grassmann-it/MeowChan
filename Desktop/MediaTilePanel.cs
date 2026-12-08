@@ -70,14 +70,35 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     internal bool FillColumns { get; init; }
     /// <summary>Use the column width as the row height after fitting to the viewport.</summary>
     internal bool FitSquareCells { get; set; }
-    internal bool FillViewportHeight { get; set; }
+    private (int Minimum, int Maximum)? _tileEdges;
+    private bool _fillViewportHeight;
     private double _fitViewportHeight;
+    private bool FitsRowHeight => FitSquareCells || _fillViewportHeight;
+
+    internal void SetTileEdgeRange(int minimum, int maximum, bool fillViewportHeight = false)
+    {
+        var edges = (minimum, maximum);
+        if (_tileEdges == edges && _fillViewportHeight == fillViewportHeight) return;
+        _tileEdges = edges;
+        _fillViewportHeight = fillViewportHeight;
+        InvalidateMeasure();
+    }
 
     internal void SetFitViewportHeight(double height)
     {
-        if (!FillViewportHeight || _fitViewportHeight == height) return;
+        if (!_fillViewportHeight || _fitViewportHeight == height) return;
         _fitViewportHeight = height;
         InvalidateMeasure();
+    }
+
+    private static (int Columns, double Width) FitTileColumns(double width, double target, int minimum, int maximum)
+    {
+        int mostColumns = Math.Max(1, (int)Math.Floor(width / minimum));
+        int fewestColumns = Math.Max(Math.Min(2, mostColumns), (int)Math.Ceiling(width / maximum));
+        int preferredColumns = (int)Math.Round(width / target, MidpointRounding.AwayFromZero);
+        int columns = Math.Clamp(preferredColumns, Math.Min(fewestColumns, mostColumns), mostColumns);
+        // Close bounds can leave no column count that fills the width exactly.
+        return (columns, Math.Min(width / columns, maximum));
     }
 
     internal bool NavigateAcrossRowEdges { get; init; }
@@ -130,22 +151,28 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             if (double.IsFinite(availableSize.Width))
             {
                 double width = Math.Max(1, availableSize.Width);
-                int columns = Math.Max(1, (int)Math.Floor(width / _columnWidth));
-                int count = FillViewportHeight ? Items.Count : 0;
-                if (count > 0)
+                int columns;
+                double cellWidth;
+                double cellHeight;
+                if (_tileEdges is { } edges)
                 {
-                    columns = Math.Min(columns, count);
-                    // A partial last row cannot fill the bottom of the viewport.
-                    // Reflow into larger tiles until full rows reach it.
-                    while (columns > 1 && (count / columns) * (width / columns) < _fitViewportHeight)
-                        columns--;
+                    (columns, cellWidth) = FitTileColumns(width, _columnWidth, edges.Minimum, edges.Maximum);
+                    cellHeight = Math.Max(edges.Minimum, cellWidth);
+                    if (_fillViewportHeight && Items.Count > 0)
+                    {
+                        // The last partial row uses the same columns and height as the full rows.
+                        int rows = (Items.Count - 1) / columns + 1;
+                        cellHeight = Math.Clamp(_fitViewportHeight / rows, cellHeight, edges.Maximum);
+                    }
                 }
-                double cellWidth = FillColumns || FitSquareCells ? width / columns : Math.Min(_columnWidth, width);
-                double cellHeight = cellWidth;
-                if (columns == 1 && count > 0 && _fitViewportHeight > 0)
-                    cellHeight = count == 1 ? _fitViewportHeight : Math.Max(cellWidth, _fitViewportHeight / count);
-                bool rowsChanged = Columns != columns || FitSquareCells && ItemHeight != cellHeight;
-                if (!_scrolling && rowsChanged && (!FitSquareCells || _viewport.Top > 0)
+                else
+                {
+                    columns = Math.Max(1, (int)Math.Floor(width / _columnWidth));
+                    cellWidth = FillColumns || FitSquareCells ? width / columns : Math.Min(_columnWidth, width);
+                    cellHeight = cellWidth;
+                }
+                bool rowsChanged = Columns != columns || FitsRowHeight && ItemHeight != cellHeight;
+                if (!_scrolling && rowsChanged && (!FitsRowHeight || _viewport.Top > 0)
                     && _resizeAnchor is null && CaptureAnchor() is { } anchor)
                 {
                     _resizeAnchor = anchor;
@@ -153,7 +180,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
                 }
                 if (Columns != columns) SetCurrentValue(ColumnsProperty, columns);
                 if (ItemWidth != cellWidth) SetCurrentValue(ItemWidthProperty, cellWidth);
-                if (FitSquareCells && ItemHeight != cellHeight) SetCurrentValue(ItemHeightProperty, cellHeight);
+                if (FitsRowHeight && ItemHeight != cellHeight) SetCurrentValue(ItemHeightProperty, cellHeight);
             }
             Size cell = new(ItemWidth, ItemHeight);
             if (MountedOwner is { } owner) return MeasureMountedViewport(owner, cell);
@@ -259,7 +286,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         if (StageInitialMediaViewport)
         {
             _resizeAnchor = null;
-            ApplyAnchorOffset(presenter, pending.Index, FitSquareCells ? Math.Max(pending.Offset, 1 - ItemHeight) : pending.Offset);
+            ApplyAnchorOffset(presenter, pending.Index, FitsRowHeight ? Math.Max(pending.Offset, 1 - ItemHeight) : pending.Offset);
             return;
         }
         _resizeRestorePosted = true;
@@ -271,7 +298,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             if (_resizeAnchor is not { } restore) return;
             _resizeAnchor = null;
             // A smaller row must still contain the point that was inside the old row.
-            double offset = FitSquareCells ? Math.Max(restore.Offset, 1 - ItemHeight) : restore.Offset;
+            double offset = FitsRowHeight ? Math.Max(restore.Offset, 1 - ItemHeight) : restore.Offset;
             RestoreAnchor(restore.Index, offset);
         }, DispatcherPriority.Background);
     }
@@ -331,7 +358,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         base.OnDetachedFromVisualTree(e);
     }
 
-    private double CellLayoutScale() => (FillColumns || FitSquareCells) && UseLayoutRounding && VisualRoot is not null
+    private double CellLayoutScale() => (FillColumns || FitSquareCells || _tileEdges.HasValue) && UseLayoutRounding && VisualRoot is not null
         ? LayoutHelper.GetLayoutScale(this) : 0;
 
     private Rect CellRect(int index) => CellRect(index, CellLayoutScale());
@@ -349,7 +376,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             double rightPixel = Math.Round((column + 1) * ItemWidth * scale);
             left = leftPixel / scale;
             width = (rightPixel - leftPixel) / scale;
-            if (FitSquareCells)
+            if (FitsRowHeight)
             {
                 // Adjacent rows share their pixel boundary even when the viewport width leaves a remainder.
                 double topPixel = Math.Round(top * scale);
@@ -491,8 +518,8 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             NavigationDirection.Last => count - 1,
             NavigationDirection.Next => fromIndex + 1,
             NavigationDirection.Previous => fromIndex - 1,
-            NavigationDirection.Left when NavigateAcrossRowEdges || FillViewportHeight && Columns == 1 || fromIndex % Columns > 0 => fromIndex - 1,
-            NavigationDirection.Right when NavigateAcrossRowEdges || FillViewportHeight && Columns == 1 || fromIndex % Columns < Columns - 1 => fromIndex + 1,
+            NavigationDirection.Left when NavigateAcrossRowEdges || _fillViewportHeight && Columns == 1 || fromIndex % Columns > 0 => fromIndex - 1,
+            NavigationDirection.Right when NavigateAcrossRowEdges || _fillViewportHeight && Columns == 1 || fromIndex % Columns < Columns - 1 => fromIndex + 1,
             NavigationDirection.Up when fromIndex >= Columns => fromIndex - Columns,
             NavigationDirection.Down when fromIndex / Columns < lastRow => Math.Min(count - 1, fromIndex + Columns),
             NavigationDirection.PageUp => Math.Max(0, fromIndex - pageRows * Columns),

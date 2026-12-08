@@ -252,9 +252,14 @@ internal static class DownloadsInspectorChecks
             window.FindControl<SettingsNumberInput>("InspectorPostCount")!.Value = Config.InspectorPostLimitMinimum;
             window.FindControl<SettingsNumberInput>("InspectorTileCount")!.Value = Config.InspectorTileCountMinimum;
             window.FindControl<SettingsNumberInput>("InspectorTileSize")!.Value = 88;
+            window.FindControl<SettingsNumberInput>("InspectorTileMinimumEdge")!.Value = 144;
+            window.FindControl<SettingsNumberInput>("InspectorTileMaximumEdge")!.Value = 240;
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorMediaApply")!);
             await Program.WaitUntilAsync(() => !sizing.Flyout.IsOpen && tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
             Require(window.SessionHost.Config.InspectorTileSize == 88, "Changing tile size did not save the preference.");
+            Require(window.SessionHost.Config.InspectorTileMinimumEdge == 144
+                && window.SessionHost.Config.InspectorTileMaximumEdge == 240,
+                "Changing the media tile edge bounds did not save the preferences.");
             Require(window.SessionHost.Config.InspectorPostLimit == Config.InspectorPostLimitMinimum,
                 "The recent post limit was not saved.");
 
@@ -275,7 +280,7 @@ internal static class DownloadsInspectorChecks
             tile.Focus();
             await Program.WaitUntilAsync(() => HasBitmap(tile), Details);
             window.UpdateLayout();
-            CheckSquarePreview(window, tile);
+            CheckPreviewDimensions(window, tile);
             Program.CaptureWindow(window, "smoke-downloads-inspector-media-88.png");
             ShowBorrowedPreview(tile);
             Press(tile, Key.Escape);
@@ -473,7 +478,7 @@ internal static class DownloadsInspectorChecks
     private static Canvas? Overlay(Control anchor) => OverlayLayer.GetOverlayLayer(anchor)?.Children.OfType<Canvas>()
         .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
 
-    private static void CheckSquarePreview(MainWindow window, ListBoxItem tile)
+    private static void CheckPreviewDimensions(MainWindow window, ListBoxItem tile)
     {
         var panel = tile.FindAncestorOfType<MediaTilePanel>()
             ?? throw new InvalidOperationException("The selected preview tile is detached from its layout panel.");
@@ -481,19 +486,21 @@ internal static class DownloadsInspectorChecks
         Image image = frame.GetVisualDescendants().OfType<Image>().Single(candidate => candidate.Source is Bitmap);
         double scale = window.RenderScaling;
         Thickness outline = tile.BorderThickness;
-        Require(tile.IsSelected, "The square preview check must exercise the selected tile.");
+        Require(tile.IsSelected, "The preview dimension check must exercise the selected tile.");
         string dimensions = $"scale={scale}, columns={panel.Columns}, layout={panel.ItemWidth:F6}×{panel.ItemHeight:F6} DIP, "
             + $"container={tile.Bounds.Size} DIP, selection outline={outline}, frame={frame.Bounds.Size} DIP, image slot={image.Bounds.Size} DIP";
-        Console.WriteLine("SMOKE inspector square preview: " + dimensions);
+        Console.WriteLine("SMOKE inspector preview dimensions: " + dimensions);
 
         // Shared pixel edges divide a remainder among columns and rows. Any arranged side may differ by one device pixel.
         const double precision = 0.000001;
-        bool Square(Size size) => size.Width > 0 && size.Height > 0
-            && Math.Abs(size.Width - size.Height) * scale <= 1 + precision;
-        Require(Math.Abs(panel.ItemWidth - panel.ItemHeight) <= precision
+        bool Near(double actual, double expected) => Math.Abs(actual - expected) * scale <= 1 + precision;
+        bool HasEvenInsets(Size outer, Size inner) => inner.Width > 0 && inner.Height > 0
+            && Near(outer.Width - inner.Width, outer.Height - inner.Height);
+        Require(panel.ItemWidth is >= 144 and <= 240 && panel.ItemHeight is >= 144 and <= 240
             && Math.Abs(outline.Left + outline.Right - outline.Top - outline.Bottom) <= precision
-            && Square(tile.Bounds.Size) && Square(frame.Bounds.Size) && Square(image.Bounds.Size),
-            "The preview was not square to device-pixel precision. " + dimensions);
+            && Near(tile.Bounds.Width, panel.ItemWidth) && Near(tile.Bounds.Height, panel.ItemHeight)
+            && HasEvenInsets(tile.Bounds.Size, frame.Bounds.Size) && HasEvenInsets(frame.Bounds.Size, image.Bounds.Size),
+            "The preview did not match the bounded cell dimensions to device-pixel precision. " + dimensions);
     }
 
     private static void ShowBorrowedPreview(ListBoxItem tile)

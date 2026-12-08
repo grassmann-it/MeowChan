@@ -877,7 +877,13 @@
                                                         <desktop:SettingsNumberInput x:Name="InspectorPostCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostCountLabel}" />
                                                         <TextBlock x:Name="InspectorTileCountLabel" Classes="localized workspace-meta" Tag="detail.tileCount" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorTileCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileCountLabel}" />
-                                                        <TextBlock x:Name="InspectorTileSizeLabel" Classes="localized workspace-meta" Tag="detail.tileSize" />
+                                                        <TextBlock x:Name="InspectorTileMinimumEdgeLabel" Classes="localized workspace-meta" Tag="detail.tileMinimumEdge" TextWrapping="Wrap" />
+                                                        <desktop:SettingsNumberInput x:Name="InspectorTileMinimumEdge" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileMinimumEdgeLabel}" />
+                                                        <TextBlock x:Name="InspectorTileMaximumEdgeLabel" Classes="localized workspace-meta" Tag="detail.tileMaximumEdge" TextWrapping="Wrap" />
+                                                        <desktop:SettingsNumberInput x:Name="InspectorTileMaximumEdge" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileMaximumEdgeLabel}" />
+                                                        <TextBlock x:Name="InspectorTileEdgeError" Classes="localized workspace-error" Tag="detail.tileEdgeOrder"
+                                                                   IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                                        <TextBlock x:Name="InspectorTileSizeLabel" Classes="localized workspace-meta" Tag="detail.tileSize" TextWrapping="Wrap" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorTileSize" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileSizeLabel}" />
                                                         <TextBlock x:Name="InspectorMediaHeightLabel" Classes="localized workspace-meta" Tag="detail.mediaHeight" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorMediaHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorMediaHeightLabel}" />

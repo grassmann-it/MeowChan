@@ -43,6 +43,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     private object? _pendingFocus;
     private bool _singleRow;
     private double _stripCellSize;
+    private double _stripMaximumCellSize = Config.InspectorTileSizeDefault + WorkspaceMetrics.Space4;
     private TopLevel? _scaleOwner;
     private bool _opening;
 
@@ -123,10 +124,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal void FitSquareCellsToViewport() => _panel.FitSquareCells = true;
 
-    internal void FitCellsToViewport()
+    internal void FitCellsToViewport(int minimum = Config.InspectorTileMinimumEdgeDefault, int maximum = Config.InspectorTileMaximumEdgeDefault)
     {
-        FitSquareCellsToViewport();
-        _panel.FillViewportHeight = true;
+        _panel.SetTileEdgeRange(minimum, maximum, fillViewportHeight: true);
+        _panel.ColumnWidth = (minimum + maximum) / 2.0;
+        _panel.SetFitViewportHeight(Bounds.Height);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -151,7 +153,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal void SetFilmstrip(bool singleRow, double contentHeight)
     {
-        double cellSize = Math.Clamp(contentHeight - 8, 32, _panel.ColumnWidth);
+        double cellSize = Math.Clamp(contentHeight - 8, 32, _stripMaximumCellSize);
         if (_singleRow == singleRow && (!singleRow || _stripCellSize == cellSize)) return;
         bool switchPanel = _singleRow != singleRow;
         bool hadFocus = IsKeyboardFocusWithin;
@@ -189,6 +191,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _panel.ColumnWidth = size + 4;
         if (!_panel.FitSquareCells) _panel.ItemHeight = size + 4;
     }
+
+    internal void SetFilmstripTileSize(int size) => _stripMaximumCellSize = size + WorkspaceMetrics.Space4;
 
     internal void SetEntries(IReadOnlyList<GalleryEntry> entries, int count)
     {

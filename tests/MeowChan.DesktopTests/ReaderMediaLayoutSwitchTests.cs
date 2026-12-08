@@ -56,6 +56,24 @@ public sealed class ReaderMediaLayoutSwitchTests
     }
 
     [Fact]
+    public void TheArchiveGridFitsTwoColumnsAt360DipAtEveryTileSize()
+    {
+        BooruComponentDispatcher.Run(() => WithPage(page =>
+        {
+            ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+            foreach (MediaTileSize size in Enum.GetValues<MediaTileSize>())
+            {
+                page.MediaTileSizePreference = size;
+                var panel = Assert.IsType<MediaTilePanel>(tiles.ItemsPanel.Build());
+                panel.Measure(new Size(360, 420));
+                Assert.Equal(2, panel.Columns);
+                Assert.Equal(180d, panel.ItemWidth);
+                Assert.Equal(ArchiveTileMetrics.For(size).CellHeight, panel.ItemHeight);
+            }
+        }));
+    }
+
+    [Fact]
     public void AClickSwitchesTheViewSavesItAndKeepsExactlyOneButtonOn()
     {
         BooruComponentDispatcher.Run(() => WithPage(page =>
