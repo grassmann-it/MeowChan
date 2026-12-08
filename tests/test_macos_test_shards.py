@@ -1,7 +1,9 @@
 """Native inventory/sharding/gate contracts; no full .NET suite or GUI needed."""
 import copy
+from datetime import datetime
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -341,6 +343,15 @@ class ShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE)
 
+    def test_gate_requires_identical_inventory_and_plan_across_native_architectures(self):
+        arm, intel = runner.PLATFORMS
+        self.matrix((arm,))
+        self.matrix((intel,), desktop_cases=inventory() + stability_cases())
+        self.assertTrue(runner.aggregate(self.root / arm, [arm], SOURCE)['passed'])
+        self.assertTrue(runner.aggregate(self.root / intel, [intel], SOURCE)['passed'])
+        with self.assertRaisesRegex(ValueError, 'Workers disagree on native inventory: macos-15-intel/desktop'):
+            runner.aggregate(self.root, [arm, intel], SOURCE)
+
     def test_ninth_worker_is_required_with_new_shard_count(self):
         self.matrix(count=9)
         self.assertTrue(runner.aggregate(self.root, ['macos-15'], SOURCE, 9, candidate=False)['passed'])
@@ -448,6 +459,67 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(60, invoke.call_args_list[0].args[-1])
         self.assertEqual(288, invoke.call_args_list[1].args[-1])
         self.assertIn('--settings', invoke.call_args_list[1].args[1])
+
+    def test_desktop_execution_timeout_reports_last_transitions_and_pre_cleanup_processes(self):
+        project = self.root / 'Probe.csproj'
+        assembly = self.root / 'bin/Release/net10.0/Probe.dll'
+        assembly.parent.mkdir(parents=True)
+        assembly.touch()
+        cases = [dict(id=f'00000000-0000-0000-0000-{i:012}', method=f'Example.{name}.Test', deferred=deferred)
+                 for i, (name, deferred) in enumerate((('Finished', False), ('Theory', True), ('Open', False)))]
+        finished, theory, pending = (case['id'] for case in cases)
+
+        def run(name, command, target, timeout):
+            target.mkdir(parents=True)
+            if name == 'discovery':
+                return dict(OK, seconds=9)
+            snapshot = target / 'processes.txt'
+            snapshot.write_text('50 1 50 S 09:48 dotnet test\n51 50 50 R 09:47 testhost\n'
+                                '52 50 50 Z+ 00:01 defunct\n53 1 53 R 00:03 unrelated\n', encoding='utf-8')
+            cutoff = datetime(2026, 12, 8, 12, 26, 30).timestamp()
+            os.utime(snapshot, (cutoff, cutoff))
+            transitions = [(0, finished, 'started.'), (1, finished, 'completed'),
+                           (2, theory, 'started.'), (3, theory, 'completed'),
+                           (4, pending, 'started.'), (31, pending, 'completed')]
+            trace = target / 'vstest-diag.datacollector.26-12-08.log'
+            trace.write_text(''.join(f'TpTrace Information: 0 : 51, 4, 2026/12/08, 12:26:{second:02}.000, '
+                                     f"123, datacollector.dll, DataCollectionTestCaseEventHandler: Test case "
+                                     f"'Display(arg: private-data) - {identity}' {event}\n"
+                                     for second, identity, event in transitions), encoding='utf-8')
+            return dict(OK, timeout=True, pid=50)
+
+        with mock.patch.object(runner.watchdog, 'run_one', side_effect=run), \
+             mock.patch.object(runner, 'discovery_inventory', return_value=cases), \
+             mock.patch.object(runner.time, 'monotonic', side_effect=[0, 12, 613]):
+            report = runner.run_suite('desktop', project, self.root / 'out', 1, 600, shard_count=1)
+        self.assertFalse(report['passed'], report)
+        self.assertEqual('Test process failed/timed out/left children', report['error'])
+        self.assertEqual(9, report['discovery']['seconds'])
+        self.assertEqual(588, report['remaining_seconds_after_discovery'])
+        diagnostics = report['failure_diagnostics']
+        self.assertEqual('execution', diagnostics['phase'])
+        live = diagnostics['live_processes_at_timeout']
+        self.assertEqual('2026/12/08, 12:26:30.000', live['at'])
+        self.assertEqual(2, live['count'])
+        self.assertEqual([50, 51], [p['pid'] for p in live['processes']])
+        progress = diagnostics['test_progress']
+        self.assertEqual('Example.Open', progress['last_started_class'])
+        self.assertEqual('Example.Finished', progress['last_completed_class'])
+        self.assertEqual('Example.Theory.Test', progress['last_completed_test']['method'])
+        self.assertEqual(1, progress['open_test_count'])
+        self.assertEqual([dict(method='Example.Open.Test', case_id=pending, at='2026/12/08, 12:26:04.000')],
+                         progress['open_tests'])
+        self.assertNotIn('private-data', json.dumps(diagnostics))
+
+    def test_timeout_distinguishes_empty_process_snapshot_from_missing_inventory(self):
+        result = dict(OK, timeout=True, pid=50)
+        diagnostics = runner.desktop_failure_diagnostics('discovery', self.root, result)
+        self.assertIsNone(diagnostics['live_processes_at_timeout'])
+        (self.root / 'processes.txt').write_text('\n', encoding='utf-8')
+        diagnostics = runner.desktop_failure_diagnostics('discovery', self.root, result)
+        self.assertEqual(0, diagnostics['live_processes_at_timeout']['count'])
+        self.assertEqual([], diagnostics['live_processes_at_timeout']['processes'])
+        self.assertIsNone(diagnostics['test_progress'])
 
     def test_worker_continues_after_core_failure_and_refuses_stale_result_reuse(self):
         def run(name, project, directory, shard, budget, shard_count):
