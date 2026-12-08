@@ -140,19 +140,21 @@ internal static class TaggingModeChecks
             }
 
             Program.CaptureWindow(window, "smoke-112-p2-tagging-gallery-tags.png");
-            viewer.SidePanel.PostButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            QuickTagSurface tags = viewer.TagSurface!;
+            await GalleryPointerFocusChecks.ClickAsync(window, viewer.SidePanel.PostButton);
             await UntilAsync(() => !viewer.IsTagPanelOpen && viewer.SidePanel.Segment == GallerySidePanelSegment.Post,
                 "The queue gallery did not switch to Post.");
-            Require(viewer.IsTaggingMode, "Switching the panel tab ended the queue walk.");
+            Require(ReferenceEquals(viewer.Tagging, walk) && !tags.IsEffectivelyVisible && viewer.IsKeyboardFocusWithin,
+                "Switching to Post retired the walk, left the editor visible or lost gallery focus.");
             CheckPill(1);
             Program.CaptureWindow(window, "smoke-112-p2-tagging-gallery-post.png");
-            viewer.SidePanel.TagsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await GalleryPointerFocusChecks.ClickAsync(window, viewer.SidePanel.TagsButton);
             await UntilAsync(() => viewer.IsTagPanelOpen && viewer.SidePanel.Segment == GallerySidePanelSegment.Tags,
                 "The queue gallery did not switch back to Tags.");
+            Require(ReferenceEquals(viewer.TagSurface, tags), "The Tags segment did not reuse the queue editor.");
             CheckPill(1);
 
             PrivateMediaTagTarget target = GalleryMediaTagTarget.Resolve(bound, out _) ?? throw new InvalidOperationException("The bound fixture has no tag target.");
-            QuickTagSurface tags = viewer.TagSurface!;
             await UntilAsync(() => tags.Input.IsKeyboardFocusWithin, "Explicitly opening Tags did not focus the editor.");
             TextBox editor = tags.Input.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsKeyboardFocusWithin);
             foreach ((Key key, string symbol) in new[] { (Key.D1, "1"), (Key.G, "g"), (Key.I, "i"), (Key.R, "r"), (Key.L, "l"), (Key.T, "t"), (Key.F, "f"), (Key.S, "s") })
@@ -184,6 +186,21 @@ internal static class TaggingModeChecks
             CheckOnlyTagsChanged(null);
 
             KeyModifiers primary = QuickTagKeys.PrimaryModifier(ShortcutService.Current.Platform);
+            editor.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "draft" });
+            await UntilAsync(() => tags.Input.Text == "draft", "The draft fixture did not reach the queue field.");
+            await GalleryPointerFocusChecks.ClickAsync(window, viewer.SidePanel.PostButton);
+            Require(viewer.SidePanel.Segment == GallerySidePanelSegment.Post && !tags.IsKeyboardFocusWithin,
+                "The draft's editor still owned focus over Post.");
+            await GalleryPointerFocusChecks.ClickAsync(window, viewer.SidePanel.TagsButton);
+            await UntilAsync(() => viewer.SidePanel.Segment == GallerySidePanelSegment.Tags && tags.Input.IsKeyboardFocusWithin,
+                "Returning from Post did not focus the same editor.");
+            Require(ReferenceEquals(viewer.Tagging, walk) && ReferenceEquals(viewer.TagSurface, tags)
+                && editor.IsFocused && tags.Input.Text == "draft", "The editor, draft or walk changed during the segment switch.");
+            CheckPill(1);
+            CheckOnlyTagsChanged(null);
+            tags.Input.Dismiss();
+            PressFocused(Key.Escape);
+            Require(string.IsNullOrEmpty(tags.Input.Text), "Escape did not clear the restored draft.");
             PressFocused(Key.Z, primary);
             await UntilAsync(() => !tags.Session.Busy && host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Count == 0,
                 "Undo did not take back the suggestion.");

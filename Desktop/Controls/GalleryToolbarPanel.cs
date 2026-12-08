@@ -84,11 +84,22 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         base.OnDetachedFromVisualTree(e);
     }
 
-    private double ShownLabelWidth()
+    private double RemovableLabelWidth()
     {
         double width = 0;
         foreach (GalleryToolbarActionContent label in _labels)
-            if (label.ShowLabel && label.IsEffectivelyVisible) width += label.LabelWidth;
+        {
+            if (!label.ShowLabel || !label.IsEffectivelyVisible) continue;
+            double removable = label.LabelWidth;
+            if (label.FindLogicalAncestorOfType<Button>() is { } button)
+            {
+                // Removing a label can leave the button at its styled minimum width.
+                double minimum = Math.Max(button.MinWidth, double.IsNaN(button.Width) ? 0 : button.Width)
+                    + button.Margin.Left + button.Margin.Right;
+                removable = Math.Min(removable, Math.Max(0, button.DesiredSize.Width - minimum));
+            }
+            width += removable;
+        }
         return width;
     }
 
@@ -154,7 +165,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
                 double labelWidth = action.Content is GalleryToolbarActionContent { ShowLabel: true } content ? content.LabelWidth : 0;
                 _optionalActionWidth = action.DesiredSize.Width - labelWidth + RegionGap;
             }
-            double minimalWidth = right.DesiredSize.Width - ShownLabelWidth();
+            double minimalWidth = right.DesiredSize.Width - RemovableLabelWidth();
             if (!action.IsVisible) minimalWidth += _optionalActionWidth;
             bool fits = minimalWidth <= sideRoom;
             if (action.IsVisible != fits)
@@ -164,7 +175,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
                 size = base.MeasureOverride(availableSize);
             }
         }
-        double iconWidth = right.DesiredSize.Width - ShownLabelWidth();
+        double iconWidth = right.DesiredSize.Width - RemovableLabelWidth();
         double labelRoom = sideRoom >= Children[0].DesiredSize.Width ? sideRoom - iconWidth : 0;
 
         bool changed = false;

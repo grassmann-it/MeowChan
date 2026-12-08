@@ -65,7 +65,7 @@ internal sealed partial class GalleryViewer
     internal QuickTagSurface? TagSurface => _tagSurface;
     internal GalleryTagPanelController? TagPanelController => _tagController;
     /// <summary>The favorite and rating row above the tag field; null while the panel is closed or its owner offers no decisions.</summary>
-    internal GalleryDecisionRow? DecisionRow => _decisionRow;
+    internal GalleryDecisionRow? DecisionRow => _tagPanelOpen ? _decisionRow : null;
     /// <summary>The media marked for one tag change; null until the tag panel was opened once.</summary>
     internal GalleryMarks? Marks => _marks;
 
@@ -78,6 +78,11 @@ internal sealed partial class GalleryViewer
     // While the tag panel holds the slot the post context is neither built nor current.
     private bool PostContextVisible => _contextOpen && !_tagPanelOpen;
 
+    // A refresh may still be reading metadata for this exact medium. Its existing editor can be shown
+    // immediately, with writes held until the refresh completes.
+    private bool CanReuseQueueTagTargetDuringRefresh(GalleryEntry entry) => _tagging != null && _detailsPending
+        && _tagController is { } controller && ReferenceEquals(controller.Entry, entry) && controller.Session.Snapshot != null;
+
     /// <summary>
     /// Opens the tag panel for the medium shown now (or focuses its field when it is open): it takes the slot of the post panel, follows
     /// the gallery from medium to medium and stays open. No-op without a medium.
@@ -85,7 +90,7 @@ internal sealed partial class GalleryViewer
     internal void ShowTagPanel(IGalleryTagPanelOwner owner, bool focusField = true)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        if (_terminalRetirement || _entry is not { } entry) return;
+        if (_terminalRetirement || _entry is not { } entry || AllowsMedia?.Invoke(entry) == false) return;
         _tagOwner = owner;
         if (_tagPanelOpen)
         {
@@ -95,6 +100,19 @@ internal sealed partial class GalleryViewer
         bool expandThreadSection = _focusThreadSectionOnTagPanelOpen;
         bool focusThreadSection = focusField && expandThreadSection;
         _focusThreadSectionOnTagPanelOpen = false;
+        if (_tagSurface is { } parked && _tagController is { } parkedController)
+        {
+            _tagPanelOpen = true;
+            if (!_detailsPending) RetargetTagPanel(entry, refreshTarget: true);
+            else parked.AwaitingFirstTarget = true;
+            CoupleTaggingPanel(parked, parkedController);
+            if (expandThreadSection) _threadDock?.SetExpanded(true);
+            if (!_detailsPending) RefreshTagPanelInfo(entry);
+            PresentTagPanel(parked);
+            if (focusThreadSection) FocusThreadDockTarget();
+            else if (focusField) parked.FocusFieldWithoutScrolling();
+            return;
+        }
         _marks ??= new GalleryMarks(owner.Options.MarkedMediaLimit);
         TrackThreadDockEntry(entry);
         GalleryTagPanelController controller;
@@ -158,18 +176,25 @@ internal sealed partial class GalleryViewer
         }
         _tagController = controller;
         _tagSurface = surface;
-        surface.CanEditTarget = () => !_detailsPending;
+        surface.CanEditTarget = () => _tagPanelOpen && !_detailsPending && _entry is { } current
+            && controller.Entry.EntryKey == current.EntryKey && AllowsMedia?.Invoke(current) != false;
         if (_tagging != null) CoupleTaggingPanel(surface, controller); // the tagging mode's undo and stamp (PT3)
         if (!_detailsPending) ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
         _tagPanelOpen = true;
-        _announcedBlockedTagKey = false;
-        surface.PresentLayer(TagLayer, _tagging != null);
         InstallGalleryStampBar(extra);
         if (expandThreadSection) _threadDock.SetExpanded(true);
         else _threadDock.RestoreExpanded(ThreadDockExpanded);
         RefreshThreadDock();
         RefreshTagPanelInfo(entry);
+        PresentTagPanel(surface);
+        if (focusThreadSection) FocusThreadDockTarget();
+    }
+
+    private void PresentTagPanel(QuickTagSurface surface)
+    {
+        _announcedBlockedTagKey = false;
+        surface.PresentLayer(TagLayer, _tagging != null);
         _filmstrip.SetTaggingViewOpen(true); // the filmstrip's "no tags yet" mark follows the tagging view
         _hoverContextOpen = false; // an edge-hover opened post panel would otherwise close the slot behind the tags
         RefreshDecisionRow();
@@ -184,24 +209,43 @@ internal sealed partial class GalleryViewer
             RefreshPlaybackControls();
         }
         else SetContextOpen(true, notify: false);
-        if (focusThreadSection) FocusThreadDockTarget();
     }
 
     /// <summary>Collapses the tag panel and gives the focus back to the picture. A Tag mode stays (Q1-L); <see cref="EndFreeTagMode"/> leaves it.</summary>
     internal void CloseTagPanel()
     {
         if (_tagPanelOpen) SetContextOpen(false, notify: false);
+        else if (_tagSurface != null) ReleaseTagPanel();
+    }
+
+    private void ParkQueueTagPanel()
+    {
+        if (_tagSurface is not { } surface || _tagController is not { } controller) return;
+        if (surface.IsKeyboardFocusWithin) FocusGallerySurface();
+        _tagPanelOpen = false;
+        surface.FocusOnAttach = false;
+        surface.Input.Dismiss();
+        controller.RetirePanelWork();
+        surface.ResetWriteContext(controller.WriteToken);
+        UncoupleTaggingPanel(surface, keepUndo: true);
+        BindTaggingUndo(controller);
+        _markedDecisionsRead.Cancel();
+        _filmstrip.SetTaggingViewOpen(false);
+        _sidePanel.Segment = GallerySidePanelSegment.Post;
+        _contextDirty = true;
+        ApplyChrome();
     }
 
     // Closing the slot retires the panel controls and writes. A running walk still owns the controller and its undo stacks.
     // True when a tag panel was released, so closing it does not rewrite the post panel's "open" preference.
     private bool ReleaseTagPanel()
     {
-        if (!_tagPanelOpen)
+        if (_tagSurface == null)
         {
             if (_terminalRetirement) ReleaseClosedTaggingController();
             return false;
         }
+        bool wasOpen = _tagPanelOpen;
         bool keepUndo = _tagging != null && !_terminalRetirement;
         _tagPanelOpen = false;
         _markedDecisionsRead.Cancel();
@@ -243,7 +287,11 @@ internal sealed partial class GalleryViewer
         if (_threadSection != null) _threadSection.Refreshed -= RefreshThreadDockSummary;
         _threadSection?.Dispose();
         surface?.Dispose();
-        if (!keepUndo) controller?.Dispose();
+        if (!keepUndo && controller != null)
+        {
+            if (ReferenceEquals(controller, _taggingUndoController)) BindTaggingUndo(null);
+            controller.Dispose();
+        }
         _threadSection = null;
         if (_threadDock != null) _threadDock.Restored -= RefreshThreadDock;
         _threadDock = null; _tagReason = null;
@@ -252,7 +300,7 @@ internal sealed partial class GalleryViewer
         _contextDirty = true;
         OnFreeTagPanelCollapsed(); // Q1-L: a Tag mode without a walk survives its panel; the way back to the input is offered
         RefreshPanelCounter();
-        return true;
+        return wasOpen;
     }
 
     private void RefreshTagPanelEntries(GalleryEntry current, IReadOnlyList<GalleryEntry> entries)
@@ -260,9 +308,10 @@ internal sealed partial class GalleryViewer
         if (!_detailsPending) TrackThreadDockEntry(current);
         _marks?.RetainEntries(entries);
         _tagController?.RestrictToEntries(entries);
-        if (_tagController == null && _taggingUndoController is { } retained)
+        if (!_tagPanelOpen && _taggingUndoController is { } retained)
         {
-            retained.RestrictToEntries(entries);
+            if (_tagController == null) retained.RestrictToEntries(entries);
+            else _tagSurface?.ResetWriteContext(retained.WriteToken);
             if (!_detailsPending) retained.Session.Retarget(retained.Frame(current).Target);
             BindTaggingUndo(retained);
             RefreshTaggingBack();
@@ -431,7 +480,7 @@ internal sealed partial class GalleryViewer
     /// <summary>Shows what the panel's targets (every marked medium, else the shown one) carry now; the gallery calls it when a favorite or rating changed elsewhere too.</summary>
     internal void RefreshDecisionRow()
     {
-        if (_decisionRow is not { } row || _tagController is not { } controller) return;
+        if (!_tagPanelOpen || _decisionRow is not { } row || _tagController is not { } controller) return;
         if (_detailsPending) return;
         _markedDecisionsRead.Cancel();
         _markedDecisionsPending = false;
@@ -477,7 +526,8 @@ internal sealed partial class GalleryViewer
     // The targets are read when the request is made: paging or marking afterwards never redirects the write.
     private void RunDecision(Func<GalleryDecisionSession, IReadOnlyList<GalleryEntry>, CancellationToken, Task<GalleryDecisionStatus>> run)
     {
-        if (_detailsPending || _markedDecisionsPending || _tagController is not { Decisions: { } decisions } controller || _tagSurface is not { } surface) return;
+        if (!_tagPanelOpen || _detailsPending || _markedDecisionsPending
+            || _tagController is not { Decisions: { } decisions } controller || _tagSurface is not { } surface) return;
         int mediaRequest = MediaRequestGeneration;
         IQuickTagTarget target = surface.Session.Target;
         CancellationToken token = controller.WriteToken;
@@ -520,8 +570,12 @@ internal sealed partial class GalleryViewer
     internal bool OwnsTagWritingKeys(object? source) => TagScopeActive && TagLayer != TagKeyLayer.Picture
         && source is Visual visual && _tagSurface!.IsVisualAncestorOf(visual);
 
+    // The inner TextBox has the new text immediately, before the autocomplete control mirrors it.
+    private static bool TagFieldIsEmpty(IdentitySuggestionBox? input, object? source) =>
+        string.IsNullOrEmpty(input != null && source is TextBox editor && input.IsVisualAncestorOf(editor) ? editor.Text : input?.Text);
+
     private bool QuickTagFieldOwnsKey(KeyEventArgs e) => TagScopeActive && FocusedTagInput is { } input
-        && TagKeyScope.FieldOwnsKey(e, string.IsNullOrEmpty(input.Text), input.IsComposing,
+        && TagKeyScope.FieldOwnsKey(e, TagFieldIsEmpty(input, e.Source), input.IsComposing,
             input.HasSuggestionList, ShortcutService.Current.Platform);
 
     private void OnTagLayerFocus(object? sender, FocusChangedEventArgs e) =>

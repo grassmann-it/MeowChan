@@ -9,7 +9,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
-using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -163,7 +162,6 @@ public sealed class GalleryFooterInteractionTests
             try
             {
                 Texts.SetLanguage(language);
-                BooruReviewTestPlatform.Resize(host, width);
                 viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: GalleryPlaybackMode.Slideshow,
                     ImageSeconds: 60, OverlayControls: false, OverlayPostContext: true));
                 ShowPortrait(viewer, owner.Entries);
@@ -178,6 +176,10 @@ public sealed class GalleryFooterInteractionTests
                 var toolbar = Find<GalleryToolbarPanel>(viewer, "GalleryToolbar");
                 var album = Find<Button>(viewer, "GalleryAlbumDrag");
                 var collection = Find<Button>(viewer, "GalleryCollectionDrag");
+                Assert.True(collection.IsEffectivelyVisible);
+                double collectionWidth = collection.Bounds.Width;
+                Assert.True(collectionWidth > 0);
+                BooruReviewTestPlatform.Resize(host, width);
                 var panel = Find<ToggleButton>(viewer, "GalleryToggleContext");
                 var panelPeer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(panel));
                 var panelState = Assert.IsAssignableFrom<IToggleProvider>(panelPeer);
@@ -208,6 +210,7 @@ public sealed class GalleryFooterInteractionTests
                 host.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
                 host.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
                 Assert.Same(collectionFits ? collection : viewer.OverflowButton, host.FocusManager!.GetFocusedElement());
+                CheckCollection();
                 BooruResultActionsTests.Click(album);
                 Assert.Same(owner.Entries[0], albumEntry);
                 AssertPanelAction("viewer.context.show", "window.fullscreen.off", ToggleState.Off);
@@ -223,36 +226,45 @@ public sealed class GalleryFooterInteractionTests
                 host.UpdateLayout();
                 Assert.True(Assert.IsAssignableFrom<ToggleButton>(viewer.SlideshowSplit.Children[0]).IsChecked == true);
                 Assert.True(viewer.SlideshowSplit.IsEffectivelyVisible);
+                Assert.Equal(CollectionFitsBesidePager(), collection.IsEffectivelyVisible);
                 AssertPagerCentred();
 
-                if (collection.IsEffectivelyVisible)
+                CheckCollection();
+                if (width == 800)
                 {
-                    BooruResultActionsTests.Click(collection);
-                    Assert.Single(collectionEntries);
-                    if (width == 800)
-                    {
-                        BooruReviewTestPlatform.Resize(host, 600);
-                        Assert.False(CollectionFitsBesidePager());
-                        Assert.False(collection.IsEffectivelyVisible);
-                        AssertPagerCentred();
-                        CheckCollectionInOverflow();
-                    }
+                    BooruReviewTestPlatform.Resize(host, 600);
+                    Assert.False(CollectionFitsBesidePager());
+                    Assert.False(collection.IsEffectivelyVisible);
+                    AssertPagerCentred();
+                    CheckCollectionInOverflow();
                 }
-                else CheckCollectionInOverflow();
                 Assert.All(collectionEntries, item => Assert.Same(owner.Entries[0], item));
                 Assert.Same(owner.Entries[0], viewer.CurrentEntry);
                 Assert.True(viewer.IsEffectivelyVisible);
 
+                void CheckCollectionOnBar()
+                {
+                    int previousCalls = collectionEntries.Count;
+                    ContextGestures.Click(collection);
+                    Assert.Equal(previousCalls + 1, collectionEntries.Count);
+                }
+
+                void CheckCollection()
+                {
+                    if (collection.IsEffectivelyVisible) CheckCollectionOnBar();
+                    else CheckCollectionInOverflow();
+                }
+
                 void CheckCollectionInOverflow()
                 {
                     int previousCalls = collectionEntries.Count;
-                    viewer.SetOverflowOpen(true);
+                    ContextGestures.KeyStroke(viewer.OverflowButton, Key.Space, PhysicalKey.Space);
                     Assert.True(viewer.IsOverflowOpen);
                     Button row = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryCollectionMenu");
                     Assert.True(row.IsEffectivelyVisible && row.Focusable && row.IsTabStop);
-                    BooruResultActionsTests.Click(row);
+                    ContextGestures.KeyStroke(row, Key.Space, PhysicalKey.Space);
 
-                    viewer.SetOverflowOpen(true);
+                    ContextGestures.KeyStroke(viewer.OverflowButton, Key.Space, PhysicalKey.Space);
                     Assert.True(viewer.IsOverflowOpen);
                     TopLevel popup = TopLevel.GetTopLevel(row)!;
                     popup.UpdateLayout();
@@ -280,27 +292,29 @@ public sealed class GalleryFooterInteractionTests
                 Rect Bounds(Control control) => new(control.TranslatePoint(default, toolbar)!.Value, control.Bounds.Size);
                 bool CollectionFitsBesidePager()
                 {
-                    bool inline = collection.IsVisible;
                     var right = toolbar.Children[2];
-                    double room = (toolbar.Bounds.Width - toolbar.Children[1].DesiredSize.Width) / 2 - WorkspaceMetrics.Space8;
-                    collection.IsVisible = true;
-                    try
+                    double room = toolbar.Bounds.Width - Bounds(toolbar.Children[1]).Right - WorkspaceMetrics.Space8;
+                    double widthWithCollection = right.Bounds.Width;
+                    if (!collection.IsEffectivelyVisible) widthWithCollection += collectionWidth + WorkspaceMetrics.Space8;
+                    foreach (Button button in right.GetVisualDescendants().OfType<Button>())
                     {
-                        right.Measure(Size.Infinity);
-                        double labels = right.GetLogicalDescendants().OfType<GalleryToolbarActionContent>()
-                            .Where(content => content.IsEffectivelyVisible && content.ShowLabel).Sum(content => content.LabelWidth);
-                        return right.DesiredSize.Width - labels <= room;
+                        if (!button.IsEffectivelyVisible || button.Content is not GalleryToolbarActionContent { ShowLabel: true } label)
+                            continue;
+                        double chrome = button.Bounds.Width - label.Bounds.Width;
+                        double iconWidth = Math.Max(button.MinWidth, label.WidthForLabel(false) + chrome);
+                        widthWithCollection -= Math.Max(0, button.Bounds.Width - iconWidth);
                     }
-                    finally
-                    {
-                        collection.IsVisible = inline;
-                        host.UpdateLayout();
-                    }
+                    return widthWithCollection <= room;
                 }
                 void AssertBefore(Control first, Control second) => Assert.True(
                     Bounds(second).Left - Bounds(first).Right >= WorkspaceMetrics.Space8 - 1);
-                void AssertPagerCentred() => Assert.InRange(Math.Abs(
-                    Bounds(toolbar.Children[1]).Center.X - toolbar.Bounds.Width / 2), 0, 1);
+                void AssertPagerCentred()
+                {
+                    Rect pager = Bounds(toolbar.Children[1]);
+                    Assert.InRange(Math.Abs(pager.Center.X - toolbar.Bounds.Width / 2), 0, 1);
+                    foreach (Control side in new[] { toolbar.Children[0], toolbar.Children[2] })
+                        Assert.False(pager.Intersects(Bounds(side)));
+                }
             }
             finally { Texts.SetLanguage(oldLanguage); }
         });

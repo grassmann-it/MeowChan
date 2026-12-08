@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -294,9 +296,20 @@ public sealed partial class MenuIconLayoutTests
 
             Flip("gallery.wheel-browse", "mouse-pointer", false);
             Assert.Equal(Config.GalleryWheelModeBrowse, viewer.WheelMode);
-            Flip("gallery.filmstrip-toggle", "film", true);
+            Assert.False(viewer.FilmstripToggleButton.IsEffectivelyVisible);
+            var filmstrip = Assert.IsType<ToggleButton>(viewer.LayoutSectionRows.ButtonOf(GalleryLayoutMenu.FilmstripId));
+            Assert.True(filmstrip.IsEffectivelyVisible && filmstrip.Focusable && filmstrip.IsTabStop);
+            var filmstripPeer = Assert.IsAssignableFrom<ToggleButtonAutomationPeer>(ControlAutomationPeer.CreatePeerForElement(filmstrip));
+            var filmstripState = Assert.IsAssignableFrom<IToggleProvider>(filmstripPeer);
+            Assert.Equal(Texts.T("gallery.layout.filmstrip"), filmstripPeer.GetName());
+            Assert.Equal(ToggleState.On, filmstripState.ToggleState);
+            Border filmstripIcon = AssertFlyout(filmstrip, "film", true);
+            Assert.True(filmstrip.Focus(NavigationMethod.Directional));
+            Press(filmstrip, Key.Space);
             Assert.False(viewer.LayoutChoice(GalleryChromeMode.View).Filmstrip);
-            AssertFlyout(Assert.IsType<ToggleButton>(viewer.LayoutSectionRows.ButtonOf(GalleryLayoutMenu.FilmstripId)), "film", false);
+            Assert.True(viewer.IsOverflowOpen && filmstrip.IsFocused);
+            Assert.Equal(ToggleState.Off, filmstripState.ToggleState);
+            Assert.Same(filmstripIcon, AssertFlyout(filmstrip, "film", false));
 
             ToggleButton repeat = Toggle("video.loop");
             string repeatKey = Assert.IsType<GalleryViewer.OverflowItem>(repeat.Tag).IconKey!;
@@ -343,6 +356,9 @@ public sealed partial class MenuIconLayoutTests
             window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
             window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
             Assert.Same(layout, Focused(viewer));
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.Same(sidePanel, Focused(viewer));
             BooruResultActionsTests.Click(layout);
             Assert.True(viewer.IsLayoutMenuOpen);
 

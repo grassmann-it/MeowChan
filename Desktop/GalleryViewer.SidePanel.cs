@@ -164,7 +164,8 @@ internal sealed partial class GalleryViewer
     {
         if (_sidePanel == null) return;
         _sidePanel.Segment = _tagPanelOpen ? GallerySidePanelSegment.Tags : GallerySidePanelSegment.Post;
-        bool tagsAvailable = _entry != null && _tagNames != null && !_terminalRetirement;
+        bool tagsAvailable = _entry is { } entry && !_terminalRetirement && AllowsMedia?.Invoke(entry) != false
+            && (_tagNames != null || CanReuseQueueTagTargetDuringRefresh(entry));
         _sidePanel.SetTagsAvailable(tagsAvailable, _tagsUnavailableReason);
         _sidePanel.Localize();
         LocalizePanelSplitter();
@@ -255,14 +256,18 @@ internal sealed partial class GalleryViewer
                 if (focusContent) _tagSurface?.FocusFieldWithoutScrolling();
                 return;
             }
-            if (_taggingOwner is { } owner && !_detailsPending && CanOpenTagPanel)
-                ShowTagPanel(owner, focusField: focusContent);
-            else
-                RequestTags(); // the owner opens the tag panel into the Tags slot (ShowTagPanel)
+            if (_taggingOwner is { } owner)
+            {
+                if (_entry is { } entry && AllowsMedia?.Invoke(entry) != false
+                    && (CanReuseQueueTagTargetDuringRefresh(entry) || !_detailsPending && CanOpenTagPanel))
+                    ShowTagPanel(owner, focusField: focusContent);
+                return;
+            }
+            RequestTags();
             if (_tagSurface is { } surface)
             {
                 surface.FocusOnAttach = focusContent;
-                if (focusContent) surface.FocusField();
+                if (focusContent) surface.FocusFieldWithoutScrolling();
             }
             return;
         }
@@ -289,7 +294,8 @@ internal sealed partial class GalleryViewer
 
     private void ShowPostSegment()
     {
-        ReleaseTagPanel();
+        if (_tagging != null && _tagPanelOpen) ParkQueueTagPanel();
+        else ReleaseTagPanel();
         OnFooterWorkChanged();
         EnsureContextCurrent();
         LayoutContext();
