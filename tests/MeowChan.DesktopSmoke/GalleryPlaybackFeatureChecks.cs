@@ -985,7 +985,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             Require(!toolbar.IsVisible, "The tools action appears both on the toolbar and in More.");
             if (!viewer.IsOverflowOpen)
             {
-                Button more = await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, viewer.OverflowButton,
+                Button more = await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, () => viewer.OverflowButton,
                     "Gallery More was not reachable for the tools action.");
                 await native.ClickButtonAsync(more);
             }
