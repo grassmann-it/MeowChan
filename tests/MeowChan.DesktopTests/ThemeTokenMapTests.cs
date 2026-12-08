@@ -56,8 +56,35 @@ public sealed class ThemeTokenMapTests
         Dictionary<string, XElement> resources = Resources(theme);
         var workspaceColours = resources.Where(pair => pair.Value.Name == A + "SolidColorBrush" &&
             pair.Key.StartsWith("Workspace.", StringComparison.Ordinal)).Select(pair => pair.Key);
-        var expectedColours = ThemeTokens.Seeds.Concat(["Workspace.Elevated", "Workspace.ToolbarToggleSurface", "Workspace.SegmentPressed",
-            "Workspace.MediaBarScrim", "Workspace.ChipFill", "Workspace.ChipHoverFill", "Workspace.ChipSelectedFill"]);
+        var expectedColours = ThemeTokens.Seeds.Concat(
+        [
+            "Workspace.AccentButtonBackground", "Workspace.AccentButtonBorder", "Workspace.AccentButtonForeground",
+            "Workspace.AccentButtonHoverBackground", "Workspace.AccentButtonPressedBackground",
+            "Workspace.CaptionCloseBackground", "Workspace.ChipFill", "Workspace.ChipForeground",
+            "Workspace.ChipHoverFill", "Workspace.ChipMutedForeground", "Workspace.ChipSelectedFill",
+            "Workspace.Divider", "Workspace.DividerStrong", "Workspace.Elevated",
+            "Workspace.EmptyStateIcon", "Workspace.EmptyStateText", "Workspace.FocusRing",
+            "Workspace.LoadingPlaceholder", "Workspace.LoadingShimmerHighlight", "Workspace.MediaBarScrim",
+            "Workspace.MediaOverlayBorder", "Workspace.MediaOverlayScrim", "Workspace.MediaOverlayScrimHover",
+            "Workspace.MediaOverlayScrimPressed", "Workspace.OnCaptionClose", "Workspace.OnMediaOverlayScrim",
+            "Workspace.OverlayScrim", "Workspace.SegmentPressed", "Workspace.SelectionBorder",
+            "Workspace.SelectionForeground", "Workspace.SelectionSurface",
+            "Workspace.Stats.Baseline", "Workspace.Stats.Error", "Workspace.Stats.Guide",
+            "Workspace.Stats.Network", "Workspace.Stats.NetworkSurface", "Workspace.Stats.Success", "Workspace.Stats.Warning",
+            "Workspace.Status.Error.Background", "Workspace.Status.Error.Border", "Workspace.Status.Error.Foreground",
+            "Workspace.Status.Neutral.Background", "Workspace.Status.Neutral.Border", "Workspace.Status.Neutral.Foreground",
+            "Workspace.Status.Paused.Background", "Workspace.Status.Paused.Border", "Workspace.Status.Paused.Foreground",
+            "Workspace.Status.Success.Background", "Workspace.Status.Success.Border", "Workspace.Status.Success.Foreground",
+            "Workspace.Status.Watching.Background", "Workspace.Status.Watching.Border", "Workspace.Status.Watching.Foreground",
+            "Workspace.SubtleText",
+            "Workspace.TagCategory.Artist.ChipBackground", "Workspace.TagCategory.Artist.ChipBorder", "Workspace.TagCategory.Artist.ChipForeground",
+            "Workspace.TagCategory.Character.ChipBackground", "Workspace.TagCategory.Character.ChipBorder", "Workspace.TagCategory.Character.ChipForeground",
+            "Workspace.TagCategory.Copyright.ChipBackground", "Workspace.TagCategory.Copyright.ChipBorder", "Workspace.TagCategory.Copyright.ChipForeground",
+            "Workspace.TagCategory.General.ChipBackground", "Workspace.TagCategory.General.ChipBorder", "Workspace.TagCategory.General.ChipForeground",
+            "Workspace.TagCategory.Meta.ChipBackground", "Workspace.TagCategory.Meta.ChipBorder", "Workspace.TagCategory.Meta.ChipForeground",
+            "Workspace.TextSelectionBackground", "Workspace.TextSelectionForeground",
+            "Workspace.ToolbarToggleForeground", "Workspace.ToolbarToggleSurface",
+        ]);
         Assert.Equal(expectedColours.Order(StringComparer.Ordinal), workspaceColours.Order(StringComparer.Ordinal));
         Assert.Equal("Workspace.Raised", ThemeTokens.ForTheme(theme).Mirrors["Workspace.Elevated"]);
         Assert.Equal(ThemeTokenClassification.Variation, ThemeTokens.ForTheme(theme).Classify("Workspace.ToolbarToggleSurface"));
@@ -107,8 +134,22 @@ public sealed class ThemeTokenMapTests
             "RadioButtonCheckIconDisabledBackground", "RadioButtonCheckIconDisabledBorderBrush", "SliderThumbDisabledBorderBrush",
             "ToggleSwitchContainerCheckedDisabledBackground");
         Add(ThemeTokenVariation.PrimaryPressedAccent, "#688FCC", "#662F05",
-            "ButtonSolidPrimaryPressedBackground", "ButtonSolidPrimaryPressedBorderBrush");
+            "ButtonSolidPrimaryPressedBackground", "ButtonSolidPrimaryPressedBorderBrush", "Workspace.AccentButtonPressedBackground");
         Add(ThemeTokenVariation.SegmentPressed, "#3E3E46", "#DAD6D0", "Workspace.SegmentPressed");
+        Add(ThemeTokenVariation.ChipFill, "#313135", "#E1E0DC",
+            "Workspace.ChipFill", "ClosableTagBackground", "Workspace.TagCategory.General.ChipBackground",
+            "Workspace.Status.Neutral.Background", "Workspace.LoadingPlaceholder");
+        Add(ThemeTokenVariation.ChipHoverFill, "#3C3C40", "#D3D1CD", "Workspace.ChipHoverFill");
+        Add(ThemeTokenVariation.TagChipArtistBackground, "#3D3033", "#F5EAEA", "Workspace.TagCategory.Artist.ChipBackground");
+        Add(ThemeTokenVariation.TagChipCopyrightBackground, "#383241", "#F0EBF6", "Workspace.TagCategory.Copyright.ChipBackground");
+        Add(ThemeTokenVariation.TagChipCharacterBackground, "#303A36", "#E9EFEB", "Workspace.TagCategory.Character.ChipBackground");
+        Add(ThemeTokenVariation.TagChipMetaBackground, "#3D3730", "#F2EEE6", "Workspace.TagCategory.Meta.ChipBackground");
+        Add(ThemeTokenVariation.LoadingShimmerHighlight, "#3C3C40", "#FFFFFF", "Workspace.LoadingShimmerHighlight");
+        Add(ThemeTokenVariation.MediaOverlayScrim, "#D616181D", "#DE181A1F", "Workspace.MediaOverlayScrim");
+        Add(ThemeTokenVariation.MediaOverlayScrimHover, "#EB22252D", "#F0181A1F", "Workspace.MediaOverlayScrimHover");
+        Add(ThemeTokenVariation.MediaOverlayScrimPressed, "#F22C303A", "#F5262A33", "Workspace.MediaOverlayScrimPressed");
+        Add(ThemeTokenVariation.OnMediaOverlayScrim, "#FFFFFF", "#FFFFFF", "Workspace.OnMediaOverlayScrim");
+        Add(ThemeTokenVariation.MediaOverlayBorder, "#A6ECECEE", "#A6FFFFFF", "Workspace.MediaOverlayBorder");
         Add(ThemeTokenVariation.PressedAccent, "#82B3FF", "#662F05",
             "CheckBoxCheckedPressedBackground", "CheckBoxCheckedPressedBorderBrush",
             "RadioButtonCheckIconPressedBackground", "RadioButtonCheckIconPressedBorderBrush", "SliderThumbPressedBorderBrush",
@@ -118,6 +159,9 @@ public sealed class ThemeTokenMapTests
             "RadioButtonUncheckIconPressedBorderBrush", "RadioButtonCardCheckPressedBorderBrush");
         Add(ThemeTokenVariation.PressedAccentText, "#A2C7FF", "#662F05", "BreadcrumbItemPressedForeground");
         Add(ThemeTokenVariation.ToolbarToggleSurface, "#2D3549", "#7D7367", "Workspace.ToolbarToggleSurface");
+        Add(ThemeTokenVariation.ToolbarToggleForeground, "#FFFFFF", "#FFFFFF", "Workspace.ToolbarToggleForeground");
+        Add(ThemeTokenVariation.CaptionCloseBackground, "#C42B1C", "#C42B1C", "Workspace.CaptionCloseBackground");
+        Add(ThemeTokenVariation.OnCaptionClose, "#FFFFFF", "#FFFFFF", "Workspace.OnCaptionClose");
         Add(ThemeTokenVariation.MediaBarScrim, "#E6222024", "#E6FFFFFF", "Workspace.MediaBarScrim");
         Add(ThemeTokenVariation.AccentPreview, "#6682B3FF", "#66803B06",
             "GridSplitterPreviewBackground", "DataGridDropLocationIndicatorBackground");
