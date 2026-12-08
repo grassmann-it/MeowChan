@@ -313,13 +313,15 @@ public partial class PerformancePage : UserControl, IDisposable
         ApplyActionStates(snapshot.CanExport, snapshot.HasBaseline || snapshot.SampleCount > 0 || snapshot.CompletedMinutesCount > 0);
 
         PerformanceLiveSample latest = snapshot.Latest;
-        RecordingSummaryText.Text = !snapshot.HasRates ? Texts.T("perf.recording.firstInterval") : Texts.T(
+        string recording = !snapshot.HasRates ? Texts.T("perf.recording.firstInterval") : Texts.T(
             "perf.recording.active",
             snapshot.SampleIntervalMs.ToString("N0", Texts.Culture),
             snapshot.SampleCount.ToString("N0", Texts.Culture),
             snapshot.HistoryCapacity.ToString("N0", Texts.Culture),
             snapshot.CompletedMinutesCount.ToString("N0", Texts.Culture),
             PerformanceUnits.Duration(latest.UptimeSeconds));
+        SetText(RecordingSummaryText, snapshot.Series.Gaps.Length == 0
+            ? recording : recording + " · " + Texts.T("perf.recording.gapLegend"));
 
         WindowMaterialLoadHint.IsVisible = snapshot.HasSustainedWindowMaterialLoad;
         SetText(CpuValue, snapshot.HasRates ? PerformanceCpu.Value(latest.CpuPct, snapshot.LogicalCores, snapshot.CpuSingleCore) : Dash);
@@ -477,6 +479,15 @@ public partial class PerformancePage : UserControl, IDisposable
     {
         string start = series.SpanSeconds > 0 ? PerformanceUnits.HistorySpanAxis(series.SpanSeconds) : string.Empty;
         string end = series.SpanSeconds > 0 ? Texts.T("perf.now") : string.Empty;
+        bool inactive = Array.Exists(series.Gaps, gap => gap.Reason == PerformanceGapReason.Inactive);
+        bool delayed = Array.Exists(series.Gaps, gap => gap.Reason == PerformanceGapReason.Delayed);
+        string? gapHelp = inactive ? Texts.T("perf.recording.gapInactive") : null;
+        if (delayed)
+        {
+            string delayedHelp = Texts.T("perf.recording.gapDelayed");
+            gapHelp = gapHelp == null ? delayedHelp : gapHelp + "\n" + delayedHelp;
+        }
+
         ApplyGraph(CpuGraph, CpuAxisTop, CpuAxisHalf, CpuAxisZero, CpuAxisStart, CpuAxisEnd,
             "perf.cpu.title", series.CpuPct, null,
             v => PerformanceUnits.Percent(v), PerformanceCpu.Percent(1, logicalCores, singleCore));
@@ -507,6 +518,8 @@ public partial class PerformancePage : UserControl, IDisposable
             SetText(right, end);
             string title = Texts.T("perf.graph.name", Texts.T(titleKey), topValue);
             if (AutomationProperties.GetName(graph) != title) AutomationProperties.SetName(graph, title);
+            if (!Equals(ToolTip.GetTip(graph), gapHelp)) ToolTip.SetTip(graph, gapHelp);
+            if (AutomationProperties.GetHelpText(graph) != gapHelp) AutomationProperties.SetHelpText(graph, gapHelp);
         }
     }
 
