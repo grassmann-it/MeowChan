@@ -28,10 +28,10 @@ internal static class ReaderFocusedMedia
     /// The edge drawn around the enlarged picture: the accent colour and the control radius of the theme, nothing else. It never takes
     /// pointer input. The inline card and the sidebar both place one over their picture frame.
     /// </summary>
-    internal static Border CreateFrameEdge()
+    internal static Border CreateFrameEdge(string brushKey = "Workspace.Accent")
     {
         Border edge = new() { BorderThickness = new Avalonia.Thickness(1), IsHitTestVisible = false, IsVisible = false };
-        edge[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+        edge[!Border.BorderBrushProperty] = new DynamicResourceExtension(brushKey);
         edge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         return edge;
     }

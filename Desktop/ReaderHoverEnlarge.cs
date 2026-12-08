@@ -44,10 +44,11 @@ internal sealed class ReaderHoverEnlarge
 
     internal ReaderHoverEnlarge(Panel host)
     {
-        Border frame = _frame = new() { Padding = new Thickness(4), BorderThickness = new Thickness(1), Child = _image };
-        frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
-        frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
-        frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        Border frame = _frame = new() { Classes = { "workspace-overlay" }, Padding = new Thickness(4), BorderThickness = new Thickness(1), Child = _image };
+        frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
+        frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Contour");
+        frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Overlay");
+        frame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Elevation.E4.Shadow");
         _popup = new Popup
         {
             Child = frame, IsLightDismissEnabled = false, Placement = PlacementMode.Right,

@@ -314,7 +314,8 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
 
     private void RenderFindHighlights(DrawingContext context, Point origin, IReadOnlyList<(int Start, int Length)> ranges)
     {
-        IBrush? surface = ThemeBrush("Workspace.AccentSurface"), accent = ThemeBrush("Workspace.Accent");
+        IBrush? surface = ThemeBrush("Reader.Selected") ?? ThemeBrush("Workspace.AccentSurface");
+        IBrush? accent = ThemeBrush("Reader.Link") ?? ThemeBrush("Workspace.Accent");
         if (surface == null && accent == null) return;
         Pen? edge = accent == null ? null : new Pen(accent, 1.5);
         using (context.PushTransform(Matrix.CreateTranslation(origin)))
@@ -325,7 +326,8 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
                 {
                     if (surface != null) context.DrawRectangle(surface, null, area, 3, 3);
                     if (!active || accent == null) continue;
-                    using (context.PushOpacity(0.35)) context.DrawRectangle(accent, null, area, 3, 3);
+                    // 0.25 keeps the active hit clearly distinct from passive hits while holding >= 4.5:1 text contrast across all app, classic and High Contrast palettes.
+                    using (context.PushOpacity(0.25)) context.DrawRectangle(accent, null, area, 3, 3);
                     context.DrawRectangle(null, edge, area, 3, 3);
                 }
             }
@@ -371,6 +373,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         this[!ForegroundProperty] = new DynamicResourceExtension("Reader.Text");
         this[!SelectionBrushProperty] = new DynamicResourceExtension("Reader.Link");
         this[!SelectionForegroundBrushProperty] = new DynamicResourceExtension("Reader.OnLink");
+        ThemeRuntime.FollowApplied(this, InvalidateVisual);
     }
 
     // A long body is clipped to its first lines inside the same measure pass, so the list never sees the full height.
@@ -485,7 +488,6 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             }
             if ((segment.Style & ArchiveTextStyle.Code) != 0)
             {
-                run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
                 run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
                 run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Reader.Code");
             }

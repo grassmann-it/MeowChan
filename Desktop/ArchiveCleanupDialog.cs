@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -92,6 +93,8 @@ internal sealed class ArchiveCleanupDialog : Window
         // Modals plan MD2: the list step of the dialog factory (modal, fitted to the screen); the title stands in the title bar only.
         Name = "ArchiveCleanupDialog";
         DialogWindow.Configure(this, DialogSize.L, modal: true);
+        this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
+        this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         NameScope names = new(); NameScope.SetNameScope(this, names);
         T Named<T>(T control, string suffix) where T : Control
         { string name = "ArchiveCleanup" + suffix; control.Name = name; names.Register(name, control); return control; }

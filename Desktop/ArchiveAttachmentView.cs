@@ -123,7 +123,7 @@ public sealed class ArchiveAttachmentView : UserControl
     }
     private readonly Button _button;
     // The accent edge of an enlarged (focused) picture: the look the media sidebar shares (ReaderFocusedMedia).
-    private readonly Border _edge = ReaderFocusedMedia.CreateFrameEdge();
+    private readonly Border _edge = ReaderFocusedMedia.CreateFrameEdge("Reader.Link");
     private Bitmap? _enlarged;
     private int _enlargedWidth;
     private CancellationTokenSource? _enlarging;
@@ -447,6 +447,7 @@ public sealed class ArchiveAttachmentView : UserControl
     private Bitmap? _bitmap;
     private bool _visible;
     private bool _wasEffectivelyVisible;
+    private bool? _placeholderCompact;
     private int _request;
     internal TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
@@ -455,8 +456,9 @@ public sealed class ArchiveAttachmentView : UserControl
         Avalonia.Automation.AutomationProperties.SetAutomationId(_image, "ReaderAttachmentPreview");
         _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         _provenance[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
-        _status[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Text");
-        _placeholder[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Card");
+        _placeholder.BorderThickness = new Thickness(1);
+        _placeholder[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
+        ApplyPlaceholderSurface(compact: false);
         _placeholder.Bind(IsVisibleProperty, _status.GetObservable(IsVisibleProperty));
         // Flat: no raised box around the thumbnail. Semi's hover/pressed tint and the shared focus adorner remain the interaction
         // feedback of the native button; the button is the frame, so both run around the drawn picture and nothing else.
@@ -770,10 +772,20 @@ public sealed class ArchiveAttachmentView : UserControl
     internal Button PreviewButton => _button;
     internal string? PreviewStatus => _status.IsVisible ? _status.Text : null;
 
+    private void ApplyPlaceholderSurface(bool compact)
+    {
+        if (_placeholderCompact == compact) return;
+        _placeholderCompact = compact;
+        _status[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(compact ? "Workspace.Text" : "Reader.Text");
+        _placeholder[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(compact ? "Workspace.LoadingPlaceholder" : "Reader.Code");
+        _placeholder[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(compact ? "Workspace.CardEdge" : "Reader.Edge");
+    }
+
     private void UpdateLabel()
     {
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
         bool compact = row?.Compact == true;
+        ApplyPlaceholderSurface(compact);
         _favorite.Configure(row);
         bool large = row?.LargePreview == true;
         _column.Lead.IsVisible = !compact;

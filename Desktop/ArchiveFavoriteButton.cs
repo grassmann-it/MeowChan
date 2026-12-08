@@ -185,7 +185,8 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
             _failed = failed;
             if (failed)
             {
-                this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Error");
+                this[!BorderBrushProperty] = new DynamicResourceExtension(
+                    string.Equals(TintToken, "Reader.Favorite", StringComparison.Ordinal) ? "Reader.Error" : "Workspace.Error");
                 BorderThickness = new Avalonia.Thickness(1.5);
             }
             else { ClearValue(BorderBrushProperty); ClearValue(BorderThicknessProperty); }

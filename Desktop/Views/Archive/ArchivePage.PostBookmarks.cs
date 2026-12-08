@@ -48,7 +48,7 @@ public partial class ArchivePage
         Name = "ReaderPostBookmarksPanel", Classes = { "workspace-overlay" }, IsVisible = false
     };
     private readonly ListBox _readerBookmarkList = new() { Name = "ReaderPostBookmarkList", MaxHeight = 220 };
-    private readonly TextBlock _readerBookmarkStatus = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly TextBlock _readerBookmarkStatus = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private Button _readerBookmarkClose = null!;
     private int _readerBookmarkRequest;
     private CancellationTokenSource? _readerBookmarkNavigation;
@@ -155,6 +155,7 @@ public partial class ArchivePage
         _readerBookmarkPanel.IsVisible = true;
         OverlayFrame.MakeClose(_readerBookmarkClose, Texts.T("action.close"));
         if (edited == null) _readerBookmarkClose.Focus();
+        _readerBookmarkStatus.Classes.Set("workspace-error", false);
         _readerBookmarkStatus.Text = Texts.T("bookmarks.loading");
         _readerBookmarkStatus.IsVisible = true;
         if (edited == null) _readerBookmarkList.ItemsSource = null;
@@ -168,6 +169,7 @@ public partial class ArchivePage
             if (edited != null && snapshot.Bookmarks.FirstOrDefault(entry => entry.Key == edited) is { } saved)
                 _readerBookmarkList.SelectedItem = saved;
             else _readerBookmarkList.SelectedIndex = Math.Min(Math.Max(previousIndex, 0), snapshot.Bookmarks.Count - 1);
+            _readerBookmarkStatus.Classes.Set("workspace-error", false);
             _readerBookmarkStatus.Text = Texts.T("bookmarks.empty");
             _readerBookmarkStatus.IsVisible = snapshot.Bookmarks.Count == 0;
             if (snapshot.Bookmarks.Count > 0 && _readerBookmarkClose.IsFocused)
@@ -178,7 +180,12 @@ public partial class ArchivePage
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "post-bookmarks.open-manager"))
         {
-            if (request == _readerBookmarkRequest) _readerBookmarkStatus.Text = Texts.T("bookmarks.failed", error.Message);
+            if (request == _readerBookmarkRequest)
+            {
+                _readerBookmarkStatus.Classes.Set("workspace-error", true);
+                _readerBookmarkStatus.Text = Texts.T("bookmarks.failed", error.Message);
+                _readerBookmarkStatus.IsVisible = true;
+            }
         }
     }
 
@@ -203,6 +210,7 @@ public partial class ArchivePage
                 CloseReaderBookmarks(restoreFocus: false);
             else if (!_ended && request == _readerBookmarkRequest)
             {
+                _readerBookmarkStatus.Classes.Set("workspace-error", true);
                 _readerBookmarkStatus.Text = Texts.T("bookmarks.missing");
                 _readerBookmarkStatus.IsVisible = true;
             }

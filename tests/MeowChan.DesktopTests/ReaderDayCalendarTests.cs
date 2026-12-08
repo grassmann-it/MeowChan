@@ -310,6 +310,9 @@ public sealed class ReaderDayCalendarTests
         Assert.Contains("Workspace.Accent", source);
         Assert.Contains("Workspace.OnAccent", source);
         Assert.Contains("Workspace.Card", source);
+        Assert.Contains("Workspace.CardEdge", source);
+        Assert.Contains("Workspace.FocusRing", source);
+        Assert.Contains("Workspace.TextRole.Tertiary", source);
         Assert.Contains("Workspace.Hover", source);
         Assert.Contains("Workspace.Shape.Radius.Card", source);
         Assert.Contains("Workspace.Shape.Radius.Control", source);
@@ -342,7 +345,8 @@ public sealed class ReaderDayCalendarTests
         Assert.Null(outOfMonth.Cursor);
         Avalonia.Controls.TextBlock outNumber = outOfMonth.Children.OfType<Avalonia.Controls.TextBlock>()
             .Single(text => Avalonia.Controls.Grid.GetRow(text) == 0);
-        Assert.Equal(0.55, outNumber.Opacity);
+        // Out-of-month days use the semantic tertiary text token at full opacity so WCAG AA (>= 4.5:1) holds in Light and Dark.
+        Assert.Equal(1, outNumber.Opacity);
 
         // 1 December 2026 is Tuesday -> 2026-12-03 is Thursday (row 1 col 3, intensity 4) and 2026-12-05 is Saturday (row 1 col 5, empty).
         Avalonia.Controls.Grid activeCell = grid.Children.OfType<Avalonia.Controls.Grid>()

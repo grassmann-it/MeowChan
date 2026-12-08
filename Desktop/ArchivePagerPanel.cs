@@ -205,19 +205,33 @@ internal sealed class ArchivePagerPanel : Panel
     {
         protected override Type StyleKeyOverride => typeof(PaginationButton);
         internal PageButton Slot { get; private set; }
+        private bool _enabled = true;
+
+        public ArchivePagerButton()
+        {
+            MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(this, ApplyOpacity);
+            AttachedToVisualTree += (_, _) => ApplyOpacity();
+        }
 
         internal void Configure(PageButton slot, int current, bool visible, bool enabled = true)
         {
             Slot = slot;
             IsVisible = visible;
             IsEnabled = enabled;
-            // The PaginationButton theme carries no disabled fade of its own, so this opacity is the only
-            // disabled cue; 0.4 left the arrows barely readable in the light theme.
-            Opacity = enabled ? 1 : 0.5;
+            _enabled = enabled;
+            ApplyOpacity();
             Page = slot.Kind == ButtonKind.Page ? slot.Target : 0;
             PseudoClasses.Set(PC_Left, slot.Kind == ButtonKind.BackwardGap);
             PseudoClasses.Set(PC_Right, slot.Kind == ButtonKind.ForwardGap);
             PseudoClasses.Set(PC_Selected, Page > 0 && Page == current);
+        }
+
+        private void ApplyOpacity()
+        {
+            // Keep disabled arrows readable (>= 3:1 icon contrast in Light/Dark, full contrast in High Contrast).
+            bool highContrast = TopLevel.GetTopLevel(this)?.Classes.Contains("high-contrast") == true
+                || MeowChan.Desktop.Effects.EffectsEnvironment.ReadHighContrast();
+            Opacity = _enabled || highContrast ? 1 : 0.75;
         }
     }
 }

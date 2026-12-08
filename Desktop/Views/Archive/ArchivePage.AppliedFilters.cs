@@ -9,6 +9,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -67,7 +68,7 @@ public partial class ArchivePage
     // the sort stays), so the chips and the link always agree on what is cleared.
     private readonly Button _appliedResetAll = new()
     {
-        Name = "ArchiveAppliedResetAll", Classes = { "link" }, MinHeight = 24,
+        Name = "ArchiveAppliedResetAll", Classes = { "link" },
         Padding = new Avalonia.Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2),
         BorderThickness = new Avalonia.Thickness(0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
         Cursor = PointerCursors.Hand
@@ -81,6 +82,7 @@ public partial class ArchivePage
         if (!_appliedResetAllWired)
         {
             _appliedResetAllWired = true;
+            _appliedResetAll[!MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.Chip");
             _appliedResetAll.Click += (_, e) => OnResetArchiveFiltersClick(_appliedResetAll, e);
         }
         _appliedFilterCount = 0;
