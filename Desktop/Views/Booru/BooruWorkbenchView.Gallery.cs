@@ -153,11 +153,26 @@ internal sealed partial class BooruWorkbenchView
     {
         if (!_galleryShown || _bitmapsHidden || !IsCurrentSearchSurface() || _resultView != BooruResultView.Gallery
             || _gallery.CurrentPostId is not { } id || _gallery.TargetFor(id) is not { } result
-            || result.Revision != _model.Search.View.ResultRevision) return;
-        var target = (result.Revision, result.Post.Identity);
-        if (_galleryPreviewTarget == target) return;
-        _galleryPreviewTarget = target;
-        _model.Search.RequestVisiblePreview(result.Revision, result.Post.Identity);
+            || _model.Search.ResultRow(result) is not { } row)
+        {
+            _galleryPreviewTarget = null;
+            return;
+        }
+        RequestPanelPreview(ref _galleryPreviewTarget, result.Revision, row);
+    }
+
+    private void RequestPanelPreview(ref (BooruResultRevision Revision, BooruPostKey Post)? attempted,
+        BooruResultRevision revision, BooruResultRowView row)
+    {
+        var target = (revision, row.Post.Identity);
+        if (PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide)
+        {
+            attempted = null;
+            return;
+        }
+        if (attempted == target) return;
+        attempted = null;
+        if (AcceptVisiblePreview(revision, row)) attempted = target;
     }
 
     private BooruGallerySampleLimits ReadGallerySampleSettings() => BooruGallerySampleLimits.FromSettings(

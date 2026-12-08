@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -73,6 +75,102 @@ public sealed class BooruPreviewRestoreTests
 
         bool HasPicture(string id) => page.GetVisualDescendants().OfType<Image>()
             .Any(image => (image.Name == id || AutomationProperties.GetAutomationId(image) == id) && image.Source is not null);
+    });
+
+    [Theory]
+    [InlineData(true, BooruPreviewTreatment.Show)]
+    [InlineData(false, BooruPreviewTreatment.Blur)]
+    public void AnAllowedPanelRequestsItsRestoredPreviewAtTheSameRevision(bool gallery, BooruPreviewTreatment visible)
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        BooruContentSettings rules = new(BooruPostClaimRating.Explicit, string.Empty, [])
+            { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new BooruContentFilter(1, rules)));
+        using BooruPage page = new(new BooruWorkbenchServices(harness.Search, harness.Queue, harness.Watchers,
+            harness.Previews, harness.Clock) { Content = content });
+        const string postId = "120";
+        BooruSearchTabRow[] rows = Enumerable.Range(101, 19)
+            .Select(id => new BooruSearchTabRow(BooruUiFixtures.Post(id.ToString(), preview: false).Post, null))
+            .Append(new(BooruUiFixtures.Post(postId, rating: BooruRating.Questionable).Post, null)).ToArray();
+        var target = new BooruSearchTabTarget(null, null, null, "cat", Rows: rows);
+        page.View.RestoreSearchTabs(new BooruSearchTabState(0, [target]), tabLimit: 2, resultLimit: 20);
+        page.View.SetResultView(BooruResultView.List, save: false);
+        Window window = new() { Content = page, Width = 1280, Height = 750 };
+        try
+        {
+            window.Show();
+            if (gallery) Assert.True(page.View.OpenGallery(postId));
+            else
+            {
+                page.View.SetCursor(postId);
+                page.View.RestoreMediaSidebar(open: true);
+            }
+            ContextGestures.Settle(window);
+            BooruResultRevision revision = page.Model.Search.View.ResultRevision;
+            Assert.Equal(BooruPreviewState.Pending, page.Model.Search.View.Rows[^1].Preview);
+            Assert.Equal(0, harness.Previews.Requests);
+
+            var allowed = rules with { SensitivePreviewTreatment = visible };
+            content.Publish(new(BooruContentProfileState.Ready, allowed, new BooruContentFilter(2, allowed)));
+            BooruComponentDispatcher.WaitUntil(() => gallery ? page.View.Gallery.HasDecodedPictureForTests
+                : page.GetVisualDescendants().OfType<Image>()
+                    .Any(image => image.Name == "BooruMediaPreview" && image.Source is not null),
+                "the revealed panel preview");
+            Assert.Equal(revision, page.Model.Search.View.ResultRevision);
+            Assert.Equal(BooruPreviewState.Ready, page.Model.Search.View.Rows[^1].Preview);
+            Assert.Equal(1, harness.Previews.Requests);
+            Assert.Equal(0, harness.Search.Requests);
+            Assert.Empty(harness.Previews.SampleRequests);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void RebuildingTheVisibleListWhenMarkingResultsDoesNotRetryFailedPreviews()
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 2);
+        TaskCompletionSource<byte[]?> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Previews.OnPreviewAsync = (_, token) => response.Task.WaitAsync(token);
+        using BooruPage page = new(harness.Services);
+        page.View.SetResultView(BooruResultView.List, save: false);
+        Window window = new() { Content = page, Width = 1280, Height = 900 };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            ContextGestures.Settle(window);
+            response.SetResult(null);
+            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows is
+                [{ Preview: BooruPreviewState.Unavailable }, { Preview: BooruPreviewState.Unavailable }],
+                "both list previews failed");
+            ContextGestures.Settle(window);
+            Assert.Equal(2, harness.Previews.Requests);
+
+            for (int i = 0; i < 4; i++)
+            {
+                CheckBox select = SidePanelDesignTests.ById<CheckBox>(page, "BooruSelect:101");
+                select.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Settle(window);
+                Assert.Equal(i % 2 == 0, SidePanelDesignTests.ById<CheckBox>(page, "BooruSelect:101").IsChecked);
+                Assert.All(page.Model.Search.View.Rows, row => Assert.Equal(BooruPreviewState.Unavailable, row.Preview));
+                Assert.Equal(2, harness.Previews.Requests);
+            }
+
+            harness.Previews.OnPreviewAsync = null;
+            page.IsVisible = false;
+            ContextGestures.Settle(window);
+            page.IsVisible = true;
+            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows is
+                [{ Preview: BooruPreviewState.Ready }, { Preview: BooruPreviewState.Ready }], "one retry per visible hit");
+            Assert.Equal(4, harness.Previews.Requests);
+            Assert.Single(harness.Search.Searches);
+        }
+        finally { window.Close(); }
     });
 
     [Theory]

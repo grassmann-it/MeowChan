@@ -470,20 +470,20 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     // ---- previews and local state (follow-ups of a displayed page only) ------------------------
 
-    internal void RequestVisiblePreview(BooruResultRevision revision, BooruPostKey post)
+    internal bool RequestVisiblePreview(BooruResultRevision revision, BooruPostKey post)
     {
         RequestLifetime request;
         IBooruPreviewPort previews;
         BooruPostView current;
         lock (_gate)
         {
-            if (_disposed || _request is null || _view.ResultRevision != revision || BindingFor(_view) is not { } binding) return;
+            if (_disposed || _request is null || _view.ResultRevision != revision || BindingFor(_view) is not { } binding) return false;
             int index = _view.Rows.IndexWhere(row => row.Post.Identity == post);
-            if (index < 0) return;
+            if (index < 0) return false;
             BooruResultRowView row = _view.Rows[index];
             if (row.Preview is not (BooruPreviewState.Pending or BooruPreviewState.Unavailable)
                 || !row.MatchesLoadFilter(_view.LoadFilter) || row.Post.PreviewUrl is null
-                || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return;
+                || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
             current = row.Post;
             previews = binding.Previews;
             request = _request.Acquire();
@@ -495,6 +495,7 @@ internal sealed partial class BooruSearchModel : IDisposable
             using (request)
                 await LoadPreviewAsync(revision.Generation, previews, current, request.Token).ConfigureAwait(false);
         }), "booru.preview.visible");
+        return true;
     }
 
     internal void ReportPreviewDecodeFailure(BooruResultRevision revision, BooruPostKey post, byte[] bytes)

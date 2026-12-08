@@ -478,11 +478,8 @@ internal sealed partial class BooruWorkbenchView
 
     private void RequestSidebarPreview(BooruResultRevision revision, BooruResultRowView row)
     {
-        var target = (revision, row.Post.Identity);
-        if (!_sidebarShown || !_mediaSidebar.ShowPreview || _bitmapsHidden || !IsCurrentSearchSurface()
-            || _sidebarPreviewTarget == target) return;
-        _sidebarPreviewTarget = target;
-        _model.Search.RequestVisiblePreview(revision, row.Post.Identity);
+        if (_sidebarShown && _mediaSidebar.ShowPreview && !_bitmapsHidden && IsCurrentSearchSurface())
+            RequestPanelPreview(ref _sidebarPreviewTarget, revision, row);
     }
 
     private void QueueSidebarRefresh()
