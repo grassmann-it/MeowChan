@@ -17,6 +17,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
@@ -570,66 +571,38 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         Assert.Equal(Url("102"), Assert.Single(fixture.Harness.Links.Opened));
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void MoreCanCloseAndToggleCatalogUsageAgain(bool selectCatalog) => Run(() =>
+    [Fact]
+    public void CatalogUsageAsTheOnlyHeaderActionTogglesDirectly() => Run(() =>
     {
         using Fixture fixture = new();
         fixture.Harness.Watchers.CatalogUsage = new BooruCatalogUsageView(80, 2, 100);
         BooruComponentDispatcher.Wait(fixture.View.Model.Watchers.RefreshAsync());
         fixture.View.ShowWatchers();
         fixture.View.ApplyWorkView(WorkView.Simple, viewChanged: true);
+        BooruReviewTestPlatform.Resize(fixture.Window, 1920);
         fixture.Settle();
         Button more = SidePanelDesignTests.ById<Button>(fixture.View, "BooruMore");
         Border storage = SidePanelDesignTests.ById<Border>(fixture.View, BooruWorkbenchView.CatalogStorageName);
         Assert.False(storage.IsVisible);
         Assert.True(more.Focus(NavigationMethod.Tab));
+        Assert.Equal("info", IconButtons.KeyOf(more));
+        Assert.Equal(Texts.T("budgets.booruCatalog"), AutomationProperties.GetName(more));
 
-        ContextMenu Open()
-        {
-            Click(more);
-            fixture.Settle();
-            ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
-            Assert.True(menu.IsOpen);
-            Assert.Equal(PlacementMode.BottomEdgeAlignedRight, menu.Placement);
-            return menu;
-        }
+        Click(more);
+        fixture.Settle();
+        Assert.True(storage.IsEffectivelyVisible);
+        Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(more));
+        Assert.False(more.ContextMenu?.IsOpen == true);
+        Click(more);
+        fixture.Settle();
+        Assert.False(storage.IsVisible);
+        Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(more));
+        Assert.True(more.IsFocused);
 
-        void ToggleUsage(ContextMenu menu, bool wasRevealed)
-        {
-            MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
-                item => AutomationProperties.GetAutomationId(item) == "booru.catalog.usage");
-            Assert.Equal(wasRevealed, entry.IsChecked);
-            Click(entry);
-            fixture.Settle();
-            Assert.False(menu.IsOpen);
-        }
-
-        ContextMenu opened = Open();
-        if (selectCatalog)
-        {
-            ToggleUsage(opened, wasRevealed: false);
-            Assert.True(storage.IsEffectivelyVisible);
-            Assert.True(more.IsVisible);
-            ContextMenu reopened = Open();
-            Assert.NotSame(opened, reopened);
-            ToggleUsage(reopened, wasRevealed: true);
-            Assert.False(storage.IsVisible);
-        }
-        else
-        {
-            Click(more);
-            fixture.Settle();
-            Assert.False(opened.IsOpen);
-            Assert.False(more.ContextMenu?.IsOpen == true);
-            Assert.False(storage.IsVisible);
-            ContextMenu reopened = Open();
-            Assert.NotSame(opened, reopened);
-            Click(more);
-            fixture.Settle();
-            Assert.False(reopened.IsOpen);
-        }
+        fixture.View.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+        fixture.Settle();
+        Assert.True(storage.IsEffectivelyVisible);
+        Assert.False(more.IsVisible);
     });
 
     internal static ContextMenu OpenContext(Window window, Border hit)

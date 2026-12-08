@@ -1,11 +1,9 @@
 using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
@@ -45,16 +43,14 @@ public partial class StatusPage : UserControl
     private readonly TextBlock _performanceLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _diagnosticsBadgeText = new() { Classes = { "chip-label" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _diagnosticsBadge;
-    private readonly MenuItem _copySummary = new() { IsEnabled = false };
 
     public StatusPage()
     {
         InitializeComponent();
-        var menu = new MenuFlyout { Items = { _copySummary }, Placement = PlacementMode.BottomEdgeAlignedRight };
-        PopupToggle.BindFlyout(StatusMoreButton, menu);
         StatusMoreButton.Focusable = true;
-        _copySummary.Icon = CommandBindings.NamedIcon("copy");
-        _copySummary.Click += (_, _) =>
+        AutomationProperties.SetAutomationId(StatusMoreButton, StatusMoreButton.Name);
+        ToolTip.SetShowOnDisabled(StatusMoreButton, true);
+        StatusMoreButton.Click += (_, _) =>
         {
             if (!_ended && _strip is { Length: > 0 } text) CopySummaryRequested?.Invoke(text);
         };
@@ -267,12 +263,11 @@ public partial class StatusPage : UserControl
     private void RenderStrip()
     {
         string text = _counts is { } counts ? ComposeStrip(counts.Active, counts.Waiting, EffectiveProblemCount(), _rates) : string.Empty;
-        if (string.Equals(text, _strip, StringComparison.Ordinal)) return;
         _strip = text;
-        string name = Texts.T("workview.pageActions", StatusPageHeader.PageName);
+        string name = Texts.T("status.copySummary");
         ToolTip.SetTip(StatusMoreButton, text.Length > 0 ? name + Environment.NewLine + text : name);
         AutomationProperties.SetHelpText(StatusMoreButton, text);
-        _copySummary.IsEnabled = text.Length > 0;
+        StatusMoreButton.IsEnabled = text.Length > 0;
     }
 
     // Each tab carries its segment description or the reason the segment is unavailable.
@@ -316,8 +311,7 @@ public partial class StatusPage : UserControl
         string pageName = Texts.T("nav.status");
         StatusPageHeader.PageName = pageName;
         AutomationProperties.SetName(this, pageName);
-        WorkspaceIcons.MakeSquare(StatusMoreButton, WorkspaceIcons.More, Texts.T("workview.pageActions", pageName));
-        _copySummary.Header = Texts.T("status.copySummary");
+        IconButtons.Apply(StatusMoreButton, "copy", Texts.T("status.copySummary"));
         AutomationProperties.SetName(StatusSegments, Texts.T("status.segments"));
         ApplySegmentHeaders();
         ApplyStatisticsHelp();

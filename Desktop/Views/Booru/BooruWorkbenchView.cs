@@ -2187,8 +2187,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             panel.Children.Add(confirm);
         }
         card.Child = panel;
-        AttachCardMenu(card, () => Current() ? ComposeWatcherMenu(card, watcher.WatcherId, watcherMenuName, Current) : null,
-            trigger: watcherMenu);
+        AttachCardMenu(card, watcherMenu, fromTrigger =>
+            Current() ? ComposeWatcherMenu(card, watcher.WatcherId, watcherMenuName, Current, fromTrigger) : null);
         ConfigureWatcherCard(card, watcher.Query, () =>
         {
             if (!Current()) return;

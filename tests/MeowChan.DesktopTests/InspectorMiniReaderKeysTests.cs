@@ -176,6 +176,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(Part<Button>(opening, "RecentPostRead").IsEffectivelyVisible);
             Assert.False(Part<Button>(opening, "RecentPostGallery").IsVisible);
             Assert.False(Part<Button>(opening, "RecentPostQueue").IsVisible);
+            Button copyLink = Part<Button>(opening, "RecentPostMore");
+            string? copied = null;
+            window.CopyTextForTests = value => { copied = value; return Task.CompletedTask; };
+            Assert.Equal(Texts.T("reader.thread.copyLink"), AutomationProperties.GetName(copyLink));
+            Assert.Equal(CommandCatalog.Get("post.copy-link").Icon, IconButtons.KeyOf(copyLink));
+            copyLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("https://boards.4chan.org/g/thread/43#p43", copied);
+            Assert.False(copyLink.ContextMenu?.IsOpen == true);
             ActionLabelRow openingActions = Part<ActionLabelRow>(opening, "RecentPostActions");
             openingActions.Measure(new Size(240, double.PositiveInfinity));
             Assert.Equal(new[] { true }, openingActions.ShownLabels);
@@ -210,8 +218,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.All(new[] { read, galleryButton, queue, more }, button =>
                 Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button)));
 
-            string? copied = null;
-            window.CopyTextForTests = value => { copied = value; return Task.CompletedTask; };
+            copied = null;
             more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             downloads.Layout();
             ContextMenu overflow = Assert.IsType<ContextMenu>(more.ContextMenu);

@@ -38,23 +38,21 @@ internal sealed partial class BooruWorkbenchView
         internal const string Load = "download-cloud", Cancel = "x", Retry = "refresh-cw", Pause = "pause", Resume = "play", Restart = "rotate-ccw";
     }
 
-    /// <summary>Gives a card its context menu; <paramref name="compose"/> is called at every opening, so the entries are current. <paramref name="fallbackFocus"/>
-    /// takes the focus when an entry rebuilt the cards (the hit's own card again).</summary>
-    private static void AttachCardMenu(Border card, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null, Button? trigger = null)
+    // Both openings share the popup and focus behavior. The toolbar opening only lists actions that are off the card.
+    private static void AttachCardMenu(Border card, Button trigger, Func<bool, ContextMenuBuilder?> compose)
     {
-        if (trigger is not null)
+        PopupToggle.Prepare(trigger);
+        trigger.Focusable = true;
+        bool fromTrigger = false;
+        ContextMenuHost Install() => ContextMenuHost.Install(card, () => compose(fromTrigger), toggle: true, toggleAnchor: trigger);
+        ContextMenuHost menu = Install();
+        card.AttachedToVisualTree += (_, _) => menu = Install();
+        trigger.Click += (_, _) =>
         {
-            PopupToggle.Prepare(trigger);
-            trigger.Focusable = true;
-            ContextMenuHost Install() => ContextMenuHost.Install(card, compose, fallbackFocus, toggle: true, toggleAnchor: trigger);
-            ContextMenuHost menu = Install();
-            card.AttachedToVisualTree += (_, _) => menu = Install();
-            trigger.Click += (_, _) => menu.Activate();
-            return;
-        }
-
-        ContextMenuHost.Install(card, compose, fallbackFocus);
-        card.AttachedToVisualTree += (_, _) => ContextMenuHost.Install(card, compose, fallbackFocus);
+            fromTrigger = true;
+            try { menu.Activate(); }
+            finally { fromTrigger = false; }
+        };
     }
 
     private ContextMenuBuilder? ComposeResultMenu(ResultActions result, Func<bool> current)
@@ -122,21 +120,26 @@ internal sealed partial class BooruWorkbenchView
         menu.Item(id, command.Label, () => { if (current?.Invoke() != false) result.Run(command.Action); }, reason: command.Reason,
             availableWhen: () => current?.Invoke() != false && result.IsCurrent() && result.CanRun(command.Action), icon: command.Icon);
 
-    private ContextMenuBuilder? ComposeWatcherMenu(Border card, string watcherId, string name, Func<bool> current)
+    private ContextMenuBuilder? ComposeWatcherMenu(Border card, string watcherId, string name, Func<bool> current, bool fromTrigger)
     {
         if (_closed) return null;
+        Button? Find(string prefix)
+        {
+            Button? action = ButtonOf(card, prefix + watcherId);
+            return fromTrigger && action is { IsEffectivelyVisible: true } ? null : action;
+        }
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(name);
-        AddButtonItem(menu, ButtonOf(card, CheckPrefix + watcherId), MenuCheck, CommandCatalog.Get("watch.check").Icon, current);
-        if (ButtonOf(card, ResumePrefix + watcherId) is { } resume) AddButtonItem(menu, resume, MenuResume, CardMenuIcons.Resume, current);
-        else AddButtonItem(menu, ButtonOf(card, PausePrefix + watcherId), MenuPause, CardMenuIcons.Pause, current);
-        AddButtonItem(menu, ButtonOf(card, RestartPrefix + watcherId), MenuRestart, CardMenuIcons.Restart, current);
+        AddButtonItem(menu, Find(CheckPrefix), MenuCheck, CommandCatalog.Get("watch.check").Icon, current);
+        if (Find(ResumePrefix) is { } resume) AddButtonItem(menu, resume, MenuResume, CardMenuIcons.Resume, current);
+        else AddButtonItem(menu, Find(PausePrefix), MenuPause, CardMenuIcons.Pause, current);
+        AddButtonItem(menu, Find(RestartPrefix), MenuRestart, CardMenuIcons.Restart, current);
         menu.Section();
-        AddButtonItem(menu, ButtonOf(card, WatcherAccountPrefix + watcherId), "booru.accounts.title", "settings", current);
-        AddShowInMedia(menu, ButtonOf(card, WatcherShowInMediaPrefix + watcherId), current);
-        AddLinkItems(menu, ButtonOf(card, WatcherOpenPrefix + watcherId), ButtonOf(card, WatcherCopyPrefix + watcherId), current);
+        AddButtonItem(menu, Find(WatcherAccountPrefix), "booru.accounts.title", "settings", current);
+        AddShowInMedia(menu, Find(WatcherShowInMediaPrefix), current);
+        AddLinkItems(menu, Find(WatcherOpenPrefix), Find(WatcherCopyPrefix), current);
         // Ending a watch asks inline and leaves the associated files in place.
         menu.Section();
-        AddButtonItem(menu, ButtonOf(card, RemovePrefix + watcherId), MenuRemove, CommandCatalog.Get("watch.remove").Icon, current);
+        AddButtonItem(menu, Find(RemovePrefix), MenuRemove, CommandCatalog.Get("watch.remove").Icon, current);
         return menu;
     }
 
