@@ -45,13 +45,16 @@ public sealed class PluginSourceRequestDiagnosticContextTests
     public async Task DeferredThreadErrorLogsTheFailureKindAndHttpStatusAtInformationLevel()
     {
         ActivityLog sink = new();
-        using Logger logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        using Logger logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
         await ObserveDeferredAsync("thread", 429, Reason, DateTimeOffset.UtcNow.AddHours(1), logger: logger);
 
         LogEvent error = Assert.Single(sink.Events, e => e.Properties.ContainsKey("FailureStage"));
         Assert.Equal(LogEventLevel.Information, error.Level);
         Assert.Equal(new ScalarValue("123"), error.Properties["ThreadId"]);
-        Assert.Equal(new ScalarValue(FailureKind.Http), error.Properties["FailureKind"]);
+        Assert.Equal(new ScalarValue(ThreadActivity.Error), error.Properties["Activity"]);
+        Assert.Equal(new ScalarValue("source check"), error.Properties["FailureStage"]);
+        ScalarValue kind = Assert.IsType<ScalarValue>(error.Properties["FailureKind"]);
+        Assert.Equal(FailureKind.Http, Assert.IsType<FailureKind>(kind.Value));
         Assert.Equal(new ScalarValue(429), error.Properties["HttpStatus"]);
         Assert.Equal(new ScalarValue("source_check_deferred"), error.Properties["DiagnosticCode"]);
     }
