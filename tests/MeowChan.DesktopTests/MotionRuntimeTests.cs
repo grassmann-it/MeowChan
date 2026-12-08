@@ -7,7 +7,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
 
@@ -205,35 +207,53 @@ public sealed class MotionRuntimeTests
     }
 
     [Fact]
-    public void PublishedTransitionsCarryTheChosenEasingAndNoDurationAboveTheCeiling()
+    public void PublishedTransitionsCarryTheChosenEasingAndNoDurationAboveTheCeiling() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         var runtime = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
         var personal = new PersonalDesignOverrides(MotionScale: 1.5, MotionEasing: MotionEasingPreset.CubicOut);
         Assert.True(runtime.TryApplyConfiguration(null, ThemeColorOverrides.Empty, personal, SystemDesignSignals.None, out _));
         var published = Assert.IsType<ResourceDictionary>(Assert.Single(resources.MergedDictionaries));
-        var dark = Assert.IsType<ResourceDictionary>(published.ThemeDictionaries[ThemeVariant.Dark]);
         MotionEasingCurve curve = MotionEasingCurve.CubicOut;
-        foreach (string key in new[] { DesignTokenKeys.MotionBrushTransitions, DesignTokenKeys.MotionChipTransitions,
-                     DesignTokenKeys.MotionFastOpacity, DesignTokenKeys.MotionNormalOpacity })
+        (string Key, int Count, int Milliseconds)[] expected =
+        [
+            (DesignTokenKeys.MotionBrushTransitions, 3, 120),
+            (DesignTokenKeys.MotionChipTransitions, 2, 120),
+            (DesignTokenKeys.MotionFastOpacity, 1, 120),
+            (DesignTokenKeys.MotionNormalOpacity, 1, 225)
+        ];
+        foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
         {
-            Transitions transitions = Assert.IsType<Transitions>(dark[key]);
-            Assert.NotEmpty(transitions);
-            foreach (object transition in transitions)
+            var dictionary = Assert.IsType<ResourceDictionary>(published.ThemeDictionaries[variant]);
+            foreach (var (key, count, milliseconds) in expected)
             {
-                (TimeSpan duration, Easing? easing) = Parts(transition);
-                SplineEasing spline = Assert.IsType<SplineEasing>(easing);
-                Assert.Equal((curve.X1, curve.Y1, curve.X2, curve.Y2), (spline.X1, spline.Y1, spline.X2, spline.Y2));
-                Assert.True(duration <= MotionRuntime.Ceiling);
+                Transitions transitions = Assert.IsType<Transitions>(dictionary[key]);
+                Assert.Equal(count, transitions.Count);
+                foreach (object transition in transitions)
+                {
+                    (TimeSpan duration, Easing? easing) = Parts(transition);
+                    SplineEasing spline = Assert.IsType<SplineEasing>(easing);
+                    Assert.Equal((curve.X1, curve.Y1, curve.X2, curve.Y2), (spline.X1, spline.Y1, spline.X2, spline.Y2));
+                    Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), duration);
+                    Assert.True(duration <= MotionRuntime.Ceiling);
+                }
             }
         }
         // A new factor replaces the published durations in one atomic swap.
         Assert.True(runtime.TryApplyConfiguration(null, ThemeColorOverrides.Empty, new PersonalDesignOverrides(MotionScale: 0), SystemDesignSignals.None, out _));
-        var again = Assert.IsType<ResourceDictionary>(resources.MergedDictionaries[^1]);
-        var darkAgain = Assert.IsType<ResourceDictionary>(again.ThemeDictionaries[ThemeVariant.Dark]);
-        Assert.All(Assert.IsType<Transitions>(darkAgain[DesignTokenKeys.MotionBrushTransitions]).Cast<object>(),
-            transition => Assert.Equal(TimeSpan.Zero, Parts(transition).Duration));
-    }
+        var again = Assert.IsType<ResourceDictionary>(Assert.Single(resources.MergedDictionaries));
+        Assert.NotSame(published, again);
+        foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+        {
+            var dictionary = Assert.IsType<ResourceDictionary>(again.ThemeDictionaries[variant]);
+            foreach (var (key, count, _) in expected)
+            {
+                Transitions transitions = Assert.IsType<Transitions>(dictionary[key]);
+                Assert.Equal(count, transitions.Count);
+                Assert.All(transitions, transition => Assert.Equal(TimeSpan.Zero, Parts(transition).Duration));
+            }
+        }
+    });
 
     private static (TimeSpan Duration, Easing? Easing) Parts(object transition) => transition switch
     {
@@ -382,9 +402,15 @@ public sealed class MotionRuntimeTests
                 Assert.True(strings.TryGetProperty("settings.motion." + key, out JsonElement value) && !string.IsNullOrWhiteSpace(value.GetString()),
                     Path.GetFileName(pack) + " lacks settings.motion." + key);
         }
-        // The editor rebuilds its labels when the language changes and keeps the chosen curve.
-        string editor = File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor.axaml.cs"));
-        Assert.Contains("nameof(SelectedMotionEasing)", editor);
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using var editor = new SettingsEditor(new Config { MotionEasing = "cubicOut" });
+            Assert.Equal(new SettingsEditor.SettingsChoice("cubicOut", "Soft stop"), editor.SelectedMotionEasing);
+            Texts.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new SettingsEditor.SettingsChoice("cubicOut", "Sanftes Abbremsen"), editor.SelectedMotionEasing);
+        });
     }
 
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>

@@ -56,8 +56,13 @@ public sealed class ThemeFontValidatorTests
     public async Task OSFallbackFamiliesCannotBeBundledUnderAValidLicense(string family)
     {
         string manifest = Document.Replace("Noto Sans", family, StringComparison.Ordinal);
-        // No regular asset: the declared OS family must be rejected independently of SFNT name validation.
-        await Reject(ThemePackArchiveTests.Zip(manifest), ThemeTokenDiagnosticCode.FontFamily);
+        // The layout must resolve every reference. Invalid font bytes make the order of the checks observable.
+        ThemeFileException error = await Assert.ThrowsAsync<ThemeFileException>(() => ReadPack(Zip(manifest, regular: [0])));
+        Assert.Equal(ThemeFileError.Invalid, error.Reason);
+        ThemeTokenDiagnostic diagnostic = Assert.IsType<ThemeTokenDiagnostic>(error.Diagnostic);
+        Assert.Equal(ThemeTokenDiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal("type.ui", diagnostic.TokenPath);
+        Assert.Equal(ThemeTokenDiagnosticCode.FontFamily, diagnostic.Code);
     }
 
     [Fact]

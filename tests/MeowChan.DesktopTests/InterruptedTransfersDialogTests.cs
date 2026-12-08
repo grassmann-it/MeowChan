@@ -329,8 +329,10 @@ public sealed class InterruptedTransfersDialogTests : IDisposable
             Assert.Equal("Behalten und beenden", AutomationProperties.GetName(keep));
             Assert.Equal("Unterbrochene Operationen", AutomationProperties.GetName(rows));
 
-            TextBlock row = Assert.IsType<TextBlock>(Assert.Single(rows.Children));
-            Assert.Contains("1,5 KiB", row.Text);
+            Control section = Assert.Single(rows.Children);
+            TextBlock row = Assert.Single(section.GetVisualDescendants().OfType<TextBlock>());
+            Assert.StartsWith("Import von 4chan/b/7001,", row.Text);
+            Assert.EndsWith("unfertige Kopien: 1,5 KiB", row.Text);
             Assert.Equal(row.Text, AutomationProperties.GetName(row));
         }
         finally { if (dialog.IsVisible) dialog.Close(); }

@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Styling;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -13,6 +14,7 @@ using MeowChan.Desktop.Theming;
 namespace MeowChan.DesktopTests;
 
 /// <summary>UIX-16: platform manners table, dialog button order, opt-in system accent and system font, texts and settings wiring.</summary>
+[Collection("Theme runtime")]
 public sealed class PlatformMannersTests
 {
     private static readonly string[] PackCodes = ["cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
@@ -214,23 +216,37 @@ public sealed class PlatformMannersTests
     }
 
     [Fact]
-    public void TheRuntimeHostLaysTheSystemAccentOverTheOverridesAndRemovesItAgain()
+    public void TheRuntimeHostLaysTheSystemAccentOverTheOverridesAndRemovesItAgain() => BooruComponentDispatcher.Run(() =>
     {
         ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark), light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
-        ThemeRuntimeHost host = new(new ResourceDictionary(), dark, light);
-        host.ApplyOverrides(ThemeColorOverrides.Empty);
-        Color builtIn = host.Current(ThemeTokenTheme.Dark)!.Colors["Workspace.Accent"];
+        var resources = new ResourceDictionary();
+        ThemeRuntimeHost host = new(resources, dark, light);
+        Color storedAccent = Color.Parse("#6DC793");
+        ThemeColorOverrides stored = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, storedAccent);
+        Assert.True(host.ApplyOverrides(stored).Accepted);
+        AssertAccent(storedAccent);
 
-        Color os = Color.Parse("#CC2244");
-        Assert.True(host.ApplyOverrides(ThemeColorOverrides.Empty, os).Changed);
-        Assert.False(host.ApplyOverrides(ThemeColorOverrides.Empty, os).Changed);
-        IReadOnlyDictionary<string, Color> expected = SystemAccentPolicy.ApplySystemAccent(dark, new Dictionary<string, Color>(), os, out _);
-        Color applied = host.Current(ThemeTokenTheme.Dark)!.Colors["Workspace.Accent"];
-        Assert.Equal(expected.TryGetValue("Workspace.Accent", out Color fitted) ? fitted : builtIn, applied);
+        Color os = Color.Parse("#70C896");
+        Color fitted = Assert.IsType<Color>(SystemAccentPolicy.FitAccent(dark, stored.ColorsFor(ThemeTokenTheme.Dark), os).Accent);
+        Assert.NotEqual(storedAccent, fitted);
+        ThemeOverridesApplyResult applied = host.ApplyOverrides(stored, os);
+        Assert.True(applied.Changed && applied.Accepted);
+        AssertAccent(fitted);
+        ResourceDictionary published = Assert.IsType<ResourceDictionary>(Assert.Single(resources.MergedDictionaries));
+        Assert.False(host.ApplyOverrides(stored, os).Changed);
+        Assert.Same(published, Assert.Single(resources.MergedDictionaries));
 
-        Assert.True(host.ApplyOverrides(ThemeColorOverrides.Empty).Changed);
-        Assert.Equal(builtIn, host.Current(ThemeTokenTheme.Dark)!.Colors["Workspace.Accent"]);
-    }
+        Assert.True(host.ApplyOverrides(stored).Changed);
+        AssertAccent(storedAccent);
+        Assert.Equal("#6DC793", stored.Dark["Workspace.Accent"]);
+
+        void AssertAccent(Color expected)
+        {
+            Assert.Equal(expected, host.Current(ThemeTokenTheme.Dark)!.Colors["Workspace.Accent"]);
+            Assert.True(resources.TryGetResource("Workspace.Accent", ThemeVariant.Dark, out object? brush));
+            Assert.Equal(expected, Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color);
+        }
+    });
 
     [Fact]
     public void SystemAccentStateFollowsHighContrastAndAvailability()
