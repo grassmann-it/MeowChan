@@ -863,21 +863,83 @@ public sealed class Gelbooru02SourceTests
     }
 
     [Fact]
-    public async Task AnotherPostOrAnAbsentOneIsHandledWithoutGuessing()
+    public async Task AResponseForAnotherPostIsRejected()
     {
         // The site ignored the id and answered with some other post: never returned as the requested one.
         BooruPostFailure wrong = Assert.IsType<BooruPostFailure>((await Read(Json(Fixture("post-single.json")), new BooruPostId("safebooruorg", "42"))).Result);
         Assert.Equal("wrong-post", wrong.Failure.Code);
-        // dapi answers 200 with an empty list for an id it does not list: verified absence, no status claimed.
-        foreach (string empty in new[] { "[]", Fixture("search-empty-attributes.json") })
+    }
+
+    [Theory]
+    [InlineData("safebooruorg", Metadata)]
+    [InlineData("gelbooru", GelbooruMetadata)]
+    public async Task EmptyDapiResultsConfirmAbsenceForTheRequestedId(string sourceId, string endpoint)
+    {
+        BooruPostId id = new(sourceId, "5003");
+        foreach (string fixture in new[] { "search-empty-array.json", "search-empty-attributes.json" })
         {
-            BooruPostNotFound notFound = Assert.IsType<BooruPostNotFound>((await Read(Json(empty), Post5003)).Result);
+            HostHttpResponse response = Json(Fixture(fixture)) with { FinalUri = new(endpoint + "&id=5003&limit=1") };
+            (BooruPostResult result, RecordingHttp http) = await Read(response, id);
+            BooruPostNotFound notFound = Assert.IsType<BooruPostNotFound>(result);
+            Assert.Equal(id, notFound.Post);
             Assert.Null(notFound.HttpStatusCode);
+            Assert.Equal(response.FinalUri, Assert.Single(http.Requests).Url);
         }
+    }
+
+    [Theory]
+    [InlineData("safebooruorg", Metadata)]
+    [InlineData("gelbooru", GelbooruMetadata)]
+    public async Task UnconfirmedPost404sAreFetchFailures(string sourceId, string endpoint)
+    {
+        BooruPostId id = new(sourceId, "5003");
+        foreach (HostHttpResponse response in new[]
+        {
+            Json("<html><title>404 Not Found</title></html>", 404, "text/html"),
+            Json("", 404, "text/plain"),
+            Json("""{"status":404,"message":"Not Found"}""", 404),
+            Json("[]", 404),
+            Json("<html><title>Just a moment</title></html>", 404, "text/html", ("cf-mitigated", "challenge"))
+        })
+        {
+            BooruPostFailure failure = Assert.IsType<BooruPostFailure>((await Read(
+                response with { FinalUri = new(endpoint + "&id=5003&limit=1") }, id)).Result);
+            Assert.Equal(id, failure.Post);
+            Assert.Equal("http-404", failure.Failure.Code);
+            Assert.Equal(404, failure.Failure.HttpStatusCode);
+        }
+
+        HostHttpFailure rejected = new(new("http-network", "The host could not verify the authenticated response.", 404));
+        BooruPostFailure rejectedPost = Assert.IsType<BooruPostFailure>((await Read(rejected, id)).Result);
+        Assert.Equal(id, rejectedPost.Post);
+        Assert.Equal("http-404", rejectedPost.Failure.Code);
+        Assert.Equal(404, rejectedPost.Failure.HttpStatusCode);
+    }
+
+    [Theory]
+    [InlineData("safebooruorg", Metadata)]
+    [InlineData("gelbooru", GelbooruMetadata)]
+    public async Task DeniedOrChallengedPostLookupsDoNotReportAbsence(string sourceId, string endpoint)
+    {
+        BooruPostId id = new(sourceId, "5003");
+        foreach (int status in new[] { 401, 403 })
+        {
+            HostHttpResponse denied = Json("", status) with { FinalUri = new(endpoint + "&id=5003&limit=1") };
+            BooruPostFailure failure = Assert.IsType<BooruPostFailure>((await Read(denied, id)).Result);
+            Assert.Equal("access-denied", failure.Failure.Code);
+            Assert.Equal(status, failure.Failure.HttpStatusCode);
+        }
+
+        FailureDetail challenge = new("browser-challenge", "The provider requires a browser challenge.");
+        BooruPostFailure challenged = Assert.IsType<BooruPostFailure>((await Read(new HostHttpFailure(challenge), id)).Result);
+        Assert.Same(challenge, challenged.Failure);
+    }
+
+    [Fact]
+    public async Task EmptyBodyOrGoneStatusDoesNotConfirmAbsence()
+    {
         // An empty body can be an overload artifact: the host keeps what it knows.
         Assert.Equal("empty-response", Assert.IsType<BooruPostFailure>((await Read(Json(""), Post5003)).Result).Failure.Code);
-        // A verified HTTP 404 is absence as well.
-        Assert.Equal(404, Assert.IsType<BooruPostNotFound>((await Read(Json("", 404), Post5003)).Result).HttpStatusCode);
         Assert.Equal("http-410", Assert.IsType<BooruPostFailure>((await Read(Json("", 410), Post5003)).Result).Failure.Code);
     }
 
@@ -927,7 +989,8 @@ public sealed class Gelbooru02SourceTests
         RecordingHttp http = Returning(response);
         BooruPostRequest request = new(post);
         BooruPostResult result = await Plugin.ReadPostAsync(request, Context(http));
-        Assert.Empty(SdkValidation.ValidateBooruPostResult(request, result, Source));
+        SourceDescription source = Plugin.Describe().Sources.Single(candidate => candidate.SourceId == post.SourceId);
+        Assert.Empty(SdkValidation.ValidateBooruPostResult(request, result, source));
         Assert.Single(http.Requests);
         return (result, http);
     }
