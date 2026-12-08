@@ -55,6 +55,8 @@ public sealed class InspectorMiniReaderHeaderTests
 
         Assert.True(panel.IsEffectivelyVisible);
         Assert.True(progress.IsEffectivelyVisible);
+        Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+        fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.True(fixture.Find<Control>("InspectorThreadInfo").IsEffectivelyVisible);
         Assert.Null(window.FindControl<Control>("InspectorPreviewGrip"));
         Assert.Null(window.FindControl<Control>("InspectorPreviewCollapse"));
@@ -186,18 +188,19 @@ public sealed class InspectorMiniReaderHeaderTests
                     Assert.Equal(window.FindResource(window.ActualThemeVariant, "Workspace.Accent"), border.BorderBrush);
             }
         }
-        AssertSegments(info, [info, posts, media]);
+        AssertSegments(posts, [info, posts, media]);
         problemLabel.Text = Texts.T("detail.infoProblems");
         problemCount.Text = "9";
         problems.IsVisible = true;
-        AssertSegments(info, [info, problems, posts, media]);
+        AssertSegments(posts, [info, problems, posts, media]);
         Assert.InRange(Math.Abs(In(problemLabel).Center.Y - In(problemCount).Center.Y), 0, 1);
         Assert.True(In(problemLabel).Right < In(problemCount).Left);
         Assert.True(In(problemCount).Right < In(problems).Right);
         problems.IsVisible = false;
-        AssertSegments(info, [info, posts, media]);
+        AssertSegments(posts, [info, posts, media]);
 
         // Replies is gone; the Media count is a button that opens its tab, the plain tiles are not.
+        fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.Null(window.FindControl<Control>("InspectorInfoReplies"));
         Button mediaTile = fixture.Find<Button>("InspectorInfoMediaTile");
         Assert.Equal("96", fixture.Find<TextBlock>("InspectorInfoMedia").Text);
@@ -309,6 +312,7 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
         fixture.Find<StackPanel>("InspectorInfoContent").MinHeight = 1200;
         fixture.Layout();
 
@@ -337,6 +341,7 @@ public sealed class InspectorMiniReaderHeaderTests
             fixture.ShowThreads([entry with { Snapshot = entry.Snapshot with { CompletedMedia = saved } }]);
             fixture.Select(1);
             fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.SelectInspectorTab("InspectorInfoTab");
             TextBlock posts = fixture.Find<TextBlock>("InspectorInfoPosts");
             await BooruTestSupport.WaitAsync(() =>
             {
@@ -397,6 +402,7 @@ public sealed class InspectorMiniReaderHeaderTests
         } }, second]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
         try
         {
             CancellationToken oldToken = await oldRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -434,6 +440,7 @@ public sealed class InspectorMiniReaderHeaderTests
         } }]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
         fixture.Window.SessionHost.Config.AdaptiveRecheckEnabled = true;
         fixture.Window.SessionHost.Config.AdaptiveRecheckMinimumSeconds = 10;
         fixture.Window.SessionHost.Config.AdaptiveRecheckMaximumSeconds = 900;
@@ -482,6 +489,7 @@ public sealed class InspectorMiniReaderHeaderTests
             fixture.ShowThreads([healthy, failed]);
             fixture.Select(1);
             fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.SelectInspectorTab("InspectorInfoTab");
 
             TextBlock size = fixture.Find<TextBlock>("InspectorInfoStorage");
             await BooruTestSupport.WaitAsync(() =>

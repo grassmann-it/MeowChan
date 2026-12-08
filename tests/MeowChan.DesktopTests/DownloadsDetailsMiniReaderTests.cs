@@ -59,7 +59,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
     });
 
     [Fact]
-    public void DownloadsStartsWithInfoAndTheTableKeepsItsFullHeight() => RunWithGrid(fixture =>
+    public void DownloadsStartsWithPostsAndTheTableKeepsItsFullHeight() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
@@ -76,17 +76,17 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         TabControl tabs = fixture.Find<TabControl>("InspectorPreviewTabs");
         Assert.Equal(new[] { "InspectorInfoTab", "InspectorPostTab", "InspectorMediaTab" },
             tabs.Items.OfType<TabItem>().Where(tab => tab.IsVisible).Select(tab => tab.Name));
-        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
-        Assert.True(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
+        Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), tabs.SelectedItem);
+        Assert.True(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
         Assert.True(fixture.Find<Control>("InspectorCondensedStatistics").IsEffectivelyVisible);
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewGrip"));
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewCollapse"));
 
-        Assert.True(fixture.Find<TabItem>("InspectorInfoTab").Focus());
-        fixture.Window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.None, null);
-        fixture.Window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.None, null);
-        Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), tabs.SelectedItem);
-        Assert.True(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
+        Assert.True(fixture.Find<TabItem>("InspectorPostTab").Focus());
+        fixture.Window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.None, null);
+        fixture.Window.KeyRelease(Key.Left, RawInputModifiers.None, PhysicalKey.None, null);
+        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
+        Assert.True(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
         return Task.CompletedTask;
     });
 
@@ -126,7 +126,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
     });
 
     [Theory]
-    [InlineData("Posts", InspectorDetailTab.Posts, "InspectorPostTab")]
+    [InlineData("Info", InspectorDetailTab.Info, "InspectorInfoTab")]
     [InlineData("Last used", InspectorDetailTab.Last, "InspectorMediaTab")]
     public void DetailPanelSettingsSaveTheStartupTab(string label, InspectorDetailTab startup, string expectedTab) => RunWithGrid(async fixture =>
     {
@@ -142,7 +142,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         PopupContentAssertions.Rendered(settingsFlyout.Popup, "Downloads inspector settings");
         ComboBox policy = fixture.Find<ComboBox>("InspectorStartupTabChoice");
         Assert.Equal(new[] { "Info", "Posts", "Media", "Last used" }, policy.Items.OfType<string>());
-        Assert.Equal("Info", policy.SelectedItem);
+        Assert.Equal("Posts", policy.SelectedItem);
         policy.SelectedItem = label;
         fixture.Find<Button>("InspectorMediaApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() =>

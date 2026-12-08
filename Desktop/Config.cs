@@ -137,7 +137,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 6;
+        internal const int CurrentPreferenceDefaultsRevision = 7;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1681,6 +1681,12 @@ namespace MeowChan
             if (PreferenceDefaultsRevision < 4)
                 DownloadToastLevel = LibraryToastLevel = SourceToastLevel = ApplicationToastLevel = Desktop.Feedback.ToastLevel.Important;
             // Revision 5 retires the footer status fields. The JSON reader skips those keys.
+            if (PreferenceDefaultsRevision < 7)
+            {
+                // Revision 7 changes the default thread detail tab from Info to Posts.
+                if (InspectorStartupTab == InspectorDetailTab.Info) InspectorStartupTab = InspectorDetailTab.Posts;
+                if (LastInspectorTab == InspectorDetailTab.Info) LastInspectorTab = InspectorDetailTab.Posts;
+            }
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 

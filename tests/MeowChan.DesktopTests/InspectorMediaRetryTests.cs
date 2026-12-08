@@ -32,7 +32,7 @@ public sealed class InspectorMediaRetryTests
 
         TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
         Assert.True(problems.IsEffectivelyVisible);
-        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+        Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         Button retry = fixture.Find<Button>("InspectorMediaRetryButton");
         Assert.False(retry.IsEffectivelyVisible);
         fixture.SelectInspectorTab("InspectorProblemsTab");
@@ -44,7 +44,7 @@ public sealed class InspectorMediaRetryTests
         fixture.Layout();
         Assert.False(problems.IsEffectivelyVisible);
         Assert.False(retry.IsEffectivelyVisible);
-        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+        Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         return Task.CompletedTask;
     });
 
@@ -205,7 +205,7 @@ public sealed class InspectorMediaRetryTests
         fixture.ShowThreads([healthy], 1);
         Assert.False(chip.IsEffectivelyVisible);
         Assert.False(problems.IsEffectivelyVisible);
-        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), tabs.SelectedItem);
+        Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), tabs.SelectedItem);
         return Task.CompletedTask;
     });
 

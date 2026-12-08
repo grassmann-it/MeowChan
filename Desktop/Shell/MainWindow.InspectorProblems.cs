@@ -61,7 +61,7 @@ public partial class MainWindow
         if (!hasProblems)
         {
             if (watcher && _watcherInspectorSessionTab == InspectorDetailTab.Problems) _watcherInspectorSessionTab = InspectorDetailTab.Info;
-            if (!watcher && _inspectorSessionTab == InspectorDetailTab.Problems) _inspectorSessionTab = InspectorDetailTab.Info;
+            if (!watcher && _inspectorSessionTab == InspectorDetailTab.Problems) _inspectorSessionTab = InspectorDetailTab.Posts;
         }
         InspectorProblemsTab.IsVisible = hasProblems;
         ArrangeInspectorTabs();
