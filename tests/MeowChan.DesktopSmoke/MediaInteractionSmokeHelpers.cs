@@ -1,6 +1,7 @@
 using Avalonia.Input;
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -99,6 +100,32 @@ internal static class MediaInteractionSmokeHelpers
 
     internal static T? GalleryControl<T>(GalleryViewer viewer, string name) where T : Control =>
         viewer.GetGalleryVisualDescendants().OfType<T>().SingleOrDefault(control => control.Name == name);
+
+    internal static object DescribeTarget(Control target)
+    {
+        TopLevel? root = TopLevel.GetTopLevel(target);
+        Point? point = null;
+        Visual? hit = null;
+        if (root is { IsVisible: true } && target.IsAttachedToVisualTree() && target.IsArrangeValid
+            && target.Bounds.Width > 0 && target.Bounds.Height > 0)
+        {
+            try
+            {
+                point = root.PointToClient(target.PointToScreen(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2)));
+                hit = root.InputHitTest(point.Value) as Visual;
+            }
+            catch (ArgumentException) { } // The control can move between native roots during layout.
+        }
+        return new
+        {
+            target.Name, automationId = AutomationProperties.GetAutomationId(target),
+            attached = target.IsAttachedToVisualTree(), visible = target.IsEffectivelyVisible, enabled = target.IsEffectivelyEnabled,
+            target.Focusable, focused = target.IsKeyboardFocusWithin, bounds = target.Bounds.ToString(),
+            root = root?.GetType().Name, rootName = root?.Name, rootActive = (root as Window)?.IsActive,
+            point = point?.ToString(), hit = (hit as Control)?.Name ?? hit?.GetType().Name,
+            hitWithinTarget = hit?.GetSelfAndVisualAncestors().Contains(target)
+        };
+    }
 
     internal static void BringOverflowTargetIntoView(GalleryViewer viewer, Control target)
     {

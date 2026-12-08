@@ -936,27 +936,17 @@ internal static class MediaInteractionChecks
                     await native!.MoveAsync(viewer, new Point(viewer.Bounds.Width * .45, viewer.Bounds.Height - 2),
                         requireHitTest: false);
                     await Program.WaitUntilAsync(() => Named<Border>("GalleryOverlayControls").IsEffectivelyVisible);
-                    // The image fit action can move into More at this viewport width.
-                    // Keep the native pointer step and re-resolve its current presentation.
-                    if (Named<Button>("GalleryFit").IsEffectivelyVisible)
-                    {
-                        await native.ClickAsync(() => NativeTargetAsync<Button>("GalleryFit"));
-                    }
-                    else
-                    {
-                        const string fitAction = "gallery.fit";
-                        await OpenOverflowForNativeTargetAsync(fitAction);
-                        await native.ClickAsync(() => NativeOverflowTargetAsync<RadioButton>(fitAction));
-                        viewer.SetOverflowOpen(false);
-                        await Program.WaitUntilAsync(() => !viewer.IsOverflowOpen);
-                    }
+                    Checkpoint("activate Fit on image 2001");
+                    await ClickCurrentFitAsync(viewer);
                     await native.MoveAsync(viewer, new Point(viewer.Bounds.Width * .45, viewer.Bounds.Height * .30),
                         requireHitTest: false);
                     await Program.WaitUntilAsync(() => !Named<Border>("GalleryOverlayControls").IsEffectivelyVisible);
                     string? before = viewer.CaptureState().PostId;
+                    Require(before == "2001", "Hidden-controls key did not start on the verified image.");
                     int beforeKeys = routedKeys;
                     moves.Clear();
-                    Record("inject", new { action = "first-hidden-navigation-key", key, before, expectedPost });
+                    Record("inject", new { action = "first-hidden-navigation-key", key, before, expectedPost,
+                        routing = RoutingState(window.FocusManager?.GetFocusedElement()) });
                     // Exactly ONE OS press: no reveal preflight and no retry of the intended action.
                     await native.KeyAsync(key, modified: key == MediaNativeInput.F7 || key == MediaNativeInput.F8);
                     await Program.WaitUntilAsync(() => viewer.CaptureState().PostId == expectedPost);
@@ -969,6 +959,52 @@ internal static class MediaInteractionChecks
             }
             finally { viewer.MoveRequested -= Moved; viewer.ConfigurePlayback(docked); }
             await ReadyAsync(); // Last first-key case returned to video A.
+        }
+        async Task ClickCurrentFitAsync(GalleryViewer current)
+        {
+            const string fitCommand = "gallery.fit";
+            Button[] toolbar = [];
+            object Snapshot() => new
+            {
+                post = current.CaptureState().PostId, viewerRoot = Target(TopLevel.GetTopLevel(current)),
+                routing = RoutingState(window.FocusManager?.GetFocusedElement()),
+                toolbarCount = toolbar.Length, toolbar = toolbar.Select(MediaInteractionSmokeHelpers.DescribeTarget).ToArray(),
+                zoomOnToolbar = current.ChromePlan.Zoom, current.ControlsHiddenNow, overflowOpen = current.IsOverflowOpen,
+                overflowRows = current.OverflowItems.Where(button => AutomationProperties.GetAutomationId(button) == fitCommand)
+                    .Select(MediaInteractionSmokeHelpers.DescribeTarget).ToArray()
+            };
+            await Program.WaitUntilAsync(() =>
+            {
+                toolbar = EvidenceVisuals().OfType<Button>().Where(button => button.Name == "GalleryFit").ToArray();
+                return toolbar is [Button fit] && fit.IsAttachedToVisualTree() && fit.IsEffectivelyEnabled
+                    && !current.ControlsHiddenNow && (current.ChromePlan.Zoom
+                        ? MediaInteractionSmokeHelpers.IsPointerTargetReady(fit)
+                        : !fit.IsEffectivelyVisible);
+            }, () =>
+            {
+                object state = Snapshot();
+                Record("fit-target-timeout", state);
+                return "Gallery Fit did not settle on the toolbar or move to More: " + JsonSerializer.Serialize(state);
+            });
+            Record("fit-target", Snapshot());
+            Button action = toolbar[0];
+            bool inOverflow = !action.IsEffectivelyVisible;
+            if (inOverflow)
+            {
+                await native!.ClickButtonAsync(await NativeTargetAsync<Button>("GalleryMore"));
+                action = await NativeOverflowTargetAsync<Button>(fitCommand);
+                Record("fit-overflow-target", MediaInteractionSmokeHelpers.DescribeTarget(action));
+            }
+            await native!.ClickButtonAsync(action);
+            Require(!current.IsViewManuallyZoomed && current.CaptureState().PostId == "2001",
+                "The native Fit click did not leave the verified image fitted.");
+            if (inOverflow)
+            {
+                Require(current.IsOverflowOpen, "Fit unexpectedly closed its zoom menu.");
+                await native.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => !current.IsOverflowOpen && !IsOverflowPopupRootVisible(),
+                    () => "The Fit menu still owns the native key route.");
+            }
         }
         async Task StageAsync(string name, Func<Task> action)
         {
