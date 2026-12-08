@@ -1,12 +1,18 @@
-"""Runner safety fixtures. These checks never start Avalonia or a graphical desktop."""
+"""Runner safety fixtures. Opt-in --performance runs the Release GUI measurement suite."""
+import argparse
 from contextlib import contextmanager, redirect_stdout
+import csv
+import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -20,6 +26,218 @@ SPEC = importlib.util.spec_from_file_location("desktop_smoke_runner", SCRIPT)
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
 
+PERFORMANCE_REPEATS = 5
+K1_BUDGET_DEFAULT_MS, K1_BUDGET_MIN_MS, K1_BUDGET_MAX_MS = 100, 1, 100
+STARTUP_SELECTOR = "MEOWCHAN_STARTUP_FIRST_FRAME_ONLY"
+MEDIA_SELECTOR = "MEOWCHAN_MEDIA_SCALE_BENCHMARK"
+RESTART_STEP = "restart to archive list and media raster from disk"
+COLD_TILE_STEP = "navigate to first tile and thumbnail"
+COLD_PREDICATE = "benchmark.media.cold.tile-visible.predicate"
+RESTART_PREDICATES = ("benchmark.archive.restart.archive-visible.predicate",
+                      "benchmark.archive.restart.media-visible.predicate")
+
+
+def performance_metrics(report, probe):
+    if probe == "legacy":
+        frame = next(mark["sinceManagedEntryMs"] for mark in report["milestones"]
+                     if mark["name"] == "observed rendered shell composition batch")
+        draft = next(entry for entry in report["startupHandlerProbes"] if entry["page"] == "Downloads")
+        if not (draft["accepted"] and draft["rendered"]):
+            raise ValueError("The legacy draft has no accepted render observation")
+        return {"frameToSubmitMs": draft["submittedMs"] - frame, "submitToEffectMs": draft["durationMs"],
+                "frameToEffectMs": draft["completedMs"] - frame}
+    if probe == "frame":
+        sample = report["frameInput"]
+        keys = ("frameFinishedTimestamp", "probeQueuedTimestamp", "probeDispatchedTimestamp",
+                "focusAndTextSetTimestamp", "effectRenderedTimestamp")
+        stamps = [sample[key] for key in keys]
+        if not sample["accepted"] or any(type(stamp) is not int for stamp in stamps) or sorted(stamps) != stamps:
+            raise ValueError("K1 has no ordered, accepted frame-to-effect observation")
+        return {key: sample[key] for key in ("frameToQueueMs", "queueToDispatchMs", "dispatchToFocusAndTextMs",
+                "queueToFocusAndTextMs", "focusAndTextToRenderMs", "frameToEffectMs")}
+
+    steps = {step["Step"]: step for step in report["steps"]}
+    cold = steps[COLD_TILE_STEP]["Details"]
+    restart_step = steps[RESTART_STEP]
+    restart = restart_step["Details"]
+    metrics = {key: cold[key] for key in ("firstTileMs", "firstThumbnailMs")}
+    metrics.update({key: restart[key] for key in ("archiveMs", "mediaMs", "fullIndexMs")})
+    metrics["coldUiMaxGapMs"] = steps["finish index and publish"]["Details"]["coldUiMaxGapMs"]
+    metrics["restartUiMaxGapMs"] = restart_step["UiMaxGapMs"]
+    if "timing" in restart:
+        timing = restart["timing"]
+        metrics.update({key: timing[key] for key in ("ArchivePageBuildMs", "MediaPageBuildMs", "WindowShowMs")})
+        for pane in ("Archive", "Media"):
+            observed = timing[pane]
+            for key in ("ActivationSyncMs", "ActivationToVisibleMs"):
+                metrics[pane + key] = observed[key]
+            metrics[pane + "ActivationToBindingMs"] = observed["FirstBindingMs"] - observed["ActivatedMs"]
+            metrics[pane + "BindingToVisibleMs"] = observed["VisibleMs"] - observed["FirstBindingMs"]
+        for step, phases in ((steps[COLD_TILE_STEP], (COLD_PREDICATE,)), (restart_step, RESTART_PREDICATES)):
+            for phase in phases:
+                summary = step["Diagnostics"][phase]
+                metrics[phase + ".totalMs"] = summary["TotalMs"]
+                metrics[phase + ".maxMs"] = summary["MaxMs"]
+    return metrics
+
+
+def write_performance_summary(path, samples, budget_ms):
+    groups = {}
+    for sample in samples:
+        groups.setdefault((sample["revision"], sample["sha"], sample["profile"], sample["probe"]), []).append(sample)
+    if not groups or any(
+        len(runs) != PERFORMANCE_REPEATS or any(run["metrics"].keys() != runs[0]["metrics"].keys() for run in runs)
+        for runs in groups.values()
+    ):
+        raise ValueError(f"Every series requires {PERFORMANCE_REPEATS} comparable observations")
+    budget_met = True
+    with path.open("x", encoding="utf-8", newline="") as output:
+        writer = csv.writer(output, delimiter="\t", lineterminator="\n")
+        writer.writerow(("revision", "commit_sha", "profile", "probe", "metric", "unit", "runs",
+                         "median", "maximum", "k1_budget_ms", "k1_budget_met",
+                         "median_loadavg_1m_start", "max_loadavg_1m_start", "median_loadavg_1m_end", "max_loadavg_1m_end"))
+        for group, runs in groups.items():
+            loads = []
+            for point in ("start", "end"):
+                values = [run["host_load"][point]["loadavg_1m"] for run in runs]
+                loads.extend((median(values), max(values)))
+            for metric in runs[0]["metrics"]:
+                values = [run["metrics"][metric] for run in runs]
+                limit = budget_ms if group[-1] == "frame" and metric == "frameToEffectMs" else None
+                within = median(values) <= limit if limit is not None else None
+                budget_met &= within is not False
+                writer.writerow((*group, metric, "ms", len(values), median(values), max(values), limit, within, *loads))
+    return budget_met
+
+
+def collect_performance(assembly, output, revision, sha, scale, timeout, samples, fixtures):
+    with assembly.open("rb") as binary:
+        assembly_sha = hashlib.sha256(binary.read()).hexdigest().upper()
+    common = {key: value for key, value in os.environ.items()
+              if not key.startswith(("MEOWCHAN_", "OCHAN_", "AVALONIA_"))}
+    common.update(AVALONIA_GLOBAL_SCALE_FACTOR=scale, MEOWCHAN_STARTUP_SOURCE_BINDING=sha,
+                  MEOWCHAN_PERF_SOURCE_HASH=sha)
+    revision_output = output / revision
+    revision_output.mkdir()
+
+    def run(profile, probe, index, kept_profile=None):
+        destination = revision_output / f"{profile}-{probe}-{index}"
+        startup = probe != "r25"
+        report_path = destination / ("startup.json" if startup else "media-scale-R25.json")
+        selector = STARTUP_SELECTOR if startup else MEDIA_SELECTOR
+        environment = dict(common, **{selector: "1"})
+        if startup:
+            environment["MEOWCHAN_STARTUP_FIRST_FRAME_REPORT"] = str(report_path)
+            if kept_profile is not None:
+                environment["MEOWCHAN_STARTUP_FIRST_FRAME_PROFILE"] = str(kept_profile)
+            if probe == "frame":
+                environment["MEOWCHAN_STARTUP_FIRST_FRAME_K1"] = "1"
+        else:
+            environment.update(MEOWCHAN_MEDIA_SCALE="R25", MEOWCHAN_MEDIA_SCALE_SHORT="1",
+                               MEOWCHAN_MEDIA_SCALE_REPORT=str(destination))
+        result = runner.run_mode("normal", assembly, destination, environment, True, timeout, "normal+" + selector)
+        (destination / "runner.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        if not result["passed"] or result["actual_render_scaling"] != float(scale):
+            raise ValueError(f"Unsuccessful performance process: {destination}")
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if startup:
+            if (report["status"] != "completed" or report["harnessSha256"] != assembly_sha
+                    or report["diagnostics"]["SourceHash"] != sha or report["httpAttempts"] != 0
+                    or report["warm"] != (kept_profile is not None and probe != "prime")):
+                raise ValueError(f"Invalid startup evidence: {report_path}")
+            if revision == "after" and probe != "prime" and profile != "fresh" and report["theme"] != profile:
+                raise ValueError(f"Unexpected theme in warm startup: {report_path}")
+            fixture = report["fixtureSha256"]
+        else:
+            fixture = {key: report["fixture"][key] for key in ("Tier", "Threads", "MediaFiles", "Tags", "BooruPosts")}
+            if (report["configuration"] != "Release" or report["tier"] != "R25"
+                    or fixture != {"Tier": "R25", "Threads": 800, "MediaFiles": 50_000, "Tags": 1024, "BooruPosts": 0}
+                    or report["renderScaling"] != float(scale) or report["notes"]["downloadsIdleMeasured"]
+                    or report.get("sourceHash", sha) != sha):
+                raise ValueError(f"Invalid Release R25 evidence: {report_path}")
+            if revision == "after":
+                restart = next(step for step in report["steps"] if step["Step"] == RESTART_STEP)
+                if not restart["Details"].get("timing"):
+                    raise ValueError(f"Missing cache restart timing: {report_path}")
+                for step in report["steps"]:
+                    if step["UiMaxGapMs"] is None:
+                        continue
+                    timeline = step.get("UiPingTimeline")
+                    if not timeline or step["PingsDropped"] or len(timeline["Samples"]) != step["Pings"]:
+                        raise ValueError(f"Missing or incomplete ping timeline in {step['Step']}: {report_path}")
+        if fixtures.setdefault(selector, fixture) != fixture:
+            raise ValueError(f"Fixture changed: {report_path}")
+        if probe == "prime":
+            return
+        metrics = performance_metrics(report, probe)
+        if any(type(value) not in (int, float) or not math.isfinite(value) for value in metrics.values()):
+            raise ValueError(f"Missing or invalid timing: {report_path}")
+        geometry = report.get("geometry")
+        if revision == "after" and (geometry is None or
+                (geometry["screenWidth"], geometry["screenHeight"], geometry["renderScaling"]) != (3200, 2000, float(scale))):
+            raise ValueError(f"Unexpected display geometry: {report_path}")
+        if geometry is not None and fixtures.setdefault((profile, "geometry"), geometry) != geometry:
+            raise ValueError(f"Window geometry changed between runs: {report_path}")
+        sample = {"revision": revision, "sha": sha, "assembly_sha256": assembly_sha, "profile": profile,
+                  "probe": probe, "run": index, "geometry": geometry, "scale": float(scale),
+                  "host_load": result["host_load"], "metrics": metrics, "report": str(report_path.relative_to(output))}
+        if any(sample["host_load"][point]["loadavg_1m"] is None for point in ("start", "end")):
+            raise ValueError(f"Missing system load: {destination / 'runner.json'}")
+        samples.append(sample)
+        with (output / "samples.jsonl").open("a", encoding="utf-8") as evidence:
+            evidence.write(json.dumps(sample) + "\n")
+
+    probes = ("legacy", "frame") if revision == "after" else ("legacy",)
+    for index in range(1, PERFORMANCE_REPEATS + 1):
+        for profile in ("fresh", "Light", "Dark"):
+            for probe in probes:
+                if profile == "fresh":
+                    run(profile, probe, index)
+                else:
+                    with tempfile.TemporaryDirectory(prefix="warm-", dir=revision_output) as temporary:
+                        kept = Path(temporary)
+                        run(profile, "prime", f"{probe}-{index}", kept)
+                        settings = kept / "settings.json"
+                        config = json.loads(settings.read_text(encoding="utf-8"))
+                        config["Theme"] = profile
+                        settings.write_text(json.dumps(config), encoding="utf-8")
+                        run(profile, probe, index, kept)
+        run("R25", "r25", index)
+
+
+def run_performance_cli(argv):
+    parser = argparse.ArgumentParser(description="Measure K1 and R25 on two prebuilt Release DesktopSmoke assemblies.")
+    for revision in ("before", "after"):
+        parser.add_argument("--" + revision, type=Path, required=True, metavar="ASSEMBLY")
+        parser.add_argument(f"--{revision}-sha", required=True, metavar="COMMIT_SHA")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scale", choices=("1", "1.5", "2"), default="1")
+    parser.add_argument("--timeout", type=float, required=True, help="Positive timeout in seconds for each GUI process.")
+    parser.add_argument("--k1-budget-ms", type=int, default=K1_BUDGET_DEFAULT_MS,
+                        help=f"K1 median in ms (default {K1_BUDGET_DEFAULT_MS}, range {K1_BUDGET_MIN_MS}–{K1_BUDGET_MAX_MS}).")
+    args = parser.parse_args(argv)
+    if not sys.platform.startswith("linux") or any(shutil.which(tool) is None for tool in (*runner.ISOLATED_TOOLS, "dotnet")):
+        parser.error("Linux with dotnet and the isolated Xvfb/Openbox smoke tools is required")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be finite and positive")
+    if not K1_BUDGET_MIN_MS <= args.k1_budget_ms <= K1_BUDGET_MAX_MS:
+        parser.error("--k1-budget-ms is outside the stated range")
+    if not all(re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha) for sha in (args.before_sha, args.after_sha)):
+        parser.error("Supply full lowercase Git commit SHAs")
+    output = args.output.resolve()
+    samples, fixtures = [], {}
+    try:
+        output.mkdir(parents=True)
+        for revision in ("before", "after"):
+            collect_performance(getattr(args, revision).resolve(strict=True), output, revision,
+                                getattr(args, revision + "_sha"), args.scale, args.timeout, samples, fixtures)
+        within_budget = write_performance_summary(output / "summary.tsv", samples, args.k1_budget_ms)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
+        print(f"Performance evidence incomplete: {error}", file=sys.stderr)
+        return 1
+    print(output / "summary.tsv")
+    return 0 if within_budget else 1
+
 
 @contextmanager
 def posix_signal_constants():
@@ -28,6 +246,104 @@ def posix_signal_constants():
     with mock.patch.object(runner.signal, "SIGTERM", 15, create=True), \
             mock.patch.object(runner.signal, "SIGKILL", 9, create=True):
         yield
+
+
+class DesktopPerformanceRunnerTests(unittest.TestCase):
+    def test_paired_release_series_preserves_independent_warm_profiles_and_reports_the_k1_median(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            before, after = root / "before.dll", root / "after.dll"
+            before.write_bytes(b"before")
+            after.write_bytes(b"after")
+            output = root / "evidence"
+            paths, warm_profiles = set(), set()
+
+            def process(mode, assembly, destination, env, isolated, timeout, expected):
+                self.assertEqual(("normal", True, 300), (mode, isolated, timeout))
+                self.assertEqual("1", env["AVALONIA_GLOBAL_SCALE_FACTOR"])
+                self.assertNotIn("MEOWCHAN_PROFILE", env)
+                self.assertNotIn(destination, paths)
+                paths.add(destination)
+                destination.mkdir()
+                geometry = dict(clientWidth=1200, clientHeight=800, screenWidth=3200, screenHeight=2000, renderScaling=1)
+                if expected == "normal+" + MEDIA_SELECTOR:
+                    self.assertEqual(("R25", "1"), (env["MEOWCHAN_MEDIA_SCALE"], env["MEOWCHAN_MEDIA_SCALE_SHORT"]))
+                    report_path = destination / "media-scale-R25.json"
+                    steps = [
+                        dict(Step=COLD_TILE_STEP, Details=dict(firstTileMs=520, firstThumbnailMs=800), UiMaxGapMs=500,
+                             Diagnostics={COLD_PREDICATE: {"TotalMs": 4, "MaxMs": 2}}),
+                        dict(Step="finish index and publish", Details=dict(coldUiMaxGapMs=600), UiMaxGapMs=20),
+                        dict(Step=RESTART_STEP, Details=dict(archiveMs=680, mediaMs=690, fullIndexMs=500), UiMaxGapMs=400,
+                             Diagnostics={phase: {"TotalMs": 4, "MaxMs": 2} for phase in RESTART_PREDICATES})
+                    ]
+                    report = dict(configuration="Release", tier="R25", renderScaling=1, notes=dict(downloadsIdleMeasured=False),
+                                  fixture=dict(Tier="R25", Threads=800, MediaFiles=50_000, Tags=1024, BooruPosts=0), steps=steps)
+                    if assembly == after:
+                        pane = dict(ActivatedMs=400, ActivationSyncMs=3, FirstBindingMs=470, VisibleMs=680,
+                                    ActivationToVisibleMs=280)
+                        for step in steps:
+                            step.update(UiPingTimeline={"Samples": []}, Pings=0, PingsDropped=0)
+                        steps[-1]["Details"]["timing"] = dict(ArchivePageBuildMs=160, MediaPageBuildMs=100, WindowShowMs=90,
+                                                            Archive=pane, Media=pane)
+                else:
+                    self.assertEqual("normal+" + STARTUP_SELECTOR, expected)
+                    report_path = Path(env["MEOWCHAN_STARTUP_FIRST_FRAME_REPORT"])
+                    kept = env.get("MEOWCHAN_STARTUP_FIRST_FRAME_PROFILE")
+                    warm = kept in warm_profiles
+                    if warm:
+                        self.assertEqual(destination.name.split("-")[0], json.loads((Path(kept) / "settings.json").read_text())["Theme"])
+                        warm_profiles.remove(kept)
+                    elif kept:
+                        self.assertFalse(any(Path(kept).iterdir()))
+                        warm_profiles.add(kept)
+                        (Path(kept) / "settings.json").write_text('{"Theme":"Dark"}')
+                    report = dict(status="completed", warm=warm, httpAttempts=0, fixtureSha256="fixture",
+                                  theme=destination.name.split("-")[0] if warm else "Dark",
+                                  harnessSha256=hashlib.sha256(assembly.read_bytes()).hexdigest().upper(),
+                                  diagnostics=dict(SourceHash=env["MEOWCHAN_STARTUP_SOURCE_BINDING"]),
+                                  milestones=[dict(name="observed rendered shell composition batch", sinceManagedEntryMs=4000)],
+                                  startupHandlerProbes=[dict(page="Downloads", accepted=True, rendered=True, submittedMs=4110,
+                                                            completedMs=4150, durationMs=40)])
+                    if env.get("MEOWCHAN_STARTUP_FIRST_FRAME_K1"):
+                        self.assertEqual(after, assembly)
+                        self.assertNotIn("-prime-", destination.name)
+                        effect = [90, 60, 120, 100, 110][int(destination.name[-1]) - 1]
+                        report["frameInput"] = dict(frameFinishedTimestamp=0, probeQueuedTimestamp=1, probeDispatchedTimestamp=2,
+                                                    focusAndTextSetTimestamp=3, effectRenderedTimestamp=effect, accepted=True,
+                                                    frameToQueueMs=1, queueToDispatchMs=1, dispatchToFocusAndTextMs=1,
+                                                    queueToFocusAndTextMs=2, focusAndTextToRenderMs=effect - 3, frameToEffectMs=effect)
+                if assembly == after:
+                    report["geometry"] = geometry
+                report_path.write_text(json.dumps(report), encoding="utf-8")
+                return dict(passed=True, actual_render_scaling=1,
+                            host_load={"start": {"loadavg_1m": 4, "cpus": 16}, "end": {"loadavg_1m": 5, "cpus": 16}})
+
+            args = ["--before", str(before), "--before-sha", "a" * 40, "--after", str(after), "--after-sha", "b" * 40,
+                    "--output", str(output), "--timeout", "300"]
+            with mock.patch.object(runner.sys, "platform", "linux"), mock.patch.object(shutil, "which", return_value="/tool"), \
+                    mock.patch.object(runner, "run_mode", side_effect=process), \
+                    mock.patch.dict(os.environ, {"MEOWCHAN_PROFILE": "personal"}), redirect_stdout(io.StringIO()):
+                self.assertEqual(0, run_performance_cli(args))
+            samples = [json.loads(line) for line in (output / "samples.jsonl").read_text().splitlines()]
+            self.assertEqual(55, len(samples))
+            self.assertEqual(85, len(paths))  # 30 separate warm-up processes, excluded from the TSV.
+            self.assertEqual(set(), warm_profiles)
+            with (output / "summary.tsv").open() as evidence:
+                rows = list(csv.DictReader(evidence, delimiter="\t"))
+            k1 = [row for row in rows if row["probe"] == "frame" and row["metric"] == "frameToEffectMs"]
+            self.assertEqual({"fresh", "Light", "Dark"}, {row["profile"] for row in k1})
+            for row in k1:
+                self.assertEqual(("5", "100", "120", "True"), tuple(row[key] for key in ("runs", "median", "maximum", "k1_budget_met")))
+                self.assertEqual(("b" * 40, "4", "5"), tuple(row[key] for key in ("commit_sha", "median_loadavg_1m_start", "max_loadavg_1m_end")))
+            self.assertIn("ArchiveActivationToVisibleMs", {row["metric"] for row in rows if row["probe"] == "r25"})
+            self.assertFalse(write_performance_summary(root / "strict.tsv", samples, 99))
+
+    def test_incomplete_or_unordered_k1_cannot_count_as_evidence(self):
+        for stamps in ([1, 2, 3, 4, None], [1, 2, 4, 3, 5]):
+            keys = ("frameFinishedTimestamp", "probeQueuedTimestamp", "probeDispatchedTimestamp",
+                    "focusAndTextSetTimestamp", "effectRenderedTimestamp")
+            with self.subTest(stamps=stamps), self.assertRaisesRegex(ValueError, "ordered"):
+                performance_metrics({"frameInput": dict(zip(keys, stamps), accepted=True)}, "frame")
 
 
 class DesktopSmokeRunnerTests(unittest.TestCase):
@@ -770,4 +1086,6 @@ class DesktopSmokeRunnerTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--performance"]:
+        sys.exit(run_performance_cli(sys.argv[2:]))
     unittest.main()

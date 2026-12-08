@@ -355,6 +355,16 @@ internal static class Program
         }
     }
 
+    internal static object MeasurementGeometry(Window window)
+    {
+        Screen? screen = window.Screens.ScreenFromWindow(window);
+        return new
+        {
+            clientWidth = window.ClientSize.Width, clientHeight = window.ClientSize.Height,
+            screenWidth = screen?.Bounds.Width, screenHeight = screen?.Bounds.Height, renderScaling = window.RenderScaling
+        };
+    }
+
     private static string[] ReadStartupProfileFiles(string profile) => Directory.EnumerateFiles(profile, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal)
         .Select(path => Path.GetRelativePath(profile, path) + ":" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))

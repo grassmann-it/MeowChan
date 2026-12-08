@@ -225,6 +225,7 @@ internal static class StartupFirstFrameChecks
         Console.WriteLine("SMOKE render scaling: actual=" + window.RenderScaling.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
             + "; requested=" + (Environment.GetEnvironmentVariable("AVALONIA_GLOBAL_SCALE_FACTOR") ?? "unset") + ";");
         await measurement.ProbeStartupNavigationAsync();
+        measurement.CaptureEnvironment(window);
         await window.StartupTimingRestoreTask;
         if (window.SessionHost.State != DesktopSessionState.Ready)
             throw new InvalidOperationException("Startup did not reach Ready: " + window.SessionHost.StartupError);
@@ -254,6 +255,8 @@ internal static class StartupFirstFrameChecks
 
 internal sealed class StartupFirstFrameMeasurement : IDisposable
 {
+    private const string Draft = "https://offline.invalid/draft";
+    private static readonly TimeSpan ProbeRenderTimeout = TimeSpan.FromSeconds(1);
     // MainPageOrder owns workspace order; Settings remains the unnumbered destination.
     private static readonly (string Page, string Button, string Host)[] Pages = MainPageOrder.CommandIds
         .Select(id => (Page: MainPageOrder.ControlStem(id), Button: MainPageOrder.ControlStem(id) + "NavigationButton",
@@ -276,6 +279,7 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
     private readonly ConcurrentQueue<object> _probes = new();
     private readonly ConcurrentQueue<object> _startupProbes = new();
     private readonly TaskCompletionSource _firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _frameInputCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HashSet<string> _offeredPages = new(StringComparer.Ordinal);
     private MainWindow? _window;
     private string? _profile, _fixtureHash, _lastNavigation, _writeError, _renderError;
@@ -287,6 +291,13 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
     private volatile bool _shellRendered, _historicalRendered, _observationEnded;
     private int _disposed;
     private readonly string _harnessSha256, _productSha256;
+    private readonly bool _measureFrameInput = Environment.GetEnvironmentVariable("MEOWCHAN_STARTUP_FIRST_FRAME_K1") == "1";
+    private sealed record FrameInput(long Frame, long Queued, long? Dispatched = null,
+        long? FocusAndTextSet = null, long? EffectRendered = null, bool? Starting = null, bool? Accepted = null);
+    private sealed record StartupEnvironment(object Geometry, string Theme);
+    private FrameInput? _frameInput;
+    private TextBox? _frameInputControl;
+    private StartupEnvironment? _environment;
     internal Task FirstFrame => _firstFrame.Task;
     internal int? HttpAttempts { get; set; }
 
@@ -333,9 +344,13 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         lock (_writeLock) { _profile = profile; _fixtureHash = hash; }
     }
 
+    internal void CaptureEnvironment(MainWindow window) =>
+        Volatile.Write(ref _environment, new(Program.MeasurementGeometry(window), window.SessionHost.Config.Theme));
+
     internal void Attach(MainWindow window)
     {
         _window = window;
+        if (_measureFrameInput) _frameInputControl = Control<TextBox>("UrlInput");
         window.Opened += OnOpened;
         window.LayoutUpdated += OnLayoutUpdated;
         foreach (var page in Pages)
@@ -451,8 +466,10 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
             // The sink is thread-safe. The candidate flags were captured on the UI thread above.
             if (shell && !_shellRendered)
             {
+                long frame = Stopwatch.GetTimestamp();
                 _shellRendered = true;
-                _trace.Mark(StartupTimingPoint.ShellBatchRendered);
+                _trace.MarkAt(StartupTimingPoint.ShellBatchRendered, frame);
+                if (_measureFrameInput) QueueFrameInput(frame);
                 _firstFrame.TrySetResult();
             }
             if (historical && !_historicalRendered)
@@ -473,6 +490,63 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
     {
         Volatile.Write(ref _renderError, error.ToString());
         _firstFrame.TrySetException(error);
+    }
+
+    private void QueueFrameInput(long frame)
+    {
+        FrameInput sample = new(frame, Stopwatch.GetTimestamp());
+        Volatile.Write(ref _frameInput, sample);
+        Dispatcher.UIThread.Post(() => _ = ProbeFrameInputAsync(sample), DispatcherPriority.Input);
+    }
+
+    private async Task ProbeFrameInputAsync(FrameInput sample)
+    {
+        try
+        {
+            long dispatched = Stopwatch.GetTimestamp();
+            sample = sample with { Dispatched = dispatched, Starting = _window!.SessionHost.State == DesktopSessionState.Starting };
+            Volatile.Write(ref _frameInput, sample);
+            TextBox input = _frameInputControl!;
+            if (!input.IsEffectivelyEnabled || !input.Focus())
+            {
+                Volatile.Write(ref _frameInput, sample with { Accepted = false });
+                _frameInputCompleted.TrySetResult();
+                return;
+            }
+
+            input.Text = Draft;
+            try
+            {
+                sample = sample with { FocusAndTextSet = Stopwatch.GetTimestamp() };
+                Volatile.Write(ref _frameInput, sample);
+                bool accepted = HasDraft();
+                if (accepted && ElementComposition.GetElementVisual(_window!)?.Compositor is { } compositor)
+                {
+                    try
+                    {
+                        bool submittedEffect = false;
+                        var batch = compositor.RequestCompositionBatchCommitAsync();
+                        compositor.RequestCompositionUpdate(() => submittedEffect = HasDraft());
+                        long rendered = await RenderTimestampAsync(batch.Rendered);
+                        if (submittedEffect && HasDraft())
+                            sample = sample with { EffectRendered = rendered };
+                    }
+                    catch (TimeoutException) { }
+                }
+                Volatile.Write(ref _frameInput, sample with { Accepted = accepted && HasDraft() });
+
+                bool HasDraft() => input.IsEffectivelyVisible && input.Text == Draft && input.IsKeyboardFocusWithin;
+            }
+            finally { input.Text = string.Empty; }
+            _frameInputCompleted.TrySetResult();
+        }
+        catch (Exception error) { _frameInputCompleted.TrySetException(error); }
+
+        static async Task<long> RenderTimestampAsync(Task rendered)
+        {
+            await rendered.WaitAsync(ProbeRenderTimeout).ConfigureAwait(false);
+            return Stopwatch.GetTimestamp();
+        }
     }
 
     internal void EndStartupObservation()
@@ -500,24 +574,28 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
     internal async Task ProbeStartupNavigationAsync()
     {
         MainWindow window = _window!;
-        TextBox input = Control<TextBox>("UrlInput");
-        long submitted = Stopwatch.GetTimestamp();
-        bool starting = window.SessionHost.State == DesktopSessionState.Starting;
-        if (input.IsEffectivelyEnabled && input.Focus())
-        {
-            const string draft = "https://offline.invalid/draft";
-            input.Text = draft;
-            await ObserveStartupProbeAsync(MainWindow.WorkspacePage.Downloads, submitted, starting,
-                () => input.Text == draft && input.IsKeyboardFocusWithin);
-            input.Text = string.Empty;
-        }
+        // The paired legacy process keeps the original timing and never shares the draft/focus.
+        if (_measureFrameInput) await _frameInputCompleted.Task;
         else
-            RecordStartupProbe("Downloads", submitted, starting, rendered: false, accepted: false);
+        {
+            TextBox input = Control<TextBox>("UrlInput");
+            long submitted = Stopwatch.GetTimestamp();
+            bool starting = window.SessionHost.State == DesktopSessionState.Starting;
+            if (input.IsEffectivelyEnabled && input.Focus())
+            {
+                input.Text = Draft;
+                await ObserveStartupProbeAsync(MainWindow.WorkspacePage.Downloads, submitted, starting,
+                    () => input.Text == Draft && input.IsKeyboardFocusWithin);
+                input.Text = string.Empty;
+            }
+            else
+                RecordStartupProbe("Downloads", submitted, starting, rendered: false, accepted: false);
+        }
 
         foreach (var page in Pages.Where(page => page.Page != "Downloads"))
         {
-            submitted = Stopwatch.GetTimestamp();
-            starting = window.SessionHost.State == DesktopSessionState.Starting;
+            long submitted = Stopwatch.GetTimestamp();
+            bool starting = window.SessionHost.State == DesktopSessionState.Starting;
             Button button = Control<Button>(page.Button);
             if (button.IsEffectivelyEnabled && button.IsEffectivelyVisible)
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -543,7 +621,7 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         {
             try
             {
-                await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(TimeSpan.FromSeconds(1));
+                await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(ProbeRenderTimeout);
                 rendered = true;
             }
             catch (TimeoutException) { }
@@ -619,6 +697,8 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         lock (_writeLock)
         {
             PerformanceSnapshot diagnostics = _run.Snapshot();
+            FrameInput? input = Volatile.Read(ref _frameInput);
+            StartupEnvironment? environment = Volatile.Read(ref _environment);
             long?[] points = _trace.Snapshot();
             long? At(StartupTimingPoint point) => points[(int)point];
             double? Separation(StartupTimingPoint from, StartupTimingPoint to) =>
@@ -655,7 +735,19 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
                 processStartToManagedEntryMs = (_entryUtc - _processStartUtc).TotalMilliseconds,
                 clock = "milestones/separations use Stopwatch ticks; OS process-start UTC to managed-entry UTC is a separate wall-clock observation, not an exact monotonic mapping",
                 profile = _profile, warm = _reuse.Warm, profileReuse = _reuse, fixtureSha256 = _fixtureHash, harnessSha256 = _harnessSha256, productSha256 = _productSha256,
-                httpAttempts = HttpAttempts,
+                httpAttempts = HttpAttempts, geometry = environment?.Geometry, theme = environment?.Theme,
+                frameInput = input == null ? null : new
+                {
+                    frameFinishedTimestamp = input.Frame, probeQueuedTimestamp = input.Queued,
+                    probeDispatchedTimestamp = input.Dispatched, focusAndTextSetTimestamp = input.FocusAndTextSet,
+                    effectRenderedTimestamp = input.EffectRendered, starting = input.Starting, accepted = input.Accepted,
+                    frameToQueueMs = StartupTimingTrace.Milliseconds(input.Frame, input.Queued, Stopwatch.Frequency),
+                    queueToDispatchMs = StartupTimingTrace.Milliseconds(input.Queued, input.Dispatched, Stopwatch.Frequency),
+                    dispatchToFocusAndTextMs = StartupTimingTrace.Milliseconds(input.Dispatched, input.FocusAndTextSet, Stopwatch.Frequency),
+                    queueToFocusAndTextMs = StartupTimingTrace.Milliseconds(input.Queued, input.FocusAndTextSet, Stopwatch.Frequency),
+                    focusAndTextToRenderMs = StartupTimingTrace.Milliseconds(input.FocusAndTextSet, input.EffectRendered, Stopwatch.Frequency),
+                    frameToEffectMs = StartupTimingTrace.Milliseconds(input.Frame, input.EffectRendered, Stopwatch.Frequency)
+                },
                 nativeTray = "real Avalonia SetupTrayIcon, isolated DBus without a supplied StatusNotifier host; exporter availability is observed in the shell gate samples, not a host-desktop tray claim",
                 milestones,
                 separationsMs = new

@@ -396,12 +396,13 @@ internal static class MediaScaleBenchmark
             PerformanceDiagnostics.Record("benchmark.media.cold", "click-returned");
             page = window.MediaPageForTests ?? throw new InvalidOperationException("No media page.");
             int firstBatchEntries = 0;
-            double firstTileMs = await ObserveVisibleLayoutAsync(page.Grid, () =>
+            long firstTileAt = await ObserveVisibleLayoutAsync(page.Grid, () =>
             {
                 if (!RealizedPresentTiles(page).Any()) return false;
                 firstBatchEntries = page.Snapshot?.Entries.Count ?? 0;
                 return true;
-            }, startedAt, "benchmark.media.cold", "tile-visible", Long);
+            }, "benchmark.media.cold", "tile-visible", Long);
+            double firstTileMs = Stopwatch.GetElapsedTime(startedAt, firstTileAt).TotalMilliseconds;
             await UntilAsync(() => RealizedPresentTiles(page).Any(tile => tile.HasThumbnail), Long, "first decoded media tile");
             double firstThumbnailMs = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
             PerformanceDiagnostics.Record("benchmark.media.cold", "thumbnail-visible");
@@ -555,10 +556,11 @@ internal static class MediaScaleBenchmark
         return bounds is { Width: > 0, Height: > 0 };
     }
 
-    private static async Task<double> ObserveVisibleLayoutAsync(Control owner, Func<bool> visible, long startedAt,
+    private static async Task<long> ObserveVisibleLayoutAsync(Control owner, Func<bool> visible,
         string phase, string outcome, TimeSpan timeout)
     {
-        TaskCompletionSource<double> seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<long> seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        string predicatePhase = phase + "." + outcome + ".predicate";
         owner.LayoutUpdated += Observe;
         try
         {
@@ -573,10 +575,14 @@ internal static class MediaScaleBenchmark
 
         void Observe(object? sender, EventArgs e)
         {
-            if (seen.Task.IsCompleted || !visible()) return;
-            double elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+            if (seen.Task.IsCompleted) return;
+            bool isVisible;
+            using (PerformanceDiagnostics.Measure(predicatePhase))
+                isVisible = visible();
+            if (!isVisible) return;
+            long observedAt = Stopwatch.GetTimestamp();
             PerformanceDiagnostics.Record(phase, outcome);
-            seen.TrySetResult(elapsed);
+            seen.TrySetResult(observedAt);
         }
     }
 
@@ -751,10 +757,11 @@ internal static class MediaScaleBenchmark
         await recorder.StepAsync("5 archive index", "restart to archive list and media raster from disk", async () =>
         {
             restartStartedAt = Stopwatch.GetTimestamp();
-            var (archiveMs, mediaMs, fullIndexMs) = await RestartAsync(restartStartedAt, holdCacheBody: false);
-            return (null, new { archiveMs, mediaMs, fullIndexMs, targetMs = FirstViewBudgetMs,
-                archiveTargetMet = recorder.Budget("archiveRestartList", archiveMs < FirstViewBudgetMs),
-                mediaTargetMet = recorder.Budget("archiveRestartMedia", mediaMs < FirstViewBudgetMs) });
+            var measured = await RestartAsync(restartStartedAt, holdCacheBody: false);
+            return (null, new { archiveMs = measured.Archive.VisibleMs, mediaMs = measured.Media.VisibleMs,
+                fullIndexMs = measured.FullIndexMs, timing = measured, targetMs = FirstViewBudgetMs,
+                archiveTargetMet = recorder.Budget("archiveRestartList", measured.Archive.VisibleMs < FirstViewBudgetMs),
+                mediaTargetMet = recorder.Budget("archiveRestartMedia", measured.Media.VisibleMs < FirstViewBudgetMs) });
         });
         recorder.Note("cacheRestartMilestones", recorder.CacheMilestones(restartStartedAt));
 
@@ -762,11 +769,11 @@ internal static class MediaScaleBenchmark
         // the cache body and live catalog to verify what the prefix can show.
         await SettleAsync();
         long prefixProbeStartedAt = Stopwatch.GetTimestamp();
-        var (prefixArchiveMs, prefixMediaMs, prefixFullIndexMs) = await RestartAsync(prefixProbeStartedAt, holdCacheBody: true);
-        recorder.Note("cachePrefixProbe", new { archiveMs = prefixArchiveMs, mediaMs = prefixMediaMs,
-            fullIndexMs = prefixFullIndexMs, cache = recorder.CacheMilestones(prefixProbeStartedAt) });
+        var prefix = await RestartAsync(prefixProbeStartedAt, holdCacheBody: true);
+        recorder.Note("cachePrefixProbe", new { archiveMs = prefix.Archive.VisibleMs, mediaMs = prefix.Media.VisibleMs,
+            fullIndexMs = prefix.FullIndexMs, timing = prefix, cache = recorder.CacheMilestones(prefixProbeStartedAt) });
 
-        async Task<(double ArchiveMs, double MediaMs, double FullIndexMs)> RestartAsync(long startedAt, bool holdCacheBody)
+        async Task<CacheRestartTiming> RestartAsync(long startedAt, bool holdCacheBody)
         {
             using CancellationTokenSource windowLifetime = new();
             TaskCompletionSource releaseCatalog = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -783,6 +790,7 @@ internal static class MediaScaleBenchmark
             PerformanceDiagnostics.Record(phase, "start");
             ArchiveIndexSession restarted = BenchmarkIndex(profile, GatedOpen, windowLifetime.Token, beforeCacheBody: beforeBody);
             ArchivePage archive;
+            long archiveBuildAt = Stopwatch.GetTimestamp();
             using (PerformanceDiagnostics.Measure("benchmark.archive.restart.archive-page"))
             {
                 archive = new(GatedOpen, (_, _) => Task.CompletedTask, _ => { })
@@ -790,26 +798,49 @@ internal static class MediaScaleBenchmark
                     ArchiveIndex = restarted, IsReadable = true
                 };
             }
-            MediaPage media = new(GatedOpen, profileDirectory: profile) { ArchiveIndex = restarted };
+            double archiveBuildMs = Stopwatch.GetElapsedTime(archiveBuildAt).TotalMilliseconds;
+            MediaPage media;
+            long mediaBuildAt = Stopwatch.GetTimestamp();
+            using (PerformanceDiagnostics.Measure("benchmark.archive.restart.media-page"))
+                media = new(GatedOpen, profileDirectory: profile) { ArchiveIndex = restarted };
+            double mediaBuildMs = Stopwatch.GetElapsedTime(mediaBuildAt).TotalMilliseconds;
             Grid panes = new() { ColumnDefinitions = new ColumnDefinitions("*,*") };
             panes.Children.Add(archive);
             Grid.SetColumn(media, 1);
             panes.Children.Add(media);
             Window host = new() { Width = 1280, Height = 820, Content = panes, ShowInTaskbar = false };
+            ListBox archiveList = archive.FindControl<ListBox>("ArchiveThreads")!;
+            DataGrid archiveTable = archive.FindControl<DataGrid>("ArchiveThreadTable")!;
+            long? listBoundAt = null, tableBoundAt = null, mediaBoundAt = null;
+            archiveList.PropertyChanged += ObserveBinding;
+            archiveTable.PropertyChanged += ObserveBinding;
+            media.Grid.PropertyChanged += ObserveBinding;
             Task<double> fullIndex = ObserveFullIndexAsync();
             try
             {
+                long showAt = Stopwatch.GetTimestamp();
                 using (PerformanceDiagnostics.Measure("benchmark.archive.restart.host-show"))
                     host.Show(owner);
+                double showMs = Stopwatch.GetElapsedTime(showAt).TotalMilliseconds;
                 PerformanceDiagnostics.Record(phase, "activate");
-                Task list = archive.ActivateAsync();
-                Task raster = media.ActivateAsync();
-                Task<double> archiveShown = ObserveVisibleLayoutAsync(archive, () => archive.GetVisualDescendants()
+                long archiveActiveAt = Stopwatch.GetTimestamp();
+                Task list;
+                using (PerformanceDiagnostics.Measure(phase + ".archive-activate"))
+                    list = archive.ActivateAsync();
+                double archiveActivateMs = Stopwatch.GetElapsedTime(archiveActiveAt).TotalMilliseconds;
+                long mediaActiveAt = Stopwatch.GetTimestamp();
+                Task raster;
+                using (PerformanceDiagnostics.Measure(phase + ".media-activate"))
+                    raster = media.ActivateAsync();
+                double mediaActivateMs = Stopwatch.GetElapsedTime(mediaActiveAt).TotalMilliseconds;
+                Task<long> archiveShown = ObserveVisibleLayoutAsync(archive, () => archive.GetVisualDescendants()
                     .OfType<Control>().Any(row => row is ListBoxItem or DataGridRow && row.DataContext is ArchiveThreadRow
-                        && IsVisibleInWindow(row, host)), startedAt, phase, "archive-visible", Short);
-                Task<double> mediaShown = ObserveVisibleLayoutAsync(media.Grid, () => RealizedPresentTiles(media).Any(),
-                    startedAt, phase, "media-visible", Short);
-                double[] observed = await Task.WhenAll(archiveShown, mediaShown);
+                        && IsVisibleInWindow(row, host)), phase, "archive-visible", Short);
+                Task<long> mediaShown = ObserveVisibleLayoutAsync(media.Grid, () => RealizedPresentTiles(media).Any(),
+                    phase, "media-visible", Short);
+                long[] observed = await Task.WhenAll(archiveShown, mediaShown);
+                long? archiveBoundAt = archiveTable.IsVisible ? tableBoundAt : listBoundAt;
+                long? mediaFirstBoundAt = mediaBoundAt, listFirstBoundAt = listBoundAt, tableFirstBoundAt = tableBoundAt;
                 if (releaseBody != null)
                 {
                     if (fullIndex.IsCompleted || restarted.Current != null || media.Snapshot is not { Complete: false })
@@ -821,15 +852,42 @@ internal static class MediaScaleBenchmark
                 PerformanceDiagnostics.Record(phase, "live-catalog-released");
                 await Task.WhenAll(list, raster).WaitAsync(Long);
                 double fullIndexMs = await fullIndex.WaitAsync(Long);
-                return (observed[0], observed[1], fullIndexMs);
+                return new(archiveBuildMs, mediaBuildMs, Offset(showAt), showMs,
+                    Pane(archiveActiveAt, archiveActivateMs, archiveBoundAt, observed[0]),
+                    Pane(mediaActiveAt, mediaActivateMs, mediaFirstBoundAt, observed[1]),
+                    BindOffset(listFirstBoundAt), BindOffset(tableFirstBoundAt), fullIndexMs, Program.MeasurementGeometry(host));
             }
             finally
             {
+                archiveList.PropertyChanged -= ObserveBinding;
+                archiveTable.PropertyChanged -= ObserveBinding;
+                media.Grid.PropertyChanged -= ObserveBinding;
                 archive.EndLifetime(); media.EndLifetime(); host.Close();
                 windowLifetime.Cancel();
                 try { await restarted.DrainAsync(); }
                 catch (OperationCanceledException) { }
                 await ((Task)fullIndex).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
+            double Offset(long timestamp) => Stopwatch.GetElapsedTime(startedAt, timestamp).TotalMilliseconds;
+            double? BindOffset(long? timestamp) => timestamp is { } bound ? Offset(bound) : null;
+
+            CachePaneTiming Pane(long activeAt, double activateMs, long? boundAt, long visibleAt) =>
+                new(Offset(activeAt), activateMs, BindOffset(boundAt), Offset(visibleAt),
+                    Stopwatch.GetElapsedTime(activeAt, visibleAt).TotalMilliseconds);
+
+            void ObserveBinding(object? sender, AvaloniaPropertyChangedEventArgs change)
+            {
+                // Record the first nonempty source for each presentation while the live catalog is gated.
+                if (change.Property == DataGrid.ItemsSourceProperty || change.Property == ItemsControl.ItemsSourceProperty)
+                {
+                    if (sender == archiveList && change.NewValue is ArchiveThreadRow[] { Length: > 0 })
+                        listBoundAt ??= Stopwatch.GetTimestamp();
+                    else if (sender == archiveTable && change.NewValue is ArchiveThreadRow[] { Length: > 0 })
+                        tableBoundAt ??= Stopwatch.GetTimestamp();
+                    else if (sender == media.Grid && change.NewValue is MediaLibraryTileRow[] { Length: > 0 })
+                        mediaBoundAt ??= Stopwatch.GetTimestamp();
+                }
             }
 
             async Task<double> ObserveFullIndexAsync()
@@ -1114,9 +1172,17 @@ internal static class MediaScaleBenchmark
     internal sealed record DiagnosticSummary(int Count, double TotalMs, double MaxMs, int CpuSamples, double? CpuMs);
     internal sealed record TimingMark(string Phase, string Outcome, double OffsetMs, int Thread, long Request, long Revision, long Epoch, long Value);
     internal sealed record UiPingSecond(int Second, int Answers, double MaxLagMs);
+    internal sealed record UiPingTimeline(long StartedAt, long EndedAt, long LongestGapStartedAt,
+        long LongestGapEndedAt, UiPingSample[] Samples);
     internal sealed record StepResult(string Phase, string Step, double WallMs, double? SyncMs, double? UiMaxGapMs, double? UiP95LagMs,
         double? UiMaxLagMs, int Pings, int PingsDropped, double RssMiB, double PeakRssMiB, int Gen2, double AllocatedMiB,
-        IReadOnlyDictionary<string, DiagnosticSummary> Diagnostics, object? Details, IReadOnlyList<UiPingSecond>? UiPingSeries);
+        IReadOnlyDictionary<string, DiagnosticSummary> Diagnostics, object? Details, IReadOnlyList<UiPingSecond>? UiPingSeries,
+        UiPingTimeline? UiPingTimeline);
+    private sealed record CachePaneTiming(double ActivatedMs, double ActivationSyncMs, double? FirstBindingMs,
+        double VisibleMs, double ActivationToVisibleMs);
+    private sealed record CacheRestartTiming(double ArchivePageBuildMs, double MediaPageBuildMs, double WindowShowStartedMs,
+        double WindowShowMs, CachePaneTiming Archive, CachePaneTiming Media, double? ArchiveListFirstBindingMs,
+        double? ArchiveTableFirstBindingMs, double FullIndexMs, object Geometry);
 
     private sealed class Recorder : IDisposable
     {
@@ -1232,9 +1298,13 @@ internal static class MediaScaleBenchmark
             }
             if (!probeActive && (pings.Length != 0 || pingsDropped != 0))
                 throw new InvalidOperationException("The parked probe answered pings during the idle window.");
-            long previous = start, gap = 0;
-            foreach (UiPingSample ping in pings) { gap = Math.Max(gap, ping.ExecutedAt - previous); previous = ping.ExecutedAt; }
-            gap = Math.Max(gap, end - previous);
+            long previous = start, gapStart = start, gapEnd = start;
+            foreach (UiPingSample ping in pings)
+            {
+                RecordGap(ping.ExecutedAt);
+                previous = ping.ExecutedAt;
+            }
+            RecordGap(end);
             double[] lags = pings.Select(ping => ping.LagMilliseconds).Order().ToArray();
             double peak = Proc("VmHWM") / 1024.0;
             _peakMiB = Math.Max(_peakMiB, peak);
@@ -1246,13 +1316,21 @@ internal static class MediaScaleBenchmark
                     .Select(second => new UiPingSecond(second.Key, second.Count(), second.Max(ping => ping.LagMilliseconds))).ToArray()
                 : null;
             StepResult result = new(phase, step, Stopwatch.GetElapsedTime(start, end).TotalMilliseconds, sync,
-                probeActive ? gap * 1000.0 / Stopwatch.Frequency : null,
+                probeActive ? (gapEnd - gapStart) * 1000.0 / Stopwatch.Frequency : null,
                 probeActive ? (lags.Length == 0 ? 0 : lags[Math.Max(0, (int)Math.Ceiling(lags.Length * .95) - 1)]) : null,
                 probeActive ? (lags.Length == 0 ? 0 : lags[^1]) : null, pings.Length, pingsDropped,
                 Proc("VmRSS") / 1024.0, peak, GC.CollectionCount(2) - gen2,
-                (GC.GetTotalAllocatedBytes(precise: false) - allocated) / 1048576.0, diagnostics, details, pingSeries);
+                (GC.GetTotalAllocatedBytes(precise: false) - allocated) / 1048576.0, diagnostics, details, pingSeries,
+                _tier == MediaScaleTier.R25 && probeActive ? new(start, end, gapStart, gapEnd, pings) : null);
             _steps.Add(result);
-            Console.WriteLine("SMOKE media-scale step " + JsonSerializer.Serialize(result));
+            Console.WriteLine("SMOKE media-scale step " + JsonSerializer.Serialize(result with { UiPingTimeline = null }));
+
+            void RecordGap(long until)
+            {
+                if (until - previous <= gapEnd - gapStart) return;
+                gapStart = previous;
+                gapEnd = until;
+            }
         }
 
         private static DiagnosticSummary SummarizePhase(IEnumerable<PerformanceEvent> events)
@@ -1330,13 +1408,15 @@ internal static class MediaScaleBenchmark
                     Stopwatch.GetElapsedTime(trace.StartedAt, item.Timestamp).TotalMilliseconds, item.Thread,
                     item.Request, item.Revision, item.Epoch, item.Value)).ToArray()
                 : null;
+            Window? mainWindow = (Application.Current?.ApplicationLifetime as
+                Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             object report = new
             {
                 benchmark = "media-scale", tier = tier.Name, at = DateTimeOffset.UtcNow, loadAverageAtStart = _loadAtStart, loadAverageAtEnd = LoadAverage(),
                 processors = Environment.ProcessorCount, runtime = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
                 configuration = typeof(App).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration,
-                serverGc = System.Runtime.GCSettings.IsServerGC, renderScaling = (Application.Current?.ApplicationLifetime as
-                    Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow?.RenderScaling,
+                serverGc = System.Runtime.GCSettings.IsServerGC, renderScaling = mainWindow?.RenderScaling,
+                geometry = mainWindow == null ? null : Program.MeasurementGeometry(mainWindow), sourceHash = trace.SourceHash,
                 peakResettable = _peakResettable, seedMs = seedMilliseconds, fixture, notes = _notes, probe = _probe.Summarize(),
                 probeIntervalMs = _probeIntervalMs, stepPingCapacity = _stepPingCapacity, diagnosticsCapacity = _diagnosticsCapacity,
                 budgets = _budgets, budgetFailures, budgetsMet = budgetFailures.Length == 0,
