@@ -100,19 +100,29 @@ internal sealed class BooruTilePanel : Panel
 
     internal static readonly StyledProperty<double> MinimumColumnWidthProperty =
         AvaloniaProperty.Register<BooruTilePanel, double>(nameof(MinimumColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
+    internal static readonly StyledProperty<double> ViewportHeightProperty =
+        AvaloniaProperty.Register<BooruTilePanel, double>(nameof(ViewportHeight));
 
     /// <summary>The width that determines how many columns fit. A single column can shrink to fit a narrower surface.</summary>
     internal double MinimumColumnWidth { get => GetValue(MinimumColumnWidthProperty); set => SetValue(MinimumColumnWidthProperty, value); }
 
     /// <summary>A full results page with several tiles also fills the width when all tiles fit in one row.</summary>
     internal bool FillSingleRow { get; init; }
+    internal double ViewportHeight { get => GetValue(ViewportHeightProperty); set => SetValue(ViewportHeightProperty, value); }
+    internal int MeasuredRows { get; private set; }
 
-    static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(MinimumColumnWidthProperty);
+    static BooruTilePanel() => AffectsMeasure<BooruTilePanel>(MinimumColumnWidthProperty, ViewportHeightProperty);
 
     protected override Size MeasureOverride(Size availableSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
         _measuredWidth = double.IsFinite(availableSize.Width) ? availableSize.Width : MinimumColumnWidth;
+        int count = Children.Count;
+        int columns = BooruTileMetrics.Columns(_measuredWidth, MinimumColumnWidth);
+        MeasuredRows = count == 0 ? 0 : (count - 1) / columns + 1;
+        // Pick the first balanced layout that reaches the bottom of the viewport. The last row may scroll.
+        double height = double.IsFinite(ViewportHeight) ? ViewportHeight : 0;
+        while (MeasuredRows < count && RowsHeight(count, MeasuredRows, columns) < height) MeasuredRows++;
         return new Size(_measuredWidth, LayoutTiles(_measuredWidth, arrange: false));
     }
 
@@ -125,13 +135,30 @@ internal sealed class BooruTilePanel : Panel
         return finalSize;
     }
 
+    private double RowsHeight(int count, int rows, int columns)
+    {
+        int shortRow = count / rows;
+        int longRows = count % rows;
+        if (rows == 1) return TileEdge(_measuredWidth, SingleRowSlots(count, columns));
+        return (rows - longRows) * TileEdge(_measuredWidth, shortRow)
+            + longRows * TileEdge(_measuredWidth, shortRow + 1) + (rows - 1) * BooruTileMetrics.Spacing;
+    }
+
+    private int SingleRowSlots(int count, int columns) => FillSingleRow && count > 1 ? count : columns;
+
+    private double TileEdge(double width, int slots)
+    {
+        double edge = Math.Max(0, (width + BooruTileMetrics.Spacing) / slots - BooruTileMetrics.Spacing);
+        // Keep a lone tile in a row from stretching into a viewport-wide square.
+        return slots == 1 ? Math.Min(edge, MinimumColumnWidth * MaximumColumnWidthFactor) : edge;
+    }
+
     private double LayoutTiles(double width, bool arrange, double scale = 1)
     {
         int count = Children.Count;
-        if (count == 0) return 0;
+        int rows = MeasuredRows;
+        if (rows == 0) return 0;
         const double spacing = BooruTileMetrics.Spacing;
-        int columns = BooruTileMetrics.Columns(width, MinimumColumnWidth);
-        int rows = (count - 1) / columns + 1;
         int tilesPerRow = count / rows;
         int longerRows = count % rows;
         double top = 0;
@@ -140,8 +167,8 @@ internal sealed class BooruTilePanel : Panel
         {
             int tiles = tilesPerRow + (row < longerRows ? 1 : 0);
             // Sparse pages and single hits keep the usual tile size when they form one row.
-            int slots = rows == 1 && (!FillSingleRow || count == 1) ? columns : tiles;
-            double edge = Math.Min((width - spacing * (slots - 1)) / slots, MinimumColumnWidth * MaximumColumnWidthFactor);
+            int slots = rows == 1 ? SingleRowSlots(count, BooruTileMetrics.Columns(width, MinimumColumnWidth)) : tiles;
+            double edge = TileEdge(width, slots);
             for (int column = 0; column < tiles; column++, index++)
             {
                 Control child = Children[index];
@@ -206,8 +233,9 @@ internal sealed partial class BooruWorkbenchView
     private BooruTilePanel? _tiles;
     private readonly TileHoverPreview _tileHoverPreview = new();
     private TopLevel? _gridPreviewScaleOwner;
-    private (double Width, double Scale, int BudgetMiB)? _gridPreviewLayout;
+    private (double Width, int Rows, double Scale, int BudgetMiB)? _gridPreviewLayout;
     private IDisposable? _gridPreviewResize;
+    private bool _gridViewportUpdateQueued;
     private bool _syncingView;
 
     internal void ConfigureTileHoverPreview(bool enabled, int delayMilliseconds = Config.TileHoverDelayMillisecondsDefault,
@@ -398,6 +426,7 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruTiles",
             MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize),
+            ViewportHeight = _resultScroll.Viewport.Height,
             FillSingleRow = view.Rows.Length >= view.PagerLimits.PostsPerPage
         };
         // The size keys and Ctrl+wheel answer only over these tiles (the handlers sit on the panel, which is made again with every rebuild).
@@ -415,6 +444,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void AttachGridPreviewLayout()
     {
+        _resultScroll.PropertyChanged += OnGridViewportChanged;
         LayoutUpdated += OnGridPreviewLayoutChanged;
         _gridPreviewScaleOwner = TopLevel.GetTopLevel(this);
         if (_gridPreviewScaleOwner is not null) _gridPreviewScaleOwner.ScalingChanged += OnGridPreviewLayoutChanged;
@@ -422,10 +452,25 @@ internal sealed partial class BooruWorkbenchView
 
     private void DetachGridPreviewLayout()
     {
+        _resultScroll.PropertyChanged -= OnGridViewportChanged;
         LayoutUpdated -= OnGridPreviewLayoutChanged;
         if (_gridPreviewScaleOwner is not null) _gridPreviewScaleOwner.ScalingChanged -= OnGridPreviewLayoutChanged;
         _gridPreviewScaleOwner = null;
         ResetGridPreviewLayout();
+    }
+
+    private void OnGridViewportChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != ScrollViewer.ViewportProperty || _tiles is not { } tiles || _gridViewportUpdateQueued
+            || tiles.ViewportHeight == _resultScroll.Viewport.Height) return;
+        // The fixed vertical scrollbar gutter keeps the viewport independent of the tile extent.
+        // Apply its height after layout and coalesce consecutive notifications into one remeasure.
+        _gridViewportUpdateQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _gridViewportUpdateQueued = false;
+            if (!_closed && _attached && _tiles is { } current) current.ViewportHeight = _resultScroll.Viewport.Height;
+        }, DispatcherPriority.Loaded);
     }
 
     private void ResetGridPreviewLayout()
@@ -438,7 +483,7 @@ internal sealed partial class BooruWorkbenchView
     private void OnGridPreviewLayoutChanged(object? sender, EventArgs e)
     {
         if (_closed || _tiles is not { IsArrangeValid: true, Bounds.Width: > 0 } tiles) return;
-        var layout = (Width: tiles.Bounds.Width, Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
+        var layout = (Width: tiles.Bounds.Width, Rows: tiles.MeasuredRows, Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
             BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB);
         if (_gridPreviewLayout == layout) return;
         bool firstLayout = _gridPreviewLayout is null;
@@ -449,7 +494,7 @@ internal sealed partial class BooruWorkbenchView
             return;
         }
 
-        // Keep the existing bitmaps while a window or splitter drag changes the tile widths.
+        // Keep the existing bitmaps while a window or splitter drag changes the tile sizes.
         _gridPreviewResize?.Dispose();
         _gridPreviewResize = DispatcherTimer.RunOnce(() =>
         {
