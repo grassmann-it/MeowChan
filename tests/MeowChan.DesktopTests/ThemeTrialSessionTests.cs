@@ -8,6 +8,7 @@ namespace MeowChan.DesktopTests;
 
 // TH5: "Try in window" of the colour dialog. Fake callbacks record draft scheduling without a window.
 // A runtime resource dictionary also verifies both the editable palette and the fixed app preset on restore.
+[Collection("Theme runtime")]
 public sealed class ThemeTrialSessionTests
 {
     private static Color C(string hex) => ThemeCustomization.ParseHex(hex);
@@ -265,14 +266,16 @@ public sealed class ThemeTrialSessionTests
     [Theory]
     [InlineData("Dark", true)]
     [InlineData("Sepia", false)]
-    public void ClosingOrSwitchingOffRestoresTheThemeChoiceAndTheSavedReaderColors(string preference, bool darkFirst)
+    public void ClosingOrSwitchingOffRestoresTheThemeChoiceAndTheSavedReaderColors(
+        string preference, bool darkFirst) => BooruComponentDispatcher.Run(() =>
     {
         ThemeTokenTheme initial = darkFirst ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
         ThemeTokenTheme other = darkFirst ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
-        ThemeColorOverrides saved = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, C("#6DC793"));
+        Color savedAccent = C("#6DC793");
+        ThemeColorOverrides saved = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, savedAccent);
         var resources = new ResourceDictionary();
         var runtime = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
-        runtime.ApplyOverrides(saved);
+        Assert.True(runtime.ApplyOverrides(saved).Accepted);
         ThemeVariant preset = ThemePreference.Variant(preference), shown = preset;
         ThemeConfiguratorModel model = Model(saved);
         Clock clock = new();
@@ -285,17 +288,19 @@ public sealed class ThemeTrialSessionTests
         }
 
         Color restored = ReadLink(preset);
-        Color savedDark = ReadLink(ThemeVariant.Dark);
+        Assert.Equal(savedAccent, ReadLink(ThemeVariant.Dark));
         session.SetVariant(initial);
         session.SetOn(true);
         Assert.Equal(ThemeRuntime.Variant(initial), shown);
         session.SetOn(false); // The previous palette must return even when there was no dirty draft.
         Assert.Equal(preset, shown);
         Assert.Equal(restored, ReadLink(shown));
+        Assert.Equal(savedAccent, ReadLink(ThemeVariant.Dark));
 
         Color dark = C("#70C896"), light = C("#1C5C36");
         model.SetRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, dark);
         model.SetRole(ThemeTokenTheme.Light, ThemeUserColors.Accent, light);
+        Assert.Null(model.Block);
         session.SetOn(true);
         Assert.Equal(initial == ThemeTokenTheme.Dark ? dark : light, ReadLink(shown));
         session.SetVariant(other);
@@ -304,21 +309,25 @@ public sealed class ThemeTrialSessionTests
         Assert.Equal(other == ThemeTokenTheme.Dark ? dark : light, ReadLink(shown));
 
         model.SetRole(ThemeTokenTheme.Dark, ThemeUserColors.Text, WeakText(model));
+        Assert.NotNull(model.Block);
         session.SetVariant(initial);
         clock.Fire();
         Assert.Equal(ThemeRuntime.Variant(other), shown); // A rejected draft cannot advance the trial.
+        Assert.Equal(other == ThemeTokenTheme.Dark ? dark : light, ReadLink(shown));
         model.ResetRole(ThemeTokenTheme.Dark, ThemeUserColors.Text);
         session.DraftChanged();
         Assert.Equal(ThemeRuntime.Variant(initial), shown);
         session.SetVariant(other); // Still queued when Cancel closes the dialog.
+        Assert.True(session.HasPending);
         session.Close();
         Assert.Equal(preset, shown);
         Assert.Equal(restored, ReadLink(shown));
-        Assert.Equal(savedDark, ReadLink(ThemeVariant.Dark));
+        Assert.Equal(savedAccent, ReadLink(ThemeVariant.Dark));
         Assert.False(session.HasPending || clock.IsArmed);
         clock.Fire();
         Assert.Equal(preset, shown);
-    }
+        Assert.Equal(restored, ReadLink(shown));
+    });
 
     private static string Root(string path, [System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../..", path));

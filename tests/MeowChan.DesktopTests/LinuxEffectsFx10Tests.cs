@@ -45,6 +45,8 @@ public sealed class LinuxEffectsFx10Tests : IDisposable
     [InlineData("XDG_CURRENT_DESKTOP", "wayfire", ExpectedWayfire, "CompositorRule", "Transparent", false, false)]
     [InlineData("XDG_CURRENT_DESKTOP", "ubuntu:GNOME", ExpectedGnome, "None", "None", false, true)]
     [InlineData("XDG_SESSION_DESKTOP", "gnome", ExpectedGnome, "None", "None", false, true)]
+    [InlineData("DESKTOP_SESSION", "picom", ExpectedPicom, "CompositorRule", "Transparent", false, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "unrecognized", "Unknown", "None", "None", false, false)]
     public void EnvironmentVariablesDetectCompositorAndBlurCapabilities(
         string variable,
         string value,
@@ -54,19 +56,25 @@ public sealed class LinuxEffectsFx10Tests : IDisposable
         bool expectedAutoAllowed,
         bool expectedWarning)
     {
-        var kind = Enum.Parse<MeowChan.Desktop.LinuxCompositorKind>(expectedKind, ignoreCase: true);
-        var blur = Enum.Parse<MeowChan.Desktop.LinuxBlurSupport>(expectedBlur, ignoreCase: true);
-        var optIn = Enum.Parse<Avalonia.Controls.WindowTransparencyLevel>(expectedOptIn, ignoreCase: true);
+        var kind = Enum.Parse<LinuxCompositorKind>(expectedKind);
+        var blur = Enum.Parse<LinuxBlurSupport>(expectedBlur);
+        WindowTransparencyLevel optIn = expectedOptIn switch
+        {
+            "Blur" => WindowTransparencyLevel.Blur,
+            "Transparent" => WindowTransparencyLevel.Transparent,
+            "None" => WindowTransparencyLevel.None,
+            _ => throw new ArgumentOutOfRangeException(nameof(expectedOptIn), expectedOptIn, null)
+        };
 
-        MeowChan.Desktop.LinuxCompositorInfo info = LinuxCompositor.DetectLinux(key => key == variable ? value : null);
+        LinuxCompositorInfo info = LinuxCompositor.DetectLinux(key => key == variable ? value : null);
 
         Assert.Equal(kind, info.Kind);
         Assert.Equal(blur, info.BlurSupport);
         Assert.Equal(optIn, info.RecommendedOptInLevel);
         Assert.Equal(expectedAutoAllowed, info.AllowsAutoTransparency);
         Assert.Equal(expectedWarning, info.HasNoBlurWarning);
-        Assert.Equal(kind == MeowChan.Desktop.LinuxCompositorKind.KWin, info.SupportsNativeBlur);
-        Assert.Equal(blur == MeowChan.Desktop.LinuxBlurSupport.CompositorRule, info.SupportsCompositorRuleBlur);
+        Assert.Equal(blur == LinuxBlurSupport.NativeBlurBehind, info.SupportsNativeBlur);
+        Assert.Equal(blur == LinuxBlurSupport.CompositorRule, info.SupportsCompositorRuleBlur);
     }
 
     [Fact]
@@ -127,35 +135,25 @@ public sealed class LinuxEffectsFx10Tests : IDisposable
         Assert.Equal(LinuxCompositorKind.Unknown, thrown.Kind);
     }
 
-    // Internal type resolved from public name string via a case-mapping helper – avoids leaking internals.
-    private static MeowChan.Desktop.LinuxCompositorKind ResolveKind(string name) => name.ToLowerInvariant() switch
-    {
-        "kwin" => MeowChan.Desktop.LinuxCompositorKind.KWin,
-        "hyprland" => MeowChan.Desktop.LinuxCompositorKind.Hyprland,
-        "sway" => MeowChan.Desktop.LinuxCompositorKind.Sway,
-        "niri" => MeowChan.Desktop.LinuxCompositorKind.Niri,
-        "wayfire" => MeowChan.Desktop.LinuxCompositorKind.Wayfire,
-        "picom" => MeowChan.Desktop.LinuxCompositorKind.Picom,
-        "gnome" => MeowChan.Desktop.LinuxCompositorKind.Gnome,
-        "unknown" => MeowChan.Desktop.LinuxCompositorKind.Unknown,
-        _ => throw new ArgumentException("Unknown compositor kind name: " + name, nameof(name))
-    };
-
     [Theory]
-    [InlineData(ExpectedKWin, "native blur-behind")]
-    [InlineData(ExpectedHyprland, "Transparent + compositor rule")]
-    [InlineData(ExpectedPicom, "Transparent + compositor rule")]
-    [InlineData(ExpectedGnome, "no blur warning")]
-    public void PlatformDiagnosticsCompositorEntryIsInformationalAndNamesPolicy(string kindName, string expectedFragment)
+    [InlineData(ExpectedKWin, "KWin", "native blur-behind (_KDE_NET_WM_BLUR_BEHIND_REGION)", "Blur", "yes")]
+    [InlineData(ExpectedHyprland, "Hyprland", "Transparent + compositor rule", "Transparent", "no")]
+    [InlineData(ExpectedPicom, "picom", "Transparent + compositor rule", "Transparent", "no")]
+    [InlineData(ExpectedGnome, "GNOME", "no blur on X11/XWayland (warning)", "None", "no")]
+    public void PlatformDiagnosticsCompositorEntryIsInformationalAndNamesPolicy(string kindName, string displayName,
+        string expectedPolicy, string expectedOptIn, string expectedAutomatic)
     {
-        var kind = ResolveKind(kindName);
+        var kind = Enum.Parse<LinuxCompositorKind>(kindName);
         DiagnosticEntry entry = PlatformDiagnostics.CompositorEntry(LinuxCompositor.Info(kind, "test"));
         Assert.Equal(PlatformDiagnostics.CompositorKey, entry.Key);
         Assert.Equal(DiagnosticKind.Information, entry.Kind);
         Assert.False(entry.IsProblem);
         Assert.Null(entry.Target);
-        Assert.Contains(expectedFragment, entry.Summary, StringComparison.Ordinal);
+        Assert.Equal($"Linux compositor: {displayName} ({expectedPolicy})", entry.Summary);
+        Assert.Contains("Detection source: test", entry.Details, StringComparison.Ordinal);
         Assert.Contains("WM_CLASS: MeowChan", entry.Details, StringComparison.Ordinal);
+        Assert.Contains($"Recommended opt-in level: {expectedOptIn}; auto-transparency allowed: {expectedAutomatic}",
+            entry.Details, StringComparison.Ordinal);
         Assert.Contains("remain opaque", entry.Details, StringComparison.Ordinal);
     }
 

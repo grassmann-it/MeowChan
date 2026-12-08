@@ -1,11 +1,14 @@
 using System.Runtime.CompilerServices;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
-// Pure helper/source-contract checks: no windows, host, profile or media access.
 [Collection("Localization")]
 public sealed class LegacyRatingLocalizationTests : IDisposable
 {
@@ -68,20 +71,46 @@ public sealed class LegacyRatingLocalizationTests : IDisposable
     }
 
     [Fact]
-    public void ArchivePresentationUsesExistingLocalizedHelpers()
+    public void ArchivePresentationUsesExistingLocalizedHelpers() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string directory = Path.GetTempPath();
+        var asset = new MediaAssetReference("rated", "image", "original", "rated.png", Path.Combine(directory, "rated.png"),
+            3, new string('a', 64), "https://offline.invalid/rated.png", OriginalFileName: "rated.png", IsCurrent: true);
+        var row = new ArchiveAssetRow(new MediaAssetSnapshot(directory, MediaManifestStatus.Available, 1, "fixture", [asset]), asset);
+        row.UpdateRating(4, unavailable: false);
+        var tileView = new ArchiveMediaTileView { DataContext = row, ThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null) };
+        var window = new Window { Width = 480, Height = 360, Content = tileView };
+        try
+        {
+            window.Show();
+            Assert.Same(window, TopLevel.GetTopLevel(tileView.RatingCaption));
+            Assert.Equal("4 of 5", row.RatingLabel);
+            Assert.Equal("Rating: 4 of 5", tileView.RatingCaption.Text);
+            Assert.Equal("Rating: 4 of 5", AutomationProperties.GetName(tileView.RatingCaption));
+
+            Texts.SetLanguage("de");
+            tileView.RefreshRating();
+            Assert.Same(row, tileView.DataContext);
+            Assert.Equal(4, row.Rating);
+            Assert.Equal("4 von 5", row.RatingLabel);
+            Assert.Equal("Bewertung: 4 von 5", tileView.RatingCaption.Text);
+            Assert.Equal("Bewertung: 4 von 5", AutomationProperties.GetName(tileView.RatingCaption));
+        }
+        finally { window.Close(); }
+
         string tile = ReadSource("ArchiveMediaTileView.cs");
         Assert.Contains("MediaRatingText.AccessibleValue(row.RatingLabel)", tile);
         Assert.DoesNotContain("MediaRatingText.Label + \": \"", tile);
-        string row = ReadSource("ArchivePresentation.cs");
-        Assert.Contains("MediaRatingText.LocalizedValue(Rating)", row);
+        string presentation = ReadSource("ArchivePresentation.cs");
+        Assert.Contains("MediaRatingText.LocalizedValue(Rating)", presentation);
         string archive = ReadSource("Views/Archive/ArchivePage.Ratings.cs");
         Assert.Contains("MediaRatingText.LocalizedValue(null)", archive);
         Assert.Contains(".Columns[3].Header = MediaRatingText.LocalizedLabel;", archive);
-        // Provider errors stay plain text, not catalog keys or format templates.
-        Assert.Contains("_mediaRatingError = error.Message;", archive);
+        Assert.Contains("return new(ArchiveRatingSnapshot.Empty.Values, error.Message);", archive);
+        Assert.Contains("_mediaRatingError = ratings.Error;", archive);
         Assert.Contains("ArchiveRatingStatus.Text = _mediaRatingError;", archive);
-    }
+    });
 
     private static string ReadSource(string relative, [CallerFilePath] string path = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../../Desktop", relative)));
