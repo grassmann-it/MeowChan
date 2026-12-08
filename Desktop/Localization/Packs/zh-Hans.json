@@ -8356,6 +8356,12 @@
     "settings.platform.systemAccent.source.portal": "桌面设置（门户）",
     "settings.platform.systemFont": "使用系统字体",
     "settings.platform.systemFont.hint": "使用你系统的界面字体，而不是内置的 Inter。缺少的字符仍由 Inter 补充；阅读文本仍使用 Noto Sans。",
-    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个"
+    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个",
+    "warmstart.cacheLimit": "快速启动文件",
+    "warmstart.cacheLimitHint": "每个配置文件可用的磁盘空间。默认值为 {0} MiB，范围为 {1}–{2} MiB。设为 0 可清空并关闭缓存。",
+    "warmstart.sectionLimit": "每页快速启动数据",
+    "warmstart.sectionLimitHint": "单个页面所保存数据的最大大小。默认值为 {0} KiB，范围为 {1}–{2} KiB。",
+    "warmstart.memoryLimit": "内存中的快速启动模型",
+    "warmstart.memoryLimitHint": "每个配置文件用于快速启动模型的内存。默认值为 {0} MiB，范围为 {1}–{2} MiB。"
   }
 }

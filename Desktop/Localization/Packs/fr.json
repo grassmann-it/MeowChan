@@ -8498,6 +8498,12 @@
     "settings.platform.systemAccent.source.macos": "les réglages système de macOS",
     "settings.platform.systemAccent.source.portal": "les paramètres du bureau (portail)",
     "settings.platform.systemFont": "Utiliser la police du système",
-    "settings.platform.systemFont.hint": "Utilise la police d’interface de votre système au lieu d’Inter, fournie avec l’application. Inter reste en secours pour les caractères manquants ; le texte de lecture reste en Noto Sans."
+    "settings.platform.systemFont.hint": "Utilise la police d’interface de votre système au lieu d’Inter, fournie avec l’application. Inter reste en secours pour les caractères manquants ; le texte de lecture reste en Noto Sans.",
+    "warmstart.cacheLimit": "Fichiers de démarrage rapide",
+    "warmstart.cacheLimitHint": "Espace disque par profil. Valeur par défaut de {0} MiB. Plage de {1} à {2} MiB. Saisissez 0 pour vider et désactiver le cache.",
+    "warmstart.sectionLimit": "Données de démarrage rapide par page",
+    "warmstart.sectionLimitHint": "Taille maximale des données enregistrées pour une page. Valeur par défaut de {0} KiB. Plage de {1} à {2} KiB.",
+    "warmstart.memoryLimit": "Modèles de démarrage rapide en mémoire",
+    "warmstart.memoryLimitHint": "Mémoire consacrée aux modèles de démarrage rapide par profil. Valeur par défaut de {0} MiB. Plage de {1} à {2} MiB."
   }
 }

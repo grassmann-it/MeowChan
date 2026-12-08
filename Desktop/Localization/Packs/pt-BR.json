@@ -8504,6 +8504,12 @@
     "settings.platform.systemAccent.source.macos": "as configurações do sistema do macOS",
     "settings.platform.systemAccent.source.portal": "as configurações da área de trabalho (portal)",
     "settings.platform.systemFont": "Usar a fonte do sistema",
-    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans."
+    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans.",
+    "warmstart.cacheLimit": "Arquivos de início rápido",
+    "warmstart.cacheLimitHint": "Espaço em disco por perfil. Valor padrão de {0} MiB. Faixa de {1} a {2} MiB. Defina como 0 para limpar e desativar o cache.",
+    "warmstart.sectionLimit": "Dados de início rápido por página",
+    "warmstart.sectionLimitHint": "Tamanho máximo dos dados salvos de uma página. Valor padrão de {0} KiB. Faixa de {1} a {2} KiB.",
+    "warmstart.memoryLimit": "Modelos de início rápido na memória",
+    "warmstart.memoryLimitHint": "Memória para os modelos de início rápido por perfil. Valor padrão de {0} MiB. Faixa de {1} a {2} MiB."
   }
 }

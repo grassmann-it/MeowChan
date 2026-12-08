@@ -8577,6 +8577,12 @@
     "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
     "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
     "settings.platform.systemFont": "Użyj czcionki systemowej",
-    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans.",
+    "warmstart.cacheLimit": "Pliki szybkiego uruchamiania",
+    "warmstart.cacheLimitHint": "Miejsce na dysku na profil. Wartość domyślna {0} MiB. Zakres {1}–{2} MiB. Ustaw 0, aby wyczyścić i wyłączyć pamięć podręczną.",
+    "warmstart.sectionLimit": "Dane szybkiego uruchamiania na stronę",
+    "warmstart.sectionLimitHint": "Maksymalny rozmiar danych zapisanych dla jednej strony. Wartość domyślna {0} KiB. Zakres {1}–{2} KiB.",
+    "warmstart.memoryLimit": "Modele szybkiego uruchamiania w pamięci",
+    "warmstart.memoryLimitHint": "Pamięć na modele szybkiego uruchamiania na profil. Wartość domyślna {0} MiB. Zakres {1}–{2} MiB."
   }
 }

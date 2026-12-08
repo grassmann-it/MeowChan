@@ -8577,6 +8577,12 @@
     "settings.platform.systemAccent.source.macos": "systémových nastavení macOS",
     "settings.platform.systemAccent.source.portal": "nastavení plochy (portál)",
     "settings.platform.systemFont": "Použít systémové písmo",
-    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans."
+    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans.",
+    "warmstart.cacheLimit": "Soubory pro rychlý start",
+    "warmstart.cacheLimitHint": "Místo na disku pro jeden profil. Výchozí hodnota {0} MiB. Rozsah {1}–{2} MiB. Hodnota 0 vymaže a vypne mezipaměť.",
+    "warmstart.sectionLimit": "Data pro rychlý start na stránku",
+    "warmstart.sectionLimitHint": "Maximální velikost uložených dat pro jednu stránku. Výchozí hodnota {0} KiB. Rozsah {1}–{2} KiB.",
+    "warmstart.memoryLimit": "Modely pro rychlý start v paměti",
+    "warmstart.memoryLimitHint": "Paměť pro modely rychlého startu na jeden profil. Výchozí hodnota {0} MiB. Rozsah {1}–{2} MiB."
   }
 }

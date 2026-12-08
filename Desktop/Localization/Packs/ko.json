@@ -8356,6 +8356,12 @@
     "settings.platform.systemAccent.source.portal": "데스크톱 설정(포털)",
     "settings.platform.systemFont": "시스템 글꼴 사용",
     "settings.platform.systemFont.hint": "함께 제공되는 Inter 대신 시스템의 인터페이스 글꼴을 사용합니다. 없는 글자는 Inter로 대체하며, 읽기 텍스트는 Noto Sans를 유지합니다.",
-    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개"
+    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개",
+    "warmstart.cacheLimit": "빠른 시작 파일",
+    "warmstart.cacheLimitHint": "프로필별 디스크 공간입니다. 기본값은 {0} MiB이며 범위는 {1}~{2} MiB입니다. 0으로 설정하면 캐시를 비우고 끕니다.",
+    "warmstart.sectionLimit": "페이지별 빠른 시작 데이터",
+    "warmstart.sectionLimitHint": "페이지 하나에 저장하는 데이터의 최대 크기입니다. 기본값은 {0} KiB이며 범위는 {1}~{2} KiB입니다.",
+    "warmstart.memoryLimit": "메모리에 있는 빠른 시작 모델",
+    "warmstart.memoryLimitHint": "프로필별 빠른 시작 모델에 사용하는 메모리입니다. 기본값은 {0} MiB이며 범위는 {1}~{2} MiB입니다."
   }
 }

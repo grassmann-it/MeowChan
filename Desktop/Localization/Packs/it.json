@@ -8504,6 +8504,12 @@
     "settings.platform.systemAccent.source.macos": "le impostazioni di sistema di macOS",
     "settings.platform.systemAccent.source.portal": "le impostazioni del desktop (portale)",
     "settings.platform.systemFont": "Usa il carattere di sistema",
-    "settings.platform.systemFont.hint": "Usa il carattere dell’interfaccia del tuo sistema invece di Inter, incluso nell’app. Inter resta come riserva per i caratteri mancanti; il testo di lettura resta in Noto Sans."
+    "settings.platform.systemFont.hint": "Usa il carattere dell’interfaccia del tuo sistema invece di Inter, incluso nell’app. Inter resta come riserva per i caratteri mancanti; il testo di lettura resta in Noto Sans.",
+    "warmstart.cacheLimit": "File di avvio rapido",
+    "warmstart.cacheLimitHint": "Spazio su disco per profilo. Valore predefinito di {0} MiB. Intervallo da {1} a {2} MiB. Imposta 0 per svuotare e disattivare la cache.",
+    "warmstart.sectionLimit": "Dati di avvio rapido per pagina",
+    "warmstart.sectionLimitHint": "Dimensione massima dei dati salvati per una pagina. Valore predefinito di {0} KiB. Intervallo da {1} a {2} KiB.",
+    "warmstart.memoryLimit": "Modelli di avvio rapido in memoria",
+    "warmstart.memoryLimitHint": "Memoria per i modelli di avvio rapido per profilo. Valore predefinito di {0} MiB. Intervallo da {1} a {2} MiB."
   }
 }

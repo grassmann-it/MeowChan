@@ -5,12 +5,33 @@ namespace MeowChan;
 // four lists were copies of each other, and the folder-source limits were missing from the reset.
 public partial class SettingsEditor
 {
+    private void InitializeWarmstartBudgetRows()
+    {
+        // Initialize the shared rows first; LoadLimitsDraft loads and validates the whole collection.
+        if (_catalogLimitRows.Count != 0) return;
+        InitializeCatalogLimitRows();
+        AddCatalogLimitRow(nameof(Config.WarmstartCacheLimitMiB), "warmstart.cacheLimit",
+            Config.WarmstartCacheLimitMiBDefault, Config.WarmstartCacheLimitMiBMinimum, Config.WarmstartCacheLimitMiBMaximum,
+            config => config.WarmstartCacheLimitMiB, (config, value) => config.WarmstartCacheLimitMiB = value,
+            "settings.unitMiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs);
+        AddCatalogLimitRow(nameof(Config.WarmstartSectionLimitKiB), "warmstart.sectionLimit",
+            Config.WarmstartSectionLimitKiBDefault, Config.WarmstartSectionLimitKiBMinimum, Config.WarmstartSectionLimitKiBMaximum,
+            config => config.WarmstartSectionLimitKiB, (config, value) => config.WarmstartSectionLimitKiB = value,
+            "settings.unitKiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs);
+        AddCatalogLimitRow(nameof(Config.WarmstartMemoryLimitMiB), "warmstart.memoryLimit",
+            Config.WarmstartMemoryLimitMiBDefault, Config.WarmstartMemoryLimitMiBMinimum, Config.WarmstartMemoryLimitMiBMaximum,
+            config => config.WarmstartMemoryLimitMiB, (config, value) => config.WarmstartMemoryLimitMiB = value,
+            "settings.unitMiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs);
+        UpdateCatalogLimitTexts();
+    }
+
     /// <summary>
     /// Writes the budget, limit and folder-source values of <paramref name="config"/> into the draft and into the raw text of their inputs.
     /// Only values: it never touches a baseline (what counts as unchanged), so the reset can use it for the defaults.
     /// </summary>
     private void LoadBudgetsDraft(Config config)
     {
+        InitializeWarmstartBudgetRows();
         MinimumFreeSpaceGiB = config.MinimumFreeSpaceGiB;
         ProductionWorkers = config.PluginMaximumProductionWorkers;
         WorkerIdleMinutes = config.PluginWorkerIdleMinutes;

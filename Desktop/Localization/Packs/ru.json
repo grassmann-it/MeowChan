@@ -8556,6 +8556,12 @@
     "settings.platform.systemAccent.source.macos": "системных настроек macOS",
     "settings.platform.systemAccent.source.portal": "настроек рабочего стола (портал)",
     "settings.platform.systemFont": "Использовать системный шрифт",
-    "settings.platform.systemFont.hint": "Использует шрифт интерфейса вашей системы вместо встроенного Inter. Inter остаётся запасным для недостающих символов; текст для чтения остаётся в Noto Sans."
+    "settings.platform.systemFont.hint": "Использует шрифт интерфейса вашей системы вместо встроенного Inter. Inter остаётся запасным для недостающих символов; текст для чтения остаётся в Noto Sans.",
+    "warmstart.cacheLimit": "Файлы быстрого запуска",
+    "warmstart.cacheLimitHint": "Место на диске для одного профиля. По умолчанию {0} MiB. Диапазон {1}–{2} MiB. Значение 0 очищает и отключает кэш.",
+    "warmstart.sectionLimit": "Данные быстрого запуска на страницу",
+    "warmstart.sectionLimitHint": "Максимальный размер сохранённых данных для одной страницы. По умолчанию {0} KiB. Диапазон {1}–{2} KiB.",
+    "warmstart.memoryLimit": "Модели быстрого запуска в памяти",
+    "warmstart.memoryLimitHint": "Память для моделей быстрого запуска на один профиль. По умолчанию {0} MiB. Диапазон {1}–{2} MiB."
   }
 }
