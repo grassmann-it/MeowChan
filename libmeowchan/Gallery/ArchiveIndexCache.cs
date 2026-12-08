@@ -14,10 +14,11 @@ using Microsoft.Data.Sqlite;
 namespace MeowChan.Gallery;
 
 /// <summary>A disposable, per-thread projection. The catalog and manifests remain the authority.</summary>
-internal sealed class ArchiveIndexCache(string profileDirectory)
+internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPreviewLimits previewLimits)
 {
     internal const string FileName = "archive-index-v1.db";
-    private const int Version = 1;
+    // Keep the file path stable. The index is disposable and a v1 file is rebuilt from the catalog.
+    private const int Version = 2;
     private const int PageBytes = 4096;
     private static readonly object[] Gates = Array.ConvertAll(new object?[32], static _ => new object());
     private readonly object _gate = Gates[(uint)ProfileSnapshot.PathComparer.GetHashCode(Path.GetFullPath(profileDirectory)) % (uint)Gates.Length];
@@ -31,18 +32,19 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
         internal bool Matches(ArchiveThreadBlock block) => Block.TryGetTarget(out var saved) && ReferenceEquals(saved, block);
     }
     internal bool IsCurrent => _file is { } known && RegularProfileFile.TryGetIdentity(_path) == known;
+    internal bool IsPreviewCurrent(ArchiveIndexPreview preview) => RegularProfileFile.TryGetIdentity(_path) == preview.File;
 
     internal MediaLibraryIndexCacheWrite? LoadedWrite(long limit) => _file is { } file
         ? new(MediaLibraryIndexCacheWriteStatus.Unchanged, file.Size, limit, file) : null;
 
-    internal ArchiveIndexProjection? Load(ArchiveIndexScope scope, long limit, CancellationToken token,
-        Action<ArchiveIndexPreview>? publishPreview = null)
+    internal (ArchiveIndexProjection Projection, long DecodedBytes)? Load(ArchiveIndexScope scope, long limit, CancellationToken token,
+        Action<ArchiveIndexPreview> publishPreview, Action<CancellationToken>? beforeBody)
     {
-        lock (_gate) return LoadCore(scope, limit, token, publishPreview);
+        lock (_gate) return LoadCore(scope, limit, token, publishPreview, beforeBody);
     }
 
-    private ArchiveIndexProjection? LoadCore(ArchiveIndexScope scope, long limit, CancellationToken token,
-        Action<ArchiveIndexPreview>? publishPreview)
+    private (ArchiveIndexProjection Projection, long DecodedBytes)? LoadCore(ArchiveIndexScope scope, long limit, CancellationToken token,
+        Action<ArchiveIndexPreview> publishPreview, Action<CancellationToken>? beforeBody)
     {
         if (!File.Exists(_path)) return null;
         try
@@ -53,22 +55,32 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
             using SqliteTransaction read = db.BeginTransaction(deferred: true);
             if (Convert.ToInt32(Scalar(db, read, "PRAGMA user_version")) != Version
                 || Convert.ToInt32(Scalar(db, read, "PRAGMA page_size")) != PageBytes) throw Invalid();
-            using SqliteCommand header = ArchiveSql.Command(db, read, "SELECT scope, row_count, digest FROM snapshot");
+            using SqliteCommand header = ArchiveSql.Command(db, read, "SELECT scope, row_count, digest, generation FROM snapshot");
             using SqliteDataReader metadata = header.ExecuteReader();
             if (!metadata.Read()) throw Invalid();
             byte[] scopeBytes = JsonSerializer.SerializeToUtf8Bytes(scope);
             int count = metadata.GetInt32(1);
+            byte[] generation = (byte[])metadata[3];
             if (count < 0 || count > MediaLibraryIndexCache.ThreadCeiling
+                || generation.Length != 16
                 || !((byte[])metadata[0]).AsSpan().SequenceEqual(scopeBytes)
-                || !((byte[])metadata[2]).AsSpan().SequenceEqual(HeaderDigest(scopeBytes, count))
+                || !((byte[])metadata[2]).AsSpan().SequenceEqual(HeaderDigest(scopeBytes, count, generation))
                 || metadata.Read()) throw Invalid();
             metadata.Close();
+
+            ArchiveIndexPreview preview = ReadPreview(db, read, generation, count, identity, token);
+            if (!IsPreviewCurrent(preview)) throw Invalid();
+            publishPreview(preview);
+            beforeBody?.Invoke(token);
 
             var options = MediaLibraryIndexCache.CreateSnapshotReadOptions(token);
             var loaded = ImmutableDictionary.CreateBuilder<ResourceId, ArchiveThreadBlock>();
             Dictionary<ResourceId, SavedRow> saved = new(count);
-            List<ArchiveThreadBlock>? prefix = publishPreview != null && count > ArchiveIndexPreview.ThreadLimit
-                ? new(ArchiveIndexPreview.ThreadLimit) : null;
+            var previewEntries = preview.Snapshot.Entries.ToLookup(entry => entry.Thread);
+            var previewSummaries = preview.Snapshot.ArchiveThreads;
+            int matchedEntries = 0;
+            long decodedBytes = preview.DecodedBytes;
+            int entryCount = 0;
             using SqliteCommand select = ArchiveSql.Command(db, read, """
                 SELECT source, board, thread, captured, payload, digest FROM threads
                 ORDER BY captured DESC, source, board, thread
@@ -80,6 +92,7 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
                 if (loaded.Count >= count) throw Invalid();
                 byte[] payload = (byte[])rows[4];
                 byte[] digest = (byte[])rows[5];
+                decodedBytes += payload.Length;
                 if (!SHA256.HashData(payload).AsSpan().SequenceEqual(digest)) throw Invalid();
                 ArchiveThreadBlock row = JsonSerializer.Deserialize<ArchiveThreadBlock>(payload, options) ?? throw Invalid();
                 ResourceId id = new(rows.GetString(0), rows.GetString(1), rows.GetString(2));
@@ -89,26 +102,25 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
                     || row.Entries.Any(entry => entry == null || !CanPersist(entry) || entry.Thread != id
                         || entry.ThreadRevision != row.State.Revision)
                     || !loaded.TryAdd(id, row)) throw Invalid();
-                saved.Add(id, new(new(row), digest, row.Entries.Length, MediaLibraryIndexCache.PlainLowerBoundBytes(row.Entries)));
-
-                if (prefix == null) continue;
-                prefix.Add(row);
-                if (prefix.Count != ArchiveIndexPreview.ThreadLimit) continue;
-                if (RegularProfileFile.TryGetIdentity(_path) == identity)
+                if (row.Entries.Length > MediaLibraryIndexCache.EntryCeiling - entryCount) throw Invalid();
+                int position = loaded.Count - 1;
+                if (position < previewSummaries.Count && row.Summary != previewSummaries[position]) throw Invalid();
+                int entryIndex = 0;
+                foreach (var entry in previewEntries[id])
                 {
-                    var entries = prefix.SelectMany(item => item.Entries)
-                        .Where(entry => entry.Presence == MediaLibraryPresence.Present).Take(ArchiveIndexPreview.EntryLimit);
-                    var threads = prefix.Select(item => item.Summary).ToArray();
-                    publishPreview?.Invoke(new(new MediaLibrarySnapshot(entries, [], [], complete: false,
-                        archiveThreads: Array.AsReadOnly(threads)), count));
+                    while (entryIndex < row.Entries.Length && row.Entries[entryIndex] != entry) entryIndex++;
+                    if (entryIndex == row.Entries.Length) throw Invalid();
+                    entryIndex++;
+                    matchedEntries++;
                 }
-                prefix = null;
+                entryCount += row.Entries.Length;
+                saved.Add(id, new(new(row), digest, row.Entries.Length, MediaLibraryIndexCache.PlainLowerBoundBytes(row.Entries)));
             }
-            if (loaded.Count != count || RegularProfileFile.TryGetIdentity(_path) != identity) throw Invalid();
+            if (loaded.Count != count || matchedEntries != preview.Snapshot.Entries.Count || !IsPreviewCurrent(preview)) throw Invalid();
             _file = identity;
             _scope = scope;
             _saved = saved;
-            return new(loaded.ToImmutable());
+            return (new ArchiveIndexProjection(loaded.ToImmutable()), decodedBytes);
         }
         catch (Exception error) when (IsCacheError(error))
         {
@@ -116,6 +128,42 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
             Discard();
             return null;
         }
+    }
+
+    private ArchiveIndexPreview ReadPreview(SqliteConnection db, SqliteTransaction read, byte[] generation,
+        int count, RegularProfileFileIdentity identity, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using SqliteCommand select = ArchiveSql.Command(db, read, """
+            SELECT summaries, entries, digest FROM first_page
+            WHERE generation=$generation AND length(summaries) BETWEEN 2 AND $max AND length(entries) BETWEEN 2 AND $max
+                AND length(digest)=32
+            """);
+        select.Parameters.AddWithValue("$generation", generation);
+        select.Parameters.AddWithValue("$max", previewLimits.PartBytes);
+        using SqliteDataReader row = select.ExecuteReader();
+        if (!row.Read()) throw Invalid();
+        byte[] summaryBytes = (byte[])row[0], entryBytes = (byte[])row[1];
+        if (!((byte[])row[2]).AsSpan().SequenceEqual(PreviewDigest(generation, summaryBytes, entryBytes)) || row.Read()) throw Invalid();
+        var options = MediaLibraryIndexCache.CreateSnapshotReadOptions(token);
+        var summaries = JsonSerializer.Deserialize<ArchiveThreadSummary[]>(summaryBytes, options) ?? throw Invalid();
+        var entries = JsonSerializer.Deserialize<MediaLibraryEntry[]>(entryBytes, options) ?? throw Invalid();
+        if (summaries.Length > Math.Min(count, previewLimits.ThreadLimit)
+            || entries.Length > previewLimits.EntryLimit || count == 0 && entries.Length != 0) throw Invalid();
+        Dictionary<ResourceId, ArchiveThreadSummary> byId = new(summaries.Length);
+        foreach (var summary in summaries)
+        {
+            if (summary == null) throw Invalid();
+            ArchiveValidation.ValidateId(summary.Id);
+            if (BooruMediaIdentity.IsProviderNamespace(summary.Id) || !byId.TryAdd(summary.Id, summary)) throw Invalid();
+        }
+        foreach (var entry in entries)
+        {
+            if (entry == null || !CanPreview(entry)
+                || byId.TryGetValue(entry.Thread, out var summary) && entry.ThreadRevision != summary.Revision) throw Invalid();
+        }
+        return new(new MediaLibrarySnapshot(entries, [], [], complete: false, archiveThreads: Array.AsReadOnly(summaries)),
+            count, identity, summaryBytes.Length + entryBytes.Length);
     }
 
     internal MediaLibraryIndexCacheWrite Save(ArchiveIndexScope scope, ArchiveIndexProjection index, long limit,
@@ -183,7 +231,10 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
                 {
                     using SqliteCommand schema = ArchiveSql.Command(db, update, $"""
                         PRAGMA user_version={Version};
-                        CREATE TABLE snapshot (scope BLOB NOT NULL, row_count INTEGER NOT NULL, digest BLOB NOT NULL);
+                        CREATE TABLE snapshot (scope BLOB NOT NULL, row_count INTEGER NOT NULL, digest BLOB NOT NULL, generation BLOB NOT NULL);
+                        CREATE TABLE first_page (
+                            generation BLOB NOT NULL PRIMARY KEY, summaries BLOB NOT NULL, entries BLOB NOT NULL, digest BLOB NOT NULL
+                        );
                         CREATE TABLE threads (
                             source TEXT NOT NULL, board TEXT NOT NULL, thread TEXT NOT NULL, captured TEXT NOT NULL,
                             payload BLOB NOT NULL, digest BLOB NOT NULL, PRIMARY KEY(source, board, thread)
@@ -231,14 +282,17 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
 
                 if (diskChanged)
                 {
+                    byte[] generation = Guid.NewGuid().ToByteArray();
+                    SavePreview(db, update, index, generation, token);
                     using SqliteCommand header = ArchiveSql.Command(db, update, """
                         DELETE FROM snapshot;
-                        INSERT INTO snapshot(scope,row_count,digest) VALUES($scope,$count,$digest);
+                        INSERT INTO snapshot(scope,row_count,digest,generation) VALUES($scope,$count,$digest,$generation);
                         """);
                     byte[] scopeBytes = JsonSerializer.SerializeToUtf8Bytes(scope);
                     header.Parameters.AddWithValue("$scope", scopeBytes);
                     header.Parameters.AddWithValue("$count", count);
-                    header.Parameters.AddWithValue("$digest", HeaderDigest(scopeBytes, count));
+                    header.Parameters.AddWithValue("$digest", HeaderDigest(scopeBytes, count, generation));
+                    header.Parameters.AddWithValue("$generation", generation);
                     header.ExecuteNonQuery();
                 }
                 token.ThrowIfCancellationRequested();
@@ -262,6 +316,40 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
             Discard();
             throw;
         }
+    }
+
+    private void SavePreview(SqliteConnection db, SqliteTransaction update, ArchiveIndexProjection index, byte[] generation,
+        CancellationToken token)
+    {
+        var blocks = index.Blocks.Where(CanPersist);
+        byte[] summaries = BoundedArray(blocks.Select(block => block.Summary).Take(previewLimits.ThreadLimit), token);
+        byte[] entries = BoundedArray(blocks.SelectMany(block => block.Entries).Where(CanPreview).Take(previewLimits.EntryLimit), token);
+        using SqliteCommand command = ArchiveSql.Command(db, update, """
+            DELETE FROM first_page;
+            INSERT INTO first_page(generation,summaries,entries,digest) VALUES($generation,$summaries,$entries,$digest);
+            """);
+        command.Parameters.AddWithValue("$generation", generation);
+        command.Parameters.AddWithValue("$summaries", summaries);
+        command.Parameters.AddWithValue("$entries", entries);
+        command.Parameters.AddWithValue("$digest", PreviewDigest(generation, summaries, entries));
+        command.ExecuteNonQuery();
+    }
+
+    private byte[] BoundedArray<T>(IEnumerable<T> items, CancellationToken token)
+    {
+        using MemoryStream payload = new();
+        payload.WriteByte((byte)'[');
+        foreach (T item in items)
+        {
+            token.ThrowIfCancellationRequested();
+            byte[] element = JsonSerializer.SerializeToUtf8Bytes(item, MediaLibraryIndexCache.SnapshotWriteOptions);
+            bool needsComma = payload.Length > 1;
+            if (payload.Length + element.Length + (needsComma ? 2 : 1) > previewLimits.PartBytes) break;
+            if (needsComma) payload.WriteByte((byte)',');
+            payload.Write(element);
+        }
+        payload.WriteByte((byte)']');
+        return payload.ToArray();
     }
 
     internal void Discard()
@@ -315,13 +403,28 @@ internal sealed class ArchiveIndexCache(string profileDirectory)
     private static bool CanPersist(MediaLibraryEntry entry) => !entry.IsCatalogMedium && entry.ManagedImageId == null
         && !BooruMediaIdentity.IsProviderNamespace(entry.Thread);
 
-    private static byte[] HeaderDigest(byte[] scope, int count)
+    private static bool CanPreview(MediaLibraryEntry entry) => entry.Presence == MediaLibraryPresence.Present && CanPersist(entry);
+
+    private static byte[] HeaderDigest(byte[] scope, int count, byte[] generation)
     {
         Span<byte> size = stackalloc byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(size, count);
         using IncrementalHash digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         digest.AppendData(scope);
         digest.AppendData(size);
+        digest.AppendData(generation);
+        return digest.GetHashAndReset();
+    }
+
+    private static byte[] PreviewDigest(byte[] generation, byte[] summaries, byte[] entries)
+    {
+        Span<byte> size = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(size, summaries.Length);
+        using IncrementalHash digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(generation);
+        digest.AppendData(size);
+        digest.AppendData(summaries);
+        digest.AppendData(entries);
         return digest.GetHashAndReset();
     }
 

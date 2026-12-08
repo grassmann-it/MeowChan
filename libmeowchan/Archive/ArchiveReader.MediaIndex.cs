@@ -21,8 +21,8 @@ public sealed partial class ArchiveReader
 
     // The full index reads each thread's media view, which already carries its directories.
     internal Task<IReadOnlyList<(ArchiveThreadSummary Summary, ArchiveThreadCursor Cursor)>> ReadArchiveIndexBuildPageAsync(
-        ArchiveThreadCursor? after, string? newerThan, CancellationToken token) =>
-        ReadAsync((connection, transaction) => ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, MediaIndexPageSize), token);
+        ArchiveThreadCursor? after, string? newerThan, int pageSize, CancellationToken token) =>
+        ReadAsync((connection, transaction) => ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, pageSize), token);
 
     // Reconcile catalog membership and revisions without loading summaries, counting posts or touching manifests.
     internal Task<List<ArchiveIndexRevision>> ReadArchiveIndexRevisionsAsync(ResourceId? after, CancellationToken token) =>

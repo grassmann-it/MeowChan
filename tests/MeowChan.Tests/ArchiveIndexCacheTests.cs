@@ -1,14 +1,16 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
+using Xunit.Abstractions;
 using static MeowChan.Tests.MediaLibraryIndexTests;
 
 namespace MeowChan.Tests;
 
-public sealed class ArchiveIndexCacheTests
+public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
 {
     [Fact]
     public async Task RestartReusesUnchangedRowsAndReconcilesCatalogAndReceiptChanges()
@@ -67,9 +69,14 @@ public sealed class ArchiveIndexCacheTests
         Assert.DoesNotContain(delta.ArchiveThreads, row => row.Id == B);
         Assert.DoesNotContain(delta.Entries, row => row.Thread == B);
 
-        MediaLibrarySnapshot persisted = Assert.IsType<MediaLibrarySnapshot>(await Start(temp.Path).ReadAsync(CancellationToken.None));
+        ArchiveIndexSession persistedSession = Start(temp.Path);
+        MediaLibrarySnapshot persisted = Assert.IsType<MediaLibrarySnapshot>(await persistedSession.ReadAsync(CancellationToken.None));
         Assert.Equal(delta.ArchiveThreads, persisted.ArchiveThreads);
         Assert.Equal(delta.Entries, persisted.Entries);
+        ArchiveIndexPreview preview = Assert.IsType<ArchiveIndexPreview>(await persistedSession.ReadCachePreviewAsync(default));
+        Assert.Equal(persisted.ArchiveThreads, preview.Snapshot.ArchiveThreads);
+        Assert.Contains(preview.Snapshot.Entries, entry => entry.Thread == A && entry.ThreadTitle == "Renamed");
+        Assert.DoesNotContain(preview.Snapshot.Entries, entry => entry.Thread == B);
 
         MediaLibrarySnapshot forced = await restarted.RefreshAsync(force: true);
         Assert.Equal(1L, restarted.Work.FullBuilds);
@@ -143,26 +150,64 @@ public sealed class ArchiveIndexCacheTests
         await CaptureAsync(temp.Path, large, "Large thread", Path.Combine(temp.Path, "media", "large"), posts);
         await Start(temp.Path).RefreshAsync();
         ArchiveIndexSession restarted = Start(temp.Path);
-        await restarted.ReadAsync(CancellationToken.None);
+        await (Task)restarted.ReadAsync(CancellationToken.None);
+        MediaLibraryEntry unchanged = ObserveUnchangedEntry(restarted);
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
         for (int round = 0; round < 3; round++)
         {
             var (snapshot, entry) = ObserveGeneration(restarted, large);
+            var before = restarted.Generations;
+            output.WriteLine($"Round {round + 1} observed={before.Current}, before={before}");
             string title = "Replaced " + round;
-            await catalog.UpdateObservedTitleAsync(large, title);
-            if (round == 0) await restarted.RefreshAsync(force: true);
-            else await restarted.ReconcileAsync();
-            await restarted.DrainAsync();
-            Assert.Contains(restarted.Current!.Entries, row => row.Thread == large && row.ThreadTitle == title);
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            Assert.False(snapshot.TryGetTarget(out _));
-            Assert.False(entry.TryGetTarget(out _));
+            await ReplaceGenerationAsync(restarted, catalog, large, title, force: round == 0);
+            var after = restarted.Generations;
+            output.WriteLine($"Round {round + 1} observed={before.Current}, current={after.Current}, saved={after.Saved}, "
+                + $"refused={after.Refused}, task result={after.LastResult}");
+            Assert.NotEqual(before.Current, after.Current);
+            Assert.Equal(after.Current, after.LastResult);
+            AssertGeneration(restarted, large, title, unchanged);
+            AssertCollected(snapshot, entry);
         }
         GC.KeepAlive(restarted);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task ReplaceGenerationAsync(ArchiveIndexSession index, ArchiveCatalog catalog,
+        ResourceId thread, string title, bool force)
+    {
+        await catalog.UpdateObservedTitleAsync(thread, title);
+        Task work = force ? index.RefreshAsync(force: true) : index.ReconcileAsync();
+        await work;
+        await index.DrainAsync();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static MediaLibraryEntry ObserveUnchangedEntry(ArchiveIndexSession index) =>
+        Assert.IsType<MediaLibrarySnapshot>(index.Current).Entries.Single(entry => entry.Thread == B);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AssertGeneration(ArchiveIndexSession index, ResourceId thread, string title, MediaLibraryEntry unchanged)
+    {
+        var current = Assert.IsType<MediaLibrarySnapshot>(index.Current);
+        Assert.Contains(current.Entries, row => row.Thread == thread && row.ThreadTitle == title);
+        Assert.Same(unchanged, current.Entries.Single(entry => entry.Thread == B));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AssertCollected(WeakReference<MediaLibrarySnapshot> snapshot, WeakReference<MediaLibraryEntry> entry)
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        // Give an attached debugger the first survivor with no strong reference from the test's probe.
+        if (Debugger.IsAttached && (IsAlive(snapshot) || IsAlive(entry))) Debugger.Break();
+        Assert.False(snapshot.TryGetTarget(out _));
+        Assert.False(entry.TryGetTarget(out _));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsAlive<T>(WeakReference<T> reference) where T : class => reference.TryGetTarget(out _);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<MediaLibrarySnapshot>, WeakReference<MediaLibraryEntry>) ObserveGeneration(
@@ -189,8 +234,12 @@ public sealed class ArchiveIndexCacheTests
         MediaLibrarySnapshot live = await first.RefreshAsync();
         Assert.Contains(live.ArchiveThreads, row => row.Id == provider);
         Assert.False(File.Exists(old));
-        MediaLibrarySnapshot cached = Assert.IsType<MediaLibrarySnapshot>(await Start(temp.Path).ReadAsync(CancellationToken.None));
+        ArchiveIndexSession restarted = Start(temp.Path);
+        MediaLibrarySnapshot cached = Assert.IsType<MediaLibrarySnapshot>(await restarted.ReadAsync(CancellationToken.None));
         Assert.DoesNotContain(cached.ArchiveThreads, row => row.Id == provider);
+        ArchiveIndexPreview preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(default));
+        Assert.DoesNotContain(preview.Snapshot.ArchiveThreads, row => row.Id == provider);
+        Assert.DoesNotContain(preview.Snapshot.Entries, row => row.Thread == provider);
         Assert.DoesNotContain("private provider marker", System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(path)));
 
         using (SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
