@@ -166,6 +166,10 @@ internal static partial class GalleryPlaybackFeatureChecks
             fixture.Viewer.ConfigurePlayback(new(ImageSeconds: 1, OverlayControls: false, AutoHideControls: false)); // the scenario starts docked
             Require(notifications == 0, "Applying stored preferences emitted a user-change/save event.");
             await fixture.ShowAsync(image);
+            Border chrome = Find<Border>(fixture.Viewer, "GalleryOverlayControls");
+            Require(Visible(chrome) && !chrome.GetVisualAncestors().OfType<Control>().Any(parent => parent.Name == "GalleryOverlayFooter"),
+                "The saved-choice fixture did not start with usable docked controls.");
+            using MediaNativeInput native = new(fixture.Window);
             async Task OpenOverflowAsync()
             {
                 fixture.Viewer.SetOverflowOpen(true);
@@ -176,14 +180,15 @@ internal static partial class GalleryPlaybackFeatureChecks
             {
                 var section = owner.SessionHost.Config.ShortcutBindings.Set("gallery.overlay-toggle", [ShortcutGesture.Parse("Primary+Shift+F6")]);
                 ShortcutService.Publish(section);
-                Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle")); // Secondary overlay button now hidden.
+                await native.ClickButtonAsync(await FocusToolsActionAsync(fixture, native));
+                Require(changed?.MediaFocus == true, "The native tools action did not hide the optional tools.");
                 fixture.Viewer.Focus();
-                using MediaNativeInput native = new(fixture.Window);
                 await native.KeyAsync(MediaNativeInput.F6, modified: true);
                 Require(changed?.OverlayControls == true && changed.AutoHideControls, "Configured native shortcut did not enable the paired overlay action.");
                 await native.KeyAsync(MediaNativeInput.F6, modified: true);
                 Require(changed?.OverlayControls == false && !changed.AutoHideControls, "Repeated native shortcut did not disable both halves of the same choice.");
-                Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle"));
+                await native.ClickButtonAsync(await FocusToolsActionAsync(fixture, native));
+                Require(changed?.MediaFocus == false, "The native tools action did not restore the optional tools.");
                 Require(ToolTip.GetTip(Find<Button>(fixture.Viewer, "GalleryOverlayToggle"))?.ToString()?.Contains("F6") == true,
                     "Live shortcut change is missing from the effective tooltip.");
                 fixture.Viewer.SetInteractionAvailable(false);
@@ -212,7 +217,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             await OpenOverflowAsync();
             Click(Find<Button>(fixture.Viewer, "GalleryPostOverlayToggle"));
             Require(changed?.OverlayPostContext == true, "Post overlay did not publish its own preference.");
-            Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle"));
+            await native.ClickButtonAsync(await FocusToolsActionAsync(fixture, native));
             Require(changed == expected, "UI preference changes lost another playback/display field.");
             Require(notifications >= 7, "Not all explicit UI changes reached the preference owner.");
         }
@@ -394,8 +399,9 @@ internal static partial class GalleryPlaybackFeatureChecks
         RequireSingleControlsChoice(viewer);
         Require(overlay.IsEffectivelyEnabled && overlay.IsChecked == false,
             "The single paired control must remain actionable from docked OFF.");
-        foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext", "GalleryToolsToggle" })
+        foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext" })
             Require(Find<Control>(viewer, name).IsEffectivelyVisible, "Docked fallback lost an essential action: " + name);
+        await CheckDockedToolsActionAsync(fixture, native);
         Program.CaptureWindow(fixture.Window, "smoke-gallery-feature-docked.png");
         viewer.ConfigurePlayback(docked with { MediaFocus = true });
         await LayoutAsync(fixture.Window);
@@ -509,8 +515,9 @@ internal static partial class GalleryPlaybackFeatureChecks
             // An unsupported native transparency backend must remain usable, not be
             // relabelled as successful edge coverage. Image edge checks still run separately.
             await HoldAsync(TimeSpan.FromMilliseconds(800), () => Require(Visible(controls), "Native fallback hid its docked controls."));
-            foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext", "GalleryToolsToggle", "GalleryVideoPlayPause" })
+            foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext", "GalleryVideoPlayPause" })
                 Require(Find<Control>(viewer, name).IsEffectivelyVisible, "Native fallback lost an essential action: " + name);
+            await CheckDockedToolsActionAsync(fixture, native);
             await native.ClickAsync(Find<Button>(viewer, "GalleryVideoPlayPause"));
             GalleryVideoPlayer fallbackPlayer = viewer.GetGalleryVisualDescendants().OfType<GalleryVideoPlayer>().Single();
             await UntilAsync(async () => (await fallbackPlayer.InspectPlaybackAsync()).State == "Playing", "Native fallback Play failed.");
@@ -953,6 +960,64 @@ internal static partial class GalleryPlaybackFeatureChecks
             "Feature action is not visibly keyboard reachable: " + button.Name);
         SendKey(button, Key.Space); // Ordinary Button/ToggleButton activation, including its checked state.
     }
+    private static async Task<Button> FocusToolsActionAsync(Fixture fixture, MediaNativeInput native)
+    {
+        GalleryViewer viewer = fixture.Viewer;
+        const string command = "gallery.tools-toggle";
+        await LayoutAsync(fixture.Window);
+        Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
+        Button toolbar = Find<Button>(viewer, "GalleryToolsToggle");
+        Button row = viewer.OverflowItems.Single(button => AutomationProperties.GetAutomationId(button) == command);
+        bool inOverflow = row.IsVisible;
+        string Describe() => JsonSerializer.Serialize(new
+        {
+            viewer = viewer.Bounds.ToString(), viewer.ControlsHiddenNow, viewer.IsOverflowOpen, inOverflow,
+            docked = !chrome.GetVisualAncestors().OfType<Control>()
+                .Any(parent => parent.Name == "GalleryOverlayFooter"),
+            toolbar = MediaInteractionSmokeHelpers.DescribeTarget(toolbar),
+            row = MediaInteractionSmokeHelpers.DescribeTarget(row),
+            focus = (fixture.Window.FocusManager?.GetFocusedElement() as Control)?.Name
+        });
+        Console.WriteLine("SMOKE gallery tools before activation " + Describe());
+        Button action = toolbar;
+        if (inOverflow)
+        {
+            Require(!toolbar.IsVisible, "The tools action appears both on the toolbar and in More.");
+            if (!viewer.IsOverflowOpen)
+            {
+                Button more = await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, viewer.OverflowButton,
+                    "Gallery More was not reachable for the tools action.");
+                await native.ClickButtonAsync(more);
+            }
+            await Program.WaitUntilAsync(() =>
+            {
+                if (!viewer.IsOverflowOpen || !row.IsAttachedToVisualTree()
+                    || TopLevel.GetTopLevel(row) is not { } root
+                    || !ReferenceEquals(root, TopLevel.GetTopLevel(viewer.OverflowMenuContent))) return false;
+                MediaInteractionSmokeHelpers.BringOverflowTargetIntoView(viewer, row);
+                return MediaInteractionSmokeHelpers.IsPointerTargetReady(row);
+            }, () => "The tools action did not become a native hit target in More: " + Describe());
+            action = row;
+        }
+        else
+            await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, toolbar,
+                "The toolbar tools action was not reachable.");
+        await Program.WaitUntilAsync(() => Visible(action) && action.IsEffectivelyEnabled && action.Focusable
+            && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(action))
+            && action.Focus(NavigationMethod.Tab) && action.IsKeyboardFocusWithin,
+            () => "The tools action was not visibly keyboard reachable: " + Describe());
+        Console.WriteLine("SMOKE gallery tools focused " + Describe());
+        return action;
+    }
+
+    private static async Task CheckDockedToolsActionAsync(Fixture fixture, MediaNativeInput native)
+    {
+        await FocusToolsActionAsync(fixture, native);
+        if (!fixture.Viewer.IsOverflowOpen) return;
+        fixture.Viewer.SetOverflowOpen(false);
+        await UntilAsync(() => !fixture.Viewer.IsOverflowOpen, "The docked tools menu did not close after checking focus.");
+    }
+
     private static async Task RevealAutoHiddenTransportAsync(Fixture fixture)
     {
         GalleryViewer viewer = fixture.Viewer;
