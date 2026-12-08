@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
 
@@ -73,6 +74,7 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
             publishPreview(preview);
             beforeBody?.Invoke(token);
 
+            using var bodyPhase = PerformanceDiagnostics.Measure("archive.index.cache.body");
             var options = MediaLibraryIndexCache.CreateSnapshotReadOptions(token);
             var loaded = ImmutableDictionary.CreateBuilder<ResourceId, ArchiveThreadBlock>();
             Dictionary<ResourceId, SavedRow> saved = new(count);
@@ -100,19 +102,20 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
                     || !row.State.Complete || row.State.Thread != id || row.State.Revision != row.Summary.Revision
                     || BooruMediaIdentity.IsProviderNamespace(id) || CaptureOrder(row.Summary) != rows.GetString(3)
                     || row.Entries.Any(entry => entry == null || !CanPersist(entry) || entry.Thread != id
-                        || entry.ThreadRevision != row.State.Revision)
-                    || !loaded.TryAdd(id, row)) throw Invalid();
+                        || entry.ThreadRevision != row.State.Revision)) throw Invalid();
                 if (row.Entries.Length > MediaLibraryIndexCache.EntryCeiling - entryCount) throw Invalid();
-                int position = loaded.Count - 1;
-                if (position < previewSummaries.Count && row.Summary != previewSummaries[position]) throw Invalid();
+                if (loaded.Count < previewSummaries.Count && row.Summary != previewSummaries[loaded.Count]) throw Invalid();
                 int entryIndex = 0;
                 foreach (var entry in previewEntries[id])
                 {
                     while (entryIndex < row.Entries.Length && row.Entries[entryIndex] != entry) entryIndex++;
                     if (entryIndex == row.Entries.Length) throw Invalid();
-                    entryIndex++;
+                    // Preserve the verified entries already in use by the first
+                    // presentation so their row state can survive the full bind.
+                    row.Entries[entryIndex++] = entry;
                     matchedEntries++;
                 }
+                if (!loaded.TryAdd(id, row)) throw Invalid();
                 entryCount += row.Entries.Length;
                 saved.Add(id, new(new(row), digest, row.Entries.Length, MediaLibraryIndexCache.PlainLowerBoundBytes(row.Entries)));
             }

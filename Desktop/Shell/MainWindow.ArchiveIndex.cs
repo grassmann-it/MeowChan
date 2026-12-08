@@ -99,7 +99,7 @@ public partial class MainWindow
     {
         if (!_isClosing && _mediaWorkspaceSelected && !ShellHiddenNow && ReferenceEquals(_archiveIndex?.FirstTiles, first))
             _mediaPage?.ShowEarlyArchiveTiles(first);
-    }, DispatcherPriority.Background);
+    }, DispatcherPriority.DataBind); // Bind the small first batch before the next layout.
 
     private void StopArchiveIndex()
     {

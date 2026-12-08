@@ -124,6 +124,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         { Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0) };
     private readonly WrapPanel _footer;
     private readonly TagRow _tags;
+    private readonly bool _deferHiddenCaptionRows;
     private string _sentence = string.Empty;
     private readonly ToggleButton _favoriteToggle = WorkspaceChips.CreateFavoriteToggle("MediaTileFavoriteToggle");
     private readonly TextBlock _favorite = new TextBlock { Name = "MediaTileFavorite", MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false }.CaptionText();
@@ -255,6 +256,15 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _savedIntegrity.Describe(_tile.Title.IsVisible && (DataContext as MediaLibraryTileRow)?.Entry.IsDifferentSavedVersion == true);
         _threadLink.IsVisible = a.Shows(MediaTileCaption.Source);
         _footer.IsVisible = _tags.IsVisible = a.Shows(MediaTileCaption.Details);
+        // A hidden child still attaches and resolves styles along with its whole subtree.
+        // The raster mounts optional rows when first used and keeps them for layout toggles.
+        if ((!_deferHiddenCaptionRows || _threadLink.IsVisible) && _threadLink.Parent is null)
+            _tile.Children.Add(_threadLink);
+        if ((!_deferHiddenCaptionRows || _footer.IsVisible) && _footer.Parent is null)
+        {
+            _tile.Children.Add(_footer);
+            _tile.Children.Add(_tags);
+        }
         // A gap-only change is pure layout: the badge view replans from the new slot, but text, tooltips and the accessible sentence stay untouched.
         if (_appliedCaption == a.Caption) return;
         _appliedCaption = a.Caption;
@@ -270,6 +280,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         _appearance = appearance;
         _stretchToCell = stretchToCell;
+        _deferHiddenCaptionRows = stretchToCell;
         Height = _appearance.CellHeight;
         AutomationProperties.SetAutomationId(_placeholder, "MediaTilePreviewStatus");
         _favoriteToggle.IsVisible = false;
@@ -300,7 +311,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         };
         _threadLink.Content = _thread;
         _threadLink.Click += (_, e) => { e.Handled = true; if (DataContext is MediaLibraryTileRow row) ThreadFilter?.Invoke(row.Entry); };
-        grid.Children.Add(_threadLink); Grid.SetRow(_threadLink, 2);
+        Grid.SetRow(_threadLink, 2);
         _duplicatesLink.Content = _duplicates;
         _duplicatesLink.Click += (_, e) => { e.Handled = true; if (DataContext is MediaLibraryTileRow row) ShowOccurrences?.Invoke(row.Tile); };
         // The hint is a link button: with the theme's minimum height and border it centers its text lower than the plain size
@@ -311,7 +322,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _threadLink.MinHeight = 0; _threadLink.BorderThickness = new Thickness(0);
         foreach (Control part in new Control[] { _duplicatesLink, _detail }) part.VerticalAlignment = VerticalAlignment.Center;
         WrapPanel footer = _footer = new() { Name = "MediaTileDetails", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = 0, Children = { _duplicatesLink, _detail } };
-        grid.Children.Add(footer); Grid.SetRow(footer, 3);
+        Grid.SetRow(footer, 3);
         TagRow tags = _tags = new() { Name = "MediaTileTags", ClipToBounds = true, Children = { _favorite } };
         for (int index = 0; index < _tagChips.Length; index++)
         {
@@ -340,7 +351,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _moreTagsLink.Content = WorkspaceIcons.WithMenuChevron(_moreTags);
         tags.Children.Add(_moreTagsLink);
         _favorite.VerticalAlignment = VerticalAlignment.Center;
-        grid.Children.Add(tags); Grid.SetRow(tags, 4);
+        Grid.SetRow(tags, 4);
         foreach (TextBlock text in new[] { _thread, _detail, _duplicates, _favorite, _moreTags }) text.Classes.Add("workspace-meta");
         Content = grid;
         InitializeAffordances(); // the "+N" link, the badge zones, the chips' menus (MediaLibraryTileView.Affordances.cs)

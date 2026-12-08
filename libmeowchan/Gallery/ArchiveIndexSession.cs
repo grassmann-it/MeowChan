@@ -95,13 +95,19 @@ internal sealed partial class ArchiveIndexSession
         if (_cachePreview == null) return null;
         return await Task.Run(() =>
         {
+            using var phase = PerformanceDiagnostics.Measure("archive.index.cache.read-preview");
             var context = Volatile.Read(ref _context);
             var preview = _cachePreview;
-            return preview != null && !_lifetime.IsCancellationRequested && context == ReadContext(out _)
-                && _cache.IsPreviewCurrent(preview) && ReferenceEquals(context, Volatile.Read(ref _context))
-                && ReferenceEquals(preview, _cachePreview) ? preview : null;
+            if (preview == null || _lifetime.IsCancellationRequested || context != ReadContext(out _)
+                || !_cache.IsPreviewCurrent(preview) || !ReferenceEquals(context, Volatile.Read(ref _context))
+                || !IsPublishedCachePreview(preview)) return null;
+            PerformanceDiagnostics.Record("archive.index.cache.read-preview", "verified", value: preview.Snapshot.ArchiveThreads.Count);
+            return preview;
         }, token).ConfigureAwait(false);
     }
+
+    internal bool IsPublishedCachePreview(ArchiveIndexPreview preview) =>
+        !_lifetime.IsCancellationRequested && ReferenceEquals(preview, _cachePreview);
 
     private void Load(Action<CancellationToken>? beforeCacheBody)
     {

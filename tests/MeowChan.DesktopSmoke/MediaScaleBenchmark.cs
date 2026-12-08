@@ -439,25 +439,40 @@ internal static class MediaScaleBenchmark
 
         await recorder.StepAsync("3 media restore", "taskbar restore to accepted selection", async () =>
         {
+            double inputDispatchMs = 0, usableMs = 0;
+            window.PropertyChanged += RecordRestoreProperty;
             Stopwatch watch = Stopwatch.StartNew();
             PerformanceDiagnostics.Record("benchmark.media.restore", "restore-request");
-            double sync = Sync(() => window.WindowState = shownState);
-            double inputDispatchMs = 0, usableMs = 0;
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            double sync;
+            try
             {
-                inputDispatchMs = watch.Elapsed.TotalMilliseconds;
-                PerformanceDiagnostics.Record("benchmark.media.restore", "input-dispatched");
-                if (window.ShellHidden || !page.Grid.IsEffectivelyVisible || !page.Grid.IsEffectivelyEnabled
-                    || !ReferenceEquals(snapshot, page.Snapshot) || !ReferenceEquals(rows, page.Grid.ItemsSource)
-                    || page.Grid.SelectedIndex != 0)
-                    throw new InvalidOperationException("Restore lost the visible media index, rows or selection.");
-                page.Grid.SelectedIndex = 1;
-                if (page.Grid.SelectedIndex != 1) throw new InvalidOperationException("The media grid did not accept selection.");
-                usableMs = watch.Elapsed.TotalMilliseconds;
-                PerformanceDiagnostics.Record("benchmark.media.restore", "selection-accepted");
-            }, DispatcherPriority.Input);
+                sync = Sync(() => window.WindowState = shownState);
+                PerformanceDiagnostics.Record("benchmark.media.restore", "input-queued");
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    inputDispatchMs = watch.Elapsed.TotalMilliseconds;
+                    PerformanceDiagnostics.Record("benchmark.media.restore", "input-dispatched");
+                    if (window.ShellHidden || !page.Grid.IsEffectivelyVisible || !page.Grid.IsEffectivelyEnabled
+                        || !ReferenceEquals(snapshot, page.Snapshot) || !ReferenceEquals(rows, page.Grid.ItemsSource)
+                        || page.Grid.SelectedIndex != 0)
+                        throw new InvalidOperationException("Restore lost the visible media index, rows or selection.");
+                    page.Grid.SelectedIndex = 1;
+                    if (page.Grid.SelectedIndex != 1) throw new InvalidOperationException("The media grid did not accept selection.");
+                    usableMs = watch.Elapsed.TotalMilliseconds;
+                    PerformanceDiagnostics.Record("benchmark.media.restore", "selection-accepted");
+                }, DispatcherPriority.Input);
+            }
+            finally { window.PropertyChanged -= RecordRestoreProperty; }
             return (sync, new { inputDispatchMs, usableMs, targetMs = RestoreBudgetMs,
                 targetMet = recorder.Budget("mediaRestoreSelection", usableMs < RestoreBudgetMs) });
+
+            static void RecordRestoreProperty(object? sender, AvaloniaPropertyChangedEventArgs change)
+            {
+                if (change.Property == Window.WindowStateProperty && change.NewValue is WindowState state)
+                    PerformanceDiagnostics.Record("benchmark.media.restore", "window-state", value: (int)state);
+                else if (change.Property == TopLevel.ClientSizeProperty)
+                    PerformanceDiagnostics.Record("benchmark.media.restore", "client-size");
+            }
         });
         await recorder.StepAsync("3 media restore", "verify unchanged index after background validation", async () =>
         {
@@ -685,10 +700,14 @@ internal static class MediaScaleBenchmark
             restartStartedAt = Stopwatch.GetTimestamp();
             PerformanceDiagnostics.Record("benchmark.archive.restart", "start");
             ArchiveIndexSession restarted = BenchmarkIndex(profile, GatedOpen, windowLifetime.Token);
-            ArchivePage archive = new(GatedOpen, (_, _) => Task.CompletedTask, _ => { })
+            ArchivePage archive;
+            using (PerformanceDiagnostics.Measure("benchmark.archive.restart.archive-page"))
             {
-                ArchiveIndex = restarted, IsReadable = true
-            };
+                archive = new(GatedOpen, (_, _) => Task.CompletedTask, _ => { })
+                {
+                    ArchiveIndex = restarted, IsReadable = true
+                };
+            }
             MediaPage media = new(GatedOpen, profileDirectory: profile) { ArchiveIndex = restarted };
             Grid panes = new() { ColumnDefinitions = new ColumnDefinitions("*,*") };
             panes.Children.Add(archive);
@@ -698,7 +717,9 @@ internal static class MediaScaleBenchmark
             try
             {
                 Task<double> fullIndex = ObserveFullIndexAsync();
-                host.Show(owner);
+                using (PerformanceDiagnostics.Measure("benchmark.archive.restart.host-show"))
+                    host.Show(owner);
+                PerformanceDiagnostics.Record("benchmark.archive.restart", "activate");
                 Task list = archive.ActivateAsync();
                 Task raster = media.ActivateAsync();
                 Task<double> archiveShown = ObserveAsync(() => archive.FindControl<ListBox>("ArchiveThreads") is { IsEffectivelyVisible: true, ItemCount: > 0 }

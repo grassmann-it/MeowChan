@@ -19,6 +19,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Feedback;
+using MeowChan.Diagnostics;
 
 namespace MeowChan;
 
@@ -294,6 +295,7 @@ public sealed partial class MediaPage
     private void LayoutBody(MediaPageLayoutPlan plan)
     {
         if (_bodyRow is not { } row || _bodySurface is not { } surface || _contentGrid is not { } content) return;
+        using var phase = PerformanceDiagnostics.Measure("media.page.layoutBody");
         LayoutTokens density = DesignTokenRuntime.Current(ActualThemeVariant).Layout;
         double bodyWidth = row.Bounds.Width;
         MediaPanelColumns panelColumns = MediaPanelColumns.Of(_layout, bodyWidth, PanelMinimumPageWidth, plan.Toolbar);
