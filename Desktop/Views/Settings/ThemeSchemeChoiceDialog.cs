@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -27,10 +29,14 @@ internal static class ThemeSchemeChoiceDialog
         {
             Text = Texts.T("settings.userThemes.schemeIntro", names.Count),
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(16, 0, 16, 8)
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogError")
         };
         intro.Classes.Add("workspace-help");
-        ListBox list = new() { ItemsSource = names, SelectedIndex = 0, MaxHeight = 280, Margin = new Thickness(16, 0, 16, 16) };
+        ListBox list = new()
+        {
+            ItemsSource = names, SelectedIndex = 0, MaxHeight = 280,
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody")
+        };
         Button cancel = new() { Content = Texts.T("settings.cancel") };
         Button accept = new() { Content = Texts.T("settings.userThemes.schemeAccept") };
         accept.Classes.Add("primary");

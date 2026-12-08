@@ -53,7 +53,7 @@ internal sealed class ThemeColorRow : Border
         Name = "ThemeColorRow_" + role.Id;
         Padding = new Thickness(0, WorkspaceMetrics.Space8);
         BorderThickness = new Thickness(0, 0, 0, 1);
-        this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
+        this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Divider");
         var chevron = WorkspaceIcons.CreateChevron(compact: true);
         Grid.SetColumn(chevron, 1);
         var swatchContent = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _swatchFill, chevron } };

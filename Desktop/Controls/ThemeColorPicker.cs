@@ -107,7 +107,6 @@ internal sealed class ThemeColorPicker : StackPanel
     {
         Name = "ThemeColorPickerContrastSample",
         MinWidth = 40,
-        Height = 32,
         Padding = new Thickness(6, 0),
         BorderThickness = new Thickness(1),
         VerticalAlignment = VerticalAlignment.Center
@@ -144,9 +143,10 @@ internal sealed class ThemeColorPicker : StackPanel
         _sample[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         _sample[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _componentsText[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
-        _contrastCard[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
+        _contrastCard[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
         _contrastCard[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _contrastCard[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        _contrastSample[!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
         _contrastSample[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
         _contrastSample[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _contrastAgainst[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");

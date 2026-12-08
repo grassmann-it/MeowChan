@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -49,6 +50,7 @@ internal sealed class StartupFolderWindow : Window
         _readProfiles = readProfiles ?? ReadProfilesAtStartup;
         Name = "StartupFolderWindow";
         Title = Texts.T("profile.folderSession.title");
+        ThemeLogo.Follow(this);
         DialogWindow.Configure(this, DialogSize.M, modal: false, heightToContent: true);
         // This is the process's first window and has no owner to keep it reachable.
         ShowInTaskbar = true;
@@ -71,7 +73,7 @@ internal sealed class StartupFolderWindow : Window
         StackPanel body = new()
         {
             Spacing = 8,
-            Margin = new Thickness(16, 0, 16, 16),
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
             Children =
             {
                 label, profileRow,

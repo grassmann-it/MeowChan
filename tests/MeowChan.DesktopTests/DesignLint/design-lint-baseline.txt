@@ -5,7 +5,6 @@
 control-height-literal	Desktop/GalleryViewer.Overlay.cs	1	Button Height=44
 control-height-literal	Desktop/GalleryViewer.Overlay.cs	1	Button MinHeight=44
 control-height-literal	Desktop/Shell/MainWindow.axaml	1	Button Height="34"
-control-height-literal	Desktop/Views/Admission/BoardAdmissionWindow.cs	1	Button MinHeight=32
 glyph-icon	Desktop/GalleryViewer.cs	1	"−(U+2212)"
 glyph-icon	Desktop/Views/Media/BooruMediaDetailsDialog.cs	1	"×(U+00D7)"
 page-inset	Desktop/Views/Media/MediaPage.cs	1	no reference to Workspace.Inset.Page

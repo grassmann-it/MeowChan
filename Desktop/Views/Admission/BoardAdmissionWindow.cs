@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Data;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
@@ -344,7 +345,8 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         var reset = new Button
         {
             Name = "BoardAdmissionResetChoice",
-            Padding = new Thickness(8, 4), MinHeight = 32,
+            Padding = new Thickness(8, 4),
+            [!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
         }.CaptionText();
         reset.Classes.Add("ghost"); // a repeated per-row action: quiet at rest, outlined on hover or focus
