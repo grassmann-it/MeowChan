@@ -1,5 +1,7 @@
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -57,10 +59,43 @@ public partial class ArchivePage
         _updatingList = true;
         try
         {
-            ArchiveThreads.ItemsSource = rows;
-            ArchiveThreadTable.ItemsSource = rows;
+            using (rows == null ? default : PerformanceDiagnostics.Measure("archive.list.cache.bind.list", request: _contentRequest))
+                ArchiveThreads.ItemsSource = rows;
+            using (rows == null ? default : PerformanceDiagnostics.Measure("archive.list.cache.bind.table", request: _contentRequest))
+                ArchiveThreadTable.ItemsSource = rows;
+            if (rows != null)
+            {
+                PerformanceDiagnostics.Record("archive.list.cache.layout-mode", _threadTable ? "table" : "list", request: _contentRequest);
+                RecordArchiveIndexContainers("bound");
+            }
         }
         finally { _updatingList = false; }
+    }
+
+    private void RecordArchiveIndexContainers(string stage)
+    {
+        if (!_archiveListProvisional || !PerformanceDiagnostics.Enabled) return;
+
+        int listCount = (ArchiveThreads.ItemsPanelRoot as MountedStackPanel)?.RealizedRowCount ?? 0;
+        DataGridRowsPresenter? presenter = ArchiveThreadTable.GetVisualDescendants().OfType<DataGridRowsPresenter>().FirstOrDefault();
+        // Local row visibility excludes recycled rows even when the entire table is hidden.
+        int tableCount = presenter?.GetVisualChildren().Count(child => child is DataGridRow { IsVisible: true, DataContext: ArchiveThreadRow }) ?? 0;
+        PerformanceDiagnostics.Record("archive.list.cache.containers.list", stage, request: _contentRequest, value: listCount);
+        PerformanceDiagnostics.Record("archive.list.cache.containers.table", stage, request: _contentRequest, value: tableCount);
+    }
+
+    private void InitializeArchiveIndexDiagnostics()
+    {
+        if (!PerformanceDiagnostics.Enabled) return;
+
+        // A child can lay out again after the page's own overrides return.
+        LayoutUpdated += (_, _) => RecordArchiveIndexContainers("layout-updated");
+        ArchiveThreadTable.LoadingRow += (_, _) =>
+        {
+            if (_archiveListProvisional)
+                PerformanceDiagnostics.Record("archive.list.cache.table.load-row", ArchiveThreadTable.IsEffectivelyVisible ? "visible" : "hidden",
+                    request: _contentRequest);
+        };
     }
 
     private void SetArchiveIndexUpdating(bool updating)

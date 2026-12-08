@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop;
 
@@ -38,6 +39,8 @@ internal sealed class MountedStackPanel : VirtualizingPanel
     }
 
     internal int FirstRealizedIndex { get; private set; } = -1;
+    internal int RealizedRowCount => _mounted.Counts.Bound;
+    internal string? MeasureDiagnosticPhase { get; init; }
     private double Buffer => Math.Min(_viewport.Height / 4, _estimate * 2);
 
     internal void TrimMountedReserve() => _mounted.Trim(0);
@@ -60,6 +63,7 @@ internal sealed class MountedStackPanel : VirtualizingPanel
     protected override Size MeasureOverride(Size availableSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
+        using var diagnostic = MeasureDiagnosticPhase is { } name ? PerformanceDiagnostics.Measure(name) : default;
         if (ItemsControl is not MountedListBox owner || Items.Count == 0) return default;
         _inMeasure = true;
         try
