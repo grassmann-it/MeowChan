@@ -31,12 +31,23 @@ public partial class MainWindow
     private enum FindingFilter { All, Saved, Pending, Other, Found, Cancelled, Unavailable }
     private sealed class FindingSegments() : WorkspaceSegments(4, equalWidth: true)
     {
+        private readonly TrimTipTextBlock _menuLabel = new();
+
         internal ToggleButton Fourth => SegmentAt(3);
 
         internal void Present(int index, string label, bool enabled)
         {
             var button = SegmentAt(index);
-            if (!Equals(button.Content, label)) Describe(button, label, label);
+            if (index == (int)FindingFilter.Other)
+            {
+                if (_menuLabel.Text != label)
+                {
+                    _menuLabel.Text = label;
+                    button.Content ??= WorkspaceIcons.WithFlyoutChevron(_menuLabel, compact: true);
+                    DescribeAccessibility(button, label, label);
+                }
+            }
+            else if (!Equals(button.Content, label)) Describe(button, label, label);
             button.IsEnabled = enabled || index == SelectedIndex;
         }
     }
@@ -324,7 +335,7 @@ public partial class MainWindow
                     var current = _findingFilter > FindingFilter.Other ? _findingFilter : filter;
                     var stateCount = current == filter ? count : findings?.Rows.Count(row => MatchesFindingFilter(row, current));
                     _findingSegments.Present((int)filter, FindingFilterText(current) + " "
-                        + (stateCount?.ToString("N0", Texts.Culture) ?? "…") + " ▾", count != 0);
+                        + (stateCount?.ToString("N0", Texts.Culture) ?? "…"), count != 0);
                 }
             }
             _findingSegments.SelectedIndex = Math.Min((int)_findingFilter, (int)FindingFilter.Other);

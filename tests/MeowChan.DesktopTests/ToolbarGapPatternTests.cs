@@ -322,10 +322,10 @@ public sealed class ToolbarGapPatternTests
         string workView = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.WorkView.cs"));
         string selection = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.SelectionFit.cs"));
         Assert.Contains("List<Control> headerItems = HeaderOverflow();\n        UpdateMore(_more, headerItems);", workView);
-        Assert.Contains("FillMore((MenuFlyout)_more.Flyout!, HeaderOverflow());", workView);
+        Assert.Contains("FillMore(headerMenu, HeaderOverflow());", workView);
         Assert.Contains("_selectionOverflow = overflow;", selection);
         Assert.Contains("UpdateMore(_selMore, overflow);", selection);
-        Assert.Contains("FillMore((MenuFlyout)_selMore.Flyout!, _selectionOverflow);", workView);
+        Assert.Contains("MenuFlyoutContent.PopulateOnOpening(selectionMenu, () => FillMore(selectionMenu, _selectionOverflow));", workView);
         Assert.Contains("more.IsVisible = items.Count > 0;", workView);
     }
 

@@ -248,11 +248,11 @@ public sealed partial class TaggingPage
         Add(MediaMenuAction.CopyPath, TaggingCommands.CopyPath);
         Add(MediaMenuAction.CopyFileName, TaggingCommands.CopyFileName);
         IReadOnlyList<Control>? extra = null;
-        if (ComposeRowMenu()?.ToModel() is { } queue)
+        if (ComposeRowMenu() is { } queue)
         {
             string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
                 TaggingCommands.CopyPath, TaggingCommands.CopyFileName];
-            extra = ContextMenuBuilder.BuildItems(new(queue.Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
+            extra = queue.ComposeItems(new(queue.ToModel().Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
                 .Where(item => !common.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
         }
         return MediaSurfaceMenu.Build(MediaMenuSurface.Tagging, MediaMenuTarget.Of(entry),

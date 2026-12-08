@@ -317,7 +317,7 @@ internal static class MediaMenuSurfacesChecks
     }
 
     // T3: several files selected in the thread's Media tab. Ctrl+A selects every shown file, the status line counts them, the menu keeps its
-    // common section on the clicked file and adds the selection actions, Esc clears. One selected file never shows the selection actions.
+    // common section on the clicked file and adds the selection actions, Esc clears. With one file selected, only the footer offers the selection actions.
     private static async Task ArchiveSelectionJourneyAsync(MainWindow shell, ArchivePage page, Control list, ArchiveAssetRow bound,
         ArchiveAssetRow looseRow, bool useTiles)
     {
@@ -368,10 +368,10 @@ internal static class MediaMenuSurfacesChecks
         Require(page.SelectedMediaRows().Count == 0 && !bar.IsVisible, "Esc did not clear the selection in " + mode + " mode.");
         if (useTiles) Require(SelectionChecks(list) == 0, "Clearing the selection must hide the tiles' check marks.");
 
-        // One selected file is just the current file: no selection actions, no status line.
         if (list is ListBox box) box.SelectedItem = looseRow; else ((DataGrid)list).SelectedItem = looseRow;
         await IdleAsync();
-        Require(!bar.IsVisible, "A single selected file must not show the selection status.");
+        Require(bar.IsVisible && status.Text == Texts.T("media.selection.count", 1),
+            "The footer did not count the single selected file.");
         await RightClickAsync(await RowControlAsync(list, looseRow), shell);
         Require(!page.ArchiveMediaMenu!.Items.OfType<MenuItem>().Any(item => (item.Tag as string ?? string.Empty).StartsWith("media.selection.", StringComparison.Ordinal)),
             "The menu on a single selected file offers selection actions.");

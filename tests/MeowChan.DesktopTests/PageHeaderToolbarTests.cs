@@ -402,7 +402,9 @@ public sealed class PageHeaderToolbarTests
         foreach (string action in new[] { "selectCandidate", "sdkTransition", "reviewRepair" })
             Assert.Contains($"""{action}.Classes.Set("primary", !saveIsPrimary && {action}.IsEnabled);""", plugins);
         Assert.Contains("""C<Button>("PluginEnabled").Classes.Set("primary", !saveIsPrimary && !C<WrapPanel>("PluginStatusActions").IsVisible""", plugins);
-        Assert.Contains("IPageHeaderOverflowActions", File.ReadAllText(Root("Desktop/Views/Plugins/PluginHeaderActions.cs")));
+        string header = File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.axaml"));
+        Assert.Contains("x:Name=\"PluginsMoreButton\" controls:PageHeader.Role=\"More\"", header);
+        Assert.Contains("""Click="OnPluginsMoreClick" />""", header);
         Assert.Contains("IPageHeaderOverflowActions", File.ReadAllText(Root("Desktop/ActionToolBar.cs")));
     }
 
