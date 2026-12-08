@@ -1,11 +1,14 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -17,8 +20,14 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class NavStepperTests
 {
-    [Fact]
-    public void ItemAndPageShareOneGeometry() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(1.0, false)]
+    [InlineData(1.25, false)]
+    [InlineData(1.5, false)]
+    [InlineData(1.0, true)]
+    [InlineData(1.25, true)]
+    [InlineData(1.5, true)]
+    public void ItemAndPageShareOneGeometry(double scaling, bool dark) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ItemStepper items = new("TestItems", "TestPrevItem", "TestNextItem");
@@ -32,18 +41,23 @@ public sealed class NavStepperTests
 
         StackPanel row = new()
         {
-            Orientation = Orientation.Horizontal, Spacing = 6,
+            Orientation = Orientation.Horizontal, Spacing = LayoutHelper.RoundLayoutValue(6, scaling),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Children = { items, pages }
         };
-        Window window = new() { Content = row, Width = 520, Height = 140 };
+        ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Window window = new() { Content = row, Width = 520, Height = 140, RequestedThemeVariant = theme };
         try
         {
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            window.SetRenderScaling(scaling);
             ContextGestures.Settle(window);
-            double center = Math.Max(items.NaturalCenter(), pages.NaturalCenter());
+            double center = LayoutHelper.RoundLayoutValueUp(Math.Max(items.NaturalCenter(), pages.NaturalCenter()), scaling);
             items.CenterWidth = pages.CenterWidth = center;
             ContextGestures.Settle(window);
+            Assert.Equal(scaling, window.RenderScaling);
+            Assert.Equal(theme, window.ActualThemeVariant);
 
             Assert.InRange(Math.Abs(items.Bounds.Width - pages.Bounds.Width), 0, 0.5);
             Assert.InRange(Math.Abs(items.Bounds.Height - pages.Bounds.Height), 0, 0.5);
@@ -55,6 +69,7 @@ public sealed class NavStepperTests
             Rect pageCaption = AssertStepper(pages, "TestPageValue", "file-text", out Rect pageValueBox);
             Assert.InRange(Math.Abs(itemCaption.Top - pageCaption.Top), 0, 0.5);
             Assert.InRange(Math.Abs(itemValueBox.Center.Y - pageValueBox.Center.Y), 0, 0.5);
+            Assert.InRange(Math.Abs(Bounds(pages).Left - Bounds(items).Right - row.Spacing), 0, 0.01);
 
             // Narrow tier hides both group icons together while keeping identical twin geometry.
             items.ShowGroupIcon = pages.ShowGroupIcon = false;
@@ -68,12 +83,16 @@ public sealed class NavStepperTests
                     control => control.Name?.EndsWith("FirstPage", StringComparison.Ordinal) == true);
                 IconGlyph[] glyphs = stepper.GetVisualDescendants().OfType<IconGlyph>().ToArray();
                 Assert.Equal(3, glyphs.Length);
-                Assert.Single(glyphs, glyph => glyph.Role == groupRole);
-                Assert.Single(glyphs, glyph => glyph.Role == WorkspaceIcons.ChevronLeft);
-                Assert.Single(glyphs, glyph => glyph.Role == WorkspaceIcons.ChevronRight);
+                IconGlyph leading = Assert.Single(glyphs, glyph => glyph.Role == groupRole);
+                IconGlyph left = Assert.Single(glyphs, glyph => glyph.Role == WorkspaceIcons.ChevronLeft);
+                IconGlyph right = Assert.Single(glyphs, glyph => glyph.Role == WorkspaceIcons.ChevronRight);
 
                 Border iconHost = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
                     border => border.Classes.Contains("nav-stepper-icon"));
+                Border divider = Assert.Single(iconHost.GetVisualDescendants().OfType<Border>(),
+                    border => border.Classes.Contains("nav-stepper-divider"));
+                Border centerHost = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
+                    border => border.Classes.Contains("nav-stepper-center"));
                 TextBlock caption = Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
                     block => block.Classes.Contains("nav-stepper-label"));
                 TextBlock value = Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
@@ -85,6 +104,7 @@ public sealed class NavStepperTests
                 Rect stepperRect = Bounds(stepper);
                 Rect iconRect = Bounds(iconHost);
                 Rect previousRect = Bounds(stepper.Previous);
+                Rect centerRect = Bounds(centerHost);
                 Rect nextRect = Bounds(stepper.Next);
                 Rect captionRect = Bounds(caption);
                 Rect valueRect = Bounds(value);
@@ -97,20 +117,60 @@ public sealed class NavStepperTests
                 Assert.InRange(Math.Abs(iconRect.Width - previousRect.Width), 0, 0.5);
                 Assert.InRange(Math.Abs(iconRect.Height - previousRect.Height), 0, 0.5);
 
-                Assert.InRange(Math.Abs(iconRect.Right - previousRect.Left), 0, 0.5);
+                Rect[] segments = [iconRect, previousRect, centerRect, nextRect];
+                foreach (Rect segment in segments)
+                {
+                    Assert.InRange(Math.Abs(segment.Height - stepperRect.Height), 0, 0.01);
+                    Assert.InRange(Math.Abs(segment.Top - stepperRect.Top), 0, 0.01);
+                }
+                for (int i = 1; i < segments.Length; i++)
+                    Assert.InRange(Math.Abs(segments[i - 1].Right - segments[i].Left), 0, 0.01);
+                Assert.InRange(Math.Abs(iconRect.Left - stepperRect.Left), 0, 0.01);
+                Assert.InRange(Math.Abs(nextRect.Right - stepperRect.Right), 0, 0.01);
+                Assert.InRange(Math.Abs(Bounds(divider).Width * scaling - 1), 0, 0.01);
+                Assert.InRange(Math.Abs(Bounds(divider).Right - iconRect.Right), 0, 0.01);
                 Assert.True(previousRect.Right <= valueRect.Left + 0.5);
                 Assert.True(valueRect.Right <= nextRect.Left + 0.5);
+
+                foreach ((IconGlyph glyph, Rect segment) in new[] { (leading, iconRect), (left, previousRect), (right, nextRect) })
+                {
+                    Assert.Equal(leading.Bounds.Size, glyph.Bounds.Size);
+                    Assert.InRange(Math.Abs(Bounds(glyph).Center.X - segment.Center.X), 0, 0.5);
+                    Assert.InRange(Math.Abs(Bounds(glyph).Center.Y - stepperRect.Center.Y), 0, 0.5);
+                    var path = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
+                    Geometry ink = Assert.IsAssignableFrom<Geometry>(path.RenderedGeometry);
+                    Point inkCenter = Assert.IsType<Point>(path.TranslatePoint(ink.Bounds.Center, window));
+                    Assert.InRange(Math.Abs(inkCenter.Y - stepperRect.Center.Y), 0, 0.5);
+                }
 
                 double stepperCenter = (previousRect.Left + nextRect.Right) / 2;
                 Assert.InRange(Math.Abs(captionRect.Center.X - stepperCenter), 0, 0.5);
                 Assert.InRange(Math.Abs(valueRect.Center.X - stepperCenter), 0, 0.5);
 
-                double freeTop = captionRect.Top - stepperRect.Top;
-                double freeBottom = stepperRect.Bottom - valueBox.Bottom;
-                Assert.InRange(Math.Abs(freeTop - freeBottom), 0, 1 / window.RenderScaling + 0.001);
+                Typeface face = new(caption.FontFamily, caption.FontStyle, caption.FontWeight, caption.FontStretch);
+                double capTop = Baseline(caption, captionRect) - TitleBarMonitorPanel.CapHeight(face, caption.FontSize);
+                double textCenter = (capTop + Baseline(value, valueRect)) / 2;
+                Assert.InRange(Math.Abs(textCenter - stepperRect.Center.Y), 0, 1);
+                Assert.True(captionRect.Top >= stepperRect.Top);
+                Assert.True(captionRect.Bottom <= valueBox.Top + 0.01);
+                Assert.True(valueBox.Bottom <= stepperRect.Bottom + 0.01);
+
+                ContentPresenter arrowFace = Assert.Single(stepper.Previous.GetVisualDescendants().OfType<ContentPresenter>(),
+                    presenter => presenter.Name == "PART_ContentPresenter");
+                window.MouseMove(iconRect.Center);
+                ContextGestures.Settle(window);
+                Assert.True(iconHost.IsPointerOver);
+                ISolidColorBrush iconHover = Assert.IsAssignableFrom<ISolidColorBrush>(iconHost.Background);
+                window.MouseMove(previousRect.Center);
+                ContextGestures.Settle(window);
+                Assert.True(stepper.Previous.IsPointerOver);
+                Assert.Equal(iconHover.Color, Assert.IsAssignableFrom<ISolidColorBrush>(arrowFace.Background).Color);
+                Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(iconHost.Background).Color);
                 return captionRect;
             }
 
+            static double Baseline(TextBlock text, Rect bounds) => bounds.Top + text.TextLayout.Baseline
+                + Math.Min(0, bounds.Height - text.TextLayout.Height) / 2;
             Rect Bounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
         }
         finally { window.Close(); }
