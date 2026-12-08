@@ -443,7 +443,8 @@ public sealed partial class MediaPage : UserControl
                         var (preview, display) = await Task.Run(async () =>
                         {
                             ArchiveIndexPreview? prefix = await archive.ReadCachePreviewAsync(building.Token).ConfigureAwait(false);
-                            return (prefix, prefix is { Snapshot.Entries.Count: > 0 } ? _manifests.ForCachedDisplay(prefix) : null);
+                            return (prefix, prefix?.Snapshot is { Entries.Count: > 0 } snapshot
+                                ? _manifests.ForCachedDisplay(snapshot) : null);
                         }, building.Token);
                         if (_snapshot == null && ReferenceEquals(_building, building) && !building.IsCancellationRequested
                             && preview != null && display is { Entries.Count: > 0 } && archive.IsPublishedCachePreview(preview)
