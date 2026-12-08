@@ -393,6 +393,7 @@ internal static class MediaScaleBenchmark
         await recorder.StepAsync("2 media cold", "navigate to first tile and thumbnail", async () =>
         {
             recorder.BeginUiSpan();
+            var geometry = new { width = window.ClientSize.Width, height = window.ClientSize.Height, scaling = window.RenderScaling };
             long startedAt = Stopwatch.GetTimestamp();
             PerformanceDiagnostics.Record("benchmark.media.cold", "click");
             double sync = Sync(() => navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
@@ -410,7 +411,7 @@ internal static class MediaScaleBenchmark
             PerformanceDiagnostics.Record("benchmark.media.cold", "thumbnail-visible");
             bool tileTargetMet = recorder.Budget("mediaColdTile", firstTileMs < FirstViewBudgetMs);
             bool thumbnailTargetMet = recorder.Budget("mediaColdThumbnail", firstThumbnailMs < FirstViewBudgetMs);
-            return (sync, new { firstTileMs, firstThumbnailMs, firstBatchEntries,
+            return (sync, new { firstTileMs, firstThumbnailMs, firstBatchEntries, geometry,
                 targetMs = FirstViewBudgetMs, tileTargetMet, thumbnailTargetMet });
         });
         await recorder.StepAsync("2 media cold", "finish index and publish", async () =>
@@ -531,6 +532,27 @@ internal static class MediaScaleBenchmark
             || page.Grid.SelectedIndex != selectedBeforeRevisit || scroller.Offset != scrollBeforeRevisit
             || File.GetLastWriteTimeUtc(cachePath) != cachedBefore)
             throw new InvalidOperationException("Revisiting Media replaced its rows, selection, scroll position or cache.");
+
+        await recorder.StepAsync("4 media revisit", "first filter click to visible focused fields", async () =>
+        {
+            FilterToggleButton toggle = Find<FilterToggleButton>(page, "MediaFilters");
+            Border surface = Find<Border>(page, "MediaFilterSurface");
+            if (page.IsFilterSurfaceOpen) throw new InvalidOperationException("The first filter click requires closed fields.");
+            Stopwatch watch = Stopwatch.StartNew();
+            double sync = Sync(() =>
+            {
+                // Raising Click directly bypasses ToggleButton's press-to-checked transition.
+                toggle.IsChecked = true;
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            });
+            try
+            {
+                await UntilAsync(() => IsVisibleInWindow(surface, window) && surface.IsKeyboardFocusWithin,
+                    Short, "visible and focused Media filter fields");
+                return (sync, new { firstFilterOpenMs = watch.Elapsed.TotalMilliseconds });
+            }
+            finally { page.CloseFilterSurface(restoreFocus: false); }
+        });
     }
 
     private static IEnumerable<MediaLibraryTileView> RealizedTiles(MediaPage media) =>
