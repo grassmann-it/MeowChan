@@ -5,6 +5,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Favorites;
 using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
 using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
@@ -40,6 +41,7 @@ public sealed class Released102RestPackageUpgradeTests(ITestOutputHelper output)
         JsonElement files = old.GetProperty("Files");
         VerifyFreshFiles(profile, files);
         ValidateReceiptShape(profile, old);
+        AssertReleasedWorkJournal(profile, files, old.GetProperty("Threads"));
         Assert.Equal(old.GetProperty("Protocol").GetString(), File.ReadAllText(SafePath(profile, ".meowchan-profile.protocol")));
         Assert.Equal(old.GetProperty("LegacyProfileLock").GetBoolean(), File.Exists(SafePath(profile, ".ochan-profile.lock")));
 
@@ -250,7 +252,12 @@ public sealed class Released102RestPackageUpgradeTests(ITestOutputHelper output)
             AssertJson(asset.GetProperty("Variant"), media.GetProperty("Variant"), "work variant");
             AssertJson(asset.GetProperty("AssetId"), media.GetProperty("CommittedAssetId"), "work committed asset identity");
             AssertJson(asset.GetProperty("SourceUrl"), media.GetProperty("DownloadUrl"), "work download origin");
-            Assert.Equal((int)MediaWorkStatus.Succeeded, media.GetProperty("Status").GetInt32());
+            AssertJson(asset.GetProperty("Path"), media.GetProperty("DestinationPath"), "work original destination");
+            MediaWorkStatus status = media.GetProperty("Status").Deserialize<MediaWorkStatus>();
+            Assert.True(status == MediaWorkStatus.Succeeded,
+                $"Expected a successful completion after offline startup for {resource.GetProperty("Url")}. Work row: {media}");
+            Assert.True(!media.TryGetProperty("TargetVolume", out JsonElement volume) || volume.ValueKind == JsonValueKind.Null,
+                "The historical completion does not confirm a write target.");
             JsonElement export = Assert.Single(actual.GetProperty("Exports").EnumerateArray());
             JsonElement inspection = export.GetProperty("Inspection");
             Assert.NotEqual(JsonValueKind.Null, inspection.ValueKind);
@@ -265,6 +272,38 @@ public sealed class Released102RestPackageUpgradeTests(ITestOutputHelper output)
             AssertJson(id, export.GetProperty("Entry").GetProperty("Thread"), "export history thread");
             AssertJson(thread.GetProperty("Export").GetProperty("ExportId"), export.GetProperty("Entry").GetProperty("ExportId"), "export history identity");
             AssertJson(thread.GetProperty("Export").GetProperty("Generation"), export.GetProperty("Entry").GetProperty("Generation"), "export history generation");
+        }
+    }
+
+    private static void AssertReleasedWorkJournal(string profile, JsonElement files, JsonElement threads)
+    {
+        const string journal = "work-state.sqlite";
+        Assert.True(files.TryGetProperty(journal, out _), "The old work journal must be covered by the released receipt.");
+        Assert.False(files.TryGetProperty(journal + "-wal", out _), "The immutable journal probe requires a checkpointed released database.");
+        var uri = new Uri(SafePath(profile, journal));
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+        {
+            DataSource = uri.AbsoluteUri + "?immutable=1", Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT payload FROM work_media WHERE resource_url = $url";
+        var url = command.Parameters.Add("$url", SqliteType.Text);
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        foreach (JsonElement thread in threads.EnumerateArray())
+        {
+            url.Value = thread.GetProperty("Url").GetString()!;
+            using SqliteDataReader rows = command.ExecuteReader();
+            Assert.True(rows.Read());
+            MediaWork prior = Assert.IsType<MediaWork>(JsonSerializer.Deserialize<MediaWork>(rows.GetString(0), options));
+            Assert.False(rows.Read());
+            JsonElement asset = thread.GetProperty("Asset");
+            Assert.Equal(asset.GetProperty("AssetId").GetString(), prior.CommittedAssetId);
+            Assert.Equal(asset.GetProperty("Path").GetString(), prior.DestinationPath);
+            Assert.Equal(asset.GetProperty("SourceUrl").GetString(), prior.DownloadUrl);
+            Assert.Equal(MediaWorkStatus.Succeeded, prior.Status);
+            Assert.Null(prior.TargetVolume);
+            Assert.Null(prior.VerificationReceipt);
         }
     }
 
