@@ -346,7 +346,7 @@ public partial class ArchivePage
 
     private async Task OpenResultsGalleryAsync(Control? origin)
     {
-        if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen || OpenResultsGallery == null) return;
+        if (!ResultActionsReady || _lifetime.IsCancellationRequested || IsReaderDialogOpen || OpenResultsGallery == null) return;
         CancelPendingGalleryOpen();
         int request = _gallerySelectionRequest, content = _contentRequest;
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

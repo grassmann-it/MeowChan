@@ -46,7 +46,7 @@ public partial class ArchivePage
 
     internal async Task OpenExportForAllResultsAsync(Control? origin, bool switching = false)
     {
-        if (_ended || IsFilenameSearchOpen || _urlTextExportBusy || !_available || _busy || _openReader == null || _appliedSearch == null) return;
+        if (!ResultActionsReady || _urlTextExportBusy || _openReader == null || _appliedSearch == null) return;
         EnsureExportDialog();
         if (ArchiveExportDialog.IsVisible && !switching)
         { Control<Button>("ArchiveExportClose").Focus(); return; }

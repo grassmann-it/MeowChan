@@ -231,18 +231,30 @@ public partial class ArchivePage : UserControl
             _available = value; UpdateActions();
             // An open dialog must recover its fields/actions with readiness, without reopening it.
             UpdateExportActions();
-            // A list read before the runtime existed shows unknown work status; refresh the same applied
-            // request once, without touching the draft. A busy page picks it up with its next load.
-            if (becameAvailable && _listReadWithoutRuntime && !_busy && !_ended)
-                OpenActions.Start(() => LoadListAsync(), "archive.list.refresh");
+            if (becameAvailable)
+            {
+                ResumePendingActivation();
+                RefreshListWithRuntime();
+            }
         }
     }
     // Catalog reads may begin before the session is ready (startup). This is never a mutation gate:
     // every write, export, gallery and engine action stays bound to _available.
     private bool _readable;
+    private bool _activationPending;
     private bool _listReadWithoutRuntime;
     private bool CanRead => _available || _readable;
-    internal bool IsReadable { set { if (_readable == value) return; _readable = value; UpdateActions(); } }
+    internal bool IsReadable
+    {
+        set
+        {
+            if (_readable == value) return;
+            _readable = value;
+            if (!CanRead) ClearArchiveIndexPreview();
+            UpdateActions();
+            if (value) ResumePendingActivation();
+        }
+    }
     internal bool IsBusy => _busy;
     internal bool IsMediaLoading => _mediaLoading;
     internal Task MediaLoadTask { get; private set; } = Task.CompletedTask;
@@ -250,11 +262,27 @@ public partial class ArchivePage : UserControl
 
     internal async Task ActivateAsync()
     {
-        if (_ended || IsFilenameSearchOpen || !CanRead || _openReader == null || _busy) return;
+        if (_ended || IsFilenameSearchOpen || _openReader == null || _busy || _runningList != null) return;
+        _activationPending = !CanRead;
+        if (_activationPending) { UpdateFeedbackVisuals(); return; }
         InvalidateSuggestions();
         ClosePreview();
         InvalidateArchiveMediaCountCache(); // explicit refresh re-reads every shown row's media (P-084)
         await LoadListAsync();
+    }
+
+    private void ResumePendingActivation()
+    {
+        if (_activationPending && !_ended)
+            OpenActions.Start(ActivateAsync, "archive.list.activate");
+    }
+
+    private void RefreshListWithRuntime()
+    {
+        if (!_available || !_listReadWithoutRuntime || _runningList != null || _busy || _ended
+            || IsFilenameSearchOpen) return;
+        _listReadWithoutRuntime = false;
+        OpenActions.Start(() => LoadListAsync(), "archive.list.refresh");
     }
 
     private async Task<bool> LoadListAsync(ListLoad? pending = null, CancellationToken applicationToken = default,
@@ -276,6 +304,8 @@ public partial class ArchivePage : UserControl
             SearchEditorError(Texts.T("archive.workStatusLoading"));
             return false;
         }
+        ClearArchiveIndexPreview();
+        bool readWithRuntime = _available;
         bool seedFromIndex = ArchiveIndex != null && !_listLoaded && pending.Offset == 0 && pending.AfterCommit == null
             && pending.Request.Spec.Equals(DefaultIndexSearch);
         bool passive = indexRefresh || seedFromIndex;
@@ -306,7 +336,7 @@ public partial class ArchivePage : UserControl
                 Message(string.Empty);
             }
             UpdateActions();
-            if (seedFromIndex) _ = ShowInitialIndexAsync();
+            if (seedFromIndex) OpenActions.Start(ShowInitialIndexAsync, "archive.list.preview");
             await using ArchiveReader reader = await _openReader(token);
             int offset = pending.Offset <= 0 ? 0 : pending.Offset / pageSize * pageSize;
             int workFilter = WorkIndex(pending.Request.Spec.WorkFilter);
@@ -347,9 +377,9 @@ public partial class ArchivePage : UserControl
                         ? CreateListPreviewRow(summary, preview.FirstPostId, preview.Attachments) : null
                 };
             }).ToArray();
-            if (_ended || token.IsCancellationRequested || generation != _contentRequest) return false;
+            if (_ended || !CanRead || token.IsCancellationRequested || generation != _contentRequest) return false;
             if (passive) selected = _selectedThread;
-            ApplyRows(rows, result, reader.DatabasePath, provisional: false);
+            ApplyRows(rows, result, reader.DatabasePath);
             if (!indexRefresh) Message(string.Empty);
             AppliedSearchChanged?.Invoke();
             BeginArchiveMediaCounts(rows);
@@ -363,7 +393,11 @@ public partial class ArchivePage : UserControl
         finally
         {
             if (ReferenceEquals(_contentCancellation, loading)) _contentCancellation = null;
-            if (ReferenceEquals(_runningList, pending)) _runningList = null;
+            if (ReferenceEquals(_runningList, pending))
+            {
+                _runningList = null;
+                ClearArchiveIndexPreview();
+            }
             if (passive && _archiveIndexListRequest == generation) SetArchiveIndexUpdating(false);
             if (!_ended && generation == _contentRequest)
             { _busy = false; UpdateActions(); }
@@ -371,38 +405,36 @@ public partial class ArchivePage : UserControl
         if (committed && pending.ReloadShownThread && _showReader && selected != null && !_ended && generation == _contentRequest)
             await LoadThreadAsync(selected, resetPage: false);
         if (committed && !_ended && generation == _contentRequest && pageSize != _archivePageSize && CanRead && !_busy && !IsFilenameSearchOpen && _appliedSearch != null)
-            return await LoadListAsync(new ListLoad(_appliedSearch, AlignListOffset(CurrentListAnchorOffset(), _listTotal, _archivePageSize), _appliedWork, ReloadShownThread: false), applicationToken);
+        {
+            int aligned = AlignListOffset(CurrentListAnchorOffset(), _listTotal, _archivePageSize);
+            var work = _available && !readWithRuntime ? FreezeWork() : _appliedWork;
+            return await LoadListAsync(new ListLoad(_appliedSearch, aligned, work, ReloadShownThread: false), applicationToken);
+        }
+        if (committed && generation == _contentRequest) RefreshListWithRuntime();
         return committed;
 
         async Task ShowInitialIndexAsync()
         {
             ArchiveIndexSession index = ArchiveIndex!;
+            int previewRevision = _archiveIndexPreviewRevision;
             MediaLibrarySnapshot? snapshot;
-            int total;
             try
             {
                 ArchiveIndexPreview? preview = await index.ReadCachePreviewAsync(token);
-                if (preview != null && preview.Snapshot.ArchiveThreads.Count >= pageSize)
-                {
-                    snapshot = preview.Snapshot;
-                    total = preview.ThreadCount;
-                }
-                else
-                {
-                    snapshot = await index.ReadAsync(token);
-                    total = snapshot?.ArchiveThreads.Count ?? 0;
-                }
+                // Older caches and byte-bounded caches may contain less than a full page.
+                // The live query already runs independently and will fill the rest of the page.
+                snapshot = preview is { Snapshot.ArchiveThreads.Count: > 0 }
+                    ? preview.Snapshot : await index.ReadAsync(token);
             }
             catch (OperationCanceledException) { return; }
-            if (snapshot == null || snapshot.ArchiveThreads.Count == 0 || _ended || _listLoaded
+            catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { return; }
+            if (snapshot == null || snapshot.ArchiveThreads.Count == 0 || _ended || !CanRead || _listLoaded || pageSize != _archivePageSize
+                || previewRevision != _archiveIndexPreviewRevision || !ReferenceEquals(ArchiveIndex, index)
                 || !ReferenceEquals(_runningList, pending) || generation != _contentRequest || token.IsCancellationRequested) return;
-            ArchiveThreadSummary[] summaries = snapshot.ArchiveThreads.Take(pageSize).ToArray();
-            ArchiveThreadRow[] rows = summaries.Select(summary => new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))).ToArray();
-            ApplyRows(rows, new ArchiveThreadPage(summaries, total, 0), index.DatabasePath, provisional: true);
-            UpdateActions();
+            ShowArchiveIndexPreview(snapshot.ArchiveThreads.Take(pageSize).Select(summary => new ArchiveThreadRow(summary)).ToArray());
         }
 
-        void ApplyRows(ArchiveThreadRow[] rows, ArchiveThreadPage result, string database, bool provisional)
+        void ApplyRows(ArchiveThreadRow[] rows, ArchiveThreadPage result, string database)
         {
             ApplyMatchGroups(rows, result.MatchTiers, result.MatchTierCounts);
             ConfigureThreadFavoriteRows(rows);
@@ -411,6 +443,7 @@ public partial class ArchivePage : UserControl
             _updatingList = true;
             try
             {
+                bool firstRows = !_listLoaded && rows.Length > 0;
                 _appliedSearch = pending.Request; _query = pending.Request.Spec; _appliedWork = pending.Work;
                 _workFilter = WorkIndex(pending.Request.Spec.WorkFilter); _listOffset = result.Offset; _listTotal = result.TotalCount;
                 ListBox list = ArchiveThreads;
@@ -418,17 +451,19 @@ public partial class ArchivePage : UserControl
                 list.ItemsSource = rows; table.ItemsSource = rows;
                 // Reconcile the replacement collection while selection events are suppressed,
                 // before restoring identity-owned selection (as on layout/language changes).
-                if (!provisional || selected != null || _archiveSelectionIds.Count > 0) UpdateLayout();
+                UpdateLayout();
                 list.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
                 table.SelectedItem = rows.FirstOrDefault(row => row.Summary.Id == selected);
                 RestoreArchiveSelection(rows, selected);
-                _listLoaded = true; _listReadWithoutRuntime = !_available;
-                _archiveListProvisional = provisional;
+                _listLoaded = true;
+                _listReadWithoutRuntime = !readWithRuntime;
+                _archiveListProvisional = false;
                 _archiveMediaCountDatabasePath = database;
-                if (!provisional) pending.AfterCommit?.Invoke();
+                if (firstRows) PerformanceDiagnostics.Record("archive.list.first-rows", "live", value: rows.Length);
+                pending.AfterCommit?.Invoke();
                 ClearTagFilterError();
                 UpdateAppliedFilters(); UpdateArchiveEmptyState();
-                committed = !provisional;
+                committed = true;
             }
             finally { _updatingList = false; }
         }
@@ -1062,6 +1097,7 @@ public partial class ArchivePage : UserControl
         UpdateReaderThreadActions();
         bool ready = _available && !_busy && !_ended && !IsFilenameSearchOpen;
         bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen; // list/search/paging/reading only
+        ArchiveThreads.IsEnabled = ArchiveThreadTable.IsEnabled = !_archiveListProvisional;
         SearchArchiveButton.IsEnabled = ArchiveScope == MeowChan.Desktop.Controls.SearchScope.Text ? readReady : CanRunArchiveScope;
         UpdateSearchActions(readReady);
         RefreshArchiveSearchContext();
@@ -1074,7 +1110,7 @@ public partial class ArchivePage : UserControl
         NextThreadsButton.IsEnabled = readReady && _listOffset + _archivePageSize < _listTotal;
         ArchiveOpenGallery.IsEnabled = ready && _selectedThread != null;
         ArchiveReadPosts.IsEnabled = CanExpandReader;
-        ArchiveResultsGallery.IsEnabled = ready && _listTotal > 0;
+        ArchiveResultsGallery.IsEnabled = ResultActionsReady && _listTotal > 0;
         RefreshArchiveResultActions();
         ApplyReaderWorkView();
         UpdateArchiveSelectHint();

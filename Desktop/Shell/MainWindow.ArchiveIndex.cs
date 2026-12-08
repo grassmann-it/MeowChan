@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
 
@@ -16,27 +18,46 @@ public partial class MainWindow
         Justification = "DrainArchiveIndexAsync disposes the source after the background worker and page requests have ended.")]
     private readonly CancellationTokenSource _archiveIndexLifetime = new();
     private Task _archiveIndexDrain = Task.CompletedTask;
+    private bool _archiveIndexStarted;
 
     private void InitializeArchiveIndex()
     {
-        _archiveIndex = new(_session.ProfileDirectory, _session.OpenArchiveReaderAsync,
+        _archiveIndex = new(_session.ProfileDirectory, OpenReadableArchiveIndexReaderAsync,
             () => _session.Config.CanonicalDownloadPath,
             () =>
             {
                 Config config = _session.Config;
                 return (config.MediaIndexCacheLimitMiB * 1024L * 1024, config.MediaIndexMaxEntries, config.MediaIndexMaxThreads);
-            }, _archiveIndexLifetime.Token);
+            }, _archiveIndexLifetime.Token,
+            // A prefix serves any configured page size, including a change between runs.
+            previewLimits: new ArchiveIndexPreviewLimits(threadLimit: Config.ArchivePageSizeMaximum));
         _archiveIndex.Changed += OnArchiveIndexChanged;
         _archiveIndex.FirstTilesReady += OnArchiveIndexFirstTiles;
+        _session.CatalogReadableChanged += OnArchiveIndexCatalogReadable;
     }
 
     internal ArchiveIndexSession? ArchiveIndexForTests => _archiveIndex;
 
-    private void StartArchiveIndex() => _archiveIndex?.StartReconciliation();
+    private void StartArchiveIndex()
+    {
+        if (_isClosing || !_hasOpened || !_session.CatalogReadable || _archiveIndexStarted || _archiveIndex is not { } index) return;
+        _archiveIndexStarted = true;
+        index.StartReconciliation();
+    }
+
+    private void OnArchiveIndexCatalogReadable() => Dispatcher.UIThread.Post(() =>
+    {
+        StartArchiveIndex();
+        if (_selectedPage == WorkspacePage.Archive && !ShellHiddenNow) _ = WarmArchiveIndexForListAsync();
+    }, DispatcherPriority.Background);
+
+    private Task<ArchiveReader> OpenReadableArchiveIndexReaderAsync(CancellationToken token) =>
+        _session.CatalogReadable ? _session.OpenArchiveReaderAsync(token)
+            : Task.FromException<ArchiveReader>(new IOException("The archive catalog is not readable."));
 
     private async Task WarmArchiveIndexForListAsync()
     {
-        if (_archiveIndex is not { Current: null } index) return;
+        if (_isClosing || !_session.CatalogReadable || _archiveIndex is not { Current: null } index) return;
         try { await index.RefreshAsync(); }
         catch (OperationCanceledException) when (_archiveIndexLifetime.IsCancellationRequested) { }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
@@ -86,14 +107,20 @@ public partial class MainWindow
             || before.DownloadDirectory != after.DownloadDirectory || before.Title != after.Title
             || before.SourceState != after.SourceState || before.Content?.CaptureEnabled != after.Content?.CaptureEnabled);
 
-    private void OnArchiveIndexChanged() => Dispatcher.UIThread.Post(() =>
+    private void OnArchiveIndexChanged()
     {
-        if (_isClosing) return;
-        MediaLibrarySnapshot? snapshot = _archiveIndex?.Current;
-        if (_selectedPage == WorkspacePage.Archive && !ShellHiddenNow) _archivePage?.ArchiveIndexChanged(snapshot);
-        if (_mediaPage is { } media)
-            media.ArchiveIndexChanged(snapshot, _mediaWorkspaceSelected && !ShellHiddenNow);
-    }, DispatcherPriority.Background);
+        bool revoked = _archiveIndex?.Current == null;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing) return;
+            MediaLibrarySnapshot? snapshot = _archiveIndex?.Current;
+            bool archiveVisible = _selectedPage == WorkspacePage.Archive && !ShellHiddenNow;
+            if (revoked || archiveVisible)
+                _archivePage?.ArchiveIndexChanged(revoked ? null : snapshot, archiveVisible);
+            if (_mediaPage is { } media)
+                media.ArchiveIndexChanged(snapshot, _mediaWorkspaceSelected && !ShellHiddenNow);
+        }, DispatcherPriority.Background);
+    }
 
     private void OnArchiveIndexFirstTiles(MediaLibrarySnapshot first) => Dispatcher.UIThread.Post(() =>
     {
@@ -105,6 +132,7 @@ public partial class MainWindow
     {
         if (_archiveIndex is not { } index) return;
         _archiveIndex = null;
+        _session.CatalogReadableChanged -= OnArchiveIndexCatalogReadable;
         index.Changed -= OnArchiveIndexChanged;
         index.FirstTilesReady -= OnArchiveIndexFirstTiles;
         _archiveIndexLifetime.Cancel();
