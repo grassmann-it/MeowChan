@@ -404,11 +404,14 @@ public sealed class BooruPreviewRestoreTests
         {
             Task<byte[]?> first = previews.LoadAsync(url);
             await firstStarted.Task.WaitAsync(timeout);
-            Task<BooruPreviewResult> refresh = previews.LoadPreviewResultAsync(url, refresh: true, CancellationToken.None);
+            BooruPreviewRefresh batch = new();
+            Task<BooruPreviewResult> refresh = previews.LoadPreviewResultAsync(url, batch, CancellationToken.None);
             await refreshStarted.Task.WaitAsync(timeout);
+            Task<BooruPreviewResult> sameRefresh = previews.LoadPreviewResultAsync(url, batch, CancellationToken.None);
             Task<byte[]?> joined = previews.LoadAsync(url);
             Assert.False(first.IsCompleted);
             Assert.False(joined.IsCompleted);
+            Assert.False(sameRefresh.IsCompleted);
 
             releaseFirst.SetResult();
             Assert.Null(await first.WaitAsync(timeout));
@@ -420,6 +423,7 @@ public sealed class BooruPreviewRestoreTests
             var result = await refresh.WaitAsync(timeout);
             Assert.Equal(refreshedBytes, result.Bytes);
             Assert.Same(result.Bytes, await joined.WaitAsync(timeout));
+            Assert.Same(result.Bytes, (await sameRefresh.WaitAsync(timeout)).Bytes);
             Assert.Same(result.Bytes, await previews.LoadAsync(url).WaitAsync(timeout));
             Assert.Equal(2, transport.Requests);
         }

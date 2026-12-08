@@ -960,9 +960,10 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
     }
 
     public async Task<byte[]?> LoadPreviewAsync(BooruPostView post, CancellationToken cancellationToken) =>
-        (await LoadPreviewResultAsync(post, refresh: false, cancellationToken).ConfigureAwait(false)).Bytes;
+        (await LoadPreviewResultAsync(post, refresh: null, cancellationToken).ConfigureAwait(false)).Bytes;
 
-    internal async Task<BooruPreviewResult> LoadPreviewResultAsync(BooruPostView post, bool refresh, CancellationToken cancellationToken)
+    internal async Task<BooruPreviewResult> LoadPreviewResultAsync(BooruPostView post, BooruPreviewRefresh? refresh,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (post is null || post.PreviewUrl is null || !string.Equals(post.SourceId, _sourceId, StringComparison.Ordinal))

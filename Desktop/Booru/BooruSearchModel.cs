@@ -530,14 +530,15 @@ internal sealed partial class BooruSearchModel : IDisposable
             using (request)
             {
                 CancellationToken token = request.Token;
+                BooruPreviewRefresh? refresh = refreshPreviews ? new() : null;
                 await Task.WhenAll(rows.Where(row => row.Preview == BooruPreviewState.Loading)
-                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token, refreshPreviews))).ConfigureAwait(false);
+                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token, refresh))).ConfigureAwait(false);
             }
         });
     }
 
     private async Task LoadPreviewAsync(long id, IBooruPreviewPort previews, BooruPostView post, CancellationToken token,
-        bool refresh = false)
+        BooruPreviewRefresh? refresh = null)
     {
         bool entered = false;
         BooruPreviewResult result;

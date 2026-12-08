@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using MeowChan.PluginHost.Sources.Booru;
 using System.Net.Http.Headers;
@@ -10,6 +11,14 @@ internal enum BooruPreviewFailure { None, Unavailable, ByteLimit }
 
 /// <summary>Preview delivery. An empty result without failure was deferred.</summary>
 internal readonly record struct BooruPreviewResult(byte[]? Bytes, BooruPreviewFailure Failure = BooruPreviewFailure.None);
+
+/// <summary>One explicit refresh can encounter the same preview URL in several result rows.</summary>
+internal sealed class BooruPreviewRefresh
+{
+    private readonly ConcurrentDictionary<(BooruPreviewHttp Host, long Revision, string Url), byte> _started = new();
+
+    internal bool StartsVersion(BooruPreviewHttp host, long revision, string url) => _started.TryAdd((host, revision, url), 0);
+}
 
 /// <summary>
 /// Preview bytes of a booru post-search source (the small provider thumbnail shown next to a search result).
@@ -184,9 +193,10 @@ public sealed partial class BooruPreviewHttp : IDisposable
     /// Only the caller's cancellation is thrown.
     /// </summary>
     public async Task<byte[]?> LoadAsync(Uri? url, CancellationToken cancellationToken = default) =>
-        (await LoadPreviewResultAsync(url, refresh: false, cancellationToken).ConfigureAwait(false)).Bytes;
+        (await LoadPreviewResultAsync(url, refresh: null, cancellationToken).ConfigureAwait(false)).Bytes;
 
-    internal async Task<BooruPreviewResult> LoadPreviewResultAsync(Uri? url, bool refresh, CancellationToken cancellationToken)
+    internal async Task<BooruPreviewResult> LoadPreviewResultAsync(Uri? url, BooruPreviewRefresh? refresh,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed || !IsAllowed(url) || HasForbiddenTransportDefaults()) return default;
@@ -198,12 +208,13 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             if (_disposed) return default;
             revision = AccessRevision;
-            if (!refresh && TryGetCached(key, revision, out byte[]? cached)) return new(cached);
+            bool startsVersion = refresh?.StartsVersion(this, revision, key) == true;
+            if (!startsVersion && TryGetCached(key, revision, out byte[]? cached)) return new(cached);
             if (!_activePreviews.TryGetValue(key, out active!))
                 _activePreviews.Add(key, active = new PreviewVersion { Number = ++_previewVersion });
-            else if (refresh)
+            else if (startsVersion)
                 active.Number = ++_previewVersion;
-            if (refresh) ForgetPreview(key);
+            if (startsVersion) ForgetPreview(key);
             version = active.Number;
             active.Callers++;
         }
