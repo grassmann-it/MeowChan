@@ -68,7 +68,8 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
             MediaAttachmentReferences.CopyOf([first]), [second, first]);
         Assert.Equal(new[] { first, second }, grown);
 
-        CandidateMetadata metadata = new(new CandidateKey(BindThread, "m"), new Uri("https://stub.test/m.png"), "/media/m.png")
+        string destination = Path.Combine(Path.GetTempPath(), "media", "m.png");
+        CandidateMetadata metadata = new(new CandidateKey(BindThread, "m"), new Uri("https://stub.test/m.png"), destination)
             { AttachmentReferences = set };
         Assert.Same(set, metadata.AttachmentReferences);
     }

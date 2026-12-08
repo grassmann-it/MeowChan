@@ -396,7 +396,7 @@ public sealed class ArchiveLocalFileCheckTests
         string[] Entries(string folder) => Directory.GetFileSystemEntries(folder).Order(StringComparer.Ordinal).ToArray();
         string[] profileBefore = Entries(profile), mediaBefore = Entries(directory);
         byte[] manifestBefore = await File.ReadAllBytesAsync(manifest);
-        byte[] journalBefore = await File.ReadAllBytesAsync(workDatabase);
+        byte[] journalBefore = await TestFileSnapshot.ReadAsync(workDatabase);
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
         Task<ArchiveLocalFileCheckResult> Check() =>
             ArchiveLocalFileCheck.RunAsync(reader, Selected, [work], null, default, readVolume: _ => Volume);
@@ -416,7 +416,7 @@ public sealed class ArchiveLocalFileCheckTests
         Assert.Equal(profileBefore, Entries(profile));
         Assert.Equal(mediaBefore, Entries(directory));
         Assert.Equal(manifestBefore, await File.ReadAllBytesAsync(manifest));
-        Assert.Equal(journalBefore, await File.ReadAllBytesAsync(workDatabase));
+        Assert.Equal(journalBefore, await TestFileSnapshot.ReadAsync(workDatabase));
     }
 
     [Theory]
@@ -482,7 +482,7 @@ public sealed class ArchiveLocalFileCheckTests
         Assert.Empty(journal.LoadMedia(watch.Url, removed.Generation));
         await File.WriteAllBytesAsync(Path.Combine(directory, "original.png"), [99]);
         string database = Path.Combine(profile, "work-state.sqlite");
-        byte[] before = await File.ReadAllBytesAsync(database);
+        byte[] before = await TestFileSnapshot.ReadAsync(database);
 
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
         Task<ArchiveLocalFileCheckResult> Check() =>
@@ -492,7 +492,7 @@ public sealed class ArchiveLocalFileCheckTests
         var historical = await Check();
         Assert.Equal(1L, historical.Damaged);
         Assert.Equal(0L, historical.Unverifiable);
-        Assert.Equal(before, await File.ReadAllBytesAsync(database));
+        Assert.Equal(before, await TestFileSnapshot.ReadAsync(database));
         Assert.Equal(removed, Assert.Single(journal.LoadResources()));
         Assert.Empty(journal.LoadMedia(watch.Url, removed.Generation));
         Assert.Empty(journal.ReadCompletedArchiveReceipts("https://stub.test/other", default));

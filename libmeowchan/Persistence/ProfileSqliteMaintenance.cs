@@ -145,7 +145,7 @@ internal static class ProfileSqliteMaintenance
     {
         try
         {
-            using FileStream stream = RegularProfileFile.OpenRead(path);
+            using FileStream stream = RegularProfileFile.OpenSqliteRead(path);
             Span<byte> header = stackalloc byte[20];
             int bytes = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
             bool sqlite = bytes >= 16 && header[..16].SequenceEqual("SQLite format 3\0"u8);

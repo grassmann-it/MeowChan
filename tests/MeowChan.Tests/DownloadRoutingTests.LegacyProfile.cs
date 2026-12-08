@@ -58,6 +58,17 @@ public sealed partial class DownloadRoutingTests
             await registry.StartAsync(lease);
             Assert.Equal(0, Volatile.Read(ref hashes));
             await queue.SetPausedAsync(false);
+            // Bound stalls while the real journal commits hundreds of individual rows.
+            // Advance the queue clock as we wait for each batch of publications.
+            while (queue.AutomaticStorageProgress is { } pending)
+            {
+                int next = Math.Min(pending.Total, pending.Done + DownloadQueue.StorageCommitBatchSize);
+                await TestWait.UntilAsync(() =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(2));
+                    return queue.AutomaticStorageProgress is not { } current || current.Done >= next;
+                }, $"Legacy storage reconciliation did not advance to {next} of {pending.Total} rows.");
+            }
             await TestWait.UntilAsync(() =>
             {
                 clock.Advance(TimeSpan.FromSeconds(2));

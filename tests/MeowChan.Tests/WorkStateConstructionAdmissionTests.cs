@@ -514,5 +514,5 @@ public sealed class WorkStateConstructionAdmissionTests
     private static string[] Inventory(string directory) => Directory.EnumerateFiles(directory, "work-state.sqlite*")
         .Where(path => !path.EndsWith("-shm", StringComparison.Ordinal))
         .OrderBy(path => path, StringComparer.Ordinal)
-        .Select(path => Path.GetFileName(path) + ":" + Convert.ToBase64String(File.ReadAllBytes(path))).ToArray();
+        .Select(path => Path.GetFileName(path) + ":" + Convert.ToBase64String(TestFileSnapshot.Read(path))).ToArray();
 }

@@ -615,7 +615,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             ProfileSnapshot.CheckProfileEntry(path + suffix);
         try
         {
-            using (RegularProfileFile.OpenRead(path)) { }
+            using (RegularProfileFile.OpenSqliteRead(path)) { }
             using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly,
                 role: ProfileSqliteConnectionRole.TransientMaintenance);
             using SqliteCommand command = connection.CreateCommand();

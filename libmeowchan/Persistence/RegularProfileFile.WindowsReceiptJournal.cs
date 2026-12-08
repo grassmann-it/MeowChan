@@ -22,12 +22,24 @@ internal static partial class RegularProfileFile
         }
         if (length == 0 || length >= name.Capacity) return null;
         if (TryExtractVolumeGuidRoot(name.ToString()) is not { } volumePath) return null;
-        using SafeFileHandle volume = WindowsCreateFile(volumePath, 0 /* query only */,
+        // A zero-access open can expose the volume's device metadata without granting
+        // access to the filesystem journal. Prefer a read handle to the same volume.
+        using SafeFileHandle volume = WindowsCreateFile(volumePath, 0x80000000 /* GENERIC_READ */,
             7 /* share all */, IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
-        if (volume.IsInvalid || QueryJournal(volume) is not { } before || TryReadWindowsChangeSequence(file) is not { } usn
-            || QueryJournal(volume) is not { } after
-            || !IsCurrentReceiptSequence(before.Id, after.Id, after.First, after.Next, after.LowestValid, usn)) return null;
-        return (after.Id, usn);
+        if (!volume.IsInvalid && QueryJournal(volume) is { } before)
+            return VerifySequence(volume, before.Id);
+
+        using SafeFileHandle queryOnly = WindowsCreateFile(volumePath, 0, 7 /* share all */,
+            IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
+        return !queryOnly.IsInvalid && QueryJournal(queryOnly) is { } journal
+            ? VerifySequence(queryOnly, journal.Id) : null;
+
+        (ulong Journal, long Sequence)? VerifySequence(SafeFileHandle journalVolume, ulong journalId)
+        {
+            if (TryReadWindowsChangeSequence(file) is not { } usn || QueryJournal(journalVolume) is not { } after
+                || !IsCurrentReceiptSequence(journalId, after.Id, after.First, after.Next, after.LowestValid, usn)) return null;
+            return (after.Id, usn);
+        }
     }
 
     internal static string? TryExtractVolumeGuidRoot(string finalPath)

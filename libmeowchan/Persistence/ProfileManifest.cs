@@ -358,7 +358,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
     {
         // This is used on verified copies for upgrades. Read-only access also
         // lets the current profile reject a newer database before its owner opens.
-        using (RegularProfileFile.OpenRead(path)) { }
+        using (RegularProfileFile.OpenSqliteRead(path)) { }
         using SqliteConnection connection = new(new SqliteConnectionStringBuilder
         {
             DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false

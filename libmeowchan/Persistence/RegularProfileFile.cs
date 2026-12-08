@@ -31,7 +31,15 @@ internal static partial class RegularProfileFile
     internal static FileStream OpenRead(string path, bool lockSharedOnUnix = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return OperatingSystem.IsWindows() ? OpenWindows(path) : OpenUnix(path, lockSharedOnUnix);
+        return OperatingSystem.IsWindows() ? OpenWindows(path, FileShare.Read) : OpenUnix(path, lockSharedOnUnix);
+    }
+
+    // SQLite keeps a write handle while a profile is open. Header and format probes only read
+    // the file and must coexist with it. Keep the final-component and regular-file checks.
+    internal static FileStream OpenSqliteRead(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return OperatingSystem.IsWindows() ? OpenWindows(path, FileShare.ReadWrite) : OpenUnix(path, lockShared: true);
     }
 
     internal static bool IsUnixRegularHandle(SafeFileHandle handle) => UnixFStat(handle, out FileStatus status) == 0
@@ -196,14 +204,14 @@ internal static partial class RegularProfileFile
         }
     }
 
-    private static FileStream OpenWindows(string path)
+    private static FileStream OpenWindows(string path, FileShare share)
     {
         // Inspect the opened object itself, never a second path lookup. Opening
         // the final reparse point rather than its target closes the name-swap gap.
         try
         {
             SafeFileHandle handle = WindowsCreateFile(WindowsReadPath(path), 0x80000000 /* GENERIC_READ */,
-                1 /* FILE_SHARE_READ */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
+                (uint)share, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
             if (handle.IsInvalid)
             {
