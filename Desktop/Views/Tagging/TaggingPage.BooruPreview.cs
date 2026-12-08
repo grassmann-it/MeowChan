@@ -68,11 +68,18 @@ public sealed partial class TaggingPage
 
     private async Task RefreshTaggingBoundaryAsync(LocalBooruPreviewPolicy policy)
     {
+        TagQueueKey? panelKey = _panelWanted?.Key;
+        TagQueueKey[] selected = SelectedKeys();
+        TagQueueKey? lead = Lead?.Key;
+        long inputRevision = _focusWalkInputRevision;
+        // Retire the current provider preview before replacing the projected rows.
+        RefreshTaggingPreviewPresentation();
         Task<bool> projection = _queueWork.RefreshContentAsync();
         Render(keepScroll: true);
-        RefreshTaggingPreviewPresentation();
         if (!await projection || _queueWork.Ended || !ReferenceEquals(policy, _booruPreviewPolicy)) return;
-        Render(keepScroll: true);
+        bool restore = inputRevision == _focusWalkInputRevision;
+        Render(restore ? selected : null, lead, keepScroll: true);
+        if (restore && IsPanelShown && RowForPanel(panelKey) is { } row) SetPanelTarget(row);
         UpdateSuggestionButton();
         PrepareTaggingPreviews();
     }

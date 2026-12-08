@@ -398,11 +398,23 @@ public sealed class TaggingPageShellTests
 
             if (stillLoading)
             {
-                SemaphoreSlim gate = SessionCommandGate(session);
-                await gate.WaitAsync();
-                Task reload;
+                object queueOperations = typeof(DesktopSessionHost)
+                    .GetField("_tagQueueOperations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
+                CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+                TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                using ManualResetEventSlim release = new();
+                Task hold = Task.Run(() =>
+                {
+                    lock (queueOperations)
+                    {
+                        entered.SetResult();
+                        release.Wait(deadline);
+                    }
+                }, deadline);
+                Task reload = Task.CompletedTask;
                 try
                 {
+                    await entered.Task.WaitAsync(deadline);
                     reload = page.ActivateAsync();
                     Assert.True(page.IsBusy);
                     Assert.False(start.IsEffectivelyEnabled);
@@ -410,10 +422,14 @@ public sealed class TaggingPageShellTests
                     CloseWalk();
                     await WaitAsync(window, () => !host.IsVisible, "the gallery closed while the queue is loading");
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                    Assert.NotSame(list, window.FocusManager!.GetFocusedElement());
+                    Assert.True(page.IsBusy);
                     Assert.False(page.IsKeyboardFocusWithin);
                 }
-                finally { gate.Release(); }
+                finally
+                {
+                    release.Set();
+                    await hold;
+                }
                 await reload;
             }
             else CloseWalk();
@@ -498,7 +514,8 @@ public sealed class TaggingPageShellTests
         list.SelectedIndex = 1;
         window.UpdateLayout();
         Assert.True(list.ContainerFromIndex(1)!.Focus());
-        Press(window, PhysicalKey.Enter);
+        RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        Press(window, PhysicalKey.Enter, primary);
 
         ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
         await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { IsTaggingMode: true, IsKeyboardFocusWithin: true }, "the walk opened from the selected row");
@@ -646,12 +663,15 @@ public sealed class TaggingPageShellTests
         TaskCompletionSource secondEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseSecond = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int readers = 0;
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        int nextBuild = 0;
         async Task<ArchiveReader> OpenReader(CancellationToken token)
         {
-            int call = Interlocked.Increment(ref readers);
-            if (call == 2) { firstEntered.SetResult(); await releaseFirst.Task; }
-            if (call == 3) { secondEntered.SetResult(); await releaseSecond.Task; }
+            // The cold path opens readers for both the first tiles and the full index.
+            // Arm the barriers only for the explicit rebuilds.
+            int build = Interlocked.Exchange(ref nextBuild, 0);
+            if (build == 1) { firstEntered.SetResult(); await releaseFirst.Task.WaitAsync(deadline); }
+            if (build == 2) { secondEntered.SetResult(); await releaseSecond.Task.WaitAsync(deadline); }
             return await session.OpenArchiveReaderAsync(token);
         }
 
@@ -663,20 +683,27 @@ public sealed class TaggingPageShellTests
             await media.ActivateAsync();
             await media.PresentTask;
             MediaLibraryEntry target = Assert.Single(media.ShownEntries);
+            BooruComponentDispatcher.RecordPhase("starting the first explicit Media rebuild");
+            Interlocked.Exchange(ref nextBuild, 1);
             Task first = media.RebuildAsync();
-            await firstEntered.Task;
+            await firstEntered.Task.WaitAsync(deadline);
             Task jump = media.SelectExactEntryAsync(entry => ReferenceEquals(entry, target), "missing", () => true);
+            Assert.False(jump.IsCompleted);
+            BooruComponentDispatcher.RecordPhase("starting the replacement Media rebuild");
+            Interlocked.Exchange(ref nextBuild, 2);
             Task second = media.RebuildAsync();
-            await secondEntered.Task;
+            await secondEntered.Task.WaitAsync(deadline);
 
+            BooruComponentDispatcher.RecordPhase("retiring the first rebuild while its replacement is blocked");
             releaseFirst.SetResult();
-            await first;
+            await first.WaitAsync(deadline);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Assert.False(jump.IsCompleted);
 
+            BooruComponentDispatcher.RecordPhase("releasing the replacement rebuild and awaiting selection");
             releaseSecond.SetResult();
-            await second;
-            await jump;
+            await second.WaitAsync(deadline);
+            await jump.WaitAsync(deadline);
             MediaLibraryTileRow selected = Assert.IsType<MediaLibraryTileRow>(Assert.Single(media.Grid.Selection.SelectedItems));
             Assert.Same(target, selected.Entry);
         }

@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
@@ -19,9 +21,7 @@ using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 using MeowChan.Tags;
-using Semi.Avalonia;
 using Ursa.Controls;
-using Ursa.Themes.Semi;
 
 namespace MeowChan.DesktopTests;
 
@@ -181,36 +181,32 @@ public sealed class TaggingRowStructureTests
     [InlineData(false, true, true, 56)]
     [InlineData(true, false, true, 28)]
     [InlineData(true, true, false, 28)]
-    public void RealSemiItemCompleteOuterHeightIncludesPaddingAndSelectionBorder(bool compact, bool showPreview, bool selected, double expected) => WithPage(page =>
+    public void RealSemiItemCompleteOuterHeightIncludesPaddingAndSelectionBorder(bool compact, bool showPreview, bool selected, double expected) => BooruComponentDispatcher.Run(() =>
     {
-        Application app = Application.Current!;
-        app.Styles.Insert(0, new SemiTheme());
-        app.Styles.Insert(1, new UrsaSemiTheme());
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        Config config = new() { CompactDensity = compact, AutomaticUpdateChecks = false, SaveUrlsOnExit = false,
+            DownloadPath = Path.Combine(profile.Path, "media") };
+        config.SaveConfig(profile.Path);
+        DesktopSessionHost host = new(profile.Path, []);
+        using TaggingPage page = new(host);
         page.RestorePreviewColumn(showPreview);
-        page.List.ItemsSource = null;
-        var config = new Config { CompactDensity = compact };
+        page.RestorePanelEnabled(false);
         var resources = new ResourceDictionary();
         DesignTokenRuntime.WriteResources(resources,
             ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
         page.Resources.MergedDictionaries.Add(resources);
-        TaggingQueueRowView row = new(showPreview: showPreview);
-        // Real row and thumbnail geometry; isolate from native text shaping, which this non-window fixture does not initialize.
-        foreach (TextBlock text in ((ILogical)row).GetLogicalDescendants().OfType<TextBlock>()) text.IsVisible = false;
-        ListBoxItem item = new() { Content = row, IsSelected = selected };
-        page.List.Items.Add(item);
-        Root root = new() { Child = page };
-        item.Theme = (ControlTheme)app.FindResource(typeof(ListBoxItem))!;
-        item.ApplyStyling();
-        item.ApplyTemplate();
-        foreach (Control child in item.GetVisualDescendants().OfType<Control>().ToArray())
-        {
-            child.ApplyStyling();
-            if (child is TemplatedControl templated) templated.ApplyTemplate();
-        }
+        Window window = new() { Width = 1280, Height = 640, Content = page };
         try
         {
-            item.Measure(new Size(1100, double.PositiveInfinity));
-            item.Arrange(new Rect(0, 0, 1100, item.DesiredSize.Height));
+            BooruComponentDispatcher.Wait(host.StartAsync());
+            BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync([TaggingLayoutRhythmTests.Item()]));
+            window.Show();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            page.List.SelectedIndex = selected ? 0 : -1;
+            ContextGestures.Settle(window);
+            ListBoxItem item = Assert.IsType<ListBoxItem>(page.List.ContainerFromIndex(0));
+            TaggingQueueRowView row = Assert.Single(item.GetVisualDescendants().OfType<TaggingQueueRowView>());
             Assert.Equal(selected, item.IsSelected);
             Assert.Equal(expected, item.DesiredSize.Height);
             Assert.Equal(expected, item.Bounds.Height);
@@ -222,10 +218,27 @@ public sealed class TaggingRowStructureTests
                 .Single(p => p.Name == "PART_ContentPresenter" && ReferenceEquals(p.TemplatedParent, item));
             Assert.Equal(item.Padding, presenter.Padding);
             Assert.Equal(item.BorderThickness, presenter.BorderThickness);
+            Color border = Assert.IsAssignableFrom<ISolidColorBrush>(item.BorderBrush).Color;
+            Assert.Equal(selected ? Assert.IsAssignableFrom<ISolidColorBrush>(item.FindResource("Workspace.Accent")).Color : Colors.Transparent, border);
             Assert.Equal(expected, presenter.Bounds.Height);
-            Assert.Equal(expected, row.Bounds.Height);
+            // Semi stretches the presenter and centers the natural row inside its padding and selection border.
+            Assert.Equal(row.DesiredSize.Height, row.Bounds.Height, precision: 1);
+            Assert.InRange(row.Bounds.Height, row.FileName.Bounds.Height, expected);
+            Assert.True(row.FileName.Bounds.Height > 0);
+            Point inner = row.TranslatePoint(default, presenter)!.Value;
+            Assert.Equal((expected - row.Bounds.Height) / 2, inner.Y, precision: 1);
+            Assert.Equal(item.BorderThickness.Left + item.Padding.Left, inner.X, precision: 1);
+            Assert.Equal(presenter.Bounds.Width - item.BorderThickness.Left - item.Padding.Left - item.Padding.Right,
+                row.Bounds.Width, precision: 1);
+            Assert.Equal(showPreview, row.Preview.IsEffectivelyVisible);
+            if (showPreview) Assert.Equal(compact ? TaggingQueueRowView.CompactPreviewSize : TaggingQueueRowView.PreviewSize, row.Preview.Bounds.Height);
         }
-        finally { root.Child = null; }
+        finally
+        {
+            window.Close();
+            page.End();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+        }
     });
 
     private static TaggingHeaderMetrics HeaderMetrics(bool selected = false) => new(204, 48, 8, true,
@@ -541,7 +554,7 @@ public sealed class TaggingRowStructureTests
             page = new TaggingPage(host) { TagServices = host.SelectionTagServices() };
             page.StartTagging = _ => Task.CompletedTask;
             page.AddRequested = () => { };
-            page.RestorePanelEnabled(false);
+            page.RestorePanelEnabled(true);
             Grid.SetRow(page, 1);
             hostGrid.Children.AddRange([before, page]);
             window.Show();
@@ -558,16 +571,22 @@ public sealed class TaggingRowStructureTests
                 {
                     if (selected) page.ShownList.SelectedIndex = 0;
                     else page.ClearSelection();
-                    foreach (double width in new[] { 1920d, 950, 760, 640, 580, 520, 460, 440, 360 })
+                    foreach (double width in new[] { 1920d, 950, 760, 640, 580, 520, 460, 440, 360, 1920 })
                     {
                         BooruReviewTestPlatform.Resize(window, width);
                         ContextGestures.Settle(window);
                         plans.Add(page.Header.Plan!.Kind);
+                        if (width == 1920)
+                        {
+                            Assert.True(page.IsPanelShown);
+                            var sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+                            Assert.True(page.Header.Bounds.Width + sidebar.Bounds.Width <= page.Bounds.Width);
+                        }
 
                         ToggleButton activeView = mode == TaggingViewMode.Grid ? page.GridViewAction : page.ListViewAction;
                         ToggleButton inactiveView = mode == TaggingViewMode.Grid ? page.ListViewAction : page.GridViewAction;
                         Assert.True(activeView.IsTabStop && !inactiveView.IsTabStop);
-                        Control[] candidates = [page.StartButton, page.AddButton, page.GroupBox, page.FilterBox,
+                        Control[] candidates = [page.StartButton, page.AddButton, page.HelpButton, page.StampButton, page.GroupBox, page.FilterBox,
                             .. page.Actions.Children.OfType<Button>(), activeView, page.ColumnsButton, page.PanelToggle,
                             page.SelectionTagButton, page.SelectionDoneButton, page.SelectionStampButton,
                             page.SelectionClearButton, page.SelectionMoreButton];
@@ -583,29 +602,33 @@ public sealed class TaggingRowStructureTests
                         Assert.True(before.Focus(NavigationMethod.Tab));
                         foreach (Control stop in stops)
                         {
-                            Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Next),
-                                $"{mode}/sel={selected}/{width}: Next failed before {stop.Name}.");
+                            Tab();
                             Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
-                                $"{mode}/sel={selected}/{width}: Next expected {stop.Name}, found {(window.FocusManager.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
+                                $"{mode}/sel={selected}/{width}: Next expected {stop.Name}, found {(window.FocusManager?.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
                         }
-                        Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Next));
+                        Tab();
                         Assert.True(page.ShownList.IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Tab after the header missed the results.");
-                        Assert.True(window.FocusManager.TryMoveFocus(NavigationDirection.Previous));
+                        Tab(RawInputModifiers.Shift);
                         Assert.True(stops[^1].IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Shift+Tab from the results missed {stops[^1].Name}.");
                         for (int i = stops.Length - 2; i >= 0; i--)
                         {
                             Control stop = stops[i];
-                            Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Previous),
-                                $"{mode}/sel={selected}/{width}: Previous failed before {stop.Name}.");
+                            Tab(RawInputModifiers.Shift);
                             Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
-                                $"{mode}/sel={selected}/{width}: Previous expected {stop.Name}, found {(window.FocusManager.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
+                                $"{mode}/sel={selected}/{width}: Previous expected {stop.Name}, found {(window.FocusManager?.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
                         }
-                        Assert.True(window.FocusManager!.TryMoveFocus(NavigationDirection.Previous));
-                        Assert.Same(before, window.FocusManager.GetFocusedElement());
+                        Tab(RawInputModifiers.Shift);
+                        Assert.Same(before, window.FocusManager?.GetFocusedElement());
                     }
                 }
             }
             Assert.All(Enum.GetValues<TaggingHeaderKind>(), kind => Assert.Contains(kind, plans));
+
+            void Tab(RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                window.KeyPressQwerty(PhysicalKey.Tab, modifiers);
+                window.KeyReleaseQwerty(PhysicalKey.Tab, modifiers);
+            }
         }
         finally
         {
