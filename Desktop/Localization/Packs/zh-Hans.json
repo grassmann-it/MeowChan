@@ -8388,6 +8388,7 @@
     "startup.shell.placeholder.booru": "仅在插件和内容设置验证完成后才会显示 Booru 来源和已保存的标签页。",
     "startup.shell.placeholder.sources": "插件检查完成后，来源和插件将自动打开。",
     "startup.shell.placeholder.rules": "本地配置文件目录加载完成后，媒体规则将自动显示。",
+    "startup.shell.settings.loading": "正在加载设置…",
     "startup.shell.booruDraft.watermark": "搜索标签草稿（不会自动提交）",
     "startup.shell.booruDraft.searchAction": "搜索",
     "startup.shell.reason.booruPending": "Booru 来源就绪后即可使用。",

@@ -8529,6 +8529,7 @@
     "startup.shell.placeholder.booru": "Les sources Booru et les onglets enregistrés n’apparaissent qu’après vérification des extensions et des règles de contenu.",
     "startup.shell.placeholder.sources": "Les sources et extensions s’ouvrent automatiquement une fois la vérification des extensions terminée.",
     "startup.shell.placeholder.rules": "Les règles multimédias apparaissent automatiquement une fois le catalogue local du profil chargé.",
+    "startup.shell.settings.loading": "Chargement des paramètres…",
     "startup.shell.booruDraft.watermark": "Brouillon de mots-clés de recherche (non envoyé automatiquement)",
     "startup.shell.booruDraft.searchAction": "Rechercher",
     "startup.shell.reason.booruPending": "Disponible dès que les sources Booru sont prêtes.",

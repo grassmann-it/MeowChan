@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -10,6 +11,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using Avalonia.Input.Platform;
 using Avalonia.Input;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -18,6 +20,7 @@ using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Diagnostics;
 using Serilog;
 
 namespace MeowChan;
@@ -38,6 +41,7 @@ public partial class MainWindow
         _ => throw new ArgumentOutOfRangeException(nameof(commandId), commandId, "Not a main page.")
     };
     private SettingsEditor? _settingsEditor;
+    private CancellationTokenSource? _settingsPageLoad;
     private DiagnosticsPage? _diagnosticsPage;
     private RulesPage? _rulesPage;
     private ArchivePage? _archivePage;
@@ -56,7 +60,9 @@ public partial class MainWindow
     {
         get
         {
+            bool completingClick = _settingsPageLoad != null && SettingsPageHost.IsEffectivelyVisible;
             EnsureSettingsPage();
+            if (completingClick) ActivateSettingsEditor();
             return _settingsEditor ?? throw new InvalidOperationException("The settings page has not been initialized.");
         }
     }
@@ -341,8 +347,10 @@ public partial class MainWindow
     private void EnsureSettingsPage()
     {
         if (_isClosing || _settingsEditor != null) return;
-        _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync,
-            closeOnDiscard: false, applySettingsPublishesConfig: true);
+        using var phase = PerformanceDiagnostics.Measure("shell.settings.ensure");
+        using (PerformanceDiagnostics.Measure("shell.settings.construct"))
+            _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync,
+                closeOnDiscard: false, applySettingsPublishesConfig: true);
         _settingsEditor.WindowMaterialDraftChanged += UpdateWindowMaterial;
         _settingsEditor.ConnectDownloadStorage(CreateDownloadStorageActions);
         _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
@@ -359,8 +367,72 @@ public partial class MainWindow
         ForwardStartupCapabilitiesTo(_settingsEditor);
         _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
         _workViews.Changed += OnSettingsWorkViewChanged;
-        SettingsPageHost.Content = _settingsEditor;
+        using (PerformanceDiagnostics.Measure("shell.settings.attach"))
+            SettingsPageHost.Content = _settingsEditor;
+        DisposeStartupPlaceholder(WorkspacePage.Settings);
         RegisterSettingsCommands();
+    }
+
+    private void ActivateSettingsEditor()
+    {
+        if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } editor) return;
+        // The gallery may have changed its live View layout before Settings was built.
+        editor.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
+        editor.RefreshVisibleBooruAccounts();
+        using (PerformanceDiagnostics.Measure("shell.settings.focus"))
+        {
+            editor.RevealCurrentError();
+            // A returning visit can retain a category in which the workspace chooser is hidden.
+            if (editor.FindControl<ComboBox>("WorkspaceModeInput")?.Focus() != true)
+                editor.FocusSearch();
+        }
+    }
+
+    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        // Deep links use NavigateWorkspace or SettingsEditor directly. Only the plain click
+        // can delay mounting the editor until the feedback has reached the compositor.
+        Compositor? compositor = _settingsEditor == null && IsVisible && WindowState != WindowState.Minimized
+            && !ReaderHost.IsVisible ? ElementComposition.GetElementVisual(this)?.Compositor : null;
+        if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: true, openDisabledBooru: false,
+                deferSettingsEditor: compositor != null)) return;
+        RecordStartupInputAccepted(WorkspacePage.Settings);
+        if (compositor == null || _settingsPageLoad != null
+            || SettingsPageHost.Content is not StartupPagePlaceholder placeholder) return;
+
+        CancellationTokenSource load = new();
+        _settingsPageLoad = load;
+        OpenActions.Start(() => CompleteSettingsPageLoadAsync(placeholder, compositor, load), "settings.navigate");
+    }
+
+    private async Task CompleteSettingsPageLoadAsync(StartupPagePlaceholder placeholder, Compositor compositor, CancellationTokenSource load)
+    {
+        try
+        {
+            await placeholder.WaitForLoadingFrameAsync(compositor, load.Token);
+            // Handle input that arrived while the loading line was rendering before
+            // the editor's synchronous construction occupies the UI thread.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!ReferenceEquals(_settingsPageLoad, load) || _isClosing || _selectedPage != WorkspacePage.Settings) return;
+                _settingsPageLoad = null;
+                EnsureSettingsPage();
+                if (SettingsPageHost.IsEffectivelyVisible && WindowState != WindowState.Minimized)
+                    ActivateSettingsEditor();
+            }, DispatcherPriority.Background, load.Token);
+        }
+        finally
+        {
+            if (ReferenceEquals(_settingsPageLoad, load)) _settingsPageLoad = null;
+            load.Dispose();
+        }
+    }
+
+    private void CancelSettingsPageLoad()
+    {
+        CancellationTokenSource? load = _settingsPageLoad;
+        _settingsPageLoad = null;
+        load?.Cancel();
     }
 
     private void EnsureStatusPage()
@@ -507,6 +579,7 @@ public partial class MainWindow
 
     private void DisposeStartupPlaceholder(WorkspacePage page)
     {
+        if (page == WorkspacePage.Settings) CancelSettingsPageLoad();
         if (_startupPlaceholders.Remove(page, out StartupPagePlaceholder? placeholder))
             placeholder.Dispose();
     }
@@ -518,6 +591,7 @@ public partial class MainWindow
 
     private void DisposeStartupPlaceholders()
     {
+        CancelSettingsPageLoad();
         foreach (StartupPagePlaceholder placeholder in _startupPlaceholders.Values)
             placeholder.Dispose();
         _startupPlaceholders.Clear();
@@ -637,18 +711,23 @@ public partial class MainWindow
     private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true, SourcesPluginsFilter? sourcesFilter = null) =>
         NavigateWorkspaceCore(page, activateArchive, openDisabledBooru: false, sourcesFilter: sourcesFilter);
 
-    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru, bool preserveReader = false, SourcesPluginsFilter? sourcesFilter = null)
+    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru, bool preserveReader = false,
+        SourcesPluginsFilter? sourcesFilter = null, bool deferSettingsEditor = false)
     {
         bool recoveryStatusRoute = page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed;
         if ((!CanSelectPage(page) && !(recoveryStatusRoute && !_isClosing && !_applyingPreferences && !HasBlockingProfileDecision))
             || WorkspaceCommandBusy) return false;
         if (page == WorkspacePage.Booru && !CanOpenBooru) return false;
+        if (page == WorkspacePage.Settings && deferSettingsEditor && _settingsPageLoad != null) return true;
         _deferredInitialPageActivation = false;
         bool usePlaceholder = StartupPageAdmission.UsesStartupPlaceholder(page, CurrentStartupCapabilities, HasLiveBooruWorkbench);
         switch (page)
         {
             case WorkspacePage.Archive: EnsureArchivePage(); break;
-            case WorkspacePage.Settings: EnsureSettingsPage(); break;
+            case WorkspacePage.Settings:
+                if (deferSettingsEditor && _settingsEditor == null) MountStartupPlaceholder(page, SettingsPageHost);
+                else EnsureSettingsPage();
+                break;
             case WorkspacePage.Status: EnsureStatusPage(); break;
             case WorkspacePage.Rules:
                 if (usePlaceholder) MountStartupPlaceholder(WorkspacePage.Rules, RulesPageHost);
@@ -727,7 +806,15 @@ public partial class MainWindow
         if (SettingsPageHost.IsVisible != (page == WorkspacePage.Settings))
         {
             SettingsPageHost.IsVisible = page == WorkspacePage.Settings;
-            if (!SettingsPageHost.IsVisible) _settingsEditor?.CloseWindowMaterialDemo();
+            if (!SettingsPageHost.IsVisible)
+            {
+                if (SettingsPageHost.Content is StartupPagePlaceholder)
+                {
+                    SettingsPageHost.Content = null;
+                    DisposeStartupPlaceholder(WorkspacePage.Settings);
+                }
+                _settingsEditor?.CloseWindowMaterialDemo();
+            }
             UpdateWindowMaterial();
         }
         StatusPageHost.IsVisible = page == WorkspacePage.Status;
@@ -761,17 +848,7 @@ public partial class MainWindow
         if (page != WorkspacePage.Status) { UpdateSpeedSamplingState(); UpdatePerformanceSamplingState(); RefreshStatusRates(); } // a page gives up its claim when left
         // The segment shown, its claim (statistics only), view, data and focus.
         if (page == WorkspacePage.Status) ActivateStatusSegment();
-        if (page == WorkspacePage.Settings)
-        {
-            // The gallery may have changed its live View layout before the deferred Settings page was built.
-            // Read the live layout wish here instead of the config snapshot used to construct the editor.
-            _settingsEditor?.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
-            _settingsEditor?.RefreshVisibleBooruAccounts();
-            _settingsEditor?.RevealCurrentError();
-            // A returning visit can retain a category in which the workspace chooser is hidden.
-            if (_settingsEditor?.FindControl<ComboBox>("WorkspaceModeInput")?.Focus() != true)
-                _settingsEditor?.FocusSearch();
-        }
+        if (page == WorkspacePage.Settings) ActivateSettingsEditor();
         if (page == WorkspacePage.Rules && _rulesPage != null)
         {
             _rulesPage.RefreshConfirmedRules();

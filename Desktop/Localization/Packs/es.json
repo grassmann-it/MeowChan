@@ -8529,6 +8529,7 @@
     "startup.shell.placeholder.booru": "Las fuentes de Booru y las pestañas guardadas aparecen solo después de verificar los complementos y las reglas de contenido.",
     "startup.shell.placeholder.sources": "Las fuentes y complementos se abrirán automáticamente cuando finalicen las comprobaciones de complementos.",
     "startup.shell.placeholder.rules": "Las reglas multimedia aparecerán automáticamente cuando se haya cargado el catálogo local del perfil.",
+    "startup.shell.settings.loading": "Cargando ajustes…",
     "startup.shell.booruDraft.watermark": "Borrador de etiquetas de búsqueda (no se envía automáticamente)",
     "startup.shell.booruDraft.searchAction": "Buscar",
     "startup.shell.reason.booruPending": "Disponible cuando las fuentes de Booru estén listas.",

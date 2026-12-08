@@ -186,6 +186,27 @@ internal static class EarlyShellNavigationChecks
                 && app.Store.Loads == 0,
                 "Post-catalog hold did not keep plugins and registry restore pending.");
 
+            ContentControl settingsHost = C<ContentControl>(window, "SettingsPageHost");
+            Button settingsButton = C<Button>(window, "SettingsNavigationButton");
+            window.Activate();
+            await Program.WaitUntilAsync(() => window.IsActive);
+            Click(settingsButton);
+            Require(settingsHost is { IsEffectivelyVisible: true, Content: StartupPagePlaceholder },
+                "The first Settings click did not mount a visible loading surface.");
+            object? placeholder = settingsHost.Content;
+            Click(settingsButton);
+            Require(ReferenceEquals(settingsHost.Content, placeholder),
+                "A second Settings click replaced the pending loading surface.");
+            Click(C<Button>(window, "DownloadsNavigationButton"));
+            TextBox downloadsInput = C<TextBox>(window, "UrlInput");
+            Require(downloadsInput.Focus(), "Could not focus Downloads after leaving the Settings placeholder.");
+            Require(await window.ObserveStartupInputAcceptedNextFrameAsync(MainWindow.WorkspacePage.Downloads),
+                "The window closed while checking Settings cancellation.");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(window.SelectedPage == MainWindow.WorkspacePage.Downloads
+                && settingsHost.Content == null && downloadsInput.IsKeyboardFocusWithin,
+                "The abandoned Settings load mounted an editor or moved focus away from Downloads.");
+
             // Channel 1: Direct footer buttons (all 9 pages).
             foreach (var target in AllPages)
             {
@@ -203,7 +224,9 @@ internal static class EarlyShellNavigationChecks
                 && C<ContentControl>(window, "TaggingPageHost").Content is StartupPagePlaceholder
                 && C<ContentControl>(window, "BooruPageHost").Content is StartupPagePlaceholder,
                 "Deferred pages did not stay on startup placeholders while plugins/session were held.");
-            Require(C<ContentControl>(window, "SettingsPageHost").Content is SettingsEditor { IsAvailable: false },
+            await Program.WaitUntilAsync(() => settingsHost.Content is SettingsEditor,
+                () => "Settings did not replace its loading surface during Starting.");
+            Require(settingsHost.Content is SettingsEditor { IsAvailable: false },
                 "SettingsEditor was not read-only during Starting.");
 
             // Channel 3: Keyboard shortcuts (all 9 pages + compatibility navigation.plugins).
