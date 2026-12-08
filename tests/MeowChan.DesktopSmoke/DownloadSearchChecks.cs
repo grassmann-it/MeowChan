@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using System.ComponentModel;
@@ -259,11 +260,11 @@ internal static class DownloadSearchChecks
 
     private static async Task CheckRowFocusAsync(MainWindow window, DataGrid grid, ThreadRow first, ThreadRow second)
     {
+        using MediaNativeInput native = new(window);
+        TextBox url = window.FindControl<TextBox>("UrlInput")!;
         DataGridColumn title = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Title));
         DataGridColumn next = grid.Columns.Where(column => column.IsVisible && column.DisplayIndex > title.DisplayIndex)
             .MinBy(column => column.DisplayIndex)!;
-        grid.ScrollIntoView(first, next);
-        window.UpdateLayout();
 
         DataGridRow Row(ThreadRow item) => grid.GetVisualDescendants().OfType<DataGridRow>()
             .Single(row => ReferenceEquals(row.DataContext, item));
@@ -271,8 +272,15 @@ internal static class DownloadSearchChecks
             .Single(button => button.Classes.Contains("row-action"));
         Border RowBackground(DataGridRow row) => row.GetVisualDescendants().OfType<Border>()
             .Single(border => border.Name == "BackgroundBorder");
+        string FocusName() => window.FocusManager?.GetFocusedElement() is Control control
+            ? control.Name ?? control.GetType().Name : "<no focus>";
+
         void AssertRowFocus(DataGridRow row, bool keyboard = true)
         {
+            bool keyboardModality = grid.Classes.Contains("keyboard-row-focus");
+            bool currentRow = row.Classes.Contains("current-cell-row");
+            Require(grid.IsKeyboardFocusWithin && keyboardModality == keyboard && currentRow,
+                $"Downloads focus owner={FocusName()}, focus within grid={grid.IsKeyboardFocusWithin}, keyboard-row-focus={keyboardModality} (expected {keyboard}), current-cell-row={currentRow}.");
             var cells = row.GetVisualDescendants().OfType<DataGridCell>().ToArray();
             DataGridCell current = cells.Single(cell => cell.Classes.Contains(":current"));
             foreach (string part in new[] { "CurrencyVisual", "FocusVisual" })
@@ -284,15 +292,49 @@ internal static class DownloadSearchChecks
                     $"A realized Downloads cell exposes {part}.");
             }
             Thickness expected = keyboard ? new Thickness(3, 1, 1, 1) : new Thickness(3, 0, 0, 0);
-            Require(RowBackground(row).BorderThickness == expected,
-                $"The current Downloads row has the wrong decoration for {(keyboard ? "keyboard" : "pointer")} input.");
+            Border border = RowBackground(row);
+            Require(border.IsEffectivelyVisible && border.BorderBrush is ISolidColorBrush { Color.A: > 0, Opacity: > 0 }
+                && border.BorderThickness == expected,
+                $"The current Downloads row has the wrong decoration for {(keyboard ? "keyboard" : "pointer")} input (expected {expected}, observed {border.BorderThickness}).");
         }
 
-        DataGridCell titleCell = PriorityAction(Row(first)).GetVisualAncestors().OfType<DataGridCell>().Single();
-        await SelectionChecks.PressAsync(window, titleCell);
-        Require(ReferenceEquals(grid.SelectedItem, first) && grid.CurrentColumn == title,
-            "Clicking the Downloads title did not select its row.");
-        AssertRowFocus(Row(first), keyboard: false);
+        async Task ClickTitleAsync()
+        {
+            await Program.WaitUntilAsync(() => !window.SessionRowsApplying,
+                () => "The Downloads rows are still being applied before the native click.");
+            grid.ScrollIntoView(first, title);
+            window.UpdateLayout();
+            DataGridCell cell = PriorityAction(Row(first)).GetVisualAncestors().OfType<DataGridCell>().Single();
+            await native.ClickAsync(cell, new Point(Math.Min(20, cell.Bounds.Width / 2), cell.Bounds.Height / 2));
+            Require(grid.SelectedItems.Count == 1 && ReferenceEquals(grid.SelectedItem, first) && grid.CurrentColumn == title,
+                "Clicking the Downloads title did not select just its row and make the title cell current.");
+            AssertRowFocus(Row(first), keyboard: false);
+        }
+
+        async Task ClickOutsideGridAsync()
+        {
+            await native.ClickAsync(url);
+            Require(url.IsFocused && !grid.IsKeyboardFocusWithin,
+                $"The URL field did not take focus away from the Downloads table (focused={FocusName()}).");
+        }
+
+        async Task TabIntoGridAsync()
+        {
+            await ClickOutsideGridAsync();
+            // Header controls can move into overflow, so follow the live Tab order.
+            List<string> focusPath = [];
+            HashSet<IInputElement> visited = new(ReferenceEqualityComparer.Instance);
+            for (int step = 0; step < 32 && !grid.IsKeyboardFocusWithin; step++)
+            {
+                focusPath.Add(FocusName());
+                if (window.FocusManager?.GetFocusedElement() is not { } focused || !visited.Add(focused)) break;
+                await native.KeyAsync(MediaNativeInput.Tab);
+            }
+            Require(grid.IsKeyboardFocusWithin && grid.Classes.Contains("keyboard-row-focus"),
+                $"Native Tab did not give the Downloads table keyboard focus (focused={FocusName()}, keyboard-row-focus={grid.Classes.Contains("keyboard-row-focus")}). Focus path: {string.Join(" → ", focusPath)}.");
+        }
+
+        await ClickTitleAsync();
         foreach (DataGridColumn column in grid.Columns.Where(column => column.IsVisible))
         {
             grid.CurrentColumn = column;
@@ -301,10 +343,9 @@ internal static class DownloadSearchChecks
             AssertRowFocus(Row(first), keyboard: false);
         }
         grid.CurrentColumn = next;
-        Require(grid.Focus(NavigationMethod.Tab), "The Downloads table did not take keyboard focus.");
-        window.UpdateLayout();
+        await TabIntoGridAsync();
         AssertRowFocus(Row(first));
-        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+        await native.KeyAsync(MediaNativeInput.Left);
         Require(grid.CurrentColumn == title && ReferenceEquals(grid.SelectedItem, first),
             "Left Arrow did not reach the title cell in the same row.");
         AssertRowFocus(Row(first));
@@ -313,7 +354,7 @@ internal static class DownloadSearchChecks
         {
             Button action = PriorityAction(Row(first));
             window.UpdateLayout();
-            ((Control)window.FocusManager!.GetFocusedElement()!).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+            await native.KeyAsync(MediaNativeInput.Tab);
             window.UpdateLayout();
             Require(action.IsFocused && action.Focusable && AutomationProperties.GetName(action) == first.PriorityActionDescription
                 && window.GetVisualDescendants().OfType<Border>().Any(border =>
@@ -323,18 +364,22 @@ internal static class DownloadSearchChecks
             AssertRowFocus(Row(first));
         }
         finally { first.ApplyUserPriority(false); }
-        Require(grid.Focus(NavigationMethod.Tab), "The Downloads table did not retake keyboard focus.");
-        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+        await TabIntoGridAsync();
+        await native.KeyAsync(MediaNativeInput.Right);
         Require(grid.CurrentColumn == next, "Right Arrow did not return to the adjacent ordinary cell.");
-        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down, KeyModifiers = KeyModifiers.Shift });
+        await native.ShiftKeyAsync(MediaNativeInput.Down);
         Require(grid.SelectedItems.Count == 2 && grid.SelectedItems.Contains(first) && grid.SelectedItems.Contains(second),
             "Shift+Down did not extend selection to the second row.");
         Require(RowBackground(Row(first)).BorderThickness == new Thickness(3, 0, 0, 0),
             "The previous current row did not retain just its selection strip.");
         AssertRowFocus(Row(second));
-        window.FindControl<TextBox>("UrlInput")!.Focus(NavigationMethod.Tab);
+        await ClickOutsideGridAsync();
         Require(new[] { first, second }.All(item => RowBackground(Row(item)).BorderThickness == new Thickness(3, 0, 0, 0)),
             "Moving focus out of the table did not leave both selection strips.");
+        await ClickTitleAsync();
+        Require(!Row(second).IsSelected && RowBackground(Row(second)).BorderThickness == new Thickness(1, 0, 0, 0),
+            "The pointer selection left a keyboard ring or selection strip on the previous Downloads row.");
+        Console.WriteLine("SMOKE Downloads row focus: native click, Tab, arrows, priority action, and pointer reselection passed.");
     }
 
     private static void CheckHeaderAlignment(TabControl tabs, ActionToolBar toolbar, Window window)
