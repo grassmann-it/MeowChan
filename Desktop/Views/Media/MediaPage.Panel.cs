@@ -136,8 +136,13 @@ public sealed partial class MediaPage
             Config.MediaPanelThumbnailWaitMsMinimum, Config.MediaPanelThumbnailWaitMsMaximum);
         if (!_panelThumbnailWaitFinished && waitMs > 0)
         {
-            _panelThumbnailDeadline ??= DispatcherTimer.RunOnce(OnPanelThumbnailDeadline, TimeSpan.FromMilliseconds(waitMs),
-                DispatcherPriority.Background);
+            if (_panelThumbnailDeadline == null)
+            {
+                var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(waitMs) };
+                timer.Tick += (_, _) => OnPanelThumbnailDeadline();
+                _panelThumbnailDeadline = timer;
+                timer.Start();
+            }
             return;
         }
         _panelMountPosted = true;

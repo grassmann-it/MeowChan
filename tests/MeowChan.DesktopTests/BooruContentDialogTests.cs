@@ -149,7 +149,7 @@ public sealed class BooruContentDialogTests
         Assert.Equal(switched.Revision, new BooruContentProfileStore(host.ProfileLeaseForTests).Load().Revision);
         Assert.Same(switched, content.Snapshot);
         Assert.False(content.Allows(explicitPost));
-        await Assert.ThrowsAsync<InvalidDataException>(tabs.RestoreAsync);
+        await Assert.ThrowsAsync<InvalidDataException>(() => tabs.RestoreAsync());
 
         File.Delete(tabFile);
         File.Move(detached, tabFile);

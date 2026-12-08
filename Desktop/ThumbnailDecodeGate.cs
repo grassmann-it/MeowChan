@@ -196,12 +196,16 @@ internal sealed class PixelDecodeAdmission
         internal LinkedListNode<Request>? Node;
     }
 
-    private sealed class Lease(PixelDecodeAdmission owner, long bytes) : IDisposable
+    internal sealed class Lease(PixelDecodeAdmission owner, long bytes) : IDisposable
     {
-        private int _released;
+        private int _retired;
+
+        // A failed native release leaves the surfaces alive and their budget charged.
+        internal void RetainCharge() => Interlocked.Exchange(ref _retired, 1);
+
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _released, 1) == 0) owner.Return(bytes);
+            if (Interlocked.Exchange(ref _retired, 1) == 0) owner.Return(bytes);
         }
     }
 
@@ -225,7 +229,7 @@ internal sealed class PixelDecodeAdmission
 
     internal long BytesInUse { get { lock (_lock) return _inUse; } }
 
-    internal IDisposable? TryAcquireWithinBudget(long bytes)
+    internal Lease? TryAcquireWithinBudget(long bytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         lock (_lock)

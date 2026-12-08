@@ -41,7 +41,7 @@ public partial class MainWindow
         _ => throw new ArgumentOutOfRangeException(nameof(commandId), commandId, "Not a main page.")
     };
     private SettingsEditor? _settingsEditor;
-    private CancellationTokenSource? _settingsPageLoad;
+    private Action? _cancelSettingsPageLoad;
     private DiagnosticsPage? _diagnosticsPage;
     private RulesPage? _rulesPage;
     private ArchivePage? _archivePage;
@@ -60,7 +60,7 @@ public partial class MainWindow
     {
         get
         {
-            bool completingClick = _settingsPageLoad != null && SettingsPageHost.IsEffectivelyVisible;
+            bool completingClick = _cancelSettingsPageLoad != null && SettingsPageHost.IsEffectivelyVisible;
             EnsureSettingsPage();
             if (completingClick) ActivateSettingsEditor();
             return _settingsEditor ?? throw new InvalidOperationException("The settings page has not been initialized.");
@@ -397,16 +397,17 @@ public partial class MainWindow
         if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: true, openDisabledBooru: false,
                 deferSettingsEditor: compositor != null)) return;
         RecordStartupInputAccepted(WorkspacePage.Settings);
-        if (compositor == null || _settingsPageLoad != null
+        if (compositor == null || _cancelSettingsPageLoad != null
             || SettingsPageHost.Content is not StartupPagePlaceholder placeholder) return;
 
-        CancellationTokenSource load = new();
-        _settingsPageLoad = load;
-        OpenActions.Start(() => CompleteSettingsPageLoadAsync(placeholder, compositor, load), "settings.navigate");
+        OpenActions.Start(() => CompleteSettingsPageLoadAsync(placeholder, compositor), "settings.navigate");
     }
 
-    private async Task CompleteSettingsPageLoadAsync(StartupPagePlaceholder placeholder, Compositor compositor, CancellationTokenSource load)
+    private async Task CompleteSettingsPageLoadAsync(StartupPagePlaceholder placeholder, Compositor compositor)
     {
+        using CancellationTokenSource load = new();
+        Action cancel = load.Cancel;
+        _cancelSettingsPageLoad = cancel;
         try
         {
             await placeholder.WaitForLoadingFrameAsync(compositor, load.Token);
@@ -414,8 +415,8 @@ public partial class MainWindow
             // the editor's synchronous construction occupies the UI thread.
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (!ReferenceEquals(_settingsPageLoad, load) || _isClosing || _selectedPage != WorkspacePage.Settings) return;
-                _settingsPageLoad = null;
+                if (!ReferenceEquals(_cancelSettingsPageLoad, cancel) || _isClosing || _selectedPage != WorkspacePage.Settings) return;
+                _cancelSettingsPageLoad = null;
                 EnsureSettingsPage();
                 if (SettingsPageHost.IsEffectivelyVisible && WindowState != WindowState.Minimized)
                     ActivateSettingsEditor();
@@ -423,16 +424,15 @@ public partial class MainWindow
         }
         finally
         {
-            if (ReferenceEquals(_settingsPageLoad, load)) _settingsPageLoad = null;
-            load.Dispose();
+            if (ReferenceEquals(_cancelSettingsPageLoad, cancel)) _cancelSettingsPageLoad = null;
         }
     }
 
     private void CancelSettingsPageLoad()
     {
-        CancellationTokenSource? load = _settingsPageLoad;
-        _settingsPageLoad = null;
-        load?.Cancel();
+        Action? cancel = _cancelSettingsPageLoad;
+        _cancelSettingsPageLoad = null;
+        cancel?.Invoke();
     }
 
     private void EnsureStatusPage()
@@ -718,7 +718,7 @@ public partial class MainWindow
         if ((!CanSelectPage(page) && !(recoveryStatusRoute && !_isClosing && !_applyingPreferences && !HasBlockingProfileDecision))
             || WorkspaceCommandBusy) return false;
         if (page == WorkspacePage.Booru && !CanOpenBooru) return false;
-        if (page == WorkspacePage.Settings && deferSettingsEditor && _settingsPageLoad != null) return true;
+        if (page == WorkspacePage.Settings && deferSettingsEditor && _cancelSettingsPageLoad != null) return true;
         _deferredInitialPageActivation = false;
         bool usePlaceholder = StartupPageAdmission.UsesStartupPlaceholder(page, CurrentStartupCapabilities, HasLiveBooruWorkbench);
         switch (page)

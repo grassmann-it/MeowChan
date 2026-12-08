@@ -306,14 +306,14 @@ internal sealed class ReaderHoverEnlarge
         if (_videoOptions.AllowsPlayback(entry.Asset.Length, info.Width, info.Height))
         {
             // Reserve the same pixel budget as other previews. Hover yields when foreground work has it.
-            IDisposable? pixels = PixelDecodeAdmission.Shared.TryAcquireWithinBudget(info.PlaybackBytes);
+            using PixelDecodeAdmission.Lease? pixels = PixelDecodeAdmission.Shared.TryAcquireWithinBudget(info.PlaybackBytes);
             if (pixels != null)
             {
                 try { await PlayAsync(entry, info.SourcePixels, token); }
                 finally
                 {
                     // A failed native release still owns its surfaces and their budget.
-                    if (!_playbackRelease.IsFaulted) pixels.Dispose();
+                    if (_playbackRelease.IsFaulted) pixels.RetainCharge();
                 }
             }
         }
