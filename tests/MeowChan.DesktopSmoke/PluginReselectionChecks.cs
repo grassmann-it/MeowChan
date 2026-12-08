@@ -362,12 +362,13 @@ internal static class PluginReselectionChecks
     }
     private static async Task VerifyContentsAsync(Window modal, RecordingStore store)
     {
-        VerifyOrder(modal, newFirst: true); // Check initial ordering before scrolling to optional details.
+        Expander help = VerifyOrder(modal, newFirst: true); // Check initial ordering before scrolling to optional details.
+        using MediaNativeInput input = new(modal);
+        await VerifyHelpAsync(modal, input, help);
         Expander technical = modal.GetVisualDescendants().OfType<Expander>().Single(expander =>
             AutomationProperties.GetAutomationId(expander) == "BundledReselectionTechnical:" + store.Row.PluginId);
         Expander configurationDetails = modal.GetVisualDescendants().OfType<Expander>().Single(expander =>
             AutomationProperties.GetAutomationId(expander) == "BundledReselectionConfiguration:" + store.Row.PluginId);
-        using MediaNativeInput input = new(modal);
         foreach (Expander details in new[] { technical, configurationDetails })
         {
             Require(!details.IsExpanded, "Technical details should not overwhelm the initial repair review.");
@@ -390,12 +391,6 @@ internal static class PluginReselectionChecks
             configuration.IsEffectivelyVisible && AutomationProperties.GetName(configuration) == Texts.T("plugins.reselection.configuration"),
             "Full exact configuration is not read-only, copyable and reviewable.");
         await PluginNativeRepairHelper.VerifyRawConfigurationCopyAsync(modal, input, configuration, RecordingStore.Configuration);
-        Expander help = modal.GetVisualDescendants().OfType<Expander>().Single(expander =>
-            AutomationProperties.GetAutomationId(expander) == "BundledApprovalHelp");
-        Require(!help.IsExpanded && help.Content is ScrollViewer { Content: StackPanel helpBody } &&
-            helpBody.Children.OfType<TextBlock>().Any(line => line.Text == Texts.T("plugins.reselection.backup")) &&
-            helpBody.Children.OfType<TextBlock>().Any(line => line.Text == Texts.T("plugins.reselection.policy")),
-            "The collapsed help should contain the safety and backup explanation.");
         Require(labels.Any(label => label.Text == Texts.T("plugins.reselection.blocked.pinned")), "Blocked reason is not localized.");
         foreach (BundledCandidateRepair repair in store.RepairRows.Where(row => !row.CanReauthorize))
             Require(Buttons(modal).Any(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.confirmNamed", repair.PluginId) &&
@@ -410,17 +405,48 @@ internal static class PluginReselectionChecks
             await Program.WaitUntilAsync(() => !details.IsExpanded);
         }
     }
-    private static void VerifyOrder(Window modal, bool newFirst)
+    private static async Task VerifyHelpAsync(Window modal, MediaNativeInput input, Expander help)
+    {
+        if (help.Content is not ScrollViewer { Content: StackPanel helpBody } helpScroll)
+            throw new InvalidOperationException("The expandable review help has no scrollable explanation.");
+        ScrollViewer body = help.GetVisualAncestors().OfType<ScrollViewer>().Single(scroll => scroll.Name == DialogFrame.BodyName);
+        ToggleButton header = PluginNativeRepairHelper.ExpanderHeader(help);
+        await ClickAsync(modal, input, header);
+        await Program.WaitUntilAsync(() => help.IsExpanded && helpScroll.IsEffectivelyVisible);
+        foreach (string key in new[] { "plugins.repair.intro", "plugins.reselection.policy", "plugins.reselection.backup" })
+        {
+            TextBlock line = helpBody.Children.OfType<TextBlock>().Single(text => text.Text == Texts.T(key));
+            await Program.WaitUntilAsync(() =>
+            {
+                modal.UpdateLayout();
+                line.BringIntoView();
+                modal.UpdateLayout();
+                Point center = new(line.Bounds.Width / 2, line.Bounds.Height / 2);
+                return line.IsEffectivelyVisible && line.Bounds.Width > 0 && line.Bounds.Height > 0
+                    && line.TranslatePoint(center, helpScroll) is Point inHelp && new Rect(helpScroll.Viewport).Contains(inHelp)
+                    && line.TranslatePoint(center, body) is Point inBody && new Rect(body.Viewport).Contains(inBody);
+            }, () => "Expanded review help did not show " + key + ".");
+        }
+        await ClickAsync(modal, input, header);
+        await Program.WaitUntilAsync(() => !help.IsExpanded);
+    }
+    private static Expander VerifyOrder(Window modal, bool newFirst)
     {
         StackPanel selections = modal.GetVisualDescendants().OfType<StackPanel>()
             .Single(p => AutomationProperties.GetAutomationId(p) == "BundledNewSelections");
         StackPanel repairs = modal.GetVisualDescendants().OfType<StackPanel>()
             .Single(p => AutomationProperties.GetAutomationId(p) == "BundledProvenRepairs");
         modal.UpdateLayout();
-        // The review's help text comes before both sections in the scrolling body.
-        ScrollViewer body = modal.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "DialogFrameBody");
-        TextBlock help = modal.GetVisualDescendants().OfType<TextBlock>()
-            .Single(text => AutomationProperties.GetAutomationId(text) == "BundledApprovalHelp");
+        ScrollViewer body = modal.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == DialogFrame.BodyName);
+        Expander help = body.GetVisualDescendants().OfType<Expander>()
+            .Single(expander => AutomationProperties.GetAutomationId(expander) == "BundledApprovalHelp");
+        Border header = modal.GetVisualDescendants().OfType<Border>().Single(border => border.Name == DialogFrame.HeaderName);
+        TextBlock steps = header.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == Texts.T("plugins.repair.steps"));
+        Require(steps.IsEffectivelyVisible && steps.Bounds.Width > 0 && steps.Bounds.Height > 0
+            && steps.TranslatePoint(default, body) is Point stepsOrigin && stepsOrigin.Y + steps.Bounds.Height <= 1,
+            "The review steps should be shown above the scrolling sections.");
+        Require(!help.IsExpanded && help.Header is TextBlock { IsEffectivelyVisible: true } title
+            && title.Text == Texts.T("plugins.repair.help"), "The review help should start collapsed with a visible localized heading.");
         Point selectionOrigin = selections.TranslatePoint(default, body)!.Value;
         Point repairOrigin = repairs.TranslatePoint(default, body)!.Value;
         double helpBottom = help.TranslatePoint(default, body)!.Value.Y + help.Bounds.Height;
@@ -429,7 +455,8 @@ internal static class PluginReselectionChecks
             "The usable section was buried below the legacy repair rows.");
         Require(body.Offset.Y <= 1 && help.IsEffectivelyVisible && Math.Abs(firstSection - helpBottom - 16) <= 1
             && firstSection < body.Viewport.Height,
-            "The review did not start at the top with the first section below its introduction.");
+            "The review did not start at the top with the first section below the collapsed help.");
+        return help;
     }
     private static IEnumerable<Button> Buttons(Window modal) => modal.GetVisualDescendants().OfType<Button>();
     private static Button NewConfirm(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.reselection.confirmNamed", id));
