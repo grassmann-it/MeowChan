@@ -482,9 +482,8 @@ internal static class MediaMenuSurfacesChecks
             Require(viewer.FileOnlyTextValue == expected, "The viewer-less file plate says '" + viewer.FileOnlyTextValue + "' instead of '" + expected + "'.");
             Require(viewer.OpenExternalButton.IsEffectivelyEnabled && viewer.FileOnlyFolderButton.IsEffectivelyEnabled,
                 "The viewer-less file plate does not offer both ways forward.");
-            Require(Equals(viewer.OpenExternalButton.Content, CommandCatalog.Label("media.open-external"))
-                && Equals(viewer.FileOnlyFolderButton.Content, CommandCatalog.Label("media.show-in-folder")),
-                "The viewer-less file buttons are not labeled by their commands.");
+            CheckFileButton(viewer.OpenExternalButton, "media.open-external");
+            CheckFileButton(viewer.FileOnlyFolderButton, "media.show-in-folder");
             viewer.OpenExternalButton.Command!.Execute(null);
             await UntilAsync(() => launched != null);
             Require(launched == pdf.Asset.Path, "The default program was asked to open '" + launched + "' instead of the shown file.");
@@ -503,6 +502,15 @@ internal static class MediaMenuSurfacesChecks
             Console.WriteLine("SMOKE media menu file without viewer: plate '" + expected + "' with default-program and folder actions; path copy via the gallery menu; fakes only");
         }
         finally { shell.OpenFileForTests = null; shell.CopyTextForTests = null; }
+
+        static void CheckFileButton(Button button, string id)
+        {
+            string label = CommandCatalog.Label(id);
+            Require(CommandBindings.ActionId(button) == id && AutomationProperties.GetName(button) == label
+                && button.Content is IconLabel { ShowLabel: true } content && content.Text == label
+                && button.Command?.CanExecute(button.CommandParameter) == true,
+                "The viewer-less file button does not expose the available command " + id + ".");
+        }
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------------------------

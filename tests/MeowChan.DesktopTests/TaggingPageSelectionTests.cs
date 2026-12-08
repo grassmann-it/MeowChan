@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -27,14 +28,15 @@ public sealed class TaggingPageSelectionTests
         {
             page.ApplyWorkView(view);
             window.UpdateLayout();
-            Assert.DoesNotContain(page.ListViewAction, page.Actions.Items);
-            Assert.DoesNotContain(page.GridViewAction, page.Actions.Items);
+            Assert.DoesNotContain(page.ListViewAction, page.Actions.Children);
+            Assert.DoesNotContain(page.GridViewAction, page.Actions.Children);
             Assert.True(page.ListViewAction.IsEffectivelyVisible && page.GridViewAction.IsEffectivelyVisible);
             Assert.True(KeyboardNavigation.GetIsTabStop(page.ListViewAction));
             Assert.False(KeyboardNavigation.GetIsTabStop(page.GridViewAction));
             Assert.False(page.SelectionBar.IsEffectivelyVisible);
 
             page.ShownList.SelectedIndex = 0;
+            ContextGestures.Settle(window);
             Assert.All(controls, control => Assert.True(control.IsEffectivelyVisible, control.Name));
             Assert.Equal(Texts.T("media.selection.count", "1"), page.SelectionText.Text);
             page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -60,6 +62,9 @@ public sealed class TaggingPageSelectionTests
         BooruComponentDispatcher.WaitUntil(() => OffersSuggestions(page.SelectionMenuModel()), "the selection menu offers stored suggestions");
         Action previousRowAction = Assert.Single(page.ListMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
         Action previousSelectionAction = Assert.Single(page.SelectionMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
         ContextGestures.Click(page.SelectionMoreButton);
         ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
         MenuItem suggestions = Find<MenuItem>(menu, suggestionsId);
@@ -144,6 +149,41 @@ public sealed class TaggingPageSelectionTests
         page.RestoreViewMode(grid ? TaggingViewMode.Grid : TaggingViewMode.List);
         ContextGestures.Settle(window);
 
+        // Without a selection the shared anchor carries the queue overflow under tagging.actions.more.
+        Button actionsMore = Find<Button>(window, "tagging.actions.more");
+        Assert.Same(page.SelectionMoreButton, actionsMore);
+        Assert.Equal("TaggingSelectionMore", actionsMore.Name);
+        int clicks = 0;
+        List<string?> states = [AutomationProperties.GetItemStatus(actionsMore)];
+        actionsMore.Click += (_, _) => clicks++;
+        actionsMore.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == AutomationProperties.ItemStatusProperty) states.Add(AutomationProperties.GetItemStatus(actionsMore));
+        };
+        BooruReviewTestPlatform.Resize(window, 420);
+        ContextGestures.Settle(window);
+        Assert.True(page.QueueOverflowCount > 0 && actionsMore.IsEffectivelyVisible);
+
+        ContextMenu queueMenu = OpenByClick(actionsMore);
+        Assert.True(Find<MenuItem>(queueMenu, "tagging.clear").IsEffectivelyEnabled);
+        ContextGestures.Click(actionsMore);
+        Assert.False(queueMenu.IsOpen);
+        Assert.Null(OpenMenu(actionsMore));
+
+        Assert.True(actionsMore.Focus(NavigationMethod.Tab));
+        ContextGestures.KeyStroke(actionsMore, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+        queueMenu = Assert.IsType<ContextMenu>(OpenMenu(actionsMore));
+        Assert.True(queueMenu.IsOpen);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        ContextGestures.Settle(window);
+        Assert.False(queueMenu.IsOpen);
+        Assert.Null(OpenMenu(actionsMore));
+        Assert.Same(actionsMore, window.FocusManager?.GetFocusedElement());
+
+        BooruReviewTestPlatform.Resize(window, 1100);
+        ContextGestures.Settle(window);
+
         string entryId = (grid ? "TaggingGridEntry" : "TaggingListEntry") + (finished ? "3" : "1");
         ListBoxItem entry = Find<ListBoxItem>(window, entryId);
         ContextGestures.Click(entry);
@@ -155,46 +195,56 @@ public sealed class TaggingPageSelectionTests
             Assert.Equal(Texts.T("tagging.page.continue.notOpen"), Find<TextBlock>(window, "TaggingStatus").Text);
         }
 
-        Button more = Find<Button>(window, "TaggingSelectionMore");
-        int clicks = 0;
-        List<string?> states = [AutomationProperties.GetItemStatus(more)];
-        more.Click += (_, _) => clicks++;
-        more.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == AutomationProperties.ItemStatusProperty) states.Add(AutomationProperties.GetItemStatus(more));
-        };
+        // With a selection the exact same button switches to tagging.selection.more.
+        Button more = Find<Button>(window, "tagging.selection.more");
+        Assert.Same(actionsMore, more);
+        Assert.Equal("TaggingSelectionMore", more.Name);
 
-        ContextMenu menu = OpenByClick();
+        ContextMenu menu = OpenByClick(more);
         string action = finished ? TaggingCommands.MarkOpen : TaggingCommands.MarkSkipped;
         Assert.True(Find<MenuItem>(menu, action).IsEffectivelyEnabled);
         ContextGestures.Click(more);
-        VerifyDismissed(menu);
+        VerifyDismissed(menu, Find<ListBoxItem>(window, entryId));
 
-        menu = OpenByClick();
+        menu = OpenByClick(more);
         Assert.True(menu.IsKeyboardFocusWithin);
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         ContextGestures.Settle(window);
-        VerifyDismissed(menu);
+        VerifyDismissed(menu, Find<ListBoxItem>(window, entryId));
 
-        ContextMenu OpenByClick()
+        Assert.True(more.Focus(NavigationMethod.Tab));
+        ContextGestures.KeyStroke(more, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+        menu = Assert.IsType<ContextMenu>(OpenMenu(more));
+        Assert.True(menu.IsOpen);
+        Assert.True(Find<MenuItem>(menu, action).IsEffectivelyEnabled);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        ContextGestures.Settle(window);
+        VerifyDismissed(menu, more);
+
+        page.ClearSelection();
+        ContextGestures.Settle(window);
+        Assert.Equal("tagging.actions.more", AutomationProperties.GetAutomationId(more));
+
+        ContextMenu OpenByClick(Button anchor)
         {
-            ContextGestures.Click(more);
-            ContextMenu? current = OpenMenu();
+            ContextGestures.Click(anchor);
+            ContextMenu? current = OpenMenu(anchor);
             Assert.True(current?.IsOpen == true, $"More received {clicks} click(s). Item status: {string.Join(" → ", states)}.");
             PopupContentAssertions.Rendered(current!, "Tagging selection menu");
             return current!;
         }
 
-        void VerifyDismissed(ContextMenu previous)
+        void VerifyDismissed(ContextMenu previous, Control expectedFocus)
         {
             Assert.False(previous.IsOpen);
-            Assert.Null(OpenMenu());
-            Assert.Same(Find<ListBoxItem>(window, entryId), window.FocusManager?.GetFocusedElement());
+            Assert.Null(OpenMenu(more));
+            Assert.Same(expectedFocus, window.FocusManager?.GetFocusedElement());
             Assert.Equal(1, page.SelectedCount);
         }
 
-        ContextMenu? OpenMenu() => window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, more))
+        ContextMenu? OpenMenu(Button anchor) => window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, anchor))
             .Select(popup => popup.Child).OfType<ContextMenu>().SingleOrDefault();
     });
 
@@ -261,6 +311,87 @@ public sealed class TaggingPageSelectionTests
             Assert.Same(page.List, page.ShownList);
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "the list preference is saved");
             Assert.Equal("List", Config.LoadConfig(profile.Path).TaggingPageView);
+        }
+    });
+
+    [Fact]
+    public void ColumnsTriggerUsesColumnsIconAndPreviewShortcutTogglesAndPersistsInListView() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
+            DownloadPath = Path.Combine(profile.Path, "media"), TaggingPageView = "List", TaggingPreviewColumn = true,
+            WorkspaceMode = "Advanced" }.SaveConfig(profile.Path);
+        ShortcutBindingsSection originalShortcuts = ShortcutService.CurrentSection;
+        try
+        {
+            ShortcutService.Publish(originalShortcuts.Set("tagging.preview-column", [ShortcutGesture.Parse("F8")]));
+            BooruComponentDispatcher.Wait(ExerciseAsync());
+        }
+        finally { ShortcutService.Publish(originalShortcuts); }
+
+        async Task ExerciseAsync()
+        {
+            await using DesktopSessionHost host = new(profile.Path, []);
+            await host.StartAsync();
+            await using MainWindow window = new(host);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Button footer = window.FindControl<Button>("TaggingNavigationButton")!;
+            await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
+            Assert.True(window.ShowTaggingPage());
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.ColumnsButton.IsEffectivelyVisible, "Tagging page is ready");
+            ContextGestures.Settle(window);
+
+            IconLabel triggerFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
+            Assert.Equal("columns", MenuIcons.KeyOf(triggerFace.Icon));
+            IconGlyph chevron = Assert.IsType<IconGlyph>(triggerFace.Children[2]);
+            Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
+            Assert.True(page.ShowPreviewColumn);
+
+            // Opening the columns menu shows the image icon, current checkmark, and rebound shortcut.
+            ContextGestures.Click(page.ColumnsButton);
+            ContextMenu menu = Assert.IsType<ContextMenu>(window.OpenedPopups
+                .Where(popup => ReferenceEquals(popup.PlacementTarget, page.ColumnsButton))
+                .Select(popup => popup.Child).OfType<ContextMenu>().Single());
+            MenuItem previewItem = Assert.Single(menu.Items.OfType<MenuItem>());
+            Assert.Equal("tagging.preview-column", previewItem.Tag);
+            Assert.Equal("image", MenuIcons.KeyOf(previewItem));
+            Assert.True(previewItem.IsChecked);
+            Assert.Equal(CommandCatalog.ShortcutDisplay("tagging.preview-column"), MenuShortcutText.GetText(previewItem));
+
+            // Clicking the menu entry toggles the column and persists the preference.
+            ContextGestures.Click(previewItem);
+            Assert.False(page.ShowPreviewColumn);
+            await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "hiding preview column is saved");
+            Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // The rebound shortcut toggles through the same state path in list view and persists.
+            ContextGestures.KeyStroke(page.ListViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            Assert.True(page.ShowPreviewColumn);
+            Assert.True(Assert.Single(page.ColumnMenuModel()!.Entries).Checked);
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPreviewColumn, "shortcut restoring preview column is saved");
+            Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // In grid view the list-only preview shortcut leaves the preference untouched.
+            page.GridViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "Grid", "grid preference is saved");
+            ContextGestures.Settle(window);
+            Assert.Equal(TaggingViewMode.Grid, page.ViewMode);
+            ContextGestures.KeyStroke(page.GridViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            Assert.True(page.ShowPreviewColumn);
+            Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // Returning to list view restores the shortcut route.
+            page.ListViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "list preference is saved");
+            ContextGestures.Settle(window);
+            ContextGestures.KeyStroke(page.ListViewAction, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            Assert.False(page.ShowPreviewColumn);
+            await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "shortcut hiding preview column is saved");
+            Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
         }
     });
 

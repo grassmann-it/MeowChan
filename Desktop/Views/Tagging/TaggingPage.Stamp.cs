@@ -46,7 +46,9 @@ public sealed partial class TaggingPage
         TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private int _stampCapacity = QuickTagOptions.DefaultStampSize;
     private int _stampVisit;
-    private bool _compactStamp;
+    private readonly TaggingStampFace _stampFace = new();
+    private readonly TextBlock _stampCount = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _stampPreviewLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private (string? GroupId, bool Ungrouped) _stampScope;
     private QuickTagStamp? _sharedStamp;
 
@@ -89,13 +91,9 @@ public sealed partial class TaggingPage
         WorkViewElement.SetId(_stampButton, "tagging.stamp");
         AutomationProperties.SetAutomationId(_stampInput, "tagging.stamp-input");
         AutomationProperties.SetAutomationId(_stampPin, "tagging.stamp-pin");
-        StackPanel trigger = new()
-        {
-            Classes = { "workspace-tool-group" }, Spacing = WorkspaceMetrics.IconTextGapCompact,
-            Children = { CommandBindings.NamedIcon("tag"), _stampSummary, _stampPreview, WorkspaceIcons.CreateChevron(compact: true) }
-        };
-        AutomationProperties.SetAccessibilityView(trigger, AccessibilityView.Raw);
-        _stampButton.Content = trigger;
+        _stampFace.Initialize(StampFace(_stampCount), StampFace(_stampSummary), StampFace(_stampPreviewLabel, _stampPreview));
+        _stampButton.Content = _stampFace;
+        _stampButton.Padding = HeaderLabelPadding;
         PopupToggle.BindFlyout(_stampButton, _stampFlyout, StampCommandId);
         _stampHelp.ShowMenuChevron();
         PopupToggle.BindFlyout(_stampHelp, _stampHelp.Popover);
@@ -223,24 +221,18 @@ public sealed partial class TaggingPage
         UpdateStampPinState();
     }
 
-    private void SetStampCompact(bool compact)
+    private static StackPanel StampFace(params Control[] details)
     {
-        if (_compactStamp == compact) return;
-        _compactStamp = compact;
-        bool hadPreview = _stampPreview.IsVisible;
-        UpdateStampSummary(_queueWork.StampNames.Count);
-        if (_stampPreview.IsVisible != hadPreview)
-        {
-            TaggingHeader.InvalidateGroupMeasure(_stampPreview);
-            _stampSummary.InvalidateMeasure();
-        }
+        StackPanel face = HeaderGroup("TaggingStampFace");
+        face.Spacing = WorkspaceMetrics.IconTextGapCompact;
+        face.Children.AddRange([CommandBindings.NamedIcon("tag"), ..details, WorkspaceIcons.CreateChevron(compact: true)]);
+        return face;
     }
 
-    private void UpdateStampSummary(int count)
-    {
-        _stampPreview.IsVisible = !_compactStamp && count > 0;
-        _stampSummary.Text = _stampPreview.IsVisible ? Texts.T("help.taggingStamp.title") : Texts.T("tagging.page.stamp.summary", count);
-    }
+    private double StampWidth(TaggingStampTier tier) => tier == TaggingStampTier.Preview && _stampPreview.Children.Count == 0
+        ? 0 : FaceWidth(_stampButton, _stampFace.WidthOf(tier), HeaderLabelPadding);
+
+    private void SetStampTier(TaggingStampTier tier) => _stampFace.Tier = tier;
 
     private void RenderStamp()
     {
@@ -252,7 +244,9 @@ public sealed partial class TaggingPage
         }
 
         IReadOnlyList<string> names = _queueWork.StampNames;
-        UpdateStampSummary(names.Count);
+        _stampCount.Text = names.Count.ToString("N0", Texts.Culture);
+        _stampSummary.Text = Texts.T("tagging.page.stamp.summary", names.Count);
+        _stampPreviewLabel.Text = Texts.T("help.taggingStamp.title");
         _stampHeading.Text = _queueWork.ActiveGroup is { } group
             ? Texts.T("tagging.page.stamp.editor.group", group.Name) : Texts.T("tagging.page.stamp.window");
         string closeStamp = Texts.T("action.close") + " · " + _stampHeading.Text;
@@ -276,6 +270,7 @@ public sealed partial class TaggingPage
         if (names.Count > StampPreviewCount)
             _stampPreview.Children.Add(new TextBlock { Text = "+" + (names.Count - StampPreviewCount).ToString(Texts.Culture), VerticalAlignment = VerticalAlignment.Center });
 
+        _header.InvalidateMetrics();
         _stampChips.Children.Clear();
         foreach (string name in names) _stampChips.Children.Add(StampChip(name));
         _stampChips.IsVisible = names.Count > 0;

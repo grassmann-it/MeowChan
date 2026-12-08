@@ -89,14 +89,25 @@ public sealed class TaggingPageShellTests
         await media.ActivateAsync();
         MediaLibraryEntry occurrence = Assert.Single(indexed.Entries);
         media.ShowOccurrences(new(occurrence, [occurrence]));
-        Assert.True(media.OccurrencesWindow?.IsVisible);
+        Window occurrences = Assert.IsAssignableFrom<Window>(media.OccurrencesWindow);
+        Assert.True(occurrences.IsVisible);
         Task showingDetails = media.ExecuteMediaMenuActionAsync!("media.details", occurrence, () => true);
         await WaitAsync(window, () => window.BooruDetailsWindow?.IsVisible == true, "the current post details");
         // A second catalog writer, as used by a background watcher, changes only the rating.
         catalog.UpsertPost(general with { Rating = BooruPostClaimRating.Explicit, RawRating = "e" }, DateTimeOffset.UtcNow);
         await showingDetails.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Null(window.BooruDetailsWindow);
+        await WaitAsync(window, () => media.OccurrencesWindow == null, "the provider occurrences revoked in the same boundary refresh");
+        Assert.False(occurrences.IsVisible);
+        Assert.Null(occurrences.Content);
+        media.ShowOccurrences(new(occurrence, [occurrence]));
         Assert.Null(media.OccurrencesWindow);
+        Assert.True(window.ShowTaggingPage());
+        await WaitAsync(window, () => !page.IsBusy && !page.Queue.Contains(queued.Key), "the reclassified medium removed from the current queue view");
+        await page.OpenExternal!(queued);
+        await page.CopyPath!(queued);
+        Assert.Equal(new[] { path, path }, handoffs);
+        Assert.True((await session.LoadTagQueueAsync()).Contains(queued.Key));
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
     });
 
@@ -163,10 +174,29 @@ public sealed class TaggingPageShellTests
 
             Assert.True(TagKeyAtFocus(window, Key.Enter).Handled);
             await WaitAsync(window, () => panel.Input.IsKeyboardFocusWithin, "Enter focusing the field");
+            panel.Input.Dismiss();
+            AssertEmptyRatingField();
             Assert.True(TagKeyAtFocus(window, Key.D4, KeyModifiers.Shift, "$").Handled);
             await WaitAsync(window, () => session.GetMediaRating(key) == 4 && viewer.DecisionRow?.View.Rating == 4,
                 "Shift+4 rating the item from the empty tag field");
-            Assert.True(string.IsNullOrEmpty(panel.Input.Text));
+            AssertEmptyRatingField();
+            viewer.RefreshMediaDetails();
+            Assert.True(TagKeyAtFocus(window, Key.D0, KeyModifiers.Shift, ")").Handled);
+            await WaitAsync(window, () => session.GetMediaRating(key) == null && viewer.DecisionRow?.View.Rating == null,
+                "Shift+0 clearing the item rating from the empty tag field");
+            AssertEmptyRatingField();
+            // Repeat the rating so the text and chip probes still protect a nonempty rating.
+            Assert.True(TagKeyAtFocus(window, Key.D4, KeyModifiers.Shift, "$").Handled);
+            await WaitAsync(window, () => session.GetMediaRating(key) == 4 && viewer.DecisionRow?.View.Rating == 4,
+                "the restored rating before testing the text and chip layers");
+
+            void AssertEmptyRatingField()
+            {
+                Assert.True(panel.Input.IsKeyboardFocusWithin);
+                Assert.False(panel.Input.HasSuggestionList);
+                Assert.False(panel.Input.IsComposing);
+                Assert.True(string.IsNullOrEmpty(panel.Input.Text));
+            }
 
             TypeTag(window, Key.D1, "1");
             TypeTag(window, Key.G, "g");
@@ -365,7 +395,8 @@ public sealed class TaggingPageShellTests
                 {
                     Button close = Find<Button>(viewer, "GalleryClose");
                     Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
-                    Assert.True(close.IsFocused, "Shift+Tab from Favorite must reach Back to Tagging.");
+                    Assert.True(close.IsFocused, "Shift+Tab from Favorite must reach Back to Tagging, got "
+                        + (window.FocusManager?.GetFocusedElement() as Control)?.Name);
                     Press(window, PhysicalKey.Enter);
                 }
             }
@@ -513,19 +544,28 @@ public sealed class TaggingPageShellTests
     public void ShowInMediaSelectsTheExactTileOrExplainsThatTheCurrentFilterHidesIt(bool hidden)
         => WithTaggingPage(false, async (window, _, _) =>
         {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            TagQueueKey targetKey = page.Rows.Single(row => row.Item.Name == "second.png").Key;
+            bool IsTarget(MediaLibraryEntry entry) => TagQueueItem.From(entry, DateTimeOffset.UnixEpoch)?.Key == targetKey;
             ContextGestures.Click(window.FindControl<Button>("MediaNavigationButton")!);
             Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
             MediaPage media = Assert.IsType<MediaPage>(window.MediaPageForTests);
             await media.BuildTask;
             Assert.Equal(2, media.ShownEntries.Count);
+            MediaLibraryTile group = Assert.Single(media.Tiles, tile => tile.IsGroup);
+            Assert.Equal(2, group.Occurrences.Count);
+            Assert.Single(group.Occurrences, IsTarget);
+            Assert.False(IsTarget(group.Entry));
+            MediaLibraryEntry control = Assert.Single(media.Tiles, tile => !tile.IsGroup).Entry;
+            Assert.NotEqual(group.Entry.Sha256, control.Sha256);
             TextBox search = Assert.Single(media.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "MediaNameFilter");
-            string? prior = media.ShownEntries.Single(entry => entry.Name != "second.png").Name;
-            Assert.NotNull(prior);
+            string prior = Assert.IsType<string>(control.Name);
             if (hidden)
             {
                 Assert.True(search.Focus());
                 window.KeyTextInput(prior);
                 await WaitAsync(window, () => media.ShownEntries.Count == 1, "the Media filter hiding the target");
+                Assert.DoesNotContain(Assert.Single(media.Tiles).Occurrences, IsTarget);
             }
             else
             {
@@ -534,8 +574,8 @@ public sealed class TaggingPageShellTests
             }
 
             Assert.True(window.ShowTaggingPage());
-            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
-            TaggingQueueRow target = page.Rows.Single(row => row.Item.Name == "second.png");
+            await WaitAsync(window, () => !page.IsBusy && page.Rows.Any(row => row.Key == targetKey), "the reopened queue containing the target");
+            TaggingQueueRow target = Assert.Single(page.Rows, row => row.Key == targetKey);
             page.ShownList.SelectedItem = target;
             window.UpdateLayout();
             Assert.True(page.ShownList.ContainerFromItem(target)!.Focus());
@@ -556,13 +596,13 @@ public sealed class TaggingPageShellTests
             }
             else
             {
-                await WaitAsync(window, () => media.Grid.SelectedItem is MediaLibraryTileRow row && row.Tile.Occurrences.Any(entry => entry.Name == target.Item.Name),
+                await WaitAsync(window, () => media.Grid.SelectedItem is MediaLibraryTileRow row && row.Tile.Occurrences.Any(IsTarget),
                     "the target occurrence selected in its duplicate tile");
                 Assert.Single(media.Grid.Selection.SelectedItems);
                 Assert.Same(media.Grid.ContainerFromIndex(media.Grid.SelectedIndex), window.FocusManager!.GetFocusedElement());
                 Assert.False(note.IsEffectivelyVisible);
             }
-        }, secondImage: Convert.FromBase64String(
+        }, includeControlImage: true, secondImage: Convert.FromBase64String(
             // Identical bytes: the queue key belongs to the second occurrence, not the main entry of the grouped tile.
             "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII="));
 
@@ -726,18 +766,31 @@ public sealed class TaggingPageShellTests
             Assert.False(start.IsEnabled);
             Assert.Contains(Texts.T("tagging.page.start.noVisibleOpen"), AutomationProperties.GetHelpText(start));
             start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Texts.T("tagging.page.start.noVisibleOpen"), page.StatusText.Text);
             TaggingQueueRow decided = Assert.Single(page.Rows);
             page.ShownList.SelectedIndex = 0;
             window.UpdateLayout();
             ListBoxItem row = Assert.IsType<ListBoxItem>(page.ShownList.ContainerFromItem(decided));
             Assert.True(row.Focus());
             Assert.False(page.CanRowCommand(TaggingCommands.ContinueHere));
-            Press(window, PhysicalKey.Enter);
+            KeyGesture continueHere = Assert.IsType<KeyGesture>(CommandBindings.Gesture(TaggingCommands.ContinueHere));
+            Assert.True(TagKeyAtFocus(window, continueHere.Key, continueHere.KeyModifiers).Handled);
             Assert.Equal(Texts.T("tagging.page.continue.notOpen"), page.StatusText.Text);
             await page.StartAsync(hidden);
 
             Assert.Null(window.GalleryTagging);
-            Assert.False(window.FindControl<ContentControl>("GalleryHost")!.IsVisible);
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            Assert.False(host.IsVisible);
+            Assert.Equal(revision, session.GetTagQueue()!.Revision);
+
+            Assert.True(row.Focus());
+            Press(window, PhysicalKey.Enter);
+            await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { CurrentEntry: { } entry }
+                && TagQueueItem.From(entry, DateTimeOffset.UnixEpoch)?.Key == decided.Key, "ordinary Enter opening the exact decided medium");
+            Assert.Null(window.GalleryTagging);
+            Assert.False(Assert.IsType<GalleryViewer>(host.Content).IsTaggingMode);
+            Press(window, PhysicalKey.Escape);
+            await WaitAsync(window, () => !host.IsVisible, "the ordinary gallery returning to Tagging");
             Assert.Equal(revision, session.GetTagQueue()!.Revision);
         }, includeSecondImage: true, extraDecidedState: skipped ? TagQueueState.Skipped : TagQueueState.Done);
 
@@ -879,7 +932,7 @@ public sealed class TaggingPageShellTests
 
     private static void WithTaggingPage(bool panelEnabled, Func<MainWindow, DesktopSessionHost, FavoriteAssetKey, Task> test,
         Func<string>? waitingFor = null, int minimumPageWidth = Config.MediaPanelMinimumPageWidthDefault,
-        bool includeSecondImage = false, TagQueueState? extraDecidedState = null, byte[]? secondImage = null) =>
+        bool includeSecondImage = false, TagQueueState? extraDecidedState = null, byte[]? secondImage = null, bool includeControlImage = false) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -904,7 +957,7 @@ public sealed class TaggingPageShellTests
                 List<TagQueueItem> queued = [item];
                 using var second = includeSecondImage || secondImage != null
                     ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, image: secondImage,
-                        fileName: "second.png", resource: capture.Summary.Id with { Thread = "41" })
+                        fileName: "second.png", resource: capture.Summary.Id with { Thread = secondImage != null ? "43" : "41" })
                     : null;
                 using var decided = extraDecidedState != null
                     ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
@@ -917,6 +970,12 @@ public sealed class TaggingPageShellTests
                     queued.Add(Assert.IsType<TagQueueItem>(
                         TagQueueItem.From(Assert.Single(GallerySelection.Build(extraCapture, [extra.Snapshot]).Entries), DateTimeOffset.UnixEpoch)));
                 }
+                using var control = includeControlImage
+                    ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, fileName: "control.png",
+                        resource: capture.Summary.Id with { Thread = "44" },
+                        image: Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAFElEQVR4nGMQWaBBKmIY1TOqB4gAhzWgtTFiYlIAAAAASUVORK5CYII="))
+                    : null;
+                if (control != null) await RateAndTagWindowFixture.SeedAsync(profile.Path, RateAndTagWindowFixture.View(control));
 
                 await using DesktopSessionHost session = new(profile.Path, [],
                     updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));

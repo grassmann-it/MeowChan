@@ -32,15 +32,15 @@ public sealed class TaggingResponsiveSelectionBarTests
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
 
-        TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
+        Grid row = Assert.IsType<Grid>(page.SelectionBar.Child);
         Assert.Equal(2, row.Children.Count);
         StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
         StackPanel selectionEnd = Assert.IsType<StackPanel>(row.Children[1]);
-        Assert.Same(selectionEnd, row.TrailingChild);
+        Assert.Same(selectionEnd, row.Children[^1]);
         Assert.Equal(AutomationControlType.Group, AutomationProperties.GetControlTypeOverride(selectionEnd));
         Assert.Equal(Texts.T("media.selection.exportScope"), AutomationProperties.GetName(selectionEnd));
         Assert.Equal(new Control[] { page.SelectionText, page.SelectionClearButton }, selectionEnd.Children);
-        Assert.Equal(new Control[] { page.SelectionTagButton, page.SelectionDoneButton, page.SelectionStampButton, page.SelectionMoreButton },
+        Assert.Equal(new Control[] { page.SelectionTagButton, page.SelectionDoneButton, page.SelectionStampButton },
             actions.Children);
         Assert.DoesNotContain(actions.Children.OfType<Button>(),
             button => AutomationProperties.GetAutomationId(button) is "tagging.selection.suggestions" or "tagging.selection.similar");
@@ -57,7 +57,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.True(page.SelectionTagButton.Classes.Contains("primary"));
         Assert.False(page.SelectionDoneButton.Classes.Contains("primary"));
         Assert.False(page.SelectionStampButton.IsVisible);
-        Assert.Equal(CommandLabel("media.tags.edit"), page.SelectionTagButton.Content);
+        Assert.Equal(CommandLabel("media.tags.edit"), Assert.IsAssignableFrom<IconLabel>(page.SelectionTagButton.Content).Text);
         Assert.Contains(page.SelectionMenuModel()!.Entries, entry => entry.Id == TaggingCommands.FindSimilar);
         Assert.DoesNotContain(page.SelectionMenuModel()!.Entries, entry => entry.Id == "tagging.suggestions");
 
@@ -76,10 +76,10 @@ public sealed class TaggingResponsiveSelectionBarTests
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
-            window.UpdateLayout();
+            Settle(window);
             Assert.Equal(Texts.T("media.selection.count", 2), page.SelectionText.Text);
-            Assert.Equal(CommandLabel("tagging.tag-together"), page.SelectionTagButton.Content);
-            Assert.Equal(CommandLabel("tagging.mark-done"), page.SelectionDoneButton.Content);
+            Assert.Equal(CommandLabel("tagging.tag-together"), Assert.IsAssignableFrom<IconLabel>(page.SelectionTagButton.Content).Text);
+            Assert.Equal(CommandLabel("tagging.mark-done"), Assert.IsAssignableFrom<IconLabel>(page.SelectionDoneButton.Content).Text);
             Assert.True(page.SelectionTagButton.IsEffectivelyVisible);
             Assert.True(page.SelectionTagButton.Classes.Contains("primary"));
             Assert.True(page.SelectionDoneButton.IsEffectivelyVisible);
@@ -96,8 +96,9 @@ public sealed class TaggingResponsiveSelectionBarTests
                     TaggingCommands.ContinueHere, TaggingCommands.GroupMenu, TaggingCommands.Remove
                 },
                 page.SelectionMenuModel()!.Entries.Select(entry => entry.Id).ToArray());
-            if (page.Actions.More is { } queueMore)
-                Assert.StartsWith(Texts.T("tagging.page.title") + " · ", AutomationProperties.GetName(queueMore), StringComparison.Ordinal);
+            Assert.Single(page.Header.Children, control => ReferenceEquals(control, page.SelectionMoreButton));
+            Assert.All(page.Actions.Children.OfType<Button>(), action =>
+                Assert.NotEqual(action.IsEffectivelyVisible, page.IsQueueOverflowed(action)));
 
             Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
             Assert.Equal(row.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
@@ -114,7 +115,7 @@ public sealed class TaggingResponsiveSelectionBarTests
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    public void NarrowWidthWrapsSelectionGroupToSecondRowAndKeepsItRightAligned(string language)
+    public void NarrowWidthKeepsTheSelectionCountAndClearTogetherAndOffersActionsInMore(string language)
     {
         using IDisposable state = PreserveGlobalState();
         TaggingPageSelectionTests.WithPage((page, window, _) =>
@@ -123,7 +124,7 @@ public sealed class TaggingResponsiveSelectionBarTests
             Dispatcher.UIThread.RunJobs();
             page.ShownList.Selection.Select(0);
             page.ShownList.Selection.Select(1);
-            TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
+            Grid row = Assert.IsType<Grid>(page.SelectionBar.Child);
             StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
             StackPanel selectionEnd = Assert.IsType<StackPanel>(row.Children[1]);
 
@@ -132,8 +133,10 @@ public sealed class TaggingResponsiveSelectionBarTests
             window.UpdateLayout();
 
             Assert.True(page.SelectionBar.IsVisible);
-            Assert.True(selectionEnd.Bounds.Top >= actions.Bounds.Bottom,
-                $"Expected selection end group to wrap below actions at narrow width (actions={actions.Bounds}, end={selectionEnd.Bounds}).");
+            Assert.All(actions.Children, action => Assert.False(action.IsEffectivelyVisible));
+            Assert.Contains(page.HeaderMenuModel()!.Entries, entry => entry.Id == TaggingCommands.TagTogether);
+            Assert.Contains(page.HeaderMenuModel()!.Entries, entry => entry.Id == TaggingCommands.MarkDone);
+            Assert.True(page.SelectionMoreButton.IsEffectivelyVisible);
             Assert.Equal(row.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
             Assert.True(page.SelectionText.Bounds.Right <= page.SelectionClearButton.Bounds.Left);
             Assert.Equal(selectionEnd.Bounds.Width, page.SelectionClearButton.Bounds.Right, precision: 1);
@@ -164,8 +167,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync([booruPreview]));
         BooruComponentDispatcher.Wait(host.CreateTagQueueGroupAsync("EmptyStampGroup", [items[1].Key]));
         page.Refresh();
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
+        Settle(window);
 
         // Empty stamp: cannot pin, and even a forced Bar layout never puts an empty stamp onto the selection bar.
         page.Stamp = new QuickTagStamp([]);
@@ -175,12 +177,12 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.False(page.SelectionStampButton.IsVisible);
 
         ToolbarCustomization.Load(new ToolbarLayoutSetBuilder(TaggingPage.SelectionBarKey, TaggingPage.SelectionStampPolicyId).Format());
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.True(page.IsSelectionStampPinned);
         Assert.False(page.SelectionStampButton.IsVisible);
         Assert.True(page.StampPinButton.IsEnabled); // Still unpinnable while pinned with an empty stamp.
         ToolbarCustomization.Load(string.Empty);
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
 
         // Populated stamp: still under Selection More by default until explicitly pinned.
         BooruComponentDispatcher.Wait(host.DefinePrivateTagAsync("river"));
@@ -194,8 +196,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         // Pin via the stamp popover toggle: persists through ToolbarCustomization and shows neutral direct action.
         page.StampPinButton.IsChecked = true;
         page.StampPinButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
+        Settle(window);
 
         Assert.True(page.IsSelectionStampPinned);
         Assert.False(string.IsNullOrEmpty(savedLayouts));
@@ -206,8 +207,8 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.True(page.SelectionStampButton.IsEffectivelyVisible);
         Assert.True(page.SelectionStampButton.IsEnabled);
         Assert.False(page.SelectionStampButton.Classes.Contains("primary"));
-        Assert.Equal(Texts.T("media.selection.stampCount", "2"), page.SelectionStampButton.Content);
-        Assert.Equal(CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon, IconButtons.KeyOf(page.SelectionStampButton));
+        Assert.Equal(Texts.T("media.selection.stampCount", "2"), Assert.IsAssignableFrom<IconLabel>(page.SelectionStampButton.Content).Text);
+        Assert.Equal(CommandCatalog.Get(TaggingCommands.ApplyStamp).Icon, MenuIcons.KeyOf(Assert.IsAssignableFrom<IconLabel>(page.SelectionStampButton.Content).Icon));
 
         // Clicking the pinned stamp applies its tags only to the displayed selection.
         page.SelectionStampButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -222,17 +223,17 @@ public sealed class TaggingResponsiveSelectionBarTests
 
         // Reload round-trip preserves the pin state.
         ToolbarCustomization.Load(string.Empty);
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.False(page.SelectionStampButton.IsVisible);
         ToolbarCustomization.Load(savedLayouts);
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.True(page.SelectionStampButton.IsEffectivelyVisible);
 
         // Untaggable Booru preview keeps the pinned stamp hidden and disables Tag without primary accent.
         int booruIndex = Enumerable.Range(0, page.Rows.Count).Single(i => page.Rows[i].Key == booruPreview.Key);
         page.ShownList.SelectedItems!.Clear();
         page.ShownList.SelectedIndex = booruIndex;
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.Equal(1, page.SelectedCount);
         Assert.False(page.SelectionStampButton.IsVisible);
         Assert.False(page.SelectionTagButton.IsEnabled);
@@ -242,22 +243,22 @@ public sealed class TaggingResponsiveSelectionBarTests
         // Switching to a group whose stamp is empty hides the pinned stamp even for a taggable member.
         TaggingGroupChoice emptyGroup = Assert.Single(page.GroupChoices, g => g.Label == "EmptyStampGroup");
         page.GroupBox.SelectedItem = emptyGroup;
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.Single(page.Rows);
         page.ShownList.SelectedIndex = 0;
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.False(page.SelectionStampButton.IsVisible);
 
         // Returning to All restores the populated shared stamp; unpinning removes it cleanly.
         page.GroupBox.SelectedItem = page.GroupChoices[0];
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         page.ShownList.SelectedIndex = 0;
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.True(page.SelectionStampButton.IsEffectivelyVisible);
 
         page.StampPinButton.IsChecked = false;
         page.StampPinButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
+        Settle(window);
         Assert.False(page.IsSelectionStampPinned);
         Assert.False(page.SelectionStampButton.IsVisible);
     });
@@ -323,6 +324,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         page.ShownList.Selection.Select(0);
         page.ShownList.Selection.Select(1);
         window.UpdateLayout();
+        Settle(window);
         page.ShowSelectionMenu();
         Dispatcher.UIThread.RunJobs();
         Assert.True(page.OpenSelectionMenu?.IsOpen);
@@ -338,6 +340,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.False(page.StartButton.Classes.Contains("primary"));
 
         // Open menu in Grid, then switch back to List: selection survives and stale menu closes.
+        Settle(window);
         page.ShowSelectionMenu();
         Dispatcher.UIThread.RunJobs();
         Assert.True(page.OpenSelectionMenu?.IsOpen);
@@ -352,6 +355,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         // Select only item 0 (outside FocusGroup), open Selection More, switch to FocusGroup: menu closes, selection clears, Start regains primary.
         page.ShownList.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
+        Settle(window);
         page.ShowSelectionMenu();
         Dispatcher.UIThread.RunJobs();
         Assert.True(page.OpenSelectionMenu?.IsOpen);
@@ -444,12 +448,13 @@ public sealed class TaggingResponsiveSelectionBarTests
 
         page.ShownList.Selection.Select(0);
         page.ShownList.Selection.Select(1);
-        TaggingControlRow selectionRow = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
+        Grid selectionRow = Assert.IsType<Grid>(page.SelectionBar.Child);
         StackPanel actions = Assert.IsType<StackPanel>(selectionRow.Children[0]);
         StackPanel selectionEnd = Assert.IsType<StackPanel>(selectionRow.Children[1]);
 
         // 800: Start + Progress stay together on one row; Group + Filter sit together below them.
         BooruReviewTestPlatform.Resize(window, 800);
+        Settle(window);
         Rect start800 = BoundsIn(page.StartButton, page.Header);
         Rect progress800 = BoundsIn(page.ProgressText, page.Header);
         Rect group800 = BoundsIn(page.GroupBox, page.Header);
@@ -465,6 +470,7 @@ public sealed class TaggingResponsiveSelectionBarTests
 
         // 1280: Both Group and Filter remain fully legible side-by-side with full minimum widths.
         BooruReviewTestPlatform.Resize(window, 1280);
+        Settle(window);
         Rect group1280 = BoundsIn(page.GroupBox, page.Header);
         Rect filter1280 = BoundsIn(page.FilterBox, page.Header);
         Assert.True(page.GroupBox.IsEffectivelyVisible && page.FilterBox.IsEffectivelyVisible);
@@ -474,8 +480,9 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.True(filter1280.Width >= TaggingHeaderSettings.FilterMinWidth - 1, $"{language}/1280 filter={filter1280}");
         Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
 
-        // 1920: Single-row header layout with Start, Progress, Group and Filter aligned on one line.
+        // At 1920 the selection is the only group on the second line.
         BooruReviewTestPlatform.Resize(window, 1920);
+        Settle(window);
         Rect start1920 = BoundsIn(page.StartButton, page.Header);
         Rect progress1920 = BoundsIn(page.ProgressText, page.Header);
         Rect group1920 = BoundsIn(page.GroupBox, page.Header);
@@ -484,19 +491,13 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.True(Math.Abs(start1920.Center.Y - filter1920.Center.Y) <= 6, $"{language}/1920 start={start1920}, filter={filter1920}");
         Assert.True(progress1920.Right < group1920.Left, $"{language}/1920 progress={progress1920}, group={group1920}");
         Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
-        Assert.True(page.Actions.UsesLabelPlan);
-        Assert.Equal(new[]
-        {
-            new ToolbarSpaceStep(0, ToolbarSpaceOperation.Show),
-            new ToolbarSpaceStep(0, ToolbarSpaceOperation.Label),
-            new ToolbarSpaceStep(1, ToolbarSpaceOperation.Show),
-            new ToolbarSpaceStep(2, ToolbarSpaceOperation.Show),
-            new ToolbarSpaceStep(1, ToolbarSpaceOperation.Label),
-            new ToolbarSpaceStep(2, ToolbarSpaceOperation.Label)
-        }, page.Actions.Steps);
+        Assert.Equal(7, page.Header.Plan?.QueueLabels);
+        Assert.Equal(0, page.QueueOverflowCount);
+        Assert.Equal(1, Assert.Single(page.Header.Plan!.Placements, slot => slot.Group == TaggingHeaderGroup.More).Row);
 
         // Return 1920 -> 800: reproduces the exact initial 800 arrangement.
         BooruReviewTestPlatform.Resize(window, 800);
+        Settle(window);
         Rect startReturn = BoundsIn(page.StartButton, page.Header);
         Rect groupReturn = BoundsIn(page.GroupBox, page.Header);
         Rect filterReturn = BoundsIn(page.FilterBox, page.Header);
@@ -509,6 +510,91 @@ public sealed class TaggingResponsiveSelectionBarTests
     }, width: 800);
 
     [Fact]
+    public void OpenMoreMenuRefreshesOverflowCommandsAndKeepsFocusWhenListColumnShrinks() => WithConfiguredPage((page, window, _, _) =>
+    {
+        TransientPopupPolicy.Install();
+        page.RestorePanelEnabled(false);
+
+        // Find a width with a partially filled queue menu (Manage groups inline, other queue actions in More).
+        int partialWidth = 0;
+        for (int candidate = 1480; candidate >= 600; candidate -= 15)
+        {
+            BooruReviewTestPlatform.Resize(window, candidate);
+            ContextGestures.Settle(window);
+            if (page.GroupManageButton.IsEffectivelyVisible && page.QueueOverflowCount > 0 && page.SelectionMoreButton.IsEffectivelyVisible)
+            {
+                partialWidth = candidate;
+                break;
+            }
+        }
+        Assert.True(partialWidth > 0, "Expected a width where Manage groups stays inline while other queue actions overflow.");
+
+        ContextGestures.Click(page.SelectionMoreButton);
+        ContextMenu queueMenu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+        Assert.True(queueMenu.IsOpen);
+        Assert.DoesNotContain(queueMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.toolbar.groups"));
+        MenuItem clearBefore = Assert.Single(queueMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.clear"));
+        Assert.True(clearBefore.Focus(NavigationMethod.Directional));
+        Assert.True(clearBefore.IsFocused);
+
+        // Shrinking the list column moves Manage groups into overflow while keeping the menu open and focused on Clear.
+        BooruReviewTestPlatform.Resize(window, 420);
+        ContextGestures.Settle(window);
+        Assert.False(page.GroupManageButton.IsEffectivelyVisible);
+        Assert.False(page.ClearDoneButton.IsEffectivelyVisible);
+        Assert.False(page.ClearButton.IsEffectivelyVisible);
+        Assert.Same(queueMenu, page.OpenSelectionMenu);
+        Assert.True(queueMenu.IsOpen);
+        Popup queuePopup = Assert.Single(window.OpenedPopups, popup => ReferenceEquals(popup.Child, queueMenu));
+        Assert.Same(page.SelectionMoreButton, queuePopup.PlacementTarget);
+        MenuItem[] updatedQueueItems = queueMenu.Items.OfType<MenuItem>().ToArray();
+        Assert.Contains(updatedQueueItems, item => Equals(item.Tag, "tagging.toolbar.groups") && item.IsEffectivelyEnabled);
+        Assert.Contains(updatedQueueItems, item => Equals(item.Tag, "tagging.clear-done") && item.IsEffectivelyEnabled);
+        MenuItem clearAfter = Assert.Single(updatedQueueItems, item => Equals(item.Tag, "tagging.clear"));
+        Assert.True(clearAfter.IsEffectivelyEnabled);
+        Assert.True(clearAfter.IsFocused);
+        queueMenu.Close();
+        ContextGestures.Settle(window);
+
+        // With selection active, shrinking moves direct selection actions into the still-open menu while preserving focus.
+        BooruReviewTestPlatform.Resize(window, 900);
+        page.ShownList.Selection.Select(0);
+        page.ShownList.Selection.Select(1);
+        ContextGestures.Settle(window);
+        Assert.True(page.SelectionTagButton.IsEffectivelyVisible && page.SelectionDoneButton.IsEffectivelyVisible);
+
+        ContextGestures.Click(page.SelectionMoreButton);
+        ContextMenu selectionMenu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+        Assert.True(selectionMenu.IsOpen);
+        Assert.DoesNotContain(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, TaggingCommands.TagTogether));
+        Assert.DoesNotContain(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, TaggingCommands.MarkDone));
+        MenuItem removeBefore = Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, TaggingCommands.Remove));
+        Assert.True(removeBefore.Focus(NavigationMethod.Directional));
+        Assert.True(removeBefore.IsFocused);
+
+        BooruReviewTestPlatform.Resize(window, 220);
+        ContextGestures.Settle(window);
+        Assert.False(page.SelectionTagButton.IsEffectivelyVisible);
+        Assert.False(page.SelectionDoneButton.IsEffectivelyVisible);
+        Assert.Same(selectionMenu, page.OpenSelectionMenu);
+        Assert.True(selectionMenu.IsOpen);
+        MenuItem[] updatedSelectionItems = selectionMenu.Items.OfType<MenuItem>().ToArray();
+        Assert.Contains(updatedSelectionItems, item => Equals(item.Tag, TaggingCommands.TagTogether));
+        Assert.Contains(updatedSelectionItems, item => Equals(item.Tag, TaggingCommands.MarkDone));
+        MenuItem removeAfter = Assert.Single(updatedSelectionItems, item => Equals(item.Tag, TaggingCommands.Remove));
+        Assert.True(removeAfter.IsFocused);
+        selectionMenu.Close();
+        ContextGestures.Settle(window);
+    }, width: 1480);
+
+    private static void Settle(Window window)
+    {
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    [Fact]
     public void EveryUsedLocalizationKeyExistsInAllTwelveLanguages()
     {
         using IDisposable state = PreserveGlobalState();
@@ -517,7 +603,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.Equal(12, languages.Distinct(StringComparer.Ordinal).Count());
         string[] keys =
         [
-            "tagging.page.title", "tagging.page.selection.name", "tagging.page.selection.applyStamp",
+            "queue.title", "command.table.choose-columns", "tagging.page.title", "tagging.page.selection.name", "tagging.page.selection.applyStamp",
             "tagging.page.selection.skip", "tagging.page.selection.reopen", "tagging.page.suggestions.open",
             "tagging.menu.reason.stampEmpty", "tagging.menu.reason.noTagging", "tagging.menu.reason.notReady",
             "media.selection.count", "media.selection.stampCount", "media.selection.clear", "media.selection.exportScope",

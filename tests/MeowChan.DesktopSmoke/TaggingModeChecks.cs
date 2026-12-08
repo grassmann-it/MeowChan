@@ -120,9 +120,15 @@ internal static class TaggingModeChecks
             PressFocused(Key.D4, KeyModifiers.Shift, "$");
             await UntilAsync(() => host.GetMediaRating(firstAsset) == 4 && viewer.DecisionRow?.View.Rating == 4, "Shift+4 did not rate from the empty field.");
             CheckOnlyTagsChanged(4);
+            IdentitySuggestionBox ratingInput = viewer.TagSurface!.Input;
+            Require(ratingInput is { IsKeyboardFocusWithin: true, HasSuggestionList: false, IsComposing: false }
+                && string.IsNullOrEmpty(ratingInput.Text), "The rating changed focus, draft text or the suggestion list.");
             PressFocused(Key.D0, KeyModifiers.Shift, ")");
             await UntilAsync(() => host.GetMediaRating(firstAsset) == null && viewer.DecisionRow?.View.Rating == null,
                 "Shift+0 did not clear the rating from the empty field.");
+            CheckOnlyTagsChanged(null);
+            Require(ratingInput.IsKeyboardFocusWithin && !ratingInput.HasSuggestionList && !ratingInput.IsComposing
+                && string.IsNullOrEmpty(ratingInput.Text), "Clearing the rating changed focus, draft text or the suggestion list.");
 
             void CheckOnlyTagsChanged(int? rating)
             {

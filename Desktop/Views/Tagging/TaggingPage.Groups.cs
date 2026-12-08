@@ -23,7 +23,7 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private readonly ComboBox _group = new() { Name = "TaggingGroup", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Button _groupManage = new() { Name = "TaggingGroupManage" };
+    private readonly Button _groupManage = new() { Name = "TaggingGroupManage", Classes = { "bar-flat" } };
     private ContextMenuHost? _groupManageHost;
     private string? _selectedGroupId;
     private bool _ungroupedSelected;
@@ -114,8 +114,7 @@ public sealed partial class TaggingPage
     private void LocalizeGroups()
     {
         string manage = Texts.T("tagging.page.group.manage");
-        _groupManage.Content = manage;
-        CommandBindings.EnsureIconBeforeText(_groupManage, TaggingCommands.GroupMenuIcon, opensMenu: true);
+        SetHeaderContent(_groupManage, TaggingCommands.GroupMenuIcon, manage, opensMenu: true);
         ToolTip.SetTip(_groupManage, manage);
         AutomationProperties.SetName(_groupManage, manage);
         AutomationProperties.SetName(_group, Texts.T("tagging.page.group"));

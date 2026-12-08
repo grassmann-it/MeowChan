@@ -449,23 +449,39 @@ public sealed class QuickTagPopoverTests : IDisposable
     }
 
     [Fact]
-    public void ExplicitStarFocusIsStillAvailableButGeneralRateAndTagDefaultsToTheField()
+    public void ExplicitStarFocusIsStillAvailableButGeneralRateAndTagDefaultsToTheField() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         Assert.Equal(QuickTagInitialFocus.TagInput, new RateAndTagRequest().InitialFocus);
         using Fixture fixture = new();
-        DecisionHost host = new();
-        using QuickTagSession ownedSession10 = fixture.Session();
-        QuickTagPopover popover = QuickTagPopover.Create(new Border(), ownedSession10, "x",
-            new QuickTagPopoverOptions { RestoreFocus = false, Decision = host.Make(initialFocus: QuickTagInitialFocus.Rating, withFavorite: false) });
-        Assert.False(popover.DecisionRow!.FavoriteVisible);
-        Assert.False(popover.Surface!.FocusOnAttach);
-        popover.Close();
-        using QuickTagSession ownedSession11 = fixture.Session();
-        QuickTagPopover field = QuickTagPopover.Create(new Border(), ownedSession11, "x",
-            new QuickTagPopoverOptions { RestoreFocus = false, Decision = new DecisionHost().Make(initialFocus: QuickTagInitialFocus.TagInput) });
-        Assert.True(field.Surface!.FocusOnAttach);
-        field.Close();
-    }
+        Button anchor = new() { Content = "Edit tags" };
+        Window window = new() { Width = 720, Height = 640, Content = anchor };
+        window.Show();
+        try
+        {
+            ContextGestures.Settle(window);
+            foreach (QuickTagInitialFocus focus in new[] { QuickTagInitialFocus.Rating, new RateAndTagRequest().InitialFocus })
+            {
+                using QuickTagSession session = fixture.Session();
+                QuickTagPopover popover = QuickTagPopover.Open(anchor, session, "photo", new QuickTagPopoverOptions
+                {
+                    RestoreFocus = false, Decision = new DecisionHost().Make(initialFocus: focus, withFavorite: false)
+                });
+                try
+                {
+                    await BooruTestSupport.WaitAsync(() => focus == QuickTagInitialFocus.Rating
+                        ? popover.DecisionRow?.IsRatingFocused == true : popover.Surface?.Input.IsKeyboardFocusWithin == true,
+                        $"initial {focus} focus in the rendered tag editor");
+                    PopupContentAssertions.Rendered(popover.Flyout.Popup, "Quick tag editor");
+                    Assert.False(popover.DecisionRow!.FavoriteVisible);
+                    Assert.False(popover.Surface!.FocusOnAttach);
+                    if (focus == QuickTagInitialFocus.Rating) Assert.True(popover.DecisionRow.FocusStar.IsFocused);
+                }
+                finally { popover.Close(); }
+            }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void ABlockedPopoverStillOffersTheStarsAboveItsReason()

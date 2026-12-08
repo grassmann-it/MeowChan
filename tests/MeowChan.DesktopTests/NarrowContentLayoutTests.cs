@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
 using MeowChan.Desktop.Controls;
@@ -175,9 +176,21 @@ public sealed class NarrowContentLayoutTests
                 Assert.True(progress.LastChildFill);
                 Assert.Equal(Dock.Right, DockPanel.GetDock(progress.Children[0]));
                 Assert.Equal(64, progress.Children[^1].MinWidth);
-                Grid boxes = Assert.IsType<Grid>(controls.Single(control => control.Name == "TaggingResultFilters"));
-                Assert.Equal(new[] { 120d, 112d }, boxes.ColumnDefinitions.Select(column => column.MinWidth));
-                Assert.Equal(new[] { 160d, 144d }, boxes.ColumnDefinitions.Select(column => column.MaxWidth));
+                TaggingHeaderPair boxes = Assert.IsType<TaggingHeaderPair>(controls.Single(control => control.Name == "TaggingResultFilters"));
+                Assert.Equal(new Control[] { page.GroupBox, page.FilterBox }, boxes.Children);
+                Assert.Equal(WorkspaceMetrics.Space8, boxes.Gap);
+                Assert.Equal(160d, page.GroupBox.MaxWidth);
+                Assert.Equal(144d, page.FilterBox.MaxWidth);
+                Layout(boxes, 240);
+                Assert.Equal(120d, page.GroupBox.Bounds.Width, 1);
+                Assert.Equal(112d, page.FilterBox.Bounds.Width, 1);
+                Assert.Equal(8d, page.FilterBox.Bounds.Left - page.GroupBox.Bounds.Right, 1);
+                Layout(boxes, 400);
+                Assert.Equal(160d, page.GroupBox.Bounds.Width, 1);
+                Assert.Equal(144d, page.FilterBox.Bounds.Width, 1);
+                Assert.Equal(8d, page.FilterBox.Bounds.Left - page.GroupBox.Bounds.Right, 1);
+                Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(page.GroupBox) as string));
+                Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(page.FilterBox) as string));
                 Assert.Equal(new[] { "TaggingProgressText", "TaggingProgressBar" }, progress.Children.Select(control => control.Name));
             }
             finally { host.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
@@ -305,4 +318,151 @@ public sealed class NarrowContentLayoutTests
         Layout(sidebar, width);
         return (title, sort, Assert.IsType<Grid>(sort.Parent));
     }
+
+    [Fact]
+    public void TaggingFiltersKeepTheirBoundedWidthsOrderGapAndTooltipsAcrossNarrowAndWideHosts() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(profile.Path, "media") }.SaveConfig(profile.Path);
+        DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
+        TaggingPage? page = null;
+        Window window = new() { Width = 1600, Height = 640 };
+        try
+        {
+            BooruComponentDispatcher.Wait(host.StartAsync());
+            TagQueueItem item = TaggingLayoutRhythmTests.Item();
+            BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync([item]));
+            string longGroup = "Very Long Group Name That Must Trim Inside Its Bounded Filter Field";
+            BooruComponentDispatcher.Wait(host.CreateTagQueueGroupAsync(longGroup, [item.Key]));
+            page = new TaggingPage(host);
+            page.RestorePanelEnabled(false);
+            window.Content = page;
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            page.GroupBox.SelectedItem = page.GroupChoices.Single(choice => choice.Label == longGroup);
+            string expectedFilterTip = TaggingQueueView.FilterText(page.Filter);
+
+            double narrowGroupWidth = 0;
+            foreach ((double hostWidth, bool expectMinimum) in new[] { (560d, true), (1600d, false) })
+            {
+                BooruReviewTestPlatform.Resize(window, hostWidth);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Rect group = BoundsIn(page.GroupBox, page.Header);
+                Rect filter = BoundsIn(page.FilterBox, page.Header);
+                Assert.InRange(group.Width, 119, 161);
+                Assert.InRange(filter.Width, 111, 145);
+                if (expectMinimum)
+                {
+                    Assert.InRange(group.Width, 119, 121);
+                    Assert.InRange(filter.Width, 111, 113);
+                    narrowGroupWidth = group.Width;
+                }
+                else
+                {
+                    Assert.True(group.Width > narrowGroupWidth + 4,
+                        $"Expected wider group box at {hostWidth} DIP (narrow={narrowGroupWidth}, wide={group.Width}).");
+                }
+                Assert.InRange(filter.Left - group.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
+                Assert.InRange(Math.Abs(group.Center.Y - filter.Center.Y), 0, 1);
+                Assert.Equal(longGroup, ToolTip.GetTip(page.GroupBox));
+                Assert.Equal(expectedFilterTip, ToolTip.GetTip(page.FilterBox));
+            }
+        }
+        finally
+        {
+            window.Close();
+            page?.Dispose();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+        }
+    });
+
+    [Fact]
+    public void NarrowTaggingWalkWrapsUsingStartTrackFloorAndCounterTogether() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(profile.Path, "media") }.SaveConfig(profile.Path);
+        DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
+        TaggingPage? page = null;
+        Window window = new() { Width = 1200, Height = 640 };
+        try
+        {
+            BooruComponentDispatcher.Wait(host.StartAsync());
+            TagQueueItem[] items = Enumerable.Range(1, 201).Select(index => TaggingLayoutRhythmTests.Item() with
+            {
+                AssetId = "asset-" + index, MediaId = "media-" + index
+            }).ToArray();
+            BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
+            BooruComponentDispatcher.Wait(host.SetTagQueueCursorAsync(25));
+            page = new TaggingPage(host);
+            page.StartTagging = _ => Task.CompletedTask;
+            page.RestorePanelEnabled(false);
+            window.Content = page;
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            ProgressBar bar = page.Header.GetVisualDescendants().OfType<ProgressBar>()
+                .Single(control => control.Name == "TaggingProgressBar");
+            TextBlock startLabel = page.StartButton.GetVisualDescendants().OfType<IconLabel>().Single().Label;
+            double inset = window.Bounds.Width - page.Header.Bounds.Width;
+            double threshold = page.StartButton.Bounds.Width + WorkspaceMetrics.Space8
+                + TaggingHeaderSettings.ProgressTrackFloor + WorkspaceMetrics.Space4 + page.ProgressText.Bounds.Width;
+
+            foreach ((double headerTarget, bool expectStacked) in new[]
+            {
+                (Math.Floor(threshold) - 24, true),
+                (Math.Floor(threshold) - 1, true),
+                (Math.Ceiling(threshold), false),
+                (Math.Ceiling(threshold) + 16, false)
+            })
+            {
+                BooruReviewTestPlatform.Resize(window, inset + headerTarget);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Rect start = BoundsIn(page.StartButton, page.Header);
+                Rect track = BoundsIn(bar, page.Header);
+                Rect counter = BoundsIn(page.ProgressText, page.Header);
+                double headerWidth = page.Header.Bounds.Width;
+
+                Assert.All(startLabel.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+                Assert.InRange(track.Width, TaggingHeaderSettings.ProgressTrackFloor - 1, TaggingHeaderSettings.ProgressTrackMax + 1);
+                Assert.InRange(counter.Left - track.Right, WorkspaceMetrics.Space4 - 1, WorkspaceMetrics.Space4 + 1);
+                Assert.InRange(Math.Abs(track.Center.Y - counter.Center.Y), 0, 1);
+                Assert.True(start.Right <= headerWidth + 1, $"Start {start} overflowed {headerWidth} DIP (target {headerTarget}).");
+                Assert.True(counter.Right <= headerWidth + 1, $"Counter {counter} overflowed {headerWidth} DIP (target {headerTarget}).");
+
+                if (expectStacked)
+                {
+                    Assert.True(track.Top >= start.Bottom + WorkspaceMetrics.Space8 - 1,
+                        $"Expected stacked walk at {headerTarget} DIP (threshold {threshold}): start={start}, track={track}, counter={counter}.");
+                    Assert.True(counter.Top >= start.Bottom + WorkspaceMetrics.Space8 - 1);
+                }
+                else
+                {
+                    Assert.InRange(Math.Abs(start.Center.Y - track.Center.Y), 0, 1);
+                    Assert.InRange(track.Left - start.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
+                }
+            }
+        }
+        finally
+        {
+            window.Close();
+            page?.Dispose();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+        }
+    });
+
+    private static Rect BoundsIn(Control control, Control ancestor) =>
+        new(control.TranslatePoint(default, ancestor)!.Value, control.Bounds.Size);
 }

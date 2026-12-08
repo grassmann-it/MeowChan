@@ -119,6 +119,11 @@ public partial class MainWindow
         bool Active() => _selectedPage == WorkspacePage.Tagging && TaggingEntryCurrent() && !_largeReaderOpen && !HasBlockingPageDecision();
         _shortcutRouter?.RegisterOwned(new CommandRegistration(MediaPanelKeys.ToggleCommandId, page,
             Active, () => true, page.TogglePanel, Priority: 100));
+        _shortcutRouter?.RegisterOwned(new CommandRegistration("tagging.preview-column", page,
+            Active, () => page.CanTogglePreviewColumn, page.TogglePreviewColumn, Priority: 100));
+        foreach ((string id, Button button) in new[] { ("tagging.clear-done", page.ClearDoneButton), ("tagging.clear", page.ClearButton) })
+            _shortcutRouter?.RegisterOwned(new CommandRegistration(id, page, Active,
+                () => button.Command?.CanExecute(null) == true, () => button.Command?.Execute(null), Priority: 100));
         foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
             _shortcutRouter?.RegisterOwned(new CommandRegistration(id, page,
                 Active, () => true, () => page.RunPanelBarCommand(id), Priority: 100));

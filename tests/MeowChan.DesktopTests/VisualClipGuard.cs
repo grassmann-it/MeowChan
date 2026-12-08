@@ -103,12 +103,12 @@ internal static class VisualClipGuard
             || button.Classes.Contains("gallery-toolbar-action") || button.Classes.Contains("split-main") || button.Classes.Contains("split-menu")
             || button.Classes.Contains("bar-icons-only") || button.Classes.Contains("bar-label-compact")
             || button is DropDownButton
-            || button.GetVisualAncestors().Any(ancestor => ancestor is TaggingControlRow or TaggingHeader
+            || button.GetVisualAncestors().Any(ancestor => ancestor is TaggingHeader
                 || ancestor.Name is "MediaSelectionRow" or "BooruPageToolbar");
         if (!toolbar) return 0;
         bool compactMenu = button.GetVisualDescendants().Any(visual =>
             visual is IconGlyph { Name: "PART_FlyoutChevron", IsVisible: true, SlotSize: WorkspaceMetrics.ChevronCompact }
-            || visual is IconLabel { ReserveCompactMenuSlots: true } label && label.Children.Count > 2 && !label.Label.IsVisible
+            || visual is IconLabel { ReserveCompactMenuSlots: true } label && label.Children.Count > 2 && (!label.ShowLabel || !label.Label.IsVisible)
                 && label.Children[2] is IconGlyph { IsVisible: true, Role: WorkspaceIcons.ChevronDown or WorkspaceIcons.ChevronUp });
         return WorkspaceMetrics.InputHeight + (compactMenu ? WorkspaceMetrics.ChevronCompact : 0);
     }
@@ -119,7 +119,7 @@ internal static class VisualClipGuard
 
     // Grids and overlays use intersecting cells intentionally. These panels lay out adjacent siblings.
     private static bool IsStrip(Visual visual) => visual is PageHeader or HeaderBar or WrapPanel or ILabelFitHost or ShrinkRowPanel
-        or TaggingHeader or TaggingControlRow or ReaderHeaderDetails
+        or TaggingHeaderPair or ReaderHeaderDetails
         or StackPanel { Orientation: Orientation.Horizontal };
 
     private static bool HasToolTip(TextBlock text)

@@ -22,7 +22,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class TaggingPageProgressLayoutTests
 {
-    private static readonly double[] Widths = [800, 1280, 1920];
+    private static readonly double[] Widths = [800, 950, 1280, 1920];
     private static readonly string[] ProgressKeys =
         ["tagging.page.progress.compact", "tagging.page.progress.reviewed", "tagging.page.progress", "tagging.page.progressName", "tagging.page.percent"];
 
@@ -37,7 +37,7 @@ public sealed class TaggingPageProgressLayoutTests
         using TempDirectory profile = new();
         new Config
         {
-            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced"
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", TaggingPagePanel = false
         }.SaveConfig(profile.Path);
         BooruComponentDispatcher.Wait(ExerciseAsync());
 
@@ -111,6 +111,8 @@ public sealed class TaggingPageProgressLayoutTests
                     translatedWhileOpen |= stayedOpen && ReferenceEquals(before, openTip) && !Equals(beforeText, openTip.Content);
 
                     CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale}");
+                    if (width == 950) Assert.True(bar.Bounds.Width >= TaggingHeaderSettings.ProgressTrackMin - 1);
+                    if (width == 1920 && language == "en") Assert.InRange(bar.Bounds.Width, 359, 361);
                     if (width == 800)
                     {
                         if (language == "en")
@@ -122,7 +124,7 @@ public sealed class TaggingPageProgressLayoutTests
                             header.InvalidateMeasure(); // The queue render invalidates the header after setting the count.
                             window.UpdateLayout();
                             Assert.Equal(slot, progress.Bounds);
-                            Assert.True(count.DesiredSize.Width > initialWidth + 1);
+                            Assert.Equal(initialWidth, count.Bounds.Width, precision: 1);
                             CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale} (count grew in the same slot)");
                         }
 
@@ -163,8 +165,8 @@ public sealed class TaggingPageProgressLayoutTests
         Rect available = new Rect(header.Bounds.Size).Inflate(1);
         Assert.True(bar.IsEffectivelyVisible && count.IsEffectivelyVisible, stage);
         Assert.InRange(track.Height, 3, 5);
-        Assert.True(track.Width >= 63 && available.Contains(track), $"{stage} · {track}");
-        Assert.InRange(number.Right - track.Left, TaggingHeaderSettings.ProgressWidth - 1, TaggingHeaderSettings.ProgressWidth + 1);
+        Assert.True(available.Contains(track), $"{stage} · {track}");
+        Assert.InRange(track.Width, TaggingHeaderSettings.ProgressTrackFloor - 1, TaggingHeaderSettings.ProgressTrackMax + 1);
         Assert.True(available.Contains(number), $"{stage} · {number}");
         Assert.InRange(number.X - track.Right, 3, 5);
         Assert.InRange(track.X - start.Right, 7, 9);

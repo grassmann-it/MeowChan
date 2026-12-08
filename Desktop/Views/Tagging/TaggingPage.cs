@@ -28,27 +28,29 @@ namespace MeowChan;
 /// The tagging page (PT2, PLAN-POWER-TAGGEN §1.3): a thin working page over the tagging queue. It shows the progress, edits the
 /// stamp set, lists the entries with their state (open, finished, skipped) and lets the user reorder, remove and clear them;
 /// "Start tagging" hands over to the gallery (<see cref="StartTagging"/>, the seam of the tagging mode). The queue work itself is
-/// <see cref="TaggingQueueController"/>; this class only shows it. Tab order: start, add and help, filters, overflow, view controls, selection, list.
+/// <see cref="TaggingQueueController"/>; this class only shows it. The header plan sets tab order in reading order.
 /// </summary>
 public sealed partial class TaggingPage : UserControl, IDisposable
 {
     private readonly DesktopSessionHost _host;
     private readonly TaggingQueueController _queueWork;
-    private readonly ActionToolBar _addAndHelp = new() { Name = "TaggingAddAndHelp" };
-    private readonly ActionToolBar _actions = new() { Name = "TaggingActions", PrioritizedOverflow = true };
+    private readonly StackPanel _addAndHelp = HeaderGroup("TaggingAddAndHelp");
+    private readonly StackPanel _actions = HeaderGroup("TaggingActions");
     private readonly TaggingHeader _header;
-    private readonly ActionToolBar _listPresentation = new() { Name = "TaggingListPresentation" };
+    private readonly StackPanel _listPresentation = HeaderGroup("TaggingListPresentation");
+    private readonly Grid _listColumn = new() { Name = "TaggingListColumn", RowDefinitions = new RowDefinitions("Auto,*") };
     private readonly Border _error = new() { Name = "TaggingError", Classes = { "workspace-error" }, IsVisible = false };
     private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errorSource = new() { Name = "TaggingErrorSource", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
     private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly TaggingProgressDock _progress = new() { Name = "TaggingProgress", Width = TaggingHeaderSettings.ProgressWidth,
+    private readonly TaggingProgressDock _progress = new() { Name = "TaggingProgress",
         [!DockPanel.HorizontalSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
-    private readonly TextBlock _progressText = (new TextBlock { Name = "TaggingProgressText", Classes = { "tnum" },
-        VerticalAlignment = VerticalAlignment.Center }).MetaText();
+    private readonly TaggingHeaderCounter _progressText = new TaggingHeaderCounter { Name = "TaggingProgressText", Classes = { "tnum" },
+        VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Left }.MetaText();
     private readonly ProgressBar _bar = new TaggingProgressTrack() { Name = "TaggingProgressBar", Minimum = 0, Maximum = 100,
-        MinWidth = TaggingHeaderSettings.ProgressMinWidth, Height = 4, MinHeight = 0, MaxHeight = 4, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _start = new TaggingActivationButton() { Name = "TaggingStart", Classes = { "primary" } };
+        MinWidth = TaggingHeaderSettings.ProgressTrackFloor, Height = 4, MinHeight = 0, MaxHeight = 4, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _start = new TaggingActivationButton() { Name = "TaggingStart", Classes = { "primary" },
+        FontWeight = FontWeight.SemiBold, BorderThickness = default };
     private readonly ComboBox _filter = new() { Name = "TaggingFilter", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly HelpButton _help = new() { Name = "TaggingHelp", HelpKey = "help.taggingPage" };
     private readonly Grid _columnHeader = new() { Name = "TaggingColumns", ColumnDefinitions = TaggingQueueRowView.BuildColumns(true), ColumnSpacing = TaggingQueueRowView.ColumnGap, Margin = new Thickness(12, 0, 12, 0),
@@ -82,6 +84,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     internal TaggingPage(DesktopSessionHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        QueueActions = [_groupManage, _clearDone, _clear];
+        SelectionActions = [_selTag, _selDone, _selStamp];
         _panelFit = ReaderSettingsPreferences.Gallery(_host.Config);
         _queueWork = new TaggingQueueController(host);
         _thumbnails = new TaggingThumbnails(_lifetime.Token, host.ProfileDirectory)
@@ -159,40 +163,22 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private TaggingHeader BuildHeader()
     {
         AutomationProperties.SetAutomationId(_bar, "TaggingProgressBar");
-        // Give the count its natural width inside the fixed progress slot.
         DockPanel.SetDock(_progressText, Dock.Right);
         _progress.Children.Add(_progressText);
         _progress.Children.Add(_bar);
-        Grid walk = new() { Name = "TaggingWalk", ColumnDefinitions = new ColumnDefinitions("Auto,Auto"),
-            [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-            Children = { _start, _progress } };
-        Grid.SetColumn(_progress, 1);
+        var walk = new TaggingHeaderPair(_start, _progress, WorkspaceMetrics.Space8, 0,
+            TaggingHeaderSettings.ProgressTrackFloor, firstAuto: true, secondAutoMin: true,
+            secondMaxSpan: TaggingHeaderSettings.ProgressTrackMax - TaggingHeaderSettings.ProgressTrackFloor) { Name = "TaggingWalk" };
+        walk.Initialize();
 
         _filter.SelectionBoxItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });
-        ColumnDefinition groupColumn = new(1, GridUnitType.Star) { MinWidth = TaggingHeaderSettings.GroupMinWidth, MaxWidth = TaggingHeaderSettings.GroupMaxWidth };
-        ColumnDefinition filterColumn = new(1, GridUnitType.Star) { MinWidth = TaggingHeaderSettings.FilterMinWidth, MaxWidth = TaggingHeaderSettings.FilterMaxWidth };
-        // Bound the templates during the natural-width probe as well. Otherwise a
-        // long selection can put Semi's chevron outside the arranged grid column.
-        _group.MaxWidth = groupColumn.MaxWidth;
-        _filter.MaxWidth = filterColumn.MaxWidth;
-        Grid filters = new() { Name = "TaggingResultFilters", ColumnDefinitions = new ColumnDefinitions { groupColumn, filterColumn },
-            [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap"), Children = { _group, _filter } };
-        filters.MinWidth = groupColumn.MinWidth + filterColumn.MinWidth + WorkspaceMetrics.Space8;
-        Grid.SetColumn(_filter, 1);
-        return new TaggingHeader(walk, _addAndHelp, BuildStamp(), filters, _actions, _listPresentation,
-            SetStampCompact, SetViewCompact, TrimStartLabel) { Name = "TaggingHeader" };
-    }
-
-    // At fallback widths the resume label yields space to the track and counter.
-    // CommandBindings keeps the full label in the tooltip and accessible name.
-    private void TrimStartLabel(double excess)
-    {
-        if (_start.Content is not StackPanel { Children: [_, TextBlock label] }) return;
-        double limit = excess > 0 ? Math.Max(0, label.DesiredSize.Width - excess) : double.PositiveInfinity;
-        if (label.MaxWidth == limit) return;
-        label.MaxWidth = limit;
-        label.TextTrimming = TextTrimming.CharacterEllipsis;
-        TaggingHeader.InvalidateGroupMeasure(label);
+        _group.MaxWidth = TaggingHeaderSettings.GroupMaxWidth;
+        _filter.MaxWidth = TaggingHeaderSettings.FilterMaxWidth;
+        var filters = new TaggingHeaderPair(_group, _filter, WorkspaceMetrics.Space8,
+            TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.FilterMinWidth) { Name = "TaggingResultFilters" };
+        filters.Initialize();
+        return new TaggingHeader([walk, _addAndHelp, BuildStamp(), filters, _actions, BuildSelectionBar(), _listPresentation, _selMore],
+            ReadHeaderMetrics, ProjectHeader, InvalidateHeaderMetrics) { Name = "TaggingHeader" };
     }
 
     private long _focusWalkInputRevision;
@@ -250,8 +236,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Panel body = new();
         body.Children.Add(_list);
         body.Children.Add(_grid);
-        Grid listArea = new() { Name = "TaggingListArea", RowDefinitions = new RowDefinitions("Auto,*"),
-            Children = { BuildSelectionBar() } };
+        Panel listArea = new() { Name = "TaggingListArea" };
         AutomationProperties.SetAutomationId(listArea, "TaggingListArea");
         AutomationProperties.SetAutomationId(_header, "TaggingHeader");
         AutomationProperties.SetAutomationId(_columnHeader, "TaggingColumns");
@@ -261,19 +246,15 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         table.Children.Add(body);
         Border surface = new() { Name = "TaggingListSurface", Child = table, Classes = { "workspace-section-flush" } };
         AutomationProperties.SetAutomationId(surface, "TaggingListSurface");
-        Grid.SetRow(surface, 1);
         listArea.Children.Add(surface);
 
-        Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,*") };
-        layout.Children.Add(header);
         Border list = new() { Child = listArea, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), ClipToBounds = true };
         list.SizeChanged += (_, e) => UpdateTableLayout(e.NewSize.Width + list.Margin.Left + list.Margin.Right);
-        _panelBody.Children.Add(list);
-        _panelBody.Children.Add(_emptyState);
-        _panelBody.Children.Add(_panelHandle);
-        Grid.SetRow(_panelBody, 1);
-        layout.Children.Add(_panelBody);
-        return layout;
+        Grid.SetRow(list, 1);
+        Grid.SetRow(_emptyState, 1);
+        _listColumn.Children.AddRange([header, list, _emptyState]);
+        _panelBody.Children.AddRange([_listColumn, _panelHandle]);
+        return _panelBody;
     }
 
     private FuncDataTemplate<TaggingQueueRow> RowTemplate()
@@ -583,6 +564,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         string count = TaggingQueueView.ProgressCount(counts);
         string progressName = Texts.T("tagging.page.progressName");
         _progressText.Text = Texts.T("tagging.page.progress.compact", counts.Reviewed, counts.Count);
+        _progressText.Reserve(Texts.T("tagging.page.progress.compact", counts.Count, counts.Count));
         AutomationProperties.SetName(_progressText, progressName + " · " + count);
         string breakdown = TaggingQueueView.ProgressText(counts);
         ToolTip.SetTip(_progressText, breakdown);
@@ -595,7 +577,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         string filter = TaggingQueueView.FilterText(Filter);
         ToolTip.SetTip(_filter, filter);
         AutomationProperties.SetHelpText(_filter, filter);
-        _header.InvalidateMeasure();
+        _header.InvalidateMetrics();
         bool empty = _rows.Count == 0;
         _emptyState.IsVisible = empty && _queueWork.Loaded && _queueWork.ErrorText == null;
         _list.IsVisible = !empty && _viewMode == TaggingViewMode.List;
@@ -668,7 +650,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 tip += " · " + reason;
             }
             return tip;
-        }, keyContext: "tagging");
+        }, keyContext: "tagging", wrapLabel: true);
+        if (_start.Content is IconLabel startLabel) startLabel.Label.TextTrimming = TextTrimming.None;
+        _header.InvalidateMetrics();
     }
 
     private void ShowStatus(string? text)
@@ -705,7 +689,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             CommandBindings.EnsureIconBeforeText(_retryLoad, "refresh-cw");
             AutomationProperties.SetName(_retryLoad, Texts.T("action.retry"));
             LocalizeGroups();
-            CommandBindings.Apply(_columnsButton, "tagging.preview-column", iconWithLabel: true);
+            LocalizeColumnTrigger();
             _help.Refresh();
             LocalizeColumns();
             LocalizeCommands();
@@ -783,11 +767,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _host.StateChanged -= OnHostChanged;
         ToolbarCustomization.Changed -= OnToolbarCustomizationChanged;
         if (_sharedStamp != null) _sharedStamp.Changed -= OnSharedStampChanged;
-        if (_trackedQueueMore != null)
-        {
-            _trackedQueueMore.PropertyChanged -= OnQueueMorePropertyChanged;
-            _trackedQueueMore = null;
-        }
     }
 
     private sealed class TaggingProgressDock : DockPanel

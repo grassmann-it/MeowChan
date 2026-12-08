@@ -59,9 +59,9 @@ public sealed class ToolbarVisualIconAuditTests
             page.List.SelectedIndex = 0;
             Settle(window);
             Audit(page.Header, "TaggingStamp", "TaggingStart", "TaggingGroup", "TaggingFilter");
-            Audit(page.SelectionBar, "TaggingSelectionTag", "TaggingSelectionDone", "TaggingSelectionMore", "TaggingSelectionClear");
-            Assert.Equal("more-horizontal", IconButtons.KeyOf(page.SelectionMoreButton));
-            Assert.Equal(CommandCatalog.Get(TaggingCommands.Tag).Icon, IconButtons.KeyOf(page.SelectionTagButton));
+            Audit(page.Header, "TaggingSelectionTag", "TaggingSelectionDone", "TaggingSelectionMore", "TaggingSelectionClear");
+            Assert.Equal(WorkspaceIcons.More, WorkspaceIcons.KeyOf(page.SelectionMoreButton.Content));
+            Assert.Equal(CommandCatalog.Get(TaggingCommands.Tag).Icon, MenuIcons.KeyOf(Assert.IsAssignableFrom<IconLabel>(page.SelectionTagButton.Content).Icon));
             (string Id, string? Icon)[] groupCommands = [
                 ("tagging.group.new", "plus"), ("tagging.group.rename", "edit-2"),
                 ("tagging.group.delete", "x-circle"), ("tagging.group.checklist", "check-square")
@@ -79,24 +79,32 @@ public sealed class ToolbarVisualIconAuditTests
                 Assert.Equal(!shown, page.ShowPreviewColumn);
             }
 
-            TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
-            row.Measure(new Size(176, double.PositiveInfinity));
-            Assert.False(row.GetValue(TaggingControlRow.ShowActionLabelsProperty));
+            bool compact = false;
+            foreach (int width in new[] { 740, 700, 660, 620, 580 })
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                Settle(window);
+                if (!page.SelectionTagButton.IsEffectivelyVisible || !page.SelectionDoneButton.IsEffectivelyVisible
+                    || LabelIsVisible(page.SelectionDoneButton)) continue;
+                compact = true;
+                break;
+            }
+            Assert.True(compact, "The selection keeps both actions inline as it compacts their labels.");
             foreach (Button button in new[] { page.SelectionTagButton, page.SelectionDoneButton, page.SelectionMoreButton })
             {
                 Assert.True(HasRenderedIcon(button), button.Name);
-                Assert.False(LabelIsVisible(button));
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
                 Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string));
             }
-            row.Measure(new Size(1000, double.PositiveInfinity));
+            BooruReviewTestPlatform.Resize(window, 1600);
+            Settle(window);
             Assert.True(LabelIsVisible(page.SelectionDoneButton));
 
             page.ShowSelectionMenu();
             Settle(window);
             MenuItem[] entries = page.OpenSelectionMenu!.Items.OfType<MenuItem>().ToArray();
             Assert.NotEmpty(entries);
-            foreach (MenuItem item in entries)
+            foreach (MenuItem item in entries.Where(item => !item.Classes.Contains("menu-group-label")))
                 Assert.True(item.Icon is Control icon && HasRenderedIcon(icon), item.Header?.ToString());
             MenuItem remove = Assert.Single(entries, item => Equals(item.Tag, TaggingCommands.Remove));
             Assert.Contains("danger", remove.Classes);
@@ -438,10 +446,13 @@ public sealed class ToolbarVisualIconAuditTests
     }
 
     private static bool LabelIsVisible(Button button) => button.GetVisualDescendants().OfType<TextBlock>()
-        .Any(label => label.IsEffectivelyVisible && label.Text == button.Content as string);
+        .Any(label => label.IsEffectivelyVisible && label.Opacity > 0 && label.Bounds.Width > 0
+            && label.Text == (button.Content is IconLabel iconLabel ? iconLabel.Text : button.Content as string));
 
     private static void Settle(Window window)
     {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
     }

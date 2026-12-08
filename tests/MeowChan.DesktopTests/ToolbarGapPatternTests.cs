@@ -238,10 +238,10 @@ public sealed class ToolbarGapPatternTests
     [Fact]
     public void TaggingActionsKeepTheirOutlinesAndGroupManagementStaysInThePageToolbar() => TaggingLayoutRhythmTests.WithPage(page =>
     {
-        Assert.All(new[] { page.SelectionTagButton, page.SelectionDoneButton, page.SelectionMoreButton, page.SelectionClearButton },
+        Assert.All(new[] { page.SelectionTagButton, page.SelectionDoneButton, page.SelectionClearButton },
             button => Assert.Contains("bar-button", button.Classes));
         Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton },
-            page.Actions.Items.Cast<Control>());
+            page.Actions.Children);
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(page.GroupManageButton));
         Assert.DoesNotContain("Margin = new Thickness(16", File.ReadAllText(Root("Desktop/Views/Tagging/TaggingPage.cs")));
     });
@@ -292,19 +292,18 @@ public sealed class ToolbarGapPatternTests
     }
 
     [Fact]
-    public void TheTaggingHeaderEndsWithThePageOverflowThenTheJoinedViewControls() => TaggingLayoutRhythmTests.WithPage(page =>
+    public void TheTaggingHeaderOwnsTheSharedOverflowAndJoinedViewControls() => TaggingLayoutRhythmTests.WithPage(page =>
     {
-        ActionToolBar FindBar(string id) => Assert.Single(page.Header.Children.OfType<ActionToolBar>(),
-            bar => AutomationProperties.GetAutomationId(bar) == id);
-        ActionToolBar presentation = FindBar("TaggingListPresentation");
-        ActionToolBar actions = FindBar("TaggingActions");
-        var slot = Assert.IsType<SidebarToggleGroup>(presentation.Items[^1]);
-        Assert.Equal(new Control[] { page.ViewSwitch, page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
+        StackPanel FindGroup(string id) => Assert.Single(page.Header.Children.OfType<StackPanel>(),
+            group => AutomationProperties.GetAutomationId(group) == id);
+        StackPanel presentation = FindGroup("TaggingListPresentation");
+        StackPanel actions = FindGroup("TaggingActions");
+        var slot = Assert.IsType<SidebarToggleGroup>(presentation.Children[^1]);
+        Assert.Equal(new Control[] { page.ViewSwitch, page.ColumnsButton, slot }, presentation.Children);
         Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
         Assert.Same(page.Actions, actions);
-        Assert.Equal(new Control[] { actions, presentation }, page.Header.Children.TakeLast(2));
-        Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton },
-            actions.Items.Cast<Control>());
+        Assert.Same(page.SelectionMoreButton, page.Header.Children[(int)TaggingHeaderGroup.More]);
+        Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton }, actions.Children);
     });
 
     [Fact]

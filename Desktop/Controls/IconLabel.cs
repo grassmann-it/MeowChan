@@ -112,6 +112,17 @@ internal class IconLabel : Panel
 
     internal double MeasureLabelWidth() => NaturalTextSize().Width + LabelGap;
 
+    internal double WidthForLabel(bool showLabel)
+    {
+        Control? trailing = Children.Count > 2 ? Children[2] : null;
+        if (!showLabel && UsesCompactMenuSlots(trailing))
+            return WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact;
+        trailing?.Measure(Size.Infinity);
+        double icon = IconSlot.IsVisible ? SlotWidth : 0;
+        double tail = trailing == null ? 0 : trailing.DesiredSize.Width + LabelGap;
+        return icon + tail + (showLabel ? LabelWidth + LabelInset.Left + LabelInset.Right : 0);
+    }
+
     private Size NaturalTextSize()
     {
         Control label = Children[1];
@@ -136,7 +147,7 @@ internal class IconLabel : Panel
         trailing?.Measure(availableSize);
         double slot = IconSlot.IsVisible ? SlotWidth : 0;
         IconSlot.Measure(new Size(slot, slot));
-        if (UsesCompactMenuSlots(label, trailing))
+        if ((!ShowLabel || !label.IsVisible) && UsesCompactMenuSlots(trailing))
             return new Size(WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact,
                 Math.Max(slot, WorkspaceMetrics.ChevronCompact));
         double trailingWidth = trailing is null ? 0 : trailing.DesiredSize.Width + LabelGap;
@@ -171,7 +182,7 @@ internal class IconLabel : Panel
     {
         Control label = Children[1];
         Control? trailing = Children.Count > 2 && Children[2].IsVisible ? Children[2] : null;
-        if (UsesCompactMenuSlots(label, trailing))
+        if ((!ShowLabel || !label.IsVisible) && UsesCompactMenuSlots(trailing))
         {
             double iconSize = IconSlot.IsVisible ? SlotWidth : 0;
             double leftEdge = (finalSize.Width - WorkspaceMetrics.InputHeight - WorkspaceMetrics.ChevronCompact) / 2;
@@ -211,9 +222,8 @@ internal class IconLabel : Panel
         return finalSize;
     }
 
-    private bool UsesCompactMenuSlots(Control label, Control? trailing) =>
-        ReserveCompactMenuSlots && !label.IsVisible
-        && trailing is IconGlyph { Role: WorkspaceIcons.ChevronDown or WorkspaceIcons.ChevronUp };
+    private bool UsesCompactMenuSlots(Control? trailing) =>
+        ReserveCompactMenuSlots && trailing is IconGlyph { Role: WorkspaceIcons.ChevronDown or WorkspaceIcons.ChevronUp };
 
     private double LeadingGap => IconSlot.IsVisible ? LabelGap : 0;
 

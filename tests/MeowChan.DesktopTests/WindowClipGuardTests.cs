@@ -309,6 +309,61 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
                 await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the populated tagging queue");
                 RenderToolbar(tagging.Header);
+                tagging.ShownList.SelectedIndex = 0;
+                foreach (double viewport in new[] { 800d, 950, 1280, 1600, 1920, 950 })
+                {
+                    BooruReviewTestPlatform.Resize(window, viewport);
+                    RenderToolbar(tagging.Header, viewport);
+                    Assert.False(tagging.Header.HasPendingProjection);
+                    int settledProjections = tagging.Header.ProjectionCount;
+                    var first = ReadProjection(tagging.Header);
+                    RenderToolbar(tagging.Header, viewport);
+                    Assert.False(tagging.Header.HasPendingProjection);
+                    Assert.Equal(settledProjections, tagging.Header.ProjectionCount);
+                    var next = ReadProjection(tagging.Header);
+                    Assert.Equal(first.Placements, next.Placements);
+                    Assert.Equal(first.Labels, next.Labels);
+                    Assert.Equal(first.Controls, next.Controls);
+                }
+                BooruReviewTestPlatform.Resize(window, 1600);
+                tagging.RestorePanelEnabled(true);
+                RenderToolbar(tagging.Header, 1600);
+                GridSplitter handle = tagging.GetVisualDescendants().OfType<GridSplitter>()
+                    .Single(control => control.Name == "TaggingPanelHandle");
+                Assert.True(handle.IsEffectivelyVisible);
+                Point dragStart = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value;
+                TaggingHeaderProjection previousProjection = tagging.Header.Plan!.Projection;
+                int sameProjectionSteps = 0;
+                window.MouseDown(dragStart, MouseButton.Left);
+                foreach (double dx in new[] { -6d, -12, -18, -32, -80, -160, -240, -360, -240, -80, -18, 0 })
+                {
+                    int projectionsBefore = tagging.Header.ProjectionCount;
+                    window.MouseMove(new Point(dragStart.X + dx, dragStart.Y), RawInputModifiers.LeftMouseButton);
+                    Layout(window);
+                    Assert.False(tagging.Header.HasPendingProjection);
+                    TaggingHeaderProjection currentProjection = tagging.Header.Plan!.Projection;
+                    if (currentProjection == previousProjection)
+                    {
+                        sameProjectionSteps++;
+                        Assert.Equal(projectionsBefore, tagging.Header.ProjectionCount);
+                    }
+                    else
+                    {
+                        Assert.Equal(projectionsBefore + 1, tagging.Header.ProjectionCount);
+                        previousProjection = currentProjection;
+                    }
+                }
+                window.MouseUp(dragStart, MouseButton.Left);
+                Layout(window);
+                Assert.True(sameProjectionSteps > 0, "Expected splitter drag steps without redundant header projections.");
+                Assert.False(tagging.Header.HasPendingProjection);
+                int settledAfterDrag = tagging.Header.ProjectionCount;
+                var afterDrag = ReadProjection(tagging.Header);
+                Layout(window);
+                Assert.False(tagging.Header.HasPendingProjection);
+                Assert.Equal(settledAfterDrag, tagging.Header.ProjectionCount);
+                Assert.Equal(afterDrag.Placements, ReadProjection(tagging.Header).Placements);
+                BooruReviewTestPlatform.Resize(window, width);
 
                 await window.OpenGalleryAsync(thread.Summary.Id).WaitAsync(Deadline);
                 ContentControl galleryHost = Find<ContentControl>(window, "GalleryHost");
@@ -322,10 +377,19 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Equal(page, window.SelectedPage);
                 }
 
-                void RenderToolbar(Control toolbar)
+                static (TaggingHeaderPlan.TaggingHeaderPlacement[] Placements, (int, int, bool, bool, TaggingStampTier) Labels,
+                    (string?, Rect)[] Controls) ReadProjection(TaggingHeader header)
+                {
+                    TaggingHeaderPlan plan = header.Plan!;
+                    return (plan.Placements, (plan.QueueLabels, plan.SelectionLabels, plan.AddLabel, plan.ViewLabels, plan.StampTier),
+                        header.GetVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible && control.Name != null)
+                            .Select(control => (control.Name, control.Bounds)).ToArray());
+                }
+
+                void RenderToolbar(Control toolbar, double? viewport = null)
                 {
                     Layout(window);
-                    Assert.Equal(width, window.ClientSize.Width, precision: 1);
+                    Assert.Equal(viewport ?? width, window.ClientSize.Width, precision: 1);
                     Assert.True(toolbar.IsEffectivelyVisible, toolbar.Name);
                     Assert.True(toolbar.Bounds.Width > 0 && toolbar.Bounds.Height > 0, toolbar.Name);
                 }
@@ -757,22 +821,63 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.True(window.ShowTaggingPage());
         TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
         await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the archived image in the tag queue");
+        Layout(window);
         audit(window, "Tagging", "Warteschlange");
         Assert.DoesNotContain(tagging.Header.GetVisualDescendants().OfType<Control>(), child => child.Name == "TaggingTitle");
         Assert.Equal(0, tagging.StartButton.TranslatePoint(default, tagging.Header)!.Value.X, precision: 1);
         Assert.Equal("0/1", tagging.ProgressText.Text);
         double panelRight = tagging.PanelToggle.TranslatePoint(new Point(tagging.PanelToggle.Bounds.Width, 0), tagging.Header)!.Value.X;
         Assert.InRange(panelRight, tagging.Header.Bounds.Width - 1, tagging.Header.Bounds.Width + 1);
-        ActionToolBar queueActions = tagging.Actions;
-        Assert.Equal(3, queueActions.DirectHost!.Children.OfType<Button>().Count() + queueActions.OverflowCount);
+        StackPanel queueActions = tagging.Actions;
+        Button[] actions = queueActions.Children.OfType<Button>().ToArray();
+        Assert.Equal(3, actions.Length);
+        Assert.Equal(tagging.QueueOverflowCount > 0, tagging.SelectionMoreButton.IsEffectivelyVisible);
+        var queueCommands = new Dictionary<Button, string>
+        {
+            [tagging.GroupManageButton] = "tagging.toolbar.groups",
+            [tagging.ClearDoneButton] = "tagging.clear-done",
+            [tagging.ClearButton] = "tagging.clear",
+        };
+        Assert.All(actions, action => Assert.NotEqual(action.IsEffectivelyVisible, tagging.IsQueueOverflowed(action)));
+        string[] overflowIds = actions.Where(tagging.IsQueueOverflowed).Select(action => queueCommands[action]).Order().ToArray();
+        Assert.Equal(tagging.QueueOverflowCount, overflowIds.Length);
+        if (overflowIds.Length != 0)
+        {
+            ContextGestures.Click(tagging.SelectionMoreButton);
+            ContextMenu menu = Assert.IsType<ContextMenu>(tagging.OpenSelectionMenu);
+            try
+            {
+                Assert.True(menu.IsOpen);
+                MenuItem[] entries = menu.Items.OfType<MenuItem>().Where(item => item.Tag is string id && queueCommands.ContainsValue(id)).ToArray();
+                Assert.Equal(overflowIds, entries.Select(item => (string)item.Tag!).Order());
+                Assert.All(entries, item => Assert.True(item.IsEffectivelyVisible && item.Bounds.Width > 0, item.Tag as string));
+            }
+            finally { menu.Close(); }
+        }
+        Rect slot = new Rect(tagging.Header.Bounds.Size).Inflate(1);
+        Rect[] groups = tagging.Header.Children.Where(group => group.IsEffectivelyVisible)
+            .Select(group => new Rect(group.TranslatePoint(default, tagging.Header)!.Value, group.Bounds.Size)).ToArray();
+        for (int i = 0; i < groups.Length; i++)
+        {
+            Assert.True(slot.Contains(groups[i]), $"Tagging group {groups[i]} leaves the {tagging.Header.Bounds.Width} DIP slot.");
+            Assert.DoesNotContain(groups.Skip(i + 1), group => group.Intersects(groups[i]));
+        }
         if (width == 1920)
         {
-            Assert.False(queueActions.More!.IsEffectivelyVisible);
-            Assert.All(queueActions.Items.OfType<Button>(), action =>
+            bool panelEnabled = tagging.PanelToggle.IsChecked == true;
+            tagging.RestorePanelEnabled(false);
+            try
             {
-                Assert.True(action.IsEffectivelyVisible);
-                Assert.DoesNotContain("bar-label-compact", action.Classes);
-            });
+                Layout(window);
+                Assert.False(tagging.SelectionMoreButton.IsEffectivelyVisible);
+                Assert.All(actions, action =>
+                {
+                    Assert.True(action.IsEffectivelyVisible);
+                    Assert.True(Assert.IsAssignableFrom<IconLabel>(action.Content).ShowLabel);
+                });
+                audit(window, "Tagging", "Warteschlange · Seitenleiste zu");
+            }
+            finally { tagging.RestorePanelEnabled(panelEnabled); }
         }
         Assert.True(tagging.SelectKey(queueItem.Key));
         Layout(window);
