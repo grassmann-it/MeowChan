@@ -10,6 +10,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.WorkViews;
@@ -79,7 +80,7 @@ internal static class SourcesChecks
                 MergedSourcesSmoke.OpenSourceRow(livePage, booru.Id);
                 Require(MergedSourcesSmoke.SourceList(livePage).Current?.Id == booru.Id,
                     "The menu exclusion check did not select the Booru source.");
-                ContextMenu booruMenu = await OpenSourceMoreAsync(livePage, native, booru.Plugin != null);
+                ContextMenu booruMenu = await OpenSourceMoreAsync(livePage, native, booru.Id, booru.Plugin);
                 try
                 {
                     Require(!booruMenu.Items.OfType<MenuItem>().Any(item => CommandBindings.ActionId(item) == "input.focus-url"),
@@ -91,7 +92,7 @@ internal static class SourcesChecks
             MergedSourcesSmoke.OpenSourceRow(livePage, chan.Id);
             Require(MergedSourcesSmoke.SourceList(livePage).Current?.Id == chan.Id,
                 "The Downloads hand-off check did not select the Chan source.");
-            await InvokeDownloadsHandoffAsync(livePage, native, chan.Plugin != null);
+            await InvokeDownloadsHandoffAsync(livePage, native, chan.Id, chan.Plugin);
             TextBox downloadsInput = window.FindControl<TextBox>("UrlInput")!;
             await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads && downloadsInput.IsFocused);
             Require(string.IsNullOrEmpty(downloadsInput.Text),
@@ -160,15 +161,22 @@ internal static class SourcesChecks
                     MergedSourcesSmoke.OpenSourceRow(page, firstId);
                     await Program.WaitUntilAsync(() => page.FindControl<TextBlock>("SourceHeading")!.IsFocused);
                     Require(!page.FindControl<Grid>("SourcesListPane")!.IsVisible, "Narrow activation kept the list visible.");
-                    page.FindControl<Button>("SourceBackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    await Program.WaitUntilAsync(() => sourceList.Realized(firstId)?.IsFocused == true);
+                    Button back = page.FindControl<Button>("SourceBackButton")!;
+                    back.BringIntoView();
+                    await Program.WaitUntilAsync(() => back.Content is IconLabel face && IsRendered(face.Icon) && IsRendered(face.Label));
+                    RequireIconLabel(back, Texts.T("command.sources.back"));
+                    Require(back.Content is IconLabel { Icon: Border { OpacityMask: Avalonia.Media.ImageBrush { Source: not null } } icon }
+                        && MenuIcons.KeyOf(icon) == "arrow-left",
+                        "The rendered Sources back button lost its back arrow.");
+                    await native.ClickButtonAsync(back);
+                    await Program.WaitUntilAsync(() => sourceList.IsEffectivelyVisible && sourceList.Realized(firstId)?.IsFocused == true
+                        && !page.FindControl<Border>("SourceDetailsPanel")!.IsEffectivelyVisible);
                     MergedSourcesSmoke.OpenSourceRow(page, firstId);
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     Require(window.SelectedPage == MainWindow.WorkspacePage.Sources, "Sources navigation did not retain its page.");
                     Require(page.FindControl<TextBlock>("SourceWatchSummary")!.Text!.Contains("1"), "Sources lost active watch counts.");
                     Require(page.FindControl<TextBlock>("SourceCaptureAvailability")!.Text == Texts.T("sources.captureAvailable"),
                         "Capture support and initialized session availability were not shown.");
-                    RequireIconLabel(page.FindControl<Button>("SourceBackButton")!, MeowChan.Desktop.Commands.CommandCatalog.Label("sources.back"));
                     RequireIconLabel(page.FindControl<Button>("SourceWebsiteButton")!, Texts.T("sources.website"));
                     Require(ToolTip.GetTip(page.FindControl<Button>("SourceWebsiteButton")!)?.ToString()?.Contains("https://boards.4chan.org/") == true,
                         "The website button lost the address as its tooltip.");
@@ -184,7 +192,7 @@ internal static class SourcesChecks
                     page.FindControl<Button>("SourceDiagnosticsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Require(diagnosticsSource == "4chan", "The Diagnostics button did not pass the canonical source id to Status › Diagnostics.");
                     int handoffsBefore = handoffs;
-                    await InvokeDownloadsHandoffAsync(page, native, hasPlugin: false);
+                    await InvokeDownloadsHandoffAsync(page, native, firstId);
                     Require(handoffs == handoffsBefore + 1, "The Chan menu action did not hand over to Downloads exactly once.");
                     page.Refresh(providers, view, true);
                     ListBox watches = page.FindControl<ListBox>("SourceWatchesList")!;
@@ -267,12 +275,18 @@ internal static class SourcesChecks
         Console.WriteLine("SMOKE sources: passive capabilities, current cooldowns, exact watch actions, the Downloads hand-off and compact EN/DE views passed.");
     }
 
-    private static async Task<ContextMenu> OpenSourceMoreAsync(SourcesPage page, MediaNativeInput native, bool hasPlugin)
+    private static async Task<ContextMenu> OpenSourceMoreAsync(SourcesPage page, MediaNativeInput native,
+        string sourceId, PluginCatalogEntry? plugin)
     {
-        Button more = page.FindControl<Button>(hasPlugin ? "SourcePluginMore" : "SourcesMoreButton")!;
+        Button more = page.FindControl<Button>(plugin != null ? "SourcePluginMore" : "SourcesMoreButton")!;
+        string? pluginKey = plugin == null ? null : page.PluginManagement.RepresentativeOrSelf(plugin).Key;
+        var sourceList = MergedSourcesSmoke.SourceList(page);
+        Window window = (Window)TopLevel.GetTopLevel(page)!;
+        await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
         more.BringIntoView();
-        await Program.WaitUntilAsync(() => more.IsEffectivelyVisible && more.IsEffectivelyEnabled,
-            () => $"The selected source did not offer {more.Name}.");
+        await Program.WaitUntilAsync(() => sourceList.Current?.Id == sourceId && IsRendered(more)
+            && more.IsArrangeValid && more.IsEffectivelyEnabled && Fits(window, more),
+            () => $"The selected source {sourceList.Current?.Id} did not offer {more.Name} for {sourceId}; bounds={more.Bounds}.");
         Require(!page.FindControl<Button>("SourceAddToDownloadsButton")!.IsEffectivelyVisible,
             "The add-in-Downloads action was also shown outside the source menu.");
         ContextMenu? opened = null;
@@ -282,14 +296,31 @@ internal static class SourcesChecks
                 && (ReferenceEquals(menu.PlacementTarget, more) || menu.GetLogicalAncestors().Contains(more)))
                 opened = menu;
         });
-        await native.ClickButtonAsync(more);
-        await Program.WaitUntilAsync(() => opened?.IsOpen == true, () => $"{more.Name} did not open its source menu.");
+        List<string> buttonState = [];
+        void RecordButtonState(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == Button.IsPressedProperty || args.Property == InputElement.IsFocusedProperty)
+                buttonState.Add($"{args.Property.Name}={args.NewValue}");
+        }
+        more.PropertyChanged += RecordButtonState;
+        try { await native.ClickButtonAsync(more); }
+        finally
+        {
+            more.PropertyChanged -= RecordButtonState;
+            Console.WriteLine($"SMOKE sources gesture {more.Name}: {string.Join(", ", buttonState)}");
+        }
+        await Program.WaitUntilAsync(() => opened?.IsOpen == true && sourceList.Current?.Id == sourceId
+            && (pluginKey == null || ReferenceEquals(page.PluginManagement.PluginActionMenu, opened)
+                && page.PluginManagement.PluginActionMenuTargetKey == pluginKey),
+            () => $"{more.Name} did not open the menu for {sourceId}/{pluginKey}; actual plugin={page.PluginManagement.PluginActionMenuTargetKey}.");
+        Console.WriteLine($"SMOKE sources menu: button={more.Name}; source={sourceId}; plugin={page.PluginManagement.PluginActionMenuTargetKey}; open=True.");
         return opened!;
     }
 
-    private static async Task InvokeDownloadsHandoffAsync(SourcesPage page, MediaNativeInput native, bool hasPlugin)
+    private static async Task InvokeDownloadsHandoffAsync(SourcesPage page, MediaNativeInput native,
+        string sourceId, PluginCatalogEntry? plugin = null)
     {
-        ContextMenu menu = await OpenSourceMoreAsync(page, native, hasPlugin);
+        ContextMenu menu = await OpenSourceMoreAsync(page, native, sourceId, plugin);
         try
         {
             MenuItem action = menu.Items.OfType<MenuItem>().Single(item => CommandBindings.ActionId(item) == "input.focus-url");
@@ -615,11 +646,13 @@ internal static class SourcesChecks
     }
     private static void RequireIconLabel(Button button, string expected)
     {
-        Require(button.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == expected,
+        Require(button.Content is IconLabel face && MenuIcons.KeyOf(face.Icon) is { Length: > 0 }
+            && face.Text == expected && AutomationProperties.GetName(button) == expected,
             $"{button.Name} lost its icon or translated action label.");
     }
+
+    private static bool IsRendered(Control control) => control.IsAttachedToVisualTree() && control.IsEffectivelyVisible
+        && control.Bounds.Width > 0 && control.Bounds.Height > 0;
 
     private static bool Fits(Window window, Control control)
     {

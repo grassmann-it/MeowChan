@@ -39,6 +39,7 @@ public partial class PluginsPage
     internal Func<string?>? FocusedSourcePluginKey { get; set; }
     internal Func<bool>? OpenFocusedSourceActions { get; set; }
     internal IReadOnlyList<PluginCatalogEntry> CatalogEntries => _catalog?.Entries ?? Array.Empty<PluginCatalogEntry>();
+    internal string? PluginActionMenuTargetKey => _pluginMenuTarget?.Key;
     internal SourcesPluginsFilter Filter => (SourcesPluginsFilter)Math.Max(0, C<ComboBox>("PluginCategory").SelectedIndex);
     internal bool ShowingSourcePluginDetails => SourceContent != null && Filter == SourcesPluginsFilter.Sources
         && _showDetails && Selected is { } entry && Included(entry);

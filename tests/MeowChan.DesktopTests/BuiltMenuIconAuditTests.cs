@@ -275,8 +275,15 @@ public sealed class BuiltMenuIconAuditTests
             Button origin = page.FindControl<Button>("PluginsAdd")!;
             page.OpenPluginActionMenu(entry.Key, origin);
             ContextMenu actionMenu = Assert.IsType<ContextMenu>(page.PluginActionMenu);
+            Assert.True(actionMenu.IsOpen);
+            MenuItem[] visibleActions = actionMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            MenuItem reasons = Assert.Single(visibleActions,
+                item => AutomationProperties.GetName(item) == Texts.T("plugins.unavailableActions"));
+            MenuItem explanation = Assert.IsType<MenuItem>(Assert.Single(reasons.Items.Cast<object>()));
+            Assert.StartsWith(CommandCatalog.Label("plugins.enable"), Assert.IsType<TextBlock>(explanation.Header).Text);
             MenuIconAudit.Verify("plugins", actionMenu.Items.OfType<Control>(),
-                new MenuIconAudit.Exception("plugins", "row.3/row.0", "Explanation of the unavailable activation action."));
+                new MenuIconAudit.Exception("plugins", $"row.{Array.IndexOf(visibleActions, reasons)}/row.0",
+                    "Explanation of the unavailable activation action."));
             MenuItem watches = Assert.Single(actionMenu.Items.OfType<MenuItem>(), row => Equals(row.Tag, "plugins.watches"));
             MenuItem[] sources = watches.Items.OfType<MenuItem>().ToArray();
             Assert.Equal(2, sources.Length);
@@ -289,6 +296,7 @@ public sealed class BuiltMenuIconAuditTests
             Assert.True(heading.Focus());
             BooruComponentDispatcher.Wait(page.ExecutePluginShortcutAsync("plugins.watches"));
             ContextMenu sourcesMenu = Assert.IsType<ContextMenu>(page.PluginActionMenu);
+            Assert.True(sourcesMenu.IsOpen);
             MenuIconAudit.Verify("plugin-sources", sourcesMenu.Items.OfType<Control>());
             MenuItem first = Assert.IsType<MenuItem>(sourcesMenu.Items[0]);
             Assert.Equal("alpha · alpha", Assert.IsType<TextBlock>(first.Header).Text);
