@@ -39,6 +39,12 @@ internal static class PopupToggle
     internal static void BindFlyout(Button button, FlyoutBase flyout, string? automationId = null)
     {
         PrepareState(button, automationId);
+        if (flyout is PopupFlyoutBase popup && !popup.IsSet(PopupFlyoutBase.OverlayInputPassThroughElementProperty))
+        {
+            // Use the current owner even when the flyout is shared. The next click on the anchor can toggle it
+            // directly while clicks away still use the popup's normal light-dismiss policy.
+            popup.Bind(PopupFlyoutBase.OverlayInputPassThroughElementProperty, flyout.GetObservable(FlyoutBase.TargetProperty));
+        }
         button.Flyout = flyout;
         flyout.Opened += (_, _) => Present(button, ReferenceEquals(flyout.Target, button));
         flyout.Closed += (_, _) => Present(button, false);
@@ -66,6 +72,8 @@ internal static class PopupToggle
         state.AnchorPress = false;
         return true;
     }
+
+    internal static bool HasAnchorPress(Button button) => Menus.TryGetValue(button, out ButtonMenu? state) && state.AnchorPress;
 
     internal static bool CanToggleMenuFromKey(ContextMenu menu, KeyEventArgs e) => !e.Handled && !ShortcutService.IsCapturing
         && !menu.Items.OfType<MenuItem>().Any(item => item.IsSubMenuOpen);

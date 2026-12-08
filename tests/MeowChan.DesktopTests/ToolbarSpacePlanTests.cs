@@ -93,6 +93,22 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Fact]
+    public void SpareRoomCanRestoreTheLastMenuEntryOnlyAfterTheReturnMargin()
+    {
+        ToolbarSpacePlan plan = Build(
+            new(110, 110, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Never),
+            new(110, 110, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Never),
+            new(18, 18, 0, true, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Never));
+        bool[] shown = new bool[3], labelled = new bool[3], returning = [false, true, true];
+        const double room = ToolbarLabelTiers.OverflowReturnRoom;
+
+        plan.Project(plan.Resolve(254, 0), 254, shown, labelled, returning, room);
+        Assert.Equal(new[] { true, false, true }, shown);
+        plan.Project(plan.Resolve(262, 0), 262, shown, labelled, returning, room);
+        Assert.All(shown, item => Assert.True(item));
+    }
+
+    [Fact]
     public void TheReaderAndGalleryStayVisibleBeforeSecondaryToolsEvenWithAnIconOverride()
     {
         ToolbarSpacePlan plan = Build(

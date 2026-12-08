@@ -227,7 +227,6 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested || !double.IsFinite(width) || width == _toolbarWidth) return;
         _toolbarWidth = width;
-        _toolbarLevel = MediaToolbarLayout.For(width);
         ScheduleHeaderFit();
     }
 
@@ -334,6 +333,7 @@ public sealed partial class MediaPage
         var key = (width, context, viewRoom, offered, needsMenu, ToolbarCustomization.Revision, _toolbarWidthRevision);
         if (_titleFitKey != key)
         {
+            int returning = (_titleFitKey?.Offered ?? 0) & ~_titleInline;
             _titleFitKey = key;
             _titleInline = _titleLabels = offered;
             int[] order = Enumerable.Range(0, tools.Length).Where(i => (offered & (1 << i)) != 0)
@@ -346,14 +346,16 @@ public sealed partial class MediaPage
                 compactWidth += widths.Compact;
             }
             double gaps = Math.Max(0, order.Length - 1) * ToolbarGap;
-            if (labelledWidth + gaps > ActionsRoom(needsMenu))
+            double clearance = returning != 0 ? ToolbarLabelTiers.OverflowReturnRoom : 0;
+            if (labelledWidth + gaps + clearance > ActionsRoom(needsMenu))
             {
-                double available = ActionsRoom(needsMenu || compactWidth + gaps > ActionsRoom(false));
+                double available = ActionsRoom(needsMenu || compactWidth + gaps + clearance > ActionsRoom(false));
                 double gap = 0;
                 foreach (int i in order)
                 {
                     double cost = ToolbarActionWidths(tools[i]).Compact + gap;
-                    if (cost > available) _titleInline &= ~(1 << i);
+                    double returnRoom = (returning & (1 << i)) != 0 ? ToolbarLabelTiers.OverflowReturnRoom : 0;
+                    if (cost + returnRoom > available) _titleInline &= ~(1 << i);
                     else
                     {
                         available -= cost;

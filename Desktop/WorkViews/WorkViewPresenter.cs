@@ -53,6 +53,12 @@ public static class WorkViewPresenter
             item.SetValue(ActionToolBar.PreferOverflowProperty, preferOverflow);
             changed = true;
         }
+        bool keepInOverflow = menuOnly && presence == Presence.Overflow;
+        if (item.GetValue(ActionToolBar.KeepInOverflowProperty) != keepInOverflow)
+        {
+            item.SetValue(ActionToolBar.KeepInOverflowProperty, keepInOverflow);
+            changed = true;
+        }
         if (ActionToolBar.GetOverflowPriority(item) != priority) { ActionToolBar.SetOverflowPriority(item, priority); changed = true; }
         return true;
     }

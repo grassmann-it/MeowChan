@@ -130,9 +130,11 @@ public sealed partial class MediaPage
             }
             finally { _openingHeaderMenu = false; }
         });
+        headerMenu.Closed += (_, _) => ScheduleHeaderFit();
         _more.GotFocus += (_, e) => { if (ReferenceEquals(e.Source, _more)) _headerResizeFocus = null; };
         var selectionMenu = (MenuFlyout)_selMore.Flyout!;
         MenuFlyoutContent.PopulateOnOpening(selectionMenu, () => FillMore(selectionMenu, _selectionOverflow));
+        selectionMenu.Closed += (_, _) => QueueSelectionFit();
         _moreFilters.IsCheckedChanged += (_, _) => { if (!_localizing) RefreshWorkView(); };
         // The drawn "more" icon in the one icon-only square button (P6); the count in the name is set by UpdateMore.
         WorkViewMoreSurface.Apply(_more, Texts.T("workview.more"));
@@ -188,6 +190,40 @@ public sealed partial class MediaPage
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
         WorkView view = _workView;
+        if (!_openingHeaderMenu && _more.Flyout?.IsOpen != true) RefreshHeaderWorkView(view);
+        // Filter fields.
+        bool opened = _moreFilters.IsChecked == true, held = false;
+        foreach (Control field in FilterFields())
+        {
+            WorkViewGate.Apply(field, view, stateVisible: field != _tagMode || TagModeNeeded, nonDefaultState: opened || FieldActive(field));
+            held |= WorkViewGate.HiddenByView(field);
+        }
+        _moreFilters.IsVisible = held || opened;
+        WorkViewGate.Apply(_filterAdd, view, stateVisible: ShowFilterAdd);
+        AutomationProperties.SetName(_moreFilters, Texts.T("workview.moreFilters"));
+        // UpdateUntaggedLink owns the link's state; the view only re-applies what the page last asked for.
+        WorkViewGate.Apply(_untaggedLink, view, WorkViewElement.GetStateVisible(_untaggedLink));
+        SetSelectionAvailability(_selTag, TagServices != null);
+        SetSelectionAvailability(_selExport, ExportOriginals != null);
+        SetSelectionAvailability(_selContactSheet, true);
+        SetSelectionAvailability(_selCopyTable, true);
+        SetSelectionAvailability(_selInvert, true);
+        SetSelectionAvailability(_selQueue, AddToTagQueue != null);
+        SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selTrash, _moveTrash != null);
+        SetSelectionAvailability(_selSimilar, FindSimilarPhotosRequested != null && _grid.Selection.Count == 1);
+        SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);
+        SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
+        SetSelectionAvailability(_selAddToAlbum, _albumStore != null);
+        _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
+        SetSelectionAvailability(_checkCollection, _collectionStore != null);
+        _checkCollection.IsEnabled = CanCaptureAlbumSelection;
+        QueueSelectionFit();
+    }
+
+    private void RefreshHeaderWorkView(WorkView view)
+    {
+        _toolbarLevel = MediaToolbarLayout.For(_toolbarWidth);
         Control? headerFocus = HeaderFocusedAction();
         NavigationMethod headerFocusMethod = WorkspaceFocusInput.ForTransfer(
             TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control);
@@ -224,34 +260,6 @@ public sealed partial class MediaPage
         List<Control> headerItems = HeaderOverflow();
         UpdateMore(_more, headerItems);
         RestoreHeaderFocus(headerFocus, headerItems, headerFocusMethod);
-        // Filter fields.
-        bool opened = _moreFilters.IsChecked == true, held = false;
-        foreach (Control field in FilterFields())
-        {
-            WorkViewGate.Apply(field, view, stateVisible: field != _tagMode || TagModeNeeded, nonDefaultState: opened || FieldActive(field));
-            held |= WorkViewGate.HiddenByView(field);
-        }
-        _moreFilters.IsVisible = held || opened;
-        WorkViewGate.Apply(_filterAdd, view, stateVisible: ShowFilterAdd);
-        AutomationProperties.SetName(_moreFilters, Texts.T("workview.moreFilters"));
-        // UpdateUntaggedLink owns the link's state; the view only re-applies what the page last asked for.
-        WorkViewGate.Apply(_untaggedLink, view, WorkViewElement.GetStateVisible(_untaggedLink));
-        SetSelectionAvailability(_selTag, TagServices != null);
-        SetSelectionAvailability(_selExport, ExportOriginals != null);
-        SetSelectionAvailability(_selContactSheet, true);
-        SetSelectionAvailability(_selCopyTable, true);
-        SetSelectionAvailability(_selInvert, true);
-        SetSelectionAvailability(_selQueue, AddToTagQueue != null);
-        SetSelectionAvailability(_selGallery, OpenGallery != null);
-        SetSelectionAvailability(_selTrash, _moveTrash != null);
-        SetSelectionAvailability(_selSimilar, FindSimilarPhotosRequested != null && _grid.Selection.Count == 1);
-        SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);
-        SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
-        SetSelectionAvailability(_selAddToAlbum, _albumStore != null);
-        _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
-        SetSelectionAvailability(_checkCollection, _collectionStore != null);
-        _checkCollection.IsEnabled = CanCaptureAlbumSelection;
-        QueueSelectionFit();
     }
 
     private Button[]? _pageHeaderTools;
