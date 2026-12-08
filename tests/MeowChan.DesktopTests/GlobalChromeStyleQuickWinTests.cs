@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -9,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
 using Semi.Avalonia.DataGrid;
@@ -59,10 +61,9 @@ public sealed class GlobalChromeStyleQuickWinTests
             {
                 Assert.Equal(Colors.Transparent, ColorOf(bar.Background));
                 Thumb thumb = Assert.Single(bar.GetVisualDescendants().OfType<Thumb>());
-                if (bar.Orientation == Orientation.Vertical)
-                    Assert.Equal(6d, thumb.Bounds.Width, 0.5);
-                else
-                    Assert.Equal(6d, thumb.Bounds.Height, 0.5);
+                double thickness = bar.Orientation == Orientation.Vertical ? thumb.Bounds.Width : thumb.Bounds.Height;
+                Assert.True(Math.Abs(thickness - 6d) <= 0.5,
+                    $"{window.ActualThemeVariant}/{bar.Orientation}/{thumb.Name}: thumb {thumb.Bounds}, bar {bar.Bounds}, clip {bar.ClipToBounds}");
                 Assert.Equal(new CornerRadius(3), thumb.CornerRadius);
                 Assert.NotNull(thumb.Cursor);
                 Assert.Equal(rest, ColorOf(thumb.Background));
@@ -239,14 +240,23 @@ public sealed class GlobalChromeStyleQuickWinTests
                 toggle => toggle.Name == "ExpanderHeader");
             PathIcon activeChevron = Assert.Single(active.GetVisualDescendants().OfType<PathIcon>(),
                 icon => icon.Name == "PART_PathIcon");
+            IconGlyph activeGlyph = Assert.Single(activeChevron.GetVisualDescendants().OfType<IconGlyph>(),
+                icon => icon.Name == "WorkspaceExpanderChevron");
 
             Assert.Equal(text, ColorOf(activeHeader.Foreground));
             Assert.Equal(muted, ColorOf(activeChevron.Foreground));
+            Assert.Equal("chevron-right", activeGlyph.Role);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(activeGlyph));
+            Assert.Equal(muted, ColorOf(activeGlyph.Foreground));
+            double slot = Assert.IsType<double>(window.FindResource(window.ActualThemeVariant, "Workspace.Icon.Slot.Chevron"));
+            Assert.True(Math.Abs(activeGlyph.Bounds.Width - slot) <= 0.5 && Math.Abs(activeGlyph.Bounds.Height - slot) <= 0.5,
+                $"{window.ActualThemeVariant}/{activeGlyph.Role}: glyph {activeGlyph.Bounds}, header {activeHeader.Bounds}, clip {activeHeader.ClipToBounds}");
 
             ((IPseudoClasses)active.Classes).Set(":pointerover", true);
             ((IPseudoClasses)activeHeader.Classes).Set(":pointerover", true);
             Settle(window);
             Assert.Equal(text, ColorOf(activeChevron.Foreground));
+            Assert.Equal(text, ColorOf(activeGlyph.Foreground));
             Assert.Equal(hover, ColorOf(activeHeader.Background));
 
             Assert.Equal(0.75, disabled.Opacity, 0.001);
@@ -255,13 +265,17 @@ public sealed class GlobalChromeStyleQuickWinTests
                 toggle => toggle.Name == "ExpanderHeader");
             PathIcon disabledChevron = Assert.Single(disabled.GetVisualDescendants().OfType<PathIcon>(),
                 icon => icon.Name == "PART_PathIcon");
+            IconGlyph disabledGlyph = Assert.Single(disabledChevron.GetVisualDescendants().OfType<IconGlyph>(),
+                icon => icon.Name == "WorkspaceExpanderChevron");
             Assert.Equal(muted, ColorOf(disabledHeader.Foreground));
             Assert.Equal(muted, ColorOf(disabledChevron.Foreground));
+            Assert.Equal(muted, ColorOf(disabledGlyph.Foreground));
 
             ((IPseudoClasses)disabled.Classes).Set(":pointerover", true);
             ((IPseudoClasses)disabledHeader.Classes).Set(":pointerover", true);
             Settle(window);
             Assert.Equal(muted, ColorOf(disabledChevron.Foreground));
+            Assert.Equal(muted, ColorOf(disabledGlyph.Foreground));
             Assert.Equal(Colors.Transparent, ColorOf(disabledHeader.Background));
         }
         finally { window.Close(); }

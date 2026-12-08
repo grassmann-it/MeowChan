@@ -663,6 +663,7 @@ public sealed class HeaderTaglineLayoutTests
             await using MainWindow window = new(session) { Height = 600, Classes = { MotionPolicy.OffClass } };
             window.Show();
             window.SetRenderScaling(scale);
+            await window.StartupTimingRestoreTask;
             Assert.Equal(scale, window.RenderScaling);
             Panel host = window.FindControl<Panel>("WorkspaceTaglineHost")!;
             TextBlock subtitle = window.FindControl<TextBlock>("WorkspaceSubtitle")!;
@@ -736,6 +737,7 @@ public sealed class HeaderTaglineLayoutTests
 
     private static void CheckVisibleForm(MainWindow window, Panel host, TextBlock subtitle, string lead, string quip, string context)
     {
+        context += $"; {window.ActualThemeVariant}, {subtitle.Name} {subtitle.Bounds} (clip {subtitle.ClipToBounds}), host {host.Bounds} (clip {host.ClipToBounds})";
         if (window.TaglineStage == HeaderTaglineStage.None)
         {
             Assert.False(subtitle.IsVisible, context);
@@ -746,7 +748,7 @@ public sealed class HeaderTaglineLayoutTests
         string shortText = "— " + quip, fullText = lead + " " + shortText;
         string expected = window.TaglineStage == HeaderTaglineStage.Full ? fullText : shortText;
         Assert.True(subtitle.IsVisible && subtitle.Text == expected, $"{context}: stage {window.TaglineStage}, text '{subtitle.Text}'");
-        Assert.Equal(expected, AutomationProperties.GetName(subtitle));
+        Assert.True(AutomationProperties.GetName(subtitle) == expected, $"{context}: expected accessible name '{expected}', got '{AutomationProperties.GetName(subtitle)}'");
         Assert.Equal(window.TaglineStage == HeaderTaglineStage.Quip ? fullText : null, ToolTip.GetTip(subtitle));
         TextLine line = Assert.Single(subtitle.TextLayout.TextLines);
         Assert.False(line.HasCollapsed, context);
