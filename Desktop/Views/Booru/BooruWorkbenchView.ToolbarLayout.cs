@@ -140,7 +140,7 @@ internal sealed partial class BooruWorkbenchView
                 _measure.FontStyle = button.FontStyle;
                 _measure.FontStretch = button.FontStretch;
                 _measure.FlowDirection = button.FlowDirection;
-                _measure.Measure(Size.Infinity);
+                _measure.Measure(Avalonia.Size.Infinity);
                 label = _measure.DesiredSize.Width + gap;
             }
             double content = SlotForFont(button.FontSize) + trailing + label;
