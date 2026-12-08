@@ -193,6 +193,7 @@ public partial class ArchivePage : UserControl
         InitializeArchiveMediaCounts();
         InitializeMediaLayoutSwitch();
         InitializeReaderDisplay();
+        InitializeReaderColorScheme();
         InitializeReaderView(); AttachPostFilter(); AttachConversationView();
         AttachReaderFontZoom();
         AttachMouseKeyboardQuickWins();

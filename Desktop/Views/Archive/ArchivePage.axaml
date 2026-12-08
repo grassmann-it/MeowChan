@@ -4,6 +4,30 @@
     <UserControl.Resources>
         <DataTemplate x:Key="ReaderReplyCards" x:DataType="desktop:ArchivePostRow">
             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                <StackPanel.Styles>
+                    <Style Selector="Button.reader-more-replies">
+                        <Setter Property="Background" Value="{DynamicResource Reader.Code}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource Reader.Border}" />
+                        <Setter Property="BorderThickness" Value="1" />
+                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
+                        <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
+                    </Style>
+                    <Style Selector="Button.reader-more-replies /template/ ContentPresenter">
+                        <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
+                    </Style>
+                    <Style Selector="Button.reader-more-replies:pointerover /template/ ContentPresenter">
+                        <Setter Property="Background" Value="{DynamicResource Reader.Hover}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
+                    </Style>
+                    <Style Selector="Button.reader-more-replies:pressed /template/ ContentPresenter">
+                        <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
+                    </Style>
+                    <Style Selector="Button.reader-more-replies:focus-visible /template/ ContentPresenter">
+                        <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
+                        <Setter Property="BorderThickness" Value="2" />
+                    </Style>
+                </StackPanel.Styles>
                 <ItemsControl ItemsSource="{Binding Replies}">
                     <ItemsControl.Styles>
                         <Style Selector="Button.reader-reply-card">
@@ -22,14 +46,14 @@
                         </Style>
                         <Style Selector="Button.reader-reply-card:focus-visible /template/ ContentPresenter">
                             <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
-                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="BorderThickness" Value="2" />
                         </Style>
                     </ItemsControl.Styles>
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Workspace.Space.8}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="desktop:ArchiveQuoteRow">
                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <Rectangle Width="4" RadiusX="2" RadiusY="2" Fill="{DynamicResource Reader.Link}" Opacity="0.8" />
+                                <Rectangle Width="4" RadiusX="2" RadiusY="2" Fill="{DynamicResource Reader.Link}" />
                                 <Button Grid.Column="1" Classes="reader-reply-card" ToolTip.Tip="{Binding AccessibleLabel}" AutomationProperties.Name="{Binding AccessibleLabel}"
                                         commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick" PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited"
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
@@ -115,7 +139,7 @@
                     <StackPanel x:Name="ArchiveSearchErrorHost" Grid.Row="3" Spacing="{StaticResource Workspace.Space.8}">
                         <controls:SearchCarryOffer x:Name="ArchiveSearchCarryOffer" />
                         <TextBlock x:Name="ArchiveSearchScopeHint" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsVisible="False" Classes="workspace-help" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="ArchiveSearchError" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        <TextBlock x:Name="ArchiveSearchError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                         <Button x:Name="ArchiveRetrySearch" Click="OnRetrySearch" IsVisible="False" HorizontalAlignment="Left" />
                     </StackPanel>
                     <desktop:ActionToolBar x:Name="ArchiveResultActions" Grid.Row="4" AutomationProperties.AutomationId="ArchiveResultActions" Margin="0,8,0,0">
@@ -135,9 +159,6 @@
                 <!-- P2: local filter surface anchored over the result list. Same controls and
                      names as before; Search applies via the existing path, Escape closes. -->
                 <Border x:Name="ArchiveFilterSurface" AutomationProperties.AutomationId="ArchiveFilterSurface" Grid.Row="1" ZIndex="10" Classes="workspace-overlay" Padding="{StaticResource Workspace.Inset.Overlay}"
-                        Background="{DynamicResource ComboBoxPopupBackground}"
-                        BorderBrush="{DynamicResource ComboBoxPopupBorderBrush}"
-                        BorderThickness="{DynamicResource ComboBoxPopupBorderThickness}"
                         VerticalAlignment="Top" IsVisible="{Binding #ArchiveFilters.IsChecked}"
                         KeyboardNavigation.TabNavigation="Cycle">
                     <!-- MD4 overlay header: an overlay card looks like a dialog, so its cross stands at the right edge after the surface's name (HeaderBar end slot, OverlayFrame); no back slot, no separator. -->
@@ -409,6 +430,7 @@
                                     <Grid RowDefinitions="Auto,*,Auto">
                                         <Border x:Name="ReaderNewPostsBar" IsVisible="False" Margin="8,4"
                                                 Background="{DynamicResource Workspace.Card}"
+                                                BorderThickness="1" BorderBrush="{DynamicResource Workspace.CardEdge}"
                                                 CornerRadius="{DynamicResource Workspace.Radius.Control}" Padding="8,4">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <Button x:Name="ReaderShowNewPosts" wv:WorkViewElement.Id="reader.status.show-new-posts"
@@ -558,6 +580,10 @@
                                                         <Setter Property="MinHeight" Value="0" />
                                                         <Setter Property="Background" Value="Transparent" />
                                                         <Setter Property="BorderThickness" Value="0" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource Reader.Muted}" />
+                                                    </Style>
+                                                    <Style Selector="Button.reader-reply-toggle /template/ ContentPresenter">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Reader.Muted}" />
                                                     </Style>
                                                     <Style Selector="Button.reader-quote">
                                                         <Setter Property="Background" Value="Transparent" />
@@ -577,7 +603,7 @@
                                                     </Style>
                                                     <Style Selector="Button.reader-quote:focus-visible /template/ ContentPresenter, Button.reader-post-number:focus-visible /template/ ContentPresenter, Button.reader-reply-toggle:focus-visible /template/ ContentPresenter">
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
-                                                        <Setter Property="BorderThickness" Value="1" />
+                                                        <Setter Property="BorderThickness" Value="2" />
                                                     </Style>
                                                     <!-- Reader view: a placeholder for a post the view hides shows no card, only its edge; a post a
                                                          filter highlights gets a warning edge. Selection and keyboard focus keep their own edges. -->
@@ -600,9 +626,9 @@
                                                         <desktop:ReaderUnreadLineHost HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" IsVisible="{Binding HasUnreadLine}"
                                                                                       AutomationProperties.Name="{Binding UnreadLabel}">
                                                             <Grid ColumnDefinitions="14,Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}" Background="{DynamicResource Reader.Canvas}">
-                                                                <Rectangle Height="2" Fill="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
-                                                                <TextBlock Grid.Column="1" Text="{Binding UnreadLabel}" Classes="workspace-meta" FontWeight="SemiBold" FontFeatures="tnum" Foreground="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
-                                                                <Rectangle Grid.Column="2" Height="2" Fill="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
+                                                                <Rectangle Height="2" Fill="{DynamicResource Reader.Link}" VerticalAlignment="Center" />
+                                                                <TextBlock Grid.Column="1" Text="{Binding UnreadLabel}" Classes="workspace-meta" FontWeight="SemiBold" FontFeatures="tnum" Foreground="{DynamicResource Reader.Link}" VerticalAlignment="Center" />
+                                                                <Rectangle Grid.Column="2" Height="2" Fill="{DynamicResource Reader.Link}" VerticalAlignment="Center" />
                                                             </Grid>
                                                         </desktop:ReaderUnreadLineHost>
                                                         <StackPanel Margin="8,8,8,12" Spacing="{StaticResource Workspace.Space.8}" AutomationProperties.HelpText="{Binding DepthLabel}">
@@ -705,7 +731,8 @@
                                             </Grid>
                                             <Border x:Name="ReaderReferencePane" Grid.Row="1" Grid.Column="1" IsVisible="False" ZIndex="1"
                                                     AutomationProperties.AutomationId="ReaderReferencePane"
-                                                    Background="{DynamicResource Workspace.Card}" CornerRadius="{DynamicResource Workspace.Shape.Radius.Card}" Padding="12" Margin="0,0,0,8">
+                                                    Background="{DynamicResource Workspace.Card}" BorderThickness="1" BorderBrush="{DynamicResource Workspace.CardEdge}"
+                                                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Card}" Padding="12" Margin="0,0,0,8">
                                                 <Grid RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
                                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                         <TextBlock x:Name="ReaderReferenceTitle" Classes="section-title"
@@ -748,7 +775,8 @@
                                             </Border>
                                         </Grid>
                                         <Border x:Name="ReaderReplyDraftPanel" Grid.Row="2" IsVisible="False"
-                                                Background="{DynamicResource Workspace.Card}" Padding="12" Margin="8,0,8,8"
+                                                Background="{DynamicResource Workspace.Card}" BorderThickness="1" BorderBrush="{DynamicResource Workspace.CardEdge}"
+                                                Padding="12" Margin="8,0,8,8"
                                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Card}">
                                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                                 <TextBlock x:Name="ReaderReplyDraftLabel" Classes="section-title localized" Tag="reader.replyDraft.title" TextWrapping="Wrap" />
@@ -952,7 +980,9 @@
                         <Border.Styles>
                             <Style Selector="ToggleButton.find-option, ToggleButton.find-pill">
                                 <Setter Property="Background" Value="Transparent" />
-                                <Setter Property="BorderThickness" Value="0" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Setter Property="BorderThickness" Value="1" />
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
                                 <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
                                 <Setter Property="Padding" Value="8,4" />
                                 <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.TagPill}" />
@@ -961,11 +991,28 @@
                             </Style>
                             <Style Selector="ToggleButton.find-option:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
                                 <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+                            </Style>
+                            <Style Selector="ToggleButton.find-option:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.SegmentPressed}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
                             </Style>
                             <Style Selector="ToggleButton.find-option:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:checked /template/ ContentPresenter#PART_ContentPresenter">
                                 <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
+                            </Style>
+                            <Style Selector="ToggleButton.find-option:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+                            </Style>
+                            <Style Selector="ToggleButton.find-option:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:disabled /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+                            </Style>
+                            <Style Selector="ToggleButton.find-option:focus-visible /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
                             </Style>
                         </Border.Styles>
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
@@ -1060,7 +1107,8 @@
                                 <StackPanel x:Name="ReaderTagDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.8}">
                                     <WrapPanel x:Name="ReaderTagChips" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
                                     <Border x:Name="ReaderTagUndoBar" IsVisible="False" Padding="8,4" HorizontalAlignment="Left"
-                                            Background="{DynamicResource Workspace.Hover}" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}">
+                                            Background="{DynamicResource Workspace.Hover}" BorderThickness="1" BorderBrush="{DynamicResource Workspace.Divider}"
+                                            CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}">
                                         <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                                             <TextBlock x:Name="ReaderTagUndoText" Classes="workspace-meta" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                                             <Button x:Name="ReaderTagUndo" Classes="link" AutomationProperties.AutomationId="ReaderTagUndo" VerticalAlignment="Center" />
@@ -1099,7 +1147,7 @@
                             <controls:MiniReaderQuotePreview x:Name="SidebarQuotePreview" />
                             <Border x:Name="ReaderNavigationHitHost" Background="Transparent" IsVisible="{Binding #ReaderNavigation.IsHitTestVisible}"
                                     IsHitTestVisible="True" HorizontalAlignment="Right" VerticalAlignment="Bottom" ZIndex="1000">
-                            <WrapPanel x:Name="ReaderNavigation" AutomationProperties.AutomationId="ReaderNavigation" Classes="reader-cross" Background="{DynamicResource Workspace.Card}" IsVisible="False" HorizontalAlignment="Right"
+                            <WrapPanel x:Name="ReaderNavigation" AutomationProperties.AutomationId="ReaderNavigation" Classes="reader-cross" Background="Transparent" IsVisible="False" HorizontalAlignment="Right"
                                        VerticalAlignment="Bottom" Margin="0,0,24,32">
                                 <!-- The navigation bar is an overlay above the content, one capsule of 40 dip: [thread arrow, counter, thread arrow | post arrow,
                                      counter, post arrow]. The whole capsule takes the pointer (a click in a gap never reaches the post below); below

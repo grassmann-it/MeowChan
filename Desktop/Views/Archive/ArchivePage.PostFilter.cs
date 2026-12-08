@@ -6,7 +6,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Archive;
@@ -214,8 +213,7 @@ public partial class ArchivePage
         {
             if (!show || QuotePreviewBody.Parent is not Panel panel) return;
             _quotePreviewFilterNote = new TextBlock { Name = "QuotePreviewFilterNote", TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic };
-            _quotePreviewFilterNote.Classes.Add("workspace-meta");
-            _quotePreviewFilterNote[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Reader.Muted");
+            _quotePreviewFilterNote.Classes.Add("reader-meta");
             panel.Children.Insert(panel.Children.IndexOf(QuotePreviewBody) + 1, _quotePreviewFilterNote);
         }
         _quotePreviewFilterNote.IsVisible = show;
