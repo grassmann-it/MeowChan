@@ -95,6 +95,9 @@ internal static class BooruTileMetrics
 /// </summary>
 internal sealed class BooruTilePanel : Panel
 {
+    private const double MaximumColumnWidthFactor = 2.25;
+    private double _measuredWidth;
+
     internal static readonly StyledProperty<double> MinimumColumnWidthProperty =
         AvaloniaProperty.Register<BooruTilePanel, double>(nameof(MinimumColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
 
@@ -109,18 +112,20 @@ internal sealed class BooruTilePanel : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : MinimumColumnWidth;
-        return new Size(width, LayoutTiles(width, arrange: false));
+        _measuredWidth = double.IsFinite(availableSize.Width) ? availableSize.Width : MinimumColumnWidth;
+        return new Size(_measuredWidth, LayoutTiles(_measuredWidth, arrange: false));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
-        LayoutTiles(finalSize.Width, arrange: true);
+        // The parent allocated the height of the measured rows. Keep their column breaks even if arrange supplies a different width.
+        double scale = _measuredWidth > 0 ? Math.Min(1, finalSize.Width / _measuredWidth) : 1;
+        LayoutTiles(_measuredWidth, arrange: true, scale);
         return finalSize;
     }
 
-    private double LayoutTiles(double width, bool arrange)
+    private double LayoutTiles(double width, bool arrange, double scale = 1)
     {
         int count = Children.Count;
         if (count == 0) return 0;
@@ -136,11 +141,11 @@ internal sealed class BooruTilePanel : Panel
             int tiles = tilesPerRow + (row < longerRows ? 1 : 0);
             // Sparse pages and single hits keep the usual tile size when they form one row.
             int slots = rows == 1 && (!FillSingleRow || count == 1) ? columns : tiles;
-            double edge = (width - spacing * (slots - 1)) / slots;
+            double edge = Math.Min((width - spacing * (slots - 1)) / slots, MinimumColumnWidth * MaximumColumnWidthFactor);
             for (int column = 0; column < tiles; column++, index++)
             {
                 Control child = Children[index];
-                if (arrange) child.Arrange(new Rect(column * (edge + spacing), top, edge, edge));
+                if (arrange) child.Arrange(new Rect(column * (edge + spacing) * scale, top * scale, edge * scale, edge * scale));
                 else child.Measure(new Size(edge, edge));
             }
             top += edge + spacing;
@@ -336,8 +341,14 @@ internal sealed partial class BooruWorkbenchView
         Describe(_sizeLarge, "L", "media.layout.size.large");
         // Row 2 has no budget for the tile size: it is chosen in the view segments' context menu (booru-design-final 3.1).
         _sizeGroup.IsVisible = false;
-        _resultScroll.VerticalScrollBarVisibility = _resultView == BooruResultView.Gallery
-            ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+        // A fixed gutter keeps the viewport width stable when square rows cross the scrolling threshold.
+        _resultScroll.AllowAutoHide = _resultView != BooruResultView.Grid;
+        _resultScroll.VerticalScrollBarVisibility = _resultView switch
+        {
+            BooruResultView.Grid => ScrollBarVisibility.Visible,
+            BooruResultView.Gallery => ScrollBarVisibility.Hidden,
+            _ => ScrollBarVisibility.Auto
+        };
         SyncViewBar();
 
         // The letters S, M and L are the size marks themselves (the same in every language); the words are the tooltip and the accessible name.

@@ -346,6 +346,46 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
     }, timeout: CaseDeadline);
 
+    [Fact]
+    public void BooruGridKeepsItsGutterAcrossTheVerticalScrollThreshold() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ILogSink? previousSink = Logger.Sink;
+        LayoutCycleLog log = new(previousSink);
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 20);
+        using BooruPage page = new(harness.Services);
+        page.View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
+        Window window = new() { Content = page, Width = 1280, Height = Height };
+        Logger.Sink = log;
+        try
+        {
+            window.Show();
+            await BooruTestSupport.SearchAsync(page.Model.Search, "fixture");
+            Layout(window);
+            ScrollViewer scroll = SidePanelDesignTests.ById<ScrollViewer>(page, "BooruResultScroll");
+            BooruTilePanel grid = Assert.IsType<BooruTilePanel>(page.View.TilePanel);
+            Assert.False(scroll.AllowAutoHide);
+            Assert.True(scroll.Viewport.Width < scroll.Bounds.Width);
+            double width = grid.Bounds.Width;
+            double threshold = window.Height + scroll.Extent.Height - scroll.Viewport.Height;
+            foreach (double offset in new[] { -12d, -4d, 4d, 12d, -4d })
+            {
+                window.Height = threshold + offset;
+                Layout(window);
+                Assert.Equal(width, grid.Bounds.Width, precision: 1);
+                Assert.Equal(offset < 0, scroll.Extent.Height > scroll.Viewport.Height);
+                Assert.True(grid.IsMeasureValid && grid.IsArrangeValid);
+            }
+            Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
+        }
+        finally
+        {
+            window.Close();
+            Logger.Sink = previousSink;
+        }
+    }, timeout: CaseDeadline);
+
     private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
     {
         internal ConcurrentQueue<string> Cycles { get; } = new();

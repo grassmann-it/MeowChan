@@ -163,6 +163,24 @@ public sealed class BooruTileGridTests
         if (count == slots) Assert.Equal(width, panel.Children[^1].Bounds.Right, 6);
     }
 
+    [Fact]
+    public void ASparseLastRowIsBoundedAndArrangeKeepsTheMeasuredHeight()
+    {
+        BooruTilePanel panel = new() { MinimumColumnWidth = 250, UseLayoutRounding = false };
+        panel.Children.AddRange([new Border(), new Border(), new Border()]);
+        panel.Measure(new Size(760, double.PositiveInfinity));
+        const double lastEdge = 562.5;
+        Assert.Equal(376 + 8 + lastEdge, panel.DesiredSize.Height);
+
+        panel.Arrange(new Rect(0, 0, 900, panel.DesiredSize.Height));
+        Assert.Equal(new Rect(0, 384, lastEdge, lastEdge), panel.Children[2].Bounds);
+        Assert.Equal(panel.DesiredSize.Height, panel.Children[2].Bounds.Bottom);
+
+        panel.Arrange(new Rect(0, 0, 600, panel.DesiredSize.Height));
+        Assert.Equal(600, panel.Children[1].Bounds.Right, 6);
+        Assert.InRange(panel.Children[2].Bounds.Bottom, 0, panel.DesiredSize.Height);
+    }
+
     // ---- the arrow keys ---------------------------------------------------------------------------------------------------
 
     private static KeyEventArgs Press(Key key, object source) =>
