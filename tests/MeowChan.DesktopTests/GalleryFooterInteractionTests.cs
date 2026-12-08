@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -176,10 +178,13 @@ public sealed class GalleryFooterInteractionTests
                 var toolbar = Find<GalleryToolbarPanel>(viewer, "GalleryToolbar");
                 var album = Find<Button>(viewer, "GalleryAlbumDrag");
                 var collection = Find<Button>(viewer, "GalleryCollectionDrag");
-                var panel = Find<Button>(viewer, "GalleryToggleContext");
+                var panel = Find<ToggleButton>(viewer, "GalleryToggleContext");
+                var panelPeer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(panel));
+                var panelState = Assert.IsAssignableFrom<IToggleProvider>(panelPeer);
                 Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryMore" && button.IsEffectivelyVisible);
                 bool collectionFits = CollectionFitsBesidePager();
                 Assert.Equal(collectionFits, collection.IsEffectivelyVisible);
+                AssertPagerCentred();
                 Assert.Equal(width >= 1280, viewer.LayoutButton.IsEffectivelyVisible);
                 Assert.Equal(Texts.T("gallery.toolbar.album"), album.Content);
                 Assert.Equal(Texts.T("media.albums.addToAlbum"), AutomationProperties.GetName(album));
@@ -205,12 +210,14 @@ public sealed class GalleryFooterInteractionTests
                 Assert.Same(collectionFits ? collection : viewer.OverflowButton, host.FocusManager!.GetFocusedElement());
                 BooruResultActionsTests.Click(album);
                 Assert.Same(owner.Entries[0], albumEntry);
+                AssertPanelAction("viewer.context.show", "window.fullscreen.off", ToggleState.Off);
                 BooruResultActionsTests.Click(panel);
                 Assert.True(viewer.CaptureState().ContextOpen);
-                Assert.Equal(Texts.T("gallery.toolbar.panelClose"), AutomationProperties.GetName(panel));
+                AssertPanelAction("gallery.toolbar.panelClose", "window.fullscreen.on", ToggleState.On);
                 AssertPagerCentred();
                 BooruResultActionsTests.Click(panel);
                 Assert.False(viewer.CaptureState().ContextOpen);
+                AssertPanelAction("viewer.context.show", "window.fullscreen.off", ToggleState.Off);
 
                 BooruComponentDispatcher.Wait(viewer.ExecutePlaybackActionAsync("gallery.slideshow-toggle"));
                 host.UpdateLayout();
@@ -218,9 +225,27 @@ public sealed class GalleryFooterInteractionTests
                 Assert.True(viewer.SlideshowSplit.IsEffectivelyVisible);
                 AssertPagerCentred();
 
-                if (collection.IsEffectivelyVisible) BooruResultActionsTests.Click(collection);
-                else
+                if (collection.IsEffectivelyVisible)
                 {
+                    BooruResultActionsTests.Click(collection);
+                    Assert.Single(collectionEntries);
+                    if (width == 800)
+                    {
+                        BooruReviewTestPlatform.Resize(host, 600);
+                        Assert.False(CollectionFitsBesidePager());
+                        Assert.False(collection.IsEffectivelyVisible);
+                        AssertPagerCentred();
+                        CheckCollectionInOverflow();
+                    }
+                }
+                else CheckCollectionInOverflow();
+                Assert.All(collectionEntries, item => Assert.Same(owner.Entries[0], item));
+                Assert.Same(owner.Entries[0], viewer.CurrentEntry);
+                Assert.True(viewer.IsEffectivelyVisible);
+
+                void CheckCollectionInOverflow()
+                {
+                    int previousCalls = collectionEntries.Count;
                     viewer.SetOverflowOpen(true);
                     Assert.True(viewer.IsOverflowOpen);
                     Button row = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryCollectionMenu");
@@ -243,12 +268,14 @@ public sealed class GalleryFooterInteractionTests
                     Assert.Contains("workspace-drop-target", drop.Classes);
                     popup.MouseUp(target, MouseButton.Left);
                     Dispatcher.UIThread.RunJobs();
-                    Assert.Equal(2, collectionEntries.Count);
+                    Assert.Equal(previousCalls + 2, collectionEntries.Count);
                 }
-                Assert.NotEmpty(collectionEntries);
-                Assert.All(collectionEntries, item => Assert.Same(owner.Entries[0], item));
-                Assert.Same(owner.Entries[0], viewer.CurrentEntry);
-                Assert.True(viewer.IsEffectivelyVisible);
+
+                void AssertPanelAction(string action, string state, ToggleState expected)
+                {
+                    Assert.Equal($"{Texts.T(action)}: {Texts.T(state)}", panelPeer.GetName());
+                    Assert.Equal(expected, panelState.ToggleState);
+                }
 
                 Rect Bounds(Control control) => new(control.TranslatePoint(default, toolbar)!.Value, control.Bounds.Size);
                 bool CollectionFitsBesidePager()

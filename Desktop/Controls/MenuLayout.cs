@@ -136,7 +136,8 @@ internal sealed class MenuLayout : AvaloniaObject
         var row = CreateFlyoutGrid(chip, label, input);
         row.Classes.Add("gallery-menu-setting");
         row.Height = SettingHeight;
-        row.Margin = new Thickness(RowInset, 0);
+        // Match the trailing inset of the shortcut text in the action rows.
+        row.Margin = new Thickness(RowInset, 0, RowInset + ColumnGap, 0);
         row.ColumnDefinitions[2].Width = new GridLength(SettingControlWidth);
         label.Margin = new Thickness(0, 0, RowInset, 0);
         label.VerticalAlignment = VerticalAlignment.Center;

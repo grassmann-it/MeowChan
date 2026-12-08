@@ -146,6 +146,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
             if (!action.IsVisible && _optionalActionWidth == 0)
             {
                 _showOptionalAction!(true);
+                InvalidateActionRegion(action);
                 size = base.MeasureOverride(availableSize);
             }
             if (action.IsVisible)
@@ -159,6 +160,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
             if (action.IsVisible != fits)
             {
                 _showOptionalAction!(fits);
+                InvalidateActionRegion(action);
                 size = base.MeasureOverride(availableSize);
             }
         }
@@ -174,8 +176,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
             if (label.ShowLabel == show) continue;
             label.ShowLabel = show;
             // Remeasure only when the presentation changes. Both modes use the same controls, including the tooltip anchor.
-            for (Visual? current = label; current != null && current != this; current = current.GetVisualParent())
-                if (current is Layoutable element) element.InvalidateMeasure();
+            InvalidateActionRegion(label);
             changed = true;
         }
         if (changed) size = base.MeasureOverride(availableSize);
@@ -192,6 +193,14 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
             : Math.Max(Children[0].DesiredSize.Height, Children[2].DesiredSize.Height) + RegionGap;
         return new Size(size.Width, height + Children[1].DesiredSize.Height);
     }
+
+    private void InvalidateActionRegion(Control action)
+    {
+        // The visibility change invalidates the immediate parent. The action is nested inside the region measured by the toolbar.
+        for (Visual? current = action; current != null && current != this; current = current.GetVisualParent())
+            if (current is Layoutable element) element.InvalidateMeasure();
+    }
+
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (!_wrap) return base.ArrangeOverride(finalSize);

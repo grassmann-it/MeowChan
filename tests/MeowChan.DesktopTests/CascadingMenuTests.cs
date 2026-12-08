@@ -66,6 +66,9 @@ public sealed class CascadingMenuTests
         Border surface = Assert.IsType<Border>(popup.Child);
         Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Color.A);
         TopLevel parentRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(row));
+        Point parentCenter = Assert.IsType<Point>(row.TranslatePoint(new Rect(row.Bounds.Size).Center, parentRoot));
+        Visual hit = Assert.IsAssignableFrom<Visual>(parentRoot.InputHitTest(parentCenter));
+        Assert.True(ReferenceEquals(hit, row) || row.IsVisualAncestorOf(hit));
         if (!ReferenceEquals(parentRoot, TopLevel.GetTopLevel(latest)))
             parentRoot.MouseMove(new Point(parentRoot.ClientSize.Width + 1, 16));
         MovePointer(latest);
@@ -80,8 +83,15 @@ public sealed class CascadingMenuTests
     {
         TopLevel childRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(child));
         ContextGestures.Settle(childRoot);
+        Popup popup = Assert.Single(parent.GetVisualDescendants().OfType<Popup>());
+        Border surface = Assert.IsType<Border>(popup.Child);
         PixelPoint edge = parent.PointToScreen(new Point(parent.Bounds.Width, 0));
+        PixelPoint surfaceStart = surface.PointToScreen(default);
         PixelPoint topLeft = child.PointToScreen(default);
+        // The transparent margin accommodates the shadow. The opaque surface meets the parent row.
+        Assert.InRange(surfaceStart.X - edge.X, -1, 1);
+        Assert.InRange(topLeft.X - surfaceStart.X, 0,
+            (int)Math.Ceiling((surface.Padding.Left + surface.BorderThickness.Left) * childRoot.RenderScaling) + 1);
         Assert.True(topLeft.X >= edge.X, $"Submenu x={topLeft.X} lies before the parent edge x={edge.X}.");
         Assert.InRange(Math.Abs(topLeft.Y - edge.Y), 0, 20);
     }

@@ -201,7 +201,19 @@
                         <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto">
                             <Border Name="GlyphSlotWidth" />
                             <Border Grid.Column="1" Width="{DynamicResource Workspace.Space.12}" />
-                            <controls:IconGlyph Name="DropDownGlyph" />
+                            <controls:IconGlyph Name="DropDownGlyph">
+                                <controls:IconGlyph.Styles>
+                                    <!-- Keep the selector's state colours ahead of the workspace-wide chevron styles. -->
+                                    <Style Selector=":is(ComboBox):pointerover:not(:disabled) /template/ controls|IconGlyph#DropDownGlyph">
+                                        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+                                    </Style>
+                                    <Style Selector=":is(ComboBox):focus-visible:not(:disabled) /template/ controls|IconGlyph#DropDownGlyph,
+                                                     :is(ComboBox):pressed:not(:disabled) /template/ controls|IconGlyph#DropDownGlyph,
+                                                     :is(ComboBox):dropdownopen:not(:disabled) /template/ controls|IconGlyph#DropDownGlyph">
+                                        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+                                    </Style>
+                                </controls:IconGlyph.Styles>
+                            </controls:IconGlyph>
                             <Button Name="ClearButton" Grid.ColumnSpan="2"
                                     Theme="{DynamicResource GlyphButton}" MinWidth="0" Padding="0"
                                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -287,33 +299,23 @@
         <Style Selector="^:pointerover">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPointeroverBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPointeroverBorderBrush}" />
-            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-            </Style>
         </Style>
 
         <!--  Focus State  -->
         <Style Selector="^:focus-visible">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorFocusBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorFocusBorderBrush}" />
-            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-            </Style>
         </Style>
 
         <!--  Pressed State  -->
         <Style Selector="^:pressed">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPressedBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
-            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-            </Style>
         </Style>
 
         <Style Selector="^:dropdownopen">
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
             <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
                 <Setter Property="Role" Value="chevron-up" />
             </Style>
         </Style>

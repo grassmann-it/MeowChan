@@ -161,13 +161,19 @@ public sealed partial class MenuIconLayoutTests
             MenuItem list = Item(menu, "list"), grid = Item(menu, "grid");
             Assert.False(Item(menu, "view.heading").IsEnabled);
             Assert.Single(menu.Items.OfType<MenuItem>(), row => row.IsChecked);
-            foreach (MenuItem row in new[] { list, grid })
+            foreach (var (row, key) in new[] { (list, "list"), (grid, "grid") })
             {
                 MenuStateChip chip = IconSlot(row);
                 Assert.Equal(MenuItemToggleType.Radio, row.ToggleType);
-                Assert.True(chip.ShowIcon);
-                Assert.Equal(row.IsChecked, chip.ShowCheck);
-                Assert.True(Part<Viewbox>(row, "PART_ChoiceIcon").IsEffectivelyVisible);
+                Assert.InRange(chip.Bounds.Width, 47.25, 48.75);
+                var iconPart = Part<Viewbox>(chip, "PART_ChoiceIcon");
+                Assert.True(iconPart.IsEffectivelyVisible);
+                var iconMask = Assert.IsType<Border>(row.Icon);
+                Assert.True(iconPart.IsVisualAncestorOf(iconMask));
+                AssertMask(row, iconMask, key);
+                Assert.Equal(row.IsChecked, Part<Border>(chip, "PART_CheckBar").IsEffectivelyVisible);
+                var peer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(row));
+                Assert.Equal(row.IsChecked ? ToggleState.On : ToggleState.Off, peer.GetProvider<IToggleProvider>()!.ToggleState);
             }
             Border check = Part<Border>(list, "PART_CheckBar");
             Viewbox icon = Part<Viewbox>(list, "PART_ChoiceIcon");
@@ -405,10 +411,10 @@ public sealed partial class MenuIconLayoutTests
         Assert.Equal(key, MenuIcons.KeyOf(icon));
         if (chip.ToggleType == MenuItemToggleType.None)
         {
+            Assert.True(Part<Viewbox>(chip, "PART_ChoiceIcon").IsVisualAncestorOf(icon));
             AssertMask(row, icon, key);
             AssertAt(20, icon, row);
         }
-        else Assert.False(icon.IsEffectivelyVisible);
         return icon;
     }
 
@@ -421,7 +427,6 @@ public sealed partial class MenuIconLayoutTests
         Assert.Equal(isChecked, row.IsChecked);
         Assert.Equal(key, MenuIcons.KeyOf(row));
         AssertChip(row, isChecked, key != null);
-        if (row.Icon is Border icon) Assert.False(icon.IsEffectivelyVisible);
         AssertAt(48, LabelOf(row), row);
         var peer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(row));
         Assert.Equal(isChecked ? ToggleState.On : ToggleState.Off, peer.GetProvider<IToggleProvider>()!.ToggleState);
@@ -435,8 +440,8 @@ public sealed partial class MenuIconLayoutTests
         Assert.InRange(chip.Bounds.Width, 23.25, 24.75);
         Assert.InRange(chip.Bounds.Height, 23.25, 24.75);
         Assert.Equal(isChecked, chip.IsChecked);
-        Assert.Equal(hasIcon && chip.ToggleType == MenuItemToggleType.None, chip.ShowIcon);
-        Assert.Equal(isChecked && chip.ToggleType != MenuItemToggleType.None, Part<Border>(row, "PART_CheckBar").IsEffectivelyVisible);
+        Assert.Equal(hasIcon && chip.ToggleType == MenuItemToggleType.None, Part<Viewbox>(chip, "PART_ChoiceIcon").IsEffectivelyVisible);
+        Assert.Equal(isChecked && chip.ToggleType != MenuItemToggleType.None, Part<Border>(chip, "PART_CheckBar").IsEffectivelyVisible);
         Assert.Null(chip.Background);
         Assert.Null(chip.BorderBrush);
         return chip;

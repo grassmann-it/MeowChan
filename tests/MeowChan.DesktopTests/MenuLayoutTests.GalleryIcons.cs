@@ -5,6 +5,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -111,6 +112,7 @@ public sealed partial class MenuIconLayoutTests
             var repeatEntry = Assert.IsType<GalleryViewer.OverflowItem>(repeat.Tag);
             Assert.Contains(repeatEntry.Label.Text!, Assert.IsType<string>(ToolTip.GetTip(repeat)));
             AssertAt(48, repeatEntry.Label, repeat);
+            AssertShortcut(repeat, repeatEntry.Label, repeatEntry.Gesture);
             TextBlock playback = ById<TextBlock>(menu, "GalleryMenuPlayback");
             TextBlock view = ById<TextBlock>(menu, "GalleryMenuView");
             AssertAt(16, playback, menu);
@@ -238,15 +240,15 @@ public sealed partial class MenuIconLayoutTests
                 };
                 Assert.Equal(expected, entry.IconKey);
                 var icon = Assert.IsType<Border>(entry.Icon.Content);
-                if (entry.Icon.ShowIcon)
+                var iconPart = Part<Viewbox>(entry.Icon, "PART_ChoiceIcon");
+                bool showsActionIcon = entry.Icon.ToggleType == MenuItemToggleType.None;
+                Assert.Equal(showsActionIcon, iconPart.IsEffectivelyVisible);
+                Assert.Equal(!showsActionIcon && entry.Icon.IsChecked, Part<Border>(entry.Icon, "PART_CheckBar").IsEffectivelyVisible);
+                if (showsActionIcon)
                 {
+                    Assert.True(iconPart.IsVisualAncestorOf(icon));
                     AssertMask(row, icon, expected);
                     AssertBefore(icon, entry.Label, row, 8);
-                }
-                else
-                {
-                    Assert.False(icon.IsEffectivelyVisible);
-                    Assert.Equal(entry.Icon.IsChecked, Part<Border>(row, "PART_CheckBar").IsEffectivelyVisible);
                 }
                 Assert.Equal(new PixelSize(48, 48), CommandBindings.IconMask(expected).PixelSize);
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(row)), entry.Id);
@@ -329,12 +331,18 @@ public sealed partial class MenuIconLayoutTests
         await using var viewer = new GalleryViewer();
         viewer.ApplyWorkView(WorkView.Advanced);
         viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false));
-        WithWindow(viewer, _ =>
+        WithWindow(viewer, window =>
         {
             Button layout = viewer.LayoutButton;
             var anchorIcon = Assert.IsType<Border>(Assert.IsType<GalleryToolbarActionContent>(layout.Content).Icon);
             AssertMask(layout, anchorIcon, CommandCatalog.Get(GalleryLayoutMenu.OpenCommandId).Icon);
-            Assert.False(layout.Focusable);
+            Assert.True(layout.Focusable && layout.IsTabStop);
+            Button sidePanel = Assert.Single(viewer.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "GalleryToggleContext" && button.IsEffectivelyVisible);
+            Assert.True(sidePanel.Focus(NavigationMethod.Tab));
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.Same(layout, Focused(viewer));
             BooruResultActionsTests.Click(layout);
             Assert.True(viewer.IsLayoutMenuOpen);
 
