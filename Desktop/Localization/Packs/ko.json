@@ -8369,6 +8369,12 @@
     "startup.splash.hint.dragDrop": "1.2.0 새 기능: 링크, 파일, 폴더를 MeowChan으로 바로 끌어다 놓을 수 있습니다.",
     "startup.splash.hint.markDelete": "1.2.0 새 기능: 저장된 파일에 삭제 예정 표시를 남기고 나중에 검토할 수 있습니다.",
     "startup.splash.hint.whatsNew": "팁: 정보 → 이 버전의 새로운 기능에서 오프라인 릴리스 노트를 볼 수 있습니다.",
-    "startup.splash.hint.notifications": "1.2.0 새 기능: 설정에서 방해 금지 시간이 있는 백그라운드 알림을 켤 수 있습니다."
+    "startup.splash.hint.notifications": "1.2.0 새 기능: 설정에서 방해 금지 시간이 있는 백그라운드 알림을 켤 수 있습니다.",
+    "warmstart.cacheLimit": "빠른 시작 파일",
+    "warmstart.cacheLimitHint": "프로필별 디스크 공간입니다. 기본값은 {0} MiB이며 범위는 {1}~{2} MiB입니다. 0으로 설정하면 캐시를 비우고 끕니다.",
+    "warmstart.sectionLimit": "페이지별 빠른 시작 데이터",
+    "warmstart.sectionLimitHint": "페이지 하나에 저장하는 데이터의 최대 크기입니다. 기본값은 {0} KiB이며 범위는 {1}~{2} KiB입니다.",
+    "warmstart.memoryLimit": "메모리에 있는 빠른 시작 모델",
+    "warmstart.memoryLimitHint": "프로필별 빠른 시작 모델에 사용하는 메모리입니다. 기본값은 {0} MiB이며 범위는 {1}~{2} MiB입니다."
   }
 }

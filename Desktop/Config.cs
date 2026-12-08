@@ -1556,6 +1556,9 @@ namespace MeowChan
             QuickTagFilenameTokens = Math.Clamp(QuickTagFilenameTokens, QuickTagFilenameTokensMinimum, QuickTagFilenameTokensMaximum);
             QuickTagSourceTagsPerMedium = Math.Clamp(QuickTagSourceTagsPerMedium, QuickTagSourceTagsPerMediumMinimum, QuickTagSourceTagsPerMediumMaximum);
             QuickTagMarkedMediaLimit = Math.Clamp(QuickTagMarkedMediaLimit, QuickTagMarkedMediaLimitMinimum, QuickTagMarkedMediaLimitMaximum);
+            WarmstartCacheLimitMiB = Math.Clamp(WarmstartCacheLimitMiB, WarmstartCacheLimitMiBMinimum, WarmstartCacheLimitMiBMaximum);
+            WarmstartSectionLimitKiB = Math.Clamp(WarmstartSectionLimitKiB, WarmstartSectionLimitKiBMinimum, WarmstartSectionLimitKiBMaximum);
+            WarmstartMemoryLimitMiB = Math.Clamp(WarmstartMemoryLimitMiB, WarmstartMemoryLimitMiBMinimum, WarmstartMemoryLimitMiBMaximum);
             VideoScrubCacheLimitMiB = Math.Clamp(VideoScrubCacheLimitMiB, VideoScrubCacheLimitMiBMinimum, VideoScrubCacheLimitMiBMaximum);
             ArchiveTagFilterTagsPerList = Math.Clamp(ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListMinimum, ArchiveTagFilterTagsPerListMaximum);
             UrlTextExportLimitMiB = Math.Clamp(UrlTextExportLimitMiB, UrlTextExportLimitMiBMinimum, UrlTextExportLimitMiBMaximum);
@@ -2626,6 +2629,12 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ExportConfirmGiB), "ExportConfirmGiB is outside its supported range (" + ExportConfirmGiBMinimum + " to " + ExportConfirmGiBMaximum + ").");
             if (PosterCacheLimitMiB is < PosterCacheLimitMiBMinimum or > PosterCacheLimitMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PosterCacheLimitMiB), "PosterCacheLimitMiB is outside its supported range (" + PosterCacheLimitMiBMinimum + " to " + PosterCacheLimitMiBMaximum + ").");
+            if (WarmstartCacheLimitMiB is < WarmstartCacheLimitMiBMinimum or > WarmstartCacheLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartCacheLimitMiB));
+            if (WarmstartSectionLimitKiB is < WarmstartSectionLimitKiBMinimum or > WarmstartSectionLimitKiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartSectionLimitKiB));
+            if (WarmstartMemoryLimitMiB is < WarmstartMemoryLimitMiBMinimum or > WarmstartMemoryLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartMemoryLimitMiB));
             if (VideoScrubCacheLimitMiB is < VideoScrubCacheLimitMiBMinimum or > VideoScrubCacheLimitMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(VideoScrubCacheLimitMiB), "VideoScrubCacheLimitMiB is outside its supported range (" + VideoScrubCacheLimitMiBMinimum + " to " + VideoScrubCacheLimitMiBMaximum + ").");
             if (PosterCacheFileLimit is < PosterCacheFileLimitMinimum or > PosterCacheFileLimitMaximum)

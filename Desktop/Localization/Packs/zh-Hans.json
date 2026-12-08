@@ -8369,6 +8369,12 @@
     "startup.splash.hint.dragDrop": "1.2.0 新功能：可将链接、文件和文件夹直接拖放到 MeowChan。",
     "startup.splash.hint.markDelete": "1.2.0 新功能：可为已保存文件标记待删除，稍后统一核对。",
     "startup.splash.hint.whatsNew": "提示：在关于 → 此版本的新功能中可随时离线查看更新说明。",
-    "startup.splash.hint.notifications": "1.2.0 新功能：可在设置中启用后台通知与可选免打扰时段。"
+    "startup.splash.hint.notifications": "1.2.0 新功能：可在设置中启用后台通知与可选免打扰时段。",
+    "warmstart.cacheLimit": "快速启动文件",
+    "warmstart.cacheLimitHint": "每个配置文件可用的磁盘空间。默认值为 {0} MiB，范围为 {1}–{2} MiB。设为 0 可清空并关闭缓存。",
+    "warmstart.sectionLimit": "每页快速启动数据",
+    "warmstart.sectionLimitHint": "单个页面所保存数据的最大大小。默认值为 {0} KiB，范围为 {1}–{2} KiB。",
+    "warmstart.memoryLimit": "内存中的快速启动模型",
+    "warmstart.memoryLimitHint": "每个配置文件用于快速启动模型的内存。默认值为 {0} MiB，范围为 {1}–{2} MiB。"
   }
 }

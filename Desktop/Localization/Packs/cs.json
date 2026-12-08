@@ -8590,6 +8590,12 @@
     "startup.splash.hint.dragDrop": "Novinka v 1.2.0: Přetáhněte odkazy, soubory a složky přímo do MeowChan.",
     "startup.splash.hint.markDelete": "Novinka v 1.2.0: Označte uložené soubory ke smazání a zkontrolujte je později.",
     "startup.splash.hint.whatsNew": "Tip: V nabídce O aplikaci → Co je nového najdete poznámky k vydání offline.",
-    "startup.splash.hint.notifications": "Novinka v 1.2.0: Oznámení na pozadí s volitelnými hodinami klidu v Nastavení."
+    "startup.splash.hint.notifications": "Novinka v 1.2.0: Oznámení na pozadí s volitelnými hodinami klidu v Nastavení.",
+    "warmstart.cacheLimit": "Soubory pro rychlý start",
+    "warmstart.cacheLimitHint": "Místo na disku pro jeden profil. Výchozí hodnota {0} MiB. Rozsah {1}–{2} MiB. Hodnota 0 vymaže a vypne mezipaměť.",
+    "warmstart.sectionLimit": "Data pro rychlý start na stránku",
+    "warmstart.sectionLimitHint": "Maximální velikost uložených dat pro jednu stránku. Výchozí hodnota {0} KiB. Rozsah {1}–{2} KiB.",
+    "warmstart.memoryLimit": "Modely pro rychlý start v paměti",
+    "warmstart.memoryLimitHint": "Paměť pro modely rychlého startu na jeden profil. Výchozí hodnota {0} MiB. Rozsah {1}–{2} MiB."
   }
 }

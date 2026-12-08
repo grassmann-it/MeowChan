@@ -8369,6 +8369,12 @@
     "startup.splash.hint.dragDrop": "1.2.0の新機能: リンク・ファイル・フォルダーをMeowChanへ直接ドラッグ＆ドロップできます。",
     "startup.splash.hint.markDelete": "1.2.0の新機能: 保存済みファイルに削除予定マークを付けて後から確認できます。",
     "startup.splash.hint.whatsNew": "ヒント: 情報 → このバージョンの新機能から変更履歴をオフラインで読めます。",
-    "startup.splash.hint.notifications": "1.2.0の新機能: 設定から通知の静音時間付きバックグラウンド通知を利用できます。"
+    "startup.splash.hint.notifications": "1.2.0の新機能: 設定から通知の静音時間付きバックグラウンド通知を利用できます。",
+    "warmstart.cacheLimit": "高速起動用ファイル",
+    "warmstart.cacheLimitHint": "プロファイルごとのディスク使用量です。既定値は {0} MiB、範囲は {1}～{2} MiB です。0 に設定するとキャッシュを消去して無効にします。",
+    "warmstart.sectionLimit": "ページごとの高速起動用データ",
+    "warmstart.sectionLimitHint": "1 ページ分の保存データの最大サイズです。既定値は {0} KiB、範囲は {1}～{2} KiB です。",
+    "warmstart.memoryLimit": "高速起動用モデルのメモリ",
+    "warmstart.memoryLimitHint": "プロファイルごとに高速起動用モデルが使用するメモリです。既定値は {0} MiB、範囲は {1}～{2} MiB です。"
   }
 }

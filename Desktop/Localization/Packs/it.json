@@ -8517,6 +8517,12 @@
     "startup.splash.hint.dragDrop": "Novità in 1.2.0: trascina link, file e cartelle direttamente in MeowChan.",
     "startup.splash.hint.markDelete": "Novità in 1.2.0: contrassegna i file salvati per l’eliminazione e rivedili in seguito.",
     "startup.splash.hint.whatsNew": "Suggerimento: apri Informazioni → Novità di questa versione per le note offline.",
-    "startup.splash.hint.notifications": "Novità in 1.2.0: notifiche in background con ore di silenzio opzionali in Impostazioni."
+    "startup.splash.hint.notifications": "Novità in 1.2.0: notifiche in background con ore di silenzio opzionali in Impostazioni.",
+    "warmstart.cacheLimit": "File di avvio rapido",
+    "warmstart.cacheLimitHint": "Spazio su disco per profilo. Valore predefinito di {0} MiB. Intervallo da {1} a {2} MiB. Imposta 0 per svuotare e disattivare la cache.",
+    "warmstart.sectionLimit": "Dati di avvio rapido per pagina",
+    "warmstart.sectionLimitHint": "Dimensione massima dei dati salvati per una pagina. Valore predefinito di {0} KiB. Intervallo da {1} a {2} KiB.",
+    "warmstart.memoryLimit": "Modelli di avvio rapido in memoria",
+    "warmstart.memoryLimitHint": "Memoria per i modelli di avvio rapido per profilo. Valore predefinito di {0} MiB. Intervallo da {1} a {2} MiB."
   }
 }
