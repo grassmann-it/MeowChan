@@ -255,7 +255,10 @@ internal sealed partial class GalleryViewer
                 if (focusContent) _tagSurface?.FocusFieldWithoutScrolling();
                 return;
             }
-            RequestTags(); // the owner opens the tag panel into the Tags slot (ShowTagPanel)
+            if (_taggingOwner is { } owner && !_detailsPending && CanOpenTagPanel)
+                ShowTagPanel(owner, focusField: focusContent);
+            else
+                RequestTags(); // the owner opens the tag panel into the Tags slot (ShowTagPanel)
             if (_tagSurface is { } surface)
             {
                 surface.FocusOnAttach = focusContent;

@@ -497,7 +497,7 @@ internal static class TaggingPageChecks
             CheckHeaderGeometry(tagging, 1, "1920 DIP");
             CheckViewActions(tagging);
             Require(Math.Abs(bar.Bounds.Width - 360) <= 1 && bar.Bounds.Width > trackAt1280 + 1,
-                "The progress track did not grow to 360 DIP at 1920.");
+                $"The progress track did not grow to 360 DIP at 1920 (rendered {bar.Bounds.Width} DIP, 1280 rendered {trackAt1280} DIP).");
             Require(InlineQueueActions(tagging).Count() == 3 && !tagging.SelectionMoreButton.IsEffectivelyVisible,
                 "The wide header still puts queue actions in More.");
             Require(InlineQueueActions(tagging).All(button => button.Content is IconLabel { ShowLabel: true }),

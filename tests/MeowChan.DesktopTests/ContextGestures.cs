@@ -55,6 +55,19 @@ internal static class ContextGestures
         Settle(root);
     }
 
+    internal static Point MenuItemPointer(MenuItem item, TopLevel root)
+    {
+        item.BringIntoView();
+        Settle(root);
+        Rect visible = PopupContentAssertions.VisibleBounds(item, root);
+        Assert.True(visible.Width > 0 && visible.Height > 0, $"The menu item {item.Name ?? item.Header} has no visible hit area.");
+        Point point = visible.Center;
+        Visual? hit = root.InputHitTest(point) as Visual;
+        Assert.True(hit is not null && hit.GetSelfAndVisualAncestors().Contains(item),
+            $"The menu item {item.Name ?? item.Header} at {point} was not hit-tested (hit {hit?.GetType().Name ?? "null"}).");
+        return point;
+    }
+
     private static void ClickAt(TopLevel root, Point position, MouseButton button, RawInputModifiers modifiers)
     {
         root.MouseDown(position, button, modifiers);

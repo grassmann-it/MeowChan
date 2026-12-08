@@ -19,6 +19,7 @@ public sealed class SettingsTransferTests
         nameof(Config.WorkViewNoticePending), nameof(Config.WhatsNewSeenVersion), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
         nameof(Config.BooruMd5BatchEnabled),
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
+        nameof(Config.LastInspectorTab), nameof(Config.LastWatcherInspectorTab),
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),

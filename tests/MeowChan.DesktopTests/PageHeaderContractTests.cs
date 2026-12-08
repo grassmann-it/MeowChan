@@ -445,7 +445,10 @@ public sealed class PageHeaderContractTests
             Assert.Equal(50d, track.Value);
             Assert.Equal("1/2", page.ProgressText.Text);
             Rect trackBounds = BoundsWithin(track, progress), countBounds = BoundsWithin(page.ProgressText, progress);
-            Assert.InRange(trackBounds.Width, TaggingHeaderSettings.ProgressTrackMin - 1, TaggingHeaderSettings.ProgressTrackMax + 1);
+            double minimum = width == 640 && (plan.Kind is TaggingHeaderKind.C or TaggingHeaderKind.Wrapped)
+                ? TaggingHeaderSettings.ProgressTrackFloor : TaggingHeaderSettings.ProgressTrackMin;
+            Assert.InRange(trackBounds.Width, minimum - 1, TaggingHeaderSettings.ProgressTrackMax + 1);
+            Assert.InRange(trackBounds.Width, plan.Track - 1, plan.Track + 1);
             Assert.InRange(countBounds.Left - trackBounds.Right, 3, 5);
             AssertTextFits(page.ProgressText, countBounds);
 

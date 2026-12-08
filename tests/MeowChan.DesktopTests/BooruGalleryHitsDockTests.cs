@@ -195,15 +195,17 @@ public sealed class BooruGalleryHitsDockTests
         BooruUiHarness harness = new();
         byte[] preview = BooruUiFixtures.Png(7);
         harness.Previews.OnPreview = _ => preview;
-        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
-            BooruUiFixtures.Page(query, page, true, Enumerable.Range(1, 200)
-                .Select(index => BooruUiFixtures.Post(index.ToString())).ToArray())));
+        harness.Serve(pages: 1, perPage: 1);
         using BooruWorkbenchModel model = new(harness.Services);
         await BooruTestSupport.SearchAsync(model.Search, "cat");
         await BooruTestSupport.SettleAsync(model.Search);
 
-        BooruSearchView page = model.Search.View;
-        // Repeat the fixture data with distinct IDs at the source, so realization must work on a full large page.
+        // Stress the dock with a synthetic view beyond the provider's page limit.
+        BooruSearchView page = model.Search.View with
+        {
+            Rows = [.. Enumerable.Range(1, 200).Select(index => new BooruResultRowView(
+                BooruUiFixtures.Post(index.ToString()), Preview: BooruPreviewState.Ready, PreviewBytes: preview))]
+        };
         Assert.Equal(200, page.VisibleRows.Length);
         BooruPreviewTreatment policy = BooruPreviewTreatment.Show;
         using BooruGalleryHitsDock dock = new() { Treatment = _ => policy, Width = 360, Height = 240 };

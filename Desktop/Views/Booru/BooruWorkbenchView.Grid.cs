@@ -342,6 +342,7 @@ internal sealed partial class BooruWorkbenchView
         // Row 2 has no budget for the tile size: it is chosen in the view segments' context menu (booru-design-final 3.1).
         _sizeGroup.IsVisible = false;
         // A fixed gutter keeps the viewport width stable when square rows cross the scrolling threshold.
+        _resultScroll.Classes.Set("booru-grid-gutter", _resultView == BooruResultView.Grid);
         _resultScroll.AllowAutoHide = _resultView != BooruResultView.Grid;
         _resultScroll.VerticalScrollBarVisibility = _resultView switch
         {

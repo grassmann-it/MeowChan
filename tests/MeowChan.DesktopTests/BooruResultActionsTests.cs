@@ -325,7 +325,7 @@ public sealed class BooruResultActionsTests
         ContextMenu watcherMenu = Assert.IsType<ContextMenu>(watcherCard.ContextMenu);
         Assert.True(watcherMenu.IsOpen);
         PopupContentAssertions.Rendered(watcherMenu, "Booru watcher actions");
-        Assert.Equal("watcher_query", AutomationProperties.GetName(watcherMenu));
+        Assert.Equal(Texts.T("plugins.actions") + " · watcher_query", AutomationProperties.GetName(watcherMenu));
         MenuItem oldCopy = Item(watcherMenu, BooruWorkbenchView.MenuCopyLink);
         MenuItem oldRestart = Item(watcherMenu, BooruWorkbenchView.MenuRestart);
         Assert.True(oldRestart.IsEnabled);
@@ -458,20 +458,8 @@ public sealed class BooruResultActionsTests
     {
         TopLevel root = TopLevel.GetTopLevel(control)!;
         root.UpdateLayout();
-        if (control is MenuItem)
-        {
-            control.BringIntoView();
-            Dispatcher.UIThread.RunJobs();
-            root.UpdateLayout();
-        }
-        Point point = Bounds(control, root).Center;
         Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0);
-        if (control is MenuItem)
-        {
-            Visual? hit = root.InputHitTest(point) as Visual;
-            Assert.True(hit is not null && hit.GetSelfAndVisualAncestors().Contains(control),
-                $"MenuItem {AutomationProperties.GetAutomationId(control) ?? control.Name} at {point} was not hit-tested (hit {hit?.GetType().Name ?? "null"}).");
-        }
+        Point point = control is MenuItem item ? ContextGestures.MenuItemPointer(item, root) : Bounds(control, root).Center;
         root.MouseDown(point, MouseButton.Left);
         root.MouseUp(point, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();

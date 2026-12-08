@@ -307,6 +307,8 @@ internal sealed partial class BooruWorkbenchView
         _cursorPostId = postId;
         SetResultView(BooruResultView.Gallery, save: false);
         ShowInGallery(_model.Search.View, requestSample: true);
+        if (_mediaSidebar.IsVisible) QueueSidebarRefresh();
+        _galleryHitsDock.FollowCurrent();
         return true;
     }
 

@@ -430,6 +430,8 @@ internal static partial class BooruWorkbenchChecks
     {
         string language = Texts.Language;
         double width = window.Width;
+        string? cursor = page.View.CursorPostId;
+        string firstPost = Cards(page, "BooruResult:")[0].Name!["BooruResult:".Length..];
         try
         {
             foreach (string code in new[] { "en", "ru" })
@@ -462,10 +464,11 @@ internal static partial class BooruWorkbenchChecks
         {
             Texts.SetLanguage(language);
             page.View.RestoreMediaSidebar(open: false);
+            page.View.OpenGallery(cursor ?? firstPost);
             page.View.SetResultView(BooruResultView.List, save: false);
-            page.View.SetCursor(null);
             window.Width = width;
             await SettleAsync(window);
+            page.View.SetCursor(cursor);
         }
     }
 

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.VisualTree;
 
@@ -47,15 +48,21 @@ internal static class PopupContentAssertions
 
     private static bool Visible(Visual visual, TopLevel root, double minimum)
     {
-        if (!visual.IsEffectivelyVisible || visual.TranslatePoint(default, root) is not { } origin) return false;
+        Rect bounds = VisibleBounds(visual, root);
+        return bounds.Width > minimum && bounds.Height > minimum;
+    }
+
+    internal static Rect VisibleBounds(Visual visual, TopLevel root)
+    {
+        if (!visual.IsEffectivelyVisible || visual.TranslatePoint(default, root) is not { } origin) return default;
         Rect bounds = new Rect(origin, visual.Bounds.Size).Intersect(new Rect(root.ClientSize));
         foreach (Visual ancestor in visual.GetSelfAndVisualAncestors())
         {
-            if (ancestor.Opacity == 0) return false;
-            if (ancestor.ClipToBounds && ancestor.TranslatePoint(default, root) is { } clip)
+            if (ancestor.Opacity == 0) return default;
+            if ((ancestor.ClipToBounds || ancestor is ScrollContentPresenter) && ancestor.TranslatePoint(default, root) is { } clip)
                 bounds = bounds.Intersect(new Rect(clip, ancestor.Bounds.Size));
         }
-        return bounds.Width > minimum && bounds.Height > minimum;
+        return bounds;
     }
 
     private static IEnumerable<Popup> Popups(IEnumerable<Popup> popups)

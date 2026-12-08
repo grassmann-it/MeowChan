@@ -214,9 +214,12 @@ internal static class ClipboardMonitorChecks
         await Program.WaitUntilAsync(() => f.Transport.Requests.Count == 2);
         Require(f.Shell.UrlList.Select(row => row.Url).Order(StringComparer.Ordinal)
             .SequenceEqual(new[] { First, Second }, StringComparer.Ordinal), "Enter did not admit exactly the displayed frozen list.");
-        Require(f.Transport.Requests.Order(StringComparer.Ordinal).SequenceEqual(new[] { First, Second }, StringComparer.Ordinal)
-            && f.Clipboard.Reads == reads && !f.Panel.IsVisible && f.Session.GetThreadWorkSnapshots().Count == 2,
-            "Confirmation reread clipboard, started wrong work or retained banner.");
+        Require(f.Transport.Requests.Order(StringComparer.Ordinal).SequenceEqual(new[] { First, Second }, StringComparer.Ordinal),
+            "Confirmation requested a URL outside the frozen offer.");
+        Require(f.Clipboard.Reads == reads, $"Confirmation read the clipboard again (before {reads}, after {f.Clipboard.Reads}).");
+        Require(!f.Panel.IsVisible, "Confirmation retained the banner.");
+        await Program.WaitUntilAsync(() => f.Session.GetThreadWorkSnapshots().Count == 2,
+            () => $"Expected two work snapshots, got {f.Session.GetThreadWorkSnapshots().Count}.");
         await f.PollAsync();
         await f.RequireBannerAsync(Newer);
         f.Clipboard.Text = First + "\n" + Second;

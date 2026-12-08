@@ -739,19 +739,8 @@ public sealed class BooruSearchOverflowTests
     {
         TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
         root.UpdateLayout();
-        if (control is MenuItem)
-        {
-            control.BringIntoView();
-            Settle(window);
-            root.UpdateLayout();
-        }
-        Point center = control.TranslatePoint(new Rect(control.Bounds.Size).Center, root)!.Value;
-        if (control is MenuItem)
-        {
-            Visual? hit = root.InputHitTest(center) as Visual;
-            Assert.True(hit is not null && hit.GetSelfAndVisualAncestors().Contains(control),
-                $"MenuItem {AutomationProperties.GetAutomationId(control) ?? control.Name} at {center} was not hit-tested (hit {hit?.GetType().Name ?? "null"}).");
-        }
+        Point center = control is MenuItem item ? ContextGestures.MenuItemPointer(item, root)
+            : control.TranslatePoint(new Rect(control.Bounds.Size).Center, root)!.Value;
         root.MouseMove(center);
         root.MouseDown(center, MouseButton.Left);
         root.MouseUp(center, MouseButton.Left);

@@ -333,7 +333,7 @@ public sealed class NarrowContentLayoutTests
             BooruComponentDispatcher.Wait(host.StartAsync());
             TagQueueItem item = TaggingLayoutRhythmTests.Item();
             BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync([item]));
-            string longGroup = "Very Long Group Name That Must Trim Inside Its Bounded Filter Field";
+            string longGroup = new('W', host.Config.TagQueueGroupNameLimit);
             BooruComponentDispatcher.Wait(host.CreateTagQueueGroupAsync(longGroup, [item.Key]));
             page = new TaggingPage(host);
             page.RestorePanelEnabled(false);
