@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -144,7 +145,7 @@ public partial class MainWindow
     {
         if (text.Length == 0) return 0;
         var typeface = new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch);
-        using TextLayout layout = new(text, typeface, block.FontSize, textWrapping: TextWrapping.NoWrap,
+        using TextLayout layout = new(text, typeface, block.FontSize, foreground: null, textWrapping: TextWrapping.NoWrap,
             flowDirection: block.FlowDirection, letterSpacing: block.LetterSpacing, fontFeatures: block.FontFeatures);
         return Math.Ceiling(layout.Width);
     }

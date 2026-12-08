@@ -968,7 +968,7 @@
     "media.toolbar.booruTip": "打开 Booru，不更改媒体库，也不发送请求。",
     "nav.booru": "Booru",
     "command.navigation.booru": "Booru",
-    "command.navigation.booru.tip": "搜索 Danbooru 并管理监视中的搜索",
+    "command.navigation.booru.tip": "搜索 Booru 来源并管理监视中的搜索",
     "workview.page.booru": "Booru",
     "workview.booru.show": "显示 Booru",
     "workview.booru.showHint": "显示或隐藏 Booru 页面及操作。来源、关注器和下载会继续运行。",

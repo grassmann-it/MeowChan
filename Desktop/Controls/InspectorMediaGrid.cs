@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -240,7 +239,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             return;
         }
         GalleryEntry entry = (GalleryEntry)_entries[index];
-        string fileName = entry.Asset.OriginalFileName ?? Path.GetFileName(entry.Asset.Path);
+        string fileName = entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path);
         string label = Texts.T(entry.Kind == SavedMediaKind.Video ? "detail.videoTile" : "detail.imageTile", index + 1, _entries.Count, fileName);
         AutomationProperties.SetName(container, label);
         string? previewHint = _allowsLargePreview != null && entry.Kind == SavedMediaKind.Image

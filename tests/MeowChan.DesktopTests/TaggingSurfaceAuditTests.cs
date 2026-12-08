@@ -193,7 +193,8 @@ public sealed class TaggingSurfaceAuditTests : IDisposable
             () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
             (name, subject, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, [subject], null, token)),
             (id, subject, assigned, token) => Task.FromResult(store.SetMediaSubjects(id, [subject], assigned, null, token)));
-        QuickTagPopover popover = QuickTagPopover.Create(new Border(), new QuickTagSession(QuickTagTarget.For(session)), "x",
+        using QuickTagSession quickTags = new(QuickTagTarget.For(session));
+        QuickTagPopover popover = QuickTagPopover.Create(new Border(), quickTags, "x",
             new QuickTagPopoverOptions { RestoreFocus = false, Decision = host.Make() });
         try { test(popover); }
         finally { popover.Close(); }

@@ -13,6 +13,7 @@ using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Http;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Compilation;
@@ -152,10 +153,10 @@ public sealed class SourceMaturityUpgradeTests
 
         // Starts #2 and #3: zero profile writes, identical bindings, identical effective switches,
         // consistent URL entry points, and readable local data across both restarts.
+        using DesktopPluginFixtures restartTransport = new() { RejectAll = true };
         for (int restart = 0; restart < 2; restart++)
         {
-            using DesktopPluginFixtures offline = new() { RejectAll = true };
-            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, offline);
+            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, restartTransport);
 
             AssertExistingProfileDefaults(host);
             Assert.False(host.Plugins!.SiteSwitches.UsesBundledDefaults);
@@ -212,7 +213,7 @@ public sealed class SourceMaturityUpgradeTests
                 "only existing-profile default Boorus active");
 
             await AssertLocalDataReadableAsync(host, local);
-            Assert.Empty(offline.Requests);
+            Assert.Empty(restartTransport.Requests);
             await StopAndDisposeAsync(host);
 
             // Byte-for-byte zero profile writes across settled restarts.
@@ -270,10 +271,10 @@ public sealed class SourceMaturityUpgradeTests
         byte[] switchBytesAfterSetup = await File.ReadAllBytesAsync(switchPath);
         byte[] pluginStateAfterSetup = await File.ReadAllBytesAsync(pluginStatePath);
 
+        using DesktopPluginFixtures restartTransport = new() { RejectAll = true };
         for (int restart = 0; restart < 2; restart++)
         {
-            using DesktopPluginFixtures offline = new() { RejectAll = true };
-            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, offline);
+            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, restartTransport);
             Assert.False(host.Config.FirstRunSetupPending);
             Assert.True(host.Plugins!.SiteSwitches.UsesBundledDefaults);
 
@@ -295,7 +296,7 @@ public sealed class SourceMaturityUpgradeTests
             Assert.Null(host.FindDisabledSourceForUrl("https://e621.net/posts/42"));
             Assert.Null(host.FindDisabledSourceForUrl("https://sushigirl.cafe/demo/res/123.html"));
 
-            Assert.Empty(offline.Requests);
+            Assert.Empty(restartTransport.Requests);
             await StopAndDisposeAsync(host);
 
             Assert.Equal(switchBytesAfterSetup, await File.ReadAllBytesAsync(switchPath));
@@ -669,10 +670,10 @@ public sealed class SourceMaturityUpgradeTests
             ("meowchan.source.zzzchan", "zzzchan", true));
 
         byte[]? retiredSwitchBytes = null;
+        using DesktopPluginFixtures restartTransport = new() { RejectAll = true };
         for (int start = 0; start < 2; start++)
         {
-            using DesktopPluginFixtures offline = new() { RejectAll = true };
-            await using DesktopSessionHost host = await StartOfflineHostAsync(legacyProfile, offline);
+            await using DesktopSessionHost host = await StartOfflineHostAsync(legacyProfile, restartTransport);
             PluginSession plugins = host.Plugins!;
             PluginProfileSnapshot state = await plugins.ProfileStore.ReadAsync();
 
@@ -682,7 +683,7 @@ public sealed class SourceMaturityUpgradeTests
             AssertChanAdapter(plugins, "zzzchan", enabled: true, PluginSourceUnavailableReason.None);
             Assert.Equal(plugins.Sources.Count, plugins.Sources.Select(s => s.Name).Distinct(StringComparer.Ordinal).Count());
 
-            Assert.Empty(offline.Requests);
+            Assert.Empty(restartTransport.Requests);
             await StopAndDisposeAsync(host);
 
             string legacySwitchPath = Path.Combine(legacyProfile, ChanSiteSwitches.FileName);
@@ -853,10 +854,10 @@ public sealed class SourceMaturityUpgradeTests
         string[] familyChanSites = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan", "zzzchan"];
         string[] switchedBoorus = ["danbooru", "aibooru", "e621", "e926", "konachan", "yandere", "safebooruorg", "gelbooru", "derpibooru"];
 
+        using DesktopPluginFixtures restartTransport = new() { RejectAll = true };
         for (int restart = 0; restart < 2; restart++)
         {
-            using DesktopPluginFixtures offline = new() { RejectAll = true };
-            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, offline);
+            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, restartTransport);
             PluginSession plugins = host.Plugins!;
 
             Assert.True(plugins.SiteSwitches.IsUnreadable);
@@ -883,7 +884,7 @@ public sealed class SourceMaturityUpgradeTests
 
             // All local data remain readable even while switches are unreadable.
             await AssertLocalDataReadableAsync(host, local);
-            Assert.Empty(offline.Requests);
+            Assert.Empty(restartTransport.Requests);
             await StopAndDisposeAsync(host);
             Assert.Equal(corruptBytes, await File.ReadAllBytesAsync(switchPath));
         }
@@ -1007,10 +1008,10 @@ public sealed class SourceMaturityUpgradeTests
 
             // Edit the local fork in place: even with acceptBundledPlugins=true it must stop with InstalledBuildChanged.
             await File.WriteAllTextAsync(forkFile, template.Replace("__REVISION_NOTE__", "v2", StringComparison.Ordinal), Utf8NoBom);
+            using DesktopPluginFixtures restartTransport = new() { RejectAll = true };
             foreach (bool acceptBundled in new[] { true, false })
             {
-                using DesktopPluginFixtures offline = new() { RejectAll = true };
-                await using DesktopSessionHost host = await StartOfflineHostAsync(forkProfile, offline, acceptBundledPlugins: acceptBundled);
+                await using DesktopSessionHost host = await StartOfflineHostAsync(forkProfile, restartTransport, acceptBundledPlugins: acceptBundled);
                 PluginProfileSnapshot state = await host.Plugins!.ProfileStore.ReadAsync();
                 PluginActivationSnapshot fork = UpgradeProfileFixtureSupport.Plugin(state, "fixture.local.maturityfork");
                 Assert.Null(fork.Active);
@@ -1020,7 +1021,7 @@ public sealed class SourceMaturityUpgradeTests
                 DownloadLinkResolution?[] links = await host.ReadDownloadLinkTargetsAsync(
                     ["https://maturityfork.invalid/demo/res/123.html"], CancellationToken.None);
                 Assert.Equal(DownloadLinkState.Unsupported, links[0]!.State);
-                Assert.Empty(offline.Requests);
+                Assert.Empty(restartTransport.Requests);
                 await StopAndDisposeAsync(host);
             }
         }
@@ -1128,10 +1129,10 @@ public sealed class SourceMaturityUpgradeTests
 
         // Starts #2 and #3: verify account/watcher separation, Gelbooru watcher withholding,
         // changed ExecutionRevision confirmation fence, and same-post-ID ("42") isolation.
+        using DesktopPluginFixtures restartTransport = new() { RejectAll = true };
         for (int restart = 0; restart < 2; restart++)
         {
-            using DesktopPluginFixtures offline = new() { RejectAll = true };
-            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, offline, secretStore: secretStore);
+            await using DesktopSessionHost host = await StartOfflineHostAsync(profile, restartTransport, secretStore: secretStore);
             PluginSession plugins = host.Plugins!;
 
             await BooruTestSupport.WaitAsync(() =>
@@ -1139,7 +1140,7 @@ public sealed class SourceMaturityUpgradeTests
                     .All(id => host.ActiveBooruServices.Any(service => service.Search.ProviderId == id)),
                 "enabled Booru workbench services");
 
-            // 1. Account states and Foreground vs Watcher separation (offline via BindOperation).
+            // 1. Account states and Foreground vs Watcher separation (restartTransport via BindOperation).
             IReadOnlyList<BooruAccountManagement> accounts = plugins.GetBooruAccounts();
             BooruAccountManagement danAccount = Assert.Single(accounts, item => item.Source.SourceId == "danbooru");
             BooruAccountManagement aiAccount = Assert.Single(accounts, item => item.Source.SourceId == "aibooru");
@@ -1198,7 +1199,7 @@ public sealed class SourceMaturityUpgradeTests
             // 3. Same post ID "42" under danbooru, aibooru, and konachan stays strictly isolated in
             //    catalog, saved tabs, verified originals, favorites, ratings, labels, and private tags.
             await AssertLocalDataReadableAsync(host, local);
-            Assert.Empty(offline.Requests);
+            Assert.Empty(restartTransport.Requests);
             await StopAndDisposeAsync(host);
         }
 
@@ -1748,7 +1749,7 @@ public sealed class SourceMaturityUpgradeTests
         PrivateTagDefinition tag = Assert.Single(snapshot.Tags, item => item.Name.Display == expectedDisplay);
         PrivateThreadTagAssignment[] assigned = snapshot.ThreadAssignments.Where(item => item.Thread == thread).ToArray();
         PrivateThreadTagAssignment single = Assert.Single(assigned);
-        Assert.Equal(tag.Id, single.TagId);
+        Assert.Equal(tag.Id, (TagId)single.TagId);
     }
 
     private static void AssertExistingProfileDefaults(DesktopSessionHost host)

@@ -181,15 +181,15 @@ public sealed class BundledSourceWordingEvidenceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("meowchan.official.danbooru", "MeowChan.Plugin.Danbooru", "danbooru", SourceWordingMaturity.Experimental)]
-    [InlineData("meowchan.official.moebooru", "MeowChan.Plugin.Moebooru", "konachan", SourceWordingMaturity.Experimental)]
-    [InlineData("meowchan.official.philomena", "MeowChan.Plugin.Philomena", "derpibooru", SourceWordingMaturity.Unclassified)]
-    [InlineData("meowchan.source.vichan", "MeowChan.Plugin.VichanFamily", "sushichan", SourceWordingMaturity.Experimental)]
-    [InlineData("meowchan.source.vichan", "MeowChan.Plugin.VichanFamily", "lainchan", SourceWordingMaturity.Unclassified)]
-    [InlineData("meowchan.source.bbwchan", "MeowChan.Plugin.BbwChan", "bbwchan", SourceWordingMaturity.Experimental)]
-    [InlineData("meowchan.source.sevenchan", "MeowChan.Plugin.SevenChan", "sevenchan", SourceWordingMaturity.Experimental)]
+    [InlineData("meowchan.official.danbooru", "MeowChan.Plugin.Danbooru", "danbooru", true)]
+    [InlineData("meowchan.official.moebooru", "MeowChan.Plugin.Moebooru", "konachan", true)]
+    [InlineData("meowchan.official.philomena", "MeowChan.Plugin.Philomena", "derpibooru", false)]
+    [InlineData("meowchan.source.vichan", "MeowChan.Plugin.VichanFamily", "sushichan", true)]
+    [InlineData("meowchan.source.vichan", "MeowChan.Plugin.VichanFamily", "lainchan", false)]
+    [InlineData("meowchan.source.bbwchan", "MeowChan.Plugin.BbwChan", "bbwchan", true)]
+    [InlineData("meowchan.source.sevenchan", "MeowChan.Plugin.SevenChan", "sevenchan", true)]
     public void StaleOrUnknownRevisionFallsBackToRawSelfDeclaration(
-        string pluginId, string assemblyName, string sourceId, SourceWordingMaturity expectedRawMaturity)
+        string pluginId, string assemblyName, string sourceId, bool rawExperimental)
     {
         PluginDescription description = DeliveredDescription(pluginId, assemblyName);
         SourceWordingClassification classification = Assert.Single(
@@ -197,7 +197,8 @@ public sealed class BundledSourceWordingEvidenceTests : IDisposable
             item => item.SourceId == sourceId);
 
         Assert.Equal(SourceWordingMaintenance.Unknown, classification.Maintenance);
-        Assert.Equal(expectedRawMaturity, classification.Maturity);
+        Assert.Equal(rawExperimental ? SourceWordingMaturity.Experimental : SourceWordingMaturity.Unclassified,
+            classification.Maturity);
         Assert.Null(classification.MaturityHintKey);
     }
 

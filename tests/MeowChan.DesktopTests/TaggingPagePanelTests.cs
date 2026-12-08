@@ -167,8 +167,8 @@ public sealed class TaggingPagePanelTests
         {
             using CancellationTokenRegistration registration = token.Register(() => cancelled.TrySetResult());
             Interlocked.Increment(ref playingRequests);
-            await release.Task.WaitAsync(Deadline);
             // Return the original even after cancellation to exercise the playback publication guard.
+            await release.Task.WaitAsync(Deadline, CancellationToken.None);
             MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, CancellationToken.None);
             returned.TrySetResult();
             return manifest;
