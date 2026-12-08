@@ -206,16 +206,8 @@ internal sealed class BooruTilePanel : Panel
 /// </summary>
 internal sealed partial class BooruWorkbenchView
 {
-    private static readonly IBrush TileCaptionShade = new LinearGradientBrush
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-        GradientStops =
-        {
-            new(Colors.Transparent, 0),
-            new(Color.FromArgb(180, 0, 0, 0), 0.4),
-            new(Color.FromArgb(220, 0, 0, 0), 1)
-        }
-    }.ToImmutable();
+    private const double TileRatingDotSize = 8;
+    private const double TileRatingBadgeSize = 12;
 
     private readonly ThreeWayToggle _viewToggle = new() { Name = "BooruViewToggle" };
     private readonly ToggleButton _sizeSmall = new() { Name = "BooruTileSmall", Classes = { "segment", "segment-first" } };
@@ -558,13 +550,18 @@ internal sealed partial class BooruWorkbenchView
         Panel details = new() { Children = { caption, badges } };
         if (CreateAttribution(post, result) is { IsVisible: true } attribution)
         {
-            // Keep the source link within the picture and above the caption.
-            attribution.VerticalAlignment = VerticalAlignment.Bottom;
-            attribution.Margin = new Thickness(4, 0, 4, 28);
-            attribution.MaxHeight = BooruListLayoutSettings.ActionHeight * 2;
-            attribution.ClipToBounds = true;
-            attribution[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
-            details.Children.Add(attribution);
+            // Keep the source link within the picture and above the caption with a bordered overlay surface.
+            Border attributionHost = new()
+            {
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space32),
+                Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2),
+                MaxHeight = BooruListLayoutSettings.ActionHeight * 2,
+                ClipToBounds = true,
+                Child = attribution
+            };
+            BooruGalleryPanel.ApplyOverlaySurface(attributionHost);
+            details.Children.Add(attributionHost);
         }
         WrapPanel actions = CreateResultViewerActions(result);
         actions.Classes.Add("booru-tile-actions");
@@ -602,20 +599,37 @@ internal sealed partial class BooruWorkbenchView
         TrimTipTextBlock line = new()
         {
             Name = "BooruTileLine:" + post.PostId, Text = BooruTileMetrics.Line(post.PostId, post.Rating, post.Score),
-            Classes = { "workspace-meta", "tnum" }, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center
+            Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim")
         };
         Border dot = new()
         {
-            Name = "BooruTileRatingDot:" + post.PostId, Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5),
-            VerticalAlignment = VerticalAlignment.Center,
+            Name = "BooruTileRatingDot:" + post.PostId,
+            Width = TileRatingDotSize, Height = TileRatingDotSize,
+            CornerRadius = new CornerRadius(TileRatingDotSize / 2),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             [!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating))
+        };
+        // A Raised well keeps dark Light-mode rating inks readable (>= 4.5:1) over the dark media scrim.
+        Border dotWell = new()
+        {
+            Width = TileRatingBadgeSize, Height = TileRatingBadgeSize,
+            CornerRadius = new CornerRadius(TileRatingBadgeSize / 2),
+            BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder"),
+            Child = dot
         };
         Border caption = new()
         {
             Name = "BooruTileCaption:" + post.PostId, Classes = { "booru-tile-caption" },
-            Background = TileCaptionShade, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Bottom,
-            Padding = new Thickness(6, 12, hasLocal ? 28 : 6, 5),
-            Child = new DockPanel { HorizontalSpacing = 5, Children = { dot, line } }
+            IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Bottom,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder"),
+            Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8,
+                hasLocal ? WorkspaceMetrics.Space32 : WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
+            Child = new DockPanel { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dotWell, line } }
         };
         AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);
         return caption;

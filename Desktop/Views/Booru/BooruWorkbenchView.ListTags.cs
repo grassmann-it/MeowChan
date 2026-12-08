@@ -51,6 +51,16 @@ internal sealed partial class BooruWorkbenchView
                 new Setter(ChipOutline.IsDashedProperty, false)
             }
         });
+        tags.Styles.Add(new Style(selector => selector.OfType<Button>().Class(WorkspaceChips.SourceButton).Class(":focus-visible")
+            .Descendant().OfType<ChipOutline>())
+        {
+            Setters =
+            {
+                new Setter(ChipOutline.StrokeProperty, new DynamicResourceExtension("Workspace.FocusRing")),
+                new Setter(ChipOutline.StrokeThicknessProperty, 2d),
+                new Setter(ChipOutline.IsDashedProperty, false)
+            }
+        });
         return tags;
 
         void FocusCard()

@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
@@ -33,6 +34,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     /// <summary>Below this panel height the facts start folded (a display state, never saved) and are capped when opened.</summary>
     internal const double ShortPanelHeight = 480;
     private const int PreviewEdge = 512;
+    private const double RatingDotSize = 8;
     private CancellationTokenSource? _previewDecode;
     internal Task PreviewReady { get; private set; } = Task.CompletedTask;
 
@@ -184,6 +186,25 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _gif = new(_image);
         Name = "BooruMediaSidebar";
         IsVisible = false;
+        Styles.Add(new Style(selector => selector.OfType<Button>().Class(WorkspaceChips.SourceButton).Class(":focus-visible")
+            .Descendant().OfType<ChipOutline>())
+        {
+            Setters =
+            {
+                new Setter(ChipOutline.StrokeProperty, new DynamicResourceExtension("Workspace.FocusRing")),
+                new Setter(ChipOutline.StrokeThicknessProperty, 2d),
+                new Setter(ChipOutline.IsDashedProperty, false)
+            }
+        });
+        Styles.Add(new Style(selector => selector.Is<TopLevel>().Class("high-contrast").Descendant()
+            .OfType<ChipOutline>().Class("chip-source").Class("chip-quiet"))
+        {
+            Setters =
+            {
+                new Setter(ChipOutline.StrokeProperty, new DynamicResourceExtension("Workspace.ControlBorder")),
+                new Setter(ChipOutline.StrokeThicknessProperty, 1d)
+            }
+        });
         Margin = new Thickness(HandleMargin, 0, 0, 0); // the 6 DIP handle and this margin keep the former 8 DIP gap to the hits
         // Header, preview, actions, Info heading and facts, source tag heading and tags.
         RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,*");
@@ -411,7 +432,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             ToolTip.SetTip(value, ratingName);
             Border dot = new()
             {
-                Name = "BooruMediaRatingDot", Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
+                Name = "BooruMediaRatingDot", Width = RatingDotSize, Height = RatingDotSize,
+                CornerRadius = new CornerRadius(RatingDotSize / 2),
                 VerticalAlignment = VerticalAlignment.Center,
                 [!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating))
             };
@@ -713,7 +735,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         bool paired = width - 2 * Inset >= WideSectionWidth;
         if (_facts.Content is MediaFactGrid facts) facts.PairShortFacts = paired;
         if (Tags.Content is BooruSidebarTagGroups groups) groups.PairGroups = paired;
-        double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - Close.Width
+        double closeWidth = double.IsFinite(Close.Width) ? Close.Width : WorkspaceMetrics.InputHeight;
+        double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - closeWidth
             - _title.Margin.Left);
         _title.MaxWidth = titleRoom;
         _title.Text = _postTitle.Length > 0 && new FormattedText(_postTitle, Texts.Culture, _title.FlowDirection,

@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -18,7 +19,6 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal sealed partial class BooruWorkbenchView
 {
-    private const double StageActionSize = 32;
     private readonly Button _galleryMore = new() { Name = "BooruGalleryActions" };
     private readonly ToolbarLabel _downloadLabel = new("download-cloud");
     private ContextMenuHost _galleryMenu = null!;
@@ -42,7 +42,8 @@ internal sealed partial class BooruWorkbenchView
         _downloadLabel.ShowLabel = false;
         foreach (Button button in new[] { download, _galleryMore })
         {
-            button.Width = button.Height = StageActionSize;
+            button[!WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
+            button[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
             button.MinWidth = button.MinHeight = 0;
             button.Padding = default;
             button.HorizontalContentAlignment = HorizontalAlignment.Center;

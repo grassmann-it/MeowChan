@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using MeowChan.Desktop.Controls;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Booru;
 using MeowChan.Desktop.Localization;
@@ -97,7 +98,12 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
                     var posts = new MinLineWrapPanel { ItemSpacing = 4, LineSpacing = 4 };
                     foreach (var row in group)
                     {
-                        var chip = new Button { Content = "#" + row.PostId, Classes = { "subtle" }, Padding = new Thickness(6, 2), MinHeight = 24 };
+                        var chip = new Button
+                        {
+                            Content = "#" + row.PostId, Classes = { "subtle", "tnum" },
+                            Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2),
+                            [!Button.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.ControlCompact")
+                        };
                         chip.Click += (_, _) => OpenFinding?.Invoke(row.PostId);
                         AutomationProperties.SetName(chip, Texts.T(TextPrefix + "row", row.PostId, Texts.T(TextPrefix + "state" + group.Key)));
                         posts.Children.Add(chip);
