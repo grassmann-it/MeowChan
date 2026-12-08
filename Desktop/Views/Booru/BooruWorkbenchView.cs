@@ -1840,6 +1840,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (_closed || !_bitmapsHidden) return;
         _bitmapsHidden = false;
         BooruSearchView view = _model.Search.View;
+        if (_renderedResultRevision != view.ResultRevision)
+        {
+            Render(force: false);
+            _gallery.RestoreHiddenPictures();
+            return;
+        }
         ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
         BooruGallerySampleLimits limits = ReadGallerySampleSettings();
         foreach (BooruResultRowView row in shown)

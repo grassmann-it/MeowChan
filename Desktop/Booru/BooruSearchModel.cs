@@ -246,11 +246,13 @@ internal sealed partial class BooruSearchModel : IDisposable
     internal async Task SubmitAsync(bool remember = false)
     {
         BooruParsedInput parsed;
+        BooruResultRevision revision;
         bool refused = false;
         lock (_gate)
         {
-            if (_disposed || !IsBound(_view) || _content?.HasChoice == false) return;
+            if (_disposed || !IsBound(_view) || _content?.HasChoice == false || _view.IsBusy) return;
             parsed = _view.Parsed;
+            revision = _view.ResultRevision;
             if (!parsed.IsValid)
             {
                 // Invalid input is explained locally; empty input only stays idle. No request.
@@ -258,26 +260,24 @@ internal sealed partial class BooruSearchModel : IDisposable
                     _view = _view with { Status = BooruSearchStatus.InvalidInput, Rows = ImmutableArray<BooruResultRowView>.Empty };
                 refused = true;
             }
-            else if (PauseEnd(_view) is not null || _view.IsBusy) refused = true;
-            // A pasted post link switches the field to the one-shot mode visibly instead of silently.
-            else if (parsed.Kind == BooruInputKind.Post && _view.Mode != BooruInputMode.Post)
-                _view = _view with { Mode = BooruInputMode.Post };
+            else if (PauseEnd(_view) is not null) refused = true;
         }
         if (refused) { RaiseChanged(); return; }
         EnsureSearchTab?.Invoke();
-        if (parsed.Kind == BooruInputKind.Post) await RunPostAsync(parsed.PostId!).ConfigureAwait(false);
-        else await RunSearchAsync(parsed.Canonical!, 1, ReadPagerLimits(), newSearch: true, remember: remember).ConfigureAwait(false);
+        if (parsed.Kind == BooruInputKind.Post) await RunPostAsync(parsed.PostId!, revision, submitted: true).ConfigureAwait(false);
+        else await RunSearchAsync(parsed.Canonical!, 1, ReadPagerLimits(), revision, newSearch: true, remember: remember).ConfigureAwait(false);
     }
 
     /// <summary>Previous/next page of the search that is displayed (not of unsent edits in the field).</summary>
-    internal Task GoToPageAsync(int page)
+    internal Task GoToPageAsync(int page, BooruResultRevision? expected = null)
     {
         string query;
         BooruPagerLimits limits;
         BooruResultRevision revision;
         lock (_gate)
         {
-            if (_disposed || _content?.HasChoice == false || _view.ExecutedQuery is not { } executed || _view.IsPostResult || _view.IsBusy
+            if (_disposed || expected is { } current && current != _view.ResultRevision || _content?.HasChoice == false
+                || _view.ExecutedQuery is not { } executed || _view.IsPostResult || _view.IsBusy
                 || page < 1 || page > (_view.LastResultPage ?? _view.PagerLimits.Pages) || page == _view.Page
                 || PauseEnd(_view) is not null
                 || (page > _view.Page && (_view.IsEnd || _view.Status != BooruSearchStatus.Results)))
@@ -328,11 +328,11 @@ internal sealed partial class BooruSearchModel : IDisposable
         RaiseChanged();
     }
 
-    private async Task RunSearchAsync(string query, int page, BooruPagerLimits requestedLimits, bool newSearch = false,
-        bool remember = false, BooruResultRevision? expected = null, bool refreshPreviews = false)
+    private async Task RunSearchAsync(string query, int page, BooruPagerLimits requestedLimits, BooruResultRevision expected,
+        bool newSearch = false, bool remember = false, bool refreshPreviews = false)
     {
         (long id, RequestLifetime? lifetime, Binding? binding, BooruPagerLimits limits) =
-            Begin(BooruSearchStatus.Searching, query, null, page, requestedLimits, newSearch, expected);
+            Begin(query, null, page, expected, requestedLimits, newSearch);
         using RequestLifetime? request = lifetime;
         if (request is null || binding is null) return;
         CancellationToken token = request.Token;
@@ -381,10 +381,10 @@ internal sealed partial class BooruSearchModel : IDisposable
         if (saved is not null) await saved.ConfigureAwait(false);
     }
 
-    private async Task RunPostAsync(string postId, BooruResultRevision? expected = null, bool refreshPreviews = false)
+    private async Task RunPostAsync(string postId, BooruResultRevision expected, bool refreshPreviews = false, bool submitted = false)
     {
         (long id, RequestLifetime? lifetime, Binding? binding, BooruPagerLimits _) =
-            Begin(BooruSearchStatus.Searching, null, postId, 1, expected: expected);
+            Begin(null, postId, 1, expected, submittedPost: submitted);
         using RequestLifetime? request = lifetime;
         if (request is null || binding is null) return;
         CancellationToken token = request.Token;
@@ -426,19 +426,21 @@ internal sealed partial class BooruSearchModel : IDisposable
     }
 
     private (long Id, RequestLifetime? Lifetime, Binding? Ports, BooruPagerLimits Limits) Begin(
-        BooruSearchStatus status, string? query, string? postId, int page, BooruPagerLimits? limits = null, bool newSearch = false,
-        BooruResultRevision? expected = null)
+        string? query, string? postId, int page, BooruResultRevision expected, BooruPagerLimits? limits = null,
+        bool newSearch = false, bool submittedPost = false)
     {
         lock (_gate)
         {
-            if (_disposed || _content?.HasChoice == false || expected is { } revision && revision != _view.ResultRevision
+            if (_disposed || _view.IsBusy || expected != _view.ResultRevision || _content?.HasChoice == false
                 || BindingFor(_view) is not { } binding) return default;
             RequestLifetime request = ReplaceRequest(needsRequest: true)!;
             BooruPagerLimits pagerLimits = limits ?? BooruPagerLimits.Default;
             if (newSearch) pagerLimits = pagerLimits.ForSource(binding.Source);
             _view = _view with
             {
-                Status = status, ExecutedQuery = query, ExecutedPostId = postId, Page = page,
+                // A submitted post link switches the field to the one-shot mode.
+                Mode = submittedPost ? BooruInputMode.Post : _view.Mode,
+                Status = BooruSearchStatus.Searching, ExecutedQuery = query, ExecutedPostId = postId, Page = page,
                 Rows = ImmutableArray<BooruResultRowView>.Empty, Code = null, RetryAt = null, IsEnd = false, Notice = null,
                 HiddenPosts = [],
                 AIBooruGeneralOnly = query is not null && IsAIBooruGeneralOnly(_view),

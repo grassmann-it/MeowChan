@@ -100,8 +100,13 @@ internal sealed partial class BooruWorkbenchView
         }
         _gallery.RefreshPreviewTreatment();
         _mediaSidebar.RefreshPreviewTreatment();
+        _galleryPreviewTarget = _sidebarPreviewTarget = null;
         _sidebarContent = null;
-        if (!_bitmapsHidden) RenderMediaSidebar(view);
+        if (sameResults && !_bitmapsHidden)
+        {
+            RequestGalleryPreview();
+            RenderMediaSidebar(view);
+        }
     }
 
     private BooruPreviewTreatment PreviewTreatment(BooruPostView post) => _model.Search.PreviewTreatment(post);

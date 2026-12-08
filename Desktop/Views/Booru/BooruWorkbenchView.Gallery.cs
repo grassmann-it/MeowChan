@@ -32,7 +32,7 @@ internal sealed partial class BooruWorkbenchView
     private string? _cursorPostId;
     private BooruResultView _galleryReturn = BooruResultView.List;
     // A page change backwards from the gallery shows the new page's last post (forwards: its first).
-    private (int? Tab, string Provider, string Instance, string? Query, int Page, bool FromEnd)? _galleryPageEntry;
+    private (BooruResultRevision Revision, int Page, bool FromEnd)? _galleryPageEntry;
     private bool _galleryShown;
     private (BooruResultRevision Revision, BooruPostKey Post)? _galleryPreviewTarget;
 
@@ -278,9 +278,8 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>The post the gallery shows: the cursor when it is on this page, else the first hit (the cursor follows).</summary>
     private string? ResolveGalleryPost(BooruSearchView view)
     {
-        if (!view.Rows.IsEmpty && _galleryPageEntry is { } entry && entry.Tab == SearchTabs.ActiveId
-            && entry.Page == view.Page && entry.Query == view.ExecutedQuery
-            && entry.Provider == view.ProviderId && entry.Instance == view.InstanceId)
+        if (!view.Rows.IsEmpty && _galleryPageEntry is { } entry && entry.Revision == view.ResultRevision
+            && entry.Page == view.Page)
         {
             _galleryPageEntry = null;
             return _cursorPostId = (entry.FromEnd ? view.Rows[^1] : view.Rows[0]).Post.PostId;
@@ -325,8 +324,8 @@ internal sealed partial class BooruWorkbenchView
     private async Task ChangePageAsync(int delta, bool fromPagerButton = false)
     {
         BooruSearchModel search = _model.Search;
-        int? tab = SearchTabs.ActiveId;
         BooruSearchView before = search.View;
+        if (!CanGoToPage(before, delta)) return;
         int page = before.Page + delta;
         TopLevel? topLevel = TopLevel.GetTopLevel(this);
         IFocusManager? focus = topLevel?.FocusManager;
@@ -334,14 +333,13 @@ internal sealed partial class BooruWorkbenchView
         bool fromStage = ReferenceEquals(origin, _gallery.Stage);
         bool focusMoved = false;
         topLevel?.AddHandler(GotFocusEvent, TrackFocus, handledEventsToo: true);
-        var entry = (tab, before.ProviderId, before.InstanceId, before.ExecutedQuery, page, delta < 0);
+        var entry = (Revision: before.ResultRevision with { Generation = before.ResultRevision.Generation + 1 }, Page: page, FromEnd: delta < 0);
         if (_resultView == BooruResultView.Gallery) _galleryPageEntry = entry;
         try
         {
-            await search.GoToPageAsync(page);
+            await search.GoToPageAsync(page, before.ResultRevision);
             BooruSearchView after = search.View;
-            if (_closed || SearchTabs.ActiveId != tab || after.Page != page
-                || after.ProviderId != before.ProviderId || after.InstanceId != before.InstanceId || after.ExecutedQuery != before.ExecutedQuery
+            if (_closed || after.ResultRevision != entry.Revision || after.Page != page
                 || _resultView != BooruResultView.Gallery || after.VisibleRows.IsEmpty) return;
             // The queued render must see the direction before it picks a cursor on the new page.
             Render(force: false);
