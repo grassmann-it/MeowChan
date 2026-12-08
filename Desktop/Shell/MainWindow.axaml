@@ -692,7 +692,10 @@
                                 <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
                                 <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
                             </Style>
-                            <Style Selector=":is(TopLevel).high-contrast Border.inspector-info-metric, :is(TopLevel).high-contrast Button.inspector-info-metric">
+                            <Style Selector=":is(TopLevel).high-contrast Border.inspector-info-metric">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+                            </Style>
+                            <Style Selector=":is(TopLevel).high-contrast Button.inspector-info-metric">
                                 <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
                             </Style>
                             <Style Selector=":is(TopLevel).high-contrast Border#InspectorPreviewHeader">

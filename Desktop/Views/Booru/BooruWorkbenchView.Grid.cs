@@ -554,7 +554,7 @@ internal sealed partial class BooruWorkbenchView
             Border attributionHost = new()
             {
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space32),
+                Margin = new Thickness(WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4, WorkspaceTokens.Space(32)),
                 Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2),
                 MaxHeight = BooruListLayoutSettings.ActionHeight * 2,
                 ClipToBounds = true,
@@ -628,7 +628,7 @@ internal sealed partial class BooruWorkbenchView
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim"),
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder"),
             Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8,
-                hasLocal ? WorkspaceMetrics.Space32 : WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
+                hasLocal ? WorkspaceTokens.Space(32) : WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
             Child = new DockPanel { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dotWell, line } }
         };
         AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);

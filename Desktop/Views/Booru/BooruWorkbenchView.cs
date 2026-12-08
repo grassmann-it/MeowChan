@@ -2277,6 +2277,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _pageMenu.Dispose();
         _galleryMenu.Dispose();
         _selectionMenu.Dispose();
+        _previousPageMenu?.Dispose();
         _inlineToolbarFocus?.Dispose();
         DismissResultViewer();
         _gallery.Dispose();

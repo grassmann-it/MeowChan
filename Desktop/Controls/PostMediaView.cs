@@ -477,8 +477,10 @@ public sealed class PostMediaView : Panel
         {
             foreach (int index in stale)
             {
-                if (_stripLoads.Remove(index, out CancellationTokenSource? cancelled))
-                    try { cancelled.Cancel(); } catch (ObjectDisposedException) { }
+                if (!_stripLoads.TryGetValue(index, out CancellationTokenSource? cancelled)) continue;
+                _stripLoads.Remove(index);
+                // The in-flight decode owns and disposes its source.
+                try { cancelled.Cancel(); } catch (ObjectDisposedException) { }
             }
         }
         IReadOnlyList<int> visible = _filmstrip.VisibleIndexes;

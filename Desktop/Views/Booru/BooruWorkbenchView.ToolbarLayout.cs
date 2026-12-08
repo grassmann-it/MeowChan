@@ -155,11 +155,11 @@ internal sealed partial class BooruWorkbenchView
         private const double NarrowPage = 1000;
         private const double TightGapPage = 900;
         private const double WrapPage = 640;
-        internal const int ModeTier = 1, IconViewTier = 2, IconDetailsTier = 3, IconSearchTier = 4, CompactTier = 5, ShortSourceTier = 6, CompactNavTier = 7;
+        internal const int ModeTier = 1, IconViewTier = 2, IconDetailsTier = 3, IconSearchTier = 4, CompactTier = 5, ShortSourceTier = 6;
         private readonly BooruWorkbenchView _view;
         private readonly TextBlock _sourceMeasure = new();
         private int _actionTier = -1;
-        private int _searchTier = CompactNavTier;
+        private int _searchTier = ShortSourceTier;
         private bool _wrap;
         private double _height;
         private double _tabBudget;
@@ -232,8 +232,7 @@ internal sealed partial class BooruWorkbenchView
             _view._itemStepper.SyncCompact(h);
             _view._pageStepper.SyncCompact(h);
             double center = Math.Max(_view._itemStepper.NaturalCenter(), _view._pageStepper.NaturalCenter());
-            double wideNav = 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: true) + ToolbarGap;
-            double compactNav = 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: false) + ToolbarGap;
+            double navigation = 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: true) + ToolbarGap;
 
             Slots SlotsFor(int tier) => new(
                 Source: !hasSource ? 0 : tier == 0 ? sourceNatural : tier >= ShortSourceTier ? 96 : 144,
@@ -241,22 +240,21 @@ internal sealed partial class BooruWorkbenchView
                 Submit: tier >= IconSearchTier ? h : submitText,
                 Filter: tier >= IconSearchTier ? compactFilter : filterText,
                 Refresh: h,
-                Navigation: tier >= CompactNavTier ? compactNav : wideNav,
+                Navigation: navigation,
                 Chip: tier >= CompactTier ? 56 : 80,
                 View: tier >= IconViewTier ? 3 * h : viewText,
                 Details: tier >= IconDetailsTier ? h : detailsText,
                 Gap: tier >= CompactTier ? WorkspaceTokens.Space(8) : wideGap);
 
-            double[] needs = new double[CompactNavTier];
+            double[] needs = new double[ShortSourceTier];
             for (int tier = 0; tier < ShortSourceTier; tier++)
             {
                 double used = SlotsFor(tier).Fixed;
                 needs[tier] = used + MinimumQueryWidth + PageInset < NarrowPage ? used + MinimumQueryWidth
                     : Math.Max(NarrowPage - PageInset, used + FieldMinimum);
             }
-            needs[ShortSourceTier] = SlotsFor(ShortSourceTier).Fixed - (hasSource ? 96 - h : 0) + CompactFieldMinimum;
             _searchTier = ToolbarLabelTiers.Resolve(width, _searchTier, needs);
-            _wrap = page < WrapPage || width < SlotsFor(CompactNavTier).Fixed - (hasSource ? 96 - h : 0) + CompactFieldMinimum;
+            _wrap = page < WrapPage || width < SlotsFor(ShortSourceTier).Fixed - (hasSource ? 96 - h : 0) + CompactFieldMinimum;
             Slots slots = SlotsFor(_searchTier);
             if (_searchTier >= ShortSourceTier && hasSource)
             {
@@ -266,7 +264,6 @@ internal sealed partial class BooruWorkbenchView
                 slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(h, slots.Source), slots.Source) };
             }
             bool showMode = slots.Mode > 0;
-            bool showGroupIcon = _searchTier < CompactNavTier;
             _groupGap = slots.Gap;
 
             if (_view._mode.IsVisible != showMode) _view._searchOverflow.Flyout?.Hide();
@@ -290,8 +287,6 @@ internal sealed partial class BooruWorkbenchView
             }
 
             // The result slots keep their widths whatever they show, so a view switch or the first mark moves nothing.
-            _view._itemStepper.ShowGroupIcon = showGroupIcon;
-            _view._pageStepper.ShowGroupIcon = showGroupIcon;
             _view._itemStepper.CenterWidth = center;
             _view._pageStepper.CenterWidth = center;
             _view._resultSlots.Spacing = slots.Gap;

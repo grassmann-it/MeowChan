@@ -30,6 +30,7 @@ namespace MeowChan.DesktopSmoke;
 // Branch dispatch: MEOWCHAN_MEDIA_SCALE_BENCHMARK=1, tier MEOWCHAN_MEDIA_SCALE=S|M|L|R25, optional report directory
 // MEOWCHAN_MEDIA_SCALE_REPORT. R25 measures paired five-minute Downloads windows. Set
 // MEOWCHAN_ARCHIVE_INDEX_IDLE_ORDER=parked-first for the repeat, or MEOWCHAN_ARCHIVE_INDEX_IDLE_MINUTES=10 for longer windows.
+// MEOWCHAN_MEDIA_SCALE_SHORT=1 omits those idle windows and retains the Media and archive timings.
 // The benchmark reports performance targets and asserts functional invariants (PERFORMANCE-GROSSE-SAMMLUNG-2026-11-13, 4.2):
 // the real MainWindow, host and pages on a synthetic large profile (MediaScaleFixture), managed input only, private
 // Xvfb only. Every step records wall time, the synchronous UI-thread part where the step is one call, the UI probe's
@@ -107,7 +108,9 @@ internal static class MediaScaleBenchmark
         if (_tier == MediaScaleTier.R25)
         {
             await RunMediaReopenAsync(window, mediaNavigation, recorder);
-            await RunArchiveIndexIdleAsync(window, recorder);
+            bool shortRun = Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_SCALE_SHORT") == "1";
+            recorder.Note("downloadsIdleMeasured", !shortRun);
+            if (!shortRun) await RunArchiveIndexIdleAsync(window, recorder);
             await RunArchiveIndexAsync(window, recorder);
             recorder.Write(_tier, _fixture, _seedMilliseconds);
             return;

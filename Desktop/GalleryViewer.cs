@@ -2038,7 +2038,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                     Name = "GalleryPostMedia",
                     ShowLargeField = false,
                     AutoplayOnSwap = false,
-                    PixelOwner = PreviewOwner.GalleryFilmstrip,
+                    PixelOwner = PreviewOwner.GalleryStrip,
                     PosterCacheDirectory = PosterCacheDirectory ?? _filmstrip.PosterCacheDirectory,
                     PreviewAllowed = AllowsMedia,
                     VideoPosters = _postMediaVideoPosters,

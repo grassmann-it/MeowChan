@@ -279,17 +279,10 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(height, stepper.Previous.Bounds.Height);
                 Near(height, stepper.Next.Bounds.Width);
                 Near(height, stepper.Next.Bounds.Height);
-                if (stepper.ShowGroupIcon)
-                {
-                    Assert.True(iconHost.IsEffectivelyVisible && icon.IsEffectivelyVisible);
-                    Near(height, iconHost.Bounds.Width);
-                    Near(height, iconHost.Bounds.Height);
-                    Near(Bounds(stepper.Previous).Left, Bounds(iconHost).Right);
-                }
-                else
-                {
-                    Assert.False(iconHost.IsEffectivelyVisible);
-                }
+                Assert.True(iconHost.IsEffectivelyVisible && icon.IsEffectivelyVisible);
+                Near(height, iconHost.Bounds.Width);
+                Near(height, iconHost.Bounds.Height);
+                Near(Bounds(stepper.Previous).Left, Bounds(iconHost).Right);
                 Near((Bounds(stepper.Previous).Left + Bounds(stepper.Next).Right) / 2, Bounds(caption).Center.X);
                 Near(Bounds(value).Center.X, Bounds(caption).Center.X);
                 Assert.True(Bounds(caption).Bottom <= Bounds(value).Top + tolerance);

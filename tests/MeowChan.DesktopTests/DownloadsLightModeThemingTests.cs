@@ -262,12 +262,17 @@ public sealed class DownloadsLightModeThemingTests
             Assert.Contains("ActualThemeVariantChanged", source, StringComparison.Ordinal);
         }
 
-        // Mini-Reader & Media Grid use themed scrims, loading placeholders, and focus/divider tokens.
-        string postMedia = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/InspectorPostMediaView.cs"));
-        Assert.Contains("Workspace.MediaOverlayScrim", postMedia, StringComparison.Ordinal);
-        Assert.Contains("Workspace.OnMediaOverlayScrim", postMedia, StringComparison.Ordinal);
-        Assert.Contains("Workspace.MediaOverlayBorder", postMedia, StringComparison.Ordinal);
+        // The shared filmstrip replaced the mini-reader's overflow badge with scrollable thumbnails.
+        string postMedia = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/PostMediaView.cs"));
         Assert.Contains("Workspace.LoadingPlaceholder", postMedia, StringComparison.Ordinal);
+        string filmstrip = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/PostMediaFilmstrip.cs"));
+        Assert.Contains("Workspace.LoadingPlaceholder", filmstrip, StringComparison.Ordinal);
+        Assert.Contains("Workspace.FocusRing", filmstrip, StringComparison.Ordinal);
+        Assert.Contains("VideoPlayMarkView", filmstrip, StringComparison.Ordinal);
+        string playMark = File.ReadAllText(ThemePaletteTests.Root("Desktop/VideoPlayMark.cs"));
+        Assert.Contains("Workspace.MediaOverlayScrim", playMark, StringComparison.Ordinal);
+        Assert.Contains("Workspace.OnMediaOverlayScrim", playMark, StringComparison.Ordinal);
+        Assert.Contains("Workspace.MediaOverlayBorder", playMark, StringComparison.Ordinal);
 
         string mediaGrid = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/InspectorMediaGrid.cs"));
         Assert.Contains("Workspace.LoadingPlaceholder", mediaGrid, StringComparison.Ordinal);
