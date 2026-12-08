@@ -96,6 +96,7 @@ internal sealed class TaggingThumbnail : Border
     internal TaggingThumbnail(bool showText)
     {
         Classes.Add("tagging-thumbnail");
+        this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.LoadingPlaceholder");
         this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _image = showText ? new SlotImage() : new Image { Stretch = Stretch.Uniform };
         _pictureMask = new Border
@@ -327,7 +328,8 @@ internal sealed class TaggingThumbnail : Border
         TextBlock label = new TextBlock
         {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Opacity = 0, IsHitTestVisible = false
+            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Opacity = 0, IsHitTestVisible = false,
+            [!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.EmptyStateText")
         }.CaptionText();
         AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
         return label;

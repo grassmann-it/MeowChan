@@ -562,8 +562,8 @@ internal sealed partial class MediaBadgeView : Control
     [ThreadStatic] private static Geometry? s_triangle;
     [ThreadStatic] private static Geometry? s_untagged;
     // The strokes of the "no tags" mark are shared by tiles on the same dispatcher.
-    [ThreadStatic] private static Dictionary<double, Pen>? s_untaggedPens;
-    private const int UntaggedPenLimit = 8;
+    [ThreadStatic] private static Dictionary<(double Width, uint Color), Pen>? s_untaggedPens;
+    private const int UntaggedPenLimit = 16;
 
     private MediaBadgeState _state;
     private Size _picture, _slot;
@@ -574,6 +574,11 @@ internal sealed partial class MediaBadgeView : Control
     private MediaBadgePlan _plan = MediaBadgePlan.Empty;
     private TextLayout?[]? _texts;
     private Pen? _untaggedPen;
+    private IBrush _scrimBrush = VideoPlayMark.DiscBrush;
+    private IPen _borderPen = Ring;
+    private uint _borderColor = VideoPlayMark.RingColor.ToUInt32();
+    private IBrush _glyphBrush = VideoPlayMark.GlyphBrush;
+    private Color _glyphColor = VideoPlayMark.GlyphColor;
     private readonly Action _limitsChanged;
     private bool _following;
 
@@ -586,8 +591,9 @@ internal sealed partial class MediaBadgeView : Control
         VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
         _limitsChanged = OnLimitsChanged;
-        // Heart and star are drawn in the favourite and rating colour in use: a new palette (preset, own colour) repaints them.
-        ThemeRuntime.FollowApplied(this, InvalidateVisual);
+        // Heart, star and overlay scrims follow the active theme palette (Light, Dark, custom presets and High Contrast).
+        ActualThemeVariantChanged += (_, _) => RefreshOverlayTheme();
+        ThemeRuntime.FollowApplied(this, RefreshOverlayTheme);
         IconRuntime.Follow(this, InvalidateVisual);
         InitializeHitZones();
     }
@@ -605,6 +611,7 @@ internal sealed partial class MediaBadgeView : Control
     {
         base.OnAttachedToVisualTree(e);
         if (!_following) { _following = true; MediaBadgeLimits.Changed += _limitsChanged; }
+        RefreshOverlayTheme(repaint: false);
         RefreshForLimits(); // limits that changed while this view was off screen
         if (_texts is null) PrepareText();
     }
@@ -708,7 +715,7 @@ internal sealed partial class MediaBadgeView : Control
         foreach (PlacedBadge placed in _plan.Badges)
         {
             if (placed.Dot || placed.Badge.Id != MediaBadgeId.Untagged) continue;
-            _untaggedPen = UntaggedPen(MediaBadgeLayout.IconSize(MediaBadgeId.Untagged, _plan.Unit));
+            _untaggedPen = UntaggedPen(MediaBadgeLayout.IconSize(MediaBadgeId.Untagged, _plan.Unit), _glyphBrush, _glyphColor);
             break;
         }
         if (!FixedSlot)
@@ -733,6 +740,47 @@ internal sealed partial class MediaBadgeView : Control
     /// <summary>The slot the plan was made for (the picture's size unless the anchor is the slot).</summary>
     internal Size Slot => _slot;
 
+    private void RefreshOverlayTheme() => RefreshOverlayTheme(repaint: true);
+
+    private void RefreshOverlayTheme(bool repaint)
+    {
+        _scrimBrush = VideoPlayMark.ResolveMediaOverlayScrim(this);
+        IBrush borderBrush = VideoPlayMark.ResolveMediaOverlayBorder(this);
+        if (borderBrush is ISolidColorBrush borderSolid)
+        {
+            uint encoded = borderSolid.Color.ToUInt32();
+            if (encoded != _borderColor)
+            {
+                _borderColor = encoded;
+                _borderPen = encoded == VideoPlayMark.RingColor.ToUInt32()
+                    ? Ring
+                    : new Avalonia.Media.Immutable.ImmutablePen(encoded, 1);
+            }
+        }
+        else
+        {
+            _borderColor = 0;
+            _borderPen = new Pen(borderBrush, 1);
+        }
+
+        IBrush nextGlyph = VideoPlayMark.ResolveOnMediaOverlayScrim(this);
+        Color nextColor = nextGlyph is ISolidColorBrush glyphSolid ? glyphSolid.Color : VideoPlayMark.GlyphColor;
+        bool glyphChanged = nextColor != _glyphColor || !ReferenceEquals(nextGlyph, _glyphBrush);
+        _glyphBrush = nextGlyph;
+        _glyphColor = nextColor;
+        if (glyphChanged)
+        {
+            if (_texts is not null)
+            {
+                ReleaseText();
+                if (_following || IsArrangeValid) PrepareText();
+            }
+            if (_untaggedPen is not null)
+                _untaggedPen = UntaggedPen(MediaBadgeLayout.IconSize(MediaBadgeId.Untagged, _plan.Unit), _glyphBrush, _glyphColor);
+        }
+        if (repaint) InvalidateVisual();
+    }
+
     private void PrepareText()
     {
         PlacedBadge[] badges = _plan.Badges;
@@ -741,7 +789,7 @@ internal sealed partial class MediaBadgeView : Control
             if (badges[index].Dot || badges[index].Badge.Label is not { } label) continue;
             _texts ??= new TextLayout?[badges.Length];
             Typeface typeface = new(TextElement.GetFontFamily(this), FontStyle.Normal, FontWeight.SemiBold);
-            _texts[index] = new TextLayout(label, typeface, _plan.FontSize, VideoPlayMark.GlyphBrush);
+            _texts[index] = new TextLayout(label, typeface, _plan.FontSize, _glyphBrush);
         }
     }
 
@@ -762,7 +810,7 @@ internal sealed partial class MediaBadgeView : Control
             PlacedBadge placed = badges[index];
             Rect bounds = placed.Bounds;
             if (placed.Badge.Id == MediaBadgeId.PlayMark) { DrawPlayMark(context, bounds); continue; }
-            context.DrawRectangle(VideoPlayMark.DiscBrush, Ring, bounds, bounds.Height / 2, bounds.Height / 2);
+            context.DrawRectangle(_scrimBrush, _borderPen, bounds, bounds.Height / 2, bounds.Height / 2);
             if (placed.Dot) continue;
             DrawContent(context, placed.Badge, bounds, _texts?[index]);
         }
@@ -783,7 +831,10 @@ internal sealed partial class MediaBadgeView : Control
                 context.DrawEllipse(MeowChan.Desktop.MediaLabelText.Brush(this, badge.Icon[MediaBadgeIcons.LabelPrefix.Length..]), null, target.Center, target.Width / 2, target.Height / 2);
             else
             {
-                Bitmap mask = IconRuntime.Badge(badge.Icon, MediaBadgeLayout.CurrentIconColor(badge.Id));
+                Color iconColor = badge.Id is MediaBadgeId.Favorite or MediaBadgeId.Rating
+                    ? MediaBadgeLayout.CurrentIconColor(badge.Id)
+                    : _glyphColor;
+                Bitmap mask = IconRuntime.Badge(badge.Icon, iconColor);
                 using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality }))
                     context.DrawImage(mask, new Rect(mask.Size), target);
             }
@@ -792,13 +843,13 @@ internal sealed partial class MediaBadgeView : Control
         text?.Draw(context, new Point(x, bounds.Y + (bounds.Height - text.Height) / 2));
     }
 
-    private static void DrawPlayMark(DrawingContext context, Rect circle)
+    private void DrawPlayMark(DrawingContext context, Rect circle)
     {
-        context.DrawEllipse(VideoPlayMark.DiscBrush, Ring, circle.Center, circle.Width / 2, circle.Height / 2);
+        context.DrawEllipse(_scrimBrush, _borderPen, circle.Center, circle.Width / 2, circle.Height / 2);
         Size glyph = VideoPlayMark.GlyphSize(circle.Width);
         if (IconRuntime.ActivePack?.Masks.ContainsKey(MediaBadgeIcons.Play) == true)
         {
-            Bitmap mask = IconRuntime.Badge(MediaBadgeIcons.Play, VideoPlayMark.GlyphColor);
+            Bitmap mask = IconRuntime.Badge(MediaBadgeIcons.Play, _glyphColor);
             context.DrawImage(mask, new Rect(mask.Size), new Rect(circle.Center.X - glyph.Height / 2,
                 circle.Center.Y - glyph.Height / 2, glyph.Height, glyph.Height));
             return;
@@ -808,17 +859,20 @@ internal sealed partial class MediaBadgeView : Control
         double scale = glyph.Width / 14;
         Matrix place = Matrix.CreateScale(scale, scale)
             * Matrix.CreateTranslation(circle.Center.X - glyph.Width / 2 + VideoPlayMark.GlyphOffset(circle.Width), circle.Center.Y - glyph.Height / 2);
-        using (context.PushTransform(place)) context.DrawGeometry(VideoPlayMark.GlyphBrush, null, triangle);
+        using (context.PushTransform(place)) context.DrawGeometry(_glyphBrush, null, triangle);
     }
 
-    private static Pen UntaggedPen(double iconWidth)
+    private static Pen UntaggedPen(double iconWidth, IBrush brush, Color color)
     {
         double width = Math.Max(1, 1.5 * (iconWidth / 12));
-        Dictionary<double, Pen> pens = s_untaggedPens ??= new();
-        if (!pens.TryGetValue(width, out Pen? pen))
+        if (brush is not ISolidColorBrush)
+            return new Pen(brush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        Dictionary<(double Width, uint Color), Pen> pens = s_untaggedPens ??= new();
+        (double, uint) key = (width, color.ToUInt32());
+        if (!pens.TryGetValue(key, out Pen? pen))
         {
-            pen = new Pen(VideoPlayMark.GlyphBrush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-            if (pens.Count < UntaggedPenLimit) pens.Add(width, pen); // an unexpected size is drawn with a pen of its own, not kept
+            pen = new Pen(brush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            if (pens.Count < UntaggedPenLimit) pens.Add(key, pen); // an unexpected size is drawn with a pen of its own, not kept
         }
         return pen;
     }

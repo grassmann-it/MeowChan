@@ -618,7 +618,8 @@ internal sealed partial class GalleryViewer
         Color tone = this.TryFindResource("Workspace.Overlay", ActualThemeVariant, out object? resource) && resource is ISolidColorBrush brush
             ? brush.Color : light ? Color.FromRgb(239, 236, 230) : Color.FromRgb(27, 30, 34);
         _footerSurfaceOpaque = FooterSurfaceOpaque;
-        var background = new SolidColorBrush(Color.FromArgb(OverlaySurfaceAlpha(light, _footerSurfaceOpaque), tone.R, tone.G, tone.B));
+        byte alpha = OverlaySurfaceAlpha(light, _footerSurfaceOpaque, VideoPlayMark.IsHighContrast(this));
+        var background = new SolidColorBrush(Color.FromArgb(alpha, tone.R, tone.G, tone.B));
         SetOverlayBackground(_chrome, OverlayControlsEffective, background);
         // V2: docked, the info line stands on the dock without a plate of its own; over the picture it keeps the translucent plate.
         _infoOverlay.Background = InfoLineBackground(OverlayControlsEffective, background);
@@ -640,6 +641,10 @@ internal sealed partial class GalleryViewer
     /// (the picture left of the edge, the window right of it: a seam under the panel, Tom's review 06.12.2026).
     /// </summary>
     internal static byte OverlaySurfaceAlpha(bool light, bool panelDocked) => panelDocked ? (byte)255 : light ? (byte)238 : (byte)232;
+
+    /// <summary>OS high-contrast disables translucent overlay chrome over imagery so foreground/background contrast stays deterministic.</summary>
+    internal static byte OverlaySurfaceAlpha(bool light, bool panelDocked, bool highContrast) =>
+        highContrast ? (byte)255 : OverlaySurfaceAlpha(light, panelDocked);
 
     private bool _footerSurfaceOpaque;
 

@@ -104,8 +104,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
     // Four loads at a time: with the file check remembered per session a load is mostly decoding, which spreads over the cores.
     private static readonly SemaphoreSlim ThumbnailGate = new(4, 4);
     private readonly MediaTileView _tile;
-    private readonly TextBlock _placeholder = new TextBlock { TextWrapping = TextWrapping.Wrap,
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center }.CaptionText();
+    private readonly TextBlock _placeholder = new TextBlock
+    {
+        TextWrapping = TextWrapping.Wrap,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center,
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText")
+    }.CaptionText();
     private readonly TextBlock _thread = new TextBlock { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis }.CaptionText();
     // The thread acts like a meta tag: its label filters the page to that thread.
     private readonly Button _threadLink = new() { Name = "MediaTileThread", Padding = new Thickness(0), Classes = { "link" },

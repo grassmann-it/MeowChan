@@ -183,7 +183,7 @@ internal sealed partial class GalleryViewer
     {
         _fileOnlyIcon.Content = _errorPlateShown
             ? CommandBindings.TintedIcon("x-circle", 24, "Workspace.Error")
-            : CommandBindings.TintedIcon("file-text", 24, "Workspace.Muted");
+            : CommandBindings.TintedIcon("file-text", 24, "Workspace.EmptyStateIcon");
     }
 
     internal static string SafeMediaFailureReason(Exception error) =>

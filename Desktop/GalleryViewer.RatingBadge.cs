@@ -45,7 +45,17 @@ internal sealed partial class GalleryViewer
             // badge is a dark surface like the heart's, so its content resolves the Dark dictionary.
             Child = new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = row }
         };
-        badge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaScrim");
+        badge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim");
+        badge[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder");
+        void ApplyContrastBorder()
+        {
+            if (VideoPlayMark.IsHighContrast(badge)) badge.BorderThickness = new Thickness(1);
+            else badge.BorderThickness = new Thickness(0);
+        }
+        badge.AttachedToVisualTree += (_, _) => ApplyContrastBorder();
+        badge.ActualThemeVariantChanged += (_, _) => ApplyContrastBorder();
+        Theming.ThemeRuntime.FollowApplied(badge, ApplyContrastBorder);
+        ApplyContrastBorder();
         return badge.ControlSized();
     }
 

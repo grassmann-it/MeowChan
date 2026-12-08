@@ -56,7 +56,7 @@ internal sealed partial class GalleryViewer
         preview.SetTreatment(_watcherGalleryTreatment);
         var reveal = new Button
         {
-            Content = Texts.T("detail.problemOpenFile"), Classes = { "subtle" }, IsVisible = canReveal,
+            Content = Texts.T("detail.problemOpenFile"), Classes = { "primary" }, IsVisible = canReveal,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(12)
         };

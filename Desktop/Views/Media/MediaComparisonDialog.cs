@@ -24,7 +24,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         internal readonly Canvas Viewport = new()
         {
             ClipToBounds = true, Focusable = true,
-            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background"),
+            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
             [!Control.FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner")
         };
         internal readonly Image Image = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
@@ -218,7 +218,8 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             if (!current()) { Close(); return; }
             if (entries.Count != 2)
             {
-                { _failure = _status.Text = Texts.T("media.compare.failed"); }
+                _failure = _status.Text = Texts.T("media.compare.failed");
+                _status.Classes.Set("workspace-error", true);
                 return;
             }
             // P-088: each pane is decoded at its physical size; zooming in decodes a sharper one when needed (EnsureSharpness).
@@ -246,7 +247,11 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (!token.IsCancellationRequested) { _failure = _status.Text = Texts.T("media.compare.failed"); }
+            if (!token.IsCancellationRequested)
+            {
+                _failure = _status.Text = Texts.T("media.compare.failed");
+                _status.Classes.Set("workspace-error", true);
+            }
         }
         finally
         {
@@ -257,6 +262,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
 
     private void UpdateZoomStatus()
     {
+        _status.Classes.Set("workspace-error", false);
         string text = MediaComparisonView.FormatZoomStatus(_view.Zoom);
         if (!string.Equals(_status.Text, text, StringComparison.Ordinal))
             _status.Text = text; // Pan and resize keep the zoom, so the live region stays quiet.

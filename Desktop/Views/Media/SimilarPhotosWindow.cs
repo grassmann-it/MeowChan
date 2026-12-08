@@ -1080,6 +1080,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             Classes = { "workspace-meta" },
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText"),
             IsVisible = false
         };
         private readonly BooruPreviewPresentation _preview;
@@ -1136,7 +1137,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 Height = ThumbnailSize,
                 ClipToBounds = true,
                 [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control"),
-                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background"),
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder"),
                 Child = new Grid { Children = { _preview, _placeholder } }
             };
 

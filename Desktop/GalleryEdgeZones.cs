@@ -151,6 +151,7 @@ internal static class GalleryEdgeHandleVisual
         }
         root.AttachedToVisualTree += (_, _) => { Listen(true); Refresh(); };
         root.DetachedFromVisualTree += (_, _) => Listen(false);
+        Theming.ThemeRuntime.FollowApplied(root, Refresh);
         Listen(true);
         Apply();
         return root;

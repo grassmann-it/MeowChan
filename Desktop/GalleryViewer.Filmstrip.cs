@@ -254,15 +254,21 @@ internal sealed partial class GalleryViewer
         RefreshFilmstripPosition();
     }
 
+    internal static double FilmstripOverlayOpacity(bool light, bool highContrast) =>
+        highContrast ? 1.0 : light ? 0.93 : 0.94;
+
     private void ApplyFilmstripBackground(bool overlay)
     {
         if (_filmstripStyleKnown && _filmstripOverlayStyled == overlay) return;
         _filmstripStyleKnown = true; _filmstripOverlayStyled = overlay;
         if (overlay)
         {
-            // The overlay tone of the theme (as the other floating bars) at 85 % so the picture shows faintly through; no colour of its own.
+            // The overlay tone of the theme (as the other floating bars), opaque in high-contrast mode and slightly denser in Light Mode so busy pictures do not bleed through.
             if (this.TryFindResource("Workspace.Overlay", ActualThemeVariant, out object? resource) && resource is ISolidColorBrush brush)
-                _filmstrip.SetBackground(new SolidColorBrush(brush.Color, 0.85));
+            {
+                double opacity = FilmstripOverlayOpacity(!Theming.ThemePreference.IsDark(ActualThemeVariant), VideoPlayMark.IsHighContrast(this));
+                _filmstrip.SetBackground(new SolidColorBrush(brush.Color, opacity));
+            }
             else _filmstrip[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
         }
         else _filmstrip[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");

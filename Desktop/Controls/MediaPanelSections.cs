@@ -52,6 +52,6 @@ internal sealed class MediaPanelSections : StackPanel
     private static Border Rule() => new()
     {
         Name = "MediaPanelDivider", Height = 1, IsHitTestVisible = false, IsVisible = false,
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Border")
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Divider")
     };
 }

@@ -141,13 +141,13 @@ public sealed partial class MediaPage
         Border divider = new()
         {
             Margin = new Thickness(0, WorkspaceMetrics.Space8), IsHitTestVisible = false,
-            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ControlBorder")
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.DividerStrong")
         };
         // The frame is drawn over both parts, so it leaves the 32 DIP button height and hit area intact.
         Border frame = new()
         {
             Name = "MediaSelectionEndFrame", BorderThickness = new Thickness(1), IsHitTestVisible = false,
-            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.DividerStrong"),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
         };
         Avalonia.Controls.Grid.SetColumn(divider, 1);

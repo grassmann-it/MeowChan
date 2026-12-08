@@ -67,7 +67,7 @@ internal sealed partial class GalleryViewer
     // footer and back without a placement of its own.
     private Control WithTaggingStrip(Control toolbar)
     {
-        _taggingStrip[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
+        _taggingStrip[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.DividerStrong");
         _taggingStatus[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _taggingActions.Children.AddRange([_taggingBack, _taggingSkip, _taggingFavorite, _taggingStamp, _taggingDone]);
         QuickTagSurface.KeepFocusOnPointer(_taggingBack);
