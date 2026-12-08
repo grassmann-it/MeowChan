@@ -93,7 +93,7 @@
                             </Grid>
                         </Border>
                         <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
-                               Placement="RightEdgeAlignedTop" HorizontalOffset="-8" VerticalOffset="-4"
+                               Placement="RightEdgeAlignedTop" VerticalOffset="-4"
                                InheritsTransform="True" IsLightDismissEnabled="False" WindowManagerAddShadowHint="False">
                             <Border Margin="8" Padding="{DynamicResource MenuFlyoutPadding}"
                                     MinWidth="{DynamicResource MenuFlyoutMinWidth}" MaxWidth="{DynamicResource MenuFlyoutMaxWidth}"
@@ -149,6 +149,7 @@
         </Style>
         <Style Selector="^.toolbar-choice /template/ Popup#PART_Popup">
             <Setter Property="Placement" Value="BottomEdgeAlignedLeft" />
+            <Setter Property="HorizontalOffset" Value="-8" />
         </Style>
         <Style Selector="^.toolbar-choice /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Role" Value="chevron-down" />

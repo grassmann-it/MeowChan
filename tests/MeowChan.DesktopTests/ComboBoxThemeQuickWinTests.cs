@@ -154,10 +154,18 @@ public sealed class ComboBoxThemeQuickWinTests
             Assert.Equal(muted, ColorOf(glyph.Foreground));
             Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
 
-            SetPseudoClass(combo, ":pointerover", true);
+            window.MouseMove(Assert.IsType<Point>(combo.TranslatePoint(new Rect(combo.Bounds.Size).Center, window)));
             Settle(window);
+            Assert.True(combo.IsPointerOver);
             AssertState("ComboBoxSelectorPointeroverBorderBrush", text);
-            SetPseudoClass(combo, ":pointerover", false);
+            window.MouseMove(Assert.IsType<Point>(prefixed.TranslatePoint(new Rect(prefixed.Bounds.Size).Center, window)));
+            Settle(window);
+            Assert.False(combo.IsPointerOver);
+            Assert.Equal(muted, ColorOf(glyph.Foreground));
+            Assert.True(prefixed.IsPointerOver);
+            Assert.Equal(text, ColorOf(Part<IconGlyph>(prefixed, "DropDownGlyph").Foreground));
+            window.MouseMove(new Point(window.ClientSize.Width - 2, window.ClientSize.Height - 2));
+            Settle(window);
 
             SetPseudoClass(combo, ":focus-visible", true);
             Settle(window);
@@ -181,6 +189,7 @@ public sealed class ComboBoxThemeQuickWinTests
             void AssertState(string borderKey, Color tint)
             {
                 Assert.Equal(tint, ColorOf(glyph.Foreground));
+                Assert.Equal(tint, ColorOf(Assert.IsType<ShapePath>(glyph.Child).Stroke));
                 Assert.Equal(ColorOf(window.FindResource(variant, borderKey)), ColorOf(Part<Border>(combo, "Background").BorderBrush));
             }
         });
