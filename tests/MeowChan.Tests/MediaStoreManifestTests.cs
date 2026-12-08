@@ -172,6 +172,12 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         // network, FUSE and whole-second filesystems must verify bytes.
         bool canProve = OperatingSystem.IsWindows()
             || MediaReceiptFile.Read(first.DestinationPath) != null && MediaReceiptFile.Read(path) != null;
+        if (canProve)
+        {
+            VerifiedOriginalStamp firstProof = Assert.IsType<VerifiedOriginalStamp>(firstCommit.Verification);
+            Assert.True(firstProof.Matches(null, out bool originalChanged),
+                $"First receipt after the commit returned. Original evidence changed: {originalChanged}.");
+        }
         var secondCommit = await Commit(store, second);
         if (!canProve)
         {
@@ -183,7 +189,8 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         }
         VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>(firstCommit.Verification);
         VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>(secondCommit.Verification);
-        Assert.True(previous.Matches());
+        Assert.True(previous.Matches(null, out bool firstOriginalChanged),
+            $"First receipt after a second owned publication. Original evidence changed: {firstOriginalChanged}.");
         Assert.True(secondProof.Matches());
         await File.AppendAllTextAsync(path, "\n");
         Assert.False(previous.Matches());

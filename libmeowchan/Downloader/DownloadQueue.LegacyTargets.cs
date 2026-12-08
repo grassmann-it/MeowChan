@@ -849,6 +849,16 @@ public partial class DownloadQueue
         try
         {
             string? directory = Path.GetDirectoryName(path);
+            // Pre-volume journals recorded the completed asset independently of target consent.
+            // Preserve that result while the exact saved path still exists. The row stays
+            // unbound and must pass storage confirmation before the queue can use the target.
+            if (root == null && mode == StorageCheckMode.Inspect
+                && row is { Status: MediaWorkStatus.Succeeded, CommittedAssetId: not null, VerificationReceipt: null, LegacyTarget: null }
+                && CanAdoptStorageMetadata(row) && IsUnderRoot(path, configuredPath)
+                && MediaStore.IsStorageTargetName(Path.GetFileName(path)) && ProfileSnapshot.FindLinkedEntry(path) == null
+                && RegularProfileFile.TryGetIdentity(path) != null
+                && !LegacyTrashMediaAccess.IsReserved((_boundProfileLease ?? (_workStore as WorkStateStore)?.ProfileLease)?.ProfileDirectory, path))
+                return new(row);
             if (root != null && directory != null && IsUnderRoot(path, root.Path) && (mode is StorageCheckMode.Bootstrap or StorageCheckMode.Renew || classifyMissing
                 || row.VerificationReceipt?.ProvisionalUntil != null || File.Exists(path))
                 && InspectOriginal(row, directory, root, token, manifest, out missing, out mismatch, out needsHash,

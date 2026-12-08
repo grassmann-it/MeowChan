@@ -12,13 +12,32 @@ internal static partial class ArchiveSql
         ArchiveFilenameSearch query, int offset, int limit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        bool canceledInPredicate = false;
         // Same CLR literal comparison as PrepareSearch/meowchan_contains. SQLite NOCASE/LIKE
         // are not Unicode OrdinalIgnoreCase. Two arguments keep query text parameter-bound.
         connection.CreateFunction<string?, string, bool>("meowchan_filename_contains", (value, text) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                canceledInPredicate = true;
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             return value != null && value.Contains(text, StringComparison.OrdinalIgnoreCase);
         });
+        try
+        {
+            return ReadFilenamePage(connection, transaction, query, offset, limit, cancellationToken);
+        }
+        catch (SqliteException error) when (canceledInPredicate)
+        {
+            // SQLite turns managed function exceptions into SQL errors.
+            throw new OperationCanceledException(error.Message, error, cancellationToken);
+        }
+    }
+
+    private static ArchiveFilenamePage ReadFilenamePage(SqliteConnection connection, SqliteTransaction transaction,
+        ArchiveFilenameSearch query, int offset, int limit, CancellationToken cancellationToken)
+    {
         const string from = """
              FROM archive_attachments a
              JOIN archive_posts p ON p.source=a.source AND p.board=a.board AND p.thread=a.thread AND p.post=a.post

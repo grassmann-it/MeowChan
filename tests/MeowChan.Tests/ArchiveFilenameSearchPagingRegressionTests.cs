@@ -137,6 +137,22 @@ public sealed class ArchiveFilenameSearchPagingRegressionTests
             ArchiveSql.SearchFilenames(connection, transaction, new("不存在"), offset: 0, limit: 100, cancellation.Token));
         Assert.Equal(cancellation.Token, canceled.CancellationToken);
         Assert.Equal(1, traced);
+
+        // The same contract applies when SQLite calls the predicate during the page SELECT.
+        using CancellationTokenSource pageCancellation = new();
+        int tracedPages = 0;
+        SQLitePCL.raw.sqlite3_trace(connection.Handle!, (SQLitePCL.strdelegate_trace)((_, sql) =>
+        {
+            if (sql?.Contains("LIMIT", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                tracedPages++;
+                pageCancellation.Cancel();
+            }
+        }), null);
+        OperationCanceledException canceledPage = Assert.Throws<OperationCanceledException>(() =>
+            ArchiveSql.SearchFilenames(connection, transaction, new("ÄΩ-É"), offset: 1, limit: 1, pageCancellation.Token));
+        Assert.Equal(pageCancellation.Token, canceledPage.CancellationToken);
+        Assert.Equal(1, tracedPages);
     }
 
     [Fact]

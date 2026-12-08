@@ -194,6 +194,9 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         }
         object? beforeReceipt = Property(before, "VerificationReceipt");
         Assert.Equal(canProve, beforeReceipt != null);
+        if (beforeReceipt != null)
+            Assert.Equal(change is "expired" or "destinationPending" or "destinationPendingWithCurrentReceipt",
+                ReceiptMatches(beforeReceipt));
 
         using IDisposable run = BeginDiagnostics("verify-receipt");
         second.Release.TrySetResult();
@@ -208,10 +211,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             await WaitForHashesAsync(queue, run, 1);
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
         Assert.Null(thread.LastCheckFailure);
-        Assert.True(IsExactDestinationDownloaded());
         MediaWork after = Assert.Single(store.LoadMedia(Url, generation));
+        Assert.True(after.Status == MediaWorkStatus.Succeeded, $"The original check ended with {after.Status}. {after.Failure}");
+        Assert.True(IsExactDestinationDownloaded());
         Assert.Equal(canProve && !repairs, Property(after, "VerificationReceipt") != null);
-        Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
         Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
         Assert.Equal(repairs ? 2 : 1, f.HttpRequests);
@@ -285,6 +288,8 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             await File.WriteAllBytesAsync(path, CorruptPng());
             File.SetLastWriteTimeUtc(path, timestamp);
         }
+        if (Property(before, "VerificationReceipt") is { } receipt)
+            Assert.Equal(mutation == "unchanged", ReceiptMatches(receipt));
 
         clock.Advance(TimeSpan.FromHours(71));
         WorkStateStore reopened = new(f.Lease.ProfileDirectory, f.Lease);
@@ -304,6 +309,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         Assert.Null(reopenedThread.LastCheckFailure);
         Assert.Equal(mutation == "unchanged" ? 1 : 2, f.HttpRequests);
         MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));
+        Assert.True(after.Status == MediaWorkStatus.Succeeded, $"The offline journal check ended with {after.Status}. {after.Failure}");
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
         Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
         if (mutation == "unchanged")
@@ -322,6 +328,12 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
                 null, null, (Func<string, CancellationToken, IReadOnlyList<MediaWork>>)((url, _) => reopened.LoadMedia(url, generation))])!;
         await check.WaitAsync(Deadline);
         Assert.Equal(1L, Property(Property(check, "Result")!, "Damaged"));
+    }
+
+    private static bool ReceiptMatches(object receipt)
+    {
+        object stamp = Property(receipt, "Stamp")!;
+        return Assert.IsType<bool>(stamp.GetType().GetMethod("Matches", Hidden, Type.EmptyTypes)!.Invoke(stamp, null));
     }
 
     [Fact]
