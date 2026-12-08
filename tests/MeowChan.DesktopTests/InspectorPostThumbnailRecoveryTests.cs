@@ -87,14 +87,25 @@ public sealed class InspectorPostThumbnailRecoveryTests
             object? posts = recent.ItemsSource;
             ThreadRow before = Assert.IsType<ThreadRow>(downloads.Threads.SelectedItem);
             var media = (before.Snapshot.DownloadDirectory, before.CompletedMedia, before.Snapshot.CompletedMedia);
+            long readsBeforeRecovery = window.InspectorReads.ManifestReads;
 
             Directory.Move(offline, reply.Directory);
-            await BooruTestSupport.WaitAsync(() =>
+            Assert.True(File.Exists(reply.Asset.Path));
+            try
             {
-                downloads.Layout();
-                return recent.ContainerFromIndex(1) is Control replyRow && HasBitmap(replyRow)
-                    && recent.ContainerFromIndex(0) is Control openingRow && HasBitmap(openingRow);
-            }, "the inspector to display the recovered reply bitmap on the same selection");
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    downloads.Layout();
+                    return recent.ContainerFromIndex(1) is Control replyRow && HasBitmap(replyRow)
+                        && recent.ContainerFromIndex(0) is Control openingRow && HasBitmap(openingRow);
+                }, "the inspector to display the recovered reply bitmap on the same selection");
+            }
+            catch (TimeoutException error)
+            {
+                throw new InvalidOperationException(
+                    $"Reply {reply.Asset.AssetId} was restored. Manifest reads: {readsBeforeRecovery} before restore, " +
+                    $"{window.InspectorReads.ManifestReads} after restore. Same posts: {ReferenceEquals(posts, recent.ItemsSource)}.", error);
+            }
             Assert.Same(posts, recent.ItemsSource);
             ThreadRow after = Assert.IsType<ThreadRow>(downloads.Threads.SelectedItem);
             Assert.Equal(watch, after.WatchId);

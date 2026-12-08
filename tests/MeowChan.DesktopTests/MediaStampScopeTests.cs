@@ -108,7 +108,8 @@ public sealed class MediaStampScopeTests
         Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
         page.ApplyWorkView(WorkView.Simple, viewChanged: true);
         TextBlock scope = ById<TextBlock>(page, "MediaMatchesScope");
-        Assert.Equal(Texts.T("media.matches.summary", "5", "3"), scope.Text);
+        Assert.Equal(5, page.StampScopeTotal);
+        Assert.Equal(Texts.T("media.matches.taggable", "3", "5"), scope.Text);
         Button more = ById<Button>(page, "MediaMore");
         Assert.True(more.IsEffectivelyVisible);
         page.SetFocusMode(true);
@@ -121,7 +122,10 @@ public sealed class MediaStampScopeTests
         ListBox grid = ById<ListBox>(page, "MediaGrid");
         Assert.Equal(2, grid.ItemCount);
         grid.SelectedIndex = 0;
-        Assert.Equal(Texts.T("media.matches.summary", "3", "2"), scope.Text);
+        Assert.Equal(3, page.StampScopeTotal);
+        Assert.Equal(Texts.T("media.matches.taggable", "2", "3"), scope.Text);
+        string[] admittedPosts = ["101", "102"];
+        Assert.Equal(admittedPosts, page.Tiles.Select(tile => tile.Entry.BooruPostId).Order(StringComparer.Ordinal));
         Button selectionMore = ById<Button>(page, "MediaSelectionMore");
         Assert.StartsWith(Texts.T("workview.pageActions", Texts.T("nav.media")) + " · ", AutomationProperties.GetName(more));
         int overflowCount = page.SelectionMoreIds.Count;
@@ -145,6 +149,7 @@ public sealed class MediaStampScopeTests
         PrivateTagStoreSnapshot before = Snapshot(session);
         MediaLibraryTileRow selected = Assert.IsType<MediaLibraryTileRow>(grid.SelectedItem);
         MediaTagSubject.Local target = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(selected.Entry));
+        int newAssignments = 2 - before.TagsOf(target).Count;
         TaskCompletionSource<LocalMediaObservation> validating = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         session.LocalMediaChecksForTests = async (observations, token) =>
@@ -165,11 +170,13 @@ public sealed class MediaStampScopeTests
         Button undo = ById<Button>(page, "MediaStampUndo");
         await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo after the selection stamp");
         session.LocalMediaChecksForTests = null;
+        Assert.Equal(before.Revision + newAssignments, Snapshot(session).Revision);
         Assert.Equal(2, Snapshot(session).TagsOf(target).Count);
         Assert.All(fixture.Subjects.Where(subject => subject != target),
             subject => Assert.Equal(before.TagsOf(subject).Select(tag => tag.Id), Snapshot(session).TagsOf(subject).Select(tag => tag.Id)));
         Click(undo);
         await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the selection stamp to be undone");
+        Assert.Equal(before.Revision + 2 * newAssignments, Snapshot(session).Revision);
         Assert.Equal(before.TagsOf(target).Select(tag => tag.Id), Snapshot(session).TagsOf(target).Select(tag => tag.Id));
     });
 
@@ -374,8 +381,14 @@ public sealed class MediaStampScopeTests
         QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
         int files = surface.Session.Target.Coverage().Total;
         Assert.True(files >= 2);
+        PrivateTagStoreSnapshot before = Snapshot(session);
         await surface.Session.AddAsync("manual-review", surface.WriteToken);
-        long tagged = Snapshot(session).Revision;
+        TagDialogChange change = Assert.Single(surface.Session.UndoSteps);
+        Assert.Equal("manual-review", change.Name);
+        Assert.Equal(files, change.Subjects.Count);
+        PrivateTagStoreSnapshot tagged = Snapshot(session);
+        Assert.Equal(before.Revision + 1, tagged.Revision);
+        Assert.All(change.Subjects, subject => Assert.Contains(tagged.TagsOf(subject), tag => tag.Id == change.Tag));
         int presented = page.PresentCount;
         page.BackgroundPresentEntries = 0;
         Click(withoutTags ? surface.AdvancedButton : surface.StampButton);
@@ -392,7 +405,7 @@ public sealed class MediaStampScopeTests
             await BooruTestSupport.WaitAsync(() => yes.IsEffectivelyVisible, "confirmation for the unchanged subjects");
             Assert.Contains($"{files} of {page.StampScopeTotal}", ById<TextBlock>(page, "MediaStampConfirmText").Text);
         }
-        Assert.Equal(tagged, Snapshot(session).Revision);
+        Assert.Equal(tagged.Revision, Snapshot(session).Revision);
     });
 
     [Theory]
@@ -849,6 +862,10 @@ public sealed class MediaStampScopeTests
         }
         IQuickTagTarget target = surface.Session.Target;
         PrivateTagStoreSnapshot before = Snapshot(session);
+        GalleryEntryKey[] frozen = [fixture.Entries[0].EntryKey, fixture.Entries[2].EntryKey];
+        Assert.Equal(frozen, Enumerable.Range(0, viewer.Filmstrip.Count).Select(index => viewer.Filmstrip.EntryAt(index)!.EntryKey));
+        if (footer)
+            Assert.Equal(frozen, viewer.Marks!.Entries().Select(entry => entry.EntryKey));
         Assert.Equal(before.Revision, target.Snapshot?.Revision);
         Assert.Equal(2, target.Coverage().Total);
         Assert.Equal(TagToggleState.All, target.Coverage().StateOf(cat));
@@ -900,10 +917,17 @@ public sealed class MediaStampScopeTests
             status = Assert.Single(dock.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "GalleryThreadDockSummary");
         }
         await AssertStampStatusRelocalizesAsync(status, messageKey, added);
+        await viewer.MediaDetailsTask.WaitAsync(BooruComponentDispatcher.Cancellation);
         if (!collapsedDock)
         {
-            Assert.Same(target, surface.Session.Target);
-            Assert.Equal(2, target.Coverage().Total);
+            // Language refresh can recreate a footer target from the newly published tag snapshot.
+            if (footer) Assert.Equal(frozen, viewer.Marks!.Entries().Select(entry => entry.EntryKey));
+            else Assert.Same(target, surface.Session.Target);
+            IQuickTagTarget current = surface.Session.Target;
+            Assert.True(current.IsSelection);
+            Assert.Equal(2, current.Coverage().Total);
+            Assert.Equal(TagToggleState.All, current.Coverage().StateOf(cat));
+            Assert.Equal(TagToggleState.All, current.Coverage().StateOf(dog));
             Assert.NotEqual(originalCount, count.Text);
             Assert.Equal(ExpectedCount(), count.Text);
         }
@@ -920,9 +944,14 @@ public sealed class MediaStampScopeTests
         Assert.Empty(after.TagsOf(fixture.Subjects[3]));
 
         if (collapsedDock) return;
+        IQuickTagTarget retryTarget = surface.Session.Target;
+        Assert.Equal(after.Revision, retryTarget.Snapshot?.Revision);
+        Assert.Equal(alreadyComplete ? 0 : 1, surface.Session.UndoSteps.Count);
         SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
         QuickTagStampResult retry = await surface.ApplyStampAsync();
-        Assert.True(retry.FinishesMedium(target));
+        Assert.True(retry.FinishesMedium(retryTarget),
+            $"Expected the same frozen scope on retry. Outcome={retry.Outcome}, given={retry.Given}, status={surface.Session.Status}, " +
+            $"targetCurrent={ReferenceEquals(retryTarget, surface.Session.Target)}, revision={Snapshot(session).Revision}.");
         Assert.False(retry.Attempted);
         Assert.Equal(0, retry.Given);
         Assert.Equal(QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
@@ -1130,6 +1159,7 @@ public sealed class MediaStampScopeTests
         GalleryEntry[] entries = dock ? [marked] : [marked, other];
         await window.ArchivePage.OpenFavoritesGallery!(entries, marked.EntryKey, () => { });
         GalleryViewer viewer = Assert.IsType<GalleryViewer>(ById<ContentControl>(window, "GalleryHost").Content);
+        await viewer.MediaDetailsTask.WaitAsync(BooruComponentDispatcher.Cancellation);
         window.UpdateLayout();
         OpenGalleryTags(window, viewer);
         QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
@@ -1137,6 +1167,7 @@ public sealed class MediaStampScopeTests
         {
             Assert.True(surface.Execute(new(QuickTagKeyAction.MarkNext)));
             await BooruTestSupport.WaitAsync(() => viewer.TagPanelController?.Entry.EntryKey == other.EntryKey, "paging past the single mark");
+            await viewer.MediaDetailsTask.WaitAsync(BooruComponentDispatcher.Cancellation);
             Assert.Equal(1, viewer.Marks?.Count);
             Assert.True(surface.Session.Target.IsSelection);
             Assert.Equal(1, surface.Session.Target.Coverage().Total);
@@ -1323,12 +1354,19 @@ public sealed class MediaStampScopeTests
         Assert.Equal(QuickTagStampOutcome.Partial, result.Outcome);
         Assert.Equal(1, result.Given);
         Assert.Same(target, result.Target);
-        Assert.Single(surface.Session.UndoSteps);
+        TagDialogChange undo = Assert.Single(surface.Session.UndoSteps);
+        Assert.Equal("dog", undo.Name);
+        Assert.Equal(subject, MediaTagSubjects.WithoutRegistration(Assert.Single(undo.Subjects)));
         const string messageKey = "menu.unavailable.target";
         Assert.Equal(messageKey, surface.Session.Status.MessageKey);
         await AssertStampStatusRelocalizesAsync(surface.Status, messageKey, "dog");
-        Assert.Same(target, surface.Session.Target);
-        Assert.Equal(1, target.Coverage().Total);
+        await viewer.MediaDetailsTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.Equal(fixture.Entries[2].EntryKey, viewer.CurrentEntry?.EntryKey);
+        Assert.Equal(fixture.Entries[2].EntryKey, viewer.TagPanelController?.Entry.EntryKey);
+        Assert.False(surface.Session.Target.IsSelection);
+        Assert.Equal(1, surface.Session.Target.Coverage().Total);
+        Assert.Equal(TagToggleState.All, surface.Session.Target.Coverage().StateOf(undo.Tag));
+        Assert.Same(undo, Assert.Single(surface.Session.UndoSteps));
         PrivateTagStoreSnapshot saved = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
         Assert.Equal(revision + 1, saved.Revision);
         Assert.Equal("dog", Assert.Single(saved.TagsOf(subject)).Name.Display);
@@ -1623,6 +1661,7 @@ public sealed class MediaStampScopeTests
         await window.ArchivePage.OpenFavoritesGallery!([first, second], first.EntryKey, () => { });
         GalleryViewer viewer = Assert.IsType<GalleryViewer>(ById<ContentControl>(window, "GalleryHost").Content);
         Assert.Equal(2, viewer.Filmstrip.Count);
+        await viewer.MediaDetailsTask.WaitAsync(BooruComponentDispatcher.Cancellation);
         window.UpdateLayout();
         OpenGalleryTags(window, viewer);
         return viewer;

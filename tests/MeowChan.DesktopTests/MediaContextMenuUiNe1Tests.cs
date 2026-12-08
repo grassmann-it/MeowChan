@@ -146,7 +146,8 @@ public sealed class MediaContextMenuUiNe1Tests
                                     string text = Assert.IsType<string>(label.Text);
                                     double required = MenuLayout.TextWidth(label, text);
                                     Assert.True(required <= label.Bounds.Width + 1,
-                                        $"Submenu {language}/{theme} at {windowHeight}px {child.Tag} (\"{text}\") needs {required:0.#} dip, has {label.Bounds.Width:0.#} dip.");
+                                        $"Submenu {language}/{theme} at {windowHeight}px {child.Tag} (\"{text}\") needs {required:0.#} dip, " +
+                                        $"has {label.Bounds.Width:0.#} dip. Row: {child.Bounds.Width:0.#} dip, font: {label.FontFamily} {label.FontSize:0.#} dip.");
                                     Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed,
                                         $"Submenu {language}/{theme} at {windowHeight}px {child.Tag} (\"{text}\") collapsed with ellipsis.");
                                 }
