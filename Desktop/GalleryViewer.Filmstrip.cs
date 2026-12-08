@@ -255,7 +255,7 @@ internal sealed partial class GalleryViewer
     }
 
     internal static double FilmstripOverlayOpacity(bool light, bool highContrast) =>
-        highContrast ? 1.0 : light ? 0.93 : 0.88;
+        highContrast ? 1.0 : light ? 0.93 : 0.94;
 
     private void ApplyFilmstripBackground(bool overlay)
     {
