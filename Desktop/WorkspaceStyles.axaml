@@ -1925,10 +1925,11 @@
     <Style Selector="TextBlock.nav-stepper-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
-        <Setter Property="LineHeight" Value="{StaticResource Workspace.Space.12}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <Style Selector="TextBlock.nav-stepper-value, TextBox.nav-stepper-field">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Text.Body}" />
     </Style>
     <Style Selector="TextBlock.nav-stepper-marked"><Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" /></Style>
     <Style Selector="Button.icon-square.nav-stepper-arrow">

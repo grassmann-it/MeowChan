@@ -18,18 +18,25 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruSearchTabsViewToggleTests
 {
     [Theory]
-    [InlineData(800, false, "en", 1.25, 10)]
-    [InlineData(1280, true, "en", 1.0, 30)]
-    [InlineData(1920, false, "en", 1.5, 1)]
     [InlineData(800, false, "de", 1.0, 1)]
-    [InlineData(800, true, "ru", 1.5, 10)]
     [InlineData(800, false, "de", 1.25, 30)]
+    [InlineData(800, true, "de", 1.25, 10)]
+    [InlineData(800, false, "en", 1.25, 10)]
+    [InlineData(800, true, "en", 1.25, 10)]
+    [InlineData(800, false, "ru", 1.25, 10)]
+    [InlineData(800, true, "ru", 1.5, 10)]
+    [InlineData(1280, false, "de", 1.0, 1)]
     [InlineData(1280, true, "de", 1.5, 1)]
+    [InlineData(1280, false, "en", 1.0, 1)]
+    [InlineData(1280, true, "en", 1.0, 30)]
     [InlineData(1280, false, "ru", 1.25, 10)]
     [InlineData(1280, true, "ru", 1.0, 30)]
-    [InlineData(1920, true, "ru", 1.25, 1)]
     [InlineData(1920, false, "de", 1.5, 10)]
+    [InlineData(1920, true, "de", 1.5, 10)]
+    [InlineData(1920, false, "en", 1.5, 1)]
+    [InlineData(1920, true, "en", 1.5, 10)]
     [InlineData(1920, false, "ru", 1.0, 30)]
+    [InlineData(1920, true, "ru", 1.25, 1)]
     public void BrowserRowsAndResultToolbarUseTheRealPageWidth(int width, bool compactDensity, string language, double scaling, int tabs) =>
         BooruComponentDispatcher.Run(() =>
     {
