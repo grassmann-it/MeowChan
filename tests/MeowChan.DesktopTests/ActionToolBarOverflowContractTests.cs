@@ -276,6 +276,67 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
+    public void ArrangedSlotDrivesTheFirstFitAndReleasesThePopupProjectionOnClose() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        Button leading = new() { Width = 100 };
+        Button following = new() { Width = 100 };
+        Button last = new() { Width = 100 };
+        Button bookmarks = new() { Content = "Post bookmarks" };
+        ToolBar.SetOverflowMode(leading, OverflowMode.Never);
+        ToolBar.SetOverflowMode(following, OverflowMode.AsNeeded);
+        ToolBar.SetOverflowMode(last, OverflowMode.AsNeeded);
+        ToolBar.SetOverflowMode(bookmarks, OverflowMode.Always);
+        bookmarks.SetValue(ActionToolBar.KeepInOverflowProperty, true);
+        ActionToolBar bar = new() { FillAvailableWidth = true, FitToArrangedWidth = true,
+            Items = { leading, following, last, bookmarks } };
+        NarrowMeasureProbe probe = new() { Child = bar, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Window window = new() { Width = 400, Height = 240, Content = probe };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            Assert.Equal(0, probe.FitsBeforeFirstArrange);
+            var host = bar.DirectHost!;
+            var menu = bar.OverflowHost!;
+            var more = Assert.IsType<ToggleButton>(bar.More);
+            Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
+            AssertFitsSlot();
+            Assert.Same(bookmarks, Assert.Single(menu.Children));
+
+            ContextGestures.Click(more);
+            Assert.True(popup.IsOpen);
+            int fits = host.FitPassCount;
+            leading.Width = 210;
+            ContextGestures.Settle(window);
+            Assert.Equal(fits, host.FitPassCount);
+            Assert.Same(bookmarks, Assert.Single(menu.Children));
+            more.IsChecked = false;
+            ContextGestures.Settle(window);
+            Assert.False(popup.IsOpen);
+            Assert.True(host.FitPassCount > fits);
+            Assert.Contains(last, menu.Children);
+            AssertFitsSlot();
+
+            ContextGestures.Click(more);
+            Assert.True(popup.IsOpen);
+            BooruReviewTestPlatform.Resize(window, 540);
+            ContextGestures.Settle(window);
+            AssertFitsSlot();
+            Assert.Same(bookmarks, Assert.Single(menu.Children));
+            more.IsChecked = false;
+            ContextGestures.Settle(window);
+            Assert.Same(bookmarks, Assert.Single(menu.Children));
+        }
+        finally { window.Close(); }
+
+        void AssertFitsSlot() =>
+            Assert.InRange(bar.LabelDecisionWidth, bar.DirectHost!.Bounds.Width - 0.5, bar.DirectHost.Bounds.Width + 0.5);
+    });
+
+    [Fact]
     public void MoreKeepsTheRenderedSlotsThroughContentMeasurementAndSmallWidthChanges() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -537,6 +598,23 @@ public sealed class ActionToolBarOverflowContractTests
         {
             Child!.Measure(availableSize.WithWidth(1280));
             return Child.DesiredSize;
+        }
+    }
+
+    private sealed class NarrowMeasureProbe : Decorator
+    {
+        internal int? FitsBeforeFirstArrange { get; private set; }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Child!.Measure(availableSize.WithWidth(180));
+            return Child.DesiredSize;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            FitsBeforeFirstArrange ??= ((ActionToolBar)Child!).DirectHost!.FitPassCount;
+            return base.ArrangeOverride(finalSize);
         }
     }
 

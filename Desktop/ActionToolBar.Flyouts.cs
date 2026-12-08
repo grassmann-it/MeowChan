@@ -29,7 +29,10 @@ public sealed partial class ActionToolBar
         {
             if (FindActionAnchor(button) is not { } anchor) return;
             if (change.NewValue is true && (ReferenceEquals(anchor.Action, anchor.Toolbar.More) || HasFlyout(anchor.Action)))
+            {
                 anchor.Toolbar._pressedFlyoutAction = button;
+                if (anchor.Toolbar.FitToArrangedWidth) anchor.Toolbar.DirectHost?.HoldActionFit();
+            }
             else if (ReferenceEquals(anchor.Toolbar._pressedFlyoutAction, button))
             {
                 anchor.Toolbar._pressedFlyoutAction = null;
@@ -86,6 +89,12 @@ public sealed partial class ActionToolBar
         _pressedFlyoutAction = null;
         if (_popup != null) _popup.IsOpen = false;
         foreach (Popup popup in _openActionPopups.Keys.ToArray()) popup.IsOpen = false;
+    }
+
+    private void CloseDisplacedActionPopups(Control action)
+    {
+        foreach (Popup popup in _openActionPopups.Where(entry => ReferenceEquals(entry.Value, action)).Select(entry => entry.Key).ToArray())
+            popup.IsOpen = false;
     }
 
     private bool HasPopupAtMore => _openActionPopups.Any(entry => entry.Key.IsOpen && ReferenceEquals(entry.Value, More));

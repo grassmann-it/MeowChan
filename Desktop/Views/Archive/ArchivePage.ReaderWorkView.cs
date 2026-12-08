@@ -62,6 +62,7 @@ public partial class ArchivePage
         {
             if (ActionToolBar.IsActionSizeProperty(e.Property)) ReaderToolbar.InvalidateActionMetrics();
         };
+        ReaderToolbar.FitToArrangedWidth = true;
         ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
     }
 
