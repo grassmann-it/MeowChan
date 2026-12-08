@@ -107,6 +107,7 @@ public sealed class BooruSearchTabsViewToggleTests
             var pages = Find<PageStepper>("BooruPageStepper");
             var itemsStepper = Find<ItemStepper>("BooruItemStepper");
             var number = Find<TextBox>("BooruPageNumber");
+            var pageValue = Find<TextBlock>("BooruPageValue");
             var refresh = Find<Button>("BooruRefresh");
             var toggle = Find<ToggleButton>("BooruMediaToggle");
             var previous = Find<Button>(BooruWorkbenchView.PreviousName);
@@ -253,8 +254,9 @@ public sealed class BooruSearchTabsViewToggleTests
                 Assert.True(Bounds(refresh).Right < Bounds(itemsStepper.Previous).Left);
                 Near(chipSlot.Bounds.Width + navigationSlot.Bounds.Width + viewSlot.Bounds.Width + 2 * groupGap,
                     resultTools.Bounds.Width);
-                AssertStepper(pages, number, "booru.nav.page", "file-text");
-                AssertStepper(itemsStepper, counter, "booru.nav.item", "image");
+                AssertStepper(pages, pageValue, "file-text");
+                AssertStepper(itemsStepper, counter, "image");
+                Near(Bounds(pageValue).Center.Y, Bounds(number).Center.Y);
                 AssertLabels(width >= 1920);
             }
 
@@ -268,11 +270,10 @@ public sealed class BooruSearchTabsViewToggleTests
                 }
             }
 
-            void AssertStepper(NavStepper stepper, Control value, string labelKey, string iconRole)
+            void AssertStepper(NavStepper stepper, TextBlock value, string iconRole)
             {
-                TextBlock caption = Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
+                Assert.DoesNotContain(stepper.GetVisualDescendants().OfType<TextBlock>(),
                     block => block.Classes.Contains("nav-stepper-label"));
-                Assert.Equal(Texts.T(labelKey), caption.Text);
                 IconGlyph icon = Assert.Single(stepper.GetVisualDescendants().OfType<IconGlyph>(), glyph => glyph.Role == iconRole);
                 Border iconHost = Assert.Single(stepper.GetVisualDescendants().OfType<Border>(),
                     border => border.Classes.Contains("nav-stepper-icon"));
@@ -285,11 +286,10 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(height, iconHost.Bounds.Width);
                 Near(height, iconHost.Bounds.Height);
                 Near(Bounds(stepper.Previous).Left, Bounds(iconHost).Right);
-                Near((Bounds(stepper.Previous).Left + Bounds(stepper.Next).Right) / 2, Bounds(caption).Center.X);
-                Near(Bounds(value).Center.X, Bounds(caption).Center.X);
-                Assert.True(Bounds(caption).Bottom <= Bounds(value).Top + tolerance);
-                Assert.True(caption.Bounds.Width + tolerance >= caption.DesiredSize.Width);
-                Assert.True(caption.Bounds.Height + tolerance >= caption.TextLayout.Height);
+                Near((Bounds(stepper.Previous).Left + Bounds(stepper.Next).Right) / 2, Bounds(value).Center.X);
+                Near(Bounds(stepper).Center.Y, Bounds(value).Center.Y);
+                Assert.True(value.Bounds.Width + tolerance >= value.DesiredSize.Width);
+                Assert.True(value.Bounds.Height + tolerance >= value.TextLayout.Height);
                 Assert.True(Bounds(value).Bottom <= Bounds(stepper).Bottom + tolerance);
             }
 

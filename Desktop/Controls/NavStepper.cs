@@ -16,13 +16,9 @@ using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>A labelled pair of navigation buttons with a leading button-sized group icon and a centred value between them.</summary>
+/// <summary>A pair of navigation buttons with a leading button-sized group icon and a centred value between them.</summary>
 internal abstract class NavStepper : Border
 {
-    private readonly TextBlock _label = new()
-    {
-        Classes = { "nav-stepper-label" }, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false
-    };
     private readonly Grid _segments = new() { ColumnDefinitions = new("Auto,Auto,*,Auto") };
     private readonly Border _iconHost;
     private readonly Border _iconDivider = new()
@@ -39,7 +35,6 @@ internal abstract class NavStepper : Border
         this[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
         AutomationProperties.SetAutomationId(this, name);
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
-        AutomationProperties.SetAccessibilityView(_label, AccessibilityView.Raw);
 
         IconGlyph glyph = new() { Role = icon, SlotSize = WorkspaceMetrics.IconNormal, Classes = { "nav-stepper-glyph" } };
         _iconHost = new Border
@@ -117,23 +112,15 @@ internal abstract class NavStepper : Border
         return base.MeasureOverride(availableSize);
     }
 
-    internal void PresentLabel(string label)
+    protected void PresentPosition(string description)
     {
-        if (_label.Text != label)
-        {
-            _label.Text = label;
-            InvalidateMeasure();
-        }
-        AutomationProperties.SetName(this, label);
+        AutomationProperties.SetName(this, description);
+        ToolTip.SetTip(_iconHost, description);
     }
 
     protected abstract double MeasureReserveWidth();
 
-    internal double NaturalCenter()
-    {
-        _label.Measure(Size.Infinity);
-        return Math.Ceiling(Math.Max(_label.DesiredSize.Width, MeasureReserveWidth()) + 2 * WorkspaceMetrics.Space4);
-    }
+    internal double NaturalCenter() => Math.Ceiling(MeasureReserveWidth() + 2 * WorkspaceMetrics.Space4);
 
     internal double NaturalWidth(double height) =>
         NaturalWidth(height, double.IsNaN(_centerWidth) ? NaturalCenter() : _centerWidth, _showGroupIcon);
@@ -174,64 +161,19 @@ internal abstract class NavStepper : Border
     protected static TextBlock ReserveText()
     {
         TextBlock reserve = ValueText();
+        // Match the vertical space used by the page field's border.
+        reserve.Margin = new Thickness(0, 1);
         reserve.Opacity = 0;
         reserve.IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(reserve, AccessibilityView.Raw);
         return reserve;
     }
 
-    protected void SetValueContent(TextBlock reserve, TextBlock value, TextBox? editor = null) =>
-        CenterHost.Child = new TextStack(_label, reserve, value, editor);
-
-    private sealed class TextStack : Panel
+    protected void SetValueContent(TextBlock reserve, TextBlock value, TextBox? editor = null)
     {
-        private readonly TextBlock _caption;
-        private readonly TextBlock _value;
-        private readonly Border _readout;
-        private readonly TextBox? _editor;
-
-        internal TextStack(TextBlock caption, TextBlock reserve, TextBlock value, TextBox? editor)
-        {
-            _caption = caption;
-            _value = value;
-            _editor = editor;
-            _readout = new Border
-            {
-                // Reserve the same vertical space as the Page editor's focus border.
-                Padding = new Thickness(0, 1), Child = new Grid { Children = { reserve, value } }
-            };
-            Children.AddRange([caption, _readout]);
-            if (editor is not null) Children.Add(editor);
-        }
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            Size lineSpace = availableSize.WithHeight(double.PositiveInfinity);
-            _caption.Measure(lineSpace);
-            _readout.Measure(lineSpace);
-            _editor?.Measure(availableSize.WithHeight(_readout.DesiredSize.Height));
-            return new Size(Math.Max(_caption.DesiredSize.Width, _readout.DesiredSize.Width),
-                _caption.DesiredSize.Height + _readout.DesiredSize.Height);
-        }
-
-        protected override Size ArrangeOverride(Size finalSize)
-        {
-            double captionHeight = _caption.DesiredSize.Height;
-            double readoutHeight = _readout.DesiredSize.Height;
-            var typeface = new Typeface(_caption.FontFamily, _caption.FontStyle, _caption.FontWeight, _caption.FontStretch);
-            double captionCapTop = _caption.TextLayout.Baseline - TitleBarMonitorPanel.CapHeight(typeface, _caption.FontSize);
-            double valueBaseline = captionHeight + (readoutHeight - _value.DesiredSize.Height) / 2 + _value.TextLayout.Baseline;
-            // Align the cap-to-baseline span and keep the full caption line available for descenders.
-            double top = finalSize.Height / 2 - (captionCapTop + valueBaseline) / 2;
-            if (UseLayoutRounding) top = LayoutHelper.RoundLayoutValue(top, LayoutHelper.GetLayoutScale(this));
-            top = Math.Clamp(top, 0, Math.Max(0, finalSize.Height - captionHeight - readoutHeight));
-
-            _caption.Arrange(new Rect(0, top, finalSize.Width, captionHeight));
-            Rect valueSlot = new(0, top + captionHeight, finalSize.Width, readoutHeight);
-            _readout.Arrange(valueSlot);
-            _editor?.Arrange(valueSlot);
-            return finalSize;
-        }
+        Grid readout = new() { VerticalAlignment = VerticalAlignment.Center, Children = { reserve, value } };
+        if (editor is not null) readout.Children.Add(editor);
+        CenterHost.Child = readout;
     }
 }
 
@@ -311,7 +253,7 @@ internal sealed class PageStepper : NavStepper
         return _reserve.DesiredSize.Width;
     }
 
-    internal void Present(string number, string? total, string numberName, string? hint, string? description = null)
+    internal void Present(string number, string? total, string numberName, string? hint, string description)
     {
         if (_number != number || !_editing || !Number.IsKeyboardFocusWithin)
         {
@@ -322,7 +264,8 @@ internal sealed class PageStepper : NavStepper
         }
         _display.Text = FormatDisplay(number, total);
         _hint = hint;
-        _description = description ?? (total is { Length: > 0 } ? number + "/" + total : null);
+        _description = description;
+        PresentPosition(description);
         AutomationProperties.SetName(Number, numberName);
         UpdateHelp();
     }
@@ -433,6 +376,7 @@ internal sealed class ItemStepper : NavStepper
     {
         _value.Text = FormattableString.CurrentCulture($"{index}/{count}") + (more ? "+" : string.Empty);
         _value.Classes.Set("nav-stepper-marked", marked);
+        PresentPosition(description);
         AutomationProperties.SetName(_value, description);
         ToolTip.SetTip(_value, description);
         ToolTip.SetTip(CenterHost, description);
