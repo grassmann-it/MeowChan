@@ -266,18 +266,18 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
 
     internal QuotePreviewMedia()
     {
-        _status.Classes.Add("workspace-meta");
-        _note.Classes.Add("workspace-meta");
+        _status.Classes.Add("reader-meta");
+        _note.Classes.Add("reader-meta");
         _countText.Classes.Add("workspace-meta");
-        _status[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Reader.Muted");
-        _note[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Reader.Muted");
-        _countText[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Reader.Muted");
+        _countText[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim");
         _count = new Border
         {
             Name = "QuotePreviewMediaCountBadge", Child = _countText, Padding = new Thickness(8, 2), Margin = new Thickness(4),
+            BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, IsVisible = false, IsHitTestVisible = false
         };
-        _count[!Border.BackgroundProperty] = new DynamicResourceExtension("Reader.Card");
+        _count[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim");
+        _count[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder");
         _count[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         _frame.Children.Add(_picture);
         _frame.Children.Add(_status);

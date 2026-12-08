@@ -491,9 +491,10 @@ public partial class ArchivePage
                 Grid.SetRow(caption, 2);
                 content.Children.Add(caption);
             }
-            Border card = new();
+            Border card = new() { BorderThickness = new Thickness(1) };
             card[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
             card[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
+            card[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
             if (daysButton)
             {
                 Button open = new()

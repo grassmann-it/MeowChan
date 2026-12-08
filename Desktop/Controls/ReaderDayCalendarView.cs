@@ -53,7 +53,9 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
         _host.Child = _grid;
         _host.Padding = new Thickness(WorkspaceMetrics.Space8);
+        _host.BorderThickness = new Thickness(1);
         _host[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
+        _host[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
         _host[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AutomationProperties.SetAutomationId(_host, "ReaderDayCalendarGrid");
         _host.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
@@ -342,7 +344,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
         count.Classes.Add("workspace-meta");
         count.Classes.Add("tnum");
         if (!active) number.Classes.Add("workspace-meta");
-        if (!cell.InMonth) number.Opacity = 0.55;
+        if (!cell.InMonth) number[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TextRole.Tertiary");
         if (active && cell.Intensity == 4)
         {
             number[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnAccent");
@@ -381,7 +383,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
                 Child = innerRing
             };
             ring[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
-            ring[!Border.BorderBrushProperty] = new DynamicResourceExtension(cell.IsActiveDay ? "Workspace.Text" : "Workspace.Accent");
+            ring[!Border.BorderBrushProperty] = new DynamicResourceExtension(cell.IsActiveDay ? "Workspace.Text" : "Workspace.FocusRing");
             AddLayer(ring);
             _rings[cell.Date] = ring;
 

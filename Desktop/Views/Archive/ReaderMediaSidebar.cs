@@ -300,9 +300,15 @@ internal sealed partial class ReaderMediaSidebar : Border
     private readonly TextBlock _status = new TextBlock
     {
         TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(WorkspaceMetrics.SectionInset)
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     }.MetaText();
+    private readonly Border _statusPill = new()
+    {
+        Name = "ReaderMediaSidebarStatusPill",
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(WorkspaceMetrics.SectionInset),
+        IsHitTestVisible = false, IsVisible = false
+    };
     private readonly WorkspaceEmptyState _emptyState = new()
     {
         Name = "ReaderMediaSidebarEmptyState", IsVisible = false
@@ -536,8 +542,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         // E0: the media stands on the canvas behind it, not on the reader's surface (design language §3).
         _frame[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
-        _placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
+        _placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
         _placeholder[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+        _statusPill.Child = _status;
         _play.VerticalAlignment = VerticalAlignment.Center;
         _image.SizeChanged += (_, e) =>
         {
@@ -551,7 +558,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.Children.Add(_image);
         _frame.Children.Add(_play);
         _frame.Children.Add(_badges);
-        _frame.Children.Add(_status);
+        _frame.Children.Add(_statusPill);
         _emptyState.Children.Add(new TextBlock { Name = "ReaderMediaSidebarEmptyText", Classes = { WorkspaceEmptyState.TextClass } });
         _emptyAction.Click += (_, _) => EmptyActionRequested?.Invoke(this, EventArgs.Empty);
         _frame.AddHandler(PointerPressedEvent, OnFramePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -1278,6 +1285,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _play.IsVisible = playable;
         _placeholder.IsVisible = false;
         _status.IsVisible = false;
+        _statusPill.IsVisible = false;
         _emptyState.IsVisible = false;
         _badgesOn = true;
         _pictureKind = gif != null ? MediaBadgeKind.Gif : playable ? MediaBadgeKind.Video : MediaBadgeKind.Image;
@@ -1323,11 +1331,36 @@ internal sealed partial class ReaderMediaSidebar : Border
         _play.IsVisible = false;
         _placeholder.IsVisible = true;
         _emptyState.IsVisible = false;
-        _status.Text = text;
-        _status.IsVisible = text.Length > 0;
+        SetStatusOverlay(text, overImage: false);
         _badgesOn = false;
         UpdateInfoLayout();
         UpdateFrameCursor();
+    }
+
+    private void SetStatusOverlay(string text, bool overImage)
+    {
+        bool visible = text.Length > 0;
+        _status.Text = text;
+        _status.IsVisible = visible;
+        _statusPill.IsVisible = visible;
+        if (overImage && visible)
+        {
+            // Keep dimmed loading captions legible (>= 4.5:1) over both light and dark pictures in every theme.
+            _statusPill[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim");
+            _statusPill[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder");
+            _statusPill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            _statusPill.BorderThickness = new Thickness(1);
+            _statusPill.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4);
+            _status[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim");
+        }
+        else
+        {
+            _statusPill.Background = Brushes.Transparent;
+            _statusPill.BorderBrush = null;
+            _statusPill.BorderThickness = new Thickness(0);
+            _statusPill.Padding = new Thickness(0);
+            _status.ClearValue(TextBlock.ForegroundProperty);
+        }
     }
 
     /// <summary>
@@ -1354,8 +1387,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             _placeholder.IsVisible = false;
         }
         else _placeholder.IsVisible = true;
-        _status.Text = text;
-        _status.IsVisible = text.Length > 0;
+        SetStatusOverlay(text, overImage: _bitmap != null);
         UpdateFrameCursor();
         UpdateInfoLayout();
         Load.Dimmed();
@@ -1437,7 +1469,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         for (int index = start; index < start + length; index++)
         {
             Border placeholder = new() { IsHitTestVisible = false };
-            placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
+            placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
             Image picture = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false, IsVisible = false };
             Grid content = new() { ClipToBounds = true };
             content.Children.Add(placeholder);

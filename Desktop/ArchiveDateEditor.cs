@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Controls.Primitives;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Ursa.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -54,7 +55,7 @@ public sealed class ArchiveDateEditor : UserControl
             }
         }
     }
-    private readonly CalendarPicker _calendar = new() { DisplayFormat = "yyyy-MM-dd", NeedConfirmation = true, Width = WorkspaceMetrics.InputHeight, MinWidth = 0 };
+    private readonly CalendarPicker _calendar = new() { DisplayFormat = "yyyy-MM-dd", NeedConfirmation = true, MinWidth = 0 };
     private bool _syncing;
     internal event Action? Edited;
     internal string RawText
@@ -74,6 +75,7 @@ public sealed class ArchiveDateEditor : UserControl
     }
     public ArchiveDateEditor()
     {
+        _calendar[!WidthProperty] = new DynamicResourceExtension("Workspace.Size.Input");
         Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4 };
         panel.Children.Add(_raw); panel.Children.Add(_calendar); Grid.SetColumn(_calendar, 1); Content = panel;
         _raw.PropertyChanged += (_, e) =>
