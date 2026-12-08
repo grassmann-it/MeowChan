@@ -8544,6 +8544,17 @@
     "downloads.early.awaiting": "Disponibile quando i download saranno pronti.",
     "downloads.early.pausePending": "Pausa richiesta",
     "downloads.early.pauseUnconfirmed": "I download sono in pausa per questa sessione. Non è stato possibile salvare la pausa per il prossimo avvio.",
-    "downloads.early.paused": "In pausa"
+    "downloads.early.paused": "In pausa",
+    "rules.early.loading": "Caricamento delle regole locali…",
+    "rules.early.saveWhenReady": "Le bozze si possono modificare già ora; salvataggio, attivazione, eliminazione e salvataggio dei modelli saranno disponibili quando la sessione sarà pronta.",
+    "rules.early.draftPreservedConflict": "Le regole salvate sono cambiate mentre stavi modificando. La tua bozza è stata conservata e nulla è stato sovrascritto. Controlla le regole attuali, adotta la nuova revisione o scarta la bozza.",
+    "rules.early.filtersLoading": "I filtri dei plugin e i permessi saranno disponibili non appena i plugin saranno stati verificati.",
+    "rules.early.templatesReadOnly": "I modelli possono essere consultati e applicati a una bozza. Il salvataggio o l’eliminazione dei modelli attende che la sessione sia pronta.",
+    "plugins.early.waitLiveInventory": "Attendi che l’avvio verifichi l’inventario attivo dei plugin prima di modificare, testare, aggiungere o riparare i plugin.",
+    "plugins.early.loading": "Verifica dei plugin in corso…",
+    "plugins.early.chanSourcesUnreadable": "Impossibile leggere il file salvato chan-sources.json. Gli interruttori delle fonti restano bloccati per evitare di sovrascrivere le impostazioni.",
+    "plugins.early.sourcesLoading": "Caricamento delle fonti e verifica dei plugin…",
+    "plugins.early.sourcesWaitSession": "Questa azione sulla fonte sarà disponibile quando l’avvio avrà completato la verifica dei plugin e della sessione.",
+    "plugins.early.savedWishStatus": "Preferenza salvata — la verifica dal vivo dei plugin è ancora in corso."
   }
 }

@@ -72,6 +72,7 @@ internal sealed partial class PluginSession
 
     internal Task RetryProductionWorkerAsync(string pluginId)
     {
+        EnsureLiveInventoryReady("plugins.retryWorker");
         IPluginWorkerClient? client;
         CancellationToken token;
         lock (_state)

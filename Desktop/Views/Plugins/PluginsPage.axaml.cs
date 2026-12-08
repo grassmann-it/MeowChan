@@ -72,7 +72,7 @@ public partial class PluginsPage : UserControl, IDisposable
             new(key, null, arguments);
         internal static PluginErrorState Raw(string text) =>
             new(null, text, Array.Empty<object?>());
-        internal string Render() => Key is null ? RawText! : Texts.T(Key, _arguments);
+        internal string Render() => Key is null ? RawText! : RulesPluginsEarlyCatalog.T(Key, _arguments);
     }
     private string? _operationKey;
     private long _operationGeneration;
@@ -84,6 +84,28 @@ public partial class PluginsPage : UserControl, IDisposable
     internal Action<string>? OpenSourceWatches { get; set; }
     internal event EventHandler? BusyChanged;
     internal bool IsBusy => _busy;
+    private bool _liveInventoryReady = true;
+    private bool _liveInventoryStateSet;
+    /// <summary>
+    /// True once startup has verified the live plugin inventory (<c>PluginsReady</c>) or when this page runs standalone
+    /// outside startup gating. Automatically respects <see cref="PluginSession.FencedPluginProfileStore"/> when attached.
+    /// </summary>
+    internal bool IsLiveInventoryReady => !_ended
+        && _liveInventoryReady
+        && (_services?.ProfileStore is not PluginSession.FencedPluginProfileStore fenced || fenced.IsLiveInventoryReady);
+
+    internal void SetLiveInventoryReady(bool ready)
+    {
+        if (_ended) return;
+        bool previous = IsLiveInventoryReady;
+        _liveInventoryStateSet = true;
+        _liveInventoryReady = ready;
+        if (previous == IsLiveInventoryReady && ready) return;
+        RenderList();
+        RenderDetails();
+        if (IsLiveInventoryReady && _statusTimer.IsEnabled && _services != null)
+            _ = RefreshAsync();
+    }
     internal PluginCatalogEntry? Selected => _selectedKey is { } key ? _entries.GetValueOrDefault(key) : null;
     internal PluginConfigurationDraft? CurrentDraft => _selectedKey != null ? _drafts.GetValueOrDefault(_selectedKey) : null;
 
@@ -143,6 +165,8 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Button>("PluginsMarketplace").IsVisible = services.Marketplace != null;
         C<Button>("PluginsLocalTagger").IsVisible = services.LocalTaggerModels != null;
     }
+    private Task? _activeActivation;
+    private long _activeActivationInvalidation;
     internal async Task ActivateAsync(string? sourceId = null)
     {
         if (_ended) return;
@@ -155,8 +179,31 @@ public partial class PluginsPage : UserControl, IDisposable
             StartCatalogWatchers();
             Interlocked.Increment(ref _catalogInvalidation);
         }
-        if (_catalog == null || CatalogInvalidated) await EnsureCatalogAsync();
-        else UpdateLiveStatus();
+        long currentInvalidation = Volatile.Read(ref _catalogInvalidation);
+        // Coalesce concurrent/back-to-back ActivateAsync calls (e.g. navigation.plugins -> Sources then AllPlugins)
+        // when no newer invalidation arrived, so the catalog scan runs once instead of twice.
+        if (sourceId == null && _activeActivation is { IsCompleted: false } inflight
+            && currentInvalidation == _activeActivationInvalidation)
+        {
+            await inflight;
+            if (!_ended) FocusListOrFilter();
+            return;
+        }
+        Task refresh = (_catalog == null || CatalogInvalidated) ? EnsureCatalogAsync() : Task.CompletedTask;
+        if (sourceId == null && !refresh.IsCompleted)
+        {
+            _activeActivation = refresh;
+            _activeActivationInvalidation = currentInvalidation;
+        }
+        try
+        {
+            if (refresh != Task.CompletedTask) await refresh;
+            else UpdateLiveStatus();
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeActivation, refresh)) _activeActivation = null;
+        }
         if (_ended) return;
         if (sourceId != null)
         {
@@ -322,7 +369,7 @@ public partial class PluginsPage : UserControl, IDisposable
         if (entry == null || !C<Border>("PluginDetailCard").IsVisible)
         {
             if (entry != null) RenderLifecycle(entry, ListPresentation(entry));
-            UpdateTestButtons(); RefreshPluginActions(); PresentationChanged?.Invoke(this, EventArgs.Empty);
+            UpdateDraftState(); UpdateTestButtons(); RefreshPluginActions(); PresentationChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
         PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry,
@@ -405,8 +452,11 @@ public partial class PluginsPage : UserControl, IDisposable
         draftSummary.Text = C<TextBlock>("PluginDraftStatus").Text;
         draftSummary.IsVisible = hasDraft;
         draftSummary.Classes.Set("workspace-error", stale);
-        SetAction("PluginSave", stale ? "plugins.stale" : "plugins.reason.unchanged", draft?.Dirty == true && !stale);
-        C<Button>("PluginSave").Classes.Set("primary", draft?.Dirty == true && !stale);
+        if (!IsLiveInventoryReady)
+            SetAction("PluginSave", "plugins.early.waitLiveInventory", false);
+        else
+            SetAction("PluginSave", stale ? "plugins.stale" : "plugins.reason.unchanged", draft?.Dirty == true && !stale);
+        C<Button>("PluginSave").Classes.Set("primary", IsLiveInventoryReady && draft?.Dirty == true && !stale);
         SetAction("PluginDiscard", "plugins.reason.noDraft", draft != null);
         ShowReasons("PluginDraftReasons", "PluginSave", "PluginDiscard");
         RefreshPluginActions();
@@ -574,6 +624,7 @@ public partial class PluginsPage : UserControl, IDisposable
     private async Task CommandAsync(Func<PluginManagementServices, long, CancellationToken, Task<PluginProfileSnapshot>> command)
     {
         if (_ended || _busy || _services == null || _catalog == null) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         (long generation, CancellationToken token) = BeginOperation();
         try
         {
@@ -650,7 +701,7 @@ public partial class PluginsPage : UserControl, IDisposable
     }
     private bool _catalogWatchersParked;
     /// <summary>Plugin inventory/profile watchers currently installed (diagnostics and tests).</summary>
-    internal int CatalogWatcherCount => _catalogWatchers.Count;
+    internal int CatalogWatcherCount { get { lock (_catalogWatchSync) return _catalogWatchers.Count; } }
 
     internal void Deactivate()
     {

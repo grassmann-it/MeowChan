@@ -21,6 +21,7 @@ public partial class PluginsPage
     {
         if (_ended || _retryingWorker || Selected is not { PluginId: { } id } entry
             || _services is not { RetryProductionWorkerAsync: { } retry } services) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         _retryingWorker = true;
         C<Button>("PluginRetryWorker").IsEnabled = false;
         try
@@ -40,7 +41,7 @@ public partial class PluginsPage
         {
             _retryingWorker = false;
             if (CanUpdateCatalog()) UpdateLiveStatus();
-            C<Button>("PluginRetryWorker").IsEnabled = true;
+            C<Button>("PluginRetryWorker").IsEnabled = IsLiveInventoryReady;
         }
     }
     /// <summary>
@@ -158,7 +159,7 @@ public partial class PluginsPage
         retry.Content = Texts.T("action.retry");
         retry.IsVisible = presentation.IsActiveCandidate && presentation.WorkerNeedsIntervention
             && _services?.RetryProductionWorkerAsync != null;
-        retry.IsEnabled = !_retryingWorker;
+        retry.IsEnabled = !_retryingWorker && IsLiveInventoryReady;
         AutomationProperties.SetName(card, string.Join(" · ", new[] { title, C<TextBlock>("PluginStatusBuild").Text, workerSummary, nextText }
             .Where(part => !string.IsNullOrEmpty(part))));
     }
@@ -230,14 +231,10 @@ public partial class PluginsPage
 
     private static string ShortBuild(string execution) => execution[..Math.Min(10, execution.Length)];
 
-    private static string BuildDateText(string? path)
+    private string BuildDateText(string? path)
     {
-        try
-        {
-            if (path != null && File.Exists(path))
-                return DisplayTime.Exact(File.GetLastWriteTimeUtc(path));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        if (path != null && _fileLastWriteUtc.TryGetValue(path, out DateTimeOffset timestamp))
+            return DisplayTime.Exact(timestamp);
         return Texts.T("plugins.build.dateUnknown");
     }
 

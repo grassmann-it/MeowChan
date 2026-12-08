@@ -141,7 +141,16 @@ public partial class SourcesPage
         ToolTip.SetTip(button, null);
         button.Tag = new SiteToggle(row.Id, !enabled);
         button.IsVisible = true;
-        button.IsEnabled = !IsBusy && SetSourceSiteEnabled != null;
+        bool canSwitch = !IsBusy && SetSourceSiteEnabled != null && SourcePluginManagement.IsLiveInventoryReady && !_chanSourcesUnreadable;
+        button.IsEnabled = canSwitch;
+        if (!canSwitch && !IsBusy && SetSourceSiteEnabled != null)
+        {
+            string blockedTip = RulesPluginsEarlyCatalog.T(_chanSourcesUnreadable
+                ? "plugins.early.chanSourcesUnreadable" : "plugins.early.waitLiveInventory");
+            ToolTip.SetShowOnDisabled(button, true);
+            ToolTip.SetTip(button, blockedTip);
+            AutomationProperties.SetHelpText(button, blockedTip);
+        }
         TextBlock shared = this.FindControl<TextBlock>("SourcePluginShared")!;
         shared.Text = Texts.T("sources.familySite", row.Name, plugin.Name);
         shared.IsVisible = true;
@@ -151,9 +160,21 @@ public partial class SourcesPage
     {
         if (sender is Button { Tag: SiteToggle toggle } && !IsBusy && SetSourceSiteEnabled is { } set)
         {
+            if (!SourcePluginManagement.IsLiveInventoryReady)
+            {
+                SetActionError(RulesPluginsEarlyCatalog.T("plugins.early.waitLiveInventory"));
+                return;
+            }
+            if (_chanSourcesUnreadable)
+            {
+                SetActionError(RulesPluginsEarlyCatalog.T("plugins.early.chanSourcesUnreadable"));
+                return;
+            }
             bool saved = false;
+            string? failureMessage = null;
             _busy = true; BusyChanged?.Invoke(this, EventArgs.Empty); RenderDetails();
             try { saved = await set(toggle.SourceId, toggle.Enabled); }
+            catch (PluginInventoryNotReadyException error) { failureMessage = RulesPluginsEarlyCatalog.T(error.ReasonKey); }
             catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or IOException
                 or UnauthorizedAccessException) { }
             finally
@@ -161,7 +182,7 @@ public partial class SourcesPage
                 _busy = false;
                 if (!_ended)
                 {
-                    SetActionError(saved ? null : Texts.T("sources.site.saveFailed"));
+                    SetActionError(saved ? null : failureMessage ?? Texts.T("sources.site.saveFailed"));
                     if (saved) RefreshSourceRows();
                     if (GetSourceMediaIntegrityPolicies?.Invoke() is { } current)
                         _rows = _rows.Select(item => item with { MediaIntegrityPolicy = SourcesSnapshot.FindPolicy(item.Id, current) }).ToArray();

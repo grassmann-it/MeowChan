@@ -8538,6 +8538,17 @@
     "downloads.early.awaiting": "Disponible dès que les téléchargements sont prêts.",
     "downloads.early.pausePending": "Pause demandée",
     "downloads.early.pauseUnconfirmed": "Les téléchargements sont en pause pour cette session. La pause n’a pas pu être enregistrée pour le prochain démarrage.",
-    "downloads.early.paused": "En pause"
+    "downloads.early.paused": "En pause",
+    "rules.early.loading": "Chargement des règles locales…",
+    "rules.early.saveWhenReady": "Les brouillons sont déjà modifiables ; l’enregistrement, l’activation, la suppression et l’enregistrement des modèles seront disponibles dès que la session sera prête.",
+    "rules.early.draftPreservedConflict": "Les règles enregistrées ont changé pendant votre modification. Votre brouillon a été conservé et rien n’a été écrasé. Vérifiez les règles actuelles, adoptez la nouvelle révision ou abandonnez le brouillon.",
+    "rules.early.filtersLoading": "Les filtres d’extensions et les autorisations seront disponibles dès que les extensions auront été vérifiées.",
+    "rules.early.templatesReadOnly": "Les modèles peuvent être consultés et appliqués à un brouillon. L’enregistrement ou la suppression des modèles attend que la session soit prête.",
+    "plugins.early.waitLiveInventory": "Attendez que le démarrage ait vérifié l’inventaire réel des extensions avant de modifier, tester, ajouter ou réparer des extensions.",
+    "plugins.early.loading": "Vérification des extensions…",
+    "plugins.early.chanSourcesUnreadable": "Le fichier enregistré chan-sources.json n’a pas pu être lu. Les commutateurs de sources restent verrouillés afin d’éviter d’écraser les réglages.",
+    "plugins.early.sourcesLoading": "Chargement des sources et vérification des extensions…",
+    "plugins.early.sourcesWaitSession": "Cette action de source sera disponible une fois que le démarrage aura fini de vérifier les extensions et la session.",
+    "plugins.early.savedWishStatus": "Préférence enregistrée — la vérification en direct des extensions est toujours en cours."
   }
 }

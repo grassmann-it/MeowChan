@@ -48,6 +48,7 @@ public partial class PluginsPage
     /// </summary>
     internal string? BundledReviewBlockReasonKey() =>
         _ended || _services is null ? "booru.ui.repair.notReady"
+        : !IsLiveInventoryReady ? "plugins.early.waitLiveInventory"
         : _migrationWindow is not null ? "plugins.repair.reviewOpen"
         : _busy ? "booru.ui.repair.busy"
         : _drafts.Values.Any(draft => draft.HasDiscardableChanges) ? "plugins.repair.finishDraft"
@@ -62,6 +63,8 @@ public partial class PluginsPage
     {
         if (_ended || _busy || _migrationWindow is not null || _services is null || !IsEffectivelyVisible ||
             !CommandRouter.IsRoutingContextActive(this, this) || TopLevel.GetTopLevel(this) is not Window owner) return false;
+        if (!IsLiveInventoryReady)
+        { ErrorLocalized("plugins.early.waitLiveInventory"); return false; }
         if (_drafts.Values.Any(draft => draft.HasDiscardableChanges))
         { ErrorLocalized("plugins.repair.finishDraft"); return false; }
         bool shown = false;

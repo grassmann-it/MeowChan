@@ -132,6 +132,9 @@ public partial class PluginsPage
         emptyAdd.Classes.Set("primary", inventoryPrimary);
         C<Button>("PluginsRefresh").IsEnabled = CanUseLists() && _services != null;
         C<Button>("PluginsFolder").IsEnabled = CanUseLists() && _services != null;
+        bool canManageInventory = CanUseLists() && _services != null && IsLiveInventoryReady;
+        C<Button>("PluginsMarketplace").IsEnabled = canManageInventory && _services?.Marketplace != null;
+        C<Button>("PluginsLocalTagger").IsEnabled = canManageInventory && _services?.LocalTaggerModels != null;
         RefreshListToolsWorkView();
         RefreshPluginsMoreButton();
         if (actions.IsVisible == !compactDetail) return;
@@ -262,8 +265,9 @@ public partial class PluginsPage
                 availableWhen: entry.CanRun, reasonWhen: Reason, keyContext: "plugins");
         }
         menu.Section();
-        AddPageAction("PluginsMarketplace", "marketplace.title", CommandCatalog.Get("navigation.sources").Icon);
-        AddPageAction("PluginsLocalTagger", "localTagger.title", CommandCatalog.Get("navigation.tagging").Icon);
+        Func<string?> liveInventoryReason = () => IsLiveInventoryReady ? null : "plugins.early.waitLiveInventory";
+        AddPageAction("PluginsMarketplace", "marketplace.title", CommandCatalog.Get("navigation.sources").Icon, liveInventoryReason);
+        AddPageAction("PluginsLocalTagger", "localTagger.title", CommandCatalog.Get("navigation.tagging").Icon, liveInventoryReason);
         menu.Section();
         AddPageAction("PluginsReviewRepairs", "plugins.repair.review", "check", BundledReviewBlockReasonKey);
         return menu;
@@ -274,8 +278,9 @@ public partial class PluginsPage
             if (!button.IsVisible) return;
             string? Reason()
             {
+                if (blockReason?.Invoke() is { } key) return RulesPluginsEarlyCatalog.T(key);
                 if (!CanUseLists() || !button.IsEnabled) return Texts.T("plugins.unavailable");
-                return blockReason?.Invoke() is { } key ? Texts.T(key) : null;
+                return null;
             }
             menu.Item(labelKey, Texts.T(labelKey), () =>
             {

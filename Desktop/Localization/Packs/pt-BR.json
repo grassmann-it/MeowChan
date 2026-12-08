@@ -8544,6 +8544,17 @@
     "downloads.early.awaiting": "Disponível quando os downloads estiverem prontos.",
     "downloads.early.pausePending": "Pausa solicitada",
     "downloads.early.pauseUnconfirmed": "Os downloads estão pausados nesta sessão. Não foi possível salvar a pausa para a próxima inicialização.",
-    "downloads.early.paused": "Pausado"
+    "downloads.early.paused": "Pausado",
+    "rules.early.loading": "Carregando regras locais…",
+    "rules.early.saveWhenReady": "Os rascunhos já podem ser editados; salvar, ativar, excluir e salvar modelos ficará disponível quando a sessão estiver pronta.",
+    "rules.early.draftPreservedConflict": "As regras salvas mudaram enquanto você editava. Seu rascunho foi mantido e nada foi sobrescrito. Revise as regras atuais, adote a nova revisão ou descarte o rascunho.",
+    "rules.early.filtersLoading": "Filtros de plugins e permissões ficarão disponíveis assim que os plugins forem verificados.",
+    "rules.early.templatesReadOnly": "Os modelos podem ser consultados e aplicados a um rascunho. Salvar ou excluir modelos aguarda a sessão ficar pronta.",
+    "plugins.early.waitLiveInventory": "Aguarde a inicialização verificar o inventário real de plugins antes de alterar, testar, adicionar ou reparar plugins.",
+    "plugins.early.loading": "Verificando plugins…",
+    "plugins.early.chanSourcesUnreadable": "Não foi possível ler o arquivo salvo chan-sources.json. Os interruptores de fontes permanecem bloqueados para evitar sobrescrever configurações.",
+    "plugins.early.sourcesLoading": "Carregando fontes e verificando plugins…",
+    "plugins.early.sourcesWaitSession": "Esta ação da fonte ficará disponível assim que a inicialização terminar de verificar os plugins e a sessão.",
+    "plugins.early.savedWishStatus": "Preferência salva — a verificação ao vivo dos plugins ainda está em andamento."
   }
 }

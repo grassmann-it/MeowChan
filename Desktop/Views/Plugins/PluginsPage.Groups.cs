@@ -249,8 +249,8 @@ public partial class PluginsPage
     private DateTime BuildTimestamp(PluginCatalogEntry entry)
     {
         string? path = entry.LoaderPath ?? entry.Candidate?.Artifact?.AssemblyPath ?? entry.EditableRelease?.Artifact.AssemblyPath;
-        try { if (path != null && File.Exists(path)) return File.GetLastWriteTime(path); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        if (path != null && _fileLastWriteUtc.TryGetValue(path, out DateTimeOffset timestamp))
+            return timestamp.LocalDateTime;
         return DateTime.MinValue;
     }
 }

@@ -8617,6 +8617,17 @@
     "downloads.early.awaiting": "Dostupné, až budou stahování připravena.",
     "downloads.early.pausePending": "Vyžádáno pozastavení",
     "downloads.early.pauseUnconfirmed": "Stahování je v této relaci pozastaveno. Pozastavení se nepodařilo uložit pro příští spuštění.",
-    "downloads.early.paused": "Pozastaveno"
+    "downloads.early.paused": "Pozastaveno",
+    "rules.early.loading": "Načítání místních pravidel…",
+    "rules.early.saveWhenReady": "Koncepty lze upravovat už teď; ukládání, zapínání, mazání a ukládání šablon bude dostupné, jakmile bude relace připravena.",
+    "rules.early.draftPreservedConflict": "Uložená pravidla se během úprav změnila. Tvůj koncept zůstal zachován a nic nebylo přepsáno. Zkontroluj aktuální pravidla, převezmi novou revizi nebo koncept zahoď.",
+    "rules.early.filtersLoading": "Filtry pluginů a udělená oprávnění budou dostupné, jakmile budou pluginy ověřeny.",
+    "rules.early.templatesReadOnly": "Šablony lze prohlížet a použít v konceptu. Ukládání nebo mazání šablon čeká, až bude relace připravena.",
+    "plugins.early.waitLiveInventory": "Počkej, než spuštění ověří aktuální inventář pluginů, než budeš pluginy měnit, testovat, přidávat nebo opravovat.",
+    "plugins.early.loading": "Ověřování pluginů…",
+    "plugins.early.chanSourcesUnreadable": "Uložený soubor chan-sources.json se nepodařilo přečíst. Přepínače zdrojů zůstávají uzamčeny, aby se nepřepsala nastavení.",
+    "plugins.early.sourcesLoading": "Načítání zdrojů a ověřování pluginů…",
+    "plugins.early.sourcesWaitSession": "Tato akce zdroje bude dostupná, jakmile spuštění dokončí ověření pluginů a relace.",
+    "plugins.early.savedWishStatus": "Uložená volba — živé ověření pluginů stále probíhá."
   }
 }

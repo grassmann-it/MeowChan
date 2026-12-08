@@ -102,7 +102,7 @@ public partial class PluginsPage
         ? PluginActionUnavailableReason(action) : Texts.T("plugins.reason.noActivation");
 
     private string? PluginActionUnavailableReason(PluginActionInvocation action) =>
-        PluginActionUnavailableReasonKey(action) is { } key ? Texts.T(key) : null;
+        PluginActionUnavailableReasonKey(action) is { } key ? RulesPluginsEarlyCatalog.T(key) : null;
 
     // Resolve provenance before translating; never infer keys from menu text.
     private string? PluginActionUnavailableReasonKey(PluginActionInvocation action)
@@ -117,20 +117,25 @@ public partial class PluginsPage
         var presentation = ListPresentation(entry);
         return action.CommandId switch
         {
-            "plugins.enable" => _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
+            "plugins.enable" => !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" :
+                _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
                 entry.Activation.Enabled ? "plugins.reason.alreadyEnabled" : EnableReviewBlockReason(entry),
-            "plugins.disable" => _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
+            "plugins.disable" => !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" :
+                _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
                 !entry.Activation.Enabled ? "plugins.reason.alreadyDisabled" : null,
-            "plugins.select-candidate" => _services == null || entry.PluginId == null || !presentation.CanSelectCandidate ? "plugins.reason.noCandidate" :
+            "plugins.select-candidate" => !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" :
+                _services == null || entry.PluginId == null || !presentation.CanSelectCandidate ? "plugins.reason.noCandidate" :
                 !presentation.CandidateChoiceRequired ? "plugins.reason.alreadySelected" : ReviewBlockReason(presentation),
-            "plugins.rollback" => _services == null || entry.PluginId == null || entry.Activation?.LastGood == null ? "plugins.reason.noRollback" : null,
+            "plugins.rollback" => !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" :
+                _services == null || entry.PluginId == null || entry.Activation?.LastGood == null ? "plugins.reason.noRollback" : null,
             "plugins.show-settings" => HasPluginSettings(entry) ? null : "plugins.reason.noSettings",
             "plugins.watches" => OpenSourceWatches == null || presentation.Sources.Count == 0
                 || action.SourceId != null && !presentation.Sources.Any(source => source.SourceId == action.SourceId)
                     ? "plugins.reason.noWatches" : null,
             "plugins.show-grants" => presentation.Filters.Count > 0 ? null : "plugins.reason.noGrants",
             "plugins.copyPluginId" => entry.PluginId == null && entry.Description?.PluginId == null ? "plugins.reason.noActivation" : null,
-            "plugins.repair.review" => presentation.NeedsRepairReview ? BundledReviewBlockReasonKey() : "plugins.reason.targetChanged",
+            "plugins.repair.review" => !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" :
+                presentation.NeedsRepairReview ? BundledReviewBlockReasonKey() : "plugins.reason.targetChanged",
             "plugins.show-developer-tools" or "plugins.details" => null,
             _ => "plugins.unavailable"
         };
@@ -194,7 +199,7 @@ public partial class PluginsPage
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
         CommandBindings.EnsureIconBeforeText(sdkTransition, "check", opensMenu: true);
         sdkTransition.IsVisible = view.HasAutomaticSdkTransition && !view.NeedsRepairReview;
-        sdkTransition.IsEnabled = view.HasAutomaticSdkTransition && CanUseLists();
+        sdkTransition.IsEnabled = IsLiveInventoryReady && view.HasAutomaticSdkTransition && CanUseLists();
         AutomationProperties.SetName(sdkTransition, Texts.T("plugins.sdkTransition.action"));
         AutomationProperties.SetHelpText(sdkTransition, view.HasAutomaticSdkTransition && view.AutomaticSdkTransition is { } transition
             ? Texts.T("plugins.sdkTransition.automaticHint", transition.FromSdkVersion, transition.ToSdkVersion, transition.ExecutionRevision)

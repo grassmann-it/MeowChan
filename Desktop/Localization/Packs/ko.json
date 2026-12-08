@@ -8396,6 +8396,17 @@
     "downloads.early.awaiting": "다운로드가 준비되면 사용할 수 있습니다.",
     "downloads.early.pausePending": "일시 중지 요청됨",
     "downloads.early.pauseUnconfirmed": "이번 세션의 다운로드가 일시 중지되었습니다. 다음 시작을 위해 일시 중지 상태를 저장하지 못했습니다.",
-    "downloads.early.paused": "일시 중지됨"
+    "downloads.early.paused": "일시 중지됨",
+    "rules.early.loading": "로컬 규칙을 불러오는 중…",
+    "rules.early.saveWhenReady": "초안은 지금 편집할 수 있습니다. 저장, 활성화, 삭제 및 템플릿 저장은 세션이 준비되면 사용할 수 있습니다.",
+    "rules.early.draftPreservedConflict": "편집하는 동안 저장된 규칙이 변경되었습니다. 초안은 유지되었으며 아무것도 덮어쓰지 않았습니다. 현재 규칙을 확인하고 새 리비전을 반영하거나 초안을 버리세요.",
+    "rules.early.filtersLoading": "플러그인 필터와 권한 부여는 플러그인 검증이 완료되면 사용할 수 있습니다.",
+    "rules.early.templatesReadOnly": "템플릿을 살펴보고 초안에 적용할 수 있습니다. 템플릿 저장이나 삭제는 세션이 준비될 때까지 대기합니다.",
+    "plugins.early.waitLiveInventory": "플러그인을 변경, 테스트, 추가 또는 복구하기 전에 시작 과정에서 실제 플러그인 목록 검증이 끝날 때까지 기다려 주세요.",
+    "plugins.early.loading": "플러그인을 검증하는 중…",
+    "plugins.early.chanSourcesUnreadable": "저장된 chan-sources.json 파일을 읽을 수 없습니다. 설정 덮어쓰기를 방지하기 위해 소스 스위치가 잠긴 상태로 유지됩니다.",
+    "plugins.early.sourcesLoading": "소스를 불러오고 플러그인을 검증하는 중…",
+    "plugins.early.sourcesWaitSession": "이 소스 작업은 시작 과정에서 플러그인과 세션 검증을 마치면 사용할 수 있습니다.",
+    "plugins.early.savedWishStatus": "저장된 기본 설정 — 실시간 플러그인 검증이 아직 진행 중입니다."
   }
 }

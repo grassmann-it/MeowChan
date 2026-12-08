@@ -8396,6 +8396,17 @@
     "downloads.early.awaiting": "ダウンロードの準備ができると利用できます。",
     "downloads.early.pausePending": "一時停止を要求しました",
     "downloads.early.pauseUnconfirmed": "このセッションのダウンロードは一時停止中です。次回の起動に向けて一時停止を保存できませんでした。",
-    "downloads.early.paused": "一時停止中"
+    "downloads.early.paused": "一時停止中",
+    "rules.early.loading": "ローカルルールを読み込み中…",
+    "rules.early.saveWhenReady": "下書きの編集は今すぐ行えます。保存・有効化・削除およびテンプレートの保存はセッションの準備完了後に利用できます。",
+    "rules.early.draftPreservedConflict": "編集している間に保存済みルールが変更されました。下書きは保持され、何も上書きされていません。現在のルールを確認し、新しいリビジョンを取り込むか下書きを破棄してください。",
+    "rules.early.filtersLoading": "プラグインフィルターと権限の付与はプラグインの検証完了後に利用できます。",
+    "rules.early.templatesReadOnly": "テンプレートは閲覧して下書きに適用できます。テンプレートの保存や削除はセッションの準備完了を待ちます。",
+    "plugins.early.waitLiveInventory": "プラグインの変更・テスト・追加・修復を行う前に、起動処理によるプラグイン一覧の検証完了をお待ちください。",
+    "plugins.early.loading": "プラグインを検証中…",
+    "plugins.early.chanSourcesUnreadable": "保存済みの chan-sources.json を読み込めませんでした。設定の上書きを防ぐため、ソースの切り替えはロックされたままになります。",
+    "plugins.early.sourcesLoading": "ソースを読み込み、プラグインを検証中…",
+    "plugins.early.sourcesWaitSession": "このソース操作は、起動処理によるプラグインとセッションの検証が完了すると利用できます。",
+    "plugins.early.savedWishStatus": "保存済みの設定 — プラグインの実検証がまだ進行中です。"
   }
 }

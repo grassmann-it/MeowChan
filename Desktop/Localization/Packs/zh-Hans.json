@@ -8396,6 +8396,17 @@
     "downloads.early.awaiting": "下载准备就绪后可用。",
     "downloads.early.pausePending": "已请求暂停",
     "downloads.early.pauseUnconfirmed": "本次会话的下载已暂停。无法为下次启动保存暂停状态。",
-    "downloads.early.paused": "已暂停"
+    "downloads.early.paused": "已暂停",
+    "rules.early.loading": "正在加载本地规则…",
+    "rules.early.saveWhenReady": "现在就可以编辑草稿；保存、启用、删除以及保存模板将在会话就绪后可用。",
+    "rules.early.draftPreservedConflict": "在你编辑期间，已保存的规则发生了变化。你的草稿已保留，没有任何内容被覆盖。请查看当前规则、采用新修订版本或放弃草稿。",
+    "rules.early.filtersLoading": "插件过滤器和权限授予将在插件验证完成后可用。",
+    "rules.early.templatesReadOnly": "现在可以浏览模板并将其应用到草稿。保存或删除模板需等待会话就绪。",
+    "plugins.early.waitLiveInventory": "在更改、测试、添加或修复插件之前，请等待启动流程完成实时插件清单的验证。",
+    "plugins.early.loading": "正在验证插件…",
+    "plugins.early.chanSourcesUnreadable": "无法读取已保存的 chan-sources.json 文件。为避免覆盖设置，来源开关将保持锁定。",
+    "plugins.early.sourcesLoading": "正在加载来源并验证插件…",
+    "plugins.early.sourcesWaitSession": "启动流程完成插件和会话验证后，此来源操作即可使用。",
+    "plugins.early.savedWishStatus": "已保存偏好 — 插件实时验证仍在进行中。"
   }
 }

@@ -24,6 +24,7 @@ public partial class PluginsPage
 
     private string? ListChangeBlockReason(PluginSelectionList list, PluginListRow row, bool enabled, PluginCatalogEntry? entry)
     {
+        if (!IsLiveInventoryReady) return "plugins.early.waitLiveInventory";
         if (_services == null || entry?.PluginId == null || entry.Activation == null || row.Enabled == null
             || list == _sourceList && _services.SetSourceEnabledAsync == null)
             return "plugins.reason.noActivation";
@@ -91,10 +92,11 @@ public partial class PluginsPage
     {
         if (changes.Count == 0 || !CanUseLists() || _services is not { } services || _catalog is not { } catalog
             || !CommandRouter.IsRoutingContextActive(this, this)) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         var owner = TopLevel.GetTopLevel(this);
         long operationGeneration = _operationGeneration;
         var runnable = changes.Where(change => change.Blocked == null).ToArray();
-        var blocked = changes.Where(change => change.Blocked != null).Select(change => change.Row.Name + " · " + Texts.T(change.Blocked!)).ToArray();
+        var blocked = changes.Where(change => change.Blocked != null).Select(change => change.Row.Name + " · " + RulesPluginsEarlyCatalog.T(change.Blocked!)).ToArray();
         string action = Texts.T(enabled ? "plugins.list.enable" : "plugins.list.disable", runnable.Length);
         string message = Texts.T("plugins.list.scope", runnable.Where(change => change.AlsoChangesPlugin).Select(change => change.PluginId).Distinct().Count(),
             runnable.SelectMany(change => change.Sites).Select(site => site.Id).Distinct(StringComparer.Ordinal).Count());

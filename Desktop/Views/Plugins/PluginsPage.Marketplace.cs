@@ -14,6 +14,7 @@ public partial class PluginsPage
         {
             if (_ended || _marketplaceOpen || _services?.Marketplace is not { } session ||
                 TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
             _marketplaceOpen = true;
             try
             {

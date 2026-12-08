@@ -37,7 +37,11 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    internal IReadOnlyList<SourceMediaIntegrityPolicyView> GetSourceMediaIntegrityPolicies() => Projection.SourcePolicies;
+    internal IReadOnlyList<SourceMediaIntegrityPolicyView> GetSourceMediaIntegrityPolicies()
+    {
+        IReadOnlyList<SourceMediaIntegrityPolicyView> live = Projection.SourcePolicies;
+        return live.Count > 0 || State == DesktopSessionState.Ready ? live : Volatile.Read(ref _earlySourcePolicies);
+    }
 
     private IReadOnlyList<SourceMediaIntegrityPolicyView> CaptureSourceMediaIntegrityPolicies()
     {
@@ -107,6 +111,7 @@ internal sealed partial class DesktopSessionHost
         try
         {
             EnsureReady();
+            Plugins!.EnsureLiveInventoryReady("sources.setSiteEnabled");
             changed = setEnabled(Plugins!);
         }
         finally { _commands.Release(); }
@@ -164,6 +169,7 @@ internal sealed partial class DesktopSessionHost
     {
         try
         {
+            plugins.EnsureLiveInventoryReady("sources.toggle");
             PluginProfileSnapshot profile = await plugins.ProfileStore.ReadAsync(cancellationToken).ConfigureAwait(false);
             if (expectedRevision is { } revision && profile.Revision != revision)
                 throw new PluginProfileConflictException(revision, profile.Revision);
@@ -199,6 +205,11 @@ internal sealed partial class DesktopSessionHost
                 return new SourceToggleResult(false, Texts.T("sources.inline.needsRestart"), NeedsRestart: true, ProfileRevision: savedRevision);
             }
             return new SourceToggleResult(true, ProfileRevision: savedRevision);
+        }
+        catch (PluginInventoryNotReadyException error)
+        {
+            logger.Warning(error, "Rejected source {Source} ({Plugin}) toggle before live plugin inventory was ready.", sourceId, pluginId);
+            return new SourceToggleResult(false, RulesPluginsEarlyCatalog.T(error.ReasonKey));
         }
         catch (Exception error) when ((error is not PluginProfileConflictException || expectedRevision == null)
             && error is IOException or UnauthorizedAccessException or InvalidOperationException)
