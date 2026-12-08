@@ -171,8 +171,10 @@ public sealed partial class DownloadRoutingTests
             Intent = WorkIntent.Completed });
         Directory.CreateDirectory(ThreadDirectory(downloads));
         string[] paths = [FilePath(downloads, 1), FilePath(downloads, 2)];
+        byte[] second = (byte[])Bytes.Clone();
+        if (badSecond) second[^1] ^= 0xff; // Same length: only the digest can refuse it.
         File.WriteAllBytes(paths[0], Bytes);
-        File.WriteAllBytes(paths[1], badSecond ? new byte[] { 9, 8, 7, 6 } : Bytes); // same length: only the digest can refuse it
+        File.WriteAllBytes(paths[1], second);
         for (int index = 0; index < paths.Length; index++)
             Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = Url, Generation = 1, MediaIdentifier = $"{index + 1}",
                 DestinationPath = paths[index], DownloadUrl = $"https://i.4cdn.org/g/{index + 1}.png",

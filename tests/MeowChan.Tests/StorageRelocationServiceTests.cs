@@ -715,16 +715,15 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal(Bytes, File.ReadAllBytes(stagedFile));
 
         byte[] replacement = [9, 8, 7, 6];
-        string incoming = Path.Combine(temp.Path, "incoming");
         string displaced = Path.Combine(temp.Path, "displaced");
         if (OperatingSystem.IsWindows())
         {
-            File.WriteAllBytes(incoming, replacement);
             f.Service.BeforeAbandonVerifiedFileForTests = path =>
             {
                 if (path != stagedFile) return;
                 File.Move(path, displaced);
-                File.Move(incoming, path);
+                using FileStream incoming = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                incoming.Write(replacement);
             };
         }
         else File.WriteAllBytes(stagedFile, replacement);
