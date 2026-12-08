@@ -141,12 +141,13 @@ public sealed class DownloadsLayoutPolishTests
         XElement watcherInspector = Named(window, "DownloadsWatcherInspector");
         foreach (XElement element in watcherInspector.DescendantsAndSelf())
         {
-            foreach (string attr in new[] { "Spacing", "ItemSpacing", "LineSpacing", "ColumnSpacing" })
+            foreach (string attr in new[] { "Spacing", "ItemSpacing", "LineSpacing", "ColumnSpacing", "RowSpacing" })
             {
                 string? value = (string?)element.Attribute(attr);
                 if (value == null) continue;
+                string control = (string?)element.Attribute(X + "Name") ?? element.Name.LocalName;
                 Assert.True(value.StartsWith("{StaticResource Workspace.Space.", StringComparison.Ordinal),
-                    $"Expected Workspace.Space token for {element.Name.LocalName}.{attr}, found '{value}'.");
+                    $"Expected Workspace.Space token for {control}.{attr}, found '{value}'.");
             }
         }
     }
