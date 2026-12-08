@@ -250,7 +250,11 @@ internal static class TaggingPageChecks
                 "The two-item grid menu has an unexpected command roster.");
             await Program.WaitUntilAsync(() => Config.LoadConfig().TaggingPageView == "Grid", () => "saved view " + Config.LoadConfig().TaggingPageView);
             Program.CaptureWindow(window, "smoke-tagging-page-grid.png");
-            Press((Control)tagging.TileGrid.ContainerFromIndex(0)!, Key.Escape);
+            Console.WriteLine("SMOKE tagging-page: grid captured, clearing the grid selection with Escape.");
+            Control? firstGridTile = null;
+            await Program.WaitUntilAsync(() => (firstGridTile = tagging.TileGrid.ContainerFromIndex(0) as Control)
+                is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
+            Press(firstGridTile!, Key.Escape);
             await SettleAsync(window);
             Require(tagging.TileGrid.SelectedItems!.Count == 0 && !tagging.SelectionBar.IsVisible, "Esc did not clear the grid selection.");
             tagging.SetViewMode(TaggingViewMode.List, save: true);
@@ -258,6 +262,7 @@ internal static class TaggingPageChecks
             Require(tagging.List.IsVisible && !tagging.TileGrid.IsVisible && tagging.ColumnsButton.IsVisible, "Back to the list failed.");
             await Program.WaitUntilAsync(() => Config.LoadConfig().TaggingPageView == "List", () => "saved view " + Config.LoadConfig().TaggingPageView);
 
+            Console.WriteLine("SMOKE tagging-page: list restored and persisted, checking result keys.");
             await CheckResultKeysAsync(window, tagging);
             await CheckStampAsync(window, tagging);
 

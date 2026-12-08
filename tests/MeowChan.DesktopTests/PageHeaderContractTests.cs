@@ -257,7 +257,7 @@ public sealed class PageHeaderContractTests
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader", "Actions,More")]
+    [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginsPageHeader", "Context,Actions,More")]
     [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", "LeadingTabs,More")]
     public void WorkspaceToolbarHeadersOwnPlacementAndHaveOneMoreSlot(string file, string name, string roles)
     {
@@ -393,14 +393,17 @@ public sealed class PageHeaderContractTests
     });
 
     [Theory]
-    [InlineData(1920, false)]
-    [InlineData(1280, false)]
-    [InlineData(800, true)]
-    [InlineData(760, true)]
-    [InlineData(640, true)]
-    public void TaggingStartsWithThePrimaryActionAndKeepsTheEndGroupOnTheFirstLine(double width, bool wraps) =>
+    [InlineData(1920, false, false)]
+    [InlineData(1280, false, false)]
+    [InlineData(1280, true, true)]
+    [InlineData(800, false, true)]
+    [InlineData(760, false, true)]
+    [InlineData(640, false, true)]
+    public void TaggingStartsWithThePrimaryActionAndKeepsTheEndGroupOnTheFirstLine(double width, bool panel, bool wraps) =>
         WithTaggingPage(width, async (host, page, window) =>
         {
+            page.ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = 360, PanelSide = MediaPanelSide.Right };
+            page.RestorePanelEnabled(panel);
             TagQueueItem reviewed = Item(1), pending = Item(2);
             await host.EnqueueTagQueueAsync([reviewed, pending]);
             await host.SetTagQueueStatesAsync([KeyValuePair.Create(reviewed.Key, TagQueueState.Done)]);
@@ -419,6 +422,12 @@ public sealed class PageHeaderContractTests
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), child => child.Name == "TaggingTitle");
             TaggingHeader header = page.Header;
             BoundsWithin(header, page);
+            Assert.Equal(panel, page.IsPanelShown);
+            Control listColumn = Assert.Single(header.GetVisualAncestors().OfType<Control>(), child => child.Name == "TaggingListColumn");
+            Assert.Contains(listColumn, page.List.GetVisualAncestors());
+            BoundsWithin(header, listColumn);
+            Assert.False(header.HasPendingProjection);
+            TaggingHeaderPlan plan = Assert.IsType<TaggingHeaderPlan>(header.Plan);
             TaggingHeaderPair walk = Assert.IsType<TaggingHeaderPair>(header.Children[0]);
             Assert.Equal(new[] { "TaggingStart", "TaggingProgress" }, walk.Children.Select(child => child.Name));
             Assert.Same(page.StartButton, walk.Children[0]);
@@ -443,8 +452,15 @@ public sealed class PageHeaderContractTests
             Control presentation = Assert.Single(header.Children, group => group.Name == "TaggingListPresentation");
             Rect last = BoundsWithin(presentation, header);
             Assert.InRange(Math.Abs(last.Center.Y - startBounds.Center.Y), 0, 1);
+            int filterLine = Assert.Single(plan.Placements, slot => slot.Group == TaggingHeaderGroup.Filters).Row;
+            Assert.Equal(filterLine > 0, page.GroupBox.TranslatePoint(default, header)!.Value.Y >= walk.Bounds.Bottom - 1);
             Assert.Equal(wraps, page.GroupBox.TranslatePoint(default, header)!.Value.Y >= walk.Bounds.Bottom - 1);
+            BoundsWithin(page.FilterBox, header);
             Assert.InRange(BoundsWithin(page.PanelToggle, header).Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
+            Assert.Equal(page.QueueOverflowCount > 0, page.SelectionMoreButton.IsEffectivelyVisible);
+            Assert.Equal(page.QueueOverflowCount, page.HeaderMenuModel()?.Entries.Count ?? 0);
+            Assert.All(page.Actions.Children.OfType<Button>(), action =>
+                Assert.NotEqual(action.IsEffectivelyVisible, page.IsQueueOverflowed(action)));
             Rect[] groups = header.Children.Where(group => group.IsEffectivelyVisible).Select(group => BoundsWithin(group, header)).ToArray();
             for (int i = 0; i < groups.Length; i++)
                 Assert.All(groups.Skip(i + 1), after => Assert.False(after.Intersects(groups[i]), $"Tagging groups overlap at {width} DIP: {groups[i]}, {after}."));
@@ -496,6 +512,8 @@ public sealed class PageHeaderContractTests
 
     private static void LayoutAtWidth(Window window, Control page, double width)
     {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         Assert.InRange(page.Bounds.Width, width - 0.5, width + 0.5);
@@ -598,6 +616,26 @@ public sealed class PageHeaderContractTests
                 Assert.True(findings.Count == 0, string.Join("\n", findings));
                 Assert.Contains(Texts.T("nav.sources"), AutomationProperties.GetName(more));
                 Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.sources"));
+                Assert.True(search.IsEffectivelyEnabled);
+                if (fullWidth)
+                    Assert.All(new[] { type, status }, filter => Assert.True(filter.IsEffectivelyEnabled && filter.Focus()));
+                else
+                {
+                    ContextGestures.Click(more);
+                    ContextMenu menu = Assert.IsType<ContextMenu>(page.PluginSurfaceMenu);
+                    try
+                    {
+                        Assert.True(menu.IsOpen);
+                        foreach (string filter in new[] { "plugins.list.type", "plugins.list.status" })
+                        {
+                            MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, filter));
+                            Assert.True(entry.IsEffectivelyVisible && entry.IsEffectivelyEnabled && entry.Bounds.Width > 0);
+                            Assert.All(entry.Items.OfType<MenuItem>(), choice => Assert.True(choice.Command!.CanExecute(choice.CommandParameter)));
+                            Assert.NotEmpty(entry.Items);
+                        }
+                    }
+                    finally { menu.Close(); }
+                }
             }
             finally
             {

@@ -781,6 +781,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.True(window.ShowTaggingPage());
         TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
         await BooruTestSupport.WaitAsync(() => !tagging.IsBusy && tagging.Queue.Count == 1, "the archived image in the tag queue");
+        Layout(window);
         audit(window, "Tagging", "Warteschlange");
         Assert.DoesNotContain(tagging.Header.GetVisualDescendants().OfType<Control>(), child => child.Name == "TaggingTitle");
         Assert.Equal(0, tagging.StartButton.TranslatePoint(default, tagging.Header)!.Value.X, precision: 1);
@@ -788,15 +789,55 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         double panelRight = tagging.PanelToggle.TranslatePoint(new Point(tagging.PanelToggle.Bounds.Width, 0), tagging.Header)!.Value.X;
         Assert.InRange(panelRight, tagging.Header.Bounds.Width - 1, tagging.Header.Bounds.Width + 1);
         StackPanel queueActions = tagging.Actions;
-        Assert.Equal(3, queueActions.Children.OfType<Button>().Count(action => action.IsEffectivelyVisible) + tagging.QueueOverflowCount);
+        Button[] actions = queueActions.Children.OfType<Button>().ToArray();
+        Assert.Equal(3, actions.Length);
+        Assert.Equal(tagging.QueueOverflowCount > 0, tagging.SelectionMoreButton.IsEffectivelyVisible);
+        var queueCommands = new Dictionary<Button, string>
+        {
+            [tagging.GroupManageButton] = "tagging.toolbar.groups",
+            [tagging.ClearDoneButton] = "tagging.clear-done",
+            [tagging.ClearButton] = "tagging.clear",
+        };
+        Assert.All(actions, action => Assert.NotEqual(action.IsEffectivelyVisible, tagging.IsQueueOverflowed(action)));
+        string[] overflowIds = actions.Where(tagging.IsQueueOverflowed).Select(action => queueCommands[action]).Order().ToArray();
+        Assert.Equal(tagging.QueueOverflowCount, overflowIds.Length);
+        if (overflowIds.Length != 0)
+        {
+            ContextGestures.Click(tagging.SelectionMoreButton);
+            ContextMenu menu = Assert.IsType<ContextMenu>(tagging.OpenSelectionMenu);
+            try
+            {
+                Assert.True(menu.IsOpen);
+                MenuItem[] entries = menu.Items.OfType<MenuItem>().Where(item => item.Tag is string id && queueCommands.ContainsValue(id)).ToArray();
+                Assert.Equal(overflowIds, entries.Select(item => (string)item.Tag!).Order());
+                Assert.All(entries, item => Assert.True(item.IsEffectivelyVisible && item.Bounds.Width > 0, item.Tag as string));
+            }
+            finally { menu.Close(); }
+        }
+        Rect slot = new Rect(tagging.Header.Bounds.Size).Inflate(1);
+        Rect[] groups = tagging.Header.Children.Where(group => group.IsEffectivelyVisible)
+            .Select(group => new Rect(group.TranslatePoint(default, tagging.Header)!.Value, group.Bounds.Size)).ToArray();
+        for (int i = 0; i < groups.Length; i++)
+        {
+            Assert.True(slot.Contains(groups[i]), $"Tagging group {groups[i]} leaves the {tagging.Header.Bounds.Width} DIP slot.");
+            Assert.DoesNotContain(groups.Skip(i + 1), group => group.Intersects(groups[i]));
+        }
         if (width == 1920)
         {
-            Assert.False(tagging.SelectionMoreButton.IsEffectivelyVisible);
-            Assert.All(queueActions.Children.OfType<Button>(), action =>
+            bool panelEnabled = tagging.PanelToggle.IsChecked == true;
+            tagging.RestorePanelEnabled(false);
+            try
             {
-                Assert.True(action.IsEffectivelyVisible);
-                Assert.True(Assert.IsAssignableFrom<IconLabel>(action.Content).ShowLabel);
-            });
+                Layout(window);
+                Assert.False(tagging.SelectionMoreButton.IsEffectivelyVisible);
+                Assert.All(actions, action =>
+                {
+                    Assert.True(action.IsEffectivelyVisible);
+                    Assert.True(Assert.IsAssignableFrom<IconLabel>(action.Content).ShowLabel);
+                });
+                audit(window, "Tagging", "Warteschlange · Seitenleiste zu");
+            }
+            finally { tagging.RestorePanelEnabled(panelEnabled); }
         }
         Assert.True(tagging.SelectKey(queueItem.Key));
         Layout(window);
