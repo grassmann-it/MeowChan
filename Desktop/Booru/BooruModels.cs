@@ -15,11 +15,11 @@ internal enum BooruInputMode { Tags, Post }
 /// <summary>Whether a provider original can be handed to the download queue. A sample never stands in.</summary>
 internal enum BooruOriginalAccess
 {
-    /// <summary>The provider offers an original with a URL.</summary>
+    /// <summary>The original can be offered for queue admission.</summary>
     Available,
     /// <summary>The provider lists no original variant for this post.</summary>
     NotOffered,
-    /// <summary>The provider withholds the original URL, or the post is deleted/banned.</summary>
+    /// <summary>The original cannot be offered for queue admission.</summary>
     Restricted
 }
 
@@ -58,6 +58,7 @@ internal sealed record BooruPostView
     internal ImmutableArray<BooruTag> Tags { get; private init; } = ImmutableArray<BooruTag>.Empty;
     internal BooruMediaVariant? Original { get; private init; }
     internal BooruOriginalAccess OriginalAccess { get; private init; }
+    internal bool LacksOriginalIntegrityClaims { get; private init; }
     internal bool WithdrawsOriginal => IsDeleted || IsBanned || (Post.Fields.HasFlag(BooruFieldPresence.Media)
         && Original?.Url is null);
     internal long ObservationStamp => ObservationStamps.TryGetValue(this, out StrongBox<long>? stamp) ? stamp.Value : 0L;
@@ -76,8 +77,7 @@ internal sealed record BooruPostView
         bool withdrawn = post.IsDeleted || post.IsBanned;
         BooruOriginalAccess access = withdrawn ? BooruOriginalAccess.Restricted
             : original is null ? BooruOriginalAccess.NotOffered
-            : original.Url is null || post.Id.SourceId == DerpibooruRules.SourceId
-                && (original.ExpectedSize is not > 0 || original.ExpectedMd5 is null) ? BooruOriginalAccess.Restricted
+            : original.Url is null ? BooruOriginalAccess.Restricted
             : BooruOriginalAccess.Available;
         BooruPostView view = new(post, instanceId)
         {
@@ -98,6 +98,17 @@ internal sealed record BooruPostView
         };
         if (!cached) ObservationStamps.Add(view, new StrongBox<long>(BooruObservationClock.Next()));
         return view;
+    }
+
+    internal BooruPostView WithOriginalIntegrityCheck()
+    {
+        // Host validation already checks the original URL and the format of any supplied claims.
+        if (OriginalAccess != BooruOriginalAccess.Available || Original is { ExpectedSize: not null, ExpectedMd5: not null })
+            return this;
+
+        BooruPostView updated = this with { OriginalAccess = BooruOriginalAccess.Restricted, LacksOriginalIntegrityClaims = true };
+        if (ObservationStamps.TryGetValue(this, out var stamp)) ObservationStamps.Add(updated, stamp);
+        return updated;
     }
 
     internal BooruPostView WithContent(BooruPost metadata)
@@ -137,7 +148,8 @@ internal enum BooruLocalState
     NotAdmitted, RefusalPending, ContentBlocked, Unavailable, RetryableOriginal
 }
 
-internal readonly record struct BooruResultLocalState(BooruLocalState State, long? SavedLength = null);
+internal readonly record struct BooruResultLocalState(BooruLocalState State, long? SavedLength = null,
+    bool CanRetryStoredOriginal = false);
 
 internal enum BooruResultMediaStatus { Unavailable, NotSaved, SavedWithoutDirectory, SavedNotPhoto, SavedPhoto }
 
@@ -177,12 +189,13 @@ internal sealed record BooruResultRowView(
         && Load is BooruRowLoad.Idle or BooruRowLoad.Offline or BooruRowLoad.Failed;
 
     /// <summary>True while the queue owns a cancellable admission or download request.</summary>
-    internal bool CanCancel => Post.OriginalAccess == BooruOriginalAccess.Available
+    internal bool CanCancel => (Post.OriginalAccess == BooruOriginalAccess.Available || Post.LacksOriginalIntegrityClaims)
         && Load is BooruRowLoad.Handing or BooruRowLoad.Queued or BooruRowLoad.AlreadyQueued
             or BooruRowLoad.DownloadFailed or BooruRowLoad.LinkFailed or BooruRowLoad.Interrupted;
 
     /// <summary>True when the stored or result claim may be explicitly re-admitted after a failed attempt.</summary>
-    internal bool CanRetry => Load == BooruRowLoad.RefusalPending || Post.OriginalAccess == BooruOriginalAccess.Available
+    internal bool CanRetry => Load == BooruRowLoad.RefusalPending
+        || (Post.OriginalAccess == BooruOriginalAccess.Available || Local.CanRetryStoredOriginal)
         && (Load is BooruRowLoad.Offline or BooruRowLoad.Failed or BooruRowLoad.DownloadFailed
             or BooruRowLoad.LinkFailed or BooruRowLoad.Interrupted
             || Load == BooruRowLoad.Idle && LocalState == BooruLocalState.RetryableOriginal);

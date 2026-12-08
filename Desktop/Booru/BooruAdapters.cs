@@ -25,7 +25,7 @@ internal static class BooruSdkMapper
     {
         BooruSearchSnapshot snapshot => BooruCallResult<BooruResultPage>.Ok(new BooruResultPage(
             snapshot.Page.Query, snapshot.Page.Page,
-            snapshot.Page.Posts.Select(BooruPostView.From).ToImmutableArray(), snapshot.Page.IsEnd)),
+            snapshot.Page.Posts.Select(MapPost).ToImmutableArray(), snapshot.Page.IsEnd)),
         BooruSearchDeferred deferred => Deferred<BooruResultPage>(deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode),
         BooruSearchFailure failure => Failure<BooruResultPage>(failure.Failure),
         _ => BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed, "unknown_result")
@@ -33,13 +33,15 @@ internal static class BooruSdkMapper
 
     internal static BooruCallResult<BooruPostView> Map(BooruPostResult result) => result switch
     {
-        BooruPostSnapshot snapshot => BooruCallResult<BooruPostView>.Ok(BooruPostView.From(snapshot.Post)),
+        BooruPostSnapshot snapshot => BooruCallResult<BooruPostView>.Ok(MapPost(snapshot.Post)),
         BooruPostNotFound notFound => BooruCallResult<BooruPostView>.Of(BooruCallStatus.NotFound, "not-found",
             httpStatus: notFound.HttpStatusCode) with { ConfirmedMissingPost = (notFound.Post, BooruObservationClock.Next()) },
         BooruPostDeferred deferred => Deferred<BooruPostView>(deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode),
         BooruPostFailure failure => Failure<BooruPostView>(failure.Failure),
         _ => BooruCallResult<BooruPostView>.Of(BooruCallStatus.Failed, "unknown_result")
     };
+
+    private static BooruPostView MapPost(BooruPost post) => BooruPostView.From(post).WithOriginalIntegrityCheck();
 
     private static BooruCallResult<T> Deferred<T>(DateTimeOffset retryAt, string reason, int? http) =>
         BooruCallResult<T>.Of(http is 421 or 429 || reason == ThrottledReason ? BooruCallStatus.RateLimited : BooruCallStatus.Cooldown,

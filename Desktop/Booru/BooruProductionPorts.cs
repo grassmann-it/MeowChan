@@ -143,7 +143,9 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         }
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
         if (Volatile.Read(ref _disposed) != 0 || operation == null) return Unavailable();
-        if (post.OriginalAccess != BooruOriginalAccess.Available)
+        // The result's preflight drives the UI. Explicit admissions still let the queue decide against
+        // the authoritative catalog claim and keep its existing finding and refusal semantics.
+        if (post.OriginalAccess != BooruOriginalAccess.Available && !post.LacksOriginalIntegrityClaims)
             return BooruLoadResult.ForUnavailableOriginal(post);
         BooruPostClaim claim;
         try { claim = BooruClaimMapper.Map(post.ObservedPost, _sourceId, _instanceId); }
@@ -378,7 +380,11 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     && outcome is { State: BooruOriginalDownloadState.Linked, Length: > 0 }
                     && outcome.AssetId == assetId && outcome.LocalPath == path
                     ? outcome.Length : null;
-                states[postId] = new(state, savedLength);
+                bool canRetryStored = result?.LacksOriginalIntegrityClaims == true && record is not null
+                    && state is (BooruLocalState.DownloadFailed or BooruLocalState.LinkFailed or BooruLocalState.Interrupted
+                        or BooruLocalState.NotAdmitted or BooruLocalState.Cancelled)
+                    && _originals.CanPlanOriginal(record.Post);
+                states[postId] = new(state, savedLength, canRetryStored);
                 if (media is not null && state == BooruLocalState.Loaded && result is not null
                     && record is { LocalAssetId.Length: > 0 } && record.Identity == result.Identity
                     && _originals.AllowsContent(record.Post)
@@ -436,7 +442,8 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     TagsIncomplete = current.TagsIncomplete };
             if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!hasScore || !undated && claim.Score != current.Score))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Score, Score = current.Score };
-            BooruPostView projected = ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata);
+            BooruPostView projected = (ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata))
+                .WithOriginalIntegrityCheck();
             if (!undated || !hasRating) return projected;
             return current.Rating > claim.Rating
                 ? projected.WithPresentedRating((BooruRating)current.Rating, current.RawRating)
