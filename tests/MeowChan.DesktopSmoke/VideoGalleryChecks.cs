@@ -255,25 +255,63 @@ internal static class VideoGalleryChecks
         // without changing the production platform selection or faking frame counts.
         string fixture = Environment.GetEnvironmentVariable("MEOWCHAN_VIDEO_FIXTURE")!;
         Image image = new() { Stretch = Avalonia.Media.Stretch.Uniform };
-        Window surfaceWindow = new();
-        LibVLC? engine = null;
-        MediaPlayer? player = null;
-        Media? media = null;
-        SoftwareVideoSurface? surface = null;
+        Window surfaceWindow = new() { Width = 400, Height = 260, Content = image, Title = "Software video surface proof" };
         string? snapshot = null;
         Exception? failureBeforeCleanup = null;
+        List<Exception> cleanupFailures = [];
         try
         {
-            surfaceWindow.Width = 400;
-            surfaceWindow.Height = 260;
-            surfaceWindow.Content = image;
-            surfaceWindow.Title = "Software video surface proof";
             surfaceWindow.Show(owner);
             NativeVideoRuntime.EnsureInitialized();
-            engine = new LibVLC("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
-            player = new MediaPlayer(engine);
-            media = new Media(engine, fixture, FromType.FromPath);
-            surface = new SoftwareVideoSurface(image, player);
+            using LibVLC engine = new("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
+            using Media media = new(engine, fixture, FromType.FromPath);
+            MediaPlayer? player = null;
+            SoftwareVideoSurface? surface = null;
+            try
+            {
+                player = new MediaPlayer(engine);
+                surface = new SoftwareVideoSurface(image, player);
+                await ExerciseAsync(player, media, surface);
+            }
+            catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+            finally
+            {
+                // Native stop and release can block. Retire the player before the media and engine.
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                try { player?.Stop(); }
+                catch (Exception exception) { cleanupFailures.Add(exception); }
+                try
+                {
+                    player?.Dispose();
+                    // A failed player release can leave callbacks live. The surface keeps itself rooted.
+                    surface?.Dispose();
+                }
+                catch (Exception exception) { cleanupFailures.Add(exception); }
+            }
+        }
+        catch (Exception cleanup) when (failureBeforeCleanup != null && !ReferenceEquals(cleanup, failureBeforeCleanup))
+        {
+            cleanupFailures.Add(cleanup);
+            ExceptionDispatchInfo.Capture(failureBeforeCleanup).Throw();
+        }
+        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+        finally
+        {
+            try { await Dispatcher.UIThread.InvokeAsync(() => Program.WaitUntilAsync(() => image.Source == null)); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try { await Dispatcher.UIThread.InvokeAsync(() => surfaceWindow.Close()); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try { if (snapshot != null) File.Delete(snapshot); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+
+            foreach (Exception exception in cleanupFailures)
+                SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception));
+            if (failureBeforeCleanup == null && cleanupFailures.Count != 0)
+                ExceptionDispatchInfo.Capture(cleanupFailures[0]).Throw();
+        }
+
+        async Task ExerciseAsync(MediaPlayer player, Media media, SoftwareVideoSurface surface)
+        {
             Require(player.Play(media), "Software video fixture was rejected.");
             await Program.WaitUntilAsync(() => surface.PresentedFrames >= 3 && surface.NonUniform && media.Statistics.DisplayedPictures >= 2);
             int first = surface.PresentedFrames;
@@ -300,40 +338,8 @@ internal static class VideoGalleryChecks
             }
             Console.WriteLine($"SMOKE production software surface: real frames={surface.PresentedFrames}, native displayed={media.Statistics.DisplayedPictures}, varied pixels, pause/resume and native snapshot passed.");
         }
-        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
-        finally
-        {
-            // Native stop and release can block. Continue on the pool, then return to the dispatcher for Avalonia.
-            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-            List<Exception> cleanupFailures = [];
-            try { player?.Stop(); }
-            catch (Exception exception) { cleanupFailures.Add(exception); }
-            try
-            {
-                player?.Dispose();
-                // A failed player release can leave callbacks live. The surface keeps itself rooted in that case.
-                surface?.Dispose();
-            }
-            catch (Exception exception) { cleanupFailures.Add(exception); }
-            // LibVLC holds its own media and engine references while the native player owns them.
-            try { media?.Dispose(); }
-            catch (Exception exception) { cleanupFailures.Add(exception); }
-            try { engine?.Dispose(); }
-            catch (Exception exception) { cleanupFailures.Add(exception); }
-
-            try { await Dispatcher.UIThread.InvokeAsync(() => Program.WaitUntilAsync(() => image.Source == null)); }
-            catch (Exception exception) { cleanupFailures.Add(exception); }
-            try { await Dispatcher.UIThread.InvokeAsync(() => surfaceWindow.Close()); }
-            catch (Exception exception) { cleanupFailures.Add(exception); }
-            try { if (snapshot != null) File.Delete(snapshot); }
-            catch (Exception exception) { cleanupFailures.Add(exception); }
-
-            foreach (Exception exception in cleanupFailures)
-                SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception));
-            if (failureBeforeCleanup == null && cleanupFailures.Count != 0)
-                ExceptionDispatchInfo.Capture(cleanupFailures[0]).Throw();
-        }
     }
+
     private static T Control<T>(GalleryViewer viewer, string name) where T : Control => viewer.GetGalleryVisualDescendants().OfType<T>().Single(control => control.Name == name);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
