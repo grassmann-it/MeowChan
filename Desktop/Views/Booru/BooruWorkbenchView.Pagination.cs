@@ -491,6 +491,7 @@ internal sealed partial class BooruWorkbenchView
         int maximum = Config.BooruSearchPostsPerPageMaximum;
         _itemStepper.Reserve($"{maximum}/{maximum}");
         _itemStepper.IsVisible = !view.IsPostResult && index >= 0;
+        _pager.IsVisible = _pageStepper.IsVisible || _itemStepper.IsVisible;
         if (!_itemStepper.IsVisible) return;
         _itemStepper.Present(index + 1, rows.Length, Texts.T("booru.gallery.position", index + 1, rows.Length),
             active is not null && _selectedResults.Contains(active));

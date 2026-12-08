@@ -30,13 +30,16 @@ public sealed class BooruSearchTabsViewToggleTests
             window.Show();
             ContextGestures.Settle(window);
             Button refresh = SidePanelDesignTests.ById<Button>(page, "BooruRefresh");
+            Control pager = SidePanelDesignTests.ById<Control>(page, "BooruResultNavigation");
             Assert.False(refresh.IsEffectivelyVisible);
             Assert.False(refresh.IsEnabled);
+            Assert.False(pager.IsEffectivelyVisible);
             Assert.False(page.View.ViewToggle.IsEffectivelyVisible);
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
             ContextGestures.Settle(window);
             Assert.True(refresh.IsEffectivelyVisible && refresh.IsEnabled);
+            Assert.True(pager.IsEffectivelyVisible);
             Assert.True(page.View.ViewToggle.IsEffectivelyVisible);
         }
         finally { window.Close(); }
