@@ -316,7 +316,8 @@ public sealed class PageHeaderToolbarTests
     public void ArchiveRefreshHasAChordDistinctFromWatchCheck(ShortcutPlatform platform)
     {
         ShortcutGesture refresh = Assert.Single(EffectiveShortcutBindings.Build(null, platform).For("archive.refresh"));
-        Assert.Equal(ShortcutGesture.Parse("Primary+Alt+R").Resolve(platform), refresh.Resolve(platform));
+        Assert.Equal(ShortcutGesture.Parse("Primary+F5").Resolve(platform), refresh.Resolve(platform));
+        Assert.Null(EffectiveShortcutBindings.InvalidReason(refresh, platform));
         Assert.DoesNotContain(EffectiveShortcutBindings.Build(null, platform).For("watch.check"),
             check => check.Resolve(platform).Equals(refresh.Resolve(platform)));
     }
