@@ -4,15 +4,20 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
 // I1b "Icons setzen": the tool buttons that were text alone carry a catalog icon (Assets/icons/feather/masks). Icon + text keeps the
 // string as Content (the language refresh, smokes and the accessible name read it); icon-only buttons keep the text as tooltip and
-// accessible name. Source contracts and plain Avalonia objects; no application, no GUI.
+// accessible name. The archive and settings audits also exercise the headless control templates.
 [Collection("Localization")]
 public sealed class IconButtonConversionTests
 {
@@ -85,8 +90,11 @@ public sealed class IconButtonConversionTests
     // ---- the Archive page -----------------------------------------------------------------------------------
 
     [Fact]
-    public void TheArchivePageToolButtonsExistInItsLayoutAndEachNamesACatalogIcon()
+    public void TheArchivePageToolButtonsExistInItsLayoutAndEachNamesACatalogIcon() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
         XElement page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
         Dictionary<string, string> kinds = page.Descendants()
             .Where(element => element.Attribute(X + "Name") != null)
@@ -109,15 +117,48 @@ public sealed class IconButtonConversionTests
             "ReaderReferenceToggle", "ReaderReplyDraftCopy", "ReaderReplyDraftHide",
             "ReaderShowNewPosts", "ReaderTagAdd", "ReaderTagManage", "ReaderThreadDayOpen", "ReaderThreadInfoOpen" },
             ArchivePage.ToolButtonIcons.Select(entry => entry.Name).Order(StringComparer.Ordinal).ToArray());
-        Assert.Contains("InitializeToolButtonIcons();", ReadSource("Desktop/Views/Archive/ArchivePage.axaml.cs"));
-        Assert.Contains("EnsureIconBeforeText(Control<Button>(name), icon)", ReadSource("Desktop/Views/Archive/ArchivePage.ToolIcons.cs"));
-    }
+        ArchivePage archive = ReaderMediaSidebarLayoutTests.Page();
+        WrapPanel tools = new();
+        Window window = new() { Content = tools, Width = 1600, Height = 900 };
+        try
+        {
+            // Some tools belong to mutually exclusive reader states. Mount their actual content and templates together.
+            foreach (var (name, _) in ArchivePage.ToolButtonIcons)
+            {
+                Button button = Assert.IsAssignableFrom<Button>(archive.FindControl<Button>(name));
+                tools.Children.Add(new Button { Name = name, Content = button.Content, ContentTemplate = button.ContentTemplate });
+            }
+            window.Show();
+            ContextGestures.Settle(window);
+            foreach ((string name, string icon) in ArchivePage.ToolButtonIcons)
+            {
+                Button button = archive.FindControl<Button>(name)!;
+                Assert.Equal(icon, IconButtons.KeyOf(button));
+                Button tool = Assert.Single(tools.Children.OfType<Button>(), control => control.Name == name);
+                IconLabel label = Assert.Single(tool.GetVisualDescendants().OfType<IconLabel>());
+                bool opensMenu = name is "ReaderThreadInfoOpen" or "ReaderThreadDayOpen" or "ArchiveThreadMediaMenuButton"
+                    or "ArchiveMediaSelectionTag" or "ArchiveEditRatingButton";
+                AssertToolFace(label, icon, Assert.IsType<string>(button.Content), opensMenu);
+                if (button.Tag is string key && button.Classes.Contains("localized"))
+                    Assert.Equal(Texts.T(key), label.Text);
+            }
+        }
+        finally
+        {
+            window.Close();
+            archive.EndLifetime();
+        }
+    });
 
     // ---- Settings -------------------------------------------------------------------------------------------
 
     [Fact]
-    public void EverySectionResetOfTheSettingsPageCarriesTheRotateIcon()
+    public void EverySectionResetOfTheSettingsPageCarriesTheRotateIcon() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
         XElement settings = XDocument.Load(Root("Desktop/Views/Settings/SettingsEditor.axaml")).Root!;
         HashSet<string> buttons = settings.Descendants(A + "Button").Select(element => (string?)element.Attribute(X + "Name")).OfType<string>().ToHashSet();
         Assert.Equal(7, SettingsEditor.SectionResetButtonNames.Length);
@@ -125,8 +166,61 @@ public sealed class IconButtonConversionTests
         // Every "Reset <section>" button of the page is in the list, none is left out.
         Assert.Equal(buttons.Where(name => name.StartsWith("Reset", StringComparison.Ordinal) && name.EndsWith("Button", StringComparison.Ordinal) && name != "ResetAllButton").Order().ToArray(),
             SettingsEditor.SectionResetButtonNames.Order().ToArray());
-        Assert.Contains("EnsureIconBeforeText(button, \"rotate-ccw\")", ReadSource("Desktop/Views/Settings/SettingsEditor.Reset.cs"));
-        Assert.Contains("InitializeResetIcons();", ReadSource("Desktop/Views/Settings/SettingsEditor.axaml.cs"));
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path, WorkspaceMode = "Advanced" }) { IsAvailable = true };
+        Window window = new() { Content = editor, Width = 1600, Height = 900 };
+        try
+        {
+            window.Show();
+            foreach (string name in SettingsEditor.SectionResetButtonNames)
+            {
+                Button source = editor.FindControl<Button>(name)!;
+                editor.SelectCategory(Assert.IsType<string>(source.Tag));
+                ContextGestures.Settle(window);
+                string? menuName = name switch
+                {
+                    "ResetDownloadsButton" => "DownloadsSectionMenuButton",
+                    "ResetWorkerBudgetsButton" => "WorkerBudgetsSectionMenuButton",
+                    _ => null
+                };
+                Button reset = menuName is null ? source : Assert.Single(editor.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == menuName);
+                Assert.True(reset.IsEffectivelyVisible && reset.IsEffectivelyEnabled);
+                Assert.Equal("rotate-ccw", IconButtons.KeyOf(reset));
+                IconLabel label = Assert.Single(reset.GetVisualDescendants().OfType<IconLabel>());
+                AssertToolFace(label, "rotate-ccw", editor.ResetLabel, opensMenu: true);
+                string scope = Assert.IsType<string>(AutomationProperties.GetName(source));
+                Assert.False(string.IsNullOrWhiteSpace(scope));
+                Assert.Equal(scope, AutomationProperties.GetName(reset));
+                Assert.Equal(scope, ToolTip.GetTip(reset));
+                ContextGestures.Click(reset);
+                if (menuName is not null)
+                {
+                    ContextMenu menu = Assert.IsType<ContextMenu>(editor.OpenSectionResetMenuForTests);
+                    MenuItem section = Assert.IsType<MenuItem>(menu.Items[0]);
+                    Assert.Equal(scope, section.Header);
+                    Assert.Equal("rotate-ccw", MenuIcons.KeyOf(section));
+                    ContextGestures.ClickMenuItem(section, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(section)));
+                }
+                Control confirmation = PopupContentAssertions.Opened<FlyoutPresenter>(window, reset);
+                PopupContentAssertions.ContainsText(confirmation, scope);
+                Button cancel = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(),
+                    button => AutomationProperties.GetAutomationId(button) == "settings.reset.cancel");
+                ContextGestures.Click(cancel);
+                Assert.False(cancel.IsEffectivelyVisible);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    private static void AssertToolFace(IconLabel label, string icon, string text, bool opensMenu)
+    {
+        Assert.False(string.IsNullOrWhiteSpace(text));
+        Assert.Equal(text, label.Text);
+        Assert.Equal(icon, MenuIcons.KeyOf(label.Icon));
+        Border mask = Assert.IsType<Border>(label.Icon);
+        Assert.True(mask.IsEffectivelyVisible && mask.Bounds.Width > 0);
+        Assert.NotNull(Assert.IsType<ImageBrush>(mask.OpacityMask).Source);
+        Assert.Equal(opensMenu, label.Children.OfType<IconGlyph>().Any(glyph => glyph.Role == WorkspaceIcons.ChevronDown && glyph.IsEffectivelyVisible));
     }
 
     // ---- converted sources ----------------------------------------------------------------------------------
