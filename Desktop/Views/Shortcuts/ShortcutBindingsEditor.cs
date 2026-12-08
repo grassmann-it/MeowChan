@@ -61,20 +61,28 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private readonly CheckBox _grouped = new() { Name = "ShortcutsGrouped", IsChecked = true };
     private readonly ToggleButton _conflicts = new() { Name = "ShortcutsConflicts" };
     // The conflict count as a status badge (the toggle around it only carries the "conflicts only" filter and its keyboard focus).
-    private readonly Border _conflictBadge = new() { Classes = { "workspace-status", "status-pill" } };
-    private readonly TextBlock _conflictText = new() { Classes = { "workspace-status" }, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
+    private readonly Border _conflictBadge = new() { Classes = { "status-pill" } };
+    private readonly TextBlock _conflictText = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
     // The context hints as one secondary-text strip: a plain line each, a leading key ("Esc  ...") as a keycap plus its text.
     private readonly StackPanel _notes = new() { Name = "ShortcutsNotes", Spacing = 4 };
     private readonly Border _notesHost = new() { Classes = { "workspace-section" }, Padding = new Thickness(12, 8), Margin = new Thickness(16, 0, 16, 12) };
     private IReadOnlyList<string> _noteLines = Array.Empty<string>();
     private readonly Grid _header = new() { ColumnDefinitions = new ColumnDefinitions(TableColumns), ColumnSpacing = 12 };
     private readonly ListBox _actions = new() { Name = ListName };
-    private readonly TextBlock _empty = new() { Name = "ShortcutsEmpty", TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly TextBlock _empty = new()
+    {
+        Name = "ShortcutsEmpty", TextWrapping = TextWrapping.Wrap, IsVisible = false,
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText")
+    };
     private readonly StackPanel _detail = new() { Spacing = 8 };
     private readonly Border _detailFrame = new() { IsVisible = false };
     private readonly TextBlock _noSelection = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errors = new() { Name = ErrorsName, TextWrapping = TextWrapping.Wrap };
-    private readonly ShortcutKeyGestureInput _capture = new() { MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ShortcutKeyGestureInput _capture = new()
+    {
+        [!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput),
+        HorizontalAlignment = HorizontalAlignment.Stretch
+    };
     private readonly CheckBox _explicit = new();
     private readonly TextBlock _pendingLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _recording = new() { Name = "ShortcutsRecording", TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -426,7 +434,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         // The two filters wrap onto a second line when the window is narrow (the F1 window's minimum, a long language: "Только
         // назначенные" + "Группировать по области" + the badge are wider than 448 dip); the conflict badge keeps the right edge. Auto
         // columns let the row run past the window edge (narrow-window sweep, 16.11.2026).
-        var options = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16, MinHeight = 32 };
+        var options = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 16,
+            [!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
+        };
         var filters = new WrapPanel { Name = "ShortcutsFilters", ItemSpacing = 16, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         foreach (Control option in new Control[] { _assignedOnly, _grouped, _conflicts }) option.VerticalAlignment = VerticalAlignment.Center;
         Localized(_assignedOnly, () => Texts.T("shortcuts.window.assignedOnly"));
@@ -446,7 +459,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         // Column heads: a plain header row of the table (text, no buttons; the order is fixed). Its inset is that of a row's content
         // (a list row's border and padding are 12 wide on both sides), so the labels sit above their columns.
         _header.Name = HeaderName;
-        _header.MinHeight = 28;
+        _header[!Layoutable.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.TableHeader");
         AutomationProperties.SetControlTypeOverride(_header, AutomationControlType.Header);
         foreach (var (index, label) in new (int, Func<string>)[]
         {
@@ -470,7 +483,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         var headerRule = new Border { Margin = new Thickness(16, 0, 16, 4), Padding = new Thickness(12, 0), Child = _header,
             BorderThickness = new Thickness(0, 0, 0, 1) };
-        headerRule[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border");
+        headerRule[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.DividerStrong");
         Grid.SetRow(headerRule, 2);
         _root.Children.Add(headerRule);
 
@@ -511,7 +524,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         promptRow.Children.Add(promptText);
         _closePrompt.Child = promptRow;
         _closePrompt.Classes.Add("workspace-warning");
-        _closePrompt.Margin = new Thickness(16, 0, 16, 8);
+        _closePrompt[!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogError");
         Grid.SetRow(_closePrompt, 5);
         _root.Children.Add(_closePrompt);
 
@@ -549,8 +562,8 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         AutomationProperties.SetName(_conflicts, Texts.T("shortcuts.window.conflicts", count));
         AutomationProperties.SetHelpText(_conflicts, Texts.T("shortcuts.window.conflicts.help"));
         ToolTip.SetTip(_conflicts, Texts.T("shortcuts.window.conflicts.help"));
-        // Only a conflict colors the badge; with none it is the neutral status chip.
-        _conflictBadge.Classes.Set("workspace-status-error", count > 0);
+        // Only a conflict colors the badge; with none it is the neutral status pill.
+        _conflictBadge.Classes.Set("status-error", count > 0);
     }
 
     private bool _taggingHelpExpanded;

@@ -68,7 +68,7 @@
                     <!-- DS-P3 empty state: icon, headline, one sentence and the one primary action (Start from template is secondary). -->
                     <controls:WorkspaceEmptyState x:Name="RulesOverviewEmpty" IsVisible="False">
                         <ContentControl x:Name="RulesOverviewEmptyIcon" HorizontalAlignment="Center" Focusable="False" IsTabStop="False"
-                                        Foreground="{DynamicResource Workspace.Muted}" />
+                                        Foreground="{DynamicResource Workspace.EmptyStateIcon}" />
                         <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                             <TextBlock x:Name="RulesOverviewEmptyTitle" Classes="section-title" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                             <TextBlock x:Name="RulesOverviewEmptyText" Classes="workspace-empty-text" />

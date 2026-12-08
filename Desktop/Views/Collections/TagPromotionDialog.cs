@@ -52,7 +52,7 @@ internal static class TagPromotionDialog
                 if (i > 0)
                 {
                     Border sep = new() { Height = 1 };
-                    sep.Bind(Border.BackgroundProperty, sep.GetResourceObservable("Workspace.Border"));
+                    sep.Bind(Border.BackgroundProperty, sep.GetResourceObservable("Workspace.Divider"));
                     rowStack.Children.Add(sep);
                 }
                 TagRuleProjection row = preview.Projections[i];
@@ -86,7 +86,7 @@ internal static class TagPromotionDialog
             ScrollViewer scroll = new() { Content = rowStack, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
             Border headerRule = new() { Height = 1, Margin = new Thickness(0, WorkspaceMetrics.Space8) };
-            headerRule.Bind(Border.BackgroundProperty, headerRule.GetResourceObservable("Workspace.Border"));
+            headerRule.Bind(Border.BackgroundProperty, headerRule.GetResourceObservable("Workspace.DividerStrong"));
 
             Grid tableContent = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
             Grid.SetRow(headerRule, 1);

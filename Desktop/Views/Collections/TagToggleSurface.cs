@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -43,7 +44,12 @@ internal sealed class TagToggleSurface : IDisposable
         Model = new TagToggleList(many);
         List = new TagToggleListBox { Name = name + "List", MinHeight = 96 };
         Summary = new TextBlock { Name = name + "Summary", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
-        Empty = new TextBlock { Name = name + "Empty", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8), IsVisible = false };
+        Empty = new TextBlock
+        {
+            Name = name + "Empty", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8), IsVisible = false,
+            Classes = { "workspace-empty-text" },
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText")
+        };
         Notice = new TextBlock { Name = name + "Notice", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         Undo = new Button { Name = name + "Undo", IsVisible = false };
         AutomationProperties.SetLiveSetting(Summary, AutomationLiveSetting.Polite);
