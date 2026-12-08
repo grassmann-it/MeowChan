@@ -5,6 +5,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
@@ -186,14 +187,68 @@ public sealed class InteractionAuditTests
         Assert.Contains("_grid.DoubleTapped += OnTileDoubleTapped;", interaction);
         Assert.Contains("ItemActivation.IsItemDoubleClick(e, _grid) || RowAt(e.Source) is not { } row", interaction);
         Assert.Contains("OpenActions.Start(() => OpenTileAsync(row), \"media.grid.doubleClick\");", interaction);
-        // The window around the tile is the one Enter on one selected tile opens.
-        Assert.Contains("MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index)", interaction);
-        Assert.Contains("MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index)", page);
+        string openTile = interaction[interaction.IndexOf("internal Task OpenTileAsync(", StringComparison.Ordinal)
+            ..interaction.IndexOf("internal static MediaTileSize StepTileSize(", StringComparison.Ordinal)];
+        Assert.Contains("return OpenRowAsync(row);", openTile);
+        Assert.Contains("OpenSelectedAsync() => SelectedRow is { } row ? OpenRowAsync(row) : Task.CompletedTask;", page);
+        string tileEnter = Read("Desktop/Views/Media/MediaPage.TileEnter.cs");
+        Assert.Contains("_grid.AddHandler(KeyDownEvent, OnTileEnterKeyDown, RoutingStrategies.Tunnel)", tileEnter);
+        Assert.Contains("? OpenSelectionGalleryAtAsync(row.Tile.Entry) : OpenRowAsync(row)", tileEnter);
+        string openRow = page[page.IndexOf("private async Task OpenRowAsync(", StringComparison.Ordinal)
+            ..page.IndexOf("internal void FocusGrid(", StringComparison.Ordinal)];
+        Assert.Contains("if (IndexActionsBlocked)", openRow);
+        Assert.Contains("!ReferenceEquals(_shown[row.Index], row.Entry)", openRow);
+        Assert.Contains("MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index)", openRow);
+        Assert.Contains("if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }", openRow);
+        Assert.Contains("await OpenGallery(window, start);", openRow);
         Assert.Contains("if (_grid.Selection.Count > 1) await OpenSelectionGalleryAsync(); else await OpenSelectedAsync();", page);
         // The old handler opened whatever was selected, also from the star or from empty space.
         Assert.DoesNotContain("_grid.DoubleTapped += (_, _) => _ = OpenSelectedAsync();", page);
+        Assert.Contains("InstallTileEnter();", page);
         Assert.Contains("InstallTileInteraction();", page);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheMediaTileGestureOpensItsOwnTargetAndRejectsAReplacedEntry(bool doubleClick) => MediaTileEnterTests.Run(fixture =>
+    {
+        const int targetIndex = MediaTileEnterTests.Fixture.LocalIndex;
+        fixture.Grid.SelectedIndex = 0;
+        Control target = fixture.Container(targetIndex);
+        MediaLibraryEntry expected = fixture.Entries[targetIndex];
+
+        Assert.True(Activate());
+
+        (IReadOnlyList<MediaLibraryEntry> window, int start) = Assert.Single(fixture.Opened);
+        Assert.Equal(targetIndex, start);
+        Assert.Same(expected, window[start]);
+        Assert.Equal(fixture.Entries[..MediaTileEnterTests.Fixture.MissingIndex], window);
+        Assert.Equal(new[] { targetIndex }, fixture.Grid.Selection.SelectedIndexes.ToArray());
+
+        // The mounted tile still carries the old occurrence after the index has moved on.
+        fixture.Opened.Clear();
+        fixture.Entries[targetIndex] = expected with { };
+        Assert.True(Activate());
+        Assert.Empty(fixture.Opened);
+        Assert.Equal(MediaMenuReasons.Unavailable, fixture.SelectionNote);
+
+        bool Activate()
+        {
+            if (!doubleClick)
+            {
+                fixture.Press(target, Key.Enter);
+                return fixture.LastHandled;
+            }
+
+            using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            TappedEventArgs tap = new(InputElement.DoubleTappedEvent,
+                new PointerEventArgs(InputElement.PointerReleasedEvent, target, pointer, target, default, 0,
+                    PointerPointProperties.None, KeyModifiers.None));
+            target.RaiseEvent(tap);
+            return tap.Handled;
+        }
+    });
 
     [Fact]
     public void CtrlWheelAndCtrlPlusMinusStepTheSavedTileSizeOfTheLayoutMenu()
