@@ -51,8 +51,9 @@ public partial class MainWindow
     private int _downloadsWatcherReadRequested;
     private bool _downloadsWatcherClockRequested;
     private ContextMenuHost? _downloadsWatcherMenu;
-    private WatcherRow? _downloadsWatcherMenuTarget;
     private ContextMenuHost? _downloadsWatcherDetailsMenu;
+    private Func<bool>? _downloadsWatcherMenuCurrent;
+    private Func<bool>? _downloadsWatcherDetailsMenuCurrent;
     private readonly BooruWatcherCheckReportExpander _downloadsWatcherReport = new() { GroupResults = true };
     private DispatcherTimer? _downloadsWatcherClock;
     private CancellationTokenSource? _downloadsWatcherVisit;
@@ -292,7 +293,6 @@ public partial class MainWindow
                 if (origin is not { DataContext: WatcherRow target } row) return null;
                 // A context press leaves the selection alone. Return focus to the row that opened the menu.
                 row.Focus();
-                _downloadsWatcherMenuTarget = target;
                 return ComposeDownloadsWatcherMenu(target);
             },
             fallbackFocus: FocusDownloadsWatcherList, resolveOrigin: () => (Control?)origin ?? list,
@@ -431,8 +431,8 @@ public partial class MainWindow
         if (_downloadsWatcherVisit is not { } visit) return;
         _downloadsWatcherVisit = null;
         CancelDownloadsWatcherRemoval();
+        _downloadsWatcherMenuCurrent = _downloadsWatcherDetailsMenuCurrent = null;
         _downloadsWatcherMenu?.Close();
-        _downloadsWatcherMenuTarget = null;
         _downloadsWatcherDetailsMenu?.Close();
         ++_downloadsWatcherNavigationRevision;
         visit.Cancel();
@@ -480,6 +480,16 @@ public partial class MainWindow
     {
         int watcherCount = UpdateDownloadsWatcherCount();
         if (!DownloadsWatcherTabShowing) return;
+        if (_downloadsWatcherMenu?.OpenMenu is not null && _downloadsWatcherMenuCurrent?.Invoke() != true)
+        {
+            _downloadsWatcherMenuCurrent = null;
+            _downloadsWatcherMenu.Close();
+        }
+        if (_downloadsWatcherDetailsMenu?.OpenMenu is not null && _downloadsWatcherDetailsMenuCurrent?.Invoke() != true)
+        {
+            _downloadsWatcherDetailsMenuCurrent = null;
+            _downloadsWatcherDetailsMenu.Close();
+        }
         List<WatcherRow> rows = new();
         List<string> errors = new();
         int[] counts = new int[Enum.GetValues<DownloadsWatcherFilter>().Length];
@@ -590,12 +600,10 @@ public partial class MainWindow
     private bool ReplaceDownloadsWatcherRows(List<WatcherRow> rows)
     {
         if (_downloadsWatcherRows.SequenceEqual(rows) || TryPatchDownloadsWatcherTimes(rows)) return true;
-        if (_downloadsWatcherMenu?.OpenMenu is { } menu && _downloadsWatcherMenuTarget is { } target
-            && ReferenceEquals(_downloadsWatcherSources.GetValueOrDefault(target.Owner.Services), target.Owner)
-            && FindDownloadsWatcher(target, target.Owner.Model.View) is not null)
+        if (_downloadsWatcherMenu?.OpenMenu is { } menu && _downloadsWatcherMenuCurrent?.Invoke() == true)
         {
-            // A refresh queued before the menu opened can still cross the retry boundary. Keep the
-            // mounted anchor until the popup closes. Actions resolve the target against the live model.
+            // Keep the mounted anchor if the open menu's target is unchanged, for example when
+            // another row updates or a queued refresh crosses a retry countdown boundary.
             menu.Closed -= RefreshDownloadsWatcherRowsAfterMenu;
             menu.Closed += RefreshDownloadsWatcherRowsAfterMenu;
             return false;
@@ -621,7 +629,6 @@ public partial class MainWindow
     private void RefreshDownloadsWatcherRowsAfterMenu(object? sender, RoutedEventArgs e)
     {
         if (sender is ContextMenu menu) menu.Closed -= RefreshDownloadsWatcherRowsAfterMenu;
-        if (_downloadsWatcherMenu?.OpenMenu is null) _downloadsWatcherMenuTarget = null;
         if (DownloadsWatcherTabShowing) _downloadsWatcherUpdate?.Request();
     }
 
@@ -1019,19 +1026,29 @@ public partial class MainWindow
     {
         BooruWatcherListView view = target.Owner.Model.View;
         if (!DownloadsWatcherTabShowing || FindDownloadsWatcher(target, view) is not { } row) return null;
+        Func<bool> scope = CaptureDownloadsWatcherMenuScope(target, view, row);
+        _downloadsWatcherMenuCurrent = scope;
+        bool Current() => ReferenceEquals(_downloadsWatcherMenuCurrent, scope) && scope();
+        void Run(WatcherAction action, DownloadsWatcherFinding? finding = null)
+        {
+            if (Current() && _downloadsWatcherMenu?.OpenMenu is not null)
+                RunDownloadsWatcherAction(target, action, finding);
+        }
         string? unavailable = DownloadsWatcherUnavailable(target, view);
         string? Problem(WatcherAction action) => unavailable ?? DownloadsWatcherActionProblem(target.Owner, row, action);
         string? checkProblem = Problem(WatcherAction.Check);
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(target.Source + " · " + row.Watcher.Query)
-            .Command("watch.check", () => RunDownloadsWatcherAction(target, WatcherAction.Check),
-                checkProblem is null, checkProblem, label: Texts.T("booru.ui.watcher.checkNow"));
+            .Command("watch.check", () => Run(WatcherAction.Check),
+                checkProblem is null, checkProblem, label: Texts.T("booru.ui.watcher.checkNow"),
+                availableWhen: () => checkProblem is null && Current());
 
         void Add(WatcherAction action, DownloadsWatcherFinding? finding = null)
         {
             string labelKey = DownloadsWatcherActionLabelKey(action);
             string? problem = Problem(action);
-            builder.Item(labelKey, Texts.T(labelKey), () => RunDownloadsWatcherAction(target, action, finding),
-                problem is null, problem, icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
+            builder.Item(labelKey, Texts.T(labelKey), () => Run(action, finding),
+                problem is null, problem, availableWhen: () => problem is null && Current(),
+                icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
         }
 
         WatcherAction pauseAction = DownloadsWatcherPauseAction(row);
@@ -1049,9 +1066,27 @@ public partial class MainWindow
             Add(WatcherAction.OpenOriginal, original);
         builder.Section();
         string? removalProblem = Problem(WatcherAction.Remove);
-        builder.Command("watch.remove", () => RunDownloadsWatcherAction(target, WatcherAction.Remove),
-            removalProblem is null, removalProblem);
+        builder.Command("watch.remove", () => Run(WatcherAction.Remove), removalProblem is null, removalProblem,
+            availableWhen: () => removalProblem is null && Current());
         return builder;
+    }
+
+    private Func<bool> CaptureDownloadsWatcherMenuScope(WatcherRow target, BooruWatcherListView view, BooruWatcherRowView row)
+    {
+        long revision = _downloadsWatcherNavigationRevision;
+        BooruWatcherListStatus status = view.Status;
+        BooruWatcherView watcher = row.Watcher;
+        return () =>
+        {
+            if (revision != _downloadsWatcherNavigationRevision || !DownloadsWatcherTabShowing
+                || !IsDownloadsWatcherSourceActive(target.Owner)) return false;
+            BooruWatcherListView currentView = target.Owner.Model.View;
+            if (currentView.Status != status || FindDownloadsWatcher(target, currentView) is not { } current) return false;
+            return current.Watcher.Query == watcher.Query && current.Watcher.CreatedAt == watcher.CreatedAt
+                && current.Watcher.Status == watcher.Status && current.Watcher.PauseUntilUtc == watcher.PauseUntilUtc
+                && current.Watcher.CooldownUntil == watcher.CooldownUntil && current.Busy == row.Busy
+                && current.ConfirmingRemoval == row.ConfirmingRemoval;
+        };
     }
 
     private IEnumerable<WatcherAction> DownloadsWatcherDetailActions(WatcherSource source, BooruWatcherRowView row)
@@ -1080,11 +1115,15 @@ public partial class MainWindow
         if (!InspectorMoreActions.IsEffectivelyVisible || DownloadsWatcherUnavailable(target, view) is not null
             || FindDownloadsWatcher(target, view) is not { } row) return null;
 
-        long revision = _downloadsWatcherNavigationRevision;
-        ContextMenuBuilder builder = new ContextMenuBuilder().Named(target.Source + " · " + row.Watcher.Query);
-        bool Current() => revision == _downloadsWatcherNavigationRevision && InspectorMoreActions.IsEffectivelyVisible
+        Func<bool> scope = CaptureDownloadsWatcherMenuScope(target, view, row);
+        bool TargetCurrent() => scope() && InspectorMoreActions.IsEffectivelyVisible
             && SelectedDownloadsWatcher is { } selected && selected.Key == target.Key && ReferenceEquals(selected.Owner, target.Owner)
             && DownloadsWatcherUnavailable(target, target.Owner.Model.View) is null;
+        Func<bool> guard = TargetCurrent;
+        _downloadsWatcherDetailsMenuCurrent = guard;
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(target.Source + " · " + row.Watcher.Query);
+        bool Current() => ReferenceEquals(_downloadsWatcherDetailsMenuCurrent, guard) && guard()
+            && _downloadsWatcherDetailsMenu?.OpenMenu is not null;
 
         var actions = DownloadsWatcherDetailActions(target.Owner, row).ToArray();
         foreach (WatcherAction action in actions.Where(action => action != WatcherAction.Remove))

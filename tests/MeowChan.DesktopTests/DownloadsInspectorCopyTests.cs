@@ -1,4 +1,3 @@
-using MeowChan.Desktop.Feedback;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -7,9 +6,15 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
+using Semi.Avalonia.DataGrid;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
 namespace MeowChan.DesktopTests;
@@ -155,6 +160,8 @@ public sealed class DownloadsInspectorCopyTests
             fixture.Layout();
             Assert.True(more.IsEffectivelyVisible);
             Assert.False(menu.IsOpen);
+            ContextGestures.Click(fixture.Find<TabItem>("InspectorInfoTab"));
+            Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
             menu = fixture.OpenInspectorMenu();
             Assert.False(export.IsVisible);
             Assert.False(retry.IsVisible);
@@ -176,11 +183,11 @@ public sealed class DownloadsInspectorCopyTests
             boards.SelectedItems.Add(rows.Single(row => row.WatchId == second.WatchId));
             fixture.Layout();
             Assert.Equal(2, boards.SelectedItems.Count);
-            Assert.True(more.IsEffectivelyVisible);
+            Assert.False(more.IsEffectivelyVisible);
             Assert.False(fixture.Find<Button>("InspectorCopyUrlButton").IsEffectivelyVisible);
-            menu.ShowAt(more);
-            Assert.Equal("InspectorRemoveButton", Assert.Single(menu.Items.OfType<Control>(), item => item.IsVisible).Name);
-            menu.Hide();
+            Button removeSelection = fixture.Find<Button>("InspectorRemoveAction");
+            Assert.True(removeSelection.IsEffectivelyVisible && removeSelection.IsEffectivelyEnabled);
+            Assert.Equal(CommandCatalog.Label("watch.remove") + " (2)", AutomationProperties.GetName(removeSelection));
 
             tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
             fixture.Select(1, 2);
@@ -191,6 +198,65 @@ public sealed class DownloadsInspectorCopyTests
             menu.Hide();
         }, () => AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard));
     }
+
+    [Fact]
+    public void TheInspectorRemovesOnlyTheBoardsChosenAfterSwitchingFromThreads() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), DownloadsPaused = true,
+            FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", Language = "en", WindowWidth = 1440
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [new FourChanImageBoard()],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(session) { Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.True(session.IsPaused);
+
+        long thread = Assert.IsType<long>((await session.AddAsync("https://boards.4chan.org/g/thread/101")).WatchId);
+        List<long> ids = [];
+        foreach (string board in new[] { "g", "a", "v", "fit" })
+            ids.Add(Assert.IsType<long>((await session.AddAsync($"https://boards.4chan.org/{board}/")).WatchId));
+
+        DownloadWindowFixture fixture = new(window, session);
+        DataGrid boards = fixture.Find<DataGrid>("BoardsDataGrid");
+        await BooruTestSupport.WaitAsync(() => !window.SessionRowsApplying && window.BoardsList.Count == 4
+            && window.UrlList.Count == 1, "live thread and board watches");
+        fixture.Select(thread);
+        if (!fixture.Find<Border>("WorkspaceInspector").IsVisible)
+            ContextGestures.Click(fixture.Find<Button>("DetailsToggleButton"));
+        MenuFlyout menu = fixture.OpenInspectorMenu();
+        fixture.Find<TabControl>("DownloadsTabs").SelectedItem = fixture.Find<TabItem>("BoardsTab");
+        Assert.False(menu.IsOpen);
+        await BooruTestSupport.WaitAsync(() => boards.IsEffectivelyVisible && boards.CollectionView.Cast<BoardRow>().Count() == 4,
+            "boards after switching from threads");
+        Dictionary<long, BoardRow> rows = boards.CollectionView.Cast<BoardRow>().ToDictionary(row => row.WatchId);
+        boards.SelectedItem = rows[ids[0]];
+        fixture.Layout();
+        MenuItem remove = Assert.Single(fixture.OpenInspectorMenu().Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton");
+        Assert.True(remove.IsEffectivelyVisible && remove.IsEffectivelyEnabled);
+        ContextGestures.ClickMenuItem(remove, TopLevel.GetTopLevel(remove)!);
+        InspectorRemoveTests.ConfirmStopWatching(window);
+        await BooruTestSupport.WaitAsync(() => !window.SessionRowsApplying && window.BoardsList.Count == 3,
+            "removal of the first board");
+        Assert.Equal(ids.Skip(1).Order(), session.GetView().Boards.Select(board => board.WatchId).Order());
+
+        boards.SelectedItem = rows[ids[1]];
+        boards.SelectedItems.Add(rows[ids[2]]);
+        fixture.Layout();
+        Button removeSelection = fixture.Find<Button>("InspectorRemoveAction");
+        Assert.True(removeSelection.IsEffectivelyVisible && removeSelection.IsEffectivelyEnabled);
+        ContextGestures.Click(removeSelection);
+        InspectorRemoveTests.ConfirmStopWatching(window);
+        await BooruTestSupport.WaitAsync(() => session.GetView().Boards.Count == 1, "removal of the chosen pair of boards");
+        Assert.Equal(ids[3], Assert.Single(session.GetView().Boards).WatchId);
+        Assert.Equal(thread, Assert.Single(session.GetView().Threads).WatchId);
+    });
 
     [Theory]
     [InlineData(false, false)]
@@ -205,6 +271,7 @@ public sealed class DownloadsInspectorCopyTests
             const string second = "https://downloads.invalid/a/thread/2";
             fixture.ShowThreads([Thread(1, first), Thread(2, second), Thread(3, second)]);
             MainWindow window = fixture.Window;
+            BooruReviewTestPlatform.Resize(window, 1920);
             window.SessionHost.Config.DownloadToastLevel = ToastLevel.IncludeSuccesses;
             using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
             if (filter)
@@ -214,34 +281,51 @@ public sealed class DownloadsInspectorCopyTests
                 while (window.VisibleThreads.Count != 1) await Task.Delay(10, deadline.Token);
             }
 
-            TaskCompletionSource releaseWrite = new();
-            clipboard.BeforeWrite = _ => releaseWrite.Task;
-            var button = fixture.Find<Button>("CopyListUrlsButton");
-            button.Command!.Execute(null);
-            fixture.Layout();
-            // With a search only the remaining results are copied, and the confirmation says so.
-            string success = filter ? Texts.T("downloads.resultUrlsCopied", 1) : Texts.T("downloads.listUrlsCopied", 2);
-            bool ShowsSuccess() => window.GetVisualDescendants().OfType<FeedbackToastContent>().Any(toast => toast.Message == success);
-            Assert.False(ShowsSuccess());
-
-            if (fail)
+            TaskCompletionSource<string> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            clipboard.BeforeWrite = value =>
             {
-                releaseWrite.SetException(new IOException("Synthetic clipboard failure"));
-                var error = fixture.Find<TextBlock>("ShellActionError");
-                while (error.Text != Texts.T("clipboard.writeFailed")) await Task.Delay(10, deadline.Token);
-                Assert.False(ShowsSuccess());
+                started.TrySetResult(value);
+                return releaseWrite.Task;
+            };
+            Button button = fixture.Find<Button>("CopyListUrlsButton");
+            TextBlock status = fixture.Find<TextBlock>("CopyListUrlsStatus");
+            string expected = filter ? first : first + Environment.NewLine + second;
+            int count = filter ? 1 : 2;
+            string success = Texts.T("downloads.listUrlsCopied", count);
+            string searchSuccess = Texts.T("downloads.resultUrlsCopied", count);
+            void AssertNoSuccess()
+            {
+                Assert.False(status.IsEffectivelyVisible);
+                Assert.DoesNotContain(window.GetVisualDescendants().OfType<FeedbackToastContent>(),
+                    toast => toast.Message == success || toast.Message == searchSuccess);
+            }
+            try
+            {
+                Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+                ContextGestures.Click(button);
+                Assert.Equal(expected, await started.Task.WaitAsync(deadline.Token));
+                AssertNoSuccess();
                 Assert.Empty(clipboard.Writes);
-            }
-            else
-            {
-                releaseWrite.SetResult();
-                while (!ShowsSuccess())
+
+                if (fail)
                 {
-                    fixture.Layout();
-                    await Task.Delay(10, deadline.Token);
+                    releaseWrite.SetException(new IOException("Synthetic clipboard failure"));
+                    TextBlock error = fixture.Find<TextBlock>("ShellActionError");
+                    while (!error.IsEffectivelyVisible || error.Text != Texts.T("clipboard.writeFailed"))
+                        await Task.Delay(10, deadline.Token);
+                    AssertNoSuccess();
+                    Assert.Empty(clipboard.Writes);
                 }
-                Assert.Equal(filter ? first : first + Environment.NewLine + second, Assert.Single(clipboard.Writes));
+                else
+                {
+                    releaseWrite.SetResult();
+                    while (!status.IsEffectivelyVisible) await Task.Delay(10, deadline.Token);
+                    Assert.Equal(success, status.Text);
+                    Assert.Equal(expected, Assert.Single(clipboard.Writes));
+                }
             }
+            finally { releaseWrite.TrySetResult(); }
         }, () => AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard));
     }
 

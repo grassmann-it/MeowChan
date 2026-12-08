@@ -289,12 +289,8 @@ public partial class MainWindow
         InspectorRulesMenu.IsVisible = single;
         InspectorWatchSettingsMenu.IsVisible = single || threads.Length > 0;
         InspectorSourceDetailsMenu.IsVisible = singleThread && WorkViewGate.Visible(InspectorSourceDetails, view);
-        bool inlineSource = InspectorInfoBody.IsVisible && InspectorSourceDetails.IsVisible;
-        InspectorCopyUrlMenu.IsVisible = single && !(inlineSource && InspectorUrlRow.IsVisible);
-        InspectorCopyDirectoryMenu.IsVisible = single && !(inlineSource && InspectorDirectoryRow.IsVisible);
-        bool remove = count > 0 && Allowed(InspectorRemoveButton);
-        InspectorRemoveAction.IsVisible = remove && boardCount > 1;
-        InspectorRemoveButton.IsVisible = remove && !InspectorRemoveAction.IsVisible;
+        RefreshInspectorCopyMenu(single);
+        RefreshInspectorRemoval(count, boardCount > 1);
         InspectorMoreActions.IsVisible = single || threads.Length > 0;
         if (InspectorMoreActions.IsVisible)
         {
@@ -302,9 +298,24 @@ public partial class MainWindow
             SetInspectorControlText(InspectorMoreActions, name, name);
         }
         PresentInspectorPause();
-        RefreshInspectorRemoveLabel(count);
         RefreshInspectorOverflow();
         RefreshMediaRetryControls();
+    }
+
+    private void RefreshInspectorRemoval(int count, bool multipleBoards)
+    {
+        bool remove = count > 0
+            && WorkViewPolicy.Resolve(WorkViewElement.GetId(InspectorRemoveButton)!, ConfiguredWorkView) != Presence.Hidden;
+        InspectorRemoveAction.IsVisible = remove && multipleBoards;
+        InspectorRemoveButton.IsVisible = remove && !multipleBoards;
+        InspectorRemoveAction.IsEnabled = InspectorRemoveButton.IsEnabled = remove && CanRemoveFromInspector;
+        RefreshInspectorRemoveLabel(count);
+    }
+
+    private void RefreshInspectorCopyMenu(bool single)
+    {
+        InspectorCopyUrlMenu.IsVisible = single && !InspectorCopyUrlButton.IsEffectivelyVisible;
+        InspectorCopyDirectoryMenu.IsVisible = single && !InspectorCopyDirectoryButton.IsEffectivelyVisible;
     }
 
     private static void SetInspectorCoreAction(Button button, bool offered)
@@ -360,6 +371,9 @@ public partial class MainWindow
         _inspectorMenuSelection = CaptureInspectorMenuSelection();
         DownloadMenuTarget? target = _inspectorMenuSelection?.Target;
         ThreadRow[] threads = target is { Boards: false } ? SelectedThreads() : [];
+        int count = target?.WatchIds.Length ?? 0;
+        RefreshInspectorCopyMenu(count == 1);
+        RefreshInspectorRemoval(count, target is { Boards: true, WatchIds.Length: > 1 });
         RefreshInspectorOverflow();
         InspectorOpenFolderButton.IsEnabled = InspectorFolderAction.IsEnabled;
         InspectorOpenBrowserButton.IsEnabled = InspectorBrowserAction.IsEnabled;
