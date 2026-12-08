@@ -648,6 +648,8 @@ public static class SettingsTransfer
             BooruTabMaxWidth = source.BooruTabMaxWidth,
             BooruSavedTabs = source.BooruSavedTabs,
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab,
+            BooruActiveTabPreviewKiB = source.BooruActiveTabPreviewKiB,
+            BooruOtherTabPreviewKiB = source.BooruOtherTabPreviewKiB,
             BooruGallerySampleMiB = source.BooruGallerySampleMiB,
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB,
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB,

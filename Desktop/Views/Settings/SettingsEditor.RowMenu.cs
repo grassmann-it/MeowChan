@@ -130,6 +130,8 @@ public partial class SettingsEditor
             Number(BooruPreviewBackoffSecondsInput, () => BooruPreviewBackoffSeconds, value => BooruPreviewBackoffSeconds = value, config => config.BooruPreviewBackoffSeconds),
             Number(BooruSavedTabsInput, () => BooruSavedTabs, value => BooruSavedTabs = value, config => config.BooruSavedTabs),
             Number(BooruSavedResultsPerTabInput, () => BooruSavedResultsPerTab, value => BooruSavedResultsPerTab = value, config => config.BooruSavedResultsPerTab),
+            Number(BooruActiveTabPreviewKiBInput, () => BooruActiveTabPreviewKiB, value => BooruActiveTabPreviewKiB = value, config => config.BooruActiveTabPreviewKiB),
+            Number(BooruOtherTabPreviewKiBInput, () => BooruOtherTabPreviewKiB, value => BooruOtherTabPreviewKiB = value, config => config.BooruOtherTabPreviewKiB),
             Number(BooruSearchTabsInput, () => BooruSearchTabs, value => BooruSearchTabs = value, config => config.BooruSearchTabs),
             Number(BooruGallerySampleMiBInput, () => BooruGallerySampleMiB, value => BooruGallerySampleMiB = value, config => config.BooruGallerySampleMiB),
             Number(BooruGalleryCacheMiBInput, () => BooruGalleryCacheMiB, value => BooruGalleryCacheMiB = value, config => config.BooruGalleryCacheMiB),

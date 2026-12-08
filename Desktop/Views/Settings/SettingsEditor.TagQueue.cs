@@ -201,6 +201,10 @@ public partial class SettingsEditor
         ResetNumber(BooruSavedTabsInput, BooruSavedTabs.Value);
         BooruSavedResultsPerTab = config.BooruSavedResultsPerTab;
         ResetNumber(BooruSavedResultsPerTabInput, BooruSavedResultsPerTab.Value);
+        BooruActiveTabPreviewKiB = config.BooruActiveTabPreviewKiB;
+        ResetNumber(BooruActiveTabPreviewKiBInput, config.BooruActiveTabPreviewKiB);
+        BooruOtherTabPreviewKiB = config.BooruOtherTabPreviewKiB;
+        ResetNumber(BooruOtherTabPreviewKiBInput, config.BooruOtherTabPreviewKiB);
         BooruGallerySampleMiB = config.BooruGallerySampleMiB;
         ResetNumber(BooruGallerySampleMiBInput, BooruGallerySampleMiB.Value);
         BooruGalleryCacheMiB = config.BooruGalleryCacheMiB;
@@ -237,6 +241,8 @@ public partial class SettingsEditor
         candidate.BooruSearchTabs = GetInteger(BooruSearchTabs, BooruSearchTabsLabel, Config.BooruSearchTabsMinimum, Config.BooruSearchTabsMaximum);
         candidate.BooruSavedTabs = GetInteger(BooruSavedTabs, BooruSavedTabsLabel, Config.BooruSavedTabsMinimum, Config.BooruSavedTabsMaximum);
         candidate.BooruSavedResultsPerTab = GetInteger(BooruSavedResultsPerTab, BooruSavedResultsPerTabLabel, Config.BooruSavedResultsPerTabMinimum, Config.BooruSavedResultsPerTabMaximum);
+        candidate.BooruActiveTabPreviewKiB = GetInteger(BooruActiveTabPreviewKiB, BooruActiveTabPreviewKiBLabel, BooruActiveTabPreviewKiBMinimum, BooruActiveTabPreviewKiBMaximum);
+        candidate.BooruOtherTabPreviewKiB = GetInteger(BooruOtherTabPreviewKiB, BooruOtherTabPreviewKiBLabel, BooruOtherTabPreviewKiBMinimum, BooruOtherTabPreviewKiBMaximum);
         candidate.BooruGallerySampleMiB = GetInteger(BooruGallerySampleMiB, BooruGallerySampleMiBLabel, Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum);
         candidate.BooruGalleryCacheMiB = GetInteger(BooruGalleryCacheMiB, BooruGalleryCacheMiBLabel, Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum);
         candidate.BooruPreviewCacheMiB = GetInteger(BooruPreviewCacheMiB, BooruPreviewCacheMiBLabel, Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum);
@@ -267,6 +273,8 @@ public partial class SettingsEditor
         yield return (BooruSearchTabsInput, BooruSearchTabs, BooruSearchTabsLabel, string.Empty, Config.BooruSearchTabsMinimum, Config.BooruSearchTabsMaximum, true);
         yield return (BooruSavedTabsInput, BooruSavedTabs, BooruSavedTabsLabel, string.Empty, Config.BooruSavedTabsMinimum, Config.BooruSavedTabsMaximum, true);
         yield return (BooruSavedResultsPerTabInput, BooruSavedResultsPerTab, BooruSavedResultsPerTabLabel, string.Empty, Config.BooruSavedResultsPerTabMinimum, Config.BooruSavedResultsPerTabMaximum, true);
+        yield return (BooruActiveTabPreviewKiBInput, BooruActiveTabPreviewKiB, BooruActiveTabPreviewKiBLabel, "KiB", BooruActiveTabPreviewKiBMinimum, BooruActiveTabPreviewKiBMaximum, true);
+        yield return (BooruOtherTabPreviewKiBInput, BooruOtherTabPreviewKiB, BooruOtherTabPreviewKiBLabel, "KiB", BooruOtherTabPreviewKiBMinimum, BooruOtherTabPreviewKiBMaximum, true);
         yield return (BooruGallerySampleMiBInput, BooruGallerySampleMiB, BooruGallerySampleMiBLabel, string.Empty, Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum, true);
         yield return (BooruGalleryCacheMiBInput, BooruGalleryCacheMiB, BooruGalleryCacheMiBLabel, string.Empty, Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum, true);
         yield return (BooruPreviewCacheMiBInput, BooruPreviewCacheMiB, BooruPreviewCacheMiBLabel, string.Empty, Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum, true);
@@ -293,6 +301,8 @@ public partial class SettingsEditor
         nameof(BooruSearchTabsLabel), nameof(BooruSearchTabsHint), nameof(BooruSearchTabsHelp),
         nameof(BooruSavedTabsLabel), nameof(BooruSavedTabsHint), nameof(BooruSavedTabsHelp),
         nameof(BooruSavedResultsPerTabLabel), nameof(BooruSavedResultsPerTabHint), nameof(BooruSavedResultsPerTabHelp),
+        nameof(BooruActiveTabPreviewKiBLabel), nameof(BooruActiveTabPreviewKiBHint), nameof(BooruActiveTabPreviewKiBHelp),
+        nameof(BooruOtherTabPreviewKiBLabel), nameof(BooruOtherTabPreviewKiBHint), nameof(BooruOtherTabPreviewKiBHelp),
         nameof(BooruGallerySampleMiBLabel), nameof(BooruGallerySampleMiBHint), nameof(BooruGallerySampleMiBHelp),
         nameof(BooruGalleryCacheMiBLabel), nameof(BooruGalleryCacheMiBHint), nameof(BooruGalleryCacheMiBHelp),
         nameof(BooruPreviewCacheMiBLabel), nameof(BooruPreviewCacheMiBHint), nameof(BooruPreviewCacheMiBHelp),
@@ -306,6 +316,8 @@ public partial class SettingsEditor
         nameof(TagQueueLimitHelp), nameof(TagQueueFileLimitMiBHelp), nameof(TagQueueHistoryHelp),
         nameof(TagQueueGroupLimitHelp), nameof(TagQueueGroupNameLimitHelp), nameof(TagQueueConfirmAboveHelp),
         nameof(MediaTagListTopHelp), nameof(BooruResultTagsShownHelp), nameof(BooruSearchTabsHelp), nameof(BooruSavedTabsHelp), nameof(BooruSavedResultsPerTabHelp),
+        nameof(BooruActiveTabPreviewKiBHelp),
+        nameof(BooruOtherTabPreviewKiBHelp),
         nameof(BooruGallerySampleMiBHelp), nameof(BooruGalleryCacheMiBHelp), nameof(BooruPreviewCacheMiBHelp), nameof(MediaTagListWidthHelp), nameof(MediaPanelWidthHelp), nameof(MediaTileGapHelp), nameof(MediaPanelMinimumPageWidthHelp),
     };
 }
