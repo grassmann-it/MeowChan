@@ -5,6 +5,8 @@ using Avalonia;
 
 namespace MeowChan;
 
+public enum BooruGalleryDockView { Tiles, List }
+
 public partial class Config
 {
     [JsonInclude, JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -41,8 +43,22 @@ public partial class Config
     internal const int BooruGalleryTimeoutSecondsMinimum = 1;
     internal const int BooruGalleryTimeoutSecondsMaximum = 90;
 
+    internal const int BooruGalleryDockHeightDefault = 240;
+    internal const int BooruGalleryDockHeightMinimum = 128;
+    internal const int BooruGalleryDockHeightMaximum = 640;
+
+    public int BooruGalleryDockHeight { get; set; } = BooruGalleryDockHeightDefault;
+    public bool BooruGalleryDockOpen { get; set; } = true;
+    [JsonConverter(typeof(JsonStringEnumConverter<BooruGalleryDockView>))]
+    public BooruGalleryDockView BooruGalleryDockView { get; set; } = global::MeowChan.BooruGalleryDockView.Tiles;
+
     private void ValidateBooruGalleryLimits()
     {
+        if (BooruGalleryDockHeight is < BooruGalleryDockHeightMinimum or > BooruGalleryDockHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(BooruGalleryDockHeight),
+                $"Supported range is {BooruGalleryDockHeightMinimum} to {BooruGalleryDockHeightMaximum}.");
+        if (!Enum.IsDefined(BooruGalleryDockView))
+            throw new ArgumentOutOfRangeException(nameof(BooruGalleryDockView));
         if (BooruGalleryMaximumPixels is < BooruGalleryMaximumPixelsMinimum or > BooruGalleryMaximumPixelsMaximum)
             throw new ArgumentOutOfRangeException(nameof(BooruGalleryMaximumPixels), $"Supported range is {BooruGalleryMaximumPixelsMinimum} to {BooruGalleryMaximumPixelsMaximum}.");
         if (BooruGalleryMaximumWidth is < BooruGalleryMaximumWidthMinimum or > BooruGalleryMaximumWidthMaximum)
@@ -53,6 +69,9 @@ public partial class Config
 
     private void CopyBooruGalleryLimitsFrom(Config source)
     {
+        BooruGalleryDockHeight = source.BooruGalleryDockHeight;
+        BooruGalleryDockOpen = source.BooruGalleryDockOpen;
+        BooruGalleryDockView = source.BooruGalleryDockView;
         BooruGalleryMaximumPixels = source.BooruGalleryMaximumPixels;
         BooruGalleryMaximumWidth = source.BooruGalleryMaximumWidth;
         BooruGalleryTimeoutSeconds = source.BooruGalleryTimeoutSeconds;

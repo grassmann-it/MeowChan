@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Avalonia.Controls;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -33,8 +34,47 @@ public partial class SettingsEditor
         + Texts.T("settings.reader.range", BooruGalleryTimeoutSecondsMinimum, BooruGalleryTimeoutSecondsMaximum);
     public string BooruGalleryTimeoutSecondsHelp => FieldHelp(nameof(BooruGalleryTimeoutSecondsInput), BooruGalleryTimeoutSecondsHint);
 
+    private decimal? _booruGalleryDockHeight;
+    private bool _booruGalleryDockOpen;
+    private int _booruGalleryDockViewIndex;
+
+    public decimal? BooruGalleryDockHeight
+    {
+        get => _booruGalleryDockHeight;
+        set => SetField(ref _booruGalleryDockHeight, value, nameof(BooruGalleryDockHeight));
+    }
+
+    public bool BooruGalleryDockOpen
+    {
+        get => _booruGalleryDockOpen;
+        set => SetField(ref _booruGalleryDockOpen, value, nameof(BooruGalleryDockOpen));
+    }
+
+    public int BooruGalleryDockViewIndex
+    {
+        get => _booruGalleryDockViewIndex;
+        set
+        {
+            if (value is 0 or 1) SetField(ref _booruGalleryDockViewIndex, value, nameof(BooruGalleryDockViewIndex));
+        }
+    }
+
+    public int BooruGalleryDockHeightMinimum => Config.BooruGalleryDockHeightMinimum;
+    public int BooruGalleryDockHeightMaximum => Config.BooruGalleryDockHeightMaximum;
+    public string BooruGalleryDockHeightLabel => Texts.T("settings.booruGallery.dockHeight");
+    public string BooruGalleryDockHeightHint => Texts.T("settings.booruGallery.dockHeight.hint",
+        Config.BooruGalleryDockHeightDefault, BooruGalleryDockHeightMinimum, BooruGalleryDockHeightMaximum);
+    public string BooruGalleryDockHeightHelp => FieldHelp(nameof(BooruGalleryDockHeightInput), BooruGalleryDockHeightHint);
+    public string BooruGalleryDockOpenLabel => Texts.T("settings.booruGallery.dockOpen");
+    public string BooruGalleryDockViewLabel => Texts.T("settings.booruGallery.dockView");
+    public string[] BooruGalleryDockViewChoices => [Texts.T(BooruGalleryHitsDock.TilesText), Texts.T(BooruGalleryHitsDock.ListText)];
+
     private void LoadBooruGalleryDraft(Config config)
     {
+        BooruGalleryDockHeight = config.BooruGalleryDockHeight;
+        ResetNumber(BooruGalleryDockHeightInput, config.BooruGalleryDockHeight);
+        BooruGalleryDockOpen = config.BooruGalleryDockOpen;
+        BooruGalleryDockViewIndex = config.BooruGalleryDockView == BooruGalleryDockView.List ? 1 : 0;
         BooruGalleryMaximumPixels = config.BooruGalleryMaximumPixels;
         ResetNumber(BooruGalleryMaximumPixelsInput, config.BooruGalleryMaximumPixels);
         BooruGalleryMaximumWidth = config.BooruGalleryMaximumWidth;
@@ -45,6 +85,9 @@ public partial class SettingsEditor
 
     private void ApplyBooruGalleryDraft(Config candidate)
     {
+        candidate.BooruGalleryDockHeight = GetInteger(BooruGalleryDockHeight, BooruGalleryDockHeightLabel, BooruGalleryDockHeightMinimum, BooruGalleryDockHeightMaximum);
+        candidate.BooruGalleryDockOpen = BooruGalleryDockOpen;
+        candidate.BooruGalleryDockView = BooruGalleryDockViewIndex == 1 ? BooruGalleryDockView.List : BooruGalleryDockView.Tiles;
         candidate.BooruGalleryMaximumPixels = GetInteger(BooruGalleryMaximumPixels, BooruGalleryMaximumPixelsLabel, BooruGalleryMaximumPixelsMinimum, BooruGalleryMaximumPixelsMaximum);
         candidate.BooruGalleryMaximumWidth = GetInteger(BooruGalleryMaximumWidth, BooruGalleryMaximumWidthLabel, BooruGalleryMaximumWidthMinimum, BooruGalleryMaximumWidthMaximum);
         candidate.BooruGalleryTimeoutSeconds = GetInteger(BooruGalleryTimeoutSeconds, BooruGalleryTimeoutSecondsLabel, BooruGalleryTimeoutSecondsMinimum, BooruGalleryTimeoutSecondsMaximum);
@@ -52,6 +95,7 @@ public partial class SettingsEditor
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> BooruGalleryNumericFields()
     {
+        yield return (BooruGalleryDockHeightInput, BooruGalleryDockHeight, BooruGalleryDockHeightLabel, "DIP", BooruGalleryDockHeightMinimum, BooruGalleryDockHeightMaximum, true);
         yield return (BooruGalleryMaximumPixelsInput, BooruGalleryMaximumPixels, BooruGalleryMaximumPixelsLabel, string.Empty, BooruGalleryMaximumPixelsMinimum, BooruGalleryMaximumPixelsMaximum, true);
         yield return (BooruGalleryMaximumWidthInput, BooruGalleryMaximumWidth, BooruGalleryMaximumWidthLabel, string.Empty, BooruGalleryMaximumWidthMinimum, BooruGalleryMaximumWidthMaximum, true);
         yield return (BooruGalleryTimeoutSecondsInput, BooruGalleryTimeoutSeconds, BooruGalleryTimeoutSecondsLabel, string.Empty, BooruGalleryTimeoutSecondsMinimum, BooruGalleryTimeoutSecondsMaximum, true);
@@ -60,6 +104,8 @@ public partial class SettingsEditor
     private void RaiseBooruGalleryTextsChanged()
     {
         Raise([
+            nameof(BooruGalleryDockHeightLabel), nameof(BooruGalleryDockHeightHint), nameof(BooruGalleryDockOpenLabel),
+            nameof(BooruGalleryDockViewLabel), nameof(BooruGalleryDockViewChoices), nameof(BooruGalleryDockViewIndex),
             nameof(BooruGalleryMaximumPixelsLabel), nameof(BooruGalleryMaximumPixelsHint),
             nameof(BooruGalleryMaximumWidthLabel), nameof(BooruGalleryMaximumWidthHint),
             nameof(BooruGalleryTimeoutSecondsLabel), nameof(BooruGalleryTimeoutSecondsHint)
@@ -68,6 +114,7 @@ public partial class SettingsEditor
     }
 
     private void NotifyBooruGalleryHelpChanged() => Raise([
+        nameof(BooruGalleryDockHeightHelp),
         nameof(BooruGalleryMaximumPixelsHelp),
         nameof(BooruGalleryMaximumWidthHelp),
         nameof(BooruGalleryTimeoutSecondsHelp)

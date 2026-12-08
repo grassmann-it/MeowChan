@@ -7,12 +7,14 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
@@ -29,6 +31,13 @@ internal sealed partial class BooruWorkbenchView
     private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthMinimum;
 
     private readonly BooruMediaSidebar _mediaSidebar = new();
+    private readonly Grid _mediaSidebarColumn = new() { RowDefinitions = new RowDefinitions("*,0,0") };
+    private readonly BooruGalleryHitsDock _galleryHitsDock = new() { IsVisible = false };
+    private PanelResizeGrip? _galleryDockGrip;
+    private (int Height, bool Open, BooruGalleryDockView View) _galleryDockPreferences =
+        (Config.BooruGalleryDockHeightDefault, true, BooruGalleryDockView.Tiles);
+    private (double Start, double Raw)? _galleryDockDrag;
+    private int _savingGalleryDock;
     // "Details", as the same area is called in Downloads and the reader (one switch for list, grid and gallery).
     private readonly ToggleButton _mediaToggle = new() { Name = "BooruMediaToggle", Classes = { "toolbar-toggle" } };
     private readonly ToolbarLabel _detailsLabel = new("panel-right");
@@ -85,7 +94,25 @@ internal sealed partial class BooruWorkbenchView
     private void InstallMediaSidebar(Grid layout)
     {
         _mediaLayout = layout;
-        Grid.SetColumn(_mediaSidebar, 2);
+        Grid.SetColumn(_mediaSidebarColumn, 2);
+        _mediaSidebarColumn.Margin = _mediaSidebar.Margin;
+        _mediaSidebar.Margin = default;
+        Grid.SetRow(_galleryHitsDock, 2);
+        _mediaSidebarColumn.Children.AddRange([_mediaSidebar, _galleryHitsDock]);
+        _mediaSidebarColumn.SizeChanged += (_, e) =>
+        {
+            if (!_closed && e.HeightChanged) FitGalleryDock();
+        };
+        _galleryHitsDock.OpenChanged = open =>
+        {
+            _galleryDockPreferences.Open = open;
+            SaveGalleryDock(config => config.BooruGalleryDockOpen = open);
+        };
+        _galleryHitsDock.ViewChanged = view =>
+        {
+            _galleryDockPreferences.View = view;
+            SaveGalleryDock(config => config.BooruGalleryDockView = view);
+        };
         AutomationProperties.SetAutomationId(_mediaToggle, _mediaToggle.Name);
         _mediaToggle[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
         _mediaToggle.MinHeight = _mediaToggle.MinWidth = 0;
@@ -145,7 +172,7 @@ internal sealed partial class BooruWorkbenchView
         Grid.SetColumn(_overlayShadow, 0);
         AutomationProperties.SetAccessibilityView(_overlayShadow, AccessibilityView.Raw);
         layout.Children.Add(_overlayShadow);
-        layout.Children.Add(_mediaSidebar);
+        layout.Children.Add(_mediaSidebarColumn);
         layout.SizeChanged += (_, e) =>
         {
             if (_closed || !e.WidthChanged) return;
@@ -300,7 +327,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void ToggleMediaSidebar()
     {
-        if (_mediaToggle.IsEffectivelyVisible) SetMediaSidebarOpen(!_mediaSidebarOpen, _mediaSidebar.IsKeyboardFocusWithin);
+        if (_mediaToggle.IsEffectivelyVisible) SetMediaSidebarOpen(!_mediaSidebarOpen, _mediaSidebarColumn.IsKeyboardFocusWithin);
     }
 
     private bool OverlayWidth => _mediaSidebarPageWidth > 0 && _mediaSidebarPageWidth < SidebarPageMinimum;
@@ -323,7 +350,7 @@ internal sealed partial class BooruWorkbenchView
         }
         if (!open) _overlayTrigger = null;
         if (!open && overlay && returnFocus && trigger is Control { IsEffectivelyVisible: true } origin
-            && !_mediaSidebar.IsVisualAncestorOf(origin) && origin.Focus(NavigationMethod.Tab)) return;
+            && !_mediaSidebarColumn.IsVisualAncestorOf(origin) && origin.Focus(NavigationMethod.Tab)) return;
         if (returnFocus && focusedPost != null) FocusSidebarHit(focusedPost);
     }
 
@@ -332,19 +359,19 @@ internal sealed partial class BooruWorkbenchView
     {
         double width = Math.Max(0, Math.Min(SavedMediaSidebarWidth, _mediaSidebarPageWidth - OverlayMargin));
         _overlayShadow.IsVisible = overlay;
-        if (overlay) _overlayShadow.Width = _mediaSidebar.Width = width;
+        if (overlay) _overlayShadow.Width = _mediaSidebarColumn.Width = width;
         if (overlay == _sidebarOverlay) return;
         _sidebarOverlay = overlay;
-        Grid.SetColumn(_mediaSidebar, overlay ? 0 : 2);
-        _mediaSidebar.HorizontalAlignment = overlay ? Avalonia.Layout.HorizontalAlignment.Right : Avalonia.Layout.HorizontalAlignment.Stretch;
-        _mediaSidebar.ZIndex = _overlayShadow.ZIndex = overlay ? 10 : 0;
-        if (overlay) _mediaSidebar[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
+        Grid.SetColumn(_mediaSidebarColumn, overlay ? 0 : 2);
+        _mediaSidebarColumn.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        _mediaSidebarColumn.ZIndex = _overlayShadow.ZIndex = overlay ? 10 : 0;
+        if (overlay) _mediaSidebarColumn[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
         else
         {
-            _mediaSidebar.ClearValue(Panel.BackgroundProperty);
-            _mediaSidebar.Width = double.NaN;
+            _mediaSidebarColumn.ClearValue(Panel.BackgroundProperty);
+            _mediaSidebarColumn.Width = double.NaN;
         }
-        _mediaSidebar.Margin = overlay ? default : new Thickness(BooruMediaSidebar.HandleMargin, 0, 0, 0);
+        _mediaSidebarColumn.Margin = overlay ? default : new Thickness(BooruMediaSidebar.HandleMargin, 0, 0, 0);
     }
 
     internal bool MediaSidebarIsOverlayForTests => _sidebarOverlay;
@@ -376,11 +403,11 @@ internal sealed partial class BooruWorkbenchView
         bool visible = supported && _mediaSidebarOpen;
         // Gone while the handle or the sidebar has the focus (the window got narrower, the shortcut): the focus goes back to the hit.
         // The handle also goes when the panel becomes an overlay.
-        string? reclaimFocus = supported && (!visible && _mediaSidebar.IsKeyboardFocusWithin
+        string? reclaimFocus = supported && (!visible && _mediaSidebarColumn.IsKeyboardFocusWithin
             || (!visible || overlay) && _mediaHandle?.IsKeyboardFocusWithin == true)
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
         bool wasVisible = _mediaSidebar.IsVisible;
-        _mediaSidebar.IsVisible = visible;
+        _mediaSidebarColumn.IsVisible = _mediaSidebar.IsVisible = visible;
         // The post's download is visible exactly once: in the panel while it is shown, else on the gallery stage.
         _gallery.ShowStageOverlays = gallery && supported && _gallery.CurrentPostId is not null && !visible;
         _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, true);
@@ -394,6 +421,7 @@ internal sealed partial class BooruWorkbenchView
             MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_mediaSidebar);
         PlaceMediaSidebar(visible && overlay);
         ApplyMediaSidebarColumns(visible && !overlay);
+        RenderGalleryDock(view, visible && gallery);
         if (!visible)
         {
             ReleaseMediaSidebar();
@@ -458,6 +486,126 @@ internal sealed partial class BooruWorkbenchView
                         _mediaSidebar.Present(target, current, result.IsAvailable(ResultAction.ShowInMedia, current),
                             ReadGallerySampleSettings().MaximumPixels, _model.Search.View.ProviderName);
                 });
+    }
+
+    private void RenderGalleryDock(BooruSearchView view, bool eligible)
+    {
+        bool visible = eligible && !_bitmapsHidden && !view.IsPostResult && view.Rows.Length >= 2;
+        if (!visible && _galleryHitsDock.IsVisible)
+        {
+            _galleryHitsDock.Clear();
+            _galleryDockDrag = null;
+            if (_galleryHitsDock.IsKeyboardFocusWithin || _galleryDockGrip?.IsKeyboardFocusWithin == true)
+                FocusGalleryStage();
+        }
+        _galleryHitsDock.IsVisible = visible;
+        if (_savingGalleryDock == 0 && (MediaSidebarSettings?.CurrentConfig() ?? _listProfile) is { } config)
+            _galleryDockPreferences = (config.BooruGalleryDockHeight, config.BooruGalleryDockOpen, config.BooruGalleryDockView);
+        FitGalleryDock();
+        if (visible) _galleryHitsDock.Present(view, _gallery.CurrentPostId ?? _cursorPostId);
+    }
+
+    private void FitGalleryDock()
+    {
+        bool visible = _galleryHitsDock.IsVisible;
+        double columnHeight = _mediaSidebarColumn.Bounds.Height;
+        var fit = BooruGalleryHitsDockPlan.ClampHeight(_galleryDockDrag?.Raw ?? _galleryDockPreferences.Height, columnHeight);
+        bool expanded = visible && _galleryDockPreferences.Open && !fit.ForcedCollapsed;
+        _galleryHitsDock.Configure(expanded, !fit.ForcedCollapsed, _galleryDockPreferences.View);
+
+        PanelResizeGrip? grip = expanded && TopLevel.GetTopLevel(this) != null ? EnsureGalleryDockGrip() : _galleryDockGrip;
+        if (grip != null)
+        {
+            if (!expanded && grip.IsFocused) FocusGalleryStage();
+            grip.IsVisible = expanded;
+            string label = Texts.T("booru.gallery.dock.resize");
+            AutomationProperties.SetName(grip, label);
+            ToolTip.SetTip(grip, label);
+        }
+        RowDefinitions rows = _mediaSidebarColumn.RowDefinitions;
+        rows[1].Height = new GridLength(expanded ? DetailsDockRules.Grip : 0);
+        rows[2].Height = new GridLength(!visible ? 0 : expanded ? fit.Height : DetailsDockRules.Head);
+    }
+
+    private PanelResizeGrip EnsureGalleryDockGrip()
+    {
+        if (_galleryDockGrip != null) return _galleryDockGrip;
+        PanelResizeGrip grip = _galleryDockGrip = new()
+        {
+            Name = "BooruGalleryHitsGrip", Orientation = Orientation.Horizontal, ResizeDirection = GridResizeDirection.Rows,
+            Background = Brushes.Transparent, IsTabStop = true, HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetAutomationId(grip, grip.Name);
+        Grid.SetRow(grip, 1);
+        _mediaSidebarColumn.Children.Insert(1, grip);
+        grip.ResizeStarted = () =>
+        {
+            double height = _mediaSidebarColumn.RowDefinitions[2].Height.Value;
+            _galleryDockDrag = (height, height);
+        };
+        grip.ResizeMoved = delta =>
+        {
+            if (_galleryDockDrag is not { } drag) return;
+            _galleryDockDrag = (drag.Start, drag.Start - delta);
+            FitGalleryDock();
+        };
+        grip.ResizeCompleted = () =>
+        {
+            if (_galleryDockDrag is not { } drag) return;
+            _galleryDockDrag = null;
+            if (Math.Abs(drag.Raw - drag.Start) >= 1) CommitGalleryDockHeight(drag.Raw, drag.Start);
+            else FitGalleryDock();
+        };
+        grip.ResetRequested = () =>
+        {
+            _galleryDockDrag = null;
+            StoreGalleryDockHeight(Config.BooruGalleryDockHeightDefault);
+        };
+        grip.ResizeKey = key =>
+        {
+            if (ShortcutServiceCapturing() || key is not (Key.Up or Key.Down)) return false;
+            double height = _mediaSidebarColumn.RowDefinitions[2].Height.Value;
+            CommitGalleryDockHeight(height + (key == Key.Up ? DetailsDockRules.KeyStep : -DetailsDockRules.KeyStep), height);
+            return true;
+        };
+        return grip;
+    }
+
+    private void CommitGalleryDockHeight(double raw, double before)
+    {
+        double column = _mediaSidebarColumn.Bounds.Height;
+        var snap = BooruGalleryHitsDockPlan.Snap(raw, column);
+        if (snap.Collapsed)
+        {
+            _galleryDockPreferences.Open = false;
+            SaveGalleryDock(config => config.BooruGalleryDockOpen = false);
+        }
+        else if (snap.Height >= Config.BooruGalleryDockHeightMinimum && Math.Abs(snap.Height - before) >= 1)
+            StoreGalleryDockHeight((int)Math.Round(snap.Height));
+        else
+            FitGalleryDock();
+    }
+
+    private void StoreGalleryDockHeight(int height)
+    {
+        _galleryDockPreferences.Height = height;
+        SaveGalleryDock(config => config.BooruGalleryDockHeight = height);
+    }
+
+    private void SaveGalleryDock(Action<Config> change)
+    {
+        FitGalleryDock();
+        if (MediaSidebarSettings is not { } host) return;
+        _savingGalleryDock++;
+        OpenActions.Start(async () =>
+        {
+            try { await host.SaveAsync(change); }
+            finally
+            {
+                _savingGalleryDock--;
+                if (!_closed) RenderMediaSidebar(_model.Search.View);
+            }
+        }, "booru.saveGalleryDock");
     }
 
     private void QueueSidebarRefresh()
@@ -531,7 +679,7 @@ internal sealed partial class BooruWorkbenchView
         handle.DragCompleted += (_, _) => CommitMediaSidebarWidth();
         handle.KeyUp += (_, _) => CommitMediaSidebarWidth();
         // Tab order: hits, pager, handle, sidebar.
-        layout.Children.Insert(layout.Children.IndexOf(_mediaSidebar), handle);
+        layout.Children.Insert(layout.Children.IndexOf(_mediaSidebarColumn), handle);
         return handle;
     }
 
@@ -868,6 +1016,8 @@ internal sealed partial class BooruWorkbenchView
 
     private void DisposeMediaSidebar()
     {
+        _galleryHitsDock.Clear();
+        _model.Search.ContentChanged -= OnGalleryDockContentChanged;
         ReleaseMediaSidebar();
         _sidebarPostMenu?.Dispose();
         _sidebarPictureMenu?.Dispose();
