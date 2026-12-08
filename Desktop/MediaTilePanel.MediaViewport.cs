@@ -1,20 +1,30 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop;
 
 public sealed partial class MediaTilePanel
 {
+    // Leave room for arrange and rendering in the same frame.
+    private static readonly TimeSpan InitialMeasureBudget = TimeSpan.FromMilliseconds(8);
     private readonly MountedContainers _mounted;
     private int _mountedFirst = -1, _mountedLast = -1;
     private int? _focusedOutsideViewport;
     private Size _mountedMeasureCell;
+    private Size _mountedExtent;
+    private bool _initialViewportReady, _initialViewportPosted;
+
+    internal bool StageInitialMediaViewport { get; init; }
 
     private MountedListBox? MountedOwner => ItemsControl is InspectorMediaGrid { UseKeyedItems: false }
         ? null : ItemsControl as MountedListBox;
@@ -55,8 +65,6 @@ public sealed partial class MediaTilePanel
         int bufferedLastRow = (int)((viewport.Bottom + buffer) / cell.Height);
         int last = bufferedLastRow >= lastRow ? count - 1 : (bufferedLastRow + 1) * Columns - 1;
 
-        _mountedFirst = first;
-        _mountedLast = last;
         int? previousFocused = _focusedOutsideViewport;
         _focusedOutsideViewport = _mounted.RecycleOutside(owner, _scrollAnchors, first, last);
         if (_focusedOutsideViewport is int focused && focused != previousFocused
@@ -68,23 +76,70 @@ public sealed partial class MediaTilePanel
 
         bool cellChanged = _mountedMeasureCell != cell;
         _mountedMeasureCell = cell;
+        bool staging = StageInitialMediaViewport && !_initialViewportReady && !_scrolling;
+        long start = staging ? Stopwatch.GetTimestamp() : 0;
+        bool realized = false;
+        int measuredLast = first - 1;
         for (int index = first; index <= last; index++)
         {
-            Control container = _mounted.At(index) ?? _mounted.Realize(owner, index, Items[index]);
+            Control? container = _mounted.At(index);
+            if (container is null)
+            {
+                if (staging && (_initialViewportPosted || realized && Stopwatch.GetElapsedTime(start) >= InitialMeasureBudget))
+                {
+                    ScheduleInitialViewport();
+                    break;
+                }
+                using var phase = StageInitialMediaViewport ? PerformanceDiagnostics.Measure("media.grid.container.realize", revision: index) : default;
+                container = _mounted.Realize(owner, index, Items[index]);
+                realized = true;
+            }
             if (container is ListBoxItem { Content: MediaLibraryTileView view }) view.SetThumbnailSuppressed(false);
             if (cellChanged || !container.IsMeasureValid) container.Measure(cell);
+            measuredLast = index;
         }
+        _mountedFirst = measuredLast >= first ? first : -1;
+        _mountedLast = measuredLast >= first ? measuredLast : -1;
+        if (staging && measuredLast == last && viewport.Height > 0) _initialViewportReady = true;
         if (_focusedOutsideViewport is int retained && _mounted.At(retained) is { } focusedContainer
             && (cellChanged || !focusedContainer.IsMeasureValid))
             focusedContainer.Measure(cell);
 
         _mounted.Trim(owner.PoolVisible ? Columns : 0);
-        return extent;
+        return _mountedExtent = extent;
     }
+
+    private void ScheduleInitialViewport()
+    {
+        if (_initialViewportPosted) return;
+        _initialViewportPosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _initialViewportPosted = false;
+            if (this.IsAttachedToVisualTree() && IsEffectivelyVisible && !_initialViewportReady)
+                InvalidateMeasure();
+        }, DispatcherPriority.Background);
+    }
+
+    internal void ResumeInitialMediaViewport()
+    {
+        if (StageInitialMediaViewport && !_initialViewportReady)
+            InvalidateMeasure();
+    }
+
+    // Keep the viewport's containers during WM minimize/restore geometry changes.
+    // ThumbnailViewport independently releases the pictures while the window is hidden.
+    private bool KeepHiddenMediaViewport => StageInitialMediaViewport && _mounted.Counts.Bound > 0
+        && TopLevel.GetTopLevel(this) is Window window && (window.WindowState == WindowState.Minimized || !window.IsVisible);
 
     private void ResetMountedViewport(MountedListBox owner)
     {
-        _mounted.Reset(owner, _scrollAnchors, owner.PoolVisible && Items.Count > 0 ? Columns : 0);
+        int reserve = owner.PoolVisible && Items.Count > 0 ? Columns : 0;
+        // A new projection usually needs the same viewport. Reuse its just-unbound
+        // visuals for the upcoming layout, which trims the pool back to one row.
+        if (reserve > 0 && StageInitialMediaViewport)
+            reserve = Math.Max(reserve, _mounted.Counts.Bound + _mounted.Counts.Spare);
+        _mounted.Reset(owner, _scrollAnchors, reserve);
         _mountedFirst = _mountedLast = -1;
         _focusedOutsideViewport = null;
     }
@@ -110,7 +165,7 @@ public sealed partial class MediaTilePanel
     private IEnumerable<Control> GetMountedContainersInIndexOrder()
     {
         if (_focusedOutsideViewport is int before && before < _mountedFirst && _mounted.At(before) is { } earlier) yield return earlier;
-        for (int index = _mountedFirst; index <= _mountedLast; index++)
+        for (int index = Math.Max(0, _mountedFirst); index <= _mountedLast; index++)
             if (_mounted.At(index) is { } element) yield return element;
         if (_focusedOutsideViewport is int after && after > _mountedLast && _mounted.At(after) is { } later) yield return later;
     }

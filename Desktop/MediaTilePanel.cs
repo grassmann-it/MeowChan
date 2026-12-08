@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Diagnostics;
 using Ursa.Controls;
 
 namespace MeowChan.Desktop;
@@ -52,6 +53,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         AddHandler(LostFocusEvent, OnMountedFocusLost, RoutingStrategies.Bubble);
         EffectiveViewportChanged += (_, e) =>
         {
+            if (KeepHiddenMediaViewport) return;
             Rect previous = _viewport;
             _viewport = e.EffectiveViewport;
             if (previous != default && (Math.Abs(previous.Top - _viewport.Top) > 0.5 || Math.Abs(previous.Left - _viewport.Left) > 0.5))
@@ -106,6 +108,8 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     protected override Size MeasureOverride(Size availableSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
+        if (KeepHiddenMediaViewport) return _mountedExtent;
+        using var mediaPhase = StageInitialMediaViewport ? PerformanceDiagnostics.Measure("media.grid.measure") : default;
         _inLayout = true;
         try
         {
@@ -159,6 +163,8 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     protected override Size ArrangeOverride(Size finalSize)
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Arrange);
+        if (KeepHiddenMediaViewport) return finalSize;
+        using var mediaPhase = StageInitialMediaViewport ? PerformanceDiagnostics.Measure("media.grid.arrange") : default;
         _inLayout = true;
         try
         {

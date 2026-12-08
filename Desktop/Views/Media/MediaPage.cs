@@ -103,6 +103,7 @@ public sealed partial class MediaPage : UserControl
     private readonly bool _deferSetup;
     private bool _deferSetupPending;
     private bool _firstLayoutArmed, _firstLayoutRecorded;
+    private long _firstBindRevision;
     private long _firstBindTimestamp;
 
     /// <summary>Opens the gallery for a window of shown entries; the int is the chosen entry inside it.</summary>
@@ -238,7 +239,8 @@ public sealed partial class MediaPage : UserControl
             ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true,
             // Mounted containers can be rebound in the same layout pass as a scroll.
             // Keep a small buffer and the existing spare row instead of measuring a viewport of offscreen cards.
-            CacheLength = .125, NavigateAcrossRowEdges = true
+            CacheLength = .125, NavigateAcrossRowEdges = true,
+            StageInitialMediaViewport = ArchiveIndex != null
         });
         _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView(_tileAppearance, stretchToCell: true)
         {
@@ -360,6 +362,7 @@ public sealed partial class MediaPage : UserControl
     {
         bool restoreFilterOptions = _filterOptionsHidden;
         _filterOptionsHidden = false;
+        if (restoreFilterOptions) TilePanel()?.ResumeInitialMediaViewport();
         RefreshContentBoundary();
         RefreshUserData();
         UpdateSearchTip();
@@ -435,13 +438,23 @@ public sealed partial class MediaPage : UserControl
                 UpdateStatusText();
                 try
                 {
-                    if (!force && _snapshot == null && CanShowCachedPreview()
-                        && await archive.ReadCachePreviewAsync(building.Token) is { Snapshot: { Entries.Count: > 0 } preview })
+                    if (!force && _snapshot == null && CanShowCachedPreview())
                     {
-                        var cachedPreview = await Task.Run(() => _manifests.ForCachedDisplay(preview), building.Token);
-                        if (ReferenceEquals(_building, building) && !building.IsCancellationRequested
-                            && cachedPreview.Entries.Count > 0 && CanShowCachedPreview())
-                            ShowEarlyArchiveTiles(cachedPreview, fromCache: true);
+                        var (preview, display) = await Task.Run(async () =>
+                        {
+                            ArchiveIndexPreview? prefix = await archive.ReadCachePreviewAsync(building.Token).ConfigureAwait(false);
+                            return (prefix, prefix is { Snapshot.Entries.Count: > 0 } ? _manifests.ForCachedDisplay(prefix) : null);
+                        }, building.Token);
+                        if (_snapshot == null && ReferenceEquals(_building, building) && !building.IsCancellationRequested
+                            && preview != null && display is { Entries.Count: > 0 } && archive.IsPublishedCachePreview(preview)
+                            && CanShowCachedPreview())
+                        {
+                            PerformanceDiagnostics.Record("media.cache.preview", "apply", value: display.Entries.Count);
+                            ShowEarlyArchiveTiles(display, fromCache: true);
+                            // If the full read already finished, still give the bound prefix a
+                            // layout turn before starting on the larger presentation.
+                            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, building.Token);
+                        }
                     }
                     loaded = await archive.ReadAsync(building.Token);
                 }
@@ -1127,24 +1140,27 @@ public sealed partial class MediaPage : UserControl
         try
         {
             using var bindPhase = PerformanceDiagnostics.Measure("media.present.bind", revision: revision);
-            _grid.ItemsSource = result.Rows;
+            using (PerformanceDiagnostics.Measure("media.grid.itemsSource", revision: revision))
+                _grid.ItemsSource = result.Rows;
             if (allRequested) _grid.Selection.SelectAll();
             else SelectIndexes(restored);
             if (keep != null)
             {
                 HoldListScroll();
-                if (!AlreadyAtKeptTop(keep)) RestoreView(keep);
+                if (!AlreadyAtKeptTop(keep))
+                {
+                    using var anchorPhase = PerformanceDiagnostics.Measure("media.grid.restoreAnchor", revision: revision);
+                    RestoreView(keep);
+                }
             }
         }
         finally { _restoring = false; }
-        if (result.Rows.Length > 0 && !_firstLayoutRecorded)
+        if (result.Rows.Length > 0 && !_firstLayoutRecorded && !_firstLayoutArmed)
         {
             _firstBindTimestamp = Stopwatch.GetTimestamp();
-            if (!_firstLayoutArmed)
-            {
-                _firstLayoutArmed = true;
-                _grid.LayoutUpdated += OnFirstGridLayoutUpdated;
-            }
+            _firstBindRevision = revision;
+            _firstLayoutArmed = true;
+            _grid.LayoutUpdated += OnFirstGridLayoutUpdated;
         }
         UpdateSortDirection();
         UpdateStatus();
@@ -1170,11 +1186,13 @@ public sealed partial class MediaPage : UserControl
             _grid.LayoutUpdated -= OnFirstGridLayoutUpdated;
             return;
         }
-        if (!_grid.GetRealizedContainers().Any()) return;
+        if (!_grid.GetRealizedContainers().Any(container => container.IsEffectivelyVisible && container.Bounds.Width > 0
+                && container.Bounds.Height > 0 && container.DataContext is MediaLibraryTileRow)) return;
         _firstLayoutArmed = false;
         _firstLayoutRecorded = true;
         _grid.LayoutUpdated -= OnFirstGridLayoutUpdated;
-        PerformanceDiagnostics.Record("media.grid.firstLayout", "end", value: Stopwatch.GetTimestamp() - _firstBindTimestamp);
+        PerformanceDiagnostics.Record("media.grid.firstLayout", "end", revision: _firstBindRevision,
+            value: Stopwatch.GetTimestamp() - _firstBindTimestamp);
     }
 
     private Button? EmptyPrimaryAction => _emptyActions.Children.OfType<Button>()

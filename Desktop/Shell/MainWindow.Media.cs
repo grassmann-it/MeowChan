@@ -43,7 +43,7 @@ public partial class MainWindow
         get
         {
             if (!_isClosing && _mediaPage == null && Dispatcher.UIThread.CheckAccess())
-                EnsureMediaPage();
+                EnsureMediaPage(warmArchiveIndex: false);
             return _mediaPage;
         }
     }
@@ -142,7 +142,7 @@ public partial class MainWindow
         AutomationProperties.SetAutomationId(MediaNavigationButton, "MediaNavigationButton");
     }
 
-    private void EnsureMediaPage()
+    private void EnsureMediaPage(bool warmArchiveIndex = true)
     {
         if (_isClosing) return;
         if (_mediaPage != null)
@@ -151,6 +151,10 @@ public partial class MainWindow
             return;
         }
         using var phase = PerformanceDiagnostics.Measure("media.host.ensure");
+        // A first Media visit needs the shared index. Start its bounded prefix
+        // read while the dispatcher builds the page and applies its preferences.
+        if (warmArchiveIndex && _restoreCompleted)
+            OpenActions.Start(WarmArchiveIndexForListAsync, "media.archive-index");
         InitializeMediaHostAutomation();
         _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, profileDirectory: _session.ProfileDirectory, deferSetup: true)
         {
@@ -287,9 +291,10 @@ public partial class MainWindow
                 _mediaPage?.ResumeVisiblePanel();
             }
         };
-        MediaPageHost.Content = _mediaPage;
         AttachBooruOverflow(_mediaPage);
         _mediaPage.CompleteInitialSetup();
+        using (PerformanceDiagnostics.Measure("media.host.attach"))
+            MediaPageHost.Content = _mediaPage;
         RegisterMediaPageCommands();
         RegisterMediaPageSidebarInfoCommands();
     }
