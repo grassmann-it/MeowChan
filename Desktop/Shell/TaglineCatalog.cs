@@ -192,6 +192,10 @@ internal sealed class BuiltInTaglineProvider : ITaglineProvider
         new("replylinks", TaglinePackVersion120, TaglineTone.Playful),
         new("knocksthreads", TaglinePackVersion120, TaglineTone.Playful),
         new("fewerbugsprobably", TaglinePackVersion120, TaglineTone.Playful),
+        new("warmstartany", TaglinePackVersion120, TaglineTone.Playful),
+        new("doppelganger", TaglinePackVersion120, TaglineTone.Playful),
+        new("cheatcode", TaglinePackVersion120, TaglineTone.Playful),
+        new("couchsplitscreen", TaglinePackVersion120, TaglineTone.Playful),
     ];
 
     private readonly Func<string, string?> _lookup;

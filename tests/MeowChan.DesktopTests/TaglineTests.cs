@@ -470,14 +470,14 @@ public sealed class TaglineTests : IDisposable
     {
         Texts.SetLanguage("en");
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
-        Assert.Equal(134, pool.Count);
-        Assert.Equal(82, pool.Count(entry => entry.Category == TaglineCategory.General));
+        Assert.Equal(138, pool.Count);
+        Assert.Equal(86, pool.Count(entry => entry.Category == TaglineCategory.General));
         Assert.Equal(38, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
         Assert.Equal(14, pool.Count(entry => entry.Category == TaglineCategory.Release));
         Version roundFour = new(1, 1, 3);
         Assert.Equal(10, pool.Count(entry => entry.Since == roundFour && entry.Category == TaglineCategory.General));
         Version release120 = new(1, 2, 0);
-        Assert.Equal(31, pool.Count(entry => entry.Since == release120 && entry.Category == TaglineCategory.General));
+        Assert.Equal(35, pool.Count(entry => entry.Since == release120 && entry.Category == TaglineCategory.General));
         Assert.Contains(pool, entry => entry.Id == TaglineCatalog.DefaultId);
         Assert.Equal("now with 100% more cats", pool.Single(entry => entry.Id == "cats").Text);
         Assert.Equal("now with booru support", pool.Single(entry => entry.Id == "booru").Text);
@@ -557,6 +557,40 @@ public sealed class TaglineTests : IDisposable
                 Assert.Equal(TaglineCategory.General, entry.Category);
                 Assert.Null(entry.Season);
                 if (language == "en") Assert.Equal(english, entry.Text);
+                else Assert.NotEqual(english, entry.Text);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheTechnicalQuipsAreGeneral120EntriesLocalizedInAllTwelveLanguages()
+    {
+        (string Id, string English, string German)[] expected =
+        [
+            ("warmstartany", "archive any%. first tile in 34 ms. warm-cache category.",
+                "Archiv any%. Erste Kachel in 34 ms. Kategorie Warmstart."),
+            ("doppelganger", "both JPEGs are pointing at each other in Spider-Man suits.",
+                "Beide JPEGs tragen Spider-Man-Kostüme und zeigen aufeinander."),
+            ("cheatcode", "typed IDKFA out of habit. the tools are in the command palette.",
+                "Aus Reflex IDKFA getippt. Die Werkzeuge stecken in der Befehlspalette."),
+            ("couchsplitscreen", "couch co-op split screen: posts on the left, media on the right.",
+                "Couch-Koop im Splitscreen: links Beiträge, rechts Medien.")
+        ];
+        Version release120 = new(1, 2, 0);
+        foreach (string language in AllLanguages)
+        {
+            Texts.SetLanguage(language);
+            Assert.Equal(language, Texts.Language);
+            IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
+            foreach (var (id, english, german) in expected)
+            {
+                TaglineEntry entry = Assert.Single(pool, item => item.Id == id);
+                Assert.Equal(release120, entry.Since);
+                Assert.Equal(TaglineTone.Playful, entry.Tone);
+                Assert.Equal(TaglineCategory.General, entry.Category);
+                Assert.Null(entry.Season);
+                if (language == "en") Assert.Equal(english, entry.Text);
+                else if (language == "de") Assert.Equal(german, entry.Text);
                 else Assert.NotEqual(english, entry.Text);
             }
         }

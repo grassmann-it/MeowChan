@@ -672,7 +672,7 @@ public sealed class HeaderTaglineLayoutTests
             // Drive the same preference handler the Settings page uses, with the real header and star column.
             Action apply = typeof(MainWindow).GetMethod("ApplyHeaderTaglineSetting", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .CreateDelegate<Action>(window);
-            var keys = TaglineTexts.Entries.Where(entry => entry.Key.StartsWith("shell.tagline.quip.", StringComparison.Ordinal)).ToArray();
+            IReadOnlyList<string> ids = BuiltInTaglineProvider.Ids;
             string[] languages = ["en", "de", .. Texts.BundledPackCodes()];
             Assert.Equal(12, languages.Length);
             try
@@ -687,10 +687,11 @@ public sealed class HeaderTaglineLayoutTests
                     {
                         BooruReviewTestPlatform.Resize(window, width);
                         Assert.InRange(window.Bounds.Width, width - 1 / scale, width + 1 / scale);
-                        foreach (var (key, _, _) in keys)
+                        foreach (string id in ids)
                         {
+                            string key = BuiltInTaglineProvider.KeyFor(id);
                             var entry = Assert.IsType<string>(Texts.Own(key));
-                            session.Config.HeaderTaglineFixedId = key["shell.tagline.quip.".Length..];
+                            session.Config.HeaderTaglineFixedId = id;
                             apply();
                             window.UpdateLayout();
                             string context = $"{language}/{key} at {width} DIP, {scale}×";
