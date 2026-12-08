@@ -52,14 +52,21 @@ public sealed class ToolbarWidthRegressionTests
                 var inline = bar.DirectHost!;
                 Assert.Contains(anchor, inline.Children);
                 Assert.True(anchor.IsEffectivelyVisible && anchor.IsEffectivelyEnabled);
+                Control[] initial = inline.Children.ToArray();
+                var positions = Positions();
+                int step = bar.SpaceStep;
+                int fits = inline.FitPassCount;
 
                 ContextGestures.Click(anchor);
                 Popup popup = Assert.Single(window.OpenedPopups, item => ReferenceEquals(item.PlacementTarget, anchor));
                 Assert.True(popup.IsOpen);
                 Assert.True(anchor.Classes.Contains("popup-open"));
+                Assert.Equal(initial, inline.Children);
+                Assert.Equal(positions, Positions());
+                Assert.Equal(step, bar.SpaceStep);
+                Assert.Equal(fits, inline.FitPassCount);
                 int closes = 0;
                 popup.Closed += (_, _) => closes++;
-                Control[] initial = inline.Children.ToArray();
 
                 BooruReviewTestPlatform.Resize(window, 1200);
                 BooruComponentDispatcher.Wait(Task.Delay(TimeSpan.FromSeconds(1)));
@@ -82,6 +89,9 @@ public sealed class ToolbarWidthRegressionTests
                 ContextGestures.Click(window, point: new Point(2, window.ClientSize.Height - 2));
                 Assert.False(anchor.Classes.Contains("popup-open"));
                 Assert.DoesNotContain(window.OpenedPopups, item => ReferenceEquals(item.PlacementTarget, anchor));
+
+                Rect[] Positions() => inline.Children.Append(bar.More!).Where(item => item.IsEffectivelyVisible)
+                    .Select(item => new Rect(Assert.IsType<Point>(item.TranslatePoint(default, bar)), item.Bounds.Size)).ToArray();
             }
             finally { ToolbarCustomization.Load(saved); }
         });

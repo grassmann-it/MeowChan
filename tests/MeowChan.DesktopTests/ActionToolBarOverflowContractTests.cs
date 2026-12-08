@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using Semi.Avalonia;
 using Ursa.Controls;
 using Ursa.Themes.Semi;
@@ -240,6 +241,53 @@ public sealed class ActionToolBarOverflowContractTests
             ContextGestures.Click(window, point: new Point(2, window.ClientSize.Height - 2));
             Assert.Equal(new[] { true, false, true, false }, transitions);
             Assert.False(more.IsChecked);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void MoreKeepsTheRenderedSlotsThroughContentMeasurementAndSmallWidthChanges() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        Border content = new() { Width = 60, Height = 20 };
+        Button leading = new() { Content = content };
+        Button following = new() { Width = 80 };
+        Button overflow = new() { Content = "Overflow" };
+        ToolBar.SetOverflowMode(leading, OverflowMode.Never);
+        ToolBar.SetOverflowMode(following, OverflowMode.Never);
+        ToolBar.SetOverflowMode(overflow, OverflowMode.Always);
+        overflow.SetValue(ActionToolBar.KeepInOverflowProperty, true);
+        ActionToolBar bar = new() { FillAvailableWidth = true, Items = { leading, following, overflow } };
+        Window window = new() { Width = 320, Height = 240, Content = bar };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            var host = bar.DirectHost!;
+            var more = Assert.IsType<ToggleButton>(bar.More);
+            Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
+            Rect before = following.Bounds;
+            int fits = host.FitPassCount;
+
+            ContextGestures.Click(more);
+            content.Width += 50;
+            BooruReviewTestPlatform.Resize(window, 320 + ToolbarLabelTiers.OverflowReturnRoom);
+            ContextGestures.Settle(window);
+            Assert.True(popup.IsOpen);
+            Assert.Equal(before, following.Bounds);
+            Assert.Equal(fits, host.FitPassCount);
+
+            ContextGestures.Click(more);
+            Assert.False(popup.IsOpen);
+            Assert.Equal(before, following.Bounds);
+            Assert.Equal(fits, host.FitPassCount);
+
+            BooruReviewTestPlatform.Resize(window, 320 + ToolbarLabelTiers.OverflowReturnRoom + 8);
+            ContextGestures.Settle(window);
+            Assert.True(host.FitPassCount > fits);
+            Assert.True(following.Bounds.X > before.X);
         }
         finally { window.Close(); }
     });

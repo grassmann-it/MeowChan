@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -212,6 +213,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused);
         if (DirectHost is { } direct && OverflowHost is { } popup)
         {
+            CloseActionPopups();
             // PanelContainerGenerator removes/moves by Items index. Leaving the
             // original in Popup.Children makes its generated panel too short.
             foreach (Control item in popup.Children.ToArray()) popup.Children.Remove(item);
@@ -255,12 +257,18 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (MeasuringActions) return;
         if (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty)
             InvalidateLabelItems();
-        else if (IsActionSizeProperty(e.Property))
+        else if (e.Property == IsVisibleProperty)
+        {
+            // A hidden overflow item can leave an empty menu before the next layout pass.
             InvalidateLabelWidths();
-        // An item under "More" has the popup panel as its parent, so its own visibility change never reaches the bar's measure: the
-        // button would stay behind with an empty menu (hidden Columns button, view switched). Re-run the overflow decision instead.
-        if (e.Property == IsVisibleProperty && sender is Control)
             DirectHost?.RefreshOverflow();
+        }
+        else if (IsActionSizeProperty(e.Property))
+        {
+            if (e.Priority == BindingPriority.LocalValue && e.Property != ToggleButton.IsCheckedProperty && !HoldsActionProjection)
+                InvalidateLabelWidths();
+            else InvalidateActionMetrics();
+        }
         if (e.Property == IsEffectivelyEnabledProperty && sender is Control control
             && !control.IsEffectivelyEnabled && ReferenceEquals(control, _lastOverflowFocus)
             && More?.IsChecked == true)
@@ -296,6 +304,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        CloseActionPopups();
         if (_popup != null)
         {
             _popup.Opened -= OnPopupOpened;
@@ -354,6 +363,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             more.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
             return;
         }
+        if (more.IsChecked == true) DirectHost?.HoldActionFit();
         _popup.IsOpen = more.IsChecked == true;
     }
 
@@ -434,12 +444,23 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// </summary>
     double Controls.IPageHeaderOverflowActions.MeasureMinimumInlineWidth() => MeasureMinimumInlineWidth();
 
+    private double? _preferredInlineWidth, _minimumInlineWidth;
+
     internal double MeasurePreferredInlineWidth() => MeasureInlineWidth(requiredOnly: false);
     internal double MeasureMinimumInlineWidth() => MeasureInlineWidth(requiredOnly: true);
 
     private double MeasureInlineWidth(bool requiredOnly)
     {
         if (!IsVisible) return 0;
+        ref double? cached = ref (requiredOnly ? ref _minimumInlineWidth : ref _preferredInlineWidth);
+        if (DirectHost?.KeepsActionFit == true && cached is { } held) return held;
+        double width = MeasureNaturalInlineWidth(requiredOnly);
+        cached = width;
+        return width;
+    }
+
+    private double MeasureNaturalInlineWidth(bool requiredOnly)
+    {
         ApplyTemplate();
         Control[] items = GeneratedItems;
         if (items.Length == 0) return 0;
@@ -558,6 +579,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     private void OnPopupOpened(object? sender, EventArgs e)
     {
+        DirectHost?.HoldActionFit();
         More?.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(More);
         Dispatcher.UIThread.Post(() =>
@@ -671,7 +693,10 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool[] _plannedLabels = Array.Empty<bool>();
     private readonly ActionOverflowLayout.FitScratch _fitScratch = new();
     private (double Width, long Revision, double Scale, double Margin, double MoreWidth)? _lastFit;
+    private (double Width, long InputsRevision)? _popupFit;
+    private readonly List<(Control Item, Rect Slot)> _arrangedActions = new();
     private double _fittedWidth;
+    private double _measuredHeight;
     private double _moreSlot;
     private double _measureWidth = double.PositiveInfinity;
     private double _arrangedWidth = double.PositiveInfinity;
@@ -793,6 +818,30 @@ public sealed class ActionToolBarPanel : StackPanel
         owner.SetOverflow(count);
     }
 
+    internal void HoldActionFit()
+    {
+        if (_popupFit == null && _lastFit != null && double.IsFinite(_arrangedWidth) && Owner is { } owner)
+            _popupFit = (_arrangedWidth, owner.ActionInputsRevision);
+    }
+
+    internal bool KeepsActionFit => _lastFit != null && Owner is { } owner
+        && (owner.HoldsActionProjection || _popupFit != null && !NeedsPopupRefit(owner));
+
+    private bool NeedsPopupRefit(ActionToolBar owner)
+    {
+        if (_popupFit is not { } fit || owner.HoldsActionProjection) return false;
+        return fit.InputsRevision != owner.ActionInputsRevision || PopupWidthChanged(owner, fit.Width);
+    }
+
+    private bool PopupWidthChanged(ActionToolBar owner, double previousWidth)
+    {
+        // Grid can probe a different width during dismissal. Use the actual arranged slot
+        // as the resize signal and keep the last rendered plan inside the dead band.
+        double margin = owner.UsesLabelPlan || owner.HasLegacyLabelItems
+            ? ToolbarLabelTiers.LabelReturnRoom : owner.OverflowHysteresis;
+        return Math.Abs(_arrangedWidth - previousWidth) > Math.Max(SlotTolerance, margin);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         ActionToolBar? owner = Owner;
@@ -816,14 +865,22 @@ public sealed class ActionToolBarPanel : StackPanel
         owner.MeasuringActions = true;
         try
         {
+            if (KeepsActionFit)
+            {
+                foreach ((Control item, Rect slot) in _arrangedActions)
+                    if (item.IsVisible && !item.IsMeasureValid) item.Measure(slot.Size);
+                _separatorLayer.Measure(Size.Infinity);
+                return new Size(owner.FillAvailableWidth && double.IsFinite(width) ? width : _fittedWidth, _measuredHeight);
+            }
+            if (_popupFit is { } fit)
+            {
+                if (PopupWidthChanged(owner, fit.Width)) width = _arrangedWidth;
+                _popupFit = null;
+            }
             Control[] items = owner.GeneratedItems;
             Size more = owner.MeasureMore();
-            bool holdProjection = _lastFit != null && owner.HoldsActionProjection;
-            if (!holdProjection)
-            {
-                _moreSlot = more.Width;
-                if (FitActions(owner, items, width, _moreSlot)) ApplyProjection(owner, items);
-            }
+            _moreSlot = more.Width;
+            if (FitActions(owner, items, width, _moreSlot)) ApplyProjection(owner, items);
             double height = _overflow.Count > 0 ? more.Height : 0;
             double inlineWidth = 0;
             Control? previous = null;
@@ -836,9 +893,10 @@ public sealed class ActionToolBarPanel : StackPanel
                 previous = item;
             }
             double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(_overflow.Count > 0, inlineWidth, _moreSlot);
-            if (!holdProjection && (owner.FillAvailableWidth || measuredWidth > width + SlotTolerance)
+            if ((owner.FillAvailableWidth || measuredWidth > width + SlotTolerance)
                 && owner.RecordInlineActionWidths(owner.FillAvailableWidth)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
+            _measuredHeight = height;
             return new Size(owner.FillAvailableWidth && double.IsFinite(width) ? width : _fittedWidth, height);
         }
         finally { owner.MeasuringActions = false; }
@@ -991,7 +1049,16 @@ public sealed class ActionToolBarPanel : StackPanel
     {
         ActionToolBar? owner = Owner;
         if (owner?.OverflowHost == null) return base.ArrangeOverride(finalSize);
+        bool hasArranged = double.IsFinite(_arrangedWidth);
         _arrangedWidth = finalSize.Width;
+        if (hasArranged && (_popupFit != null || _lastFit != null && owner.HoldsActionProjection))
+        {
+            if (NeedsPopupRefit(owner)) QueueFitCorrection();
+            foreach ((Control item, Rect slot) in _arrangedActions)
+                if (item.IsVisible) item.Arrange(slot);
+            _separatorLayer.Arrange(new Rect(finalSize));
+            return finalSize;
+        }
         // A parent can allocate a different width than its measure constraint. Remember that resolved slot
         // for the next measure, coalescing any correction outside the current layout pass.
         if (NeedsSlotCorrection()) QueueFitCorrection();
@@ -1039,6 +1106,7 @@ public sealed class ActionToolBarPanel : StackPanel
         // just before the view controls, or keep it at the edge for a bar without end items.
         MoreOffset = showMore && _shown.Count == 0 ? right - ItemGap : right;
         Control? previous = null;
+        _arrangedActions.Clear();
         for (int index = 0; index < _shown.Count; index++)
         {
             Control child = _shown[index];
@@ -1050,13 +1118,16 @@ public sealed class ActionToolBarPanel : StackPanel
                 x += moreWidth;
             }
             double width = run >= 0 && index >= run ? _stretched[index - run] : child.DesiredSize.Width;
-            child.Arrange(new Rect(x, 0, width, finalSize.Height));
+            Rect slot = new(x, 0, width, finalSize.Height);
+            child.Arrange(slot);
+            _arrangedActions.Add((child, slot));
             x += width;
             previous = child;
         }
         _shown.Clear();
         if (previousMoreWidth != ArrangedMoreWidth || (showMore && Math.Abs(previousMoreOffset - MoreOffset) > SlotTolerance))
             owner.InvalidateMorePlacement();
+        if (owner.HoldsActionProjection) HoldActionFit();
         UpdateGroupSeparators();
         _separatorLayer.Arrange(new Rect(finalSize));
         return finalSize;
@@ -1082,8 +1153,10 @@ public sealed class ActionToolBarPanel : StackPanel
     {
         _slotCheckQueued = false;
         if (!this.IsAttachedToVisualTree() || Owner is not { } owner) return;
+        bool refitAfterPopup = NeedsPopupRefit(owner);
+        if (_popupFit != null && !refitAfterPopup) return;
         if (NeedsSlotCorrection()) _slotCorrection = (_measureWidth, _arrangedWidth);
-        else if (_lastFit?.Revision == owner.LayoutRevision) return;
+        else if (!refitAfterPopup && _lastFit?.Revision == owner.LayoutRevision) return;
         InvalidateMeasure();
     }
 
@@ -1209,6 +1282,8 @@ public sealed class ActionToolBarPanel : StackPanel
     {
         ActualThemeVariantChanged -= OnThemeChanged;
         _lastFit = null;
+        _popupFit = null;
+        _arrangedActions.Clear();
         _slotCorrection = null;
         _arrangedWidth = double.PositiveInfinity;
         // Return popup children before a template or host is discarded.

@@ -44,7 +44,7 @@ public sealed partial class ActionToolBar
         scope.Register(presenter.Name, presenter);
         scope.Register(more.Name, more);
         scope.Register(overflow.Name, overflow);
-        Panel popupHost = new OverflowPopupHost { Children = { more, popup } };
+        Panel popupHost = new OverflowPopupHost(toolbar, more, popup);
         return new Border
         {
             [!Border.PaddingProperty] = new TemplateBinding(PaddingProperty),
@@ -62,9 +62,23 @@ public sealed partial class ActionToolBar
 
     private sealed class OverflowPopupHost : Panel
     {
+        private readonly ActionToolBar _toolbar;
+        private readonly ToggleButton _more;
+        private readonly Popup _popup;
+
+        internal OverflowPopupHost(ActionToolBar toolbar, ToggleButton more, Popup popup)
+        {
+            _toolbar = toolbar;
+            _more = more;
+            _popup = popup;
+            Children.AddRange([more, popup]);
+        }
+
         protected override Size MeasureOverride(Size availableSize)
         {
-            base.MeasureOverride(availableSize);
+            double width = _toolbar.DirectHost is { KeepsActionFit: true } host ? host.ArrangedMoreWidth : availableSize.Width;
+            _more.Measure(availableSize.WithWidth(width));
+            _popup.Measure(availableSize);
             // The action panel already includes the toggle in its desired size.
             // Opening or hiding it must not change the desired size of this host too.
             return default;
