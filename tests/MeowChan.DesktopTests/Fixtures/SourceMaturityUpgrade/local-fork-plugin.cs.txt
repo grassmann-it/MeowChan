@@ -1,0 +1,61 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.PluginSdk;
+
+namespace MeowChan.Fixtures.SourceMaturityUpgrade;
+
+public sealed class LocalMaturityForkPlugin : ISourcePlugin
+{
+    public const string PluginId = "fixture.local.maturityfork";
+    public const string SourceId = "maturityfork";
+    private const string Host = "maturityfork.invalid";
+    private static readonly Uri Origin = new("https://" + Host + "/");
+    private static readonly SettingsSchema EmptySchema = new("1", Array.Empty<SettingDefinition>());
+
+    public PluginDescription Describe() => new(
+        PluginId,
+        "Local Maturity Fork",
+        "1.0.0",
+        SdkContract.Version,
+        "Local source fork fixture (__REVISION_NOTE__).",
+        new[]
+        {
+            new SourceDescription(
+                SourceId,
+                "Local Maturity Fork",
+                Origin,
+                SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
+                new[]
+                {
+                    new UrlRoute(SourceResourceKind.Board, Host, "/{board}/", IsCanonical: true)
+                    {
+                        BoardIdentifierKind = RouteIdentifierKind.AsciiWord
+                    },
+                    new UrlRoute(SourceResourceKind.Thread, Host, "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false)
+                    {
+                        BoardIdentifierKind = RouteIdentifierKind.AsciiWord,
+                        ThreadIdentifierKind = RouteIdentifierKind.Decimal
+                    }
+                },
+                new[] { new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia) },
+                EmptySchema,
+                PostOrderKind.DecimalPostId)
+            {
+                Maturity = SourceMaturity.Experimental
+            }
+        },
+        Array.Empty<FilterDescription>(),
+        EmptySchema,
+        Array.Empty<InformationEntry>());
+
+    public Task<CatalogReadResult> ReadCatalogAsync(CatalogReadRequest request, PluginCallContext context,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<CatalogReadResult>(new CatalogFailure(request.Board,
+            new FailureDetail("offline_fixture", "Local maturity fixture does not contact any network host.")));
+
+    public Task<ThreadReadResult> ReadThreadAsync(ThreadReadRequest request, PluginCallContext context,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<ThreadReadResult>(new ThreadFailure(request.Thread,
+            new FailureDetail("offline_fixture", "Local maturity fixture does not contact any network host.")));
+}
