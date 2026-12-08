@@ -272,12 +272,27 @@ internal static class FeedbackChecks
             Require(!banner.IsVisible && store.IsDismissed(Entry("toast-B")),
                 "Toast B's X did not acknowledge its matching banner.");
             Publish("toast-expiry");
-            await Program.WaitUntilAsync(() => Cards().Length == 1 && Cards()[0].IsEffectivelyVisible);
-            NotificationCard expiring = Cards()[0];
+            SessionFeedback expiryEntry = Entry("toast-expiry");
+            NotificationCard? expiring = null;
+            Button? expiryDismiss = null;
             DataGrid workGrid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
-            Require(workGrid.Focus(), "The diagnostics grid cannot receive focus before toast expiry.");
-            Require(((FeedbackToastContent)expiring.Content!).DismissButton.Focus(), "The expiring toast cannot receive focus.");
-            await Program.WaitUntilAsync(() => !expiring.IsAttachedToVisualTree(), TimeSpan.FromSeconds(15), () => "The normal toast expiry did not close the card.");
+            await Program.WaitUntilAsync(() =>
+            {
+                window.UpdateLayout();
+                expiring = Cards().SingleOrDefault(card => card.Content is FeedbackToastContent { Entry: { } entry }
+                    && SessionFeedbackStore.SameOccurrence(entry, expiryEntry));
+                expiryDismiss = (expiring?.Content as FeedbackToastContent)?.DismissButton;
+                return expiryDismiss is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Focusable: true }
+                    && expiryDismiss.IsAttachedToVisualTree() && ReferenceEquals(TopLevel.GetTopLevel(expiryDismiss), window)
+                    && expiryDismiss.Bounds.Width >= 32 && expiryDismiss.Bounds.Height >= 32;
+            }, () => $"Expiry toast not ready: card={expiring?.Bounds}; button={expiryDismiss?.Bounds}; "
+                + $"visible={expiryDismiss?.IsEffectivelyVisible}; enabled={expiryDismiss?.IsEffectivelyEnabled}; focusable={expiryDismiss?.Focusable}.");
+            Require(workGrid.Focus() && workGrid.IsKeyboardFocusWithin, "The diagnostics grid cannot receive focus before toast expiry.");
+            Button attachedDismiss = expiryDismiss!;
+            Require(attachedDismiss.Focus(NavigationMethod.Tab) && attachedDismiss.IsFocused,
+                "The attached expiry toast X did not take keyboard focus.");
+            Console.WriteLine($"SMOKE toast expiry: attached X focused at {attachedDismiss.Bounds}; occurrence={expiryEntry.Id}.");
+            await Program.WaitUntilAsync(() => !expiring!.IsAttachedToVisualTree(), TimeSpan.FromSeconds(15), () => "The normal toast expiry did not close the card.");
             Require(workGrid.IsKeyboardFocusWithin, "Passive toast expiry did not return focus to the previous work control.");
             Require(!store.IsDismissed(Entry("toast-expiry")), "Passive toast expiry acknowledged the underlying occurrence.");
             Publish("toast-expiry");

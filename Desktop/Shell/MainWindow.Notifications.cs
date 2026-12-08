@@ -93,11 +93,13 @@ public partial class MainWindow
         SessionFeedback? entry = _feedback.Record(category, operation, context, message, details, faultKey: faultKey);
         if (entry != null)
         {
-            // While media is open ordinary errors are diagnostic history, not another overlay.
-            // Do not queue them for a notification flood when returning to the shell.
-            if (GallerySuppressesFeedback && !ShowFaultOverGallery(operation)) return;
             // Capture/count repeats even when this occurrence has already been dismissed.
             if (_feedback.IsDismissed(entry)) return;
+            if (GallerySuppressesShellFeedback(operation, essential) && _gallery is { } viewer)
+            {
+                if (IsGalleryActionFault(operation)) ShowGalleryActionFeedback(viewer, title, message, type, entry, actions);
+                return;
+            }
             _shellFeedback = entry;
             LocalizeShellFeedbackAction();
             // Freeze the displayed identity in the command, not a mutable control's Tag/current ID.
@@ -391,14 +393,69 @@ public partial class MainWindow
             .Any(name => name is ToastHost.RightPaneClass or ToastHost.TopBarClass or ToastHost.BottomBarClass) == true;
     }
 
-    // Failures from commands in the viewer need feedback there. Background faults still go to diagnostics.
-    private static bool ShowFaultOverGallery(string operation) => operation is
-        "session.shutdown" or "gallery.action" or "gallery.provider-post" or "video.snapshot"
+    // Viewer actions are presented in the viewer. Background faults go to diagnostics.
+    private static bool IsGalleryActionFault(string operation) => operation is
+        "gallery.action" or "gallery.provider-post" or "video.snapshot"
         or "media.copy-path" or "media.copy-file" or "media.open-external" or "media.trash.move" or "media.trash.undo"
         or "media.queue.add" or "media.label" or "media.rating" or "media.tags"
         or "preferences.gallery" or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
 
     private bool GallerySuppressesFeedback => _gallery != null && !_gallerySuspended && _gallery.IsEffectivelyVisible;
+
+    private bool GallerySuppressesShellFeedback(string operation, bool essential) =>
+        !essential && operation != "session.shutdown" && GallerySuppressesFeedback;
+
+    private const string GalleryActionFeedbackName = "GalleryActionFeedback";
+
+    private static IEnumerable<Panel> GalleryFeedbackHosts(GalleryViewer viewer)
+    {
+        // The Windows video drawable covers the main gallery surface. Its owned overlay
+        // is the gallery's visual root for chrome while the native drawable is active.
+        NativeVideoOverlayRoot? overlay = viewer.GetGalleryVisualDescendants()
+            .Select(visual => visual.GetVisualParent()).OfType<NativeVideoOverlayRoot>().FirstOrDefault();
+        if (overlay != null) yield return overlay;
+        if (viewer.Content is Panel root) yield return root;
+    }
+
+    private static void ClearGalleryActionFeedback(GalleryViewer viewer, Panel host)
+    {
+        foreach (WorkspaceBanner banner in host.Children.OfType<WorkspaceBanner>()
+            .Where(banner => banner.Name == GalleryActionFeedbackName).ToArray())
+            RemoveGalleryActionFeedback(viewer, host, banner);
+    }
+
+    private static void RemoveGalleryActionFeedback(GalleryViewer viewer, Panel host, WorkspaceBanner banner)
+    {
+        if (banner.IsKeyboardFocusWithin) viewer.FocusGallerySurface();
+        if (banner.Child is FeedbackToastContent content) content.Retire();
+        host.Children.Remove(banner);
+    }
+
+    private void ShowGalleryActionFeedback(GalleryViewer viewer, string title, string message, NotificationType type,
+        SessionFeedback entry, IReadOnlyList<FeedbackToastAction>? actions)
+    {
+        Panel[] hosts = GalleryFeedbackHosts(viewer).ToArray();
+        Panel? host = hosts.FirstOrDefault(root => root.IsEffectivelyVisible && root.IsAttachedToVisualTree());
+        if (host == null) return;
+        if (host.Children.OfType<WorkspaceBanner>().Any(banner => banner.Name == GalleryActionFeedbackName
+            && banner.Child is FeedbackToastContent { Entry: { } shown } && SessionFeedbackStore.SameOccurrence(shown, entry))) return;
+        foreach (Panel root in hosts) ClearGalleryActionFeedback(viewer, root);
+
+        const double inset = WorkspaceMetrics.GalleryFloatingInset;
+        WorkspaceBanner banner = new()
+        {
+            Name = GalleryActionFeedbackName, Type = type, ShowSeverityIcon = true,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            MaxWidth = _config.ToastMaximumWidth,
+            Margin = new Thickness(inset, WorkspaceMetrics.InputHeight + 2 * inset, inset, inset)
+        };
+        banner.Child = new FeedbackToastContent(title, message, entry, _ =>
+        {
+            DismissShellFeedback(entry);
+            RemoveGalleryActionFeedback(viewer, host, banner);
+        }, actions);
+        host.Children.Add(banner);
+    }
 
     private void HideFeedbackForGallery()
     {
@@ -406,12 +463,14 @@ public partial class MainWindow
         WorkspaceToasts.CloseAll(includeEssential: false);
         ShellActionErrorBanner.IsVisible = false;
         _shellFeedback = null;
+        if (_gallery is { } viewer)
+            foreach (Panel root in GalleryFeedbackHosts(viewer)) ClearGalleryActionFeedback(viewer, root);
     }
 
     private void RenderNotification(PendingFeedback feedback)
     {
-        if (GallerySuppressesFeedback && (feedback.Category is FeedbackCategory.Warning or FeedbackCategory.Error)
-            && !ShowFaultOverGallery(feedback.Operation)) return;
+        if ((feedback.Category is FeedbackCategory.Warning or FeedbackCategory.Error)
+            && GallerySuppressesShellFeedback(feedback.Operation, feedback.Essential)) return;
         // Pending startup items retain their captured identity even after diagnostics are cleared.
         if (feedback.Entry != null && _feedback.IsDismissed(feedback.Entry)) return;
         if (_allowClose || !ToastPolicy.Allows(_config, feedback.Operation, feedback.Category,
@@ -542,7 +601,7 @@ internal sealed class FeedbackToastContent : Grid
         DismissButton = new Button
         {
             Name = "FeedbackToastDismissButton", Content = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.Close),
-            VerticalAlignment = VerticalAlignment.Top,
+            VerticalAlignment = VerticalAlignment.Top, Focusable = true,
             Command = new DelegateCommand(() => dismiss(this))
         };
         DismissButton.Classes.Add("subtle");
