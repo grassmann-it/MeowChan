@@ -528,7 +528,9 @@ public partial class MainWindow
             _settingsEditor?.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
             _settingsEditor?.RefreshVisibleBooruAccounts();
             _settingsEditor?.RevealCurrentError();
-            _settingsEditor?.FindControl<ComboBox>("WorkspaceModeInput")?.Focus();
+            // A returning visit can retain a category in which the workspace chooser is hidden.
+            if (_settingsEditor?.FindControl<ComboBox>("WorkspaceModeInput")?.Focus() != true)
+                _settingsEditor?.FocusSearch();
         }
         if (page == WorkspacePage.Rules) { _rulesPage?.RefreshConfirmedRules(); _ = _rulesPage?.RefreshPluginFiltersAsync(); }
         if (page == WorkspacePage.Archive && activateArchive)

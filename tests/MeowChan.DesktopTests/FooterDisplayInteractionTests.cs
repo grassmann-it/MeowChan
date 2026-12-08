@@ -92,21 +92,21 @@ public sealed class FooterDisplayInteractionTests
         Assert.True(navigation.Focusable);
         AssertNavigationOnly(window);
         Assert.Equal(IoStatsVisibility.None, window.IoStatsClaim);
-        Click(window, FreeSpace(navigation, window), MouseButton.Right);
+        ClickControl(window, navigation, MouseButton.Right, FooterFreeSpace(navigation));
         PopupContentAssertions.Opened<ContextMenu>(window, navigation);
         AssertIconChoice(navigation, false);
         navigation.ContextMenu!.Close();
 
-        Point freeNavigation = FreeSpace(navigation, window);
+        Point freeNavigation = FooterFreeSpace(navigation);
         Assert.Equal(OperatingSystem.IsMacOS(), window.UseMacFooterContextClick);
         bool? previousMacOS = ContextClick.MacOSForTests;
         try
         {
             ContextClick.MacOSForTests = window.UseMacFooterContextClick = false;
-            Click(window, freeNavigation, MouseButton.Left, RawInputModifiers.Control);
+            ClickControl(window, navigation, MouseButton.Left, freeNavigation, RawInputModifiers.Control);
             Assert.Null(navigation.ContextMenu);
             ContextClick.MacOSForTests = window.UseMacFooterContextClick = true;
-            Click(window, freeNavigation, MouseButton.Left, RawInputModifiers.Control);
+            ClickControl(window, navigation, MouseButton.Left, freeNavigation, RawInputModifiers.Control);
             AssertIconChoice(navigation, false);
         }
         finally
@@ -118,11 +118,23 @@ public sealed class FooterDisplayInteractionTests
         Choose(navigation, "footer.iconsOnly");
         await BooruTestSupport.WaitAsync(() => session.Config.FooterIconsOnly && window.PageNavigationPlans > iconPlans,
             "icon-only navigation saved");
+        Button media = Find<Button>(window, "MediaNavigationButton");
+        ContextMenu childMenu = new() { Items = { new MenuItem { Header = "Child action" } } };
+        media.ContextMenu = childMenu;
         foreach (double width in new[] { 760d, 1400d })
         {
             BooruReviewTestPlatform.Resize(window, width);
             AssertNavigationOnly(window);
+            Assert.Equal(width, window.ClientSize.Width);
+            ClickControl(window, media, MouseButton.Right);
+            Assert.True(childMenu.IsOpen);
+            Assert.Null(navigation.ContextMenu);
+            childMenu.Close();
+            ClickControl(window, navigation, MouseButton.Right, FooterFreeSpace(navigation));
+            AssertIconChoice(navigation, true);
+            navigation.ContextMenu!.Close();
         }
+        media.ContextMenu = null;
 
         OpenWithKey(window, navigation, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
         AssertIconChoice(navigation, true);
@@ -131,11 +143,9 @@ public sealed class FooterDisplayInteractionTests
         await BooruTestSupport.WaitAsync(() => !session.Config.FooterIconsOnly && window.PageNavigationPlans > labelPlans,
             "labelled navigation saved");
 
-        Button media = Find<Button>(window, "MediaNavigationButton");
         ClickControl(window, media, MouseButton.Right);
         Assert.Null(navigation.ContextMenu);
         Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
-        ContextMenu childMenu = new() { Items = { new MenuItem { Header = "Child action" } } };
         media.ContextMenu = childMenu;
         ClickControl(window, media, MouseButton.Right);
         Assert.True(childMenu.IsOpen);
@@ -163,7 +173,7 @@ public sealed class FooterDisplayInteractionTests
         Layout(window);
         Assert.True(Find<ContentControl>(window, "GalleryHost").IsVisible);
         Assert.Equal(IoStatsVisibility.None, window.IoStatsClaim);
-        Click(window, FreeSpace(navigation, window), MouseButton.Right);
+        Click(window, navigation.TranslatePoint(FooterFreeSpace(navigation), window)!.Value, MouseButton.Right);
         Assert.Null(navigation.ContextMenu);
     }, seedMedia: true, titleBarStatus: false);
 
@@ -189,7 +199,7 @@ public sealed class FooterDisplayInteractionTests
         };
         try
         {
-            Click(window, FreeSpace(navigation, window), MouseButton.Right);
+            ClickControl(window, navigation, MouseButton.Right, FooterFreeSpace(navigation));
             Choose(navigation, "footer.iconsOnly");
             Control banner = Find<Control>(window, "ShellActionErrorBanner");
             await BooruTestSupport.WaitAsync(() => banner.IsVisible, "footer preference error banner");
@@ -475,24 +485,41 @@ public sealed class FooterDisplayInteractionTests
         Click(top, BoundsIn(item, top).Center, MouseButton.Left);
     }
 
-    private static Point FreeSpace(Control control, Window window) =>
-        control.TranslatePoint(new Point(6, control.Bounds.Height / 2), window)!.Value;
+    private static Point FooterFreeSpace(Border navigation) => new(6, navigation.Bounds.Height / 2);
 
     private static Rect BoundsIn(Control control, Visual root) =>
         new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
 
     private static T Find<T>(Control parent, string name) where T : Control => parent.FindControl<T>(name)!;
 
-    private static void ClickControl(Window window, Control target, MouseButton button, RawInputModifiers modifiers = RawInputModifiers.None)
+    private static void ClickControl(Window window, Control target, MouseButton button, Point? local = null,
+        RawInputModifiers modifiers = RawInputModifiers.None)
     {
         ContextGestures.Settle(window);
-        Assert.True(target.IsEffectivelyVisible && target.Bounds.Width > 0 && target.Bounds.Height > 0,
+        // The layout pass updates managed bounds before the compositor publishes its hit-test scene.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        ContextGestures.Settle(window);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Assert.True(target.IsEffectivelyVisible && target.IsArrangeValid && target.Bounds.Width > 0 && target.Bounds.Height > 0,
             $"Target {target.Name ?? target.GetType().Name} is not arranged and visible.");
-        Point center = BoundsIn(target, window).Center;
-        Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center));
-        Assert.True(ReferenceEquals(hit, target) || target.IsVisualAncestorOf(hit),
-            $"Hit test at {center} landed on {hit.Name ?? hit.GetType().Name} instead of {target.Name ?? target.GetType().Name}.");
-        Click(window, center, button, modifiers);
+        Point point = Assert.IsType<Point>(target.TranslatePoint(local ?? new Rect(target.Bounds.Size).Center, window));
+        Assert.True(new Rect(window.ClientSize).Contains(point), $"Click at {point} is outside the window.");
+        AssertReceiver(window.InputHitTest(point) as Visual, "hit test");
+
+        Visual? pressed = null;
+        void Observe(object? _, PointerPressedEventArgs e) => pressed = e.Source as Visual;
+        window.AddHandler(InputElement.PointerPressedEvent, Observe, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try { Click(window, point, button, modifiers); }
+        finally { window.RemoveHandler(InputElement.PointerPressedEvent, Observe); }
+        AssertReceiver(pressed, "pointer press");
+
+        void AssertReceiver(Visual? source, string stage)
+        {
+            Visual[] path = source?.GetSelfAndVisualAncestors().ToArray() ?? [];
+            Visual? receiver = path.FirstOrDefault(visual => visual == target || visual is Button or ComboBox);
+            Assert.True(receiver == target,
+                $"{stage} at {point}, width {window.ClientSize.Width}, expected {target.Name}, path {string.Join(" > ", path.Select(visual => visual.Name ?? visual.GetType().Name))}.");
+        }
     }
 
     private static void Click(TopLevel top, Point point, MouseButton button, RawInputModifiers modifiers = RawInputModifiers.None)
