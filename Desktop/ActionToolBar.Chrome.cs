@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 
@@ -33,7 +32,7 @@ public sealed partial class ActionToolBar
         StackPanel overflow = new() { Name = PART_OverflowPanel };
         Popup popup = new()
         {
-            PlacementTarget = more, IsLightDismissEnabled = true,
+            PlacementTarget = more, IsLightDismissEnabled = true, OverlayInputPassThroughElement = more,
             [!Popup.PlacementProperty] = new TemplateBinding(PopupPlacementProperty),
             Child = new Border
             {
@@ -41,7 +40,6 @@ public sealed partial class ActionToolBar
                 [!ThemeProperty] = new DynamicResourceExtension("CardBorder")
             }
         };
-        popup.Bind(Popup.IsOpenProperty, new Binding(nameof(ToggleButton.IsChecked)) { Source = more, Mode = BindingMode.TwoWay });
         scope.Register(presenter.Name, presenter);
         scope.Register(more.Name, more);
         scope.Register(overflow.Name, overflow);

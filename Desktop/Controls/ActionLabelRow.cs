@@ -74,6 +74,7 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     }
 
     internal event EventHandler? ProjectionChanged;
+    internal Func<bool>? HoldProjection { get; set; }
 
     static ActionLabelRow()
     {
@@ -283,6 +284,7 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (HoldProjection?.Invoke() == true) return MeasureVisibleActions();
         if (FitLabelsBeforeOverflow) return MeasureCompactLabels(availableSize);
         int count = Children.Count;
         if (_compact.Length < count)
@@ -384,16 +386,22 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
             if (!changed) break;
         }
 
+        Size measured = MeasureVisibleActions();
+        if (projectionChanged) ProjectionChanged?.Invoke(this, EventArgs.Empty);
+        return measured;
+    }
+
+    private Size MeasureVisibleActions()
+    {
         double width = 0, height = 0;
         int shown = 0;
         foreach (Control child in Children)
         {
-            child.Measure(unbounded);
+            child.Measure(Size.Infinity);
             if (!child.IsVisible) continue;
             width += child.DesiredSize.Width + (shown++ > 0 ? ItemGap : 0);
             height = Math.Max(height, child.DesiredSize.Height);
         }
-        if (projectionChanged) ProjectionChanged?.Invoke(this, EventArgs.Empty);
         return new Size(width, height);
     }
 

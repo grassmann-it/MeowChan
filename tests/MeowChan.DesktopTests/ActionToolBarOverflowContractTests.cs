@@ -46,6 +46,19 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
+    public void OneDeliberateMenuActionKeepsMoreVisibleEvenWhenItWouldFitInline() => Run(fixture =>
+    {
+        Button action = fixture.AddAction();
+        action.SetValue(ActionToolBar.KeepInOverflowProperty, true);
+        fixture.Layout(width: 1280);
+        Assert.True(fixture.More.IsVisible);
+        Assert.Same(action, Assert.Single(fixture.Bar.OverflowHost!.Children));
+        Assert.DoesNotContain(action, fixture.Bar.DirectHost!.Children);
+        fixture.More.IsChecked = true;
+        Assert.True(fixture.Popup.IsOpen);
+    });
+
+    [Fact]
     public void TheOverflowToggleDrawsTheSameHorizontalMoreIconAsEveryOtherMoreButton() => Run(fixture =>
     {
         // A4 (P53 polish C, rule 2.3): "…" instead of the template's vertical "⋮".
@@ -169,6 +182,64 @@ public sealed class ActionToolBarOverflowContractTests
                 Assert.Equal(menu.Children[0].Bounds.X, menu.Children[1].Bounds.X, precision: 1);
                 Assert.True(menu.Children[0].Bounds.Bottom <= menu.Children[1].Bounds.Top);
             }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void MoreKeepsItsEntriesOpenThroughResizeAndAppliesTheNewWidthAfterDismissal() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        ActionToolBar bar = new() { FillAvailableWidth = true, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Button[] actions = Enumerable.Range(1, 4)
+            .Select(i => new Button { Content = $"Action {i}", Width = 100, Height = 32 }).ToArray();
+        foreach (Button action in actions)
+        {
+            ToolBar.SetOverflowMode(action, OverflowMode.AsNeeded);
+            bar.Items.Add(action);
+        }
+        Window window = new() { Width = 320, Height = 240, Content = bar };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            var more = Assert.IsType<ToggleButton>(bar.More);
+            Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
+            var host = bar.DirectHost!;
+            var menu = bar.OverflowHost!;
+            Control[] inline = host.Children.ToArray(), overflow = menu.Children.ToArray();
+            Assert.NotEmpty(overflow);
+            List<bool> transitions = [];
+            popup.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Popup.IsOpenProperty) transitions.Add(popup.IsOpen);
+            };
+
+            ContextGestures.Click(more);
+            Assert.True(popup.IsOpen);
+            BooruReviewTestPlatform.Resize(window, 680);
+            BooruComponentDispatcher.Wait(Task.Delay(TimeSpan.FromSeconds(1)));
+            ContextGestures.Settle(window);
+            Assert.Equal(new[] { true }, transitions);
+            Assert.True(more.IsChecked);
+            Assert.Same(more, popup.PlacementTarget);
+            Assert.Equal(inline, host.Children);
+            Assert.Equal(overflow, menu.Children);
+
+            ContextGestures.Click(more);
+            Assert.Equal(new[] { true, false }, transitions);
+            Assert.False(popup.IsOpen);
+            Assert.False(more.IsVisible);
+            Assert.Empty(menu.Children);
+
+            BooruReviewTestPlatform.Resize(window, 320);
+            ContextGestures.Settle(window);
+            ContextGestures.Click(more);
+            ContextGestures.Click(window, point: new Point(2, window.ClientSize.Height - 2));
+            Assert.Equal(new[] { true, false, true, false }, transitions);
+            Assert.False(more.IsChecked);
         }
         finally { window.Close(); }
     });

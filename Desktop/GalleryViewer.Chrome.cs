@@ -369,7 +369,7 @@ internal sealed partial class GalleryViewer
         // gives every block back unchanged, while the filmstrip's peek, the hints and the slideshow toggle ask this plan for the person's
         // layout wish. ChromeInput / ShownChromePlan carry the real state (GL2).
         return new GalleryChromeInput(mode, _workView, choice, _mediaFocus, OverlayControlsEffective, ControlsHidden: false,
-            _entry?.Kind == SavedMediaKind.Video, _contextOpen, _taggingSurface != null, DockWidth, Bounds.Height)
+            _entry?.Kind == SavedMediaKind.Video, _contextOpen, _taggingSurface != null, _overflowDockWidth ?? DockWidth, Bounds.Height)
         {
             SlideshowActive = _slideshow != null && (_playbackPreferences.Mode == GalleryPlaybackMode.Slideshow || _slideshow.IsRunning),
             SlideshowRunning = _slideshow?.IsRunning == true,

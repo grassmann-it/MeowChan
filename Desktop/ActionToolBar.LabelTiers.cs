@@ -147,10 +147,11 @@ public sealed partial class ActionToolBar
         return plan;
     }
 
-    internal void ApplySpaceLabels(ToolbarSpacePlan plan, double width, bool[] shown, bool[] labelled)
+    internal void ApplySpaceLabels(ToolbarSpacePlan plan, double width, bool[] shown, bool[] labelled,
+        bool[] returning, double reentryMargin)
     {
         SpaceStep = plan.Resolve(width, SpaceStep);
-        plan.Project(SpaceStep, width, shown, labelled);
+        plan.Project(SpaceStep, width, shown, labelled, returning, reentryMargin);
         for (int i = 0; i < GeneratedItems.Length; i++)
         {
             Control item = GeneratedItems[i];

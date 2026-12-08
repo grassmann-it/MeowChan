@@ -28,6 +28,7 @@ public partial class MainWindow
 
     private void ArrangeInspectorHeader()
     {
+        if (InspectorMoreActions.Flyout?.IsOpen == true) return;
         double width = InspectorLayout.Bounds.Width;
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
         bool formChanged = _inspectorSingleLineHead != singleLine;

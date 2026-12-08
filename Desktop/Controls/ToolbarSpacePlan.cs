@@ -152,7 +152,7 @@ internal sealed class ToolbarSpacePlan
         }
     }
 
-    internal void Project(int step, double width, bool[] shown, bool[] labelled)
+    internal void Project(int step, double width, bool[] shown, bool[] labelled, bool[]? returning = null, double reentryMargin = 0)
     {
         Project(step, shown, labelled);
         int end = step < _coreShowCount ? _coreShowCount : _steps.Length;
@@ -167,7 +167,8 @@ internal sealed class ToolbarSpacePlan
                 ToolbarSpaceStep action = _steps[i];
                 if (action.Operation != ToolbarSpaceOperation.Show || shown[action.Item]) continue;
                 shown[action.Item] = true;
-                shown[action.Item] = _measure(shown, labelled) <= width;
+                double clearance = returning?[action.Item] == true ? reentryMargin : 0;
+                shown[action.Item] = _measure(shown, labelled) + clearance <= width;
                 added |= shown[action.Item];
             }
         } while (added);

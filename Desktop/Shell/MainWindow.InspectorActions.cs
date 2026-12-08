@@ -26,6 +26,7 @@ public partial class MainWindow
     private void InitializeInspectorActions()
     {
         BindInspectorCopyValues(null, null, null);
+        InspectorActionRow.HoldProjection = () => InspectorMoreActions.Flyout?.IsOpen == true;
         foreach (Control action in InspectorActionRow.Children.Where(ActionLabelRow.GetOptional))
             action.PropertyChanged += (_, e) =>
             {
@@ -433,10 +434,14 @@ public partial class MainWindow
     private void OnInspectorMoreActionsClosed(object? sender, EventArgs e)
     {
         InspectorMenuSelection? closed = _inspectorMenuSelection;
+        InspectorActionRow.InvalidateMeasure();
         Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(closed, _inspectorMenuSelection) && InspectorMoreActions.Flyout?.IsOpen != true)
+            {
                 _inspectorMenuSelection = null;
+                ArrangeInspectorHeader();
+            }
         });
     }
 

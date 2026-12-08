@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -12,6 +13,79 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ToolbarWidthRegressionTests
 {
+    [Theory]
+    [InlineData("ReaderThreadOpen")]
+    [InlineData("ReaderSettingsOpen")]
+    [InlineData("ReaderThreadInfoOpen")]
+    [InlineData("ReaderThreadDayOpen")]
+    [InlineData("ArchiveReaderPageMenu")]
+    public void ReaderFlyoutKeepsItsAnchorAndDismissesOnSecondOrOutsideClick(string name) =>
+        SavedMediaReaderTests.Run((page, window) =>
+        {
+            TransientPopupPolicy.Install();
+            Config config = new();
+            page.QuickSettingsHost = new() { CurrentConfig = () => config, SaveAsync = _ => Task.CompletedTask };
+            string saved = ToolbarCustomization.Current.Format();
+            var readerLayout = new ToolbarLayout(ToolbarLabels.Text, [],
+            [
+                new("reader.toolbar.thread-info", ToolbarPlacement.Bar, false),
+                new("reader.toolbar.thread-day", ToolbarPlacement.Bar, false)
+            ]);
+            ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("ReaderToolbar", readerLayout).Format());
+            try
+            {
+                page.ApplyToolbarLayouts();
+                page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+                page.FindControl<TabControl>("ArchiveContentTabs")!.SelectedIndex = 0;
+                BooruReviewTestPlatform.Resize(window, 1920);
+                ContextGestures.Settle(window);
+
+                var bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
+                var anchor = page.FindControl<Button>(name)!;
+                // Offer the archive menu's toolbar copy in this detached-reader fixture.
+                if (name == "ArchiveReaderPageMenu")
+                {
+                    anchor.IsVisible = true;
+                    ToolBar.SetOverflowMode(anchor, OverflowMode.AsNeeded);
+                }
+                ContextGestures.Settle(window);
+                var inline = bar.DirectHost!;
+                Assert.Contains(anchor, inline.Children);
+                Assert.True(anchor.IsEffectivelyVisible && anchor.IsEffectivelyEnabled);
+
+                ContextGestures.Click(anchor);
+                Popup popup = Assert.Single(window.OpenedPopups, item => ReferenceEquals(item.PlacementTarget, anchor));
+                Assert.True(popup.IsOpen);
+                Assert.True(anchor.Classes.Contains("popup-open"));
+                int closes = 0;
+                popup.Closed += (_, _) => closes++;
+                Control[] initial = inline.Children.ToArray();
+
+                BooruReviewTestPlatform.Resize(window, 1200);
+                BooruComponentDispatcher.Wait(Task.Delay(TimeSpan.FromSeconds(1)));
+                ContextGestures.Settle(window);
+                Assert.Equal(0, closes);
+                Assert.True(popup.IsOpen);
+                Assert.Same(anchor, popup.PlacementTarget);
+                Assert.Equal(initial, inline.Children);
+                BooruReviewTestPlatform.Resize(window, 1920);
+                ContextGestures.Settle(window);
+                Assert.Equal(0, closes);
+
+                ContextGestures.Click(anchor);
+                Assert.Equal(1, closes);
+                Assert.False(anchor.Classes.Contains("popup-open"));
+                Assert.DoesNotContain(window.OpenedPopups, item => ReferenceEquals(item.PlacementTarget, anchor));
+
+                ContextGestures.Click(anchor);
+                Assert.Contains(window.OpenedPopups, item => ReferenceEquals(item.PlacementTarget, anchor));
+                ContextGestures.Click(window, point: new Point(2, window.ClientSize.Height - 2));
+                Assert.False(anchor.Classes.Contains("popup-open"));
+                Assert.DoesNotContain(window.OpenedPopups, item => ReferenceEquals(item.PlacementTarget, anchor));
+            }
+            finally { ToolbarCustomization.Load(saved); }
+        });
+
     [Fact]
     public void TheReaderFitsRankedStepsAndArchiveSelectionKeepsEveryFittingActionAtWorkspaceWidths() =>
         SavedMediaReaderTests.Run((page, window) =>

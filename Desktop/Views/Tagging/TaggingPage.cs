@@ -178,7 +178,11 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.FilterMinWidth) { Name = "TaggingResultFilters" };
         filters.Initialize();
         return new TaggingHeader([walk, _addAndHelp, BuildStamp(), filters, _actions, BuildSelectionBar(), _listPresentation, _selMore],
-            ReadHeaderMetrics, ProjectHeader, InvalidateHeaderMetrics) { Name = "TaggingHeader" };
+            ReadHeaderMetrics, ProjectHeader, InvalidateHeaderMetrics)
+        {
+            Name = "TaggingHeader",
+            HoldProjection = () => OpenSelectionMenu?.IsOpen == true
+        };
     }
 
     private long _focusWalkInputRevision;

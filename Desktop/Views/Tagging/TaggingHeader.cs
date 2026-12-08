@@ -56,6 +56,7 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
     private void OnScalingChanged(object? sender, EventArgs e) => InvalidateMetrics();
 
     internal TaggingHeaderPlan? Plan { get; private set; }
+    internal Func<bool>? HoldProjection { get; init; }
     internal int ProjectionCount { get; private set; }
     internal bool HasPendingProjection => _projectionPosted;
 
@@ -73,7 +74,8 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        TaggingHeaderPlan plan = TaggingHeaderPlan.Resolve(_readMetrics(), availableSize.Width, _pending ?? Plan);
+        TaggingHeaderPlan plan = Plan is { } current && HoldProjection?.Invoke() == true
+            ? current : TaggingHeaderPlan.Resolve(_readMetrics(), availableSize.Width, _pending ?? Plan);
         TaggingHeaderProjection projection = plan.Projection;
         if (_applied != projection)
         {
@@ -116,6 +118,7 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
         _projectionPosted = false;
         if (_pending is not { } plan) return;
         _pending = null;
+        if (Plan != null && HoldProjection?.Invoke() == true) return;
         TaggingHeaderProjection projection = plan.Projection;
         if (_applied == projection)
         {

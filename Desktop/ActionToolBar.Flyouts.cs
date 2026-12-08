@@ -1,12 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
 
 public sealed partial class ActionToolBar
 {
+    private readonly Dictionary<Popup, Control> _openActionPopups = new();
+    private Button? _pressedFlyoutAction;
+
+    private static void ObserveFlyoutAnchors()
+    {
+        Popup.IsOpenProperty.Changed.AddClassHandler<Popup>((popup, change) =>
+        {
+            // Context menus, attached flyouts and cascades all ultimately use a Popup.
+            if (change.NewValue is not true || !popup.IsLightDismissEnabled
+                || popup.PlacementTarget is not { } target || FindActionAnchor(target) is not { } anchor)
+                return;
+            if (!ReferenceEquals(popup, anchor.Toolbar._popup))
+                anchor.Toolbar.HoldPopupAnchor(popup, anchor.Action);
+        });
+        Button.IsPressedProperty.Changed.AddClassHandler<Button>((button, change) =>
+        {
+            if (FindActionAnchor(button) is not { } anchor) return;
+            if (change.NewValue is true && (ReferenceEquals(anchor.Action, anchor.Toolbar.More) || HasFlyout(anchor.Action)))
+                anchor.Toolbar._pressedFlyoutAction = button;
+            else if (ReferenceEquals(anchor.Toolbar._pressedFlyoutAction, button))
+            {
+                anchor.Toolbar._pressedFlyoutAction = null;
+                anchor.Toolbar.ResumeActionFit();
+            }
+        });
+    }
+
+    private static (ActionToolBar Toolbar, Control Action)? FindActionAnchor(Control target)
+    {
+        for (Control? control = target; control != null; control = control.GetVisualParent() as Control)
+        {
+            if (control.Parent is ActionToolBar owner && control.GetValue(IsActionItemProperty)) return (owner, control);
+            if (control.TemplatedParent is ActionToolBar toolbar && ReferenceEquals(control, toolbar.More))
+                return (toolbar, control);
+            // A cascaded submenu lives in a separate popup tree. Its parent More popup already holds the projection.
+            if (control is ActionToolBar or TopLevel) break;
+        }
+        return null;
+    }
+
+    private void HoldPopupAnchor(Popup popup, Control action)
+    {
+        if (!_openActionPopups.TryAdd(popup, action)) return;
+        popup.Closed += OnActionPopupClosed;
+    }
+
+    private void OnActionPopupClosed(object? sender, EventArgs e)
+    {
+        Popup popup = (Popup)sender!;
+        popup.Closed -= OnActionPopupClosed;
+        _openActionPopups.Remove(popup);
+        ResumeActionFit();
+    }
+
+    private void ResumeActionFit()
+    {
+        DirectHost?.InvalidateMeasure();
+        InvalidateMeasure();
+    }
+
+    internal bool HoldsActionProjection => _popup?.IsOpen == true
+        || (_pressedFlyoutAction is { IsEffectivelyVisible: true, IsPressed: true } button
+            && FindActionAnchor(button) is { } pressed && !IsOmitted(pressed.Action))
+        || _openActionPopups.Values.Any(action => action.IsEffectivelyVisible && !IsOmitted(action));
+
+    private bool HasPopupAtMore => _openActionPopups.Any(entry => entry.Key.IsOpen && ReferenceEquals(entry.Value, More));
+
     /// <summary>Marks an item whose primary activation opens a popup through a command or click handler.</summary>
     public static readonly AttachedProperty<bool> OpensFlyoutProperty =
         AvaloniaProperty.RegisterAttached<ActionToolBar, Control, bool>("OpensFlyout");

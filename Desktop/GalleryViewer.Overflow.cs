@@ -74,6 +74,7 @@ internal sealed partial class GalleryViewer
     internal Button OverflowButton => _overflowButton;
     internal Flyout OverflowFlyout => _overflowFlyout;
     internal bool IsOverflowOpen => _overflowFlyout.IsOpen;
+    private double? _overflowDockWidth;
     internal bool IsCompactToolbar => _compactToolbar;
     internal bool IsContextOverPicture => _contextOverPicture;
     internal IReadOnlyList<Button> OverflowItems => _overflowButtons;
@@ -184,6 +185,7 @@ internal sealed partial class GalleryViewer
         _overflowPanel.AddHandler(Button.ClickEvent, OnOverflowItemClick);
         _overflowFlyout.Opening += (_, _) =>
         {
+            _overflowDockWidth = DockWidth;
             _overflowHadFocus = false;
             CloseLayoutMenu();
             CloseSlideshowMenu();
@@ -207,6 +209,8 @@ internal sealed partial class GalleryViewer
         };
         _overflowFlyout.Closed += (_, _) =>
         {
+            _overflowDockWidth = null;
+            ApplyChrome();
             ResetSidecarCheck();
             RefreshPlaybackControls();
             RevealOverlayControls();
@@ -513,7 +517,7 @@ internal sealed partial class GalleryViewer
 
     private void UpdateToolbarDensity()
     {
-        bool compact = GalleryChromePlan.UseIcons(DockWidth, ToolbarCustomization.Current);
+        bool compact = GalleryChromePlan.UseIcons(_overflowDockWidth ?? DockWidth, ToolbarCustomization.Current);
         if (compact == _compactToolbar) return;
         _compactToolbar = compact;
         _toolbar.Classes.Set("compact", compact);

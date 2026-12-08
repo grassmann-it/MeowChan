@@ -32,6 +32,7 @@ public sealed partial class MediaPage
     {
         internal readonly double[] Labelled = new double[count], Compact = new double[count];
         internal readonly bool[] Parked = new bool[count], Shown = new bool[count], Labels = new bool[count], Flags = new bool[count];
+        internal readonly bool[] Returning = new bool[count];
         internal readonly int[] Groups = new int[count], Order = new int[count];
         internal readonly OverflowMode[] Modes = new OverflowMode[count];
         internal readonly ActionOverflowLayout.FitScratch Fit = new();
@@ -118,7 +119,7 @@ public sealed partial class MediaPage
 
     private void FitSelectionLine()
     {
-        if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
+        if (!_workViewRegistered || _lifetime.IsCancellationRequested || _selMore.Flyout?.IsOpen == true) return;
         Button[] tools = SelectionTools();
         bool single = _grid.Selection.Count == 1;
         Button first = single ? _selGallery : _selQueue;
@@ -170,18 +171,20 @@ public sealed partial class MediaPage
         SelectionFitScratch scratch = _selectionFitScratch ??= new(tools.Length);
         Array.Clear(scratch.Parked, 0, count);
         Array.Fill(scratch.Labels, true, 0, candidates.Length);
-        double labelledTotal = 0, compactRequired = 0;
+        double labelledTotal = 0, compactRequired = 0, returnRoom = 0;
         for (int i = 0; i < count; i++)
         {
             scratch.Shown[i] = true;
             scratch.Modes[i] = i < required ? OverflowMode.Never : i < candidates.Length ? OverflowMode.AsNeeded : OverflowMode.Always;
+            scratch.Returning[i] = scratch.Modes[i] == OverflowMode.AsNeeded && _selectionOverflow.Contains(ranked[i]);
+            if (scratch.Returning[i]) returnRoom = ToolbarLabelTiers.OverflowReturnRoom;
             if (i >= candidates.Length) continue;
             (scratch.Labelled[i], scratch.Compact[i]) = ToolbarActionWidths(ranked[i], primary: ranked[i] == primary);
             labelledTotal += scratch.Labelled[i];
             if (i < required) compactRequired += scratch.Compact[i];
         }
         double occupied = SelectionOccupied(labelledTotal, candidates.Length, count, menuWidth);
-        if (occupied > space)
+        if (occupied + returnRoom > space)
         {
             double minimum = SelectionOccupied(compactRequired, required, count, menuWidth);
             if (minimum > space)
@@ -210,7 +213,7 @@ public sealed partial class MediaPage
                 }
             }
             double toolsWidth = ActionOverflowLayout.Fit(count, scratch.Compact, scratch.Groups, scratch.Flags, scratch.Modes,
-                scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Flags, 0, scratch.Fit);
+                scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Returning, returnRoom, scratch.Fit);
             double labelRoom = space - toolsWidth
                 - ActionOverflowLayout.MenuSlot(Array.IndexOf(scratch.Parked, true, 0, count) >= 0, toolsWidth, menuWidth + ToolbarGap);
             bool worded = true;
@@ -231,7 +234,7 @@ public sealed partial class MediaPage
                     if (i >= surface) scratch.Modes[i] = OverflowMode.AsNeeded;
                 }
                 ActionOverflowLayout.Fit(count, scratch.Compact, scratch.Groups, scratch.Flags, scratch.Modes,
-                    scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Flags, 0, scratch.Fit);
+                    scratch.Shown, space, menuWidth + ToolbarGap, null, scratch.Parked, scratch.Order, scratch.Flags, scratch.Returning, returnRoom, scratch.Fit);
             }
         }
         else Array.Fill(scratch.Parked, true, candidates.Length, count - candidates.Length);
@@ -240,12 +243,7 @@ public sealed partial class MediaPage
         _clearLabel.IsVisible = !compact;
         _selClear.Classes.Set(WorkspaceIcons.SquareClass, compact);
         _selectionText.MaxWidth = width > 0 ? maxCounter : double.PositiveInfinity;
-        bool menuChanged = !_selectionOverflow.SequenceEqual(overflow) && _selMore.Flyout?.IsOpen == true;
-        Control? openedAction = menuChanged
-            ? _selectionMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value
-            : null;
-        Control? returnAction = openedAction ?? (_selMore.IsKeyboardFocusWithin ? _selectionOverflowFocus : null);
-        if (menuChanged) CloseSelectionMenu();
+        Control? returnAction = _selMore.IsKeyboardFocusWithin ? _selectionOverflowFocus : null;
         _selectionOverflow = overflow;
         foreach (Button button in SelectionTools())
         {
@@ -273,12 +271,9 @@ public sealed partial class MediaPage
         }
         bool lostInlineFocus = previousFocus != null && _selectionActions.Children.Contains(previousFocus)
             && !previousFocus.IsEffectivelyVisible;
-        if (openedAction == null && !lostInlineFocus) return;
+        if (!lostInlineFocus) return;
         if (_selMore.IsEffectivelyVisible && (_selMore.IsFocused || _selMore.Focus(method)))
-        {
-            Control? displaced = openedAction ?? previousFocus;
-            _selectionOverflowFocus = displaced != null && overflow.Contains(displaced) ? displaced : null;
-        }
+            _selectionOverflowFocus = previousFocus != null && overflow.Contains(previousFocus) ? previousFocus : null;
         else if (!_selClear.Focus(method)) FocusGrid(method: method);
     }
 
