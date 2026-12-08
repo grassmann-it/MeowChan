@@ -66,7 +66,9 @@ public partial class SettingsEditor
         Config.BooruGalleryDockHeightDefault, BooruGalleryDockHeightMinimum, BooruGalleryDockHeightMaximum);
     public string BooruGalleryDockHeightHelp => FieldHelp(nameof(BooruGalleryDockHeightInput), BooruGalleryDockHeightHint);
     public string BooruGalleryDockOpenLabel => Texts.T("settings.booruGallery.dockOpen");
+    public string BooruGalleryDockOpenHint => Texts.T("settings.booruGallery.dockOpen.hint");
     public string BooruGalleryDockViewLabel => Texts.T("settings.booruGallery.dockView");
+    public string BooruGalleryDockViewHint => Texts.T("settings.booruGallery.dockView.hint");
     public string[] BooruGalleryDockViewChoices => [Texts.T(BooruGalleryHitsDock.TilesText), Texts.T(BooruGalleryHitsDock.ListText)];
 
     private void LoadBooruGalleryDraft(Config config)
@@ -104,8 +106,10 @@ public partial class SettingsEditor
     private void RaiseBooruGalleryTextsChanged()
     {
         Raise([
-            nameof(BooruGalleryDockHeightLabel), nameof(BooruGalleryDockHeightHint), nameof(BooruGalleryDockOpenLabel),
-            nameof(BooruGalleryDockViewLabel), nameof(BooruGalleryDockViewChoices), nameof(BooruGalleryDockViewIndex),
+            nameof(BooruGalleryDockHeightLabel), nameof(BooruGalleryDockHeightHint),
+            nameof(BooruGalleryDockOpenLabel), nameof(BooruGalleryDockOpenHint),
+            nameof(BooruGalleryDockViewLabel), nameof(BooruGalleryDockViewHint),
+            nameof(BooruGalleryDockViewChoices), nameof(BooruGalleryDockViewIndex),
             nameof(BooruGalleryMaximumPixelsLabel), nameof(BooruGalleryMaximumPixelsHint),
             nameof(BooruGalleryMaximumWidthLabel), nameof(BooruGalleryMaximumWidthHint),
             nameof(BooruGalleryTimeoutSecondsLabel), nameof(BooruGalleryTimeoutSecondsHint)

@@ -2928,14 +2928,20 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <TextBlock x:Name="BooruGalleryDockOpenFieldLabel" Classes="workspace-field-label" VerticalAlignment="Center" Text="{Binding BooruGalleryDockOpenLabel}" TextWrapping="Wrap" />
-                            <ToggleSwitch x:Name="BooruGalleryDockOpenInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding BooruGalleryDockOpen, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=BooruGalleryDockOpenFieldLabel}" AutomationProperties.Name="{Binding BooruGalleryDockOpenLabel}" />
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruGalleryDockOpenFieldLabel" Classes="workspace-field-label" Text="{Binding BooruGalleryDockOpenLabel}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruGalleryDockOpenHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="BooruGalleryDockOpenInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding BooruGalleryDockOpen, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=BooruGalleryDockOpenFieldLabel}" AutomationProperties.Name="{Binding BooruGalleryDockOpenLabel}" AutomationProperties.HelpText="{Binding BooruGalleryDockOpenHint}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <TextBlock x:Name="BooruGalleryDockViewFieldLabel" Classes="workspace-field-label" VerticalAlignment="Center" Text="{Binding BooruGalleryDockViewLabel}" TextWrapping="Wrap" />
-                            <ComboBox x:Name="BooruGalleryDockViewInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding BooruGalleryDockViewChoices}" SelectedIndex="{Binding BooruGalleryDockViewIndex, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=BooruGalleryDockViewFieldLabel}" AutomationProperties.Name="{Binding BooruGalleryDockViewLabel}" />
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruGalleryDockViewFieldLabel" Classes="workspace-field-label" Text="{Binding BooruGalleryDockViewLabel}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruGalleryDockViewHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="BooruGalleryDockViewInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding BooruGalleryDockViewChoices}" SelectedIndex="{Binding BooruGalleryDockViewIndex, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=BooruGalleryDockViewFieldLabel}" AutomationProperties.Name="{Binding BooruGalleryDockViewLabel}" AutomationProperties.HelpText="{Binding BooruGalleryDockViewHint}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
