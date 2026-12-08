@@ -1043,13 +1043,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ToolTip.SetTip(_cancel, cancel);
         _submit.Classes.Set("primary", view.ExecutedQuery is null && view.ExecutedPostId is null && view.Status == BooruSearchStatus.Idle);
 
+        string? executedSearch = ExecutedSearchText(view);
+        string? draftSearch = DraftSearchText(view);
         string help = string.Join(Environment.NewLine, new[]
         {
-            issue, ExecutedSearchText(view), DraftSearchText(view),
+            issue, executedSearch, draftSearch,
             view.Mode == BooruInputMode.Tags ? QueryHint(view) : null,
             view.HasContentRules ? null : Texts.T("booru.ui.noFilterNote")
         }.Where(text => !string.IsNullOrEmpty(text)));
-        ToolTip.SetTip(_input, help);
+        string? draftComparison = executedSearch is not null && draftSearch is not null
+            ? executedSearch + Environment.NewLine + draftSearch : null;
+        ToolTip.SetTip(_input, invalid ? issue : draftComparison);
         AutomationProperties.SetHelpText(_input, help);
         _searchHelp.Refresh();
 

@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
@@ -90,8 +91,68 @@ public sealed class BooruPageHostContractTests
             box => AutomationProperties.GetAutomationId(box) == BooruWorkbenchView.InputName);
         Assert.False(input.IsEffectivelyVisible);
         Assert.Contains(MeowChan.Desktop.Localization.Texts.T("booru.ui.noFilterNote"), AutomationProperties.GetHelpText(input));
-        Assert.Equal(AutomationProperties.GetHelpText(input), ToolTip.GetTip(input));
+        Assert.Null(ToolTip.GetTip(input));
         AssertNoRemoteWork(ports);
+    });
+
+    [Fact]
+    public void SearchFieldTooltipSpeaksOnlyForIssuesAndChangedDrafts() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Serve();
+        using BooruPage page = new(harness.Services);
+        BooruSearchModel search = page.Model.Search;
+        TextBox input = Assert.Single(page.View.Header.GetLogicalDescendants().OfType<TextBox>(),
+            box => box.Name == BooruWorkbenchView.InputName);
+
+        search.SetInput("cat");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(ToolTip.GetTip(input));
+        BooruComponentDispatcher.Wait(search.SubmitAsync());
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("cat", search.View.ExecutedQuery);
+        Assert.Null(ToolTip.GetTip(input));
+        string submitted = Texts.T("booru.ui.query.sent", "cat");
+        Assert.Contains(submitted, AutomationProperties.GetHelpText(input));
+        Assert.Contains(Texts.T("booru.ui.query.hint.tagLimit", BooruSourceTagSearch.MaximumTags),
+            AutomationProperties.GetHelpText(input));
+
+        search.SetInput("dog");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(submitted + Environment.NewLine + Texts.T("booru.ui.query.draft", "dog"), ToolTip.GetTip(input));
+
+        search.SetInput("rating:unknown");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(BooruInputKind.Invalid, search.View.Parsed.Kind);
+        Assert.Equal(BooruText.Issue(search.View.Parsed.Issue), ToolTip.GetTip(input));
+
+        search.SetInput("cat");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(ToolTip.GetTip(input));
+    });
+
+    [Fact]
+    public void PageNumberSummaryDoesNotRepeatTheSubmittedQuery() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Serve(perPage: 2);
+        harness.Queue.States["101"] = BooruLocalState.Loaded;
+        using BooruPage page = new(harness.Services);
+        BooruSearchModel search = page.Model.Search;
+        page.ShowQuery("cat");
+        BooruComponentDispatcher.Wait(search.SubmitAsync());
+        search.SetLoadFilter(BooruLoadFilter.Saved);
+        Dispatcher.UIThread.RunJobs();
+
+        TextBox number = Assert.Single(page.View.Header.GetLogicalDescendants().OfType<TextBox>(),
+            box => box.Name == "BooruPageNumber");
+        string status = BooruText.SearchStatus(search.View, paused: false);
+        string summary = Texts.T("booru.ui.loadFilter.summary", 1, 2, Texts.T("booru.ui.loadFilter.saved"), 1);
+        Assert.Equal(status + Environment.NewLine + summary, AutomationProperties.GetHelpText(number));
+        string tooltip = Assert.IsType<string>(ToolTip.GetTip(number));
+        Assert.Contains(status, tooltip);
+        Assert.Contains(summary, tooltip);
+        Assert.DoesNotContain(Texts.T("booru.ui.query.sent", "cat"), tooltip);
     });
 
     [Fact]

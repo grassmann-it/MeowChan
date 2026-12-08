@@ -1024,6 +1024,7 @@ public sealed class BooruSearchTabPersistenceTests
             Assert.Equal("cat", input.Text);
             Assert.Contains(Texts.T("booru.ui.query.sent", query),
                 AutomationProperties.GetHelpText(input)!.Split(Environment.NewLine));
+            Assert.Null(ToolTip.GetTip(input));
             Button open = Assert.Single(page.GetVisualDescendants().OfType<Button>(), control => control.Name == BooruWorkbenchView.OpenSearchName);
             Assert.True(open.IsEffectivelyEnabled);
             open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

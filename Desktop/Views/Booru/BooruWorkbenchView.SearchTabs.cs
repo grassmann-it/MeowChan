@@ -254,9 +254,8 @@ internal sealed partial class BooruWorkbenchView
         bool searching = view.Status == BooruSearchStatus.Searching;
         bool newTab = RenderNewTabState(view, below || searching || _disabledSourceHost.IsVisible);
         WorkViewElement.SetStateVisible(_statusHost, !below && !searching && !newTab && !_disabledSourceHost.IsVisible);
-        string? executed = ExecutedSearchText(view);
         string? details = below && !empty ? BooruText.SearchStatus(view, paused: false) : null;
-        string help = string.Join(Environment.NewLine, new[] { details, executed, summary }.OfType<string>());
+        string help = string.Join(Environment.NewLine, new[] { details, summary }.OfType<string>());
         _pageStepper.PresentSummary(_canPage && help.Length > 0 ? help : null);
     }
 
