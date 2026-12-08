@@ -140,21 +140,36 @@ public sealed class FocusSelectionStyleTests
     }
 
     [Fact]
-    public void SelectionCheckIsHiddenUntilSelectedAndNamedByATooltipNotByAutomation()
+    public void SelectionCheckIsHiddenUntilSelectedAndNamedByATooltipNotByAutomation() => BooruComponentDispatcher.Run(() =>
     {
-        Border check = WorkspaceChips.CreateSelectionCheck("ArchiveMediaSelected");
-        Assert.Equal("ArchiveMediaSelected", check.Name);
-        Assert.False(check.IsVisible);
-        Assert.Contains("tile-selection-check", check.Classes);
-        Assert.IsType<Avalonia.Controls.Shapes.Path>(check.Child);
-        Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(check));
-        WorkspaceChips.ShowSelection(check, true);
-        Assert.True(check.IsVisible);
-        Assert.Equal(MeowChan.Desktop.Localization.Texts.T("media.tile.selected"), ToolTip.GetTip(check));
-        WorkspaceChips.ShowSelection(check, false);
-        Assert.False(check.IsVisible);
-        Assert.Null(ToolTip.GetTip(check));
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchiveMediaTileView tile = new();
+        ListBoxItem item = new() { Content = tile };
+        Window window = new() { Width = 500, Height = 500, Content = item };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Border check = Assert.Single(tile.GetVisualDescendants().OfType<Border>(), border => border.Name == "ArchiveMediaSelected");
+            Assert.False(check.IsVisible);
+            Assert.Null(check.Child);
+            Assert.Null(ToolTip.GetTip(check));
+            Assert.Contains("tile-selection-check", check.Classes);
+
+            item.IsSelected = true;
+            window.UpdateLayout();
+            Assert.True(check.IsEffectivelyVisible);
+            Assert.NotNull(Assert.IsType<Avalonia.Controls.Shapes.Path>(check.Child).Data);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(check));
+            Assert.Equal(MeowChan.Desktop.Localization.Texts.T("media.tile.selected"), ToolTip.GetTip(check));
+
+            item.IsSelected = false;
+            Assert.False(check.IsVisible);
+            Assert.False(check.IsEffectivelyVisible);
+            Assert.Null(ToolTip.GetTip(check));
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData(true, "ArchiveMediaSelected")]
