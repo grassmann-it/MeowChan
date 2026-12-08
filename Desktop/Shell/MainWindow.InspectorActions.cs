@@ -25,6 +25,7 @@ public partial class MainWindow
 
     private void InitializeInspectorActions()
     {
+        BindInspectorCopyValues(null, null, null);
         foreach (Control action in InspectorActionRow.Children.Where(ActionLabelRow.GetOptional))
             action.PropertyChanged += (_, e) =>
             {

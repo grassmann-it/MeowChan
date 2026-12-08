@@ -12,19 +12,27 @@ using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
 
-internal sealed class DownloadsWarmstartSmokeApp : App
+internal sealed class DownloadsWarmstartSmokeApp : App, IDisposable
 {
     internal StartupPreviewBarrier Restoration { get; } = new();
     internal StartupPreviewNoNetwork Transport { get; } = new();
+    private readonly HttpClient _client;
 
-    protected override MainWindow CreateMainWindow()
+    public DownloadsWarmstartSmokeApp() => _client = new HttpClient(Transport);
+    public void Dispose() => _client.Dispose();
+
+    public override void OnFrameworkInitializationCompleted()
     {
-        HttpClient http = new(Transport);
-        ((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Exit += (_, _) => http.Dispose();
-        DesktopSessionHost host = new(Config.GetConfigDirectory(), [new FourChanImageBoard(http)]);
-        host.AfterCatalogReadableForTests = Restoration.HoldAsync;
-        return new MainWindow(host);
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.Exit += (_, _) => Dispose();
+        base.OnFrameworkInitializationCompleted();
     }
+
+    protected override MainWindow CreateMainWindow() => MainWindow.CreateWithSessionFactory(() =>
+        new DesktopSessionHost(Config.GetConfigDirectory(), [new FourChanImageBoard(_client)])
+        {
+            AfterCatalogReadableForTests = Restoration.HoldAsync
+        });
 }
 
 internal static class DownloadsWarmstartChecks

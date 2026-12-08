@@ -813,7 +813,7 @@ public sealed class ActionToolBarPanel : StackPanel
             if ((owner.FillAvailableWidth || measuredWidth > width + SlotTolerance)
                 && owner.RecordInlineActionWidths(owner.FillAvailableWidth)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
-            return new Size(owner.FillAvailableWidth && double.IsFinite(_measureWidth) ? _measureWidth : _fittedWidth, height);
+            return new Size(owner.FillAvailableWidth && double.IsFinite(width) ? width : _fittedWidth, height);
         }
         finally { owner.MeasuringActions = false; }
     }

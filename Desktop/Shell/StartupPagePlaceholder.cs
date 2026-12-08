@@ -126,6 +126,15 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
             Child = layout
         };
         root.Bind(Decorator.PaddingProperty, new DynamicResourceExtension("Workspace.Inset.Page"));
+        NameScope names = new();
+        NameScope.SetNameScope(this, names);
+        names.Register(_title.Name!, _title);
+        names.Register(_phase.Name!, _phase);
+        names.Register(_body.Name!, _body);
+        names.Register(_statusButton.Name!, _statusButton);
+        if (_booruDraftInput is { } draft) names.Register(draft.Name!, draft);
+        if (_booruSearchButton is { } search) names.Register(search.Name!, search);
+        names.Complete();
         Content = root;
 
         ApplyTexts();

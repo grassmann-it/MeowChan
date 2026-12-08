@@ -47,7 +47,7 @@ public sealed class StatusDeepLinkTests : IDisposable
     public void TheTrayLinesOpenTheStatisticsSegment()
     {
         string tray = File.ReadAllText(Source("Desktop/Shell/MainWindow.StatisticsTray.cs"));
-        Assert.Contains("ShowStatistics();", tray);
+        Assert.Contains("if (ShowStatistics())", tray);
         Assert.Contains("OpenStatistics: () => { RestoreWindow(); ShowStatisticsFromTray(); }", File.ReadAllText(Source("Desktop/Shell/MainWindow.TrayStats.cs")));
     }
 

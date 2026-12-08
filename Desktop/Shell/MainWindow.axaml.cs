@@ -479,7 +479,7 @@ public partial class MainWindow : Window
             _archivePage.IsReadable = !_isClosing && _session.CatalogReadable;
         }
         AddUrlButton.IsEnabled = ready && !_importing;
-        UrlInput.IsEnabled = ready;
+        UrlInput.IsEnabled = ready || (!_restoreCompleted && canDownloads);
         UpdateIntakeSettingsAvailability();
         ThreadsEmptyImportButton.IsEnabled = ready && !_importing;
         BoardsEmptyImportButton.IsEnabled = ready && !_importing;

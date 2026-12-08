@@ -43,8 +43,11 @@ public sealed class RulesEarlyDraftTests
             await templateStore.SaveAsync(new[] { seededTemplate }, initialTemplates.Catalog.Revision);
         }
 
-        await File.WriteAllTextAsync(Path.Combine(profile.Path, ChanSiteSwitches.FileName),
-            "{\"version\":1,\"enabled\":{\"wizchan\":true},\"migrated\":[],\"bundledDefaults\":true}");
+        var switches = new ChanSiteSwitches(profile.Path);
+        Assert.True(switches.EnableBundledDefaultsForNewProfile());
+        Assert.True(switches.SetEnabled(ChanSourceFamilies.Vichan, "wizchan", true));
+        string sourceFile = Path.Combine(profile.Path, ChanSiteSwitches.FileName);
+        byte[] sourceBytes = await File.ReadAllBytesAsync(sourceFile);
 
         await using DesktopSessionHost host = new(profile.Path, pluginTransportFactory: () => new HttpClient(new Offline()));
         Assert.Equal(DesktopSessionState.Starting, host.State);
@@ -60,6 +63,7 @@ public sealed class RulesEarlyDraftTests
         Assert.Null(host.EarlyRulesLoadError);
         Assert.True(host.ChanSourcesEarlyReadable);
         Assert.False(host.EarlyChanSourcesUnreadable);
+        Assert.Equal(sourceBytes, await File.ReadAllBytesAsync(sourceFile));
 
         MediaRuleSet confirmed = Assert.IsType<MediaRuleSet>(host.TryGetConfirmedMediaRules());
         Assert.Equal(expectedRuleRevision, confirmed.Revision);

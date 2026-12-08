@@ -433,14 +433,29 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             Assert.False(scroll.AllowAutoHide);
             Assert.True(scroll.Viewport.Width < scroll.Bounds.Width);
             double width = grid.Bounds.Width;
-            double threshold = window.Height + scroll.Extent.Height - scroll.Viewport.Height;
-            foreach (double offset in new[] { -12d, -4d, 4d, 12d, -4d })
+            double estimate = window.Height + scroll.Extent.Height - scroll.Viewport.Height;
+            // Footer and header layout can contribute more height after the first resize.
+            // Find the settled crossing before testing both sides of the scrollbar threshold.
+            double lower = estimate - 48, upper = estimate + 48;
+            Assert.True(OverflowsAt(lower), $"Booru still fits at {lower:0.##} DIP.");
+            Assert.False(OverflowsAt(upper), $"Booru still scrolls at {upper:0.##} DIP.");
+            while (upper - lower > 1)
             {
-                window.Height = threshold + offset;
-                Layout(window, $"booru gutter: height offset {offset}");
+                double midpoint = (upper + lower) / 2;
+                if (OverflowsAt(midpoint)) lower = midpoint;
+                else upper = midpoint;
+            }
+            Assert.True(OverflowsAt(lower - 4));
+            Assert.False(OverflowsAt(upper + 4));
+            Assert.True(OverflowsAt(lower - 4));
+
+            bool OverflowsAt(double height)
+            {
+                window.Height = height;
+                Layout(window, $"booru gutter: height {height:0.##} DIP");
                 Assert.Equal(width, grid.Bounds.Width, precision: 1);
-                Assert.Equal(offset < 0, scroll.Extent.Height > scroll.Viewport.Height);
                 Assert.True(grid.IsMeasureValid && grid.IsArrangeValid);
+                return scroll.Extent.Height > scroll.Viewport.Height;
             }
             Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
         }
@@ -579,6 +594,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Control[] labelledActions = labelSteps.Select(entry => bar.GeneratedItems[entry.step.Item]).ToArray();
                 bool[] labels = labelledActions.Select(LabelShown).ToArray();
                 int[] changes = new int[labels.Length];
+                List<string>[] transitions = labels.Select(_ => new List<string>()).ToArray();
                 HashSet<Control> hidden = [], restored = [];
                 double criticalWidth = labelSteps.Select(entry => startWidth + bar.LabelDecisionWidth - bar.StepNeeds[entry.index + 1])
                     .First(width => width > startWidth + ToolbarLabelTiers.LabelReturnRoom + 3 && width < endWidth - 3);
@@ -648,12 +664,14 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                         if (current == labels[i]) continue;
                         labels[i] = current;
                         changes[i]++;
+                        transitions[i].Add($"{bar.LabelDecisionWidth:0.##} DIP / {bar.SpaceStep} / {bar.LayoutRevision}");
                     }
                 }
 
                 void Drag(double width, bool wideningSidebar)
                 {
                     Array.Clear(changes);
+                    foreach (var transition in transitions) transition.Clear();
                     window.MouseMove(new Point(start.X - (width - startWidth), start.Y), RawInputModifiers.LeftMouseButton);
                     Layout(window, $"media splitter (en): sidebar {width:0.##} DIP");
                     int fits = inline.FitPassCount;
@@ -663,7 +681,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     TrackLabels(null, EventArgs.Empty);
                     for (int i = 0; i < labels.Length; i++)
                     {
-                        Assert.True(changes[i] <= 1, $"{labelledActions[i].Name} changed labels {changes[i]} times at {width:0.##} DIP.");
+                        Assert.True(changes[i] <= 1, $"{labelledActions[i].Name} changed labels {changes[i]} times at {width:0.##} DIP. "
+                            + $"Fit width / step / revision [{string.Join(", ", transitions[i])}]");
                         if (changes[i] == 0) continue;
                         Assert.Equal(!wideningSidebar, labels[i]);
                         (labels[i] ? restored : hidden).Add(labelledActions[i]);

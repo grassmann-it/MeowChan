@@ -125,8 +125,9 @@ internal static class EarlySettingsStatusChecks
             await readable.Entered.Task.WaitAsync(Deadline);
 
             Button settingsButton = C<Button>(shell, "SettingsNavigationButton");
-            await Program.WaitUntilAsync(() => settingsButton.IsEnabled && shell.StartupVerificationControl is { IsVisible: true },
-                () => "Settings navigation or StartupVerificationIndicator did not become active during Starting.");
+            await Program.WaitUntilAsync(() => settingsButton.IsEnabled
+                && shell.StartupVerificationControl is { IsVisible: true, Current.Phase: StartupVerificationPhase.Plugins },
+                () => "Settings navigation or the catalog-readable verification phase did not become active during Starting.");
             Require(host.State == DesktopSessionState.Starting && host.CatalogReadable,
                 "Expected held Starting state after CatalogReadable.");
 

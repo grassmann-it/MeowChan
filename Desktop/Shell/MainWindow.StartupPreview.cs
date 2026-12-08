@@ -263,7 +263,12 @@ public partial class MainWindow
     internal ObservableCollection<ThreadRow> HistoricThreads { get; } = new();
     private void OnStartupPreviewChanged() => _sessionRefresh.RequestImmediate();
     // Raised off the UI thread by the host; only the archive read gate depends on it.
-    private void OnCatalogReadableChanged() => Dispatcher.UIThread.Post(() => { if (!_isClosing) UpdateInteractionState(); });
+    private void OnCatalogReadableChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_isClosing) return;
+        UpdateInteractionState();
+        RefreshStartupVerificationIndicator();
+    });
 
     private void RefreshStartupPreview()
     {

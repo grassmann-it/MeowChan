@@ -11,11 +11,14 @@ using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using MeowChan.Testing;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -28,18 +31,23 @@ internal sealed class StartupFirstFrameSmokeApp : App
     protected override MainWindow CreateMainWindow()
     {
         StartupTimingRegistry.Current!.Mark(StartupTimingPoint.HostBegin);
-        DesktopSessionHost host;
+        DesktopSessionHost? host = null;
         try
         {
-            host = new(Config.GetConfigDirectory(),
-                pluginTransportFactory: () => new HttpClient(Transport, disposeHandler: false));
+            try
+            {
+                host = new(Config.GetConfigDirectory(),
+                    pluginTransportFactory: () => new HttpClient(Transport, disposeHandler: false));
+            }
+            finally { StartupTimingRegistry.Current!.Mark(StartupTimingPoint.HostEnd); }
+            StartupTimingRegistry.Current!.Mark(StartupTimingPoint.WindowFactoryBegin);
+            MainWindow window = new(host);
+            host = null;
+            StartupTimingRegistry.Current!.Mark(StartupTimingPoint.WindowFactoryEnd);
+            StartupFirstFrameChecks.Attach(window);
+            return window;
         }
-        finally { StartupTimingRegistry.Current!.Mark(StartupTimingPoint.HostEnd); }
-        StartupTimingRegistry.Current!.Mark(StartupTimingPoint.WindowFactoryBegin);
-        MainWindow window = new(host);
-        StartupTimingRegistry.Current!.Mark(StartupTimingPoint.WindowFactoryEnd);
-        StartupFirstFrameChecks.Attach(window);
-        return window;
+        finally { host?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -194,6 +202,13 @@ internal static class StartupFirstFrameChecks
         new SessionStore(profile, lease).SaveAsync(new SessionSnapshot()).GetAwaiter().GetResult();
         new StartupPreviewStore(profile, lease).Save(new(new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero), 1, 0,
             Array.AsReadOnly(new[] { new StartupPreviewRow(false, "Offline timing cache", "local", "Historical display only", 25, 12) })));
+        BooruContentProfileStore content = new(lease);
+        if (content.Load().State == BooruContentProfileState.Missing)
+        {
+            lease.Admission.CompleteStartup();
+            using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+            content.SaveAdmitted(new(BooruPostClaimRating.General, string.Empty, []), 0, writer);
+        }
         if (Active!.Reuse.Kept) File.WriteAllText(Path.Combine(profile, KeptProfileMarker), "Disposable startup first-frame measurement profile");
         Active!.SetProfile(profile);
         PerformanceDiagnostics.Record("harness.startup.fixture", "prepared");
@@ -675,6 +690,7 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         {
             if (_writer.Dispose(drained)) drained.WaitOne();
         }
+        _writer.Dispose();
         if (_window != null && Dispatcher.UIThread.CheckAccess()) EndStartupObservation();
         if (_status == "observing") _status = "incomplete";
         try { Flush(); }

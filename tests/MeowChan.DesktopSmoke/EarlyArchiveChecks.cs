@@ -180,8 +180,7 @@ internal static class EarlyArchiveChecks
                         "https://offline.invalid/early/" + id, "Thread " + id, profile, true));
                 }
             }
-            using CancellationTokenSource lifetime = new();
-            ArchiveIndexSession index = OpenIndex(profile, lifetime.Token, Config.ArchivePageSizeMaximum);
+            ArchiveIndexSession index = OpenIndex(profile, CancellationToken.None, Config.ArchivePageSizeMaximum);
             Require((await index.RefreshAsync().WaitAsync(Deadline)).ArchiveThreads.Count == threadCount,
                 "Could not seed the archive index.");
             foreach (int pageSize in new[] { 50, 100 })
@@ -191,7 +190,7 @@ internal static class EarlyArchiveChecks
             {
                 // Force the previous 50-row format to be rewritten. A 100-row request must show
                 // those 50 rows before the full cache body or live catalog has finished.
-                ArchiveIndexSession legacy = OpenIndex(profile, lifetime.Token, ArchiveIndexPreviewLimits.DefaultThreadLimit);
+                ArchiveIndexSession legacy = OpenIndex(profile, CancellationToken.None, ArchiveIndexPreviewLimits.DefaultThreadLimit);
                 await legacy.RefreshAsync(force: true).WaitAsync(Deadline);
                 await CheckPrefixAsync(owner, profile, threadCount, 100, ArchiveIndexPreviewLimits.DefaultThreadLimit);
             }

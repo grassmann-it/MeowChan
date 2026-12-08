@@ -55,7 +55,7 @@ public partial class MainWindow
             _session.BooruWatcherQueued -= OnBooruWatcherQueued;
             _session.BooruDownloadsCompleted -= NotifyBackgroundBooruDownloadsCompleted;
             _session.BooruChanged -= OnBooruChanged;
-            _booruAddLifetime.Cancel();
+            if (!_booruAddLifetime.IsCancellationRequested) _booruAddLifetime.Cancel();
         };
     }
 
