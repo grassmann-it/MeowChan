@@ -116,8 +116,10 @@ public partial class DiagnosticsPage
         string? query = this.FindControl<TextBox>("DiagnosticTextFilter")!.Text;
         bool problems = this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked == true;
         bool includeWaiting = this.FindControl<CheckBox>("DiagnosticIncludeWaiting")!.IsChecked == true;
-        DiagnosticEntry[] matching = _entries.Where(entry => DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, problems, includeWaiting)).ToArray();
-        DiagnosticEntry[] visible = matching.Where(entry => entry.Kind != DiagnosticKind.Information).ToArray();
+        DiagnosticEntry[] matching = _entries.Where(entry =>
+            DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, problems, includeWaiting)
+            || (problems && IsStartupErrorEntry(entry) && DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, false, includeWaiting))).ToArray();
+        DiagnosticEntry[] visible = matching.Where(IsPrimaryDiagnosticEntry).ToArray();
         if (!_visibleDiagnostics.SequenceEqual(visible) || _diagnosticGroupLanguage != Texts.Language)
         {
             DiagnosticEntry? current = CurrentDiagnosticLead;
@@ -129,7 +131,7 @@ public partial class DiagnosticsPage
             _visibleDiagnostics = visible;
             RefreshDiagnosticGroups();
         }
-        ApplyPlatformEntries(matching.Where(entry => entry.Kind == DiagnosticKind.Information).ToArray());
+        ApplyPlatformEntries(matching.Where(entry => !IsPrimaryDiagnosticEntry(entry)).ToArray());
         RefreshEmptyState();
     }
 
@@ -164,7 +166,7 @@ public partial class DiagnosticsPage
         WorkspaceEmptyState empty = this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
         empty.IsVisible = _visibleDiagnostics.Count == 0;
         if (!empty.IsVisible) return;
-        bool filtered = _entries.Any(entry => entry.Kind != DiagnosticKind.Information);
+        bool filtered = _entries.Any(IsPrimaryDiagnosticEntry);
         empty.Show(Texts.T(filtered ? "diagnostics.noMatch" : "diagnostics.empty"),
             title: Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.diagnostics.title"));
     }
@@ -262,7 +264,7 @@ public partial class DiagnosticsPage
         TextBlock summary = this.FindControl<TextBlock>("DiagnosticFilterSummary")!;
         summary.IsVisible = ActiveDiagnosticFilterCount > 0 || _visibleDiagnostics.Count > 0;
         summary.Text = summary.IsVisible
-            ? Texts.T("diagnostics.filterCount", _visibleDiagnostics.Count, _entries.Count(entry => entry.Kind != DiagnosticKind.Information), selected.Length)
+            ? Texts.T("diagnostics.filterCount", _visibleDiagnostics.Count, _entries.Count(IsPrimaryDiagnosticEntry), selected.Length)
                 + " · " + Texts.Count("diagnostics.retryableTargets", filteredCount)
             : string.Empty;
     }

@@ -103,9 +103,9 @@ public partial class DiagnosticsPage
         if (frozen == null || _ended) { ContextMenuBuilder.Clear(menu); menu.Close(); return; }
         string unavailable = Texts.T("menu.unavailable.target");
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("nav.diagnostics"));
-        void Add(string id, Action execute, bool available)
+        void Add(string id, Action execute, bool available, bool requireSessionAvailable = true)
         {
-            bool CanExecute() => !_ended && _available && available;
+            bool CanExecute() => !_ended && (!requireSessionAvailable || _available) && available;
             builder.Command(id, execute, CanExecute(), CanExecute() ? null : unavailable,
                 availableWhen: CanExecute, reasonWhen: () => CanExecute() ? null : unavailable);
         }
@@ -123,7 +123,7 @@ public partial class DiagnosticsPage
             AddBatch("diagnostics.retry-selection", selection);
             AddBatch("diagnostics.retry-filtered", filtered);
         }
-        Add("diagnostics.copy", () => _ = CopyFrozenDiagnosticAsync(frozen), _copy != null);
+        Add("diagnostics.copy", () => _ = CopyFrozenDiagnosticAsync(frozen), _copy != null, requireSessionAvailable: false);
         if (frozen.Target is DiagnosticTarget target && frozen.Kind != DiagnosticKind.Storage)
         {
             Add("watch.check", () => _ = RetryFrozenDiagnosticAsync(frozen),
@@ -135,7 +135,7 @@ public partial class DiagnosticsPage
 
     private async Task CopyFrozenDiagnosticAsync(DiagnosticEntry frozen)
     {
-        if (_ended || !_available || _copy == null) return;
+        if (_ended || _copy == null) return;
         int generation = BeginDiagnosticAction();
         ActionContext context = new(ActionContextKind.Diagnostic, frozen.Key);
         try

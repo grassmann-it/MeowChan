@@ -25,9 +25,14 @@ internal enum StatusSegment { Statistics, Diagnostics, Performance }
 public partial class StatusPage : UserControl
 {
     private StatusSegment _segment = StatusSegment.Statistics;
+    private StatusSegment _desiredSegment = StatusSegment.Statistics;
     private bool _selecting;
     private bool _statisticsAvailable = true;
     private bool _performanceAvailable = true;
+    private bool _recoveryFailed;
+    private bool _sessionHasStartupError;
+    private int _diagnosticsPrimaryProblems;
+    private DiagnosticsPage? _diagnosticsPage;
     private bool _ended;
     private (long Active, long Waiting, int Problems)? _counts;
     private IoRates? _rates;
@@ -76,6 +81,9 @@ public partial class StatusPage : UserControl
     internal event Action<string>? CopySummaryRequested;
 
     internal StatusSegment Segment => _segment;
+    internal StatusSegment DesiredSegment => _desiredSegment;
+    internal StatusSegment EffectiveSegment => _segment;
+    internal int DisplayedProblemCount => EffectiveProblemCount();
     internal TabControl Segments => StatusSegments;
     internal TabItem StatisticsTab => StatisticsSegmentTab;
     internal TabItem DiagnosticsTab => DiagnosticsSegmentTab;
@@ -86,13 +94,38 @@ public partial class StatusPage : UserControl
     internal ContentControl PerformanceHost => PerformancePageHost;
     internal string StripText => _strip ?? string.Empty;
 
+    /// <summary>
+    /// Statistics and Performance open from frame 1 during Starting and Ready so users can inspect live metrics during startup;
+    /// on RecoveryFailed, Stopping, Stopped, or closing both stay unavailable and Status falls back to Diagnostics (F2).
+    /// </summary>
+    internal static (bool Statistics, bool Performance) ResolveSegmentAvailability(DesktopSessionState state, bool closing)
+    {
+        bool available = !closing && state is DesktopSessionState.Starting or DesktopSessionState.Ready;
+        return (available, available);
+    }
+
+    /// <summary>Computes the effective segment without overwriting the user's desired segment choice (F5).</summary>
+    internal static StatusSegment ResolveEffectiveSegment(StatusSegment desired, bool statisticsAvailable, bool performanceAvailable) =>
+        (desired == StatusSegment.Statistics && !statisticsAvailable)
+        || (desired == StatusSegment.Performance && !performanceAvailable)
+            ? StatusSegment.Diagnostics
+            : desired;
+
     internal void AttachStatistics(StatisticsPage page)
     {
         page.SetHosted(true); // Status owns the level-one heading and the shared inset.
         StatisticsPageHost.Content = page;
     }
 
-    internal void AttachDiagnostics(DiagnosticsPage page) => DiagnosticsPageHost.Content = page;
+    internal void AttachDiagnostics(DiagnosticsPage page)
+    {
+        if (_diagnosticsPage != null)
+            _diagnosticsPage.PrimaryProblemCountChanged -= OnDiagnosticsPrimaryProblemCountChanged;
+        _diagnosticsPage = page;
+        _diagnosticsPage.PrimaryProblemCountChanged += OnDiagnosticsPrimaryProblemCountChanged;
+        DiagnosticsPageHost.Content = page;
+        OnDiagnosticsPrimaryProblemCountChanged(page.PrimaryProblemCount);
+    }
 
     internal void AttachPerformance(PerformancePage page)
     {
@@ -100,16 +133,67 @@ public partial class StatusPage : UserControl
         PerformancePageHost.Content = page;
     }
 
-    /// <summary>Shows <paramref name="segment"/> without raising <see cref="SegmentRequested"/>.</summary>
+    /// <summary>Shows <paramref name="segment"/> without raising <see cref="SegmentRequested"/>; forced Diagnostics fallback preserves <see cref="DesiredSegment"/>.</summary>
     internal void ShowSegment(StatusSegment segment)
     {
-        _segment = segment;
+        bool isForcedFallback = segment == StatusSegment.Diagnostics && (!_statisticsAvailable || !_performanceAvailable)
+            && _desiredSegment != StatusSegment.Diagnostics;
+        ShowSegment(segment, isForcedFallback ? _desiredSegment : segment);
+    }
+
+    /// <summary>Shows <paramref name="effective"/> while tracking <paramref name="desired"/> separately so fallback never discards the user's choice.</summary>
+    internal void ShowSegment(StatusSegment effective, StatusSegment desired)
+    {
+        _desiredSegment = desired;
+        _segment = effective;
         _selecting = true;
-        try { StatusSegments.SelectedIndex = (int)segment; }
+        try { StatusSegments.SelectedIndex = (int)effective; }
         finally { _selecting = false; }
-        StatisticsPageHost.IsVisible = segment == StatusSegment.Statistics;
-        DiagnosticsPageHost.IsVisible = segment == StatusSegment.Diagnostics;
-        PerformancePageHost.IsVisible = segment == StatusSegment.Performance;
+        StatisticsPageHost.IsVisible = effective == StatusSegment.Statistics;
+        DiagnosticsPageHost.IsVisible = effective == StatusSegment.Diagnostics;
+        PerformancePageHost.IsVisible = effective == StatusSegment.Performance;
+    }
+
+    internal void SetDesiredSegment(StatusSegment desired) => _desiredSegment = desired;
+
+    /// <summary>Updates segment availability and RecoveryFailed tooltip context together.</summary>
+    internal void ApplySegmentAvailability(bool statisticsAvailable, bool performanceAvailable, bool recoveryFailed)
+    {
+        _recoveryFailed = recoveryFailed;
+        SetStatisticsAvailable(statisticsAvailable);
+        SetPerformanceAvailable(performanceAvailable);
+    }
+
+    /// <summary>Ensures a session startup error guarantees a non-zero Diagnostics badge even before all callers count it (F4).</summary>
+    internal void ApplySessionStartupError(bool hasStartupError)
+    {
+        if (_ended || _sessionHasStartupError == hasStartupError) return;
+        int before = EffectiveProblemCount();
+        _sessionHasStartupError = hasStartupError;
+        if (EffectiveProblemCount() != before)
+        {
+            ApplySegmentHeaders();
+            RenderStrip();
+        }
+    }
+
+    private void OnDiagnosticsPrimaryProblemCountChanged(int count)
+    {
+        if (_ended || _diagnosticsPrimaryProblems == count) return;
+        int before = EffectiveProblemCount();
+        _diagnosticsPrimaryProblems = count;
+        if (EffectiveProblemCount() != before)
+        {
+            ApplySegmentHeaders();
+            RenderStrip();
+        }
+    }
+
+    private int EffectiveProblemCount()
+    {
+        int reported = _counts?.Problems ?? 0;
+        int minimum = Math.Max(_diagnosticsPrimaryProblems, _sessionHasStartupError ? 1 : 0);
+        return Math.Max(reported, minimum);
     }
 
     /// <summary>The statistics segment needs a restored session (the hub); before that, as after a failed recovery, only
@@ -133,9 +217,9 @@ public partial class StatusPage : UserControl
     internal void ApplyCounts(long active, long waiting, int problems)
     {
         if (_ended) return;
-        bool problemsChanged = _counts?.Problems != problems;
+        int before = EffectiveProblemCount();
         _counts = (active, waiting, problems);
-        if (problemsChanged) ApplySegmentHeaders();
+        if (EffectiveProblemCount() != before) ApplySegmentHeaders();
         RenderStrip();
     }
 
@@ -159,6 +243,11 @@ public partial class StatusPage : UserControl
     {
         _ended = true;
         Texts.Changed -= OnLanguageChanged;
+        if (_diagnosticsPage != null)
+        {
+            _diagnosticsPage.PrimaryProblemCountChanged -= OnDiagnosticsPrimaryProblemCountChanged;
+            _diagnosticsPage = null;
+        }
     }
 
     /// <summary>The status line: "Active 3 · Waiting 41 · Problems 2", followed by "Down 2.4 MiB/s · Write 1.9 MiB/s" (the header's words) while rates are known.</summary>
@@ -177,7 +266,7 @@ public partial class StatusPage : UserControl
 
     private void RenderStrip()
     {
-        string text = _counts is { } counts ? ComposeStrip(counts.Active, counts.Waiting, counts.Problems, _rates) : string.Empty;
+        string text = _counts is { } counts ? ComposeStrip(counts.Active, counts.Waiting, EffectiveProblemCount(), _rates) : string.Empty;
         if (string.Equals(text, _strip, StringComparison.Ordinal)) return;
         _strip = text;
         string name = Texts.T("workview.pageActions", StatusPageHeader.PageName);
@@ -189,7 +278,9 @@ public partial class StatusPage : UserControl
     // Each tab carries its segment description or the reason the segment is unavailable.
     private void ApplyStatisticsHelp()
     {
-        string reason = Texts.T(_statisticsAvailable ? "stats.subtitle" : "status.statisticsUnavailable");
+        string reason = _statisticsAvailable ? Texts.T("stats.subtitle")
+            : _recoveryFailed ? SettingsStatusEarlyCatalog.T("status.early.statisticsRecoveryUnavailable")
+            : Texts.T("status.statisticsUnavailable");
         ToolTip.SetTip(StatisticsSegmentTab, reason);
         ToolTip.SetShowOnDisabled(StatisticsSegmentTab, true);
         AutomationProperties.SetHelpText(StatisticsSegmentTab, reason);
@@ -197,7 +288,9 @@ public partial class StatusPage : UserControl
 
     private void ApplyPerformanceHelp()
     {
-        string reason = Texts.T(_performanceAvailable ? "perf.subtitle" : "status.performanceUnavailable");
+        string reason = _performanceAvailable ? Texts.T("perf.subtitle")
+            : _recoveryFailed ? SettingsStatusEarlyCatalog.T("status.early.performanceRecoveryUnavailable")
+            : Texts.T("status.performanceUnavailable");
         ToolTip.SetTip(PerformanceSegmentTab, reason);
         ToolTip.SetShowOnDisabled(PerformanceSegmentTab, true);
         AutomationProperties.SetHelpText(PerformanceSegmentTab, reason);
@@ -207,7 +300,7 @@ public partial class StatusPage : UserControl
     {
         _statisticsLabel.Text = Texts.T("nav.statistics");
         AutomationProperties.SetName(StatisticsSegmentTab, _statisticsLabel.Text);
-        int problems = _counts?.Problems ?? 0;
+        int problems = EffectiveProblemCount();
         _diagnosticsLabel.Text = Texts.T("nav.diagnostics");
         _diagnosticsBadgeText.Text = problems.ToString(Texts.Culture);
         _diagnosticsBadge.IsVisible = problems > 0;

@@ -25,12 +25,12 @@ public partial class DiagnosticsPage
     private bool _changingDiagnosticGrid;
     private DataGrid DiagnosticGrid => this.FindControl<DataGrid>("DiagnosticsGrid")!;
     private DiagnosticEntry? CurrentDiagnosticLead => _diagnosticLead is { } lead
-        && (_changingDiagnosticGrid || _refreshingDiagnostics || DiagnosticGroupCollapsed(lead.IsProblem))
+        && (_changingDiagnosticGrid || _refreshingDiagnostics || DiagnosticGroupCollapsed(IsPrimaryProblemEntry(lead)))
         ? lead : DiagnosticGrid.SelectedItem as DiagnosticEntry;
 
     private HashSet<string> DiagnosticSelectionKeys()
     {
-        var selected = _diagnosticSelection.Where(entry => _changingDiagnosticGrid || DiagnosticGroupCollapsed(entry.IsProblem))
+        var selected = _diagnosticSelection.Where(entry => _changingDiagnosticGrid || DiagnosticGroupCollapsed(IsPrimaryProblemEntry(entry)))
             .Concat(DiagnosticGrid.SelectedItems.OfType<DiagnosticEntry>())
             .Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
         if (CurrentDiagnosticLead is { } lead) selected.Add(lead.Key);
@@ -46,7 +46,7 @@ public partial class DiagnosticsPage
 
     private sealed class DiagnosticGroupDescription(IReadOnlyDictionary<bool, DiagnosticRowGroup> groups) : DataGridGroupDescription
     {
-        public override object GroupKeyFromItem(object item, int level, CultureInfo culture) => groups[((DiagnosticEntry)item).IsProblem];
+        public override object GroupKeyFromItem(object item, int level, CultureInfo culture) => groups[IsPrimaryProblemEntry((DiagnosticEntry)item)];
     }
 
     private void InitializeDiagnosticGroups()
@@ -59,10 +59,10 @@ public partial class DiagnosticsPage
     private void RefreshDiagnosticGroups()
     {
         _diagnosticGroupLanguage = Texts.Language;
-        var groups = _visibleDiagnostics.GroupBy(entry => entry.IsProblem).ToDictionary(group => group.Key,
+        var groups = _visibleDiagnostics.GroupBy(IsPrimaryProblemEntry).ToDictionary(group => group.Key,
             group => new DiagnosticRowGroup(group.Key,
                 Texts.T(group.Key ? "diagnostics.groupProblems" : "diagnostics.groupActivity"), group.Count()));
-        DataGridCollectionView view = new(_visibleDiagnostics.OrderByDescending(entry => entry.IsProblem).ToArray());
+        DataGridCollectionView view = new(_visibleDiagnostics.OrderByDescending(IsPrimaryProblemEntry).ToArray());
         view.GroupDescriptions.Add(new DiagnosticGroupDescription(groups));
         _refreshingDiagnostics = true;
         try
@@ -142,9 +142,9 @@ public partial class DiagnosticsPage
     // identity in the page and put only the expanded rows back into the native selection.
     private void RestoreExpandedDiagnosticSelection()
     {
-        DiagnosticEntry[] expanded = _diagnosticSelection.Where(entry => !DiagnosticGroupCollapsed(entry.IsProblem)).ToArray();
+        DiagnosticEntry[] expanded = _diagnosticSelection.Where(entry => !DiagnosticGroupCollapsed(IsPrimaryProblemEntry(entry))).ToArray();
         foreach (DiagnosticEntry hidden in DiagnosticGrid.SelectedItems.OfType<DiagnosticEntry>()
-            .Where(entry => DiagnosticGroupCollapsed(entry.IsProblem)).ToArray())
+            .Where(entry => DiagnosticGroupCollapsed(IsPrimaryProblemEntry(entry))).ToArray())
             DiagnosticGrid.SelectedItems.Remove(hidden);
         DataGridSelection.Select(DiagnosticGrid, expanded, _diagnosticLead);
     }

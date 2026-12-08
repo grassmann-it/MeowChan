@@ -22,6 +22,9 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     private readonly Func<string, Task>? _copy;
     private IReadOnlyList<DiagnosticEntry> _entries = Array.Empty<DiagnosticEntry>();
     private bool _available;
+    private DesktopSessionState _lastSessionState = DesktopSessionState.Starting;
+    private bool _startupCatalogReadable;
+    private bool _startupPluginsReady;
     private bool _refreshingDiagnostics;
     private bool _diagnosticSelectionRemoved;
     private bool _retryBusy;
@@ -76,6 +79,63 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         _canRetry = canRetry;
     }
 
+    /// <summary>Primary problem count including session startup errors (F4).</summary>
+    internal int PrimaryProblemCount { get; private set; }
+    internal event Action<int>? PrimaryProblemCountChanged;
+
+    internal static bool IsStartupErrorEntry(DiagnosticEntry entry) =>
+        string.Equals(entry.Key, "startup", StringComparison.Ordinal);
+
+    internal static bool IsSessionWarningEntry(DiagnosticEntry entry) =>
+        entry.Key.StartsWith("warning:", StringComparison.Ordinal);
+
+    internal static bool IsStartupPhaseEntry(DiagnosticEntry entry) =>
+        string.Equals(entry.Key, "startup:phase", StringComparison.Ordinal);
+
+    internal static bool IsPrimaryDiagnosticEntry(DiagnosticEntry entry) =>
+        entry.Kind != DiagnosticKind.Information
+        || IsStartupErrorEntry(entry)
+        || IsSessionWarningEntry(entry)
+        || IsStartupPhaseEntry(entry);
+
+    internal static bool IsPrimaryProblemEntry(DiagnosticEntry entry) =>
+        entry.IsProblem || IsStartupErrorEntry(entry);
+
+    internal static int CountPrimaryProblems(DiagnosticsSnapshot snapshot) =>
+        snapshot.Entries.Count(IsPrimaryProblemEntry);
+
+    private static DiagnosticEntry BuildStartupPhaseEntry(bool catalogReadable, bool pluginsReady)
+    {
+        string phaseKey = !catalogReadable ? "status.early.phase.catalog"
+            : !pluginsReady ? "status.early.phase.plugins"
+            : "status.early.phase.downloads";
+        string phase = SettingsStatusEarlyCatalog.T(phaseKey);
+        string summary = SettingsStatusEarlyCatalog.T("status.early.diagnosticsPhase", phase);
+        string details = SettingsStatusEarlyCatalog.T("status.early.diagnosticsPhaseDetails", phase);
+        return new DiagnosticEntry("startup:phase", Texts.T("diagnostics.session"), "MeowChan", summary, details, null)
+        {
+            Kind = DiagnosticKind.Information
+        };
+    }
+
+    internal void UpdateStartupPhase(DesktopSessionState state, bool catalogReadable, bool pluginsReady)
+    {
+        if (_ended) return;
+        bool changed = _lastSessionState != state || _startupCatalogReadable != catalogReadable || _startupPluginsReady != pluginsReady;
+        _lastSessionState = state;
+        _startupCatalogReadable = catalogReadable;
+        _startupPluginsReady = pluginsReady;
+        if (!changed && !(state == DesktopSessionState.Starting && !_entries.Any(IsStartupPhaseEntry)))
+            return;
+        DiagnosticEntry[] withoutPhase = _entries.Where(entry => !IsStartupPhaseEntry(entry)).ToArray();
+        _entries = state == DesktopSessionState.Starting
+            ? new[] { BuildStartupPhaseEntry(catalogReadable, pluginsReady) }.Concat(withoutPhase).ToArray()
+            : withoutPhase;
+        RefreshDiagnosticSources();
+        ApplyDiagnosticFilters();
+        RefreshSelection();
+    }
+
     /// <summary>
     /// Shows the current session. <paramref name="snapshot"/> is the snapshot the Status page already took for its status line
     /// (same view, same wait states); without one the page takes its own, so a page used on its own stays complete.
@@ -84,9 +144,19 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     {
         if (_ended) return;
         _available = available;
+        _lastSessionState = view.State;
         _removedTargets.Clear();
         snapshot ??= DiagnosticsSnapshot.From(view, GetTargetWaitStates?.Invoke());
-        _entries = snapshot.Entries.Concat(PlatformDiagnostics.Entries()).ToArray(); // problems first, platform facts last
+        IEnumerable<DiagnosticEntry> sessionEntries = view.State == DesktopSessionState.Starting
+            ? new[] { BuildStartupPhaseEntry(_startupCatalogReadable, _startupPluginsReady) }.Concat(snapshot.Entries)
+            : snapshot.Entries;
+        _entries = sessionEntries.Concat(PlatformDiagnostics.Entries()).ToArray(); // problems first, platform facts last
+        int primaryProblems = CountPrimaryProblems(snapshot);
+        if (PrimaryProblemCount != primaryProblems)
+        {
+            PrimaryProblemCount = primaryProblems;
+            PrimaryProblemCountChanged?.Invoke(primaryProblems);
+        }
         RefreshDiagnosticSources();
         ApplyDiagnosticFilters();
         ApplyStaticLabels();
@@ -192,7 +262,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         AutomationProperties.SetName(this.FindControl<TextBox>("DiagnosticDetails")!,
             selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
         Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
-        copy.IsEnabled = _available && selected != null;
+        copy.IsEnabled = !_ended && _copy != null && selected != null;
         ToolTip.SetShowOnDisabled(copy, true);
         // A removed watch keeps its rows until the next snapshot; its watch actions stay off and say why.
         bool removed = IsRemoved(selected?.Target);
@@ -297,7 +367,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     }
     private async void OnCopyClick(object? sender, RoutedEventArgs e)
     {
-        if (_ended || !_available || Selected is not DiagnosticEntry selected || _copy == null) return;
+        if (_ended || Selected is not DiagnosticEntry selected || _copy == null) return;
         await CopyFrozenDiagnosticAsync(selected);
     }
     private void OnOpenWatchClick(object? sender, RoutedEventArgs e)

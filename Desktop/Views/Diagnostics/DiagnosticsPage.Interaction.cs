@@ -84,7 +84,7 @@ public partial class DiagnosticsPage
         if (CommandBindings.Matches(e, "diagnostics.copy"))
         {
             e.Handled = true;
-            if (!_ended && _available && _copy != null) await CopyFrozenDiagnosticAsync(entry);
+            if (!_ended && _copy != null) await CopyFrozenDiagnosticAsync(entry);
         }
     }
 }
