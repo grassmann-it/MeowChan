@@ -49,6 +49,9 @@ public partial class StatisticsPage : UserControl, IDisposable
         // Keep defaults active here when a saved binding only displaces them in another context.
         _pageKeyContext = KeyContextHost.Install(this, _ => "statistics");
         InitializeComponent();
+        NetworkRatesIcon.Content = CommandBindings.IconFromKey("globe", deferMask: true);
+        DiskRatesIcon.Content = CommandBindings.IconFromKey("hard-drive", deferMask: true);
+        RequestRateIcon.Content = CommandBindings.IconFromKey("activity", deferMask: true);
         NetGraph.FitHistoryToSamples = DiskWriteGraph.FitHistoryToSamples = DiskReadGraph.FitHistoryToSamples = true;
         StatisticsGrid.ItemsSource = _rows;
         StatisticsCompactList.ItemsSource = _rows;
@@ -168,7 +171,8 @@ public partial class StatisticsPage : UserControl, IDisposable
         DiskWriteCaption.Text = Texts.T("stats.header.write");
         string[] rateSamples = ByteUnits.RateWidthSamples(fixedDecimals: false, Texts.Culture.NumberFormat.NumberDecimalSeparator).ToArray();
         NetValue.ReserveTexts = NetUpValue.ReserveTexts = DiskReadValue.ReserveTexts = DiskWriteValue.ReserveTexts = rateSamples;
-        RequestsCaption.Text = Texts.T("stats.metric.requests");
+        RequestsTitle.Text = Texts.T("stats.metric.requests");
+        RequestsCaption.Text = Texts.T("stats.requestsPerSecond");
         NetTitle.Text = Texts.T("stats.metric.net");
         DiskWriteTitle.Text = Texts.T("stats.metric.diskWrite");
         DiskReadTitle.Text = Texts.T("stats.metric.diskRead");
@@ -268,12 +272,6 @@ public partial class StatisticsPage : UserControl, IDisposable
     {
         if (rates is not { } current)
         {
-            // Like the peak column: keep the arranged width of each block when its values fall back to the dash
-            // (e.g. after Reset). Otherwise the narrower dash lets the wrap panel pull Requests up into the first
-            // line and the history and graphs below jump up. Only a shown rate is retained, not the initial dash.
-            if (RequestsValue.Text is { Length: > 0 } shown && shown != "—")
-                foreach (Control block in new Control[] { NetworkRates, DiskRates, RequestRate })
-                    block.MinWidth = Math.Max(block.MinWidth, block.Bounds.Width);
             NetValue.Text = NetUpValue.Text = DiskReadValue.Text = DiskWriteValue.Text = RequestsValue.Text = "\u2014";
             return;
         }
@@ -282,8 +280,12 @@ public partial class StatisticsPage : UserControl, IDisposable
         NetUpValue.Text = ByteUnits.Rate(current.NetUp);
         DiskReadValue.Text = ByteUnits.Rate(current.DiskRead);
         DiskWriteValue.Text = ByteUnits.Rate(current.DiskWrite);
-        RequestsValue.Text = Texts.T("stats.requestsRate", IoStatsDisplay.RequestRate(current.Requests));
+        RequestsValue.Text = IoStatsDisplay.RequestRate(current.Requests);
     }
+
+    // Breakpoints use the width inside the section, so changes in live values never reflow the cards.
+    private void OnCurrentRatesSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        CurrentRates.Columns = e.NewSize.Width switch { >= 1280 => 3, >= 950 => 2, _ => 1 };
 
     // The vertical axis of a graph: the scale at the top and half of it, only while the graph shows traffic (an idle graph has no scale to read).
     private static void ApplyAxis(MeowChan.Desktop.Controls.IoGraph graph, TextBlock top, TextBlock half)

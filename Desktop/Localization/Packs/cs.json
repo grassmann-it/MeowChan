@@ -5761,7 +5761,7 @@
     "stats.header.write": "Zápis",
     "stats.header.read": "Čtení",
     "stats.persistError": "Statistiky se nepodařilo uložit: {0}",
-    "stats.requestsRate": "{0} za sekundu",
+    "stats.requestsPerSecond": "Za sekundu",
     "stats.reset": "Vynulovat",
     "stats.copyTable": "Kopírovat tabulku (TSV)",
     "stats.reset.cancel": "Zrušit",

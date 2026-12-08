@@ -5632,7 +5632,7 @@
     "stats.header.write": "쓰기",
     "stats.header.read": "읽기",
     "stats.persistError": "통계를 저장할 수 없습니다: {0}",
-    "stats.requestsRate": "초당 {0}건",
+    "stats.requestsPerSecond": "초당",
     "stats.reset": "초기화",
     "stats.copyTable": "표 복사 (TSV)",
     "stats.reset.cancel": "취소",

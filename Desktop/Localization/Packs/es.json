@@ -3098,7 +3098,7 @@
     "stats.metric.diskWrite": "Escritura en disco",
     "stats.metric.diskRead": "Lectura de disco",
     "stats.metric.requests": "Solicitudes",
-    "stats.requestsRate": "{0} por segundo",
+    "stats.requestsPerSecond": "Por segundo",
     "stats.history": "Historial, últimos {0} s",
     "stats.peak": "Pico {0}",
     "stats.legend.net": "Descarga de red",

@@ -5632,7 +5632,7 @@
     "stats.header.write": "書き込み",
     "stats.header.read": "読み取り",
     "stats.persistError": "統計を保存できませんでした: {0}",
-    "stats.requestsRate": "毎秒 {0} 件",
+    "stats.requestsPerSecond": "毎秒",
     "stats.reset": "リセット",
     "stats.copyTable": "表をコピー (TSV)",
     "stats.reset.cancel": "キャンセル",

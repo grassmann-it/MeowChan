@@ -24,39 +24,58 @@
 
             <Border wv:WorkViewElement.Id="statistics.now" Classes="workspace-section">
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                    <WrapPanel x:Name="CurrentRates" ItemSpacing="{StaticResource Workspace.Space.24}" LineSpacing="{StaticResource Workspace.Space.8}">
-                        <StackPanel x:Name="NetworkRates" Spacing="{StaticResource Workspace.Space.4}">
-                            <TextBlock x:Name="NetworkRatesTitle" Classes="section-title" />
-                            <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <StackPanel MinWidth="112" Spacing="{StaticResource Workspace.Space.2}">
-                                    <TextBlock x:Name="NetCaption" Classes="muted" />
-                                    <controls:ReservedTextBlock x:Name="NetValue" Classes="stats-value" TextAlignment="Right" />
+                    <UniformGrid x:Name="CurrentRates" Columns="1" SizeChanged="OnCurrentRatesSizeChanged"
+                                 ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.8}">
+                        <Border x:Name="NetworkRates" Classes="workspace-card">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <ContentControl x:Name="NetworkRatesIcon" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="NetworkRatesTitle" Grid.Column="1" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </Grid>
+                                <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Spacing="{StaticResource Workspace.Space.2}">
+                                        <TextBlock x:Name="NetCaption" Classes="workspace-meta" TextAlignment="Left" />
+                                        <controls:ReservedTextBlock x:Name="NetValue" Classes="stats-value" TextAlignment="Left" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
+                                        <TextBlock x:Name="NetUpCaption" Classes="workspace-meta" TextAlignment="Left" />
+                                        <controls:ReservedTextBlock x:Name="NetUpValue" Classes="stats-value" TextAlignment="Left" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="DiskRates" Classes="workspace-card">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <ContentControl x:Name="DiskRatesIcon" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="DiskRatesTitle" Grid.Column="1" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </Grid>
+                                <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Spacing="{StaticResource Workspace.Space.2}">
+                                        <TextBlock x:Name="DiskReadCaption" Classes="workspace-meta" TextAlignment="Left" />
+                                        <controls:ReservedTextBlock x:Name="DiskReadValue" Classes="stats-value" TextAlignment="Left" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
+                                        <TextBlock x:Name="DiskWriteCaption" Classes="workspace-meta" TextAlignment="Left" />
+                                        <controls:ReservedTextBlock x:Name="DiskWriteValue" Classes="stats-value" TextAlignment="Left" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="RequestRate" Classes="workspace-card">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <ContentControl x:Name="RequestRateIcon" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="RequestsTitle" Grid.Column="1" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </Grid>
+                                <StackPanel Spacing="{StaticResource Workspace.Space.2}">
+                                    <TextBlock x:Name="RequestsCaption" Classes="workspace-meta" TextAlignment="Left" />
+                                    <TextBlock x:Name="RequestsValue" Classes="stats-value" TextAlignment="Left" TextWrapping="Wrap" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" MinWidth="112" Spacing="{StaticResource Workspace.Space.2}">
-                                    <TextBlock x:Name="NetUpCaption" Classes="muted" />
-                                    <controls:ReservedTextBlock x:Name="NetUpValue" Classes="stats-value" TextAlignment="Right" />
-                                </StackPanel>
-                            </Grid>
-                        </StackPanel>
-                        <StackPanel x:Name="DiskRates" Spacing="{StaticResource Workspace.Space.4}">
-                            <TextBlock x:Name="DiskRatesTitle" Classes="section-title" />
-                            <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <StackPanel MinWidth="112" Spacing="{StaticResource Workspace.Space.2}">
-                                    <TextBlock x:Name="DiskReadCaption" Classes="muted" />
-                                    <controls:ReservedTextBlock x:Name="DiskReadValue" Classes="stats-value" TextAlignment="Right" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" MinWidth="112" Spacing="{StaticResource Workspace.Space.2}">
-                                    <TextBlock x:Name="DiskWriteCaption" Classes="muted" />
-                                    <controls:ReservedTextBlock x:Name="DiskWriteValue" Classes="stats-value" TextAlignment="Right" />
-                                </StackPanel>
-                            </Grid>
-                        </StackPanel>
-                        <StackPanel x:Name="RequestRate" Spacing="{StaticResource Workspace.Space.4}">
-                            <TextBlock x:Name="RequestsCaption" Classes="section-title" />
-                            <TextBlock x:Name="RequestsValue" Classes="stats-value" />
-                        </StackPanel>
-                    </WrapPanel>
-                    <Grid wv:WorkViewElement.Id="statistics.history" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+                    <Grid x:Name="HistoryBar" wv:WorkViewElement.Id="statistics.history" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="HistoryTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <!-- Work views: Reset is destructive and rare, so Barebones and Simple keep it under More. It sits in the history bar, left of the numbers: the right edge is for Back and Close. -->
                         <desktop:ActionToolBar x:Name="StatisticsActions" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
@@ -84,7 +103,7 @@
                         </desktop:ActionToolBar>
                         <!-- Apply retains this column's measured width on reset, without keeping an invisible peak value in the accessibility tree. -->
                         <Grid x:Name="PeakSlot" Grid.Column="2" IsHitTestVisible="False" VerticalAlignment="Center">
-                            <TextBlock x:Name="PeakText" Classes="muted stats-num" />
+                            <TextBlock x:Name="PeakText" Classes="workspace-meta stats-num" VerticalAlignment="Center" />
                         </Grid>
                     </Grid>
                     <StackPanel Spacing="{StaticResource Workspace.Space.8}">
@@ -94,8 +113,8 @@
                                     <Path Data="M 0,11 L 0,3 L 24,3 L 24,11 Z" Fill="{DynamicResource Workspace.Stats.NetworkSurface}" />
                                     <Path Data="M 0,3 L 24,3" Stroke="{DynamicResource Workspace.Stats.Network}" StrokeThickness="1.5" />
                                 </Panel>
-                                <TextBlock x:Name="NetTitle" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="NetScale" Grid.Column="2" Classes="muted stats-num" />
+                                <TextBlock x:Name="NetTitle" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <TextBlock x:Name="NetScale" Grid.Column="2" Classes="workspace-meta stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <!-- Every graph has the same axes: the scale at the top and half way on the left, the time span underneath. -->
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
@@ -123,8 +142,8 @@
                                     <Path Data="M 0,11 L 0,3 L 24,3 L 24,11 Z" Fill="{DynamicResource Workspace.Stats.DiskSurface}" />
                                     <Path Data="M 0,3 L 24,3" Stroke="{DynamicResource Workspace.Stats.Disk}" StrokeThickness="1.5" />
                                 </Panel>
-                                <TextBlock x:Name="DiskWriteTitle" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="DiskWriteScale" Grid.Column="2" Classes="muted stats-num" />
+                                <TextBlock x:Name="DiskWriteTitle" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <TextBlock x:Name="DiskWriteScale" Grid.Column="2" Classes="workspace-meta stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <!-- Every graph has the same axes: the scale at the top and half way on the left, the time span underneath. -->
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
@@ -147,8 +166,8 @@
                                     <Path Data="M 0,11 L 0,3 L 24,3 L 24,11 Z" Fill="{DynamicResource Workspace.Stats.ReadSurface}" />
                                     <Path Data="M 0,3 L 24,3" Stroke="{DynamicResource Workspace.Stats.Read}" StrokeThickness="1.5" />
                                 </Panel>
-                                <TextBlock x:Name="DiskReadTitle" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="DiskReadScale" Grid.Column="2" Classes="muted stats-num" />
+                                <TextBlock x:Name="DiskReadTitle" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <TextBlock x:Name="DiskReadScale" Grid.Column="2" Classes="workspace-meta stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <!-- Every graph has the same axes: the scale at the top and half way on the left, the time span underneath. -->
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
