@@ -8504,6 +8504,15 @@
     "settings.platform.systemAccent.source.macos": "as configurações do sistema do macOS",
     "settings.platform.systemAccent.source.portal": "as configurações da área de trabalho (portal)",
     "settings.platform.systemFont": "Usar a fonte do sistema",
-    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans."
+    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans.",
+    "profile.startup.loadingSettings": "Carregando configurações…",
+    "profile.startup.preparingSession": "Preparando a sessão…",
+    "startup.splash.support": "Apoiar o desenvolvimento",
+    "startup.splash.hint.toolbars": "Novo na 1.2.0: clique com o botão direito em uma barra para personalizar e fixar ações.",
+    "startup.splash.hint.themes": "Novo na 1.2.0: Estúdio de temas, importação de temas e material da janela opcional.",
+    "startup.splash.hint.dragDrop": "Novo na 1.2.0: arraste links, arquivos e pastas diretamente para o MeowChan.",
+    "startup.splash.hint.markDelete": "Novo na 1.2.0: marque arquivos salvos para exclusão e revise tudo depois.",
+    "startup.splash.hint.whatsNew": "Dica: abra Sobre → Novidades desta versão para ler as notas de lançamento offline.",
+    "startup.splash.hint.notifications": "Novo na 1.2.0: notificações em segundo plano com horário silencioso em Configurações."
   }
 }

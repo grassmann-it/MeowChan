@@ -9,6 +9,7 @@ using Ursa.Themes.Semi;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Theming;
 using MeowChan.Persistence;
 using Serilog;
 using System;
@@ -148,7 +149,7 @@ public partial class App : Application
             bool shown = false;
             try
             {
-                DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory, startup: startup);
+                DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory, startup: startup, applyProcessAppearance: true);
                 await ShowPreparedMainWindowAsync(desktop, progress, host, startup, allowStartInTray: true);
                 shown = true;
             }
@@ -173,19 +174,23 @@ public partial class App : Application
     }
 
     internal static async Task<DesktopSessionHost> OpenSessionAtStartupAsync(ProfileCopyWindow progress,
-        Func<string> resolveProfile, Action<string, long>? inspectProgress = null, DesktopStartup? startup = null)
+        Func<string> resolveProfile, Action<string, long>? inspectProgress = null, DesktopStartup? startup = null,
+        bool applyProcessAppearance = false)
     {
-        var (profile, language) = await progress.RunAsync((_, token) =>
+        var (profile, appearance) = await progress.RunAsync((_, token) =>
         {
             using var elapsed = startup?.Measure("profile-resolve");
             token.ThrowIfCancellationRequested();
             string path = resolveProfile();
-            return (path, ReadStartupProfileLanguage(path));
+            return (path, ReadStartupProfileAppearance(path));
         }, static _ => ValueTask.CompletedTask);
-        Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
+        Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(appearance.Language, CultureInfo.CurrentUICulture));
+        progress.SetMascotMode(appearance.MascotMode);
+        if (applyProcessAppearance) ApplyStartupProcessAppearance(profile, appearance);
         progress.SetCheckingTitle(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)));
 
         bool needsCopy = await CheckProfileCopyAtStartupAsync(progress, profile, startup);
+        using IDisposable? phaseObserver = startup is null ? null : progress.ObserveStartup(startup);
         return await progress.RunAsync((report, token) =>
         {
             Action<string, long>? onProgress = inspectProgress;
@@ -225,6 +230,7 @@ public partial class App : Application
     {
         try
         {
+            progress.SetMascotMode(host.Config.MascotMode);
             progress.BeginShellHandoff();
             // Let the progress window commit its new text and composited indicator before UI-bound construction.
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
@@ -256,19 +262,44 @@ public partial class App : Application
         finally { startup.ReleaseHandoff(shown); }
     }
 
-    private static string? ReadStartupProfileLanguage(string profile)
+    private static StartupAppearance ReadStartupProfileAppearance(string profile)
     {
         try
         {
             string working = ProfileUpgrade.WorkingDirectoryFor(profile);
             ProfileSnapshot.CheckProfileEntry(working);
-            return Directory.Exists(working) ? Config.ReadStartupLanguage(working) : null;
+            return Directory.Exists(working) ? Config.ReadStartupAppearance(working) : StartupAppearance.Empty;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or ArgumentException or NotSupportedException or InvalidOperationException)
         {
-            Log.Debug(error, "Could not read the language before opening the profile.");
-            return null;
+            Log.Debug(error, "Could not read startup appearance before opening the profile.");
+            return StartupAppearance.Empty;
+        }
+    }
+
+    private static void ApplyStartupProcessAppearance(string profile, StartupAppearance appearance)
+    {
+        if (Application.Current is not App app) return;
+        bool followSystemAccent = appearance.FollowSystemAccent && !ThemePreference.IsFixedPalette(appearance.Theme);
+        bool canApplyOverrides = StartupSplashPresentation.CanPreApplyThemeOverrides(appearance.ThemeOverrides);
+        if (canApplyOverrides || followSystemAccent)
+            ThemeRuntime.ApplyOverrides(canApplyOverrides ? appearance.ThemeOverrides : ThemeColorOverrides.Empty, followSystemAccent);
+        if (appearance.Theme is { } theme)
+            app.RequestedThemeVariant = ThemePreference.Variant(theme);
+        if (string.Equals(appearance.MascotMode, Config.MascotModeCustom, StringComparison.Ordinal))
+        {
+            try
+            {
+                string working = ProfileUpgrade.WorkingDirectoryFor(profile);
+                ProfileSnapshot.CheckProfileEntry(working);
+                if (Directory.Exists(working)) MascotStore.Bind(working, Config.MascotModeCustom);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                or ArgumentException or NotSupportedException or InvalidOperationException)
+            {
+                Log.Debug(error, "Could not bind custom mascot before opening the profile.");
+            }
         }
     }
 
@@ -329,10 +360,13 @@ public partial class App : Application
                 try
                 {
                     await CheckProfileCopyAtStartupAsync(progress, profile, startup);
-                    adopted = await progress.RunAsync((report, token) => new DesktopSessionHost(profile,
-                        readOnlyStartupSource: folderSession.Source, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token,
-                        acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins, startup: startup),
-                        static host => host.DisposeAsync());
+                    using (progress.ObserveStartup(startup))
+                    {
+                        adopted = await progress.RunAsync((report, token) => new DesktopSessionHost(profile,
+                            readOnlyStartupSource: folderSession.Source, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token,
+                            acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins, startup: startup),
+                            static host => host.DisposeAsync());
+                    }
                     await ShowPreparedMainWindowAsync(desktop, progress, adopted, startup, allowStartInTray: false);
                     shown = true;
                 }

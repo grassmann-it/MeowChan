@@ -8577,6 +8577,15 @@
     "settings.platform.systemAccent.source.macos": "systémových nastavení macOS",
     "settings.platform.systemAccent.source.portal": "nastavení plochy (portál)",
     "settings.platform.systemFont": "Použít systémové písmo",
-    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans."
+    "settings.platform.systemFont.hint": "Používá písmo rozhraní vašeho systému místo přibaleného Inter. Inter zůstává jako záloha pro chybějící znaky; čtecí text zůstává v Noto Sans.",
+    "profile.startup.loadingSettings": "Načítá se nastavení…",
+    "profile.startup.preparingSession": "Připravuje se relace…",
+    "startup.splash.support": "Podpořit vývoj",
+    "startup.splash.hint.toolbars": "Novinka v 1.2.0: Kliknutím pravým tlačítkem upravíte a připnete akce na liště.",
+    "startup.splash.hint.themes": "Novinka v 1.2.0: Studio motivů, import motivů a volitelný materiál okna.",
+    "startup.splash.hint.dragDrop": "Novinka v 1.2.0: Přetáhněte odkazy, soubory a složky přímo do MeowChan.",
+    "startup.splash.hint.markDelete": "Novinka v 1.2.0: Označte uložené soubory ke smazání a zkontrolujte je později.",
+    "startup.splash.hint.whatsNew": "Tip: V nabídce O aplikaci → Co je nového najdete poznámky k vydání offline.",
+    "startup.splash.hint.notifications": "Novinka v 1.2.0: Oznámení na pozadí s volitelnými hodinami klidu v Nastavení."
   }
 }

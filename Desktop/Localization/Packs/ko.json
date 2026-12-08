@@ -8356,6 +8356,15 @@
     "settings.platform.systemAccent.source.portal": "데스크톱 설정(포털)",
     "settings.platform.systemFont": "시스템 글꼴 사용",
     "settings.platform.systemFont.hint": "함께 제공되는 Inter 대신 시스템의 인터페이스 글꼴을 사용합니다. 없는 글자는 Inter로 대체하며, 읽기 텍스트는 Noto Sans를 유지합니다.",
-    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개"
+    "booru.tabs.watchersSummary": "{0} · 전체 {1}개, 활성 {2}개",
+    "profile.startup.loadingSettings": "설정을 불러오고 있습니다…",
+    "profile.startup.preparingSession": "세션을 준비하고 있습니다…",
+    "startup.splash.support": "개발 후원하기",
+    "startup.splash.hint.toolbars": "1.2.0 새 기능: 도구 모음을 우클릭해 동작을 배치하고 고정할 수 있습니다.",
+    "startup.splash.hint.themes": "1.2.0 새 기능: 테마 스튜디오, 테마 가져오기, 선택적 창 재질을 지원합니다.",
+    "startup.splash.hint.dragDrop": "1.2.0 새 기능: 링크, 파일, 폴더를 MeowChan으로 바로 끌어다 놓을 수 있습니다.",
+    "startup.splash.hint.markDelete": "1.2.0 새 기능: 저장된 파일에 삭제 예정 표시를 남기고 나중에 검토할 수 있습니다.",
+    "startup.splash.hint.whatsNew": "팁: 정보 → 이 버전의 새로운 기능에서 오프라인 릴리스 노트를 볼 수 있습니다.",
+    "startup.splash.hint.notifications": "1.2.0 새 기능: 설정에서 방해 금지 시간이 있는 백그라운드 알림을 켤 수 있습니다."
   }
 }

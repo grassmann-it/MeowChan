@@ -41,6 +41,8 @@ public partial class AboutWindow : Window
     private WindowMaterialPresentation? _windowMaterial;
     // The photographer's and the business name are proper names: never translated.
     internal const string PhotoCreditName = "Alexander Huxel · Webentwicklung Huxel";
+    // Shared donation destination used in AboutWindow and the startup dialog.
+    internal const string DonationUrl = "https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ";
 
     public AboutWindow() : this(null) { }
 

@@ -8356,6 +8356,15 @@
     "settings.platform.systemAccent.source.portal": "デスクトップの設定（ポータル）",
     "settings.platform.systemFont": "システムフォントを使う",
     "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。",
-    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}"
+    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}",
+    "profile.startup.loadingSettings": "設定を読み込んでいます…",
+    "profile.startup.preparingSession": "セッションを準備しています…",
+    "startup.splash.support": "開発を支援する",
+    "startup.splash.hint.toolbars": "1.2.0の新機能: ツールバーを右クリックして操作の配置や固定をカスタマイズできます。",
+    "startup.splash.hint.themes": "1.2.0の新機能: テーマスタジオ、テーマのインポート、ウィンドウの素材に対応しました。",
+    "startup.splash.hint.dragDrop": "1.2.0の新機能: リンク・ファイル・フォルダーをMeowChanへ直接ドラッグ＆ドロップできます。",
+    "startup.splash.hint.markDelete": "1.2.0の新機能: 保存済みファイルに削除予定マークを付けて後から確認できます。",
+    "startup.splash.hint.whatsNew": "ヒント: 情報 → このバージョンの新機能から変更履歴をオフラインで読めます。",
+    "startup.splash.hint.notifications": "1.2.0の新機能: 設定から通知の静音時間付きバックグラウンド通知を利用できます。"
   }
 }

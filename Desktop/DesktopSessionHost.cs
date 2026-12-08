@@ -199,6 +199,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             HiddenMemoryTrim.RegisterDatabaseTrim(_databaseTrimCallback);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "lease");
             _profileStartupAdmission = _profileLease.Admission.EnterStartupWriter(upgradeCancellation);
+            startup?.ReportPhase("profile.startup.loadingSettings");
             Config = global::MeowChan.Config.LoadConfig(_profileLease.ProfileDirectory, _profileLease);
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
@@ -211,6 +212,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             _confirmedConfig = Config.Clone();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "config-done");
+            startup?.ReportPhase("profile.startup.preparingSession");
             ExportHistory = new ExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             CollectionExportHistory = new CollectionExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             _content = new ThreadContentRuntime(_profileLease.ProfileDirectory, _profileLease);
