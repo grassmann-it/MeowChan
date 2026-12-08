@@ -7280,6 +7280,8 @@
     "settings.limits.mediaPanelWidth.hint": "Šířka panelu médií vedle mřížky na stránce Média. Dá se změnit i tažením okraje panelu.",
     "settings.limits.mediaPanelMinimumPageWidth": "Skrýt panel médií pod touto šířkou stránky (DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "Užší stránka Média zobrazí jen mřížku; panel se vrátí, jakmile bude stránka opět dost široká. Vaše volba v nabídce Rozvržení zůstane zachována.",
+    "settings.limits.mediaPanelThumbnailWait": "Postranní panel médií: čekání na první náhled (ms)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "Maximální čekání při otevření médií. Hodnota 0 čekání vypne. Výchozí hodnota {0} ms, rozsah {1}–{2} ms.",
     "media.layout.panel.collapsed": "Skryto, dokud je stránka užší než {0} DIP. Vaše volba zůstane zachována.",
     "command.thread.show-in-media": "Zobrazit v Médiích",
     "command.thread.tag-media": "Označit všechna média štítky…",

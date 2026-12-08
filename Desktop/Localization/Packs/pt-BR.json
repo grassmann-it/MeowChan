@@ -7218,6 +7218,8 @@
     "settings.limits.mediaPanelWidth.hint": "Largura da barra lateral de mídia ao lado da grade da página Mídia. Também pode ser alterada arrastando a borda da barra lateral.",
     "settings.limits.mediaPanelMinimumPageWidth": "Ocultar a barra lateral de mídia abaixo desta largura de página (DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "Uma página Mídia mais estreita mostra só a grade; a barra lateral volta assim que a página estiver larga o suficiente de novo. Sua escolha no menu Layout é mantida.",
+    "settings.limits.mediaPanelThumbnailWait": "Barra lateral de mídia: espera pela primeira miniatura (ms)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "Espera máxima ao abrir Mídia. O valor 0 desativa a espera. Padrão: {0} ms. Intervalo: {1}–{2} ms.",
     "media.layout.panel.collapsed": "Oculto enquanto a página for mais estreita que {0} DIP. Sua escolha é mantida.",
     "command.thread.show-in-media": "Mostrar em Mídia",
     "command.thread.tag-media": "Marcar todas as mídias com tags…",

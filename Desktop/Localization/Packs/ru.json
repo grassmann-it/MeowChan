@@ -7259,6 +7259,8 @@
     "settings.limits.mediaPanelWidth.hint": "Ширина боковой панели медиа рядом с сеткой на странице «Медиа». Её можно менять и перетаскиванием края панели.",
     "settings.limits.mediaPanelMinimumPageWidth": "Скрывать боковую панель медиа, если ширина страницы меньше (DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "На более узкой странице «Медиа» видна только сетка; панель вернётся, как только ширины снова будет достаточно. Ваш выбор в меню «Раскладка» сохраняется.",
+    "settings.limits.mediaPanelThumbnailWait": "Боковая панель медиа: ожидание первой миниатюры (мс)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "Максимальное ожидание при открытии раздела «Медиа». Значение 0 отключает ожидание. По умолчанию {0} мс, диапазон {1}–{2} мс.",
     "media.layout.panel.collapsed": "Скрыта, пока страница уже {0} DIP. Ваш выбор сохраняется.",
     "command.thread.show-in-media": "Показать в разделе «Медиа»",
     "command.thread.tag-media": "Назначить теги всем медиафайлам…",

@@ -7094,6 +7094,8 @@
     "settings.limits.mediaPanelWidth.hint": "メディアページでグリッドの横に表示されるメディアサイドバーの幅です。サイドバーの端をドラッグしても変更できます。",
     "settings.limits.mediaPanelMinimumPageWidth": "ページ幅がこの値未満ならメディアサイドバーを隠す（DIP）",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "メディアページが狭いときはグリッドだけを表示し、十分な幅に戻るとサイドバーも戻ります。レイアウトメニューでの選択は保持されます。",
+    "settings.limits.mediaPanelThumbnailWait": "メディアサイドバー：最初のサムネイルを待つ時間（ms）",
+    "settings.limits.mediaPanelThumbnailWaitHint": "メディアを開くときの最大待機時間です。0 で待機を無効にします。既定値は {0} ms、範囲は {1}～{2} ms です。",
     "media.layout.panel.collapsed": "ページの幅が {0} DIP 未満の間は非表示です。選択は保持されます。",
     "command.thread.show-in-media": "メディアで表示",
     "command.thread.tag-media": "すべてのメディアにタグを付ける…",

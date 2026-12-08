@@ -3,7 +3,7 @@ namespace MeowChan.Desktop.Localization;
 /// <summary>
 /// Texts of the Media page's media panel (a large medium beside the grid, the reader's media sidebar in the Media page; in English, as in the
 /// reader, it is the "media sidebar", in German the "Medienleiste": one word per thing): its layout rows,
-/// the header and empty state, the switch, the drag handle and the two settings (width, page width below which it hides).
+/// the header and empty state, the switch, the drag handle and the settings.
 /// </summary>
 internal static class MediaPanelCatalog
 {
@@ -24,5 +24,7 @@ internal static class MediaPanelCatalog
         ("settings.limits.mediaPanelWidth.hint", "Width of the media sidebar beside the grid on the Media page. You can also change it by dragging the sidebar's edge.", "Breite der Medienleiste neben dem Raster auf der Medienseite. Du kannst sie auch ändern, indem du den Rand der Leiste ziehst."),
         ("settings.limits.mediaPanelMinimumPageWidth", "Hide the media sidebar below this page width (DIP)", "Medienleiste unter dieser Seitenbreite ausblenden (DIP)"),
         ("settings.limits.mediaPanelMinimumPageWidth.hint", "A narrower Media page shows only the grid; the sidebar returns as soon as the page is wide enough again. Your choice in the Layout menu stays.", "Eine schmalere Medienseite zeigt nur das Raster; die Leiste kommt zurück, sobald die Seite wieder breit genug ist. Deine Wahl im Layout-Menü bleibt erhalten."),
+        ("settings.limits.mediaPanelThumbnailWait", "Media sidebar: wait for the first thumbnail (ms)", "Medienleiste: auf die erste Vorschau warten (ms)"),
+        ("settings.limits.mediaPanelThumbnailWaitHint", "Maximum wait when opening Media. 0 disables the wait. Default {0} ms, range {1}–{2} ms.", "Längste Wartezeit beim Öffnen von Medien. 0 deaktiviert das Warten. Standard {0} ms, Bereich {1}–{2} ms."),
     };
 }

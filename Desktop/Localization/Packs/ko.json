@@ -7094,6 +7094,8 @@
     "settings.limits.mediaPanelWidth.hint": "미디어 페이지에서 그리드 옆 미디어 사이드바의 너비입니다. 사이드바의 가장자리를 끌어서도 바꿀 수 있습니다.",
     "settings.limits.mediaPanelMinimumPageWidth": "페이지 너비가 이보다 좁으면 미디어 사이드바 숨기기(DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "미디어 페이지가 좁으면 그리드만 표시하며, 다시 충분히 넓어지면 사이드바가 돌아옵니다. 레이아웃 메뉴에서 고른 설정은 그대로 유지됩니다.",
+    "settings.limits.mediaPanelThumbnailWait": "미디어 사이드바: 첫 미리보기 대기 시간(ms)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "미디어를 열 때의 최대 대기 시간입니다. 0이면 대기하지 않습니다. 기본값은 {0}ms, 범위는 {1}~{2}ms입니다.",
     "media.layout.panel.collapsed": "페이지 너비가 {0}dip보다 좁은 동안 숨겨집니다. 선택은 그대로 유지됩니다.",
     "command.thread.show-in-media": "미디어에서 보기",
     "command.thread.tag-media": "모든 미디어에 태그 지정…",

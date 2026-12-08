@@ -7218,6 +7218,8 @@
     "settings.limits.mediaPanelWidth.hint": "Larghezza della barra laterale dei media accanto alla griglia della pagina Media. Si cambia anche trascinando il bordo della barra laterale.",
     "settings.limits.mediaPanelMinimumPageWidth": "Nascondi la barra laterale dei media sotto questa larghezza della pagina (DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "Una pagina Media più stretta mostra solo la griglia; la barra laterale torna appena la pagina è di nuovo abbastanza larga. La tua scelta nel menu Layout resta salvata.",
+    "settings.limits.mediaPanelThumbnailWait": "Barra laterale dei media: attesa della prima miniatura (ms)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "Attesa massima all’apertura di Media. Il valore 0 disattiva l’attesa. Valore predefinito: {0} ms. Intervallo: {1}–{2} ms.",
     "media.layout.panel.collapsed": "Nascosto finché la pagina è più stretta di {0} DIP. La tua scelta resta salvata.",
     "command.thread.show-in-media": "Mostra in Media",
     "command.thread.tag-media": "Aggiungi tag a tutti i file multimediali…",

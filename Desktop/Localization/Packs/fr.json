@@ -7212,6 +7212,8 @@
     "settings.limits.mediaPanelWidth.hint": "Largeur du panneau des médias à côté de la grille de la page Médias. Elle se règle aussi en faisant glisser le bord du panneau.",
     "settings.limits.mediaPanelMinimumPageWidth": "Masquer le panneau des médias sous cette largeur de page (DIP)",
     "settings.limits.mediaPanelMinimumPageWidth.hint": "Une page Médias plus étroite n’affiche que la grille ; le panneau revient dès que la page est de nouveau assez large. Votre choix dans le menu Disposition est conservé.",
+    "settings.limits.mediaPanelThumbnailWait": "Panneau des médias : attente de la première vignette (ms)",
+    "settings.limits.mediaPanelThumbnailWaitHint": "Attente maximale à l’ouverture de Médias. La valeur 0 désactive l’attente. Valeur par défaut : {0} ms. Plage : {1}–{2} ms.",
     "media.layout.panel.collapsed": "Masqué tant que la page est plus étroite que {0} DIP. Votre choix est conservé.",
     "command.thread.show-in-media": "Afficher dans Médias",
     "command.thread.tag-media": "Étiqueter tous les médias…",
