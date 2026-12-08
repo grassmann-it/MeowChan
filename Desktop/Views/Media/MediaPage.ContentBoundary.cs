@@ -72,6 +72,7 @@ namespace MeowChan
             _contentProfile = profile;
             _booruMenuCatalog = null;
             _stampBoundaryVersion++;
+            RevokeProviderOccurrences();
             if (_providerEntries > 0)
             {
                 _presentIndex = null;
@@ -87,7 +88,6 @@ namespace MeowChan
             }
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
-            if (_occurrences is { HasProviderEntries: true }) _occurrences.Close();
             if (_activeAlbumDialog?.HasOnlyLocalDraft != true) _albumLifetime?.Cancel();
             DismissStampAsk();
             _mediaStampWrite?.Cancel();

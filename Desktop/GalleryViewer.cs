@@ -2173,6 +2173,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         { RequestShortcutHelp(); e.Handled = true; return; }
         if (_helpOpen) return;
         if (IsFavoriteConfirmOpen) { RouteFavoriteConfirmKey(e); return; }
+        if (_focusWalk && e is { Key: Key.Tab, KeyModifiers: KeyModifiers.Shift }
+            && _decisionRow?.FavoriteButton.IsFocused == true && _close.IsEffectivelyVisible && _close.IsEffectivelyEnabled
+            && _close.Focus(NavigationMethod.Tab, e.KeyModifiers))
+        { e.Handled = true; return; }
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsGalleryShortcutInput(e) && TryDismissTagScope())
         { e.Handled = true; return; }
         // The Menu key and Shift+F10 open the same media menu as a right-click, for the medium shown now.

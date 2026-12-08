@@ -42,7 +42,7 @@ internal static class RateAndTagWindowFixture
         RunMediaPage((window, page, _) => test(window, page), duplicateBytes: false);
 
     internal static void RunMediaPage(Func<MainWindow, MediaPage, DesktopSessionHost, Task> test,
-        bool duplicateBytes, WorkView workView = WorkView.Advanced) =>
+        bool duplicateBytes, WorkView workView = WorkView.Advanced, double width = 1440) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -64,7 +64,7 @@ internal static class RateAndTagWindowFixture
 
                 await using DesktopSessionHost session = new(profile.Path, Array.Empty<IImageBoard>(),
                     updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
-                await using MainWindow window = new(session) { Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass } };
+                await using MainWindow window = new(session) { Width = width, Height = 900, Classes = { MotionPolicy.OffClass } };
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 await window.StartupTimingRestoreTask;

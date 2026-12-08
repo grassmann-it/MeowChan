@@ -1,6 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -53,7 +53,7 @@ public sealed class MediaSingleFileTagScopeTests
             static void Click(Button button)
             {
                 Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
-                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Click(button);
             }
             static void TagShortcut(Control origin)
             {
@@ -105,18 +105,28 @@ public sealed class MediaSingleFileTagScopeTests
                     Button more = SidePanelDesignTests.ById<Button>(page, "MediaSelectionMore");
                     Assert.True(more.IsEffectivelyVisible && more.Focus());
                     MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
-                    flyout.ShowAt(more);
+                    Click(more);
                     Assert.True(flyout.IsOpen);
                     PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, more);
-                    MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(), item => Equals(item.Tag, selectionTagId));
+                    MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(),
+                        item => AutomationProperties.GetAutomationId(item) == toolbarTag.Name);
                     Assert.True(item.IsEnabled && item.Command!.CanExecute(item.CommandParameter));
-                    flyout.Hide();
-                    item.Command!.Execute(item.CommandParameter);
+                    ContextGestures.Click(item);
                 }
-                else Click(toolbarTag);
+                else
+                {
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        window.UpdateLayout();
+                        return toolbarTag.IsEffectivelyVisible && toolbarTag.IsEffectivelyEnabled;
+                    }, "the inline selection tag action");
+                    Click(toolbarTag);
+                }
             }
 
-            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null }, "the tag editor");
+            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is
+                { IsOpen: true, Surface: { IsEffectivelyVisible: true, Bounds.Width: > 0, Session.Ready: true } },
+                "the tag editor with its loaded write target");
             QuickTagPopover popover = QuickTagPopover.Current!;
             QuickTagSurface surface = popover.Surface!;
             Assert.Equal(filtered ? 1 : 2, surface.Session.Target.Coverage().Total);
@@ -148,5 +158,6 @@ public sealed class MediaSingleFileTagScopeTests
             Assert.Equal(filtered ? 1 : 2, after.MediaAssignments.Count);
             Assert.Empty(after.ThreadAssignments);
             Assert.Empty(after.LocalAssignments);
-        }, duplicateBytes: true, workView: action == "selection-overflow" ? WorkView.Barebones : WorkView.Advanced);
+        }, duplicateBytes: true, workView: action == "selection-overflow" ? WorkView.Barebones : WorkView.Advanced,
+            width: action is "advanced" or "selection" ? 1920 : 1440);
 }

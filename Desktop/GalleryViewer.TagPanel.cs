@@ -549,7 +549,11 @@ internal sealed partial class GalleryViewer
                 }
                 break;
             case TagKeyAction.Rating:
-                if (_ratingAvailable || _decisionRow?.View.Available == true) RequestRating(decision.Stars == 0 ? null : decision.Stars);
+                int? rating = decision.Stars == 0 ? null : decision.Stars;
+                if (_detailsPending && _decisionRow?.View.Available == true)
+                    OpenActions.Start(() => RateAfterDetailsRefreshAsync(rating), "gallery.tagging.rating");
+                else if (_ratingAvailable || _decisionRow?.View.Available == true)
+                    RequestRating(rating);
                 break;
             case TagKeyAction.Playback:
                 ToggleTaggingPlayback();
@@ -566,6 +570,26 @@ internal sealed partial class GalleryViewer
         }
         e.Handled = true;
         return true;
+    }
+
+    private async Task RateAfterDetailsRefreshAsync(int? rating)
+    {
+        // A rating write refreshes metadata for the same entry. Keep a second key pressed during
+        // that refresh bound to the original entry and marks, like a decision made before paging.
+        if (_entry is not { } entry || _tagController is not { } controller || !ReferenceEquals(controller.Entry, entry)) return;
+        int request = MediaRequestGeneration;
+        GalleryEntry[] targets = controller.DecisionTargets().ToArray();
+        bool Current() => !_terminalRetirement && !_metadataSuspended && request == MediaRequestGeneration
+            && ReferenceEquals(entry, _entry) && ReferenceEquals(controller, _tagController);
+        while (_detailsPending && Current())
+        {
+            Task reading = MediaDetailsTask;
+            await reading;
+            if (_detailsPending && ReferenceEquals(reading, MediaDetailsTask)) return;
+        }
+        if (Current() && _decisionRow?.View.Available == true && AllowsMedia?.Invoke(entry) != false
+            && targets.SequenceEqual(controller.DecisionTargets()))
+            RequestRating(rating);
     }
 
     // The button and the effective shortcut toggle the section independently of which field has focus.

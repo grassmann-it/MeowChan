@@ -25,6 +25,15 @@ public sealed partial class MediaPage
     internal Window? OccurrencesWindow => _occurrences;
     internal string? OccurrenceProfileDirectory { get; set; }
 
+    private void RevokeProviderOccurrences()
+    {
+        if (_occurrences is not { HasProviderEntries: true } window) return;
+        _occurrences = null;
+        window.Content = null;
+        window.Title = string.Empty;
+        window.Close();
+    }
+
     /// <summary>Opens (or replaces) the list of every occurrence of the tile's bytes.</summary>
     internal void ShowOccurrences(MediaLibraryTile tile)
     {
