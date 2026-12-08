@@ -9,5 +9,6 @@ internal sealed partial class DesktopSessionHost
     private BooruSearchMemoryStore? _booruSearchMemory;
     internal BooruSearchMemoryStore GetBooruSearchMemoryStore() => _booruSearchMemory ??= new(_profileLease,
         Config.GetEffectiveBooruSearchMemoryLimits);
-    internal BooruSearchTabStore CreateBooruSearchTabStore() => new(_profileLease, _logger);
+    internal BooruSearchTabStore CreateBooruSearchTabStore() =>
+        Plugins?.CreateBooruSearchTabStore(_profileLease) ?? new(_profileLease, _logger);
 }

@@ -358,14 +358,19 @@ internal sealed class BooruSearchTabs
     {
         // HTTP freshness governs Philomena results. Save the user's tab and query without serializing the response.
         bool persistResults = view.ProviderId != DerpibooruRules.SourceId;
-        BooruSearchTabRow[]? rows = persistResults ? view.Rows.Select(row => new BooruSearchTabRow(row.Post.Post,
+        // Catalog claims can authorize or redact the result. Only the source observation
+        // itself establishes the anonymous metadata that may survive another session.
+        BooruSearchTabRow[]? rows = persistResults ? view.Rows.Select(row => new BooruSearchTabRow(
+            view.AccountIndependent == true ? row.Post.ObservedPost : row.Post.Post,
             row.Preview == BooruPreviewState.Ready && row.PreviewBytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } bytes
                 ? bytes : null)).Concat(view.HiddenPosts.Select(BooruSearchTabRow.ForKey))
             .Take(resultLimit).ToArray() : null;
-        return new(view.ProviderId, view.InstanceId, view.ExecutedPostIdentity?.PostId, view.ExecutedQuery, view.Page,
+        BooruSearchTabTarget target = new(view.ProviderId, view.InstanceId, view.ExecutedPostIdentity?.PostId, view.ExecutedQuery, view.Page,
             view.Mode, CaptureDraft(view), view.IsEnd, persistResults && view.Status == BooruSearchStatus.Empty, rows,
             view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, persistResults ? view.LastResultPage : null,
-            AIBooruGeneralOnly: view.AIBooruGeneralOnly);
+            AIBooruGeneralOnly: view.AIBooruGeneralOnly, AccountIndependent: rows is { Length: > 0 } && view.AccountIndependent == true);
+        // A saved tab can outlive the account, its host generation and the OS keyring.
+        return view.AccountIndependent == false ? target.RedactCachedRows((_, _) => false) : target;
     }
 
     internal void RestoreTargets(BooruSearchTabState state, int tabLimit = Config.BooruSavedTabsMaximum,
@@ -395,11 +400,16 @@ internal sealed class BooruSearchTabs
             };
             _slots.Add(slot);
         }
-        // Import inactive rows first so the open page has first claim on the remaining byte budget.
-        foreach (Slot slot in _slots.Where((_, index) => index != state.ActiveIndex).Append(_slots[state.ActiveIndex]))
+        for (int index = 0; index < _slots.Count; index++)
         {
+            Slot slot = _slots[index];
             if (slot.SavedTarget is { } target)
-                slot.SavedTarget = _search.ParkSavedPreviewBodies(_search.RemoveInvalidCachedRows(target, source));
+            {
+                target = _search.RemoveInvalidCachedRows(target, source);
+                // The displayed page owns its bytes even if the session preview cache is disabled.
+                slot.SavedTarget = index == state.ActiveIndex && _search.CanDisplaySavedTarget(target)
+                    ? target : _search.ParkSavedPreviewBodies(target);
+            }
             if (!slot.IsDeferred) Materialize(slot);
         }
         Activate(_slots[state.ActiveIndex]);

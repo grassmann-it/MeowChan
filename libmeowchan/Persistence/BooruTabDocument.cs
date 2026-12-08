@@ -12,12 +12,13 @@ namespace MeowChan.Persistence;
 /// <summary>Projects every supported on-disk tab format onto the same typed draft boundary.</summary>
 internal static class BooruTabDocument
 {
-    internal const int Version = 3;
+    internal const int Version = 4;
     internal const int MaximumTabs = 33;
     internal const int DefaultPages = 5;
     internal const string FileName = "booru-search-tabs.json";
     internal const string TitlesFileName = "booru-tab-titles.json";
     internal const string AIBooruGeneralOnlyMember = "aiBooruGeneralOnly";
+    internal const string AccountIndependentMember = "accountIndependent";
     internal const int MaximumFileBytes = 16 * 1024 * 1024;
     internal const int MaximumTitlesBytes = 64 * 1024;
 
@@ -35,7 +36,7 @@ internal static class BooruTabDocument
 
     private static readonly string[] TargetMembers = ["sourceId", "instanceId", "postId", "query", "page", "mode", "isEnd",
         "empty", "rows", "maximumPage", "postsPerPage", "lastResultPage", "customTitle", "isSafebooru", "input", "draft",
-        AIBooruGeneralOnlyMember];
+        AIBooruGeneralOnlyMember, AccountIndependentMember];
 
     internal static JsonObject Parse(string text) => JsonNode.Parse(text, documentOptions: DocumentOptions) as JsonObject
         ?? throw InvalidDocument();
@@ -52,7 +53,7 @@ internal static class BooruTabDocument
             throw new InvalidDataException($"The profile file '{FileName}' uses unsupported format {(version > Version ? version : scopedVersion)}.");
 
         JsonObject state;
-        if (version is 2 or Version)
+        if (version is 2 or 3 or Version)
         {
             CheckMembers(root, "version", "state");
             state = root["state"] as JsonObject ?? throw InvalidDocument();
@@ -70,8 +71,9 @@ internal static class BooruTabDocument
             || state["startDraft"] is not null && (tabs.Count != 1 || tabs[0] is not null))
             throw InvalidDocument();
         bool changed = version != Version;
-        changed |= NormalizeTarget(state["startDraft"], legacy: version != Version, start: true);
-        foreach (JsonNode? tab in tabs) changed |= NormalizeTarget(tab, legacy: version != Version);
+        bool legacyDraft = version is not (3 or Version);
+        changed |= NormalizeTarget(state["startDraft"], legacy: legacyDraft, start: true);
+        foreach (JsonNode? tab in tabs) changed |= NormalizeTarget(tab, legacy: legacyDraft);
         if (changed) root["version"] = Version;
         return changed;
     }
@@ -264,6 +266,7 @@ internal static class BooruTabDocument
         string instance = String(target, "instanceId") ?? BooruPostKey.DefaultInstance;
         string? executedPost = String(target, "postId");
         string? executedQuery = String(target, "query");
+        _ = Boolean(target, AccountIndependentMember);
         if (!BooruPostKey.IsValidScope(source, instance)
             || !target.ContainsKey("query") || !target.ContainsKey("postId")
             || executedPost is not null && !new BooruPostKey(source, instance, executedPost).IsValid

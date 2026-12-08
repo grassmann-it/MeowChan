@@ -68,10 +68,10 @@ public sealed class BooruSearchService
         => SearchAsync(worker, sourceId, userQuery, page, SearchLimit, cancellationToken);
 
     internal async Task<BooruSearchResult> SearchAsync(IPluginWorkerClient worker, string sourceId,
-        string userQuery, int page, int limit, CancellationToken cancellationToken)
+        string userQuery, int page, int limit, CancellationToken cancellationToken, Action<bool>? accountAccess = null)
     {
         using BooruSearchScope scope = OpenScope();
-        return await SearchCoreAsync(worker, sourceId, userQuery, page, limit, null, scope, cancellationToken).ConfigureAwait(false);
+        return await SearchCoreAsync(worker, sourceId, userQuery, page, limit, null, scope, cancellationToken, accountAccess).ConfigureAwait(false);
     }
 
     /// <summary>One validated page inside a caller-owned scope; the page shares the scope's send and time budget.</summary>
@@ -103,7 +103,8 @@ public sealed class BooruSearchService
     }
 
     private async Task<BooruSearchResult> SearchCoreAsync(IPluginWorkerClient worker, string sourceId,
-        string userQuery, int page, int limit, string? beforePostId, BooruSearchScope scope, CancellationToken cancellationToken)
+        string userQuery, int page, int limit, string? beforePostId, BooruSearchScope scope, CancellationToken cancellationToken,
+        Action<bool>? accountAccess = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (!TryGetSource(sourceId, out SourceDescription? source, out FailureDetail? sourceFailure))
@@ -164,6 +165,7 @@ public sealed class BooruSearchService
             if (operation.BooruCall!.Account?.IsCurrent() == false) throw new BooruAccountChangedException();
             if (resultIssues.Count != 0) return new BooruSearchFailure(sourceId, PublicFailure(resultIssues[0]));
             acceptedPage = (result as BooruSearchSnapshot)?.Page;
+            accountAccess?.Invoke(operation.BooruCall.Account?.CanAttempt == true);
             // Keep the user's canonical query in tab and watcher state. The wire query was checked above.
             return acceptedPage is not null && request.Query != providerQuery
                 ? new BooruSearchSnapshot(acceptedPage with { Query = providerQuery }) : result;
@@ -210,8 +212,11 @@ public sealed class BooruSearchService
         }
     }
 
-    public async Task<BooruPostResult> ReadPostAsync(IPluginWorkerClient worker, BooruPostId post,
-        CancellationToken cancellationToken = default)
+    public Task<BooruPostResult> ReadPostAsync(IPluginWorkerClient worker, BooruPostId post,
+        CancellationToken cancellationToken = default) => ReadPostAsync(worker, post, cancellationToken, accountAccess: null);
+
+    internal async Task<BooruPostResult> ReadPostAsync(IPluginWorkerClient worker, BooruPostId post,
+        CancellationToken cancellationToken, Action<bool>? accountAccess)
     {
         if (post is null)
             return new BooruPostFailure(new BooruPostId(string.Empty, string.Empty), new FailureDetail("invalid_post", InvalidPostIdMessage));
@@ -246,6 +251,7 @@ public sealed class BooruSearchService
             cancellationToken.ThrowIfCancellationRequested();
             if (PostJobEnd(job, post) is BooruPostResult validationEnd) return validationEnd;
             if (operation.BooruCall!.Account?.IsCurrent() == false) throw new BooruAccountChangedException();
+            if (resultIssues.Count == 0) accountAccess?.Invoke(operation.BooruCall.Account?.CanAttempt == true);
             return resultIssues.Count == 0 ? result : new BooruPostFailure(post, PublicFailure(resultIssues[0]));
         }
         catch (BooruAccountRequiredException)

@@ -175,6 +175,7 @@ internal sealed partial class BooruWorkbenchView
             _galleryPreviewTarget = null;
             return;
         }
+        RecordSavedTabVisibility(row, _gallery.Picture == BooruGalleryPicture.Preview);
         RequestPanelPreview(ref _galleryPreviewTarget, result.Revision, row);
     }
 

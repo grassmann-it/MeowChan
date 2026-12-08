@@ -17,6 +17,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -83,6 +84,10 @@ internal sealed partial class BooruWorkbenchView
     private bool _watchersOpen;
     private bool _syncingTabs;
     private bool _selectNewTab;
+    private long _savedTabTrace;
+    private BooruResultRevision? _savedTabRevision;
+    private HashSet<BooruPostKey>? _savedTabImages;
+    private bool _savedTabTileSeen;
 
     /// <summary>The setting that limits the total number of search tabs (read at each use); the default without a host.</summary>
     internal Func<int>? SearchTabsLimit { get; set; }
@@ -104,7 +109,40 @@ internal sealed partial class BooruWorkbenchView
         _selectNewTab = true;
         try { SearchTabs.RestoreTargets(state, tabLimit, resultLimit, _model.Services.Source); }
         finally { _selectNewTab = false; }
+        if (_savedTabTrace != 0)
+        {
+            BooruSearchView restored = _model.Search.View;
+            _savedTabRevision = restored.ResultRevision;
+            PerformanceDiagnostics.Record("booru.tabs.preview.file", request: _savedTabTrace,
+                value: restored.Rows.Count(row => row.FromSavedPreview && row.PreviewBytes is not null));
+        }
         Render(force: true);
+    }
+
+    internal void TrackSavedTabRestore(long trace)
+    {
+        _savedTabTrace = trace;
+        bool recorded = false;
+        ThumbnailViewport.TrackWindow(this, shown =>
+        {
+            if (!shown || recorded) return;
+            recorded = true;
+            PerformanceDiagnostics.Record("booru.tabs.page.shown", request: trace);
+        });
+    }
+
+    private void RecordSavedTabVisibility(BooruResultRowView row, bool hasImage)
+    {
+        if (_savedTabRevision is not { } revision || revision != _model.Search.View.ResultRevision
+            || !PerformanceDiagnostics.Enabled || !IsCurrentSearchSurface()) return;
+        if (!_savedTabTileSeen)
+        {
+            _savedTabTileSeen = true;
+            PerformanceDiagnostics.Record("booru.tabs.tile.visible", request: _savedTabTrace);
+        }
+        if (hasImage && (_savedTabImages ??= []).Add(row.Post.Identity))
+            PerformanceDiagnostics.Record("booru.tabs.preview.visible", row.FromSavedPreview ? "file" : "loaded",
+                request: _savedTabTrace, value: _savedTabImages.Count);
     }
 
     private void InitializeSearchTabs()

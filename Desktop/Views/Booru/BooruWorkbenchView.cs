@@ -1589,7 +1589,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             if (preview.IsInViewport == visible) return;
             preview.IsInViewport = visible;
-            if (visible) ResumeResultPreview(preview);
+            if (visible)
+            {
+                if (preview.Row is { } currentRow) RecordSavedTabVisibility(currentRow, preview.Image.Source is not null);
+                ResumeResultPreview(preview);
+            }
             else if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current == preview)
                 _visiblePreviewAttempts.Remove(row.Post.Identity);
         }, resumeAfterInput: true);
@@ -1739,6 +1743,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         preview.Placeholder.Text = bitmap is not null ? null : BooruText.PreviewPlaceholder(state);
         preview.Frame.Child = bitmap is null && preview.Presentation.Treatment != BooruPreviewTreatment.Hide
             ? preview.PlaceholderHost : preview.Presentation;
+        if (preview.IsInViewport && preview.Row is { } row) RecordSavedTabVisibility(row, bitmap is not null);
     }
 
     private void WithdrawResultPreview(ResultPreview preview)

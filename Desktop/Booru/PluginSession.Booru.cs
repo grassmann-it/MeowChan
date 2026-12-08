@@ -31,6 +31,7 @@ internal sealed partial class PluginSession
     private readonly Dictionary<string, (long Revision, TaskCompletionSource Ended)> _booruSiteGenerations = new(StringComparer.Ordinal);
     private BooruProviderBinding? _booru;
     private BooruAccountBinding? _booruAccounts;
+    private Func<Task>? _redactSavedTabAccountsAsync;
     private readonly Dictionary<string, BooruAccountManagement> _booruAccountEntries = new(StringComparer.Ordinal);
 
     internal BooruAccountBinding? LocalBooruAccounts => _booruAccounts;
@@ -48,6 +49,7 @@ internal sealed partial class PluginSession
     internal void ConfigureBooruAccounts(ProfileLease lease, Func<IBooruSecretStore>? secretStoreFactory = null)
     {
         _booruAccounts = new BooruAccountBinding(lease, secretStoreFactory?.Invoke() ?? NativeBooruSecretStore.Create());
+        _redactSavedTabAccountsAsync = () => RedactSavedTabAccountsAsync(lease);
         _booruAccounts.SelectionChanged += OnBooruAccessChanged;
     }
 
@@ -57,6 +59,29 @@ internal sealed partial class PluginSession
         BooruProviderBinding[] bindings;
         lock (_state) bindings = [.. _booruSources.Values];
         foreach (BooruProviderBinding binding in bindings) binding.RaiseAccessChanged();
+    }
+
+    private Task RedactSavedTabAccountsAsync(ProfileLease lease) => Task.Run(() =>
+    {
+        // Also process tabs on disk if no Booru page has been opened. A queued page save uses the
+        // same evidence requirement, so it cannot put the old rows back after revocation.
+        try { _ = CreateBooruSearchTabStore(lease).Read(migrateLegacy: false); }
+        catch (Exception error) when (BooruSearchTabStore.IsStoreError(error))
+        {
+            _logger.Warning("Could not redact unverified local Booru search tabs after an account change");
+        }
+    });
+
+    internal BooruSearchTabStore CreateBooruSearchTabStore(ProfileLease lease)
+    {
+        IReadOnlyDictionary<string, BooruProviderBinding> sources = BooruSources;
+        return new(lease, _logger, target =>
+        {
+            if (!sources.TryGetValue(target.Source, out BooruProviderBinding? binding)) return true;
+            BooruAccountOperations operation = target.PostId is null ? BooruAccountOperations.Search : BooruAccountOperations.ReadPost;
+            return binding.Source.Account is { Access: BooruAccountAccess.Optional or BooruAccountAccess.Required } account
+                && account.Operations.HasFlag(operation);
+        });
     }
 
     /// <summary>The Danbooru binding, when an active plugin declares the Danbooru post-search source; otherwise null.</summary>
@@ -125,7 +150,10 @@ internal sealed partial class PluginSession
             _booruSources[source.SourceId] = binding;
             if (_booruAccounts is { } accounts && source.Account is { } descriptor
                 && CreateBooruAccountScope(pluginId, activation.Active?.ExecutionRevision, source) is { } scope)
-                _booruAccountEntries[source.SourceId] = new(source, descriptor, scope, accounts, services);
+                _booruAccountEntries[source.SourceId] = new(source, descriptor, scope, accounts, services)
+                {
+                    RedactSavedRowsAsync = _redactSavedTabAccountsAsync
+                };
             if (ChanSiteSwitches.HasBooruSwitch(source.SourceId))
                 _booruSiteGenerations.Add(source.SourceId, (0, new(TaskCreationOptions.RunContinuationsAsynchronously)));
             if (danbooru) _booru = binding;
