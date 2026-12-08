@@ -21,7 +21,7 @@
             <!-- Text hierarchy and hairline roles derived from primary text (8% subtle, 14% strong). -->
             <SolidColorBrush x:Key="Workspace.TextRole.Primary">#ECECEE</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.TextRole.Secondary">#A9A9B2</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.TextRole.Tertiary">#74747D</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Tertiary">#9E9EA8</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.Line.Subtle">#14ECECEE</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.Line.Strong">#24ECECEE</SolidColorBrush>
         </ResourceDictionary>
@@ -41,7 +41,7 @@
             <!-- Text hierarchy and hairline roles derived from primary text (8% subtle, 14% strong). -->
             <SolidColorBrush x:Key="Workspace.TextRole.Primary">#1D1C1A</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.TextRole.Secondary">#5C5A55</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.TextRole.Tertiary">#8A8780</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Tertiary">#62605A</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.Line.Subtle">#141D1C1A</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.Line.Strong">#241D1C1A</SolidColorBrush>
         </ResourceDictionary>

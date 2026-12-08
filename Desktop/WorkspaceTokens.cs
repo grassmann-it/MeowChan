@@ -32,6 +32,59 @@ internal static class WorkspaceTokens
     internal const string IconTextGap = DesignTokenKeys.LayoutSpaceIconText;
     internal const string IconTextGapCompact = "Workspace.Layout.Space.IconText.Compact";
 
+    // Semantic Light/Dark brush keys for shared and area-package consumers (r36-lightmode-core).
+    internal const string ChipFill = "Workspace.ChipFill";
+    internal const string ChipHoverFill = "Workspace.ChipHoverFill";
+    internal const string ChipSelectedFill = "Workspace.ChipSelectedFill";
+    internal const string ChipForeground = "Workspace.ChipForeground";
+    internal const string ChipMutedForeground = "Workspace.ChipMutedForeground";
+    internal const string OverlayScrim = "Workspace.OverlayScrim";
+    internal const string MediaOverlayScrim = "Workspace.MediaOverlayScrim";
+    internal const string MediaOverlayScrimHover = "Workspace.MediaOverlayScrimHover";
+    internal const string MediaOverlayScrimPressed = "Workspace.MediaOverlayScrimPressed";
+    internal const string OnMediaOverlayScrim = "Workspace.OnMediaOverlayScrim";
+    internal const string MediaOverlayBorder = "Workspace.MediaOverlayBorder";
+    internal const string AccentButtonBackground = "Workspace.AccentButtonBackground";
+    internal const string AccentButtonHoverBackground = "Workspace.AccentButtonHoverBackground";
+    internal const string AccentButtonPressedBackground = "Workspace.AccentButtonPressedBackground";
+    internal const string AccentButtonForeground = "Workspace.AccentButtonForeground";
+    internal const string AccentButtonBorder = "Workspace.AccentButtonBorder";
+    internal const string Divider = "Workspace.Divider";
+    internal const string DividerStrong = "Workspace.DividerStrong";
+    internal const string SubtleText = "Workspace.SubtleText";
+    internal const string FocusRing = "Workspace.FocusRing";
+    internal const string SelectionSurface = "Workspace.SelectionSurface";
+    internal const string SelectionBorder = "Workspace.SelectionBorder";
+    internal const string SelectionForeground = "Workspace.SelectionForeground";
+    internal const string TextSelectionBackground = "Workspace.TextSelectionBackground";
+    internal const string TextSelectionForeground = "Workspace.TextSelectionForeground";
+    internal const string StatusWatchingBackground = "Workspace.Status.Watching.Background";
+    internal const string StatusWatchingForeground = "Workspace.Status.Watching.Foreground";
+    internal const string StatusWatchingBorder = "Workspace.Status.Watching.Border";
+    internal const string StatusPausedBackground = "Workspace.Status.Paused.Background";
+    internal const string StatusPausedForeground = "Workspace.Status.Paused.Foreground";
+    internal const string StatusPausedBorder = "Workspace.Status.Paused.Border";
+    internal const string StatusErrorBackground = "Workspace.Status.Error.Background";
+    internal const string StatusErrorForeground = "Workspace.Status.Error.Foreground";
+    internal const string StatusErrorBorder = "Workspace.Status.Error.Border";
+    internal const string StatusSuccessBackground = "Workspace.Status.Success.Background";
+    internal const string StatusSuccessForeground = "Workspace.Status.Success.Foreground";
+    internal const string StatusSuccessBorder = "Workspace.Status.Success.Border";
+    internal const string StatusNeutralBackground = "Workspace.Status.Neutral.Background";
+    internal const string StatusNeutralForeground = "Workspace.Status.Neutral.Foreground";
+    internal const string StatusNeutralBorder = "Workspace.Status.Neutral.Border";
+    internal const string LoadingPlaceholder = "Workspace.LoadingPlaceholder";
+    internal const string LoadingShimmerHighlight = "Workspace.LoadingShimmerHighlight";
+    internal const string EmptyStateIcon = "Workspace.EmptyStateIcon";
+    internal const string EmptyStateText = "Workspace.EmptyStateText";
+    internal const string StatsNetwork = "Workspace.Stats.Network";
+    internal const string StatsNetworkSurface = "Workspace.Stats.NetworkSurface";
+    internal const string StatsWarning = "Workspace.Stats.Warning";
+    internal const string StatsError = "Workspace.Stats.Error";
+    internal const string StatsSuccess = "Workspace.Stats.Success";
+    internal const string StatsGuide = "Workspace.Stats.Guide";
+    internal const string StatsBaseline = "Workspace.Stats.Baseline";
+
     internal static double Space(int dip) =>
         Application.Current?.TryGetResource("Workspace.Space." + dip, null, out object? value) == true && value is double spacing
             ? spacing

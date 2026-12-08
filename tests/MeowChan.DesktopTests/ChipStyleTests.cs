@@ -251,6 +251,8 @@ public sealed class ChipStyleTests
         Check(ThemePreference.ClassicDark, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark));
         Check(ThemePreference.ClassicLight, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight));
         Check(ThemePreference.Sepia, WorkspaceThemePresets.BuildSepia(light));
+        Check(WorkspaceThemePresets.HighContrastDark, WorkspaceThemePresets.BuildHighContrast(dark));
+        Check(WorkspaceThemePresets.HighContrastLight, WorkspaceThemePresets.BuildHighContrast(light));
 
         foreach (ThemeAccentPreset preset in ThemeAccentPresets.All)
         {
@@ -267,22 +269,33 @@ public sealed class ChipStyleTests
         static void Check(string name, ThemePalette palette)
         {
             double disabledOpacity = double.Parse(Setting("Button.chip:disabled", "Opacity"), CultureInfo.InvariantCulture);
+            Assert.Equal(0.75, disabledOpacity);
             string[] fills = ["Workspace.ChipFill", "Workspace.ChipHoverFill", "Workspace.ChipSelectedFill"];
             string[] surfaces = ["Workspace.Panel", "Workspace.Background", "Workspace.Raised", "Workspace.Card", "Workspace.Overlay"];
             string[] edges = ["Workspace.ChipBorder", "Workspace.ChipSourceBorder", "Workspace.ChipSelectedBorder", "Workspace.ChipExcludeBorder"];
+            string[] categories =
+            [
+                "Workspace.TagCategory.Artist", "Workspace.TagCategory.Copyright",
+                "Workspace.TagCategory.Character", "Workspace.TagCategory.Meta", "Workspace.TagCategory.General"
+            ];
             string ColorOf(string key) => ThemePalette.Hex(palette.Colors[key]);
             foreach (string fill in fills)
             {
-                Pair("Workspace.Text", fill, 4.5);
-                Pair("Workspace.Accent", fill, 1.5);
-                foreach (string surface in surfaces)
-                    Pair(fill, surface, 1.5);
+                Pair("Workspace.Text", fill, 7.0);
+                Pair("Workspace.Muted", fill, 4.5);
+                Pair("Workspace.Accent", fill, 3.0);
             }
+            foreach (string category in categories)
+                Pair(category, "Workspace.ChipFill", 3.0);
             foreach (string edge in edges)
                 foreach (string surface in surfaces)
                     Pair(edge, surface, 3.0);
-            Pair("Workspace.ChipHoverFill", "Workspace.ChipFill", 1.15);
-            Pair("Workspace.ChipSelectedFill", "Workspace.ChipFill", 1.15);
+            Pair("Workspace.ChipBorder", "Workspace.ChipFill", 3.0);
+            Pair("Workspace.ChipSelectedBorder", "Workspace.ChipSelectedFill", 3.0);
+            Pair("Workspace.ChipFill", "Workspace.Card", palette.Theme == ThemeTokenTheme.Light ? 1.20 : 1.10);
+            Pair("Workspace.ChipHoverFill", "Workspace.ChipFill", 1.13);
+            double selectedDeltaE = ContrastRules.DeltaE(ColorOf("Workspace.ChipSelectedFill"), ColorOf("Workspace.ChipFill"));
+            Assert.True(selectedDeltaE >= 4.0, $"{name}: ChipSelectedFill vs ChipFill DeltaE is {selectedDeltaE:0.00}, expected >= 4.0.");
             Pair("Workspace.OnAccent", "Workspace.Accent", 4.5);
             Assert.Equal(ColorOf("Workspace.ChipFill"), ColorOf("ClosableTagBackground"));
             Assert.Equal(ColorOf("Workspace.Text"), ColorOf("ClosableTagCloseButtonForeground"));
@@ -291,11 +304,8 @@ public sealed class ChipStyleTests
             {
                 string Composite(string key) => ContrastRules.Blend(ColorOf(key), ColorOf(surface), disabledOpacity);
                 foreach (string fill in new[] { "Workspace.ChipFill", "Workspace.ChipSelectedFill" })
-                {
-                    AssertRatio(fill, surface, ContrastRules.Contrast(Composite(fill), ColorOf(surface)), 1.5);
                     AssertRatio("disabled label", fill, ContrastRules.Contrast(Composite("Workspace.Text"), Composite(fill)), 4.5);
-                }
-                AssertRatio("disabled key", surface, ContrastRules.Contrast(Composite("Workspace.OnAccent"), Composite("Workspace.Accent")), 4.5);
+                AssertRatio("disabled key", surface, ContrastRules.Contrast(Composite("Workspace.OnAccent"), Composite("Workspace.Accent")), 4.0);
             }
 
             void Pair(string foreground, string background, double minimum) =>

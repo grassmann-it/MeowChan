@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using Ursa.Controls;
 
 namespace MeowChan.Desktop.Controls;
@@ -109,6 +110,7 @@ internal sealed class TileLoadingSkeleton : Border
     {
         MotionPolicy.Changed += OnMotionPolicyChanged;
         ActualThemeVariantChanged += OnThemeVariantChanged;
+        ThemeRuntime.Applied += OnThemeApplied;
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged += OnTopLevelClassesChanged;
@@ -119,6 +121,7 @@ internal sealed class TileLoadingSkeleton : Border
         Unwatch();
         MotionPolicy.Changed -= OnMotionPolicyChanged;
         ActualThemeVariantChanged -= OnThemeVariantChanged;
+        ThemeRuntime.Applied -= OnThemeApplied;
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged -= OnTopLevelClassesChanged;
         _topLevel = null;
@@ -137,6 +140,8 @@ internal sealed class TileLoadingSkeleton : Border
     private void OnTopLevelClassesChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncShimmerState();
 
     private void OnThemeVariantChanged(object? sender, EventArgs e) => ApplyThemeColors();
+
+    private void OnThemeApplied() => ApplyThemeColors();
 
     private void OnSharedTick()
     {
@@ -230,10 +235,12 @@ internal sealed class TileLoadingSkeleton : Border
     private void ApplyThemeColors()
     {
         if (!_shimmerConfigured) return;
-        if (this.TryFindResource("Workspace.Raised", ActualThemeVariant, out object? baseResource)
+        if ((this.TryFindResource(WorkspaceTokens.LoadingPlaceholder, ActualThemeVariant, out object? baseResource)
+                || this.TryFindResource("Workspace.Raised", ActualThemeVariant, out baseResource))
             && baseResource is ISolidColorBrush baseSolid)
             Shimmer.SetBaseColor(this, baseSolid.Color);
-        if (this.TryFindResource("Workspace.Hover", ActualThemeVariant, out object? highlightResource)
+        if ((this.TryFindResource(WorkspaceTokens.LoadingShimmerHighlight, ActualThemeVariant, out object? highlightResource)
+                || this.TryFindResource("Workspace.Hover", ActualThemeVariant, out highlightResource))
             && highlightResource is ISolidColorBrush highlightSolid)
             Shimmer.SetHighlightColor(this, highlightSolid.Color);
     }

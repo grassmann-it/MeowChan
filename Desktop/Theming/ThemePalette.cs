@@ -67,11 +67,13 @@ internal sealed class ThemePalette
     /// <summary>The Dark disabled outline: the interactive outline mixed half-way into the panel (sRGB).</summary>
     internal const double DisabledOutlineMix = 0.5;
     private const double SegmentPressedMix = 0.08;
-    private const double DarkChipFillMix = 0.27;
-    private const double DarkChipHoverMix = 0.35;
-    private const double LightChipFillMix = 0.34;
-    private const double LightChipHoverMix = 0.42;
-    private const double ChipSelectedTint = 0.16;
+    // Light/Dark chip fills keep crisp readability (AAA text, AA muted & tag-category marks) while remaining distinct from cards.
+    private const double DarkChipFillMix = 0.08;
+    private const double DarkChipHoverMix = 0.135;
+    private const double LightChipFillMix = 0.06;
+    private const double LightChipHoverMix = 0.13;
+    private const double DarkTagChipMix = 0.14;
+    private const double LightTagChipMix = 0.10;
     private const byte MediaBarAlpha = 0xE6;
 
     private static readonly ThemeVariationRule PrimaryPressedRule =
@@ -86,12 +88,13 @@ internal sealed class ThemePalette
 
     private static ThemeVariationRule ChipFillRule(ThemeTokenVariation variation, double amount) =>
         new(variation, ["Workspace.Panel", "Workspace.Text"], seed => ChipFill(seed, amount),
-            "Panel mixed toward Text for a visible chip fill");
+            "Panel mixed toward Text for a subtle readable chip fill");
 
-    private static ThemeVariationRule ChipSelectedFillRule(double amount) =>
-        new(ThemeTokenVariation.ChipSelectedFill, ["Workspace.Panel", "Workspace.Text", "Workspace.ChipSelectedBorder"],
-            seed => Mix(seed("Workspace.ChipSelectedBorder"), ChipFill(seed, amount), ChipSelectedTint),
-            "ChipFill mixed 16 % toward ChipSelectedBorder");
+    private static ThemeVariationRule TagChipRule(ThemeTokenVariation variation, string categorySeed, string baseSurfaceSeed, double amount) =>
+        new(variation, [categorySeed, baseSurfaceSeed], seed => Mix(seed(categorySeed), seed(baseSurfaceSeed), amount),
+            $"{categorySeed} mixed into {baseSurfaceSeed} for a WCAG-AA tag chip surface");
+
+    private static Color FixedColor(byte a, byte r, byte g, byte b) => Color.FromArgb(a, r, g, b);
 
     private static readonly FrozenDictionary<ThemeTokenVariation, ThemeVariationRule> DarkRules = new ThemeVariationRule[]
     {
@@ -103,12 +106,36 @@ internal sealed class ThemePalette
         SegmentPressedRule,
         ChipFillRule(ThemeTokenVariation.ChipFill, DarkChipFillMix),
         ChipFillRule(ThemeTokenVariation.ChipHoverFill, DarkChipHoverMix),
-        ChipSelectedFillRule(DarkChipFillMix),
+        TagChipRule(ThemeTokenVariation.TagChipArtistBackground, "Workspace.TagCategory.Artist", "Workspace.Panel", DarkTagChipMix),
+        TagChipRule(ThemeTokenVariation.TagChipCopyrightBackground, "Workspace.TagCategory.Copyright", "Workspace.Panel", DarkTagChipMix),
+        TagChipRule(ThemeTokenVariation.TagChipCharacterBackground, "Workspace.TagCategory.Character", "Workspace.Panel", DarkTagChipMix),
+        TagChipRule(ThemeTokenVariation.TagChipMetaBackground, "Workspace.TagCategory.Meta", "Workspace.Panel", DarkTagChipMix),
+        ChipFillRule(ThemeTokenVariation.LoadingShimmerHighlight, DarkChipHoverMix),
+        new(ThemeTokenVariation.MediaOverlayScrim, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xF2, 0x00, 0x00, 0x00) : FixedColor(0xD6, 0x16, 0x18, 0x1D),
+            "Dark scrim over arbitrary media for readable white overlay text"),
+        new(ThemeTokenVariation.MediaOverlayScrimHover, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xFF, 0x00, 0x00, 0x00) : FixedColor(0xEB, 0x22, 0x25, 0x2D),
+            "Hovered media overlay scrim"),
+        new(ThemeTokenVariation.MediaOverlayScrimPressed, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xFF, 0x00, 0x00, 0x00) : FixedColor(0xF2, 0x2C, 0x30, 0x3A),
+            "Pressed media overlay scrim"),
+        new(ThemeTokenVariation.OnMediaOverlayScrim, ["Workspace.Scrim"], _ => FixedColor(0xFF, 0xFF, 0xFF, 0xFF),
+            "High-contrast white foreground over dark media scrims"),
+        new(ThemeTokenVariation.MediaOverlayBorder, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xFF, 0xFF, 0xFF, 0xFF) : FixedColor(0xA6, 0xEC, 0xEC, 0xEE),
+            "Crisp light edge separating dark media scrims from dark imagery"),
         new(ThemeTokenVariation.PressedAccentBorder, ["Workspace.AccentHover"], seed => seed("Workspace.AccentHover"), "AccentHover"),
         new(ThemeTokenVariation.PressedAccentText, ["Workspace.AccentHover"], seed => seed("Workspace.AccentHover"), "AccentHover"),
         new(ThemeTokenVariation.AccentPreview, ["Workspace.Accent"], seed => WithAlpha(seed("Workspace.Accent"), PreviewAlpha), "Accent at 40 % alpha"),
         new(ThemeTokenVariation.ToolbarToggleSurface, ["Workspace.AccentSurface"],
             seed => ToolbarToggleSurface(seed("Workspace.AccentSurface")), "AccentSurface darkened for white text"),
+        new(ThemeTokenVariation.ToolbarToggleForeground, ["Workspace.AccentSurface"], _ => FixedColor(0xFF, 0xFF, 0xFF, 0xFF),
+            "White foreground paired with ToolbarToggleSurface"),
+        new(ThemeTokenVariation.CaptionCloseBackground, ["Workspace.CaptionCloseEdge"], _ => FixedColor(0xFF, 0xC4, 0x2B, 0x1C),
+            "Platform red close hover fill"),
+        new(ThemeTokenVariation.OnCaptionClose, ["Workspace.CaptionCloseEdge"], _ => FixedColor(0xFF, 0xFF, 0xFF, 0xFF),
+            "White glyph paired with CaptionCloseBackground"),
         new(ThemeTokenVariation.MediaBarScrim, ["Workspace.Card"],
             seed => DarkMediaBar(seed("Workspace.Card")), "Card darkened with 90% alpha"),
     }.ToFrozenDictionary(rule => rule.Variation);
@@ -122,12 +149,37 @@ internal sealed class ThemePalette
         SegmentPressedRule,
         ChipFillRule(ThemeTokenVariation.ChipFill, LightChipFillMix),
         ChipFillRule(ThemeTokenVariation.ChipHoverFill, LightChipHoverMix),
-        ChipSelectedFillRule(LightChipFillMix),
+        TagChipRule(ThemeTokenVariation.TagChipArtistBackground, "Workspace.TagCategory.Artist", "Workspace.Card", LightTagChipMix),
+        TagChipRule(ThemeTokenVariation.TagChipCopyrightBackground, "Workspace.TagCategory.Copyright", "Workspace.Card", LightTagChipMix),
+        TagChipRule(ThemeTokenVariation.TagChipCharacterBackground, "Workspace.TagCategory.Character", "Workspace.Card", LightTagChipMix),
+        TagChipRule(ThemeTokenVariation.TagChipMetaBackground, "Workspace.TagCategory.Meta", "Workspace.Card", LightTagChipMix),
+        new(ThemeTokenVariation.LoadingShimmerHighlight, ["Workspace.Card"], seed => seed("Workspace.Card"),
+            "Brightest card surface for subtle Light-mode loading shimmer"),
+        new(ThemeTokenVariation.MediaOverlayScrim, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xF2, 0x00, 0x00, 0x00) : FixedColor(0xDE, 0x18, 0x1A, 0x1F),
+            "Dark scrim over arbitrary media for readable white overlay text"),
+        new(ThemeTokenVariation.MediaOverlayScrimHover, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xFF, 0x00, 0x00, 0x00) : FixedColor(0xF0, 0x18, 0x1A, 0x1F),
+            "Hovered media overlay scrim"),
+        new(ThemeTokenVariation.MediaOverlayScrimPressed, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xFF, 0x00, 0x00, 0x00) : FixedColor(0xF5, 0x26, 0x2A, 0x33),
+            "Pressed media overlay scrim"),
+        new(ThemeTokenVariation.OnMediaOverlayScrim, ["Workspace.Scrim"], _ => FixedColor(0xFF, 0xFF, 0xFF, 0xFF),
+            "High-contrast white foreground over dark media scrims"),
+        new(ThemeTokenVariation.MediaOverlayBorder, ["Workspace.Scrim"],
+            seed => seed("Workspace.Scrim").A >= 0xC0 ? FixedColor(0xFF, 0xFF, 0xFF, 0xFF) : FixedColor(0xA6, 0xFF, 0xFF, 0xFF),
+            "Crisp light edge separating dark media scrims from dark imagery"),
         new(ThemeTokenVariation.PressedAccentBorder, ["Workspace.Accent"], seed => Scale(seed("Workspace.Accent"), PressedStep), "Accent × 0.8 (pressed accent)"),
         new(ThemeTokenVariation.PressedAccentText, ["Workspace.Accent"], seed => Scale(seed("Workspace.Accent"), PressedStep), "Accent × 0.8 (pressed accent)"),
         new(ThemeTokenVariation.AccentPreview, ["Workspace.Accent"], seed => WithAlpha(seed("Workspace.Accent"), PreviewAlpha), "Accent at 40 % alpha"),
         new(ThemeTokenVariation.ToolbarToggleSurface, ["Workspace.AccentSurface"],
             seed => ToolbarToggleSurface(seed("Workspace.AccentSurface")), "AccentSurface darkened for white text"),
+        new(ThemeTokenVariation.ToolbarToggleForeground, ["Workspace.AccentSurface"], _ => FixedColor(0xFF, 0xFF, 0xFF, 0xFF),
+            "White foreground paired with ToolbarToggleSurface"),
+        new(ThemeTokenVariation.CaptionCloseBackground, ["Workspace.CaptionCloseEdge"], _ => FixedColor(0xFF, 0xC4, 0x2B, 0x1C),
+            "Platform red close hover fill"),
+        new(ThemeTokenVariation.OnCaptionClose, ["Workspace.CaptionCloseEdge"], _ => FixedColor(0xFF, 0xFF, 0xFF, 0xFF),
+            "White glyph paired with CaptionCloseBackground"),
         new(ThemeTokenVariation.MediaBarScrim, ["Workspace.Card"],
             seed => WithAlpha(seed("Workspace.Card"), MediaBarAlpha), "Card with 90% alpha"),
         // Pinned exception: the hovered scroll thumb is one pressed step darker than the thumb (ControlBorder). The rule gives
@@ -180,7 +232,13 @@ internal sealed class ThemePalette
         return ThemeTokens.Seeds.Concat(map.Mirrors.Keys).Concat(map.Variations.Keys);
     }
 
-    /// <summary>The shadow keys (identical in both themes).</summary>
+    /// <summary>The own-surface popup/overlay shadow keys driven by the E4 elevation profile.</summary>
+    internal static IEnumerable<string> PopupShadowKeys =>
+        ThemeTokens.ShadowMirrors.Keys
+            .Prepend(ThemeTokens.ShadowSeed)
+            .Append("Workspace.Shadow.Popup");
+
+    /// <summary>All shadow keys (identical in both themes).</summary>
     internal static IEnumerable<string> ShadowKeys =>
         ThemeTokens.ShadowMirrors.Keys
             .Prepend(ThemeTokens.ShadowSeed)

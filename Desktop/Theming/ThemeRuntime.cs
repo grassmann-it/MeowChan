@@ -3,8 +3,10 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -28,6 +30,8 @@ internal sealed class ThemeRuntimeHost
     private readonly ThemePalette _sepia;
     private readonly ThemePalette _classicDark;
     private readonly ThemePalette _classicLight;
+    private readonly ThemePalette _highContrastDark;
+    private readonly ThemePalette _highContrastLight;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _baseApplied = new();
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
@@ -56,19 +60,32 @@ internal sealed class ThemeRuntimeHost
         _sepia = WorkspaceThemePresets.BuildSepia(light);
         _classicDark = WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark);
         _classicLight = WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight);
+        _highContrastDark = WorkspaceThemePresets.BuildHighContrast(dark);
+        _highContrastLight = WorkspaceThemePresets.BuildHighContrast(light);
     }
 
     /// <summary>The merged dictionary that currently carries the generated palettes; null before the first apply.</summary>
     internal ResourceDictionary? Generated => _generated;
 
+    /// <summary>True while the OS high-contrast signal is active on this host.</summary>
+    internal bool IsHighContrast => _system.HighContrast;
+
     /// <summary>The palette last applied for a base, or null.</summary>
-    internal ThemePalette? Current(ThemeTokenTheme theme) => _palettes.GetValueOrDefault(theme);
+    internal ThemePalette? Current(ThemeTokenTheme theme) =>
+        _system.HighContrast && _palettes.ContainsKey(theme)
+            ? HighContrastPalette(theme)
+            : _palettes.GetValueOrDefault(theme);
 
     internal ThemePalette? Current(ThemeVariant variant) =>
-        variant == ThemePreference.SepiaVariant ? _sepia
-        : variant == ThemePreference.ClassicDarkVariant ? _classicDark
-        : variant == ThemePreference.ClassicLightVariant ? _classicLight
-        : Current(ThemeRuntime.Base(variant));
+        _system.HighContrast
+            ? HighContrastPalette(ThemeRuntime.Base(variant))
+            : variant == ThemePreference.SepiaVariant ? _sepia
+            : variant == ThemePreference.ClassicDarkVariant ? _classicDark
+            : variant == ThemePreference.ClassicLightVariant ? _classicLight
+            : Current(ThemeRuntime.Base(variant));
+
+    private ThemePalette HighContrastPalette(ThemeTokenTheme theme) =>
+        theme == ThemeTokenTheme.Dark ? _highContrastDark : _highContrastLight;
 
     /// <summary>The last saved/base palette applied through <see cref="Use"/> (before any transient dynamic accent).</summary>
     internal ThemePalette? BaseApplied(ThemeTokenTheme theme) => _baseApplied.GetValueOrDefault(theme);
@@ -98,6 +115,11 @@ internal sealed class ThemeRuntimeHost
             {
                 _darkTokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, personal, system).Tokens;
                 _lightTokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Light, personal, system).Tokens;
+                if (system.HighContrast)
+                {
+                    _darkTokens = _darkTokens is { } dt ? SynchronizeHighContrastTokens(dt, _highContrastDark) : null;
+                    _lightTokens = _lightTokens is { } lt ? SynchronizeHighContrastTokens(lt, _highContrastLight) : null;
+                }
             }
             if (_document != null) _requested.Clear();
             _document = null;
@@ -117,8 +139,8 @@ internal sealed class ThemeRuntimeHost
         _fonts = fonts;
         _personal = personal;
         _system = system;
-        _darkTokens = dark.Tokens;
-        _lightTokens = light.Tokens;
+        _darkTokens = system.HighContrast ? SynchronizeHighContrastTokens(dark.Tokens, _highContrastDark) : dark.Tokens;
+        _lightTokens = system.HighContrast ? SynchronizeHighContrastTokens(light.Tokens, _highContrastLight) : light.Tokens;
         Use(dark.Palette, light.Palette);
         result = new(new(ThemeTokenTheme.Dark, ThemeApplyStatus.Applied, dark.Preview),
             new(ThemeTokenTheme.Light, ThemeApplyStatus.Applied, light.Preview));
@@ -261,6 +283,7 @@ internal sealed class ThemeRuntimeHost
     internal bool UpdateBrushesInPlace(ThemeTokenTheme theme, IReadOnlyDictionary<string, Color> colors, ThemePalette? settledPalette = null)
     {
         ArgumentNullException.ThrowIfNull(colors);
+        if (_system.HighContrast) return false;
         if (_generated == null || !_generated.ThemeDictionaries.TryGetValue(ThemeRuntime.Variant(theme), out IThemeVariantProvider? provider)
             || provider is not ResourceDictionary dictionary)
             return false;
@@ -280,13 +303,108 @@ internal sealed class ThemeRuntimeHost
 
     private ResourceDictionary WithTokens(ThemePalette palette)
     {
-        ResourceDictionary resources = ToDictionary(palette);
-        if (CurrentTokens(palette.Theme) is { } tokens)
+        ThemePalette effective = _system.HighContrast ? HighContrastPalette(palette.Theme) : palette;
+        ResourceDictionary resources = ToDictionary(effective);
+        if (CurrentTokens(effective.Theme) is { } tokens)
         {
-            DesignTokenRuntime.WriteResources(resources, tokens);
-            ThemeRuntime.WriteOverlayShadows(resources, tokens.Elevation.E4Shadow);
+            ResolvedDesignTokens effectiveTokens = _system.HighContrast
+                ? SynchronizeHighContrastTokens(tokens, effective)
+                : (_document == null || ReferenceEquals(palette, _sepia) || ReferenceEquals(palette, _classicDark) || ReferenceEquals(palette, _classicLight))
+                    ? SynchronizePaletteTokens(tokens, effective)
+                    : tokens;
+            DesignTokenRuntime.WriteResources(resources, effectiveTokens);
+            ThemeRuntime.WriteOverlayShadows(resources, effective, effectiveTokens.Elevation);
         }
         return resources;
+    }
+
+    private static ResolvedDesignTokens SynchronizeHighContrastTokens(ResolvedDesignTokens tokens, ThemePalette hc)
+    {
+        IReadOnlyDictionary<string, Color> c = hc.Colors;
+        Color bg = c["Workspace.Background"];
+        Color panel = c["Workspace.Panel"];
+        Color card = c["Workspace.Card"];
+        Color overlay = c["Workspace.Overlay"];
+        Color text = c["Workspace.Text"];
+        Color muted = c["Workspace.Muted"];
+        Color border = c["Workspace.Border"];
+        Color controlBorder = c["Workspace.ControlBorder"];
+        Color scrim = c["Workspace.Scrim"];
+        return tokens with
+        {
+            Elevation = tokens.Elevation with
+            {
+                Profile = ElevationProfile.Flat,
+                E0 = bg,
+                E1 = bg,
+                E2 = panel,
+                E3 = card,
+                E4 = overlay,
+                E5 = overlay,
+                E4Shadow = default,
+                E5Shadow = default,
+                E5Scrim = scrim,
+                E4Contour = controlBorder,
+                TextPrimary = text,
+                TextSecondary = muted,
+                TextTertiary = muted,
+                LineSubtle = border,
+                LineStrong = controlBorder,
+                SurfaceTintHint = DesignTokenBounds.SurfaceTintHintMax,
+            }
+        };
+    }
+
+    private static ResolvedDesignTokens SynchronizePaletteTokens(ResolvedDesignTokens tokens, ThemePalette palette)
+    {
+        IReadOnlyDictionary<string, Color> c = palette.Colors;
+        ElevationTokens el = tokens.Elevation;
+        Color e1 = c["Workspace.Background"];
+        Color e2 = c["Workspace.Panel"];
+        Color e3 = c["Workspace.Card"];
+        Color e4 = c["Workspace.Overlay"];
+        Color textPrimary = c["Workspace.Text"];
+        Color textSecondary = c["Workspace.Muted"];
+        if (e1 == el.E1 && e2 == el.E2 && e3 == el.E3 && e4 == el.E4 && e4 == el.E5
+            && textPrimary == el.TextPrimary && textSecondary == el.TextSecondary)
+            return tokens;
+
+        Color e0 = e1 == el.E1 ? el.E0 : ThemePalette.Scale(e1, palette.Theme == ThemeTokenTheme.Dark ? 0.78 : 0.96);
+        if (!PassesTextContrast(textPrimary, e0) || !PassesTextContrast(textSecondary, e0))
+            e0 = e1;
+        Color textTertiary = PassesTextContrast(el.TextTertiary, e0, e1, e2, e3, e4) ? el.TextTertiary : textSecondary;
+        var (lineSubtle, lineStrong) = ElevationTokens.DeriveHairlines(textPrimary);
+        Color e4Contour = el.E4Contour.A == 0 ? el.E4Contour : lineStrong;
+        return tokens with
+        {
+            Elevation = el with
+            {
+                E0 = e0,
+                E1 = e1,
+                E2 = e2,
+                E3 = e3,
+                E4 = e4,
+                E5 = e4,
+                E4Contour = e4Contour,
+                TextPrimary = textPrimary,
+                TextSecondary = textSecondary,
+                TextTertiary = textTertiary,
+                LineSubtle = lineSubtle,
+                LineStrong = lineStrong,
+            }
+        };
+    }
+
+    private static bool PassesTextContrast(Color fg, params Color[] surfaces)
+    {
+        double fgLum = ContrastRules.Luminance(fg.R, fg.G, fg.B);
+        foreach (Color bg in surfaces)
+        {
+            double bgLum = ContrastRules.Luminance(bg.R, bg.G, bg.B);
+            if ((Math.Max(fgLum, bgLum) + 0.05) / (Math.Min(fgLum, bgLum) + 0.05) < ContrastGate.TextMinimum)
+                return false;
+        }
+        return true;
     }
 
     /// <summary>One theme dictionary: a new SolidColorBrush per colour key (brushes are not shared between keys) and the shadows.</summary>
@@ -313,21 +431,98 @@ internal sealed record ThemeFontSelection(string Profile, Guid Package, ThemePac
 /// <summary>Reads the built-in palettes and publishes colours and typed tokens together, with separate fixed palettes for Sepia and Klassisch.</summary>
 internal static class ThemeRuntime
 {
+    internal const string HighContrastClass = "high-contrast";
+
     private static ThemeRuntimeHost? s_host;
     internal static Color? SystemAccent { get; private set; }
     private static ThemeColorOverrides? s_followingOverrides;
     private static string s_motionSetting = MotionPolicy.System;
+    private static bool s_topLevelsHooked;
+    private static readonly ConditionalWeakTable<TopLevel, object> s_highContrastAttached = new();
+    private static event Action<bool>? HighContrastChanged;
 
     internal static bool IsInstalled => s_host != null;
+    internal static bool IsHighContrast => s_host?.IsHighContrast == true;
 
     /// <summary>
-    /// D6: every own-surface popup shadow (menu, flyout, drop-down, suggestion, toast and the overlay seed) is the profile-resolved E4 shadow,
-    /// so Flat, Subtle and Standard change all of them at once. Nothing else in the application carries a shadow.
+    /// D6: every own-surface popup shadow (menu, flyout, drop-down, suggestion, toast, Popup and the overlay seed) is the profile-resolved E4 shadow,
+    /// while Dialog follows E5 and Dock/FocusGlow/HoverGlow scale with the active elevation profile (and flatten to zero under Flat / High Contrast).
     /// </summary>
     internal static void WriteOverlayShadows(ResourceDictionary target, BoxShadows e4Shadow)
     {
         ArgumentNullException.ThrowIfNull(target);
-        foreach (string key in ThemePalette.ShadowKeys) target[key] = e4Shadow;
+        foreach (string key in ThemePalette.PopupShadowKeys) target[key] = e4Shadow;
+    }
+
+    internal static void WriteOverlayShadows(ResourceDictionary target, ThemePalette palette, ElevationTokens elevation)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(palette);
+        ArgumentNullException.ThrowIfNull(elevation);
+        if (elevation.Profile == ElevationProfile.Flat)
+        {
+            foreach (string key in ThemePalette.ShadowKeys) target[key] = default(BoxShadows);
+            return;
+        }
+
+        foreach (string key in ThemePalette.PopupShadowKeys) target[key] = elevation.E4Shadow;
+        target[WorkspaceTokens.ShadowDialog] = elevation.E5Shadow;
+        double factor = elevation.Profile == ElevationProfile.Subtle ? 0.5 : 1.0;
+        target[WorkspaceTokens.ShadowDock] = ScaleShadows(palette.Shadows[WorkspaceTokens.ShadowDock], factor);
+        foreach (string key in ThemeTokens.AccentGlowShadowKeys)
+            target[key] = ScaleShadows(palette.Shadows[key], factor);
+    }
+
+    private static BoxShadows ScaleShadows(BoxShadows source, double factor)
+    {
+        if (source.Count == 0 || factor <= 0) return default;
+        if (Math.Abs(factor - 1.0) < 1e-9) return source;
+        BoxShadow ScaleOne(BoxShadow shadow) => new()
+        {
+            OffsetX = Math.Round(shadow.OffsetX * factor, 2),
+            OffsetY = Math.Round(shadow.OffsetY * factor, 2),
+            Blur = Math.Round(shadow.Blur * factor, 2),
+            Spread = Math.Round(shadow.Spread * factor, 2),
+            Color = ThemePalette.WithAlpha(shadow.Color, (byte)Math.Clamp(Math.Round(shadow.Color.A * factor, MidpointRounding.AwayFromZero), 0, 255)),
+            IsInset = shadow.IsInset,
+        };
+        BoxShadow first = ScaleOne(source[0]);
+        if (source.Count == 1) return new BoxShadows(first);
+        var rest = new BoxShadow[source.Count - 1];
+        for (int i = 1; i < source.Count; i++) rest[i - 1] = ScaleOne(source[i]);
+        return new BoxShadows(first, rest);
+    }
+
+    internal static void ApplyHighContrastClass(TopLevel top)
+    {
+        ArgumentNullException.ThrowIfNull(top);
+        top.Classes.Set(HighContrastClass, IsHighContrast);
+    }
+
+    internal static void AttachHighContrast(TopLevel top)
+    {
+        ArgumentNullException.ThrowIfNull(top);
+        if (s_highContrastAttached.TryGetValue(top, out _)) { ApplyHighContrastClass(top); return; }
+        s_highContrastAttached.Add(top, top);
+        WeakReference<TopLevel> weak = new(top);
+        Action<bool>? handler = null;
+        handler = active =>
+        {
+            if (weak.TryGetTarget(out TopLevel? alive)) alive.Classes.Set(HighContrastClass, active);
+            else HighContrastChanged -= handler;
+        };
+        HighContrastChanged += handler;
+        top.Closed += (_, _) => HighContrastChanged -= handler;
+        ApplyHighContrastClass(top);
+    }
+
+    private static void HookHighContrastTopLevels()
+    {
+        if (s_topLevelsHooked) return;
+        s_topLevelsHooked = true;
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => AttachHighContrast(window));
+        TemplatedControl.TemplateAppliedEvent.AddClassHandler<PopupRoot>((root, _) => AttachHighContrast(root));
+        Control.LoadedEvent.AddClassHandler<PopupRoot>((root, _) => AttachHighContrast(root));
     }
 
     /// <summary>Reads the built-in bases from the application's styles and applies them unchanged. Idempotent.</summary>
@@ -341,6 +536,7 @@ internal static class ThemeRuntime
                 ReadBase(application.Styles, ThemeTokenTheme.Dark), ReadBase(application.Styles, ThemeTokenTheme.Light));
             host.TryApplyConfiguration(null, ThemeColorOverrides.Empty, PersonalDesignOverrides.Empty, ReadSystemSignals(MotionPolicy.Setting), out _);
             s_host = host;
+            HookHighContrastTopLevels();
             if (application.PlatformSettings is { } platform)
                 platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(RefreshSystemSignals);
             MotionPolicy.Changed -= OnMotionPolicyChanged;
@@ -452,6 +648,7 @@ internal static class ThemeRuntime
         }
         ResourceDictionary? previous = host.Generated;
         bool motionOff = host.PersonalMotionOff;
+        bool wasHighContrast = host.IsHighContrast;
         ThemeFontSelection? selection = applyInstalledAssets ? ThemeFontSelection.For(config) : null;
         bool replaceFonts = applyInstalledAssets && selection != host.InstalledFontSelection;
         ThemeFontCollection? fonts = replaceFonts ? selection?.Open(document!) : applyInstalledAssets ? host.InstalledFonts : previewFonts;
@@ -482,6 +679,7 @@ internal static class ThemeRuntime
         try
         {
             if (applyInstalledAssets) IconRuntime.Apply(config);
+            if (host.IsHighContrast != wasHighContrast) HighContrastChanged?.Invoke(host.IsHighContrast);
             if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
         }
         finally { retired?.Close(); }
@@ -527,8 +725,10 @@ internal static class ThemeRuntime
     private static void RefreshSystemSignals()
     {
         if (s_host is not { } host) return;
+        bool wasHighContrast = host.IsHighContrast;
         ResourceDictionary? previous = host.Generated;
         host.RefreshSystemSignals(ReadSystemSignals(s_motionSetting));
+        if (host.IsHighContrast != wasHighContrast) HighContrastChanged?.Invoke(host.IsHighContrast);
         if (!ReferenceEquals(previous, host.Generated))
         {
             if (Application.Current is { } app) ReaderFonts.Apply(app, Localization.Texts.Language);

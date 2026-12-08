@@ -115,7 +115,7 @@ internal sealed partial class ThemeColorPreviewCard
             text.FontSize = font;
         _dialogTitle.FontWeight = FontWeight.SemiBold;
         _postAuthor.FontWeight = FontWeight.SemiBold;
-        BoxShadows own = Shadow(_dimensions.OverlayDepth);
+        BoxShadows own = Shadow(_dimensions.OverlayDepth, _palette?.Theme ?? ThemeTokenTheme.Dark);
         _dialog.BoxShadow = own; // shadows only on surfaces of their own (dialogs, toasts), never on cards, rows or in-window overlays
         _toast.BoxShadow = own;
         if (_palette != null) PaintStudioSamples(_palette);
@@ -128,11 +128,10 @@ internal sealed partial class ThemeColorPreviewCard
         return preset * (dimensions.DensityPercent ?? ThemeStudioDimensions.DensityDefault) / 100d;
     }
 
-    private static BoxShadows Shadow(int depth)
+    private static BoxShadows Shadow(int depth, ThemeTokenTheme theme)
     {
-        double factor = depth switch { 0 => 0, 1 => 0.5, _ => 1 };
-        if (factor == 0) return default;
-        return new BoxShadows(new BoxShadow { OffsetX = 0, OffsetY = 8 * factor, Blur = 24 * factor, Color = Color.FromArgb((byte)(80 * factor), 0, 0, 0) });
+        ElevationProfile profile = depth switch { 0 => ElevationProfile.Flat, 1 => ElevationProfile.Subtle, _ => ElevationProfile.Standard };
+        return DesignTokenCatalog.BuiltIn(theme).Elevation.E4ShadowSpec.Resolve(profile);
     }
 
     private void PaintStudioSamples(ThemePalette palette)
@@ -154,6 +153,9 @@ internal sealed partial class ThemeColorPreviewCard
         _rowTexts[2].Foreground = Brush("Workspace.Text");
         _dialog.Background = Brush("Workspace.Overlay");
         _dialog.BorderBrush = Brush("Workspace.Border");
+        BoxShadows own = Shadow(_dimensions.OverlayDepth, palette.Theme);
+        _dialog.BoxShadow = own;
+        _toast.BoxShadow = own;
         _dialogTitle.Foreground = Brush("Workspace.Text");
         _dialogBody.Foreground = Brush("Workspace.Muted");
         _dialogPrimary.Background = Brush("Workspace.Accent");

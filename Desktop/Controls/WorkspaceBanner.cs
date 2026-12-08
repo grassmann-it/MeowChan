@@ -141,6 +141,7 @@ internal sealed class WorkspaceBanner : Border
             Focusable = false;
             AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
             IconRuntime.Follow(this, InvalidateVisual);
+            ThemeRuntime.FollowApplied(this, InvalidateVisual);
         }
 
         protected override Size MeasureOverride(Size availableSize) => new(IconSize, IconSize);

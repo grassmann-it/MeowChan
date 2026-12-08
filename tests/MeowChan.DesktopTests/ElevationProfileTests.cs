@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
@@ -44,9 +45,24 @@ public sealed partial class ElevationProfileTests
             BoxShadows expected = tokens.Elevation.E4ShadowSpec.Resolve(profile);
             Assert.Equal(expected, tokens.Elevation.E4Shadow);
             Assert.Equal(profile == ElevationProfile.Flat, expected.Count == 0);
-            foreach (string key in ThemePalette.ShadowKeys)
+            foreach (string key in ThemePalette.PopupShadowKeys)
                 Assert.Equal(expected, Shadow(resources, key, variant));
             Assert.Equal(expected, Shadow(resources, DesignTokenKeys.ElevationE4Shadow, variant));
+            Assert.Equal(tokens.Elevation.E5Shadow, Shadow(resources, WorkspaceTokens.ShadowDialog, variant));
+            if (profile == ElevationProfile.Flat)
+            {
+                foreach (string key in ThemePalette.ShadowKeys)
+                    Assert.Equal(0, Shadow(resources, key, variant).Count);
+            }
+            else
+            {
+                BoxShadows dock = Shadow(resources, WorkspaceTokens.ShadowDock, variant);
+                BoxShadows dialog = Shadow(resources, WorkspaceTokens.ShadowDialog, variant);
+                BoxShadows focusGlow = Shadow(resources, WorkspaceTokens.ShadowFocusGlow, variant);
+                BoxShadows hoverGlow = Shadow(resources, WorkspaceTokens.ShadowHoverGlow, variant);
+                Assert.True(dock.Count > 0 && dialog.Count > 0 && focusGlow.Count > 0 && hoverGlow.Count > 0);
+                Assert.True(dock[0].Blur < expected[0].Blur && expected[0].Blur < dialog[0].Blur);
+            }
         }
     }
 
@@ -95,7 +111,11 @@ public sealed partial class ElevationProfileTests
     {
         // ToDictionary alone stays the palette's own base value; only the host that owns the profile rewrites the popup keys.
         ResourceDictionary plain = ThemeRuntimeHost.ToDictionary(ThemePalette.Build(ThemePaletteTests.Base(ThemeTokenTheme.Dark)));
-        Assert.All(ThemePalette.ShadowKeys, key => Assert.Equal(BoxShadows.Parse("0 8 24 0 #66000000"), Assert.IsType<BoxShadows>(plain[key])));
+        Assert.All(ThemePalette.PopupShadowKeys, key => Assert.Equal(BoxShadows.Parse("0 8 24 0 #66000000"), Assert.IsType<BoxShadows>(plain[key])));
+        Assert.Equal(BoxShadows.Parse("0 2 8 0 #4D000000"), Assert.IsType<BoxShadows>(plain[WorkspaceTokens.ShadowDock]));
+        Assert.Equal(BoxShadows.Parse("0 16 48 0 #73000000"), Assert.IsType<BoxShadows>(plain[WorkspaceTokens.ShadowDialog]));
+        Assert.Equal(BoxShadows.Parse("0 0 6 2 #4D82B3FF"), Assert.IsType<BoxShadows>(plain[WorkspaceTokens.ShadowFocusGlow]));
+        Assert.Equal(BoxShadows.Parse("0 0 4 1 #3382B3FF"), Assert.IsType<BoxShadows>(plain[WorkspaceTokens.ShadowHoverGlow]));
     }
 
     // ---- D6 guard: shadows only on own surfaces (menus, popups, tooltips, toasts, dialogs), never on cards, rows, thumbnails or in-window overlays.

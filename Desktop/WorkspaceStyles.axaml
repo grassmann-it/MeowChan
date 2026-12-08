@@ -235,8 +235,106 @@
                     <Color x:Key="Favorite">#C62838</Color>
                     <Color x:Key="Rating">#8A5F00</Color>
                 </ResourceDictionary>
+                <!-- High-Contrast Dark and Light presets (WCAG AAA >= 7:1 text, >= 4.5:1 interactive outlines, marks and graphs). -->
+                <ResourceDictionary x:Key="HighContrastDark">
+                    <Color x:Key="Background">#000000</Color>
+                    <Color x:Key="Panel">#0A0A0A</Color>
+                    <Color x:Key="Raised">#141414</Color>
+                    <Color x:Key="Border">#B8B8B8</Color>
+                    <Color x:Key="ControlBorder">#FFFFFF</Color>
+                    <Color x:Key="Text">#FFFFFF</Color>
+                    <Color x:Key="Muted">#E0E0E0</Color>
+                    <Color x:Key="Accent">#7AD4FF</Color>
+                    <Color x:Key="AccentSurface">#002B44</Color>
+                    <Color x:Key="Card">#141414</Color>
+                    <Color x:Key="CardEdge">#FFFFFF</Color>
+                    <Color x:Key="Overlay">#141414</Color>
+                    <Color x:Key="Scrim">#CC000000</Color>
+                    <Color x:Key="ReaderGreentext">#8CFF66</Color>
+                    <Color x:Key="ReaderCodeSurface">#141414</Color>
+                    <Color x:Key="ReaderSpoiler">#000000</Color>
+                    <Color x:Key="Hover">#242424</Color>
+                    <Color x:Key="OnAccent">#000000</Color>
+                    <Color x:Key="AccentHover">#AEE6FF</Color>
+                    <Color x:Key="AccentHoverText">#AEE6FF</Color>
+                    <Color x:Key="Error">#FF8080</Color>
+                    <Color x:Key="ErrorSurface">#3B0000</Color>
+                    <Color x:Key="Warning">#FFE066</Color>
+                    <Color x:Key="WarningSurface">#332600</Color>
+                    <Color x:Key="Success">#70FFB8</Color>
+                    <Color x:Key="SuccessSurface">#00331A</Color>
+                    <Color x:Key="Progress">#7AD4FF</Color>
+                    <Color x:Key="ProgressTrack">#595959</Color>
+                    <Color x:Key="Stats.Disk">#66FFE0</Color>
+                    <Color x:Key="Stats.DiskSurface">#00332B</Color>
+                    <Color x:Key="Stats.Read">#D9B3FF</Color>
+                    <Color x:Key="Stats.ReadSurface">#2A004D</Color>
+                    <Color x:Key="ChipSurface">#141414</Color>
+                    <Color x:Key="ChipBorder">#FFFFFF</Color>
+                    <Color x:Key="ChipSourceBorder">#FFFFFF</Color>
+                    <Color x:Key="ChipExcludeBorder">#FF8080</Color>
+                    <Color x:Key="ChipSelectedSurface">#002B44</Color>
+                    <Color x:Key="ChipSelectedBorder">#7AD4FF</Color>
+                    <Color x:Key="TagCategory.Artist">#FF8C8C</Color>
+                    <Color x:Key="TagCategory.Copyright">#DFADFF</Color>
+                    <Color x:Key="TagCategory.Character">#7DFF9E</Color>
+                    <Color x:Key="TagCategory.Meta">#FFE066</Color>
+                    <Color x:Key="TagCategory.General">#E0E0E0</Color>
+                    <Color x:Key="CaptionCloseEdge">#FF8080</Color>
+                    <Color x:Key="Favorite">#FF6B81</Color>
+                    <Color x:Key="Rating">#FFE066</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrastLight">
+                    <Color x:Key="Background">#FFFFFF</Color>
+                    <Color x:Key="Panel">#F5F5F5</Color>
+                    <Color x:Key="Raised">#FFFFFF</Color>
+                    <Color x:Key="Border">#404040</Color>
+                    <Color x:Key="ControlBorder">#000000</Color>
+                    <Color x:Key="Text">#000000</Color>
+                    <Color x:Key="Muted">#1F1F1F</Color>
+                    <Color x:Key="Accent">#003399</Color>
+                    <Color x:Key="AccentSurface">#DCE8FF</Color>
+                    <Color x:Key="Card">#FFFFFF</Color>
+                    <Color x:Key="CardEdge">#000000</Color>
+                    <Color x:Key="Overlay">#FFFFFF</Color>
+                    <Color x:Key="Scrim">#CC000000</Color>
+                    <Color x:Key="ReaderGreentext">#005500</Color>
+                    <Color x:Key="ReaderCodeSurface">#F2F2F2</Color>
+                    <Color x:Key="ReaderSpoiler">#E0E0E0</Color>
+                    <Color x:Key="Hover">#E6E6E6</Color>
+                    <Color x:Key="OnAccent">#FFFFFF</Color>
+                    <Color x:Key="AccentHover">#0047CC</Color>
+                    <Color x:Key="AccentHoverText">#002266</Color>
+                    <Color x:Key="Error">#990014</Color>
+                    <Color x:Key="ErrorSurface">#FFE0E4</Color>
+                    <Color x:Key="Warning">#5C3D00</Color>
+                    <Color x:Key="WarningSurface">#FFF0BF</Color>
+                    <Color x:Key="Success">#005528</Color>
+                    <Color x:Key="SuccessSurface">#D9F7E6</Color>
+                    <Color x:Key="Progress">#001C55</Color>
+                    <Color x:Key="ProgressTrack">#7D7D7D</Color>
+                    <Color x:Key="Stats.Disk">#004D42</Color>
+                    <Color x:Key="Stats.DiskSurface">#D1F0EA</Color>
+                    <Color x:Key="Stats.Read">#441A80</Color>
+                    <Color x:Key="Stats.ReadSurface">#E6DBFA</Color>
+                    <Color x:Key="ChipSurface">#FFFFFF</Color>
+                    <Color x:Key="ChipBorder">#000000</Color>
+                    <Color x:Key="ChipSourceBorder">#000000</Color>
+                    <Color x:Key="ChipExcludeBorder">#990014</Color>
+                    <Color x:Key="ChipSelectedSurface">#DCE8FF</Color>
+                    <Color x:Key="ChipSelectedBorder">#003399</Color>
+                    <Color x:Key="TagCategory.Artist">#8F0012</Color>
+                    <Color x:Key="TagCategory.Copyright">#4B138A</Color>
+                    <Color x:Key="TagCategory.Character">#005520</Color>
+                    <Color x:Key="TagCategory.Meta">#5C3D00</Color>
+                    <Color x:Key="TagCategory.General">#1F1F1F</Color>
+                    <Color x:Key="CaptionCloseEdge">#990014</Color>
+                    <Color x:Key="Favorite">#99001A</Color>
+                    <Color x:Key="Rating">#5C3D00</Color>
+                </ResourceDictionary>
             </ResourceDictionary>
             <SolidColorBrush x:Key="Workspace.MediaScrim">#D2181A1F</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.MediaScrimHover">#F0181A1F</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.MediaScrimPressed">#EE262A33</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.ViewerBackdrop.Scrim">#FF000000</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.GalleryBackground.White">White</SolidColorBrush>
@@ -297,8 +395,8 @@
                     <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 8 24 0 #66000000</BoxShadows>
                     <BoxShadows x:Key="NotificationCardBoxShadows">0 8 24 0 #66000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Dock">0 2 8 0 #4D000000</BoxShadows>
-                    <BoxShadows x:Key="Workspace.Shadow.Popup">0 4 16 0 #66000000</BoxShadows>
-                    <BoxShadows x:Key="Workspace.Shadow.Dialog">0 8 24 0 #80000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Popup">0 8 24 0 #66000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Dialog">0 16 48 0 #73000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.FocusGlow">0 0 6 2 #4D82B3FF</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.HoverGlow">0 0 4 1 #3382B3FF</BoxShadows>
                     <SolidColorBrush x:Key="Workspace.Scrim">#73000000</SolidColorBrush>
@@ -361,23 +459,40 @@
                     <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBorderBrush">#858596</SolidColorBrush>
                     <!-- Chips use the same outline tone as interactive controls. -->
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#2A2A2F</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipFill">#58585B</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipHoverFill">#68686B</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#5F6775</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipFill">#313135</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipHoverFill">#3C3C40</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipMutedForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSourceBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipExcludeBorder">#F39B90</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedSurface">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedBorder">#82B3FF</SolidColorBrush>
-                    <!-- Danbooru category marks: an addition to the named category, never the only carrier. -->
+                    <!-- Danbooru category marks and semantic per-category chip tokens (WCAG AA >= 4.5:1). -->
                     <SolidColorBrush x:Key="Workspace.TagCategory.Artist">#E88A8A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Artist.ChipBackground">#3D3033</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Artist.ChipForeground">#E88A8A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Artist.ChipBorder">#E88A8A</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Copyright">#C79BF0</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Copyright.ChipBackground">#383241</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Copyright.ChipForeground">#C79BF0</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Copyright.ChipBorder">#C79BF0</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Character">#8FD3A0</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Character.ChipBackground">#303A36</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Character.ChipForeground">#8FD3A0</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Character.ChipBorder">#8FD3A0</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Meta">#E8BE72</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Meta.ChipBackground">#3D3730</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Meta.ChipForeground">#E8BE72</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Meta.ChipBorder">#E8BE72</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.General">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General.ChipBackground">#313135</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General.ChipForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General.ChipBorder">#858596</SolidColorBrush>
                     <!-- Ursa ClosableTag (filter and extension chips) in the chip palette. -->
                     <SolidColorBrush x:Key="ClosableTagForeground">#ECECEE</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagBackground">#58585B</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagBackground">#313135</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#ECECEE</SolidColorBrush>
@@ -559,6 +674,56 @@
                     <SolidColorBrush x:Key="Reader.Warning">#F3C77A</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Error">#F39B90</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Favorite">#FF5C6C</SolidColorBrush>
+                    <!-- Semantic Light/Dark brushes for overlays, accent buttons, dividers, focus/selection, status pills, graphs and loading states (r36-lightmode-core). -->
+                    <SolidColorBrush x:Key="Workspace.OverlayScrim">#73000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayScrim">#D616181D</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayScrimHover">#EB22252D</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayScrimPressed">#F22C303A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.OnMediaOverlayScrim">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayBorder">#A6ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonBackground">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonHoverBackground">#A2C7FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonPressedBackground">#688FCC</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonForeground">#07070A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonBorder">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ToolbarToggleForeground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.CaptionCloseBackground">#C42B1C</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.OnCaptionClose">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Divider">#303037</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.DividerStrong">#858596</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SubtleText">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.FocusRing">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SelectionSurface">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SelectionBorder">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SelectionForeground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TextSelectionBackground">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TextSelectionForeground">#07070A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Watching.Background">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Watching.Foreground">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Watching.Border">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Paused.Background">#2B2112</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Paused.Foreground">#F3C77A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Paused.Border">#F3C77A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Error.Background">#32191A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Error.Foreground">#F39B90</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Error.Border">#F39B90</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Success.Background">#13291F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Success.Foreground">#A7EFCB</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Success.Border">#A7EFCB</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Neutral.Background">#313135</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Neutral.Foreground">#ECECEE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Neutral.Border">#858596</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Network">#82B3FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.NetworkSurface">#2D3549</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Warning">#F3C77A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Error">#F39B90</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Success">#A7EFCB</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Guide">#303037</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Baseline">#858596</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.LoadingPlaceholder">#313135</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.LoadingShimmerHighlight">#3C3C40</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.EmptyStateIcon">#A9A9B2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.EmptyStateText">#A9A9B2</SolidColorBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <!-- UIX-01 surface ladder, see Dark: Background = E1 content #F6F5F2, Panel = E2 chrome #EEECE8, Raised/Card/Overlay = E3/E4 white (fields are lighter than the
@@ -595,8 +760,8 @@
                     <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 8 24 0 #26000000</BoxShadows>
                     <BoxShadows x:Key="NotificationCardBoxShadows">0 8 24 0 #26000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.Dock">0 2 8 0 #1A000000</BoxShadows>
-                    <BoxShadows x:Key="Workspace.Shadow.Popup">0 4 16 0 #26000000</BoxShadows>
-                    <BoxShadows x:Key="Workspace.Shadow.Dialog">0 8 24 0 #33000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Popup">0 8 24 0 #26000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Dialog">0 16 48 0 #33000000</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.FocusGlow">0 0 6 2 #40803B06</BoxShadows>
                     <BoxShadows x:Key="Workspace.Shadow.HoverGlow">0 0 4 1 #26803B06</BoxShadows>
                     <SolidColorBrush x:Key="Workspace.Scrim">#73000000</SolidColorBrush>
@@ -694,25 +859,41 @@
                     <SolidColorBrush x:Key="TextBoxPlaceholderForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxSelectorPlaceHolderForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="MenuItemInputGestureTextForeground">#5C5A55</SolidColorBrush>
-                    <!-- C1 chips: the outline is LW-06 Workspace.ControlBorder (#726858, 3.3:1 or more on Background, Panel,
-                         Raised, Hover and AccentSurface). -->
+                    <!-- C1 chips: warm light stone fill (#E1E0DC) with LW-06 ControlBorder (#726858); AAA text and AA category marks. -->
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipFill">#A7A5A2</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipHoverFill">#969591</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#A19489</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipFill">#E1E0DC</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipHoverFill">#D3D1CD</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#E7D4BE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipMutedForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSourceBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipExcludeBorder">#A52736</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedSurface">#E7D4BE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedBorder">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Artist">#9E2B2B</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Artist.ChipBackground">#F5EAEA</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Artist.ChipForeground">#9E2B2B</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Artist.ChipBorder">#9E2B2B</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Copyright">#6B3BA3</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Copyright.ChipBackground">#F0EBF6</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Copyright.ChipForeground">#6B3BA3</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Copyright.ChipBorder">#6B3BA3</SolidColorBrush>
                     <!-- #2E6B3A was 4.39:1 on ChipSurface; #275D33 is 5.33:1 on ChipSurface and 6.60:1 on Panel. -->
                     <SolidColorBrush x:Key="Workspace.TagCategory.Character">#275D33</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Character.ChipBackground">#E9EFEB</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Character.ChipForeground">#275D33</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Character.ChipBorder">#275D33</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Meta">#795100</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Meta.ChipBackground">#F2EEE6</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Meta.ChipForeground">#795100</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.Meta.ChipBorder">#795100</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.General">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General.ChipBackground">#E1E0DC</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General.ChipForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General.ChipBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagForeground">#1D1C1A</SolidColorBrush>
-                    <SolidColorBrush x:Key="ClosableTagBackground">#A7A5A2</SolidColorBrush>
+                    <SolidColorBrush x:Key="ClosableTagBackground">#E1E0DC</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagCloseButtonPointeroverForeground">#1D1C1A</SolidColorBrush>
@@ -897,6 +1078,56 @@
                     <SolidColorBrush x:Key="Reader.Warning">#795100</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Error">#A52736</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Favorite">#C62838</SolidColorBrush>
+                    <!-- Semantic Light/Dark brushes for overlays, accent buttons, dividers, focus/selection, status pills, graphs and loading states (r36-lightmode-core). -->
+                    <SolidColorBrush x:Key="Workspace.OverlayScrim">#73000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayScrim">#DE181A1F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayScrimHover">#F0181A1F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayScrimPressed">#F5262A33</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.OnMediaOverlayScrim">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.MediaOverlayBorder">#A6FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonBackground">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonHoverBackground">#9A4B0B</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonPressedBackground">#662F05</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonForeground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.AccentButtonBorder">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ToolbarToggleForeground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.CaptionCloseBackground">#C42B1C</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.OnCaptionClose">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Divider">#948A7D</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.DividerStrong">#726858</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SubtleText">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.FocusRing">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SelectionSurface">#E7D4BE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SelectionBorder">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SelectionForeground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TextSelectionBackground">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TextSelectionForeground">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Watching.Background">#E7D4BE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Watching.Foreground">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Watching.Border">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Paused.Background">#F2E5C4</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Paused.Foreground">#795100</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Paused.Border">#795100</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Error.Background">#F4E0E3</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Error.Foreground">#A52736</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Error.Border">#A52736</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Success.Background">#E8F0E4</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Success.Foreground">#1D6941</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Success.Border">#1D6941</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Neutral.Background">#E1E0DC</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Neutral.Foreground">#1D1C1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Neutral.Border">#726858</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Network">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.NetworkSurface">#E7D4BE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Warning">#795100</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Error">#A52736</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Success">#1D6941</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Guide">#948A7D</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.Baseline">#726858</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.LoadingPlaceholder">#E1E0DC</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.LoadingShimmerHighlight">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.EmptyStateIcon">#5C5A55</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.EmptyStateText">#5C5A55</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -1362,7 +1593,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
     <Style Selector="Button.window-close:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.window-close:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#C42B1C" /><Setter Property="Foreground" Value="White" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.CaptionCloseEdge}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.CaptionCloseBackground}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.OnCaptionClose}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.CaptionCloseEdge}" />
     </Style>
     <Style Selector="Path.window-caption-icon">
         <Setter Property="Width" Value="{StaticResource Workspace.Size.IconCaption}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.IconCaption}" />
@@ -1429,7 +1660,7 @@
     <Style Selector="WrapPanel[Orientation=Horizontal] > CheckBox, StackPanel[Orientation=Horizontal] > CheckBox">
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="28" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
+    <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
     <Style Selector="controls|PageHeader">
         <Setter Property="Spacing" Value="{DynamicResource Workspace.Layout.Space.PageInset}" />
     </Style>
@@ -1698,8 +1929,8 @@
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
     </Style>
     <Style Selector="controls|PageHeader.page-header-toolbar TextBlock.page-title, controls|HeaderBar.page-header-toolbar TextBlock.page-title, TextBlock.workspace-plain-page-title">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.HeaderTitle}" />
-        <Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.HeaderTitle}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.HeaderTitle}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.HeaderTitle}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="StackPanel.workspace-section-header">
@@ -1751,6 +1982,55 @@
     </Style>
     <Style Selector="Border.workspace-status">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
+    </Style>
+    <!-- Shared status pill (Watching / Paused / Error-404 / Success / Neutral): defined before tone classes so tone colours override cleanly. -->
+    <Style Selector="Border.status-pill">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Status.Neutral.Background}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Neutral.Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="Padding" Value="8,2" />
+    </Style>
+    <Style Selector="Border.status-pill > TextBlock, Border.status-pill > SelectableTextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Neutral.Foreground}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.workspace-status-none">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Status.Neutral.Background}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Neutral.Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.workspace-status-none TextBlock, Border.workspace-status-none SelectableTextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Neutral.Foreground}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-watching">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Status.Watching.Background}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Watching.Border}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-watching TextBlock, Border.status-pill.status-watching SelectableTextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Watching.Foreground}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-paused">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Status.Paused.Background}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Paused.Border}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-paused TextBlock, Border.status-pill.status-paused SelectableTextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Paused.Foreground}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-error, Border.status-pill.status-404">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Status.Error.Background}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Error.Border}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-error TextBlock, Border.status-pill.status-error SelectableTextBlock, Border.status-pill.status-404 TextBlock, Border.status-pill.status-404 SelectableTextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Error.Foreground}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-success">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Status.Success.Background}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Success.Border}" />
+    </Style>
+    <Style Selector="Border.status-pill.status-success TextBlock, Border.status-pill.status-success SelectableTextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Status.Success.Foreground}" />
     </Style>
     <!-- UX review 2026-11-13: the tint alone is 1.01 to 1.22:1 on Panel in Light (1.18 to 1.33 in Dark), so a status chip was only its
          text colour. Each state keeps a 1-px outline in its tone, as the banner variants (workspace-error, workspace-warning) do:
@@ -2068,7 +2348,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="ToggleButton.breakdown-chip:disabled, ToggleButton.breakdown-chip:pointerover:disabled, ToggleButton.breakdown-chip:pressed:disabled, ToggleButton.breakdown-chip:checked:disabled, ToggleButton.breakdown-chip:checked:pointerover:disabled, ToggleButton.breakdown-chip:checked:pressed:disabled"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="Opacity" Value="0.95" /></Style>
+    <Style Selector="ToggleButton.breakdown-chip:disabled, ToggleButton.breakdown-chip:pointerover:disabled, ToggleButton.breakdown-chip:pressed:disabled, ToggleButton.breakdown-chip:checked:disabled, ToggleButton.breakdown-chip:checked:pointerover:disabled, ToggleButton.breakdown-chip:checked:pressed:disabled"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="Opacity" Value="0.75" /></Style>
     <Style Selector="ToggleButton.breakdown-chip:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
@@ -2353,13 +2633,13 @@
          The checked fill of a toggle is switched off: the filled gold star is the saved state. -->
     <Style Selector="ToggleButton.gallery-favorite-badge">
         <Setter Property="Background" Value="{DynamicResource Workspace.MediaScrim}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Foreground" Value="White" /><Setter Property="Padding" Value="7,3" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" /><Setter Property="Padding" Value="7,3" />
     </Style>
     <Style Selector="ToggleButton.gallery-favorite-badge /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.MediaScrim}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaScrim}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>
     <Style Selector="ToggleButton.gallery-favorite-badge:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#F0181A1F" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaScrimHover}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>
     <Style Selector="ToggleButton.gallery-favorite-badge:focus-visible /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:checked:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
@@ -2370,7 +2650,7 @@
     <!-- Disabled: the dark scrim stays (a Muted label would be dark on dark in Light), dimmed to 0.75 with no hover, focus or pressed state. -->
     <Style Selector="ToggleButton.gallery-favorite-badge:disabled, ToggleButton.gallery-favorite-badge:checked:disabled, ToggleButton.gallery-favorite-badge:disabled:pointerover, ToggleButton.gallery-favorite-badge:checked:disabled:pointerover, ToggleButton.gallery-favorite-badge:disabled:pressed, ToggleButton.gallery-favorite-badge:checked:disabled:pressed"><Setter Property="Opacity" Value="0.75" /></Style>
     <Style Selector="ToggleButton.gallery-favorite-badge:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:checked:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:disabled:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:checked:disabled:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:disabled:focus-visible /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:checked:disabled:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.MediaScrim}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaScrim}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>
     <Style Selector="Slider.media-slider">
         <Setter Property="Background" Value="{DynamicResource Workspace.ControlBorder}" />
@@ -2506,7 +2786,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="Button.chip:disabled"><Setter Property="Opacity" Value="0.95" /></Style>
+    <Style Selector="Button.chip:disabled"><Setter Property="Opacity" Value="0.75" /></Style>
     <Style Selector="Button.chip:disabled TextBlock"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /></Style>
     <Style Selector="WrapPanel#RuleWizardSteps > Button.chip.chip-available">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
@@ -2572,9 +2852,9 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" /><Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
-    <!-- A key of a shortcut (KeyCapText, shortcuts window): one cap per key, 22 high, control radius, light and dark from tokens. -->
+    <!-- A key of a shortcut (KeyCapText, shortcuts window): one cap per key, at least 22 high (expands with scaled UI text), control radius, light and dark from tokens. -->
     <Style Selector="Border.keycap">
-        <Setter Property="Height" Value="22" /><Setter Property="MinWidth" Value="22" /><Setter Property="Padding" Value="4,0" />
+        <Setter Property="MinHeight" Value="22" /><Setter Property="MinWidth" Value="22" /><Setter Property="Padding" Value="4,1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
@@ -3032,11 +3312,11 @@
                      ToggleButton.sidebar-toggle:checked:not(:disabled):pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.ToolbarToggleSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.ToolbarToggleForeground}" />
     </Style>
     <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) TextBlock:not(.chip-label),
                      ToggleButton.sidebar-toggle:checked:not(:disabled) TextBlock">
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.ToolbarToggleForeground}" />
     </Style>
     <!-- Preview privacy keeps the page foreground in both states. AccentSurface is paired with it in Light and Dark. -->
     <Style Selector="ToggleButton.booru-preview-privacy:checked:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
@@ -3322,7 +3602,8 @@
     </Style>
     <Style Selector="Border.chip-badge.chip-key:chord">
         <Setter Property="Opacity" Value="1" />
-        <Setter Property="BoxShadow" Value="0 0 0 2 #807F7F7F" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="Border.chip-badge.chip-key TextBlock.chip-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
@@ -3370,6 +3651,42 @@
     <Style Selector="controls|ChipOutline.chip-source-copyright Border.chip-category-mark"><Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Copyright}" /></Style>
     <Style Selector="controls|ChipOutline.chip-source-character Border.chip-category-mark"><Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Character}" /></Style>
     <Style Selector="controls|ChipOutline.chip-source-meta Border.chip-category-mark"><Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Meta}" /></Style>
+    <!-- Optional category-tinted tag chip styling using per-category WCAG AA semantic brushes (r36-lightmode-core). -->
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-artist">
+        <Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Artist.ChipBackground}" />
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.TagCategory.Artist.ChipBorder}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-artist TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TagCategory.Artist.ChipForeground}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-copyright">
+        <Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Copyright.ChipBackground}" />
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.TagCategory.Copyright.ChipBorder}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-copyright TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TagCategory.Copyright.ChipForeground}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-character">
+        <Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Character.ChipBackground}" />
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.TagCategory.Character.ChipBorder}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-character TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TagCategory.Character.ChipForeground}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-meta">
+        <Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Meta.ChipBackground}" />
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.TagCategory.Meta.ChipBorder}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-meta TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TagCategory.Meta.ChipForeground}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-general">
+        <Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.General.ChipBackground}" />
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.TagCategory.General.ChipBorder}" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.chip-category-tinted.chip-source-general TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TagCategory.General.ChipForeground}" />
+    </Style>
     <!-- A marked source tag (A11Y M7): tint plus a solid 2-px accent outline, so the mark is a change of line, not only of colour. -->
     <Style Selector="ListBoxItem.chip-item">
         <Setter Property="Padding" Value="0" /><Setter Property="Background" Value="Transparent" /><Setter Property="MinHeight" Value="0" />
@@ -3400,7 +3717,7 @@
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <!-- Keep disabled provider chips on their resting fill. -->
-    <Style Selector="Button.chip-source-button:disabled, Button.chip-source-button:disabled:pointerover, Button.chip-source-button:disabled:pressed"><Setter Property="Opacity" Value="0.95" /></Style>
+    <Style Selector="Button.chip-source-button:disabled, Button.chip-source-button:disabled:pointerover, Button.chip-source-button:disabled:pressed"><Setter Property="Opacity" Value="0.75" /></Style>
     <Style Selector="Button.chip-source-button:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip-source-button:disabled:pointerover controls|ChipOutline.chip-source, Button.chip-source-button:disabled:pressed controls|ChipOutline.chip-source">
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
@@ -3779,7 +4096,7 @@
         <Setter Property="IsVisible" Value="True" />
     </Style>
     <Style Selector="TextBox.inline-title-edit">
-        <Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Subtitle}" /><Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Subtitle}" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
@@ -3943,7 +4260,7 @@
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
     </Style>
     <Style Selector="Border.workspace-thumb-placeholder">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Micro}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.LoadingPlaceholder}" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Micro}" />
     </Style>
 
     <!-- D1 motion (design language 4.5, E4/E5). Every rule below applies only under a TopLevel WITHOUT the class motion-off
@@ -4170,4 +4487,22 @@
     <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
     <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
     <Style Selector=":is(TopLevel).effects-elevation-glow controls|GalleryFilmstrip Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+
+    <!-- System High-Contrast mode (r36-lightmode-core): restore crisp borders on frame-diet sections,
+         strengthen focus rings to opaque 2-DIP outlines and prevent opacity dimming of disabled controls. -->
+    <Style Selector=":is(TopLevel).high-contrast controls|WorkspaceFocusRing">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Border.workspace-section, :is(TopLevel).high-contrast Border.workspace-section-flush, :is(TopLevel).high-contrast Border.workspace-card, :is(TopLevel).high-contrast Border.workspace-overlay">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Border.status-pill, :is(TopLevel).high-contrast Border.workspace-status-chip, :is(TopLevel).high-contrast Border.chip-badge">
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Button.chip:disabled, :is(TopLevel).high-contrast Button.chip-source-button:disabled, :is(TopLevel).high-contrast ToggleButton.breakdown-chip:disabled, :is(TopLevel).high-contrast Expander:disabled">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
 </Styles>

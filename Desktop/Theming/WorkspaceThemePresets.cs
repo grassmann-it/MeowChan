@@ -10,7 +10,18 @@ namespace MeowChan.Desktop.Theming;
 // seed of the former Dark and Light dictionaries, so nothing of the new surface ladder shows through.
 internal static class WorkspaceThemePresets
 {
+    internal const string HighContrastDark = "HighContrastDark";
+    internal const string HighContrastLight = "HighContrastLight";
+
     internal static ThemePalette BuildSepia(ThemePaletteBase light) => ThemePalette.Build(light, Seeds(ThemePreference.Sepia));
+
+    /// <summary>WCAG-AAA high-contrast palette laid over the Dark or Light base when the OS high-contrast signal is active.</summary>
+    internal static ThemePalette BuildHighContrast(ThemePaletteBase basis)
+    {
+        ArgumentNullException.ThrowIfNull(basis);
+        string preset = basis.Theme == ThemeTokenTheme.Dark ? HighContrastDark : HighContrastLight;
+        return ThemePalette.Build(basis, Seeds(preset));
+    }
 
     /// <summary>The Klassisch palette of <paramref name="preference"/> (<see cref="ThemePreference.ClassicDark"/> or <see cref="ThemePreference.ClassicLight"/>) over its base.</summary>
     internal static ThemePalette BuildClassic(ThemePaletteBase basis, string preference)
@@ -38,6 +49,8 @@ internal static class WorkspaceThemePresets
         [ThemePreference.Sepia] = ReadSeeds(ThemePreference.Sepia),
         [ThemePreference.ClassicDark] = ReadSeeds(ThemePreference.ClassicDark),
         [ThemePreference.ClassicLight] = ReadSeeds(ThemePreference.ClassicLight),
+        [HighContrastDark] = ReadSeeds(HighContrastDark),
+        [HighContrastLight] = ReadSeeds(HighContrastLight),
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static IReadOnlyDictionary<string, Color> Seeds(string preference) => Presets[preference];

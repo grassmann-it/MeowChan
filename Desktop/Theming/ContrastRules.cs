@@ -36,6 +36,7 @@ public static class ContrastRules
 {
     private static readonly IReadOnlyList<ContrastRule> Dark = Build(ContrastTheme.Dark);
     private static readonly IReadOnlyList<ContrastRule> Light = Build(ContrastTheme.Light);
+    private static readonly IReadOnlyList<ContrastRule> SemanticRules = BuildSemantic();
 
     /// <summary>All dictionary-based contrast pairs for a base, including the reviewed state-specific minima.</summary>
     public static IReadOnlyList<ContrastRule> For(ContrastTheme theme) => theme switch
@@ -44,6 +45,21 @@ public static class ContrastRules
         ContrastTheme.Light => Light,
         _ => throw new ArgumentOutOfRangeException(nameof(theme))
     };
+
+    /// <summary>
+    /// WCAG AA contrast rules for the extended semantic brush layer (tag-category chips, status pills, accent buttons,
+    /// focus/selection, graph series, dividers, subtle text and loading states). Kept separate from <see cref="For"/> so
+    /// existing customization-gate invariants and external-theme fitting keep their calibrated rule sets.
+    /// </summary>
+    public static IReadOnlyList<ContrastRule> SemanticFor(ContrastTheme theme) => theme switch
+    {
+        ContrastTheme.Dark or ContrastTheme.Light => SemanticRules,
+        _ => throw new ArgumentOutOfRangeException(nameof(theme))
+    };
+
+    /// <summary>Checks the extended semantic brush layer against WCAG AA (text >= 4.5:1, boundaries/marks/graphs >= 3.0:1).</summary>
+    public static IReadOnlyList<ContrastFailure> CheckSemantic(ContrastPalette palette) =>
+        Check(palette, SemanticFor(palette.Theme));
 
     /// <summary>
     /// Check every registered pair, or an explicit subset. Missing keys and malformed/unsupported colours are
@@ -469,6 +485,88 @@ public static class ContrastRules
             }
         }
         // Identical pairs tested by multiple UI contracts need one check, but different minima must not collapse.
+        return Array.AsReadOnly(rules.Distinct().ToArray());
+    }
+
+    private static IReadOnlyList<ContrastRule> BuildSemantic()
+    {
+        var rules = new List<ContrastRule>();
+        void Add(string foreground, string background, double minimum, bool graphic = false) =>
+            rules.Add(new(foreground, background, minimum) { Graphic = graphic });
+
+        string[] mainSurfaces = ["Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Overlay"];
+
+        // General chips: text >= 4.5:1 on every chip fill; muted >= 4.5:1 on resting/hover fills; chip border >= 3.0:1.
+        foreach (string fill in new[] { "Workspace.ChipFill", "Workspace.ChipHoverFill", "Workspace.ChipSelectedFill" })
+            Add("Workspace.ChipForeground", fill, 4.5);
+        Add("Workspace.ChipMutedForeground", "Workspace.ChipFill", 4.5);
+        Add("Workspace.ChipMutedForeground", "Workspace.ChipHoverFill", 4.5);
+        Add("Workspace.ChipBorder", "Workspace.ChipFill", 3.0, graphic: true);
+        Add("Workspace.ChipSelectedBorder", "Workspace.ChipSelectedFill", 3.0, graphic: true);
+
+        // Per-category tag chips: readable category text (>= 4.5:1), primary text (>= 4.5:1) and border (>= 3.0:1).
+        foreach (string category in new[] { "Artist", "Copyright", "Character", "Meta", "General" })
+        {
+            string bg = $"Workspace.TagCategory.{category}.ChipBackground";
+            string fg = $"Workspace.TagCategory.{category}.ChipForeground";
+            string border = $"Workspace.TagCategory.{category}.ChipBorder";
+            Add(fg, bg, 4.5);
+            Add("Workspace.Text", bg, 4.5);
+            Add(border, bg, 3.0, graphic: true);
+            Add($"Workspace.TagCategory.{category}", "Workspace.ChipFill", 3.0, graphic: true);
+            foreach (string surface in mainSurfaces)
+                Add(border, surface, 3.0, graphic: true);
+        }
+
+        // Accent buttons: OnAccent foreground >= 4.5:1 on default, hover and pressed states.
+        Add("Workspace.AccentButtonForeground", "Workspace.AccentButtonBackground", 4.5);
+        Add("Workspace.AccentButtonForeground", "Workspace.AccentButtonHoverBackground", 4.5);
+        Add("Workspace.AccentButtonForeground", "Workspace.AccentButtonPressedBackground", 4.5);
+        foreach (string surface in mainSurfaces)
+            Add("Workspace.AccentButtonBorder", surface, 3.0, graphic: true);
+
+        // Toolbar toggle & caption close states.
+        Add("Workspace.ToolbarToggleForeground", "Workspace.ToolbarToggleSurface", 4.5);
+        Add("Workspace.OnCaptionClose", "Workspace.CaptionCloseBackground", 4.5);
+
+        // Dividers, subtle text, focus ring and selection.
+        foreach (string surface in mainSurfaces)
+        {
+            Add("Workspace.DividerStrong", surface, 3.0, graphic: true);
+            Add("Workspace.SubtleText", surface, 4.5);
+            Add("Workspace.FocusRing", surface, 3.0, graphic: true);
+            Add("Workspace.SelectionBorder", surface, 3.0, graphic: true);
+            Add("Workspace.EmptyStateIcon", surface, 3.0, graphic: true);
+            Add("Workspace.EmptyStateText", surface, 4.5);
+        }
+        Add("Workspace.SelectionForeground", "Workspace.SelectionSurface", 4.5);
+        Add("Workspace.SelectionBorder", "Workspace.SelectionSurface", 3.0, graphic: true);
+        Add("Workspace.TextSelectionForeground", "Workspace.TextSelectionBackground", 4.5);
+
+        // Status pills (Watching / Paused / Error-404 / Success / Neutral).
+        foreach (string status in new[] { "Watching", "Paused", "Error", "Success", "Neutral" })
+        {
+            string bg = $"Workspace.Status.{status}.Background";
+            string fg = $"Workspace.Status.{status}.Foreground";
+            string border = $"Workspace.Status.{status}.Border";
+            Add(fg, bg, 4.5);
+            Add("Workspace.Text", bg, 4.5);
+            Add(border, bg, 3.0, graphic: true);
+            foreach (string surface in mainSurfaces)
+                Add(border, surface, 3.0, graphic: true);
+        }
+
+        // Graph & diagram series (>= 3.0:1 against workspace surfaces and their own fill surfaces).
+        foreach (string series in new[] { "Network", "Disk", "Read", "Warning", "Error", "Success", "Baseline" })
+            foreach (string surface in new[] { "Workspace.Background", "Workspace.Panel", "Workspace.Card" })
+                Add("Workspace.Stats." + series, surface, 3.0, graphic: true);
+        Add("Workspace.Stats.Network", "Workspace.Stats.NetworkSurface", 3.0, graphic: true);
+        Add("Workspace.Stats.Disk", "Workspace.Stats.DiskSurface", 3.0, graphic: true);
+        Add("Workspace.Stats.Read", "Workspace.Stats.ReadSurface", 3.0, graphic: true);
+
+        // Loading placeholder keeps text/icons readable if overlaid.
+        Add("Workspace.Text", "Workspace.LoadingPlaceholder", 4.5);
+
         return Array.AsReadOnly(rules.Distinct().ToArray());
     }
 }
