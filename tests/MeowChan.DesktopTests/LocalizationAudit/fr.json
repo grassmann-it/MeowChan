@@ -214,10 +214,15 @@
   "booru.facts.original": {"text": "Original", "reason": "Same-spelling French term “Original” for the original file in the Details panel."},
   "booru.facts.score": {"text": "Score", "reason": "The French term for the numeric provider score has the same spelling."},
   "booru.facts.source": {"text": "Source", "reason": "The French label for the originating source has the same spelling."},
-  "booru.toolbar.postCounter": {"text": "{0}/{1}", "reason": "Numeric counter template made of placeholders and a slash."},
-  "booru.toolbar.pageShort": {"text": "P. {0}", "reason": "The compact French page label uses the same abbreviation “P.” (page)."},
   "export.options": {"text": "Options", "reason": "French uses “Options” for the export settings."},
   "import.target.label": {"text": "Destination", "reason": "French uses “Destination” for the import target."},
   "settings.windowMaterial.milliseconds": {"text": "{0} ms", "reason": "The numeric placeholder and SI millisecond symbol are shared with English."},
-  "tags.quick.layer.suggestion": {"text": "{0} suggestion", "reason": "The French term “suggestion” and its key placeholder have the same spelling."}
+  "tags.quick.layer.suggestion": {"text": "{0} suggestion", "reason": "The French term “suggestion” and its key placeholder have the same spelling."},
+  "booru.nav.page": {"text": "Page", "reason": "Page is the French word for a page."},
+  "plugins.list.type": {"text": "Type", "reason": "Type is the French term for the category."},
+  "downloads.watcher.details.source": {"text": "Source", "reason": "Source is the French term for the origin."},
+  "gallery.versionScope": {"text": "Versions", "reason": "Versions is the French plural of version."},
+  "bookmarks.flyout.note": {"text": "Note", "reason": "Note is the French term for a note."},
+  "bookmarks.flyout.count": {"text": "{0:N0} / {1:N0}", "reason": "The two tabular counts use the same slash format."},
+  "tagging.page.progress.compact": {"text": "{0:N0}/{1:N0}", "reason": "The compact progress counter uses the same slash format."}
 }

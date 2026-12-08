@@ -1,8 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
-using Avalonia.LogicalTree;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -13,6 +11,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
@@ -53,14 +52,14 @@ public sealed class BooruPaginationTests
 
             Button previous = Find<Button>(BooruWorkbenchView.PreviousName);
             Button next = Find<Button>(BooruWorkbenchView.NextName);
-            Button position = Find<Button>("BooruResultPosition");
+            PageStepper stepper = Find<PageStepper>("BooruPageStepper");
             ScrollViewer hits = Find<ScrollViewer>("BooruResultScroll");
             // booru-design-final 3.1: the navigation is a slot of toolbar row 2; the results start right under the toolbar.
             Control pager = page.GetVisualDescendants().OfType<Panel>().Single(control => control.Name == "BooruResultSlots");
             Rect pagerBounds = Bounds(pager);
             Assert.True(new Rect(window.ClientSize).Contains(pagerBounds));
             Assert.InRange(Bounds(hits).Top - pagerBounds.Bottom, 7, 9);
-            Assert.False(position.IsEffectivelyVisible);
+            Assert.True(stepper.IsEffectivelyVisible);
             foreach (Button button in new[] { previous, next })
             {
                 Assert.True(button.IsEffectivelyVisible && pagerBounds.Contains(Bounds(button)));
@@ -84,9 +83,9 @@ public sealed class BooruPaginationTests
             Assert.True(number.IsEffectivelyVisible && pagerBounds.Contains(Bounds(number)));
             if (first.IsEffectivelyVisible) Assert.True(pagerBounds.Contains(Bounds(first)) && !first.IsEnabled);
             Assert.Equal("1", number.Text);
-            // The last page is unknown: no "of N", and › says "Load more".
+            // An unknown last page leaves the total empty and keeps the next-page arrow active.
             Assert.False(total.IsVisible);
-            Assert.Equal(Texts.T("booru.toolbar.loadMorePage"), AutomationProperties.GetName(next));
+            Assert.Equal(CommandCatalog.Label("pagination.next"), AutomationProperties.GetName(next));
             Assert.Equal(20, Assert.Single(harness.Search.SearchLimits));
 
             Assert.True(number.Focus());
@@ -119,15 +118,11 @@ public sealed class BooruPaginationTests
             Assert.Equal("2", number.Text);
             if (!first.IsEffectivelyVisible)
             {
-                Flyout flyout = OpenPager(window, page);
-                Assert.False(InPager<StackPanel>(flyout, "BooruMenuPageSteps").IsVisible);
-                Button firstChoice = InPager<Button>(flyout, "BooruFirstPageChoice");
-                Assert.True(firstChoice.IsEffectivelyVisible && firstChoice.IsEnabled);
-                firstChoice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                number.Text = "1";
+                PressEnter(number);
                 Layout();
                 Assert.Equal(("cat", 1), harness.Search.Searches.Last());
-                Assert.False(flyout.IsOpen);
-                Assert.False(position.IsEffectivelyVisible);
+                Assert.Empty(stepper.GetVisualDescendants().OfType<Button>().Where(button => button.Flyout is not null));
             }
 
             T Find<T>(string id) where T : Control => page.GetVisualDescendants().OfType<T>()
@@ -395,10 +390,9 @@ public sealed class BooruPaginationTests
             Layout();
 
             TextBox number = SidePanelDesignTests.ById<TextBox>(page, "BooruPageNumber");
-            Assert.Equal(Texts.T("booru.ui.page.jump"), number.PlaceholderText);
-            Assert.Equal(Texts.T("booru.toolbar.page", "1"), AutomationProperties.GetName(number));
-            Assert.Null(AutomationProperties.GetHelpText(number));
-            Assert.Equal(Texts.T("booru.toolbar.pageNumberHint"), ToolTip.GetTip(number));
+            Assert.Equal(Texts.T("booru.nav.pageField") + " · " + Texts.T("booru.toolbar.page", "1"), AutomationProperties.GetName(number));
+            Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false), AutomationProperties.GetHelpText(number));
+            Assert.Contains(Texts.T("booru.toolbar.pageNumberHint"), Assert.IsType<string>(ToolTip.GetTip(number)));
             Assert.False(number.Classes.Contains("workspace-invalid"));
             Assert.True(number.Focus());
             Assert.True(number.IsFocused);
@@ -438,13 +432,13 @@ public sealed class BooruPaginationTests
             Assert.False(number.Classes.Contains("workspace-invalid"));
 
             number.Text = "2";
-            Assert.Equal(Texts.T("booru.toolbar.pageNumberHint"), ToolTip.GetTip(number));
+            Assert.Contains(Texts.T("booru.toolbar.pageNumberHint"), Assert.IsType<string>(ToolTip.GetTip(number)));
             Assert.False(number.Classes.Contains("workspace-invalid"));
             PressEnter(number);
             Layout();
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
             Assert.Equal("2", number.Text);
-            Assert.Null(AutomationProperties.GetHelpText(number));
+            Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false), AutomationProperties.GetHelpText(number));
 
             number.Text = "9";
             PressEnter(number);
@@ -452,7 +446,7 @@ public sealed class BooruPaginationTests
             Assert.Equal(new[] { ("cat", 1), ("cat", 2), ("cat", 9) }, harness.Search.Searches);
             Assert.True(page.Model.Search.View.IsEnd);
             Assert.Equal(9, page.Model.Search.View.LastResultPage);
-            Assert.Equal(Texts.T("booru.toolbar.pageOf", "9", "9"), AutomationProperties.GetName(number));
+            Assert.EndsWith(Texts.T("booru.toolbar.pageOf", "9", "9"), AutomationProperties.GetName(number));
 
             number.Text = "10";
             PressEnter(number);
@@ -496,43 +490,36 @@ public sealed class BooruPaginationTests
             page.View.SetResultView(BooruResultView.Gallery, save: false);
             ContextGestures.Settle(window);
 
-            Button prev = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.PreviousName);
-            Button next = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.NextName);
-            Button position = SidePanelDesignTests.ById<Button>(page, "BooruResultPosition");
-            Assert.False(prev.IsEnabled);
-            Assert.True(next.IsEnabled);
-            Click(next);
+            Button previousPage = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.PreviousName);
+            Button nextPage = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.NextName);
+            Button previousItem = SidePanelDesignTests.ById<Button>(page, "BooruPreviousItem");
+            Button nextItem = SidePanelDesignTests.ById<Button>(page, "BooruNextItem");
+            TextBlock counter = SidePanelDesignTests.ById<TextBlock>(page, "BooruItemStepperValue");
+            Assert.False(previousItem.IsEnabled);
+            Assert.True(nextItem.IsEnabled);
+            Click(nextItem);
             Assert.Equal("102", page.View.Gallery.CurrentPostId);
-            // The counter between the post arrows names their range; the page menu stands apart and says only the page.
-            TextBlock counter = SidePanelDesignTests.ById<TextBlock>(page, "BooruGalleryPostCounter");
-            Assert.Equal(Texts.T("booru.toolbar.postCounter", 2, 3), counter.Text);
+            Assert.Equal("2/3", counter.Text);
             Assert.Equal(Texts.T("booru.gallery.position", 2, 3), AutomationProperties.GetName(counter));
-            Assert.StartsWith(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
-            Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(position));
-            Click(next);
-            Assert.False(next.IsEnabled);
-            Assert.True(prev.IsEnabled);
+            Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(counter));
+            Click(nextItem);
+            Assert.False(nextItem.IsEnabled);
+            Assert.True(previousItem.IsEnabled);
             string? key = CommandCatalog.ShortcutTooltipDisplay("pagination.next", "booru");
-            Assert.Equal(key is null ? Texts.T("booru.gallery.pageEnd.nextNoKey") : Texts.T("booru.gallery.pageEnd.next", key),
-                ToolTip.GetTip(next));
-            Click(next);
+            Assert.Contains(key is null ? Texts.T("booru.gallery.pageEnd.nextNoKey") : Texts.T("booru.gallery.pageEnd.next", key),
+                Assert.IsType<string>(ToolTip.GetTip(nextItem)));
+            Click(nextItem);
             Assert.Equal("103", page.View.Gallery.CurrentPostId);
             Assert.Single(harness.Search.Searches);
 
-            // Gallery: the row-2 arrows turn posts, so the page controls are in the page menu; the last page is unknown, so › loads more.
-            Flyout pager = OpenPager(window, page);
-            Assert.True(InPager<StackPanel>(pager, "BooruMenuPageSteps").IsVisible);
-            Assert.Empty(Assert.IsAssignableFrom<Control>(pager.Content).GetLogicalDescendants().OfType<ComboBox>());
-            Button more = InPager<Button>(pager, "BooruMenuNextPage");
-            Assert.Equal(Texts.T("booru.toolbar.loadMorePage"), AutomationProperties.GetName(more));
-            Assert.False(InPager<Button>(pager, "BooruMenuFirstPage").IsEnabled);
-            Assert.False(InPager<Button>(pager, "BooruMenuPreviousPage").IsEnabled);
-            Assert.False(InPager<TextBlock>(pager, "BooruMenuPageTotal").IsVisible);
-            Click(more);
-            Assert.False(pager.IsOpen);
+            Assert.True(nextPage.IsEnabled);
+            Assert.False(previousPage.IsEnabled);
+            Assert.False(SidePanelDesignTests.ById<TextBlock>(page, "BooruPageTotal").IsVisible);
+            Click(nextPage);
             Assert.Equal(2, page.Model.Search.View.Page);
-            Assert.True(prev.IsEffectivelyVisible && prev.IsEnabled);
-            Click(prev);
+            Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
+            Assert.True(previousPage.IsEffectivelyVisible && previousPage.IsEnabled);
+            Click(previousPage);
             Assert.Equal(new[] { ("cat", 1), ("cat", 2), ("cat", 1) }, harness.Search.Searches);
         }
         finally { window.Close(); }
@@ -544,8 +531,7 @@ public sealed class BooruPaginationTests
         }
     });
 
-    // booru-design-final 3.2: the post arrows never turn a page. A page change from the gallery goes through the page menu or the
-    // registry's page shortcut (Alt+Page Down by default): exactly one request, then the new page's first post (last when going back).
+    // The page shortcut makes one request and opens the first item when moving forwards, or the last when moving backwards.
     [Fact]
     public void ThePageShortcutTurnsTheGalleryPageAndPostArrowsNeverRequestAPage() => BooruComponentDispatcher.Run(() =>
     {
@@ -561,7 +547,7 @@ public sealed class BooruPaginationTests
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
             Assert.True(page.View.OpenGallery("101"));
             ContextGestures.Settle(window);
-            Button next = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.NextName);
+            Button next = SidePanelDesignTests.ById<Button>(page, "BooruNextItem");
             for (int i = 0; i < 5; i++) next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);
             Assert.Equal("103", page.View.Gallery.CurrentPostId);
@@ -577,8 +563,7 @@ public sealed class BooruPaginationTests
             Assert.True(forward.Handled);
             Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
             Assert.Equal("201", page.View.Gallery.CurrentPostId);
-            Assert.Equal(Texts.T("booru.toolbar.postCounter", 1, 3),
-                SidePanelDesignTests.ById<TextBlock>(page, "BooruGalleryPostCounter").Text);
+            Assert.Equal("1/3", SidePanelDesignTests.ById<TextBlock>(page, "BooruItemStepperValue").Text);
 
             KeyEventArgs back = new() { Key = Key.PageUp, KeyModifiers = KeyModifiers.Alt, RoutedEvent = InputElement.KeyDownEvent };
             page.View.Gallery.Stage.RaiseEvent(back);
@@ -592,7 +577,7 @@ public sealed class BooruPaginationTests
     });
 
     [Fact]
-    public void ADirectPostOnlyShowsItsPostPosition() => BooruComponentDispatcher.Run(() =>
+    public void ADirectPostOmitsBothNavigationGroupsAndKeepsRefresh() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -608,12 +593,9 @@ public sealed class BooruPaginationTests
             page.View.SetResultView(BooruResultView.Gallery, save: false);
             ContextGestures.Settle(window);
             Assert.Equal("42", page.View.Gallery.CurrentPostId);
-            Assert.False(SidePanelDesignTests.ById<Button>(page, "BooruResultPosition").IsEffectivelyVisible);
-            Assert.False(SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.PreviousName).IsEffectivelyVisible);
-            // A single post shows only "1/1": no arrows and no page menu.
-            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible
-                && text.Text == Texts.T("booru.toolbar.postCounter", 1, 1)
-                && AutomationProperties.GetName(text) == Texts.T("booru.gallery.position", 1, 1));
+            Assert.False(SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper").IsEffectivelyVisible);
+            Assert.False(SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper").IsEffectivelyVisible);
+            Assert.True(SidePanelDesignTests.ById<Button>(page, "BooruRefresh").IsEnabled);
             Assert.Empty(harness.Search.Searches);
         }
         finally { window.Close(); }
@@ -641,12 +623,10 @@ public sealed class BooruPaginationTests
             Button first = SidePanelDesignTests.ById<Button>(page, "BooruFirstPage");
             Button previous = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.PreviousName);
             Button next = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.NextName);
-            Button options = SidePanelDesignTests.ById<Button>(page, "BooruResultPosition");
             TextBox number = SidePanelDesignTests.ById<TextBox>(page, "BooruPageNumber");
             Control slot = SidePanelDesignTests.ById<Control>(page, "BooruNavigationSlot");
             // ⏮ ‹ [n] › in this order, inside the fixed navigation slot.
             Control[] row = [first, previous, number, next];
-            Assert.False(options.IsEffectivelyVisible);
             Assert.All(row, control => Assert.True(control.IsEffectivelyVisible, control.Name));
             for (int i = 1; i < row.Length; i++) Assert.True(Bounds(row[i - 1]).Right <= Bounds(row[i]).Left + 0.5, row[i].Name);
             Assert.True(Bounds(next).Right <= Bounds(slot).Right + 0.5);
@@ -661,7 +641,6 @@ public sealed class BooruPaginationTests
             WaitForPage(3);
             Assert.Equal("3", number.Text);
             Assert.True(first.IsEnabled && previous.IsEnabled && next.IsEnabled);
-            Assert.False(options.IsEffectivelyVisible);
 
             Click(next);
             WaitForPage(4);
@@ -701,14 +680,77 @@ public sealed class BooruPaginationTests
         Rect Bounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
     });
 
-    // Tom, 07.12.: the page menu closed as soon as the pointer moved towards it. A row update of the same result (a preview, an original
-    // or a sample arriving while the pointer travels) published a new snapshot, and the menu treated it as another result.
     [Fact]
-    public void ThePageMenuOpensOnClickAndStaysOpenWhileThePointerMovesInAndTheResultUpdatesARow() => BooruComponentDispatcher.Run(() =>
+    public void GalleryEndCardRequiresConfirmationAndEscKeepsTheCurrentPage() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
-        harness.Serve(pages: 3, perPage: 3);
+        harness.Serve(pages: 2, perPage: 3);
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1280, Height = 670 };
+        try
+        {
+            window.Show();
+            window.Activate();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("101"));
+            ContextGestures.Settle(window);
+            Control card = SidePanelDesignTests.ById<Control>(page, "BooruGalleryEndCard");
+            Button confirm = SidePanelDesignTests.ById<Button>(page, "BooruGalleryEndPage");
+            Control stage = page.View.Gallery.Stage;
+            Assert.True(stage.Focus());
+            Press(Key.Left);
+            Assert.False(card.IsEffectivelyVisible);
+            Press(Key.Right);
+            Press(Key.Right);
+            Assert.Equal("103", page.View.Gallery.CurrentPostId);
+
+            for (int i = 0; i < 5; i++) Press(Key.Right);
+            Assert.True(card.IsEffectivelyVisible && confirm.IsFocused);
+            Assert.Single(harness.Search.Searches);
+            Press(Key.Escape);
+            Assert.False(card.IsEffectivelyVisible);
+            Assert.True(stage.IsFocused);
+            Assert.Equal("103", page.View.Gallery.CurrentPostId);
+
+            Press(Key.Right);
+            ContextGestures.KeyStroke(confirm, Key.Enter, PhysicalKey.Enter);
+            ContextGestures.Settle(window);
+            Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
+            Assert.Equal("201", page.View.Gallery.CurrentPostId);
+            Assert.False(card.IsEffectivelyVisible);
+            Assert.True(stage.IsFocused);
+
+            Press(Key.Left);
+            Assert.True(confirm.IsEffectivelyVisible && confirm.IsFocused);
+            Assert.Equal(2, harness.Search.Searches.Count);
+            Press(Key.Right);
+            Assert.False(card.IsEffectivelyVisible);
+            Press(Key.Right);
+            Press(Key.Right);
+            Assert.True(card.IsEffectivelyVisible);
+            Assert.False(confirm.IsEffectivelyVisible);
+            Assert.Equal(2, harness.Search.Searches.Count);
+
+            void Press(Key key)
+            {
+                Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement()).RaiseEvent(
+                    new KeyEventArgs { Key = key, RoutedEvent = InputElement.KeyDownEvent });
+                ContextGestures.Settle(window);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(BooruResultView.List)]
+    [InlineData(BooruResultView.Grid)]
+    public void ItemStepperFollowsTheVisibleCursorWithoutRequestingAPage(BooruResultView mode) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 2, perPage: 3);
         using BooruPage page = new(harness.Services);
         Window window = new() { Content = page, Width = 1280, Height = 670 };
         try
@@ -716,49 +758,20 @@ public sealed class BooruPaginationTests
             window.Show();
             page.ShowQuery("cat");
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
-            Assert.True(page.View.OpenGallery("101"));
+            page.View.SetResultView(mode, save: false);
+            page.View.SetCursor(null);
             ContextGestures.Settle(window);
-            Button anchor = SidePanelDesignTests.ById<Button>(page, "BooruResultPosition");
-            Flyout flyout = Assert.IsType<Flyout>(anchor.Flyout);
-
-            // Hovering the button opens nothing; a click does.
-            Point center = anchor.TranslatePoint(new Point(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2), window)!.Value;
-            window.MouseMove(center);
+            ItemStepper items = SidePanelDesignTests.ById<ItemStepper>(page, "BooruItemStepper");
+            Assert.False(items.IsEffectivelyVisible);
+            Assert.True(SidePanelDesignTests.ById<PageStepper>(page, "BooruPageStepper").IsEffectivelyVisible);
+            page.View.SetCursor("101");
             ContextGestures.Settle(window);
-            Assert.False(flyout.IsOpen);
-            window.MouseDown(center, MouseButton.Left);
-            window.MouseUp(center, MouseButton.Left);
+            Assert.True(items.IsEffectivelyVisible);
+            items.Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);
-            Assert.True(flyout.IsOpen);
-
-            var presenter = Assert.IsType<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
-            TopLevel popup = TopLevel.GetTopLevel(presenter)!;
-            // The pointer leaves the button downwards, crosses the gap and enters the menu.
-            for (int step = 1; step <= 4; step++)
-            {
-                window.MouseMove(center + new Vector(0, anchor.Bounds.Height / 2 + 2 * step));
-                ContextGestures.Settle(window);
-            }
-            Point inside = presenter.TranslatePoint(new Point(presenter.Bounds.Width / 2, presenter.Bounds.Height / 2), popup)!.Value;
-            popup.MouseMove(inside);
-            ContextGestures.Settle(window);
-            Assert.True(flyout.IsOpen);
-
-            BooruSearchView before = page.Model.Search.View;
-            BooruComponentDispatcher.Wait(page.Model.Search.LoadOriginalAsync("102"));
-            ContextGestures.Settle(window);
-            BooruSearchView after = page.Model.Search.View;
-            Assert.NotSame(before, after);
-            Assert.True(BooruWorkbenchView.SameSearchResult(before, after));
-            Assert.True(flyout.IsOpen);
-            Assert.True(SidePanelDesignTests.ById<Control>(popup, "BooruMenuPageSteps").IsEffectivelyVisible);
-            Assert.Empty(harness.Search.Searches.Skip(1));
-
-            // A choice closes it.
-            SidePanelDesignTests.ById<Button>(popup, "BooruMenuNextPage").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Page == 2, "page 2");
-            ContextGestures.Settle(window);
-            Assert.False(flyout.IsOpen);
+            Assert.Equal("102", page.View.CursorPostId);
+            Assert.Equal("2/3", SidePanelDesignTests.ById<TextBlock>(page, "BooruItemStepperValue").Text);
+            Assert.Single(harness.Search.Searches);
         }
         finally { window.Close(); }
     });
@@ -780,21 +793,7 @@ public sealed class BooruPaginationTests
         Assert.False(BooruWorkbenchView.SameSearchResult(view, view with { LastResultPage = 2 }));
     }
 
-    private static Flyout OpenPager(Window window, BooruPage page)
-    {
-        Button anchor = SidePanelDesignTests.ById<Button>(page, "BooruResultPosition");
-        Flyout flyout = Assert.IsType<Flyout>(anchor.Flyout);
-        Assert.True(anchor.IsEffectivelyVisible && !flyout.IsOpen);
-        flyout.ShowAt(anchor);
-        ContextGestures.Settle(window);
-        Assert.True(flyout.IsOpen);
-        return flyout;
-    }
-
     private static void PressEnter(TextBox box) =>
         box.RaiseEvent(new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent });
 
-    private static T InPager<T>(Flyout flyout, string id) where T : Control =>
-        Assert.Single(Assert.IsAssignableFrom<Control>(flyout.Content).GetLogicalDescendants().OfType<T>(),
-            control => AutomationProperties.GetAutomationId(control) == id);
 }

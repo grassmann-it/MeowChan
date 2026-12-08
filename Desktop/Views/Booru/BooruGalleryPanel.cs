@@ -22,6 +22,8 @@ using SkiaSharp;
 
 namespace MeowChan.Desktop.Booru;
 
+internal sealed record BooruGalleryPageBoundary(string Title, string? Action);
+
 /// <summary>Which picture of the open post is on the stage.</summary>
 internal enum BooruGalleryPicture { None, Preview, Sample }
 
@@ -139,6 +141,17 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Name = "BooruGalleryStageSelect", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
         Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
     };
+    private readonly Panel _endCard = new()
+    {
+        Name = "BooruGalleryEndCard", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
+    };
+    private readonly TextBlock _endCardTitle = new() { TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Button _endCardAction = new() { Name = "BooruGalleryEndPage", HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _endCardActionLabel = new();
+    private readonly IconGlyph _endCardBackIcon = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronLeft);
+    private readonly IconGlyph _endCardForwardIcon = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+    private int _endCardDirection;
     private bool _stageOverlays;
     // Pointer zones at the stage's edges (56 DIP, full height): a click or tap moves to the neighbouring post of this page. They are not
     // keyboard stops and not in the automation tree (Left/Right and the toolbar reach the same), and they turn no page.
@@ -214,6 +227,20 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             _toolbar.Select.Margin = new Thickness(WorkspaceMetrics.Space8, 0);
             _stageSelectHost.Children.AddRange([StageOverlaySurface(), _toolbar.Select]);
             stageContent.Children.Add(_stageSelectHost);
+            _endCard.Children.AddRange([StageOverlaySurface(), new StackPanel
+            {
+                Margin = new Thickness(WorkspaceMetrics.Space8), Spacing = WorkspaceMetrics.Space4,
+                Children = { _endCardTitle, _endCardAction }
+            }]);
+            AutomationProperties.SetAutomationId(_endCard, _endCard.Name);
+            AutomationProperties.SetAutomationId(_endCardAction, _endCardAction.Name);
+            _endCardAction.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGapCompact,
+                Children = { _endCardBackIcon, _endCardActionLabel, _endCardForwardIcon }
+            };
+            _endCardAction.Click += (_, _) => ConfirmPageBoundary();
+            stageContent.Children.Add(_endCard);
         }
         stageContent.Children.AddRange([_stageActionsHost, focusRing]);
         _stage.Child = stageContent;
@@ -230,6 +257,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
         _toolbar.Move = Move;
+        if (inline) _toolbar.ShowBoundary = ShowPageBoundary;
         _toolbar.MoveToBoundary = last => MoveTo(last ? _rows.Length - 1 : 0);
         _toolbar.ToggleSelection = ToggleSelection;
         _toolbar.Load = () => { if (_currentId is { } id) DownloadRequested?.Invoke(id); };
@@ -270,8 +298,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     /// <summary>The last sentence the screen reader was given for the stage.</summary>
     internal string AnnouncementText => _status.Text ?? string.Empty;
     internal Button DownloadButton => _toolbar.Download;
-    internal Button PreviousButton => _toolbar.Previous;
-    internal Button NextButton => _toolbar.Next;
+    internal Func<int, BooruGalleryPageBoundary?>? PageBoundary { get; set; }
+    internal Action<int>? PageBoundaryConfirmed { get; set; }
     internal CheckBox SelectBox => _toolbar.Select;
     internal int CurrentIndex => IndexOf(_currentId);
     internal int VisiblePostCount => _rows.Length;
@@ -327,7 +355,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         PointerPointProperties point = e.GetCurrentPoint(zone).Properties;
         if (e.Pointer.Type == PointerType.Mouse && !point.IsLeftButtonPressed) return;
         e.Handled = true;
-        Move(delta);
+        if (!ShowPageBoundary(delta)) Move(delta);
     }
 
     internal Control PreviousEdgeZone => _previousZone;
@@ -421,7 +449,69 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void RouteKey(KeyEventArgs e)
     {
-        if (_currentId is not null) _toolbar.RouteKey(e, _stage, _presentation);
+        if (_currentId is null || e.Handled) return;
+        if (_endCard.IsVisible && e.KeyModifiers == KeyModifiers.None)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                DismissPageBoundary(returnFocus: true);
+                return;
+            }
+            if (e.Key == Key.Enter && _endCardAction.IsVisible && !_endCardAction.IsKeyboardFocusWithin)
+            {
+                e.Handled = true;
+                ConfirmPageBoundary();
+                return;
+            }
+        }
+        // The confirmation button handles Enter/Space through the native Button route.
+        if (_endCardAction.IsKeyboardFocusWithin && e.Key is Key.Enter or Key.Space) return;
+        _toolbar.RouteKey(e, _stage, _presentation);
+    }
+
+    private bool ShowPageBoundary(int delta)
+    {
+        if (!IsPageBoundary(delta) || PageBoundary?.Invoke(delta) is not { } boundary) return false;
+        if (_endCard.IsVisible && _endCardDirection == delta) return true;
+        _endCardDirection = delta;
+        PresentPageBoundary(boundary);
+        _endCard.IsVisible = true;
+        if (_endCardAction.IsVisible) _endCardAction.Focus(NavigationMethod.Directional);
+        return true;
+    }
+
+    private bool IsPageBoundary(int delta)
+    {
+        int index = CurrentIndex;
+        return index >= 0 && index == (delta < 0 ? 0 : _rows.Length - 1);
+    }
+
+    private void PresentPageBoundary(BooruGalleryPageBoundary boundary)
+    {
+        _endCardTitle.Text = boundary.Title;
+        _endCardActionLabel.Text = boundary.Action;
+        _endCardBackIcon.IsVisible = _endCardDirection < 0;
+        _endCardForwardIcon.IsVisible = _endCardDirection > 0;
+        AutomationProperties.SetName(_endCard, boundary.Title);
+        _endCardAction.IsVisible = boundary.Action is not null;
+        AutomationProperties.SetName(_endCardAction, boundary.Action is null ? null : boundary.Title + " · " + boundary.Action);
+    }
+
+    private void ConfirmPageBoundary()
+    {
+        if (!_endCard.IsVisible || !IsPageBoundary(_endCardDirection)
+            || PageBoundary?.Invoke(_endCardDirection)?.Action is null) return;
+        int direction = _endCardDirection;
+        DismissPageBoundary(returnFocus: true);
+        PageBoundaryConfirmed?.Invoke(direction);
+    }
+
+    private void DismissPageBoundary(bool returnFocus)
+    {
+        if (!_endCard.IsVisible) return;
+        if (returnFocus || _endCard.IsKeyboardFocusWithin) FocusStage(NavigationMethod.Directional);
+        _endCard.IsVisible = false;
     }
 
     /// <summary>
@@ -431,6 +521,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void Show(BooruSearchView view, string? postId, bool requestSample = false)
     {
         if (_disposed) return;
+        if (_resultView?.ResultRevision != view.ResultRevision || _resultView?.Page != view.Page)
+            DismissPageBoundary(returnFocus: false);
         _resultView = view;
         _rows = view.Rows;
         BooruResultRowView? row = _rows.FirstOrDefault(candidate => candidate.Post.PostId == postId);
@@ -506,6 +598,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void ResetPost(BooruPostKey? post)
     {
+        DismissPageBoundary(returnFocus: false);
         BooruPreviewWork.Cancel(ref _previewDecode);
         _sample.Reset(offered: false);
         _requestSample = false;
@@ -644,7 +737,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private void Render(BooruResultRowView row)
     {
         string id = row.Post.PostId;
-        Button? focusedNavigation = PreviousButton.IsFocused ? PreviousButton : NextButton.IsFocused ? NextButton : null;
+        ItemStepper? items = _toolbar.Items;
+        Button? focusedNavigation = items?.Previous.IsFocused == true ? items.Previous : items?.Next.IsFocused == true ? items.Next : null;
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focusedNavigation);
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
 
@@ -666,9 +760,18 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     /// <summary>The edge zones at the page's ends, the loading line and the failure mark of the larger version.</summary>
     private void PresentStageHints(BooruResultRowView row, int index, BooruGallerySampleLimits limits)
     {
-        // At the first or last post the zone is gone: no page change happens through the stage.
-        _previousZone.IsVisible = index > 0;
-        _nextZone.IsVisible = index >= 0 && index < _rows.Length - 1;
+        _previousZone.IsVisible = index > 0 || index == 0 && PageBoundary?.Invoke(-1) is not null;
+        _nextZone.IsVisible = index >= 0 && (index < _rows.Length - 1 || PageBoundary?.Invoke(1) is not null);
+        if (_endCard.IsVisible)
+        {
+            if (!IsPageBoundary(_endCardDirection) || PageBoundary?.Invoke(_endCardDirection) is not { } boundary)
+                DismissPageBoundary(returnFocus: false);
+            else
+            {
+                if (boundary.Action is null && _endCardAction.IsFocused) FocusStage(NavigationMethod.Directional);
+                PresentPageBoundary(boundary);
+            }
+        }
         bool loading = _sample.State == BooruGallerySampleState.Loading;
         _sampleProgress.IsVisible = loading;
         _sampleProgress.IsIndeterminate = loading && MeowChan.Desktop.Motion.MotionPolicy.IsFull;

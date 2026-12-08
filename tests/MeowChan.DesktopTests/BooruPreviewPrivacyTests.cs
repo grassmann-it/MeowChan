@@ -313,8 +313,13 @@ public sealed class BooruPreviewPrivacyTests
             ContextGestures.Settle(window);
             Assert.Equal("103", gallery.CurrentPostId);
             Assert.IsType<BlurEffect>(picture.Effect);
-            // The last post: no zone forwards, so the stage never turns a page.
-            Assert.False(next.IsVisible);
+            Assert.True(next.IsVisible);
+            window.MouseDown(inNext, MouseButton.Left);
+            window.MouseUp(inNext, MouseButton.Left);
+            ContextGestures.Settle(window);
+            Assert.True(SidePanelDesignTests.ById<Control>(page, "BooruGalleryEndCard").IsEffectivelyVisible);
+            Assert.False(SidePanelDesignTests.ById<Button>(page, "BooruGalleryEndPage").IsEffectivelyVisible);
+            Assert.IsType<BlurEffect>(picture.Effect);
             Assert.Single(harness.Search.Searches);
         }
         finally { window.Close(); }

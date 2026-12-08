@@ -424,7 +424,7 @@ internal sealed partial class BooruWorkbenchView
         BooruResultRowView row = view.Rows[index];
         if (!gallery) RequestSidebarPreview(view.ResultRevision, row);
         // Paging through the gallery quickly: one pending update, the last post wins (no timer). A selection change on the same
-        // post only sets the check box and the pill below.
+        // post only sets the check box.
         if (gallery && !_sidebarRefreshing && (_sidebarContent is not { } shownContent
             || shownContent.Revision != view.ResultRevision || !ReferenceEquals(shownContent.Row.Post, row.Post)))
         {
@@ -433,7 +433,7 @@ internal sealed partial class BooruWorkbenchView
         }
         BooruResultTarget target = BooruResultTarget.From(view, row);
         ResultActions result = new(this, target);
-        _mediaSidebar.PresentPosition(index, view.Rows.Length, _selectedResults.Contains(result.PostId), result.PostId);
+        _mediaSidebar.PresentSelection(_selectedResults.Contains(result.PostId), result.PostId);
         int maximumPixels = ReadGallerySampleSettings().MaximumPixels;
         bool saved = result.IsAvailable(ResultAction.ShowInMedia, row);
         bool canSimilar = result.IsAvailable(ResultAction.FindSimilar, row);

@@ -231,7 +231,6 @@ internal sealed partial class BooruWorkbenchView
     {
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
         bool empty = below && view.VisibleRows.IsEmpty;
-        bool paged = below && !empty && _canPage;
         _emptySearchResults.IsVisible = empty;
         if (empty)
         {
@@ -246,8 +245,6 @@ internal sealed partial class BooruWorkbenchView
             _emptyOpenRules.Content = Texts.T("booru.preview.openRules");
         }
         string? summary = below && !empty ? ResultSummary(view) : null;
-        _pageSummary.Text = summary;
-        _pageSummary.IsVisible = summary is not null;
         bool paused = below && _model.Search.IsPaused;
         _pausedText.Text = paused ? BooruText.SearchStatus(view, paused: true) : null;
         AutomationProperties.SetName(_pausedText, _pausedText.Text);
@@ -258,8 +255,9 @@ internal sealed partial class BooruWorkbenchView
         bool newTab = RenderNewTabState(view, below || searching || _disabledSourceHost.IsVisible);
         WorkViewElement.SetStateVisible(_statusHost, !below && !searching && !newTab && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
-        _positionStatus = paged ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
-        RenderResultPosition(view, _compactResults);
+        string? details = below && !empty ? BooruText.SearchStatus(view, paused: false) : null;
+        string help = string.Join(Environment.NewLine, new[] { details, executed, summary }.OfType<string>());
+        _pageStepper.PresentSummary(help.Length > 0 ? help : null);
     }
 
     /// <summary>"12 hidden by the content rules" and "3 of 20 shown, filter: to download" for the visible results, or null.</summary>

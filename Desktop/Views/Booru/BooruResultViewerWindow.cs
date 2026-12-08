@@ -283,11 +283,13 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             return;
         }
         Title = Texts.T("booru.ui.post.title", CurrentPostId);
-        _toolbar.Present(row, index, rows.Length, _selected.Contains(CurrentPostId));
+        Button? focusedArrow = _toolbar.Items is { } items
+            ? items.Previous.IsFocused ? items.Previous : items.Next.IsFocused ? items.Next : null
+            : null;
+        _toolbar.Present(row, index, rows.Length, _selected.Contains(CurrentPostId), directPost: view.IsPostResult);
         RenderTags(row.Post);
         _attribution.Present(row.Post);
-        if (!_toolbar.Previous.IsEnabled && _toolbar.Previous.IsFocused || !_toolbar.Next.IsEnabled && _toolbar.Next.IsFocused)
-            _viewer.Focus();
+        if (focusedArrow is { IsEnabled: false }) _viewer.Focus();
 
         BooruGallerySampleLimits limits = PreviewLimits();
         bool postChanged = _shownId != CurrentPostId;

@@ -139,7 +139,7 @@ internal static partial class BooruWorkbenchChecks
             // ---- search: the query is visible exactly as sent -------------------------------------------------------
             // This state walkthrough deliberately reuses a single search tab.
             await CheckSearchRowResizeAsync(owner, shots);
-            await CheckLiveGalleryAsync(owner);
+            await CheckLiveGalleryAsync(owner, shots);
             await CheckPopoutBoundsAfterShutdownAsync(owner);
             await CheckTabStripAsync(owner, page, shots);
             await CheckInvalidInputAsync(page, input);
@@ -162,11 +162,11 @@ internal static partial class BooruWorkbenchChecks
             string text = Text(page);
             await SettleAsync(owner);
             Require(text.Contains("Post #101", StringComparison.Ordinal), "Result card lacks the post number.");
-            Require(AutomationProperties.GetName(FindById<Button>(page, BooruWorkbenchView.NextName)) == Texts.T("booru.toolbar.loadMorePage")
+            Require(AutomationProperties.GetName(FindById<Button>(page, BooruWorkbenchView.NextName)) == CommandCatalog.Label("pagination.next")
                     && !FindById<TextBlock>(page, "BooruPageTotal").IsVisible,
                 "The pager did not offer to load more when the last page was unknown.");
-            Require(!FindById<Button>(page, "BooruResultPosition").IsEffectivelyVisible && searchView.PagerLimits.PostsPerPage == 20,
-                "The unfiltered first page should use the default page size and omit the empty page menu.");
+            Require(FindById<TextBox>(page, "BooruPageNumber").IsEffectivelyVisible && searchView.PagerLimits.PostsPerPage == 20,
+                "The unfiltered first page should use the default page size and show the page number inline.");
             // Astra W112-69 B, high finding 2: compact visible facts, full accessible facts, and source provenance on the tag group.
             TextBlock details = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "101");
             string[] facts = details.Text!.Split(" · ", StringSplitOptions.None);
@@ -932,31 +932,23 @@ internal static partial class BooruWorkbenchChecks
     {
         await SettleAsync(owner);
         string summary = BooruText.SearchStatus(page.Model.Search.View, paused: false);
-        Control navigation = FindById<Control>(page, "BooruResultNavigation");
-        Require(AutomationProperties.GetHelpText(navigation)?.Contains(summary, StringComparison.Ordinal) == true
+        PageStepper navigation = FindById<PageStepper>(page, "BooruPageStepper");
+        TextBox number = navigation.Number;
+        Require(AutomationProperties.GetHelpText(number)?.Contains(summary, StringComparison.Ordinal) == true
             && !Controls(page).OfType<TextBlock>().Any(block => block.IsEffectivelyVisible && block.Text == summary),
-            "The search result summary must be available from the navigation without a separate visible line.");
-        Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
-        Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
-        Button info = FindById<Button>(page, "BooruResultPosition");
-        Button first = FindById<Button>(page, "BooruFirstPage");
-        TextBox number = FindById<TextBox>(page, "BooruPageNumber");
-        Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner);
+            "The search result summary must be available from the page number without a separate visible line.");
+        Rect left = SearchLayoutBounds(navigation.Previous, owner), right = SearchLayoutBounds(navigation.Next, owner);
         Rect field = SearchLayoutBounds(number, owner);
-        bool hasFirst = first.IsEffectivelyVisible;
-        Rect start = hasFirst ? SearchLayoutBounds(first, owner) : left;
-        // booru-design-final 3.1: the navigation is a slot of toolbar row 2, beside the search; the results start right under it.
+        Rect group = SearchLayoutBounds(navigation, owner);
         Rect search = SearchLayoutBounds(Find<Control>(page, "BooruSearchToolbar"), owner);
         Rect tools = SearchLayoutBounds(Find<Control>(page, "BooruResultSlots"), owner);
+        Rect view = SearchLayoutBounds(Find<Control>(page, "BooruViewSlot"), owner);
         Rect viewport = SearchLayoutBounds(Find<ScrollViewer>(page, "BooruResultScroll"), owner);
-        // List: ⏮ ‹ [n] (of N) › in one row with 6 DIP gaps.
-        Require(left.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && right.Size == left.Size
-            && Math.Abs(left.Center.Y - right.Center.Y) <= 1 && !info.IsEffectivelyVisible
-            && Math.Abs(field.Center.Y - left.Center.Y) <= 1 && Math.Abs(field.Left - left.Right - 6) <= 1 && right.Left >= field.Right + 5
-            && (!hasFirst || Math.Abs(left.Left - start.Right - 6) <= 1)
-            && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right && Math.Abs(start.Left - tools.Left) <= 1
+        Require(left.Width >= left.Height && right.Size == left.Size && group.Height == tools.Height
+            && left.Right <= field.Left && field.Right <= right.Left && group.Contains(field) && group.Right < view.Left
+            && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right
             && Math.Abs(viewport.Top - search.Bottom - 8) <= 2 && !FindById<Control>(page, BooruWorkbenchView.NoticeBandName).IsVisible,
-            $"The pager is misaligned or a line stands under the results: first={start}, previous={left}, field={field}, next={right}, search={search}, tools={tools}, viewport={viewport}");
+            $"The pager is misaligned or a line stands under the results: previous={left}, field={field}, next={right}, search={search}, tools={tools}, viewport={viewport}");
     }
 
     private static Rect SearchLayoutBounds(Control control, Window owner)
@@ -1203,8 +1195,8 @@ internal static partial class BooruWorkbenchChecks
             page.View.SetResultView(BooruResultView.Gallery, save: false);
             await SettleAsync(window);
             Require(page.View.Gallery.CurrentPostId == "101", "The gallery lost the filter.");
-            // The filter explanation is the page menu's help text and part of the filter's tooltip (no line under the stage).
-            Require(AutomationProperties.GetHelpText(FindById<Button>(page, "BooruResultPosition"))?.Contains(LoadSummary(1)) == true
+            // The filter explanation is available on the page number and the filter.
+            Require(AutomationProperties.GetHelpText(FindById<TextBox>(page, "BooruPageNumber"))?.Contains(LoadSummary(1)) == true
                 && AutomationProperties.GetHelpText(filter)?.Contains(LoadSummary(1)) == true
                 && !notice.IsEffectivelyVisible, "The gallery hid the filter explanation or showed another post’s notice.");
             CaptureState("load-gallery");

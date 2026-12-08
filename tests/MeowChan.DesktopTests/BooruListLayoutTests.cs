@@ -493,8 +493,7 @@ public sealed class BooruListLayoutTests
         {
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(visibleIds, page.Model.Search.View.VisibleRows.Select(row => row.Post.PostId));
-            // booru-design-final 3: no result line under the hits. The summary heads the page menu, is the page menu's help text and
-            // part of the filter's tooltip; empty results stay a state in the viewport.
+            // The summary is available on the page number and the filter. Empty results use the viewport's state.
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruResultsLine");
             WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(page, "BooruEmptySearchResults");
             Assert.Equal(visibleIds.Length == 0, empty.IsEffectivelyVisible);
@@ -510,17 +509,9 @@ public sealed class BooruListLayoutTests
                 Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
                 return;
             }
-            Button position = Find<Button>(page, "BooruResultPosition");
-            Assert.Contains(expected, AutomationProperties.GetHelpText(position));
-            Flyout pager = Assert.IsType<Flyout>(position.Flyout);
-            pager.ShowAt(position);
-            ContextGestures.Settle(window);
-            TextBlock summary = Assert.Single(Assert.IsAssignableFrom<Control>(pager.Content).GetLogicalDescendants().OfType<TextBlock>(),
-                block => block.Name == "BooruPageSummary");
-            Assert.True(summary.IsEffectivelyVisible);
-            Assert.Equal(expected, summary.Text!.Split(Environment.NewLine)[^1]);
-            pager.Hide();
-            ContextGestures.Settle(window);
+            TextBox number = Find<TextBox>(page, "BooruPageNumber");
+            Assert.Contains(expected, AutomationProperties.GetHelpText(number));
+            Assert.Contains(expected, Assert.IsType<string>(ToolTip.GetTip(number)));
         }
     });
 

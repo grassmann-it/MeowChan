@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
+using MeowChan.Desktop.Localization;
 using MeowChan.Booru;
 
 namespace MeowChan.Desktop.Booru;
@@ -31,7 +32,7 @@ internal sealed partial class BooruWorkbenchView
     private string? _cursorPostId;
     private BooruResultView _galleryReturn = BooruResultView.List;
     // A page change backwards from the gallery shows the new page's last post (forwards: its first).
-    private bool _galleryEntryFromEnd;
+    private (int? Tab, string Provider, string Instance, string? Query, int Page, bool FromEnd)? _galleryPageEntry;
     private bool _galleryShown;
     private (BooruResultRevision Revision, BooruPostKey Post)? _galleryPreviewTarget;
 
@@ -122,12 +123,30 @@ internal sealed partial class BooruWorkbenchView
             if (shown) RequestGalleryPreview();
             else _galleryPreviewTarget = null;
         }, resumeAfterInput: true);
+        _gallery.PageBoundary = GalleryPageBoundary;
+        _gallery.PageBoundaryConfirmed = direction =>
+            OpenActions.Start(() => GoToPageAsync(_model.Search.View.Page + direction), "booru.page.step");
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
         {
             if (e.Property == ScrollViewer.ViewportProperty) UpdateGalleryStageHeight();
         };
         _gallery.SizeChanged += (_, _) => UpdateGalleryStageHeight();
+    }
+
+    private BooruGalleryPageBoundary? GalleryPageBoundary(int direction)
+    {
+        BooruSearchView view = _model.Search.View;
+        if (!CanPage(view) || _gallery.CurrentPostId is not { } id || CurrentGalleryTarget(id) is null
+            || direction < 0 && view.Page == 1) return null;
+        if (direction > 0 && view.PageLimitReached) return new(PageLimitText(view), null);
+        if (direction > 0 && AtLastPage(view)) return new(Texts.T("booru.gallery.endCard.last"), null);
+        bool forward = direction > 0;
+        string title = Texts.T(forward ? "booru.gallery.endCard.end" : "booru.gallery.endCard.start", view.Page);
+        string? action = CanGoToPage(view, direction)
+            ? Texts.T(forward ? "booru.gallery.endCard.next" : "booru.gallery.endCard.previous", view.Page + direction)
+            : null;
+        return new(title, action);
     }
 
     private void RequestGalleryPreview()
@@ -175,6 +194,7 @@ internal sealed partial class BooruWorkbenchView
             _cursorPostId = postId;
             ApplyCursor();
             BooruSearchView view = _model.Search.View;
+            if (_resultView != BooruResultView.Gallery) RenderItemStepper(view);
             RenderSearchNotice(view, view.VisibleRows);
         }
         else if (!requestSidebarSample) return;
@@ -243,8 +263,15 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>The post the gallery shows: the cursor when it is on this page, else the first hit (the cursor follows).</summary>
     private string? ResolveGalleryPost(BooruSearchView view)
     {
+        if (!view.Rows.IsEmpty && _galleryPageEntry is { } entry && entry.Tab == SearchTabs.ActiveId
+            && entry.Page == view.Page && entry.Query == view.ExecutedQuery
+            && entry.Provider == view.ProviderId && entry.Instance == view.InstanceId)
+        {
+            _galleryPageEntry = null;
+            return _cursorPostId = (entry.FromEnd ? view.Rows[^1] : view.Rows[0]).Post.PostId;
+        }
         if (_cursorPostId is { } id && view.Rows.Any(row => row.Post.PostId == id)) return id;
-        _cursorPostId = view.Rows.IsEmpty ? null : (_galleryEntryFromEnd ? view.Rows[^1] : view.Rows[0]).Post.PostId;
+        _cursorPostId = view.Rows.IsEmpty ? null : view.Rows[0].Post.PostId;
         return _cursorPostId;
     }
 
@@ -255,7 +282,7 @@ internal sealed partial class BooruWorkbenchView
         _gallery.Show(visible, ResolveGalleryPost(visible), requestSample);
         if (!_applying)
         {
-            RenderPager(view);
+            RenderItemStepper(view);
             RenderGalleryActions(view);
             RenderSearchNotice(view, visible.Rows);
         }
@@ -292,7 +319,8 @@ internal sealed partial class BooruWorkbenchView
         bool fromStage = ReferenceEquals(origin, _gallery.Stage);
         bool focusMoved = false;
         topLevel?.AddHandler(GotFocusEvent, TrackFocus, handledEventsToo: true);
-        _galleryEntryFromEnd = delta < 0 && _resultView == BooruResultView.Gallery;
+        var entry = (tab, before.ProviderId, before.InstanceId, before.ExecutedQuery, page, delta < 0);
+        if (_resultView == BooruResultView.Gallery) _galleryPageEntry = entry;
         try
         {
             await search.GoToPageAsync(page);
@@ -309,7 +337,7 @@ internal sealed partial class BooruWorkbenchView
         }
         finally
         {
-            _galleryEntryFromEnd = false;
+            if (_galleryPageEntry == entry) _galleryPageEntry = null;
             topLevel?.RemoveHandler(GotFocusEvent, TrackFocus);
         }
 

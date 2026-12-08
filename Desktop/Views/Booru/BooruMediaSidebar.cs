@@ -40,12 +40,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Name = "BooruMediaTitle", Classes = { "card-title" }, VerticalAlignment = VerticalAlignment.Center,
         MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis
     };
-    private readonly TextBlock _position = new()
-    {
-        Name = "BooruMediaPosition", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0), TextWrapping = TextWrapping.NoWrap,
-        TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
-    };
     private string _postTitle = "", _postId = "", _provider = "";
     // A local favorite has no meaning for a provider hit (Tom, 25.11. 14:48); the header's first slot selects the post instead
     // (Tom, 07.12.: the check box sits next to "Post #…", the target it names).
@@ -59,7 +53,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal Action<string>? SelectionToggled { get; set; }
     private readonly Grid _header = new()
     {
-        Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,Auto,Auto,*,Auto"),
+        Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,Auto,*,Auto"),
         Height = WorkspaceMetrics.InputHeight, Margin = new Thickness(Inset, 0)
     };
     private readonly IconGlyph _infoChevron = WorkspaceIcons.CreateChevron(compact: true);
@@ -186,11 +180,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,*");
         ClipToBounds = true;
         _title.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);
-        _position[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Caption");
         SetColumn(_title, 1);
-        SetColumn(_position, 2);
-        SetColumn(Close, 4);
-        _header.Children.AddRange([Select, _title, _position, Close]);
+        SetColumn(Close, 3);
+        _header.Children.AddRange([Select, _title, Close]);
         _infoChevron.VerticalAlignment = VerticalAlignment.Center;
         SetColumn(_infoHeading, 1);
         SetColumn(_infoSummary, 2);
@@ -236,7 +228,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             Child = new Panel { Children = { _presentation, _placeholder, _kind } }
         };
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { this, _header, _title, _position, Select, Info, Close, OpenGallery, _image, Actions, _infoSummary, _infoSize, TagsHeader, _tagsHeading, Tags, _facts })
+        foreach (Control control in new Control[] { this, _header, _title, Select, Info, Close, OpenGallery, _image, Actions, _infoSummary, _infoSize, TagsHeader, _tagsHeading, Tags, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
         SetRow(OpenGallery, 1);
         SetRow(Actions, 2);
@@ -250,24 +242,16 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
     }
 
-    internal void PresentPosition(int index, int count, bool marked, string? postId = null)
+    internal void PresentSelection(bool marked, string postId)
     {
-        _position.Text = count > 0 ? Texts.T("booru.toolbar.postCounter", index + 1, count) : null;
-        string? description = MediaPositionText.Long(count > 0 ? new GalleryTagPanelPosition(index + 1, count, false) : null, marked);
-        AutomationProperties.SetName(_position, description);
-        ToolTip.SetTip(_position, description);
-        _position[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(marked ? "Workspace.Accent" : "Workspace.Muted");
         Select.IsChecked = marked;
-        if (postId is not null)
-        {
-            string name = Texts.T("booru.panel.select", postId);
-            string label = Texts.T("media.tile.selected");
-            string? key = CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruSelectResult, "booru")
-                ?.Replace("␣", Texts.T("key.space"), StringComparison.Ordinal);
-            AutomationProperties.SetName(Select, name);
-            AutomationProperties.SetAcceleratorKey(Select, key ?? string.Empty);
-            ToolTip.SetTip(Select, key is null ? label : label + " · " + key);
-        }
+        string name = Texts.T("booru.panel.select", postId);
+        string label = Texts.T("media.tile.selected");
+        string? key = CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruSelectResult, "booru")
+            ?.Replace("␣", Texts.T("key.space"), StringComparison.Ordinal);
+        AutomationProperties.SetName(Select, name);
+        AutomationProperties.SetAcceleratorKey(Select, key ?? string.Empty);
+        ToolTip.SetTip(Select, key is null ? label : label + " · " + key);
     }
 
     internal void Present(BooruResultTarget target, BooruResultRowView row, bool saved, int maximumPixels, string provider)
@@ -691,9 +675,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         bool paired = width - 2 * Inset >= WideSectionWidth;
         if (_facts.Content is MediaFactGrid facts) facts.PairShortFacts = paired;
         if (Tags.Content is BooruSidebarTagGroups groups) groups.PairGroups = paired;
-        _position.Measure(Size.Infinity);
         double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - PanelCloseButton.Size
-            - _position.DesiredSize.Width - _title.Margin.Left);
+            - _title.Margin.Left);
         _title.MaxWidth = titleRoom;
         _title.Text = _postTitle.Length > 0 && new FormattedText(_postTitle, Texts.Culture, _title.FlowDirection,
             new Typeface(_title.FontFamily, _title.FontStyle, _title.FontWeight, _title.FontStretch),

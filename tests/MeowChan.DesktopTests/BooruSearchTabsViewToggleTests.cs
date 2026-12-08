@@ -64,11 +64,14 @@ public sealed class BooruSearchTabsViewToggleTests
             double height = compactDensity ? 28 : 32;
             double tolerance = 1 / scaling + 0.0001;
             var input = Find<TextBox>(BooruWorkbenchView.InputName);
-            var position = Find<Button>("BooruResultPosition");
+            var pages = Find<PageStepper>("BooruPageStepper");
+            var itemsStepper = Find<ItemStepper>("BooruItemStepper");
+            var number = Find<TextBox>("BooruPageNumber");
+            var refresh = Find<Button>("BooruRefresh");
             var toggle = Find<ToggleButton>("BooruMediaToggle");
             var previous = Find<Button>(BooruWorkbenchView.PreviousName);
             var next = Find<Button>(BooruWorkbenchView.NextName);
-            var counter = Find<TextBlock>("BooruGalleryPostCounter");
+            var counter = Find<TextBlock>("BooruItemStepperValue");
             var navigationSlot = Find<Control>("BooruNavigationSlot");
             var chipSlot = Find<Control>("BooruSelectionSlot");
             var source = Find<ComboBox>("BooruSourcePicker");
@@ -157,11 +160,11 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(Bounds(tabRow).Center.Y, Bounds(actions).Center.Y);
                 Assert.True(Bounds(tabRow).Right < Bounds(actions).Left);
                 Near(4 + height + 8 + height / 2, Bounds(input).Center.Y);
-                Near(4 + height + 8 + height / 2, Bounds(position).Center.Y);
-                Near(4 + height + 8 + height / 2, Bounds(counter).Center.Y);
+                Near(4 + height + 8 + height / 2, Bounds(pages).Center.Y);
+                Near(Bounds(pages).Center.Y, Bounds(itemsStepper).Center.Y);
                 Near(4 + 2 * (height + 8), Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - 12, Bounds(toggle).Right);
-                Assert.True(input.Bounds.Width >= (width < 1000 ? 160 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
+                Assert.True(input.Bounds.Width >= (width < 1000 ? 96 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
                 // The mode is the first to move into the filter menu; only the widest page can keep it beside a long source name.
                 if (width < 1920) Assert.False(mode.IsEffectivelyVisible);
                 Near(6, Bounds(input).Left - (mode.IsEffectivelyVisible ? Bounds(mode) : Bounds(source)).Right);
@@ -177,22 +180,25 @@ public sealed class BooruSearchTabsViewToggleTests
                 }
                 else
                 {
-                    // Shortened only as the sixth step (96 DIP); before that the source keeps 144 DIP.
-                    Near(width == 800 ? 96 : 144, source.Bounds.Width);
+                    if (width == 800) Assert.InRange(source.Bounds.Width, height - tolerance, 96 + tolerance);
+                    else Near(144, source.Bounds.Width);
                     Assert.True(sourceLabel.IsTrimmed);
                 }
                 Assert.Equal(search.ProviderName, ToolTip.GetTip(source));
                 Assert.True(Bounds(source).Right < Bounds(input).Left);
                 Assert.True(Bounds(view.Tabs).Bottom < Bounds(searchToolbar).Top);
                 Near(Bounds(view.Tabs).Left, Bounds(searchToolbar).Left);
-                // Gallery: ‹ 13/20 › for the posts, the page menu apart without arrows; the slots keep fixed widths.
-                Assert.True(Bounds(previous).Right < Bounds(counter).Left && Bounds(counter).Right < Bounds(next).Left
-                    && Bounds(next).Right < Bounds(position).Left && Bounds(position).Right <= Bounds(navigationSlot).Right + tolerance);
+                Assert.True(Bounds(previous).Right <= Bounds(number).Left + tolerance);
+                Assert.True(Bounds(number).Right <= Bounds(next).Left + tolerance);
+                Assert.True(Bounds(itemsStepper).Right < Bounds(pages).Left);
+                Near(Bounds(navigationSlot).Right, Bounds(pages).Right);
                 double groupGap = width < 900 ? 8 : 16;
-                Near(groupGap, Bounds(navigationSlot).Left - Bounds(filter).Right);
-                Near(groupGap, Bounds(chipSlot).Left - Bounds(navigationSlot).Right);
-                Near(width < 900 ? 196 : 256, Bounds(navigationSlot).Width);
-                Assert.True(Bounds(chipSlot).Right < Bounds(view.ViewToggle).Left);
+                Near(groupGap, Bounds(refresh).Left - Bounds(filter).Right);
+                Near(groupGap, Bounds(chipSlot).Left - Bounds(refresh).Right);
+                Near(groupGap, Bounds(navigationSlot).Left - Bounds(chipSlot).Right);
+                Near(groupGap, Bounds(view.ViewToggle).Left - Bounds(navigationSlot).Right);
+                AssertStepper(pages, number, "booru.nav.page", "file-text");
+                AssertStepper(itemsStepper, counter, "booru.nav.item", "image");
                 AssertLabels(width >= 1920);
             }
 
@@ -206,7 +212,22 @@ public sealed class BooruSearchTabsViewToggleTests
                 }
             }
 
-            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(position), Bounds(chipSlot), Bounds(toggle), Bounds(view.Gallery.Stage)];
+            void AssertStepper(NavStepper stepper, Control value, string labelKey, string iconRole)
+            {
+                TextBlock caption = Assert.Single(stepper.GetVisualDescendants().OfType<TextBlock>(),
+                    block => block.Classes.Contains("nav-stepper-label"));
+                Assert.Equal(Texts.T(labelKey), caption.Text);
+                IconGlyph icon = Assert.Single(stepper.GetVisualDescendants().OfType<IconGlyph>(), glyph => glyph.Role == iconRole);
+                Near(height, stepper.Bounds.Height);
+                Near(Bounds(stepper).Center.X, Bounds(caption).Center.X);
+                Assert.True(Bounds(caption).Bottom <= Bounds(value).Top + tolerance);
+                Assert.True(Bounds(icon).Right <= Bounds(value).Left + tolerance);
+                Near(Bounds(icon).Center.Y, Bounds(value).Center.Y);
+                Assert.True(caption.Bounds.Width + tolerance >= caption.DesiredSize.Width);
+                Assert.True(Bounds(value).Bottom <= Bounds(stepper).Bottom + tolerance);
+            }
+
+            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(pages), Bounds(chipSlot), Bounds(toggle), Bounds(view.Gallery.Stage)];
             Rect Bounds(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
             T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
             void Near(double expected, double actual) => Assert.InRange(Math.Abs(expected - actual), 0, tolerance);

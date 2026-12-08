@@ -193,18 +193,18 @@ internal static partial class BooruWorkbenchChecks
         Click(Find<Button>(page, "BooruView:101"));
         BooruGalleryPanel gallery = page.View.Gallery;
         Control band = FindById<Control>(page, BooruWorkbenchView.NoticeBandName);
-        Button position = FindById<Button>(page, "BooruResultPosition");
-        Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
-        Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
+        TextBox number = FindById<TextBox>(page, "BooruPageNumber");
+        ItemStepper items = FindById<ItemStepper>(page, "BooruItemStepper");
+        Button previous = items.Previous;
+        Button next = items.Next;
         Button more = FindById<Button>(page, "BooruGalleryActions");
         string result = BooruText.SearchStatus(page.Model.Search.View, false);
-        // booru-design-final 3.2: in the gallery only the stage announces; the page menu keeps the status as help text.
-        Require(!band.IsVisible && position.IsEffectivelyVisible
-            && AutomationProperties.GetLiveSetting(position) == AutomationLiveSetting.Off
-            && AutomationProperties.GetHelpText(position)?.Contains(result) == true,
-            "The gallery page menu must keep the result status as accessible help without a second announcement.");
-        TextBlock counter = FindById<TextBlock>(page, "BooruGalleryPostCounter");
-        bool At(int index) => counter.Text == Texts.T("booru.toolbar.postCounter", index, 3);
+        Require(!band.IsVisible && number.IsEffectivelyVisible
+            && AutomationProperties.GetLiveSetting(number) == AutomationLiveSetting.Off
+            && AutomationProperties.GetHelpText(number)?.Contains(result) == true,
+            "The page number must keep the result status as accessible help without a second announcement.");
+        TextBlock counter = FindById<TextBlock>(page, "BooruItemStepperValue");
+        bool At(int index) => counter.Text == $"{index}/3";
         Require(At(1) && !previous.IsEnabled, "The gallery must start at the first result.");
         gallery.Stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
         await SettleAsync(owner);
@@ -217,9 +217,9 @@ internal static partial class BooruWorkbenchChecks
         Rect right = SearchLayoutBounds(next, owner);
         Rect download = SearchLayoutBounds(gallery.DownloadButton, owner), split = SearchLayoutBounds(more, owner);
         Rect stage = SearchLayoutBounds(gallery.Stage, owner);
-        Require(left.Size == new Size(32, 32) && right.Size == left.Size && split.Size == left.Size && download.Size == left.Size
+        Require(left.Width >= left.Height && right.Size == left.Size && split.Size == new Size(32, 32) && download.Size == split.Size
             && Math.Abs(split.Left - download.Right - 4) <= 1 && Math.Abs(download.Center.Y - split.Center.Y) <= 1
-            && Math.Abs(count.Left - left.Right - 6) <= 1 && Math.Abs(right.Left - count.Right - 6) <= 1
+            && left.Right < count.Left && count.Right <= right.Left
             && stage.Contains(download) && stage.Contains(split) && stage.Right - split.Right <= 16 && download.Top - stage.Top <= 16,
             $"Gallery toolbar and stage actions are misaligned: previous={left}, count={count}, next={right}, download={download}, split={split}, stage={stage}");
         Require(gallery.DownloadButton.Classes.Contains("primary") && more.IsEffectivelyEnabled,
@@ -249,7 +249,7 @@ internal static partial class BooruWorkbenchChecks
         page.View.SetResultView(BooruResultView.List, save: false);
     }
 
-    private static async Task CheckLiveGalleryAsync(MainWindow owner)
+    private static async Task CheckLiveGalleryAsync(MainWindow owner, string shots)
     {
         BooruUiHarness h = new();
         h.Serve(pages: 3, perPage: 4);
@@ -277,6 +277,7 @@ internal static partial class BooruWorkbenchChecks
             await native.ClickAsync(Find<Button>(page, BooruWorkbenchView.SubmitName));
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 4);
             TabItem original = (TabItem)tabs.SelectedItem!;
+            await CaptureNavigationMatrixAsync(window, page, shots);
 
             IInputElement? FocusedControl() => window.FocusManager?.GetFocusedElement();
             Task Picture(string id, bool focused = true) => Program.WaitUntilAsync(
@@ -291,7 +292,7 @@ internal static partial class BooruWorkbenchChecks
             await Picture("101");
             await native.KeyAsync(MediaNativeInput.Right);
             await Picture("102");
-            await native.ClickAsync(FindById<Button>(page, BooruWorkbenchView.NextName));
+            await native.ClickAsync(FindById<Button>(page, "BooruNextItem"));
             await Picture("103");
             await native.KeyAsync(MediaNativeInput.Right);
             await Picture("104");
@@ -309,14 +310,8 @@ internal static partial class BooruWorkbenchChecks
             await native.KeyAsync(MediaNativeInput.Enter);
             await Picture("104");
 
-            Button position = FindById<Button>(page, "BooruResultPosition");
-            async Task NextPageAsync()
-            {
-                await native.ClickAsync(position);
-                Flyout flyout = (Flyout)position.Flyout!;
-                await Program.WaitUntilAsync(() => flyout.IsOpen);
-                await native.ClickAsync(FindById<Button>((Control)flyout.Content!, "BooruMenuNextPage"));
-            }
+            Button nextPage = FindById<Button>(page, BooruWorkbenchView.NextName);
+            Task NextPageAsync() => native.ClickAsync(nextPage);
             var serve = h.Search.OnSearch!;
             TaskCompletionSource pageReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
             h.Search.OnSearch = async (query, number, cancellationToken) =>
@@ -324,7 +319,7 @@ internal static partial class BooruWorkbenchChecks
                 if (number is 2 or 3) await pageReady.Task.WaitAsync(cancellationToken);
                 return await serve(query, number, cancellationToken);
             };
-            position.BringIntoView();
+            nextPage.BringIntoView();
             await NextPageAsync();
             await Program.WaitUntilAsync(() => page.Model.Search.View.IsBusy);
             pageReady.SetResult();
@@ -351,7 +346,7 @@ internal static partial class BooruWorkbenchChecks
             Require(tabs.Items.IndexOf(copy) == tabs.Items.IndexOf(original) + 1,
                 "The duplicate must be the next tab for the loaded-tab arrow-key check.");
             Require(gallery.SelectBox.IsChecked == false && page.Model.Search.View.Page == 2, "The duplicate did not take the page and cursor with an independent selection.");
-            Button nextPost = FindById<Button>(page, BooruWorkbenchView.NextName);
+            Button nextPost = FindById<Button>(page, "BooruNextItem");
             nextPost.Focus(NavigationMethod.Tab);
             await native.KeyAsync(MediaNativeInput.Space);
             await Picture("203", focused: false);
@@ -361,7 +356,7 @@ internal static partial class BooruWorkbenchChecks
             Require(gallery.SelectBox.IsChecked == true, "Moving in the duplicate changed the original tab.");
 
             pageReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            position.BringIntoView();
+            nextPage.BringIntoView();
             await NextPageAsync();
             await Program.WaitUntilAsync(() => page.Model.Search.View.IsBusy);
             Require(help.Focus(NavigationMethod.Tab), "Could not move focus to the search help while paging.");
@@ -386,10 +381,10 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Height - 520) <= 1);
             await SettleAsync(window);
             Vector offsetBeforePager = results.Offset;
-            position.BringIntoView();
+            nextPage.BringIntoView();
             await SettleAsync(window);
             Rect shortMode = SearchLayoutBounds(toggle, window);
-            Rect pager = SearchLayoutBounds(position, window);
+            Rect pager = SearchLayoutBounds(FindById<PageStepper>(page, "BooruPageStepper"), window);
             Rect viewport = SearchLayoutBounds(results, window);
             Require(results.Offset == offsetBeforePager && mode == shortMode && Math.Abs(shortMode.Center.Y - pager.Center.Y) <= 1
                 && pager.Top >= 0 && pager.Bottom <= viewport.Top + 1,
@@ -429,6 +424,49 @@ internal static partial class BooruWorkbenchChecks
             Console.WriteLine("SMOKE booru live gallery: native focus, return, paging, tab position and marks, and chrome at 760 DIP.");
         }
         finally { window.Close(); }
+    }
+
+    private static async Task CaptureNavigationMatrixAsync(Window window, BooruPage page, string shots)
+    {
+        string language = Texts.Language;
+        double width = window.Width;
+        try
+        {
+            foreach (string code in new[] { "en", "ru" })
+            {
+                Texts.SetLanguage(code);
+                foreach (int size in new[] { 1280, 1920 })
+                {
+                    window.Width = size;
+                    await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - size) <= 1);
+                    page.View.RestoreMediaSidebar(open: true);
+                    foreach (BooruResultView view in new[] { BooruResultView.Grid, BooruResultView.Gallery, BooruResultView.List })
+                    {
+                        page.View.SetResultView(view, save: false);
+                        page.View.SetCursor("102");
+                        if (view == BooruResultView.Gallery) page.View.OpenGallery("102");
+                        await SettleAsync(window);
+                        Capture(window, shots, $"navigation-{size}-{code}-{view.ToString().ToLowerInvariant()}-details");
+                        if (view == BooruResultView.Gallery)
+                        {
+                            page.View.RestoreMediaSidebar(open: false);
+                            await SettleAsync(window);
+                            Capture(window, shots, $"navigation-{size}-{code}-gallery");
+                            page.View.RestoreMediaSidebar(open: true);
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Texts.SetLanguage(language);
+            page.View.RestoreMediaSidebar(open: false);
+            page.View.SetResultView(BooruResultView.List, save: false);
+            page.View.SetCursor(null);
+            window.Width = width;
+            await SettleAsync(window);
+        }
     }
 
     private static async Task CheckLoadedSearchTabsAsync(Window window, BooruPage page, MediaNativeInput native,

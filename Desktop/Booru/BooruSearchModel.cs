@@ -274,6 +274,7 @@ internal sealed partial class BooruSearchModel : IDisposable
     {
         string query;
         BooruPagerLimits limits;
+        BooruResultRevision revision;
         lock (_gate)
         {
             if (_disposed || _content?.HasChoice == false || _view.ExecutedQuery is not { } executed || _view.IsPostResult || _view.IsBusy
@@ -283,8 +284,9 @@ internal sealed partial class BooruSearchModel : IDisposable
                 return Task.CompletedTask;
             query = executed;
             limits = _view.PagerLimits;
+            revision = _view.ResultRevision;
         }
-        return RunSearchAsync(query, page, limits);
+        return RunSearchAsync(query, page, limits, expected: revision);
     }
 
     /// <summary>Explicit "Search again" after an offline, failed or cancelled request: repeats exactly what was shown.</summary>
