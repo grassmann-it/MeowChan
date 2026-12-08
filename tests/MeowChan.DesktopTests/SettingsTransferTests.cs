@@ -277,6 +277,7 @@ public sealed class SettingsTransferTests
 
     [Theory]
     [InlineData(nameof(Config.GalleryThreadDockHeight), Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum)]
+    [InlineData(nameof(Config.BooruGalleryDockHeight), Config.BooruGalleryDockHeightMinimum, Config.BooruGalleryDockHeightMaximum)]
     [InlineData(nameof(Config.MascotFileLimitKiB), Config.MascotFileLimitKiBMinimum, Config.MascotFileLimitKiBMaximum)]
     [InlineData(nameof(Config.MascotSourceEdgePx), Config.MascotSourceEdgePxMinimum, Config.MascotSourceEdgePxMaximum)]
     [InlineData(nameof(Config.ViewerBackdropCacheEntries), Config.ViewerBackdropCacheEntriesMinimum, Config.ViewerBackdropCacheEntriesMaximum)]
@@ -591,6 +592,7 @@ public sealed class SettingsTransferTests
         source.GalleryPlaybackMode = "Slideshow";
         source.GalleryFitMode = "Width";
         source.GallerySlideshowVideoRule = "RepeatTimes";
+        source.BooruGalleryDockView = BooruGalleryDockView.List;
         source.DownloadPath = "/tmp/portable/猫";
         source.PluginEditorExecutable = "editor-canary";
         source.PluginEditorArguments = ["{file}", "--猫"];

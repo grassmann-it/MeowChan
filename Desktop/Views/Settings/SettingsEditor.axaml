@@ -2951,6 +2951,36 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruGalleryDockOpenFieldLabel" Classes="workspace-field-label" Text="{Binding BooruGalleryDockOpenLabel}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruGalleryDockOpenHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="BooruGalleryDockOpenInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding BooruGalleryDockOpen, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=BooruGalleryDockOpenFieldLabel}" AutomationProperties.Name="{Binding BooruGalleryDockOpenLabel}" AutomationProperties.HelpText="{Binding BooruGalleryDockOpenHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruGalleryDockViewFieldLabel" Classes="workspace-field-label" Text="{Binding BooruGalleryDockViewLabel}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruGalleryDockViewHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="BooruGalleryDockViewInput" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding BooruGalleryDockViewChoices}" SelectedIndex="{Binding BooruGalleryDockViewIndex, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=BooruGalleryDockViewFieldLabel}" AutomationProperties.Name="{Binding BooruGalleryDockViewLabel}" AutomationProperties.HelpText="{Binding BooruGalleryDockViewHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruGalleryDockHeightFieldLabel" Text="{Binding BooruGalleryDockHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruGalleryDockHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruGalleryDockHeightInput" Value="{Binding BooruGalleryDockHeight, Mode=TwoWay}" Minimum="{Binding BooruGalleryDockHeightMinimum}" Maximum="{Binding BooruGalleryDockHeightMaximum}" Increment="16" AutomationProperties.LabeledBy="{Binding ElementName=BooruGalleryDockHeightFieldLabel}" AutomationProperties.Name="{Binding BooruGalleryDockHeightLabel}" AutomationProperties.HelpText="{Binding BooruGalleryDockHeightHelp}" />
+                                <TextBlock x:Name="BooruGalleryDockHeightInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaTagListWidthFieldLabel" Text="{Binding MediaTagListWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

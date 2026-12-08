@@ -6,6 +6,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
@@ -94,7 +97,16 @@ internal sealed partial class BooruWorkbenchView
             if (CurrentGalleryTarget(postId) is null) return;
             SetCursor(postId);
             ShowInGallery(_model.Search.View, requestSample: true);
+            _galleryHitsDock.FollowCurrent();
         };
+        _galleryHitsDock.AllowsMedia = _model.Search.IsMediaAllowed;
+        _galleryHitsDock.Treatment = PreviewTreatment;
+        _galleryHitsDock.IsSelected = _gallery.IsSelected;
+        _galleryHitsDock.ToggleSelection = _gallery.SelectionToggled;
+        _galleryHitsDock.ActivatePost = MoveFromGalleryDock;
+        _galleryHitsDock.FocusStage = FocusGalleryStage;
+        _galleryHitsDock.PostMenu = BuildGalleryDockMenu;
+        _model.Search.ContentChanged += OnGalleryDockContentChanged;
         _gallery.DownloadRequested = postId =>
         {
             if (CurrentGalleryTarget(postId) is { } target)
@@ -173,6 +185,37 @@ internal sealed partial class BooruWorkbenchView
         if (attempted == target) return;
         attempted = null;
         if (AcceptVisiblePreview(revision, row)) attempted = target;
+    }
+
+    private void MoveFromGalleryDock(string postId)
+    {
+        if (postId != _gallery.CurrentPostId) _gallery.Moved?.Invoke(postId);
+    }
+
+    private ContextMenu? BuildGalleryDockMenu(Control cell, string postId)
+    {
+        if (CurrentGalleryTarget(postId) is not { } target) return null;
+        ResultActions result = new(this, target);
+        bool Current() => cell.IsAttachedToVisualTree() && cell.IsEffectivelyVisible && _galleryHitsDock.IsBound(cell, postId);
+        return BuildResultMediaMenu(result, Current, () =>
+        {
+            if (!Current() || !CanOpenResultMedia(result)) return false;
+            MoveFromGalleryDock(postId);
+            return true;
+        }, otherSources: true);
+    }
+
+    private void OnGalleryDockContentChanged(BooruContentFilter _)
+    {
+        void Revoke()
+        {
+            if (_closed) return;
+            _galleryHitsDock.Clear();
+            RenderMediaSidebar(_model.Search.View);
+        }
+
+        if (Dispatcher.UIThread.CheckAccess()) Revoke();
+        else Dispatcher.UIThread.Post(Revoke, DispatcherPriority.Send);
     }
 
     private BooruGallerySampleLimits ReadGallerySampleSettings() => BooruGallerySampleLimits.FromSettings(
@@ -294,6 +337,8 @@ internal sealed partial class BooruWorkbenchView
         if (_bitmapsHidden) return;
         BooruSearchView visible = view with { Rows = view.VisibleRows };
         _gallery.Show(visible, ResolveGalleryPost(visible), requestSample);
+        if (_galleryHitsDock.IsVisible)
+            _galleryHitsDock.Present(visible, _gallery.CurrentPostId);
         if (!_applying)
         {
             RenderItemStepper(view);
@@ -313,7 +358,11 @@ internal sealed partial class BooruWorkbenchView
     }
 
     /// <summary>Another view than the gallery is shown: the gallery lets go of its pictures and cancels a sample that is still loading.</summary>
-    private void ReleaseGallery() => _gallery.Release();
+    private void ReleaseGallery()
+    {
+        _galleryHitsDock.Clear();
+        _gallery.Release();
+    }
 
     private void FocusGalleryStage()
     {
@@ -343,6 +392,7 @@ internal sealed partial class BooruWorkbenchView
                 || _resultView != BooruResultView.Gallery || after.VisibleRows.IsEmpty) return;
             // The queued render must see the direction before it picks a cursor on the new page.
             Render(force: false);
+            _galleryHitsDock.FollowCurrent();
             // Restore the stage after a pager click or stage shortcut while the user is still there.
             if (focusMoved || !fromPagerButton && !fromStage || topLevel is Window { IsActive: false }) return;
             IInputElement? focused = focus?.GetFocusedElement();
