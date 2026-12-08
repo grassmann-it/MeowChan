@@ -4,12 +4,14 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -364,10 +366,16 @@ public sealed class ManualImportDesktopTests : IDisposable
         try
         {
             dialog.Show();
-            dialog.UpdateLayout();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(dialog);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Border zone = FindNamed<Border>(dialog, "ManualImportDropZone");
             WorkspaceEmptyState empty = FindNamed<WorkspaceEmptyState>(dialog, "ManualImportDropEmpty");
-            Point location = zone.TranslatePoint(new Point(zone.Bounds.Width / 2, 8), dialog)!.Value;
+            Point location = zone.TranslatePoint(new Rect(zone.Bounds.Size).Center, dialog)!.Value;
+            Assert.Contains(zone, Assert.IsAssignableFrom<Visual>(dialog.InputHitTest(location)).GetSelfAndVisualAncestors());
+            DroppedContent offered = DroppedLinks.Read(valid);
+            Assert.True(offered.HasCompleteFilePaths);
+            Assert.Equal(fixture.Path, Assert.Single(offered.Paths));
             IInputRoot root = (IInputRoot)typeof(TopLevel).GetProperty("InputRoot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
             DragDropEffects Raise(RawDragEventType type, IDataTransfer transfer)
             {
@@ -381,6 +389,7 @@ public sealed class ManualImportDesktopTests : IDisposable
             Assert.DoesNotContain("dragover", zone.Classes);
             Assert.Equal(Texts.T("import.drop.title"), empty.Title);
             Raise(RawDragEventType.DragLeave, invalid);
+            Assert.Empty(session.Roots);
 
             Raise(RawDragEventType.DragEnter, valid);
             Assert.Equal(DragDropEffects.Copy, Raise(RawDragEventType.DragOver, valid));
@@ -389,6 +398,7 @@ public sealed class ManualImportDesktopTests : IDisposable
             Raise(RawDragEventType.DragLeave, valid);
             Assert.DoesNotContain("dragover", zone.Classes);
             Assert.Equal(Texts.T("import.drop.title"), empty.Title);
+            Assert.Empty(session.Roots);
 
             Raise(RawDragEventType.DragEnter, valid);
             Raise(RawDragEventType.DragOver, valid);

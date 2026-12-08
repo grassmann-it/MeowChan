@@ -24,24 +24,32 @@ public sealed class GallerySourceTagHandoffTests
 
     [Fact]
     public void MarkedSourceTagIsNotPrivateUntilItsSeparatePreviewIsConfirmed() =>
-        WithGalleryDetails(BooruPostKey.DefaultInstance, active: true, async (host, _, dialog) =>
+        WithGalleryDetails(BooruPostKey.DefaultInstance, active: true, async (host, window, dialog) =>
         {
+            var viewer = Assert.IsType<GalleryViewer>(window.FindControl<ContentControl>("GalleryHost")!.Content);
+            MediaTagSubject subject = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(viewer.CurrentEntry!));
+            PrivateTagStoreSnapshot before = host.GetPublishedPrivateTagSnapshot().Snapshot!;
             Button promote = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "BooruPromoteTags");
             Assert.True(promote.IsEnabled);
             Click(promote);
             await BooruTestSupport.WaitAsync(() => dialog.OwnedWindows.Any(child => child.IsVisible), "source tag preview");
-            Window preview = Assert.Single(dialog.OwnedWindows.Where(child => child.IsVisible));
+            Window preview = Assert.Single(dialog.OwnedWindows, child => child.IsVisible);
             preview.UpdateLayout();
             var labels = preview.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).OfType<string>().ToArray();
             Assert.Contains(labels, label => label.Contains(BooruPostKey.DefaultInstance, StringComparison.Ordinal));
             Assert.Contains(Texts.T("tags.entry.new", Tag) + " · " + Texts.T("privateTagKind.general"), labels);
-            Assert.Empty(host.GetPublishedPrivateTagSnapshot().Snapshot!.Tags);
+            var pending = host.GetPublishedPrivateTagSnapshot().Snapshot!;
+            Assert.Empty(pending.Tags);
+            Assert.Equal(before.Revision, pending.Revision);
 
             Click(Assert.Single(preview.GetVisualDescendants().OfType<Button>(), button => button.Name == "ConfirmTagPromotion"));
             var undo = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "BooruUndoPromotion");
             await BooruTestSupport.WaitAsync(() => undo.IsVisible && undo.IsEnabled, "confirmed private tag");
             var written = host.GetPublishedPrivateTagSnapshot().Snapshot!;
-            Assert.Equal(PrivateTagKind.General, Assert.Single(written.Tags).Kind);
+            Assert.Equal(before.Revision + 1, written.Revision);
+            var adopted = Assert.Single(written.TagsOf(subject));
+            Assert.Equal(PrivateTagKind.General, adopted.Kind);
+            Assert.Equal(adopted, Assert.Single(written.Tags));
             Assert.Single(written.LocalAssignments);
             Click(undo);
             await BooruTestSupport.WaitAsync(() => !undo.IsVisible, "undo of source adoption");
@@ -236,7 +244,7 @@ public sealed class GallerySourceTagHandoffTests
             lease.Admission.CompleteStartup();
             BooruCatalogStore catalog = new(profile.Path, lease);
             catalog.UpsertPost(new(Source, post.PostId, BooruPostClaimPresence.Tags | BooruPostClaimPresence.Rating,
-                Tags: [new(Tag, BooruPostClaimTagCategory.General)], Rating: BooruPostClaimRating.General, InstanceId: instance),
+                Tags: [new(Tag, BooruPostClaimTagCategory.General)], Rating: BooruPostClaimRating.General, RawRating: "s", InstanceId: instance),
                 DateTimeOffset.UnixEpoch);
             using var writer = lease.Admission.EnterOrdinaryWriter();
             catalog.LinkLocalAssetAdmitted(post, entry.Asset.AssetId, entry.Asset.Path, writer);
@@ -257,20 +265,26 @@ public sealed class GallerySourceTagHandoffTests
             && host.IsBooruSourceActive(Owner, Source) == active, "the initial source composition");
         Assert.Contains(host.GetInstalledBooruWorkbenchSources(), item => item.Source.SourceId == Source && item.PluginId == Owner);
         Assert.False(host.BooruContent!.HasChoice);
+        Assert.Equal(BooruContentReason.ChoiceRequired, host.ReadLocalMediaBoundary().ReasonFor(post));
         Assert.Null(await window.OpenMediaGalleryAsync([entry], entry.EntryKey));
         await host.SaveBooruContentAsync(new(await host.ReadBooruContentForEditAsync(), BooruPostClaimRating.General, ""));
+        Assert.Equal(BooruContentReason.Allowed, host.ReadLocalMediaBoundary().ReasonFor(post));
         Task<SourceToggleResult>? activation = null;
-        if (finishStart != null)
-        {
-            TaskCompletionSource enteringStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            host.BeforeBooruStartForTests = token => { enteringStart.TrySetResult(); return finishStart.Task.WaitAsync(token); };
-            activation = host.SetSourceEnabledAsync(Owner, Source, true);
-            await enteringStart.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        }
         try
         {
-            Assert.NotNull(await window.OpenMediaGalleryAsync([entry], entry.EntryKey));
+            if (finishStart != null)
+            {
+                TaskCompletionSource enteringStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                host.BeforeBooruStartForTests = token => { enteringStart.TrySetResult(); return finishStart.Task.WaitAsync(token); };
+                activation = host.SetSourceEnabledAsync(Owner, Source, true);
+                await enteringStart.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            GalleryEntry opened = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<GalleryEntry>>(
+                await window.OpenMediaGalleryAsync([entry], entry.EntryKey)));
+            Assert.Equal(entry.EntryKey, opened.EntryKey);
             var viewer = Assert.IsType<GalleryViewer>(window.FindControl<ContentControl>("GalleryHost")!.Content);
+            await viewer.MediaDetailsTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Equal(entry.EntryKey, viewer.CurrentEntry?.EntryKey);
             KeyEventArgs detailsKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.I, Source = viewer };
             // The component platform cannot provide native activation for gallery key routing.
             viewer.RouteKeyForTests(detailsKey);

@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Automation;
@@ -309,6 +308,7 @@ public sealed class FolderSourceDesktopTests : IDisposable
     {
         BooruComponentDispatcher.Run(() =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             Guid root = Guid.Parse("11111111-2222-3333-4444-555555555555");
             Guid item = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
             string boardId = FolderSourceIdentity.Format(root);
@@ -320,11 +320,12 @@ public sealed class FolderSourceDesktopTests : IDisposable
             MediaPage page = new(_ => throw new InvalidOperationException("The filter label check must not open archive data."));
             try
             {
-                typeof(MediaPage).GetField("_snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(page, new MediaLibrarySnapshot([entry], [], [], complete: true));
+                page.ShowSnapshotForTests(new MediaLibrarySnapshot([entry], [], [], complete: true));
+                BooruComponentDispatcher.Wait(page.PresentTask);
 
                 FilterTermChoice boardChoice = Assert.Single(page.PickerChoices(),
                     choice => choice.Field == MediaFilterField.Board && choice.Term.Scope == FolderSourceIdentity.Source);
+                Assert.Equal(MediaFilterTerm.Board(FolderSourceIdentity.Source, boardId), boardChoice.Term);
                 Assert.Equal("Folder: Holiday", boardChoice.Label);
                 Assert.DoesNotContain(boardId, boardChoice.Label);
 

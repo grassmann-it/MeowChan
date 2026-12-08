@@ -765,7 +765,9 @@ public sealed class GalleryRatingKeyTests : IDisposable
         Assert.Contains("if (_tagPanelOpen && _tagController?.Decisions != null) { RequestDecisionRating(value); return; }", panel);
         Assert.Contains("RatingSetRequested?.Invoke(_entry, value);", panel);
         // The request takes the current targets and the token cancelled when the content filter replaces them.
-        Assert.Contains("run(decisions, controller.DecisionTargets(), controller.WriteToken)", panel);
+        Assert.Contains("CancellationToken token = controller.WriteToken;", panel);
+        Assert.Contains("run(decisions, controller.DecisionTargets(), token)", panel);
+        Assert.Contains("if (token.IsCancellationRequested || _metadataSuspended || mediaRequest != MediaRequestGeneration", panel);
         // A click on the row keeps the focus in the tag field when it was there.
         Assert.Contains("FieldFocused = () => surface.Input.IsKeyboardFocusWithin", panel);
         Assert.Contains("surface.ExtraUndo = controller.ExtraUndo;", panel);

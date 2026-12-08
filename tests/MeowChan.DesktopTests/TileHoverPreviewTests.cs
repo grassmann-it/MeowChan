@@ -13,6 +13,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -58,7 +59,7 @@ public sealed class TileHoverPreviewTests
     }
 
     [Fact]
-    public void PassiveOverlayUsesTheCurrentPictureAndReleasesItOnInputOrInvalidation() => BooruComponentDispatcher.Run(() =>
+    public void OverlayUsesTheCurrentPictureAndReleasesItOnInputOrInvalidation() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using WriteableBitmap one = new(new PixelSize(32, 24), new Vector(96, 96));
@@ -87,7 +88,12 @@ public sealed class TileHoverPreviewTests
             Move(second);
             BooruComponentDispatcher.WaitUntil(() => hover.IsShowing, "the current tile preview");
             Canvas overlay = Assert.Single(layer.Children.OfType<Canvas>(), child => child.Name == "TileHoverPreviewOverlay");
-            Assert.False(overlay.IsHitTestVisible);
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Border frame = Assert.IsType<Border>(Assert.Single(overlay.Children));
+            Assert.True(frame.IsHitTestVisible);
+            Assert.Contains(first, Assert.IsAssignableFrom<Visual>(
+                window.InputHitTest(PointInWindow(first))).GetSelfAndVisualAncestors());
             Image image = Assert.Single(overlay.GetVisualDescendants().OfType<Image>());
             Assert.Same(two, image.Source);
             Assert.True(first.IsFocused);
@@ -233,8 +239,8 @@ public sealed class TileHoverPreviewTests
                 await BooruTestSupport.WaitAsync(() => view.GetVisualDescendants().OfType<Image>()
                     .Any(image => image.Source is Bitmap && Avalonia.Automation.AutomationProperties.GetAutomationId(image) == "BooruPreview:101"),
                     "the ready Booru thumbnail");
-                Border frame = Assert.Single(view.GetVisualDescendants().OfType<Border>().Where(control =>
-                    control.Name == "BooruPreviewFrame:101"));
+                Border frame = Assert.Single(view.GetVisualDescendants().OfType<Border>(), control =>
+                    control.Name == "BooruPreviewFrame:101");
                 Border tile = Assert.IsAssignableFrom<Border>(Assert.Single(view.TilePanel!.Children));
                 Border caption = Assert.Single(tile.GetVisualDescendants().OfType<Border>(), border => border.Name == "BooruTileCaption:101");
                 Assert.True(caption.IsEffectivelyVisible);
@@ -259,13 +265,14 @@ public sealed class TileHoverPreviewTests
                 Assert.Null(borrowed.Source);
 
                 Assert.True(presentation.Focus());
-                window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                KeyGesture reveal = Assert.IsType<KeyGesture>(CommandBindings.Gesture(CommandCatalog.BooruRevealPreview));
+                window.KeyPress(reveal.Key, (RawInputModifiers)reveal.KeyModifiers, PhysicalKey.None, null);
                 Assert.Null(protectedPicture.Effect); // A held reveal changes the tile, not its hover permission.
                 Assert.False(caption.IsEffectivelyVisible);
                 MoveOnPicture(2);
                 await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
                 Assert.Null(Overlay());
-                window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                window.KeyRelease(reveal.Key, (RawInputModifiers)reveal.KeyModifiers, PhysicalKey.None, null);
 
                 privacy.SetPreviewPrivacy(false);
                 Assert.True(caption.IsEffectivelyVisible);
