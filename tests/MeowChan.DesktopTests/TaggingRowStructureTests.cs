@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -296,6 +297,7 @@ public sealed class TaggingRowStructureTests
     [Theory]
     [InlineData(1069, 0, 0)]
     [InlineData(1123, 1, 0)]
+    [InlineData(1163, 1, 0)]
     [InlineData(1212, 1, 1)]
     [InlineData(1252, 3, 1)]
     [InlineData(1260, 7, 1)]
@@ -310,6 +312,193 @@ public sealed class TaggingRowStructureTests
         Assert.Equal(inline, plan.QueueInline);
         Assert.Equal(labels, plan.QueueLabels);
         Assert.Equal(7 & ~inline, plan.QueueMenu);
+    }
+
+    [Fact]
+    public void FilterWideningReservesTheGapBeforeMoreWithAPinnedSelectionStamp()
+    {
+        TaggingHeaderAction pinnedStamp = new(new(32, 130), ToolbarItemLabel.Default, false, true, 2);
+        TaggingHeaderMetrics unselected = HeaderMetrics(selected: false) with
+        {
+            Selection = [.. HeaderMetrics(selected: false).Selection, pinnedStamp]
+        };
+        TaggingHeaderMetrics selected = unselected with { HasSelection = true, HasSelectionMenu = true };
+
+        TaggingHeaderPlan plan = TaggingHeaderPlan.Resolve(selected, 850, null);
+        Assert.Equal(TaggingHeaderKind.B, plan.Kind);
+        Assert.Equal(252, Slot(plan, TaggingHeaderGroup.Filters).Width);
+        TaggingHeaderPlan.TaggingHeaderPlacement more = Slot(plan, TaggingHeaderGroup.More);
+        Assert.Equal(850, more.Left + more.Width);
+        Assert.Equal(Slot(TaggingHeaderPlan.Resolve(unselected, 850, null), TaggingHeaderGroup.Filters),
+            Slot(plan, TaggingHeaderGroup.Filters));
+
+        for (double width = 600; width <= 1600; width += 1)
+        {
+            TaggingHeaderPlan atWidth = TaggingHeaderPlan.Resolve(selected, width, null);
+            foreach (IGrouping<int, TaggingHeaderPlan.TaggingHeaderPlacement> row in atWidth.Placements.GroupBy(slot => slot.Row))
+            {
+                double right = 0;
+                foreach (TaggingHeaderPlan.TaggingHeaderPlacement slot in row)
+                {
+                    Assert.True(slot.Left >= right - 0.001, $"Overlap at {width} DIP: {slot} after {right}");
+                    Assert.True(slot.Left + slot.Width <= width + 0.001, $"Right overflow at {width} DIP: {slot}");
+                    right = slot.Left + slot.Width;
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void RenderedHeaderWithPinnedSelectionStampKeepsMoreInsideItsRightEdge() => BooruComponentDispatcher.Run(() =>
+    {
+        string previousLanguage = Texts.Language;
+        string previousLayouts = ToolbarCustomization.Current.Format();
+        Func<string, Task>? previousSave = ToolbarCustomization.Save;
+        ToolbarCustomization.Save = null;
+        ToolbarCustomization.Load(string.Empty);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(profile.Path, "media") }.SaveConfig(profile.Path);
+        DesktopSessionHost host = new(profile.Path, []);
+        TaggingPage? page = null;
+        Window window = new() { Width = 874, Height = 640 };
+        try
+        {
+            Texts.SetLanguage("en");
+            BooruComponentDispatcher.Wait(host.StartAsync());
+            BooruComponentDispatcher.Wait(host.DefinePrivateTagAsync("river"));
+            BooruComponentDispatcher.Wait(host.DefinePrivateTagAsync("forest"));
+            TagQueueItem[] items = Enumerable.Range(1, 3).Select(index => TaggingLayoutRhythmTests.Item() with
+            {
+                AssetId = "asset-" + index, MediaId = "media-" + index
+            }).ToArray();
+            BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
+            page = new TaggingPage(host)
+            {
+                TagServices = host.SelectionTagServices(),
+                StartTagging = _ => Task.CompletedTask,
+                AddRequested = () => { }
+            };
+            page.RestorePanelEnabled(false);
+            window.Content = page;
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            page.Filter = TaggingQueueFilter.All;
+            page.Stamp = new QuickTagStamp(["river", "forest"]);
+            page.SetSelectionStampPinned(true);
+            page.ShownList.SelectedIndex = 0;
+
+            foreach (double viewport in new[] { 760d, 800, 830, 850, 874, 900, 950 })
+            {
+                BooruReviewTestPlatform.Resize(window, viewport);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.True(page.SelectionStampButton.IsEffectivelyVisible, $"Pinned stamp hidden at {viewport} DIP.");
+                Assert.True(page.SelectionMoreButton.IsEffectivelyVisible, $"More hidden at {viewport} DIP.");
+                double headerWidth = page.Header.Bounds.Width;
+                Assert.True(headerWidth > 0);
+                foreach (Control child in page.Header.Children.Where(control => control.IsEffectivelyVisible))
+                    Assert.True(child.Bounds.Right <= headerWidth + 0.5,
+                        $"Header group {child.Name} {child.Bounds} exceeded {headerWidth} DIP at viewport {viewport} DIP.");
+                Point moreOrigin = page.SelectionMoreButton.TranslatePoint(default, page.Header)!.Value;
+                Assert.True(moreOrigin.X + page.SelectionMoreButton.Bounds.Width <= headerWidth + 0.5,
+                    $"More button right edge {moreOrigin.X + page.SelectionMoreButton.Bounds.Width} exceeded {headerWidth} DIP at viewport {viewport} DIP.");
+            }
+        }
+        finally
+        {
+            window.Close();
+            page?.End();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+            ToolbarCustomization.Save = null;
+            ToolbarCustomization.Load(previousLayouts);
+            ToolbarCustomization.Save = previousSave;
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void QueueSweepInBothDirectionsFollowsStrictOrderAndRespectsPinsAndExplicitLabels()
+    {
+        // Unmodified test metrics: at 1163 DIP Manage groups lacks its label, so neither cleanup action may jump ahead.
+        TaggingHeaderMetrics standard = HeaderMetrics();
+        TaggingHeaderPlan at1163 = TaggingHeaderPlan.Resolve(standard, 1163, null);
+        Assert.Equal(TaggingHeaderKind.A, at1163.Kind);
+        Assert.Equal(1, at1163.QueueInline);
+        Assert.Equal(0, at1163.QueueLabels);
+
+        // Sweep every single DIP in both directions with Clear icon = 40 so all 7 stages are distinct.
+        TaggingHeaderMetrics distinct = HeaderMetrics();
+        distinct.Queue[2] = distinct.Queue[2] with { Widths = new(40, 136) };
+        (int Inline, int Labels)[] expectedStages = [(0, 0), (1, 0), (1, 1), (3, 1), (7, 1), (7, 3), (7, 7)];
+        AssertMonotonicSweep(distinct, 1069, 1500, expectedStages);
+
+        // Pinning Clear queue puts Clear inline first without breaking monotonicity when Manage groups takes its label.
+        TaggingHeaderMetrics pinnedClear = HeaderMetrics();
+        pinnedClear.Queue[1] = pinnedClear.Queue[1] with { Widths = new(48, 132) };
+        pinnedClear.Queue[2] = pinnedClear.Queue[2] with { Widths = new(40, 136), Pinned = true };
+        (int Inline, int Labels)[] pinnedStages = [(0, 0), (4, 0), (5, 0), (5, 1), (7, 1), (7, 5), (7, 7)];
+        AssertMonotonicSweep(pinnedClear, 1069, 1500, pinnedStages);
+
+        // Explicit Icon label on Manage groups completes its stage without a label so Remove and Clear proceed.
+        TaggingHeaderMetrics iconManage = HeaderMetrics();
+        iconManage.Queue[0] = iconManage.Queue[0] with { Label = ToolbarItemLabel.Icon };
+        iconManage.Queue[2] = iconManage.Queue[2] with { Widths = new(40, 136) };
+        (int Inline, int Labels)[] iconManageStages = [(0, 0), (1, 0), (3, 0), (7, 0), (7, 2), (7, 6)];
+        AssertMonotonicSweep(iconManage, 1069, 1500, iconManageStages);
+
+        // Explicit Text label on Manage groups skips the icon-only stage and keeps optional actions waiting until it fits.
+        TaggingHeaderMetrics textManage = HeaderMetrics();
+        textManage.Queue[0] = textManage.Queue[0] with { Label = ToolbarItemLabel.Text };
+        textManage.Queue[2] = textManage.Queue[2] with { Widths = new(40, 136) };
+        (int Inline, int Labels)[] textManageStages = [(0, 0), (1, 1), (3, 1), (7, 1), (7, 3), (7, 7)];
+        AssertMonotonicSweep(textManage, 1069, 1500, textManageStages);
+
+        // Explicit Icon label on Remove finished does not block Clear queue from getting its label.
+        TaggingHeaderMetrics iconRemove = HeaderMetrics();
+        iconRemove.Queue[1] = iconRemove.Queue[1] with { Label = ToolbarItemLabel.Icon };
+        iconRemove.Queue[2] = iconRemove.Queue[2] with { Widths = new(40, 136) };
+        (int Inline, int Labels)[] iconRemoveStages = [(0, 0), (1, 0), (1, 1), (3, 1), (7, 1), (7, 5)];
+        AssertMonotonicSweep(iconRemove, 1069, 1500, iconRemoveStages);
+
+        static void AssertMonotonicSweep(TaggingHeaderMetrics metrics, int from, int to, (int Inline, int Labels)[] stages)
+        {
+            TaggingHeaderPlan? previous = null;
+            List<int> seenUp = [];
+            for (int width = from; width <= to; width++)
+            {
+                TaggingHeaderPlan current = TaggingHeaderPlan.Resolve(metrics, width, previous);
+                Assert.Equal(TaggingHeaderKind.A, current.Kind);
+                int stage = Array.IndexOf(stages, (current.QueueInline, current.QueueLabels));
+                Assert.True(stage >= 0, $"Unexpected queue state ({current.QueueInline}, {current.QueueLabels}) growing at {width} DIP.");
+                if (seenUp.Count == 0 || seenUp[^1] != stage)
+                {
+                    Assert.True(seenUp.Count == 0 || stage > seenUp[^1], $"Queue stage regressed growing at {width} DIP.");
+                    seenUp.Add(stage);
+                }
+                previous = current;
+            }
+            Assert.Equal(Enumerable.Range(0, stages.Length), seenUp);
+
+            List<int> seenDown = [];
+            for (int width = to; width >= from; width--)
+            {
+                TaggingHeaderPlan current = TaggingHeaderPlan.Resolve(metrics, width, previous);
+                Assert.Equal(TaggingHeaderKind.A, current.Kind);
+                int stage = Array.IndexOf(stages, (current.QueueInline, current.QueueLabels));
+                Assert.True(stage >= 0, $"Unexpected queue state ({current.QueueInline}, {current.QueueLabels}) shrinking at {width} DIP.");
+                if (seenDown.Count == 0 || seenDown[^1] != stage)
+                {
+                    Assert.True(seenDown.Count == 0 || stage < seenDown[^1], $"Queue stage jumped shrinking at {width} DIP.");
+                    seenDown.Add(stage);
+                }
+                previous = current;
+            }
+            Assert.Equal(Enumerable.Range(0, stages.Length).Reverse(), seenDown);
+        }
     }
 
     private static TaggingHeaderPlan.TaggingHeaderPlacement Slot(TaggingHeaderPlan plan, TaggingHeaderGroup group) =>

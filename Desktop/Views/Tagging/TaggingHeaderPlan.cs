@@ -80,14 +80,8 @@ internal sealed record TaggingHeaderPlan(TaggingHeaderKind Kind, bool AddLabel, 
                 _viewLabels = true;
                 if (!FitsGroup(TaggingHeaderGroup.End, LabelReserve(previous?.ViewLabels == true))) _viewLabels = false;
                 // Reserve the mix of actions that needs more room, so switching selection leaves the fields in place.
-                double queueBudget = ActionWidth(sizes.Queue, _queue, _queue) + sizes.More;
-                double selectionBudget = ActionWidth(sizes.Selection, _selection, _selection) + sizes.SelectionEnd + sizes.More + ItemGap;
-                double filterBudget = _kind == TaggingHeaderKind.A
-                    ? width - Width(TaggingHeaderGroup.Walk) - Width(TaggingHeaderGroup.AddAndHelp) - Width(TaggingHeaderGroup.Stamp)
-                        - Width(TaggingHeaderGroup.End) - 5 * Gap - queueBudget
-                    : width - (_kind == TaggingHeaderKind.C ? Width(TaggingHeaderGroup.Stamp) + Gap : 0)
-                        - Gap - Math.Max(queueBudget, selectionBudget);
-                _filters = Math.Clamp(filterBudget, sizes.Filters.Icon, sizes.Filters.Text);
+                _filters = Math.Clamp(_filters + Math.Max(0, FilterSpare()), sizes.Filters.Icon,
+                    Math.Max(sizes.Filters.Icon, sizes.Filters.Text));
                 TaggingStampTier oldTier = _stampTier;
                 if (sizes.StampPreview > sizes.Stamp.Text && oldTier == TaggingStampTier.Label)
                 {
@@ -115,7 +109,7 @@ internal sealed record TaggingHeaderPlan(TaggingHeaderKind Kind, bool AddLabel, 
                         if (group == TaggingHeaderGroup.Selection)
                         {
                             double more = row.Contains(TaggingHeaderGroup.More) ? Width(TaggingHeaderGroup.More) : 0;
-                            size = Math.Max(size, width - x - (more > 0 ? ItemGap + more : 0));
+                            size = Math.Max(size, width - x - (more > 0 ? GapBefore(group, TaggingHeaderGroup.More) + more : 0));
                         }
                     }
                     placements.Add(new(group, line, x, size));
@@ -146,39 +140,91 @@ internal sealed record TaggingHeaderPlan(TaggingHeaderKind Kind, bool AddLabel, 
                 inline |= bit;
                 if (textRequired) labels |= bit;
                 double reserve = _restoring && (previousInline & bit) == 0 ? TaggingHeaderSettings.RestoreReserve : 0;
-                if (!FitsGroup(group, reserve)) { inline &= ~bit; labels &= ~bit; }
+                if (!FitsGroup(group, reserve)) { inline &= ~bit; labels &= ~bit; return; }
                 // The queue's core action gets its label before optional actions get slots.
-                if (actions[i].Core) TryLabel(group, actions[i], bit, inline, ref labels, previousLabels);
+                if (actions[i].Core && !TryLabel(group, actions[i], bit, inline, ref labels, previousLabels)) return;
             }
-            foreach (int i in ordered) TryLabel(group, actions[i], 1 << i, inline, ref labels, previousLabels);
+            foreach (int i in ordered)
+                if (!TryLabel(group, actions[i], 1 << i, inline, ref labels, previousLabels)) return;
         }
 
-        private void TryLabel(TaggingHeaderGroup group, TaggingHeaderAction action, int bit, int inline, ref int labels, int previousLabels)
+        private bool TryLabel(TaggingHeaderGroup group, TaggingHeaderAction action, int bit, int inline, ref int labels, int previousLabels)
         {
-            if ((inline & bit) == 0 || (labels & bit) != 0 || action.Label == ToolbarItemLabel.Icon) return;
+            if ((inline & bit) == 0 || (labels & bit) != 0 || action.Label == ToolbarItemLabel.Icon) return true;
             labels |= bit;
-            if (!FitsGroup(group, LabelReserve((previousLabels & bit) != 0))) labels &= ~bit;
+            if (FitsGroup(group, LabelReserve((previousLabels & bit) != 0))) return true;
+            labels &= ~bit;
+            return false;
         }
 
         private double LabelReserve(bool alreadyShown) => _restoring && !alreadyShown ? TaggingHeaderSettings.LabelRestoreReserve : 0;
         private bool Fits(double reserve) => _rows.All(row => Spare(row) >= reserve);
         private bool FitsGroup(TaggingHeaderGroup group, double reserve) => Spare(_rows.Single(row => row.Contains(group))) >= reserve;
 
+        private double FilterSpare()
+        {
+            TaggingHeaderGroup[] filterRow = _rows.Single(row => row.Contains(TaggingHeaderGroup.Filters));
+            double spare = Spare(filterRow);
+            int maxQueueInline = Inlineable(sizes.Queue), maxQueueLabels = Labelable(sizes.Queue, maxQueueInline);
+            double fullQueue = ActionWidth(sizes.Queue, maxQueueInline, maxQueueLabels);
+            double fullQueueMore = (_queue & ~maxQueueInline) != 0 ? sizes.More : 0;
+            if (_kind == TaggingHeaderKind.A)
+            {
+                TaggingHeaderGroup[] queueRow = [TaggingHeaderGroup.Walk, TaggingHeaderGroup.AddAndHelp, TaggingHeaderGroup.Stamp,
+                    TaggingHeaderGroup.Filters, TaggingHeaderGroup.Queue, TaggingHeaderGroup.More, TaggingHeaderGroup.End];
+                return Math.Min(spare, width - RowWidth(queueRow, group => group switch
+                {
+                    TaggingHeaderGroup.Queue => fullQueue,
+                    TaggingHeaderGroup.More => fullQueueMore,
+                    _ => Width(group),
+                }));
+            }
+
+            TaggingHeaderGroup[] prefix = _kind == TaggingHeaderKind.C ? [TaggingHeaderGroup.Stamp] : [];
+            TaggingHeaderGroup[] fullQueueRow = [..prefix, TaggingHeaderGroup.Filters, TaggingHeaderGroup.Queue, TaggingHeaderGroup.More];
+            spare = Math.Min(spare, width - RowWidth(fullQueueRow, group => group switch
+            {
+                TaggingHeaderGroup.Queue => fullQueue,
+                TaggingHeaderGroup.More => fullQueueMore,
+                _ => Width(group),
+            }));
+            if (sizes.Selection.Length > 0 || sizes.SelectionEnd > 0)
+            {
+                int maxSelectionInline = Inlineable(sizes.Selection), maxSelectionLabels = Labelable(sizes.Selection, maxSelectionInline);
+                double fullSelection = sizes.SelectionEnd + ActionWidth(sizes.Selection, maxSelectionInline, maxSelectionLabels)
+                    + (maxSelectionInline != 0 ? ItemGap : 0);
+                TaggingHeaderGroup[] fullSelectionRow = [..prefix, TaggingHeaderGroup.Filters, TaggingHeaderGroup.Selection, TaggingHeaderGroup.More];
+                spare = Math.Min(spare, width - RowWidth(fullSelectionRow, group => group switch
+                {
+                    TaggingHeaderGroup.Selection => fullSelection,
+                    TaggingHeaderGroup.More => sizes.More,
+                    _ => Width(group),
+                }));
+            }
+            return spare;
+        }
+
         private double Spare(TaggingHeaderGroup[] row)
+        {
+            double used = RowWidth(row, Width);
+            // With selection the shared menu moves down. Keep the same top-row budget for the queue and walk.
+            if (_kind == TaggingHeaderKind.A && sizes.HasSelection && row.Contains(TaggingHeaderGroup.Queue) && (_queue & ~_queueInline) != 0)
+                used += sizes.More + GapBefore(Width(TaggingHeaderGroup.Queue) > 0 ? TaggingHeaderGroup.Queue : TaggingHeaderGroup.Filters, TaggingHeaderGroup.More);
+            return width - used;
+        }
+
+        private static double RowWidth(TaggingHeaderGroup[] row, Func<TaggingHeaderGroup, double> widthOf)
         {
             double used = 0;
             TaggingHeaderGroup? last = null;
             foreach (TaggingHeaderGroup group in row)
             {
-                double size = Width(group);
+                double size = widthOf(group);
                 if (size == 0) continue;
                 used += GapBefore(last, group) + size;
                 last = group;
             }
-            // With selection the shared menu moves down. Keep the same top-row budget for the queue and walk.
-            if (_kind == TaggingHeaderKind.A && sizes.HasSelection && row.Contains(TaggingHeaderGroup.Queue) && (_queue & ~_queueInline) != 0)
-                used += sizes.More + (Width(TaggingHeaderGroup.Queue) > 0 ? ItemGap : Gap);
-            return width - used;
+            return used;
         }
 
         private TaggingHeaderGroup[][] Rows()
@@ -246,6 +292,12 @@ internal sealed record TaggingHeaderPlan(TaggingHeaderKind Kind, bool AddLabel, 
 
         private static int Offered(TaggingHeaderAction[] actions) => Enumerable.Range(0, actions.Length)
             .Where(i => actions[i].Widths.Icon > 0).Aggregate(0, (mask, i) => mask | 1 << i);
+
+        private static int Inlineable(TaggingHeaderAction[] actions) => Enumerable.Range(0, actions.Length)
+            .Where(i => !actions[i].MenuOnly && actions[i].Widths.Icon > 0).Aggregate(0, (mask, i) => mask | 1 << i);
+
+        private static int Labelable(TaggingHeaderAction[] actions, int inline) => Enumerable.Range(0, actions.Length)
+            .Where(i => (inline & 1 << i) != 0 && actions[i].Label != ToolbarItemLabel.Icon).Aggregate(0, (mask, i) => mask | 1 << i);
 
         private static double ActionWidth(TaggingHeaderAction[] actions, int inline, int labels)
         {
