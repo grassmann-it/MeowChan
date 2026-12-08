@@ -9,6 +9,20 @@ spec = importlib.util.spec_from_file_location('gui', Path(__file__).resolve().pa
 gui = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gui)
 
+EXPECTED_FAMILIES = {
+    'NORMAL': ['normal-core', 'normal-grid', 'normal-settings-page', 'normal-diagnostics',
+               'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core',
+               'settings-fields-en-1', 'settings-fields-en-2', 'settings-fields-de-1', 'settings-fields-de-2'],
+    'MODES': ['locked-profile', 'no-tray', 'tray-failure', 'download-session', 'selection'],
+    'READER': ['reader-navigation', 'reader-owned-navigation', 'reader-gallery-roundtrip',
+               'reader-list-gallery-return', 'reader-returns', 'reader-stability', 'reader-groups',
+               'gallery-close', 'video-lifecycle', 'window-minimum'],
+    'GIF': ['gif-playback-core', 'gif-successors', 'gif-verified-failures', 'gif-reader-association', 'gif-ownership'],
+    'GALLERY_ERRORS': ['gallery-errors-retirement-clip', 'gallery-errors-layout-roots',
+                       'gallery-errors-notifications', 'gallery-errors-failure-reader-return'],
+}
+EXPECTED_INVENTORY = sum(EXPECTED_FAMILIES.values(), [])
+
 
 class CollectionTests(unittest.TestCase):
     def entry(self, name):
@@ -74,7 +88,7 @@ class CollectionTests(unittest.TestCase):
         required = gui.NORMAL + gui.MODES + gui.READER + gui.GIF + gui.GALLERY_ERRORS
         self.assertEqual(len(required), len(set(required)))
         self.assertNotIn('reader-ux', required)
-        self.assertEqual(len(gui.NORMAL), 9)
+        self.assertEqual(gui.NORMAL, EXPECTED_FAMILIES['NORMAL'])
 
     def test_missing_receipt_quarantines_but_prelaunch_failure_continues(self):
         for prelaunch in (False, True):
@@ -113,6 +127,31 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertTrue((Path(tmp) / 'unsafe-cleanup').exists())
 
+    def test_timeout_keeps_scene_markers_without_accepting_failed_receipt(self):
+        def run(command, **kwargs):
+            output = Path(command[command.index('--output') + 1])
+            app_output = output / 'reader-ux'
+            app_output.mkdir()
+            (app_output / 'output.log').write_text(
+                'SMOKE reader layout ready\nSMOKE native click: open reader\n'
+                'SMOKE dispatcher pulse after click\nSMOKE APP noise\n', encoding='utf-8')
+            (output / 'results.json').write_text(json.dumps(dict(passed=False, selected_modes=['reader-ux'],
+                results=[dict(mode='reader-ux', error=None, exit_code=124, timed_out=True, passed=False)])))
+            return SimpleNamespace(returncode=1)
+
+        identifier = 'reader-returns'
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            self.assertEqual(gui.collect([self.entry(identifier)], [identifier], Path('a'), output, 180, run=run), 1)
+            row, = json.loads((output / 'collection.json').read_text())['results']
+            self.assertFalse(row['passed'])
+            self.assertTrue(row['cleanup_proven'])
+            self.assertEqual(row['app_exit_code'], 124)
+            self.assertEqual(row['timeout_evidence'], dict(phase='app',
+                last_smoke_marker='SMOKE dispatcher pulse after click',
+                last_dispatcher_marker='SMOKE dispatcher pulse after click',
+                last_layout_marker='SMOKE reader layout ready', last_input_marker='SMOKE native click: open reader'))
+
     def test_all_gallery_leaves_keep_private_audio_and_exact_receipts(self):
         import sys
         from unittest.mock import patch
@@ -142,7 +181,10 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(len(gui.GIF), 5)
         self.assertEqual(len(gui.GALLERY_ERRORS), 4)
         inventory = gui.NORMAL + gui.MODES + gui.READER + gui.GIF + gui.GALLERY_ERRORS
-        self.assertEqual(len(inventory), 33)
+        for family, expected in EXPECTED_FAMILIES.items():
+            self.assertEqual(getattr(gui, family), expected, family)
+        self.assertEqual(inventory, EXPECTED_INVENTORY)
+        self.assertEqual(len(inventory), 37)
         self.assertNotIn('gif-playback', inventory)
         self.assertNotIn('gallery-error', inventory)
         self.assertNotIn('reader-ux', inventory)
@@ -198,20 +240,51 @@ class NativeShardTests(unittest.TestCase):
         spec.loader.exec_module(cls.plan)
 
     def test_required_scenes_exactly_once_and_bounded(self):
-        from collections import Counter
-        required = gui.NORMAL + gui.MODES + gui.READER + gui.GIF + gui.GALLERY_ERRORS
-        for workers in (4, 8):
-            groups = [self.plan.scenes_for(required, shard, workers) for shard in range(1, workers + 1)]
-            self.assertEqual(Counter(n for group in groups for n in group), Counter(required))
-            self.assertLessEqual(max(map(len, groups)), 11 if workers == 4 else 5)
-            for runner_os in (('Linux', 'Windows') if workers == 4 else ('macOS',)):
+        required = gui.full_scene_inventory()
+        for runner_os, arch, workers, job_minutes, limit_minutes in (
+                ('Linux', 'X64', 5, 75, 73), ('Linux', 'ARM64', 5, 75, 73),
+                ('Windows', 'X64', 5, 75, 73), ('macOS', 'ARM64', 8, 75, 56),
+                ('macOS', 'X64', 8, 105, 56)):
+            with self.subTest(runner_os=runner_os, arch=arch):
+                groups = [self.plan.scenes_for(required, shard, workers) for shard in range(1, workers + 1)]
+                self.assertCountEqual([n for group in groups for n in group], EXPECTED_INVENTORY)
+                self.assertTrue(all(groups))
+                self.assertLessEqual(max(map(len, groups)), 11 if workers == 5 else 5)
                 for shard in range(1, workers + 1):
-                    report = self.plan.budgets(required, shard, runner_os)
+                    report = self.plan.budgets(required, shard, runner_os, workers=workers, runner_arch=arch)
                     self.assertFalse(report['whole_job_worst_case_fits'])
-                    self.assertEqual(report['job_timeout_seconds'], 4500)
-                    # This is the declared app + offline sum ONLY, not a claim
-                    # that build/capture/audio/cleanup/upload fit in the remainder.
-                    self.assertLessEqual(report['declared_app_plus_offline_seconds'], (73 if workers == 4 else 56) * 60)
+                    self.assertEqual(report['job_timeout_seconds'], job_minutes * 60)
+                    self.assertLessEqual(report['declared_app_plus_offline_seconds'], limit_minutes * 60)
+                    self.assertTrue(report['app_plus_offline_fits'])
+
+    def test_four_portable_lanes_expose_insufficient_capacity(self):
+        required = gui.full_scene_inventory()
+        groups = [self.plan.scenes_for(required, shard, 4) for shard in range(1, 5)]
+        self.assertCountEqual([n for group in groups for n in group], EXPECTED_INVENTORY)
+        self.assertLessEqual(max(map(len, groups)), 11)
+        reports = [self.plan.budgets(required, shard, 'Linux', workers=4) for shard in range(1, 5)]
+        self.assertGreater(sum(row['declared_app_plus_offline_seconds'] for row in reports), 4 * 73 * 60)
+        self.assertTrue(any(not row['app_plus_offline_fits'] for row in reports))
+
+    def test_explicit_portable_shard_uses_five_worker_assignment_and_matching_budget(self):
+        import sys
+        from unittest.mock import patch
+
+        entries = [dict(id=name, environment=[]) for name in EXPECTED_INVENTORY]
+        listing = SimpleNamespace(returncode=0, stdout='\n'.join(map(json.dumps, entries)))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sys, 'platform', 'linux'), \
+                patch.object(sys, 'argv', ['runner', '--assembly', 'fixture.dll', '--output', tmp,
+                                          '--timeout', '200', '--shard', '5']), \
+                patch.dict('os.environ', {'GUI_CI_SCENARIO': 'all'}), \
+                patch('subprocess.run', return_value=listing), patch.object(gui, 'collect', return_value=0) as collect:
+            self.assertEqual(gui.main(), 0)
+            manifest = json.loads((Path(tmp) / 'scene-shard.json').read_text())
+            self.assertEqual(manifest['workers'], 5)
+            required = self.plan.scenes_for(EXPECTED_INVENTORY, 5, 5, timeout=200)
+            self.assertEqual(manifest['required'], required)
+            self.assertEqual(collect.call_args.args[1], required)
+            self.assertEqual(manifest['budgets']['scene_app_seconds'],
+                             sum(self.plan.scene_timeout(name, 200) for name in required))
 
     def test_workflow_owners_and_gates_match_for_every_worker(self):
         import re

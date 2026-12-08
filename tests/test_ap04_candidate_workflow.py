@@ -77,7 +77,17 @@ class AP04CandidateWorkflowTests(unittest.TestCase):
         self.assertIn('runs-on: ubuntu-24.04\n', JOBS['ap04-upgrade'])
         self.assertIn('timeout-minutes: 60\n', JOBS['ap04-upgrade'])
         self.assertIn('timeout-minutes: 40\n', JOBS['ap04-upgrade'])
-        self.assertIn('timeout-minutes: 75\n', JOBS['validate'])
+
+    def test_validate_timeout_matches_each_platform(self):
+        from tests.test_prerelease import CandidateWorkflowFixtures
+
+        workflow = CandidateWorkflowFixtures()
+        timeout = re.search(r'^    timeout-minutes: (.+)$', JOBS['validate'], re.M)[1]
+        platform_budgets = {'macos-15-intel': 105, 'macos-15': 75, 'windows-2022': 75,
+                            'ubuntu-24.04': 75, 'ubuntu-24.04-arm': 75}
+        for platform, expected in platform_budgets.items():
+            with self.subTest(platform=platform):
+                self.assertEqual(expected, workflow.evaluate(timeout, matrix={'os': platform}))
 
     def test_inventory_rejects_failed_producers_before_download(self):
         job = JOBS['current-source-inventory']
