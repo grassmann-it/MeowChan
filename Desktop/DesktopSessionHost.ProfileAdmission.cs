@@ -254,6 +254,7 @@ internal sealed partial class DesktopSessionHost
 
     private FinalWriteShutdownPlan BeginFinalWriteShutdown(Task restoration)
     {
+        Task startupDrained = DrainStartupForShutdownAsync(restoration);
         lock (_finalWrites)
         {
             EndFinalWriteBundling(); // P-093: stopping writes the last view value without waiting for its window
@@ -261,7 +262,7 @@ internal sealed partial class DesktopSessionHost
             {
                 _terminalFinalWriteUse = _finalWriteEpoch!.Enter();
                 _finalWriteFamilyState = FinalWriteFamilyState.TerminalOpen;
-                return new(restoration, Array.Empty<TaskCompletionSource>());
+                return new(startupDrained, Array.Empty<TaskCompletionSource>());
             }
             _finalWriteFamilyState = FinalWriteFamilyState.TerminalNoAuthority;
             var rejected = _parkedFinalWrites.Values.Concat(_pendingFinalWrites.Values.Where(b => b.Use == null))
@@ -273,9 +274,22 @@ internal sealed partial class DesktopSessionHost
             }
             if (_finalWriteStartupState == 0) _finalWriteStartupState = 2;
             _terminalRejectedFinalWrites = _terminalRejectedFinalWrites.Concat(rejected.Select(c => c.Task)).Distinct().ToArray();
-            return new(restoration, rejected);
+            return new(startupDrained, rejected);
         }
     }
+
+    private async Task DrainStartupForShutdownAsync(Task restoration)
+    {
+        CancellationToken token = _startupCancellation.Token;
+        try { await restoration.ConfigureAwait(false); }
+        catch (OperationCanceledException error) when (restoration.IsCanceled
+            && token.IsCancellationRequested && error.CancellationToken == token)
+        {
+            // A queued early read can be canceled before its delegate handles the token.
+            // The read has drained, so shutdown can safely release its profile owners.
+        }
+    }
+
     private void SettleTerminalFinalWriteObservers(FinalWriteShutdownPlan plan)
     {
         BeforeTerminalFinalWriteSettlementForTests?.Invoke();

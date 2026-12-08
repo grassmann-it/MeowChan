@@ -197,37 +197,67 @@ public sealed class AdaptiveWatchRecheckTests
     public void AdaptiveIntervalsStackBelowTheirLabelsAndFollowTheToggle() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        using SettingsEditor editor = new(new Config()) { IsAvailable = true };
+        using var profile = new TempDirectory();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path, WorkspaceMode = "Advanced" }) { IsAvailable = true };
         Window window = new() { Width = 660, Height = 700, Content = editor };
         try
         {
             window.Show();
+            editor.SelectCategory("settings.downloads");
+            editor.FindControl<Expander>("SettingsDownloadsMoreGroup")!.IsExpanded = true;
             BooruReviewTestPlatform.Resize(window, 660);
             ToggleSwitch enabled = Find<ToggleSwitch>(editor, "AdaptiveRecheckEnabledInput");
-            Grid[] rows = new[] { "Start", "Minimum", "Maximum" }
-                .Select(part => Assert.IsType<Grid>(Assert.IsType<StackPanel>(
-                    Find<NumericUpDown>(editor, "AdaptiveRecheck" + part + "SecondsInput").Parent).Parent))
+            Assert.True(enabled.IsEffectivelyVisible && enabled.IsEnabled);
+            NumericUpDown[] inputs = new[] { "Start", "Minimum", "Maximum" }
+                .Select(part => Find<NumericUpDown>(editor, "AdaptiveRecheck" + part + "SecondsInput"))
                 .ToArray();
 
-            Assert.All(rows, row =>
-            {
-                Assert.Equal(2, row.RowDefinitions.Count);
-                Assert.Equal(0, Grid.GetRow(row.Children[0]));
-                Assert.Equal(1, Grid.GetRow(row.Children[1]));
-                Assert.True(Assert.IsType<Border>(row.Parent).IsVisible);
-            });
+            CheckRows(narrow: true);
             // The fixed interval says that it is only the fallback while the adaptive schedule decides.
             TextBlock fallback = editor.FindControl<TextBlock>("RecheckFallbackNote")!;
-            Assert.True(fallback.IsVisible);
+            Assert.True(fallback.IsEffectivelyVisible);
             Assert.Equal(Texts.T("settings.recheckFallbackHint"), fallback.Text);
             enabled.IsChecked = false;
             Dispatcher.UIThread.RunJobs();
-            Assert.All(rows, row => Assert.False(Assert.IsType<Border>(row.Parent).IsVisible));
-            Assert.False(fallback.IsVisible);
+            Assert.False(editor.AdaptiveRecheckEnabled);
+            Assert.All(inputs, input => Assert.False(input.IsEffectivelyVisible));
+            Assert.False(fallback.IsEffectivelyVisible);
             enabled.IsChecked = true;
-            Dispatcher.UIThread.RunJobs();
-            Assert.All(rows, row => Assert.True(Assert.IsType<Border>(row.Parent).IsVisible));
-            Assert.True(fallback.IsVisible);
+            BooruReviewTestPlatform.Resize(window, 660);
+            Assert.True(editor.AdaptiveRecheckEnabled);
+            Assert.True(fallback.IsEffectivelyVisible);
+            CheckRows(narrow: true);
+            BooruReviewTestPlatform.Resize(window, 1280);
+            CheckRows(narrow: false);
+
+            void CheckRows(bool narrow)
+            {
+                Assert.All(inputs, input =>
+                {
+                    StackPanel field = Assert.IsType<StackPanel>(input.Parent);
+                    Grid row = Assert.IsType<Grid>(field.Parent);
+                    Control label = row.Children[0];
+                    Assert.True(Assert.IsType<Border>(row.Parent).IsEffectivelyVisible);
+                    Assert.True(input.IsEffectivelyVisible && input.IsEnabled);
+                    Assert.True(input.Bounds.Width > 0 && input.Bounds.Height > 0, $"{input.Name} has bounds {input.Bounds}.");
+                    Assert.Equal(2, row.RowDefinitions.Count);
+                    Assert.Equal(0, Grid.GetRow(label));
+                    Assert.Equal(narrow ? 1 : 0, Grid.GetRow(field));
+                    Assert.Equal(narrow ? 0 : 1, Grid.GetColumn(field));
+                    if (narrow)
+                    {
+                        Assert.True(field.Bounds.Top >= label.Bounds.Bottom,
+                            $"{input.Name} field {field.Bounds} overlaps its label {label.Bounds}.");
+                        Assert.InRange(Math.Abs(field.Bounds.Left - label.Bounds.Left), 0, 1);
+                    }
+                    else
+                    {
+                        Assert.True(field.Bounds.Left >= label.Bounds.Right,
+                            $"{input.Name} field {field.Bounds} overlaps its label {label.Bounds}.");
+                        Assert.InRange(field.Bounds.Width, 339, 341);
+                    }
+                });
+            }
         }
         finally { window.Close(); }
     });

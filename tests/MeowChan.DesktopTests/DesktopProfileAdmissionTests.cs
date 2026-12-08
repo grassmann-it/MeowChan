@@ -39,8 +39,10 @@ public sealed class DesktopProfileAdmissionTests
         Assert.True(File.Exists(Path.Combine(snapshot, ProfileSnapshot.FileName)));
     }
 
-    [Fact]
-    public async Task StartupProfileAdmissionStaysStartingUntilRestoreCompletesOrFails()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupProfileAdmissionStaysStartingUntilRestoreCompletesOrFails(bool fails)
     {
         await using HostFixture fixture = new(ControlledStore.Blocked());
         ProfileAdmission admission = fixture.Admission;
@@ -53,30 +55,55 @@ public sealed class DesktopProfileAdmissionTests
         Assert.False(startup.IsCompleted);
         // A forced capture would intentionally wait behind Restore's registry gate.
         // The UI reads only the existing passive projection while restore is held.
+        Assert.Equal(DesktopSessionState.Starting, fixture.Host.State);
         Assert.Equal(DesktopSessionState.Starting, fixture.Host.GetView().State);
         Assert.Equal(ProfileAdmissionPhase.Starting, admission.Phase);
         Assert.Throws<InvalidOperationException>(() => admission.EnterOrdinaryWriter());
+        fixture.AssertProfileHeld();
 
-        fixture.Store.CompleteRestore();
+        if (fails) fixture.Store.FailRestore();
+        else fixture.Store.CompleteRestore();
         await startup.WaitAsync(Deadline);
-
-        Assert.Equal(DesktopSessionState.Ready, fixture.Host.State);
-        Assert.Equal(ProfileAdmissionPhase.Ready, admission.Phase);
         Assert.Same(startup, fixture.Host.StartAsync());
-        using (ProfileAdmissionToken ordinary = admission.EnterOrdinaryWriter())
+        if (fails)
         {
+            Assert.Equal(DesktopSessionState.RecoveryFailed, fixture.Host.State);
+            Assert.Equal(DesktopSessionState.RecoveryFailed, fixture.Host.GetView().State);
+            Assert.Equal(ProfileAdmissionPhase.RecoveryFailed, admission.Phase);
+            Assert.Contains(ControlledStore.FailureMessage, fixture.Host.StartupError);
+            Assert.Equal(fixture.Host.StartupError, fixture.Host.GetView().StartupError);
+            Assert.Throws<InvalidOperationException>(() => admission.EnterOrdinaryWriter());
+        }
+        else
+        {
+            Assert.Equal(DesktopSessionState.Ready, fixture.Host.State);
+            Assert.Equal(DesktopSessionState.Ready, fixture.Host.GetView().State);
+            Assert.Equal(ProfileAdmissionPhase.Ready, admission.Phase);
+            using ProfileAdmissionToken ordinary = admission.EnterOrdinaryWriter();
             Assert.Equal(ProfileAdmissionKind.Ordinary, ordinary.Kind);
         }
+        await fixture.Host.StopAsync().WaitAsync(Deadline);
+        Assert.Equal(ProfileAdmissionPhase.Stopped, admission.Phase);
+        fixture.AssertProfileHeld();
+    }
 
-        await using HostFixture failed = new(new ControlledStore { FailLoad = true });
-        Task failedStartup = failed.Host.StartAsync();
-        await failedStartup.WaitAsync(Deadline);
+    [Fact]
+    public async Task ShutdownDrainsCanceledStartupReads()
+    {
+        await using HostFixture fixture = await HostFixture.StartedAsync();
+        await fixture.Host.WaitForEarlyLocalReadsAsync().WaitAsync(Deadline);
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var startupCancellation = (CancellationTokenSource)typeof(DesktopSessionHost)
+            .GetField("_startupCancellation", privateInstance)!.GetValue(fixture.Host)!;
+        // Model a queued early read whose delegate never starts before shutdown cancels it.
+        Task earlyRead = Task.Delay(Timeout.InfiniteTimeSpan, startupCancellation.Token);
+        typeof(DesktopSessionHost).GetField("_earlyLocalReadsTask", privateInstance)!.SetValue(fixture.Host, earlyRead);
 
-        Assert.Equal(DesktopSessionState.RecoveryFailed, failed.Host.State);
-        Assert.Equal(ProfileAdmissionPhase.RecoveryFailed, failed.Admission.Phase);
-        Assert.Contains(ControlledStore.FailureMessage, failed.Host.StartupError);
-        Assert.Equal(failed.Host.StartupError, failed.Host.GetView().StartupError);
-        Assert.Throws<InvalidOperationException>(() => failed.Admission.EnterOrdinaryWriter());
+        await fixture.Host.StopAsync().WaitAsync(Deadline);
+
+        Assert.True(earlyRead.IsCanceled);
+        Assert.Equal(DesktopSessionState.Stopped, fixture.Host.State);
+        Assert.Equal(ProfileAdmissionPhase.Stopped, fixture.Admission.Phase);
     }
 
     [Fact]
@@ -436,13 +463,11 @@ public sealed class DesktopProfileAdmissionTests
 
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource<SessionLoadResult>? Restoration { get; private set; }
-        internal bool FailLoad { get; init; }
         internal int Saves { get; private set; }
 
         public Task<SessionLoadResult> LoadAsync(CancellationToken cancellationToken = default)
         {
             Entered.TrySetResult();
-            if (FailLoad) return Task.FromException<SessionLoadResult>(new IOException(FailureMessage));
             return Restoration?.Task ?? Task.FromResult(EmptyResult());
         }
 
@@ -463,6 +488,8 @@ public sealed class DesktopProfileAdmissionTests
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal void CompleteRestore() => Restoration?.TrySetResult(EmptyResult());
+
+        internal void FailRestore() => Restoration!.SetException(new IOException(FailureMessage));
 
         private static SessionLoadResult EmptyResult() => new(new SessionSnapshot(), null, false);
     }
