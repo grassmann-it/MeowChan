@@ -11,8 +11,7 @@ namespace MeowChan.Tests;
 public sealed class MediaStoreTests
 {
     private static readonly byte[] Payload = [1, 2, 3, 5, 8, 13, 21, 34];
-    private const string ProbeRootVariable = "MEOWCHAN_MEDIASTORE_LEASE_PROBE_ROOT";
-    private const string ProbeAvailableVariable = "MEOWCHAN_MEDIASTORE_LEASE_PROBE_AVAILABLE";
+    private const string LeaseProbe = "--media-store-lease-probe";
 
     [Fact]
     public void StorageLayoutSeparatesSourcesAndMediaRegardlessOfOriginalNames()
@@ -341,31 +340,31 @@ public sealed class MediaStoreTests
         Assert.NotNull(await restarted.TryRestoreAsync(CreateItem(board, directory, "789", provideHash: false), CancellationToken.None));
     }
 
-    [Fact]
-    public async Task MediaStoreLeaseChildProbe()
+    // The test runner loads this assembly as usual. The lease test invokes its entry point
+    // directly so the competing process does not have to start a second SDK and test host.
+    private static async Task<int> Main(string[] args)
     {
-        string? root = Environment.GetEnvironmentVariable(ProbeRootVariable);
-        if (root == null)
-        {
-            return;
-        }
+        if (args is not [LeaseProbe, string root, string available] || !bool.TryParse(available, out bool expectedAvailable))
+            return 2;
 
         using StubImageBoard board = new StubImageBoard();
         DownloadItem item = CreateItem(board, root, "789", provideHash: false);
         MediaStore store = new MediaStore(File.Move, TimeSpan.FromMilliseconds(150));
-        if (Environment.GetEnvironmentVariable(ProbeAvailableVariable) == "true")
+        if (expectedAvailable)
         {
             await CommitBytesAsync(store, item, Payload);
             Assert.NotNull(await new MediaStore().TryRestoreAsync(item, CancellationToken.None));
         }
         else
         {
-            await Assert.ThrowsAsync<IOException>(() => CommitBytesAsync(store, item, Payload));
+            IOException blocked = await Assert.ThrowsAsync<IOException>(() => CommitBytesAsync(store, item, Payload));
+            Assert.Contains("Timed out waiting for the media directory lease", blocked.Message);
             Assert.False(File.Exists(item.DestinationPath));
             // A lease in one thread does not exclude an independent archive directory.
             DownloadItem independent = CreateItem(board, Path.Combine(root, "independent"), "789", provideHash: false);
             await CommitBytesAsync(store, independent, Payload);
         }
+        return 0;
     }
 
     private static async Task RunStoreLeaseProbeAsync(string root, bool expectedAvailable)
@@ -376,11 +375,11 @@ public sealed class MediaStoreTests
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        start.ArgumentList.Add("vstest");
+        start.ArgumentList.Add("exec");
         start.ArgumentList.Add(typeof(MediaStoreTests).Assembly.Location);
-        start.ArgumentList.Add("--TestCaseFilter:FullyQualifiedName=MeowChan.Tests.MediaStoreTests.MediaStoreLeaseChildProbe");
-        start.Environment[ProbeRootVariable] = root;
-        start.Environment[ProbeAvailableVariable] = expectedAvailable ? "true" : "false";
+        start.ArgumentList.Add(LeaseProbe);
+        start.ArgumentList.Add(root);
+        start.ArgumentList.Add(expectedAvailable ? "true" : "false");
         using Process child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the media store lease subprocess.");
         Task<string> output = child.StandardOutput.ReadToEndAsync();
         Task<string> errors = child.StandardError.ReadToEndAsync();
