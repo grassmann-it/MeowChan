@@ -24,6 +24,8 @@ MODES = ['locked-profile', 'no-tray', 'tray-failure', 'download-session', 'selec
 GIF = ['gif-playback-core', 'gif-successors', 'gif-verified-failures', 'gif-reader-association', 'gif-ownership']
 GALLERY_ERRORS = ['gallery-errors-retirement-clip', 'gallery-errors-layout-roots',
                   'gallery-errors-notifications', 'gallery-errors-failure-reader-return']
+TIMEOUT_SCENES = {'reader-navigation', 'reader-returns', 'reader-groups',
+                  'normal-core', 'selection', 'download-session'}
 
 
 def full_scene_inventory():
@@ -85,6 +87,35 @@ def bounded_runner(command, *, env, stdout, stderr, timeout):
     return SimpleNamespace(returncode=process.returncode, outer_timeout=outer_timeout, forced_kill=forced_kill)
 
 
+def timeout_evidence(output_log, phase):
+    markers = dict(phase=phase, last_smoke_marker=None, last_dispatcher_marker=None,
+                   last_layout_marker=None, last_input_marker=None)
+    tail_bytes = 65536
+    try:
+        with output_log.open('rb') as log:
+            size = log.seek(0, os.SEEK_END)
+            log.seek(max(0, size - tail_bytes))
+            if size > tail_bytes:
+                log.readline(tail_bytes)  # Discard the partial first line of the retained tail.
+            lines = log.read(max(0, size - log.tell())).decode('utf-8', errors='replace').splitlines()
+    except OSError as error:
+        markers['log_error'] = str(error)
+        return markers
+    for line in lines:
+        if not line.startswith('SMOKE ') or line.startswith('SMOKE APP '):
+            continue
+        marker = line[:600]
+        markers['last_smoke_marker'] = marker
+        lowered = line.lower()
+        if 'dispatcher' in lowered:
+            markers['last_dispatcher_marker'] = marker
+        if any(word in lowered for word in ('layout', 'geometry', 'viewport', 'native size change', 'overlay pass')):
+            markers['last_layout_marker'] = marker
+        if any(word in lowered for word in ('native click', 'native key', 'native input', 'right-click', 'keydown')):
+            markers['last_input_marker'] = marker
+    return markers
+
+
 def collect(entries, required, assembly, output, timeout, native=False, run=bounded_runner):
     output.mkdir(parents=True, exist_ok=True)
     report = output / 'collection.json'
@@ -138,6 +169,8 @@ def collect(entries, required, assembly, output, timeout, native=False, run=boun
                            '--', 'env', *forwarded, *command]
 
             destination.mkdir(parents=True, exist_ok=True)
+            if identifier in TIMEOUT_SCENES:
+                print(f"GUI {identifier}: START {entry['scenario']} (app deadline {scene_timeout}s)", flush=True)
             # Retain runner diagnostics even if it fails before writing child results.
             with (destination / 'runner.log').open('w') as log:
                 launched = True
@@ -182,6 +215,10 @@ def collect(entries, required, assembly, output, timeout, native=False, run=boun
             if launched:
                 unsafe = True
                 (output / 'unsafe-cleanup').write_text(identifier + ': ' + str(error) + '\n')
+        if identifier in TIMEOUT_SCENES and (row.get('outer_timeout') or row.get('app_timed_out')):
+            phase = 'runner' if row['outer_timeout'] else 'app'
+            row['timeout_evidence'] = timeout_evidence(destination / entry['mode'] / 'output.log', phase)
+            print(f"GUI {identifier}: TIMEOUT {json.dumps(row['timeout_evidence'])}", flush=True)
         row['duration_seconds'] = round(time.monotonic() - started, 3)
         rows.append(row)
         write(False)
@@ -197,13 +234,15 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--timeout', required=True, type=int)
     parser.add_argument('--shard', type=int)
-    parser.add_argument('--workers', type=int, choices=[4, 8], default=8)
+    parser.add_argument('--workers', type=int, choices=[4, 5, 8])
     parser.add_argument('--scenes', help='Exact comma-separated scene assignment from the Validate plan')
     parser.add_argument('--selection-only', action='store_true')
     parser.add_argument('--allow-native-desktop', action='store_true')
     args = parser.parse_args()
     if args.scenes is not None and (args.shard is not None or args.selection_only):
         parser.error('--scenes is exclusive with --shard and --selection-only')
+    if args.workers is None:
+        args.workers = 5 if args.shard is not None and sys.platform != 'darwin' else 8
     required = ['selection'] if args.selection_only else full_scene_inventory()
     args.output.mkdir(parents=True, exist_ok=True)
     manifest = args.output / 'scene-shard.json'
@@ -228,9 +267,10 @@ def main():
             plan_spec = importlib.util.spec_from_file_location('gui_plan', Path(__file__).with_name('gui-ci-plan.py'))
             plan = importlib.util.module_from_spec(plan_spec)
             plan_spec.loader.exec_module(plan)
-            required = plan.scenes_for(required, args.shard, args.workers)
+            required = plan.scenes_for(required, args.shard, args.workers, timeout=args.timeout)
             runner_os = 'macOS' if sys.platform == 'darwin' else 'Windows' if sys.platform == 'win32' else 'Linux'
-            budget = plan.budgets(inventory, args.shard, runner_os, os.environ.get('GUI_CI_SCENARIO', 'all'))
+            budget = plan.budgets(inventory, args.shard, runner_os, os.environ.get('GUI_CI_SCENARIO', 'all'),
+                                  workers=args.workers, runner_arch=os.environ.get('RUNNER_ARCH'), timeout=args.timeout)
         manifest.write_text(json.dumps(dict(source=os.environ.get('GITHUB_SHA'), shard=args.shard,
             workers=args.workers, inventory=inventory, required=required, timeout_seconds=args.timeout,
             reader_decomposed=True, budgets=budget if args.shard is not None else None), indent=2) + '\n')
