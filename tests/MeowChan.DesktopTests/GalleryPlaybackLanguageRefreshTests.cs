@@ -18,6 +18,12 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     public GalleryPlaybackLanguageRefreshTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage(_previous); }
 
+    private static readonly string[] DecodingKeys =
+    [
+        "settings.videoDecoding.label", "settings.videoDecoding.automatic",
+        "settings.videoDecoding.off", "settings.videoDecoding.hint", "video.decoding.recovered"
+    ];
+
     [Fact]
     public void ViewerEntriesAreCompleteUniqueAndUseTheGlobalCatalog()
     {
@@ -26,30 +32,38 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             "viewer.playback.menu.mode", "viewer.playback.menu.seconds", "viewer.playback.menu.videos",
             "viewer.playback.pictureOnly", "viewer.playback.pictureOnlyHelp", "viewer.playback.order",
             "viewer.playback.order.view", "viewer.playback.order.reverse", "viewer.playback.order.shuffle", "viewer.playback.orderHelp"];
-        string[] decodingKeys = ["settings.videoDecoding.label", "settings.videoDecoding.automatic",
-            "settings.videoDecoding.off", "settings.videoDecoding.hint", "video.decoding.recovered"];
-        int expectedCount = 42 + groupKeys.Length + decodingKeys.Length;
+        // Grouped gallery More-menu sections (9f229704c) and C3 playback speed persistence (r15-f-c3-c6).
+        string[] moreGroupKeys = ["viewer.playback.group.zoom", "viewer.playback.group.rotate",
+            "viewer.playback.group.spread", "viewer.playback.group.tags", "viewer.playback.group.file"];
+        string[] speedKeys = ["viewer.playback.keepSpeed", "viewer.playback.keepSpeedHelp"];
+        int expectedCount = 42 + groupKeys.Length + moreGroupKeys.Length + speedKeys.Length;
         string[] keys = GalleryPlaybackCatalog.Entries.Select(entry => entry.Key).ToArray();
         Assert.Equal(expectedCount, keys.Length);
-        Assert.Equal(expectedCount, keys.Distinct().Count());
-        Assert.All(groupKeys.Concat(decodingKeys), key => Assert.Contains(key, keys));
+        Assert.Equal(expectedCount, keys.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(groupKeys.Concat(moreGroupKeys).Concat(speedKeys), key => Assert.Contains(key, keys));
+        // Since 11fa17d3d, decoder settings belong to R08dSettingsCatalog and the global catalog, not GalleryPlaybackCatalog.
+        var decodingEntries = R08dSettingsCatalog.Entries.Where(entry => DecodingKeys.Contains(entry.Key, StringComparer.Ordinal)).ToArray();
+        Assert.Equal(DecodingKeys.Length, decodingEntries.Length);
+        Assert.All(DecodingKeys, key => Assert.DoesNotContain(key, keys));
         Assert.Equal(12, Texts.Languages.Count);
         foreach (var language in Texts.Languages)
         {
             string code = language.Code;
             Texts.SetLanguage(code);
             using JsonDocument? pack = code is "en" or "de" ? null : ReadBundledPack(code);
-            foreach (string key in new[] { "settings.videoDecoding.label", "settings.videoDecoding.automatic",
-                "settings.videoDecoding.off", "settings.videoDecoding.hint", "video.decoding.recovered" })
+            foreach (var entry in decodingEntries)
             {
-                string expected = pack?.RootElement.GetProperty("strings").GetProperty(key).GetString()
-                    ?? (code == "de" ? BuiltInCatalog.German[key] : BuiltInCatalog.English[key]);
-                Assert.Equal(expected, Texts.T(key));
-                Assert.NotEqual(key, expected);
+                Assert.False(string.IsNullOrWhiteSpace(entry.English));
+                Assert.False(string.IsNullOrWhiteSpace(entry.German));
+                string expected = pack?.RootElement.GetProperty("strings").GetProperty(entry.Key).GetString()
+                    ?? (code == "de" ? BuiltInCatalog.German[entry.Key] : BuiltInCatalog.English[entry.Key]);
+                Assert.Equal(code switch { "en" => entry.English, "de" => entry.German, _ => expected }, Texts.T(entry.Key));
+                Assert.Equal(expected, Texts.T(entry.Key));
+                Assert.NotEqual(entry.Key, expected);
             }
             foreach (var entry in GalleryPlaybackCatalog.Entries)
             {
-                Assert.True(entry.Key.StartsWith("viewer.playback.", StringComparison.Ordinal) || decodingKeys.Contains(entry.Key));
+                Assert.StartsWith("viewer.playback.", entry.Key, StringComparison.Ordinal);
                 Assert.False(string.IsNullOrWhiteSpace(entry.English));
                 Assert.False(string.IsNullOrWhiteSpace(entry.German));
                 string expected = code switch
@@ -218,8 +232,14 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     [Fact]
     public void BundledPacksMatchEveryPlaybackEntryAndPreserveFormattingContracts()
     {
-        var expected = GalleryPlaybackCatalog.Entries.Select(entry => entry.Key).Order(StringComparer.Ordinal).ToArray();
-        foreach (string language in new[] { "es", "fr", "ru" })
+        var decodingEntries = R08dSettingsCatalog.Entries.Where(entry => DecodingKeys.Contains(entry.Key, StringComparer.Ordinal)).ToArray();
+        Assert.Equal(DecodingKeys.Length, decodingEntries.Length);
+        var catalogEntries = GalleryPlaybackCatalog.Entries.Concat(decodingEntries).ToArray();
+        var expected = catalogEntries.Select(entry => entry.Key).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(catalogEntries.Length, expected.Distinct(StringComparer.Ordinal).Count());
+        IReadOnlyList<string> bundled = Texts.BundledPackCodes();
+        Assert.Equal(10, bundled.Count);
+        foreach (string language in bundled)
         {
             string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json.gz";
             Assert.Contains(resource, typeof(Texts).Assembly.GetManifestResourceNames());
@@ -233,7 +253,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
                     || item.Name.StartsWith("settings.videoDecoding.", StringComparison.Ordinal)
                     || item.Name == "video.decoding.recovered")
                 .Select(item => item.Name).Order(StringComparer.Ordinal).ToArray());
-            foreach (var entry in GalleryPlaybackCatalog.Entries)
+            foreach (var entry in catalogEntries)
             {
                 var value = strings.GetProperty(entry.Key);
                 Assert.Equal(JsonValueKind.String, value.ValueKind);

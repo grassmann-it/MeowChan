@@ -1432,7 +1432,7 @@ public sealed class HelpDocumentationTests
     public void DocumentedSavedPluginsOverrideWinsWithoutChangingStatusOrOtherPageSlots(ShortcutPlatform platform)
     {
         string help = Plain(Section(Read(Help), "Selection and shortcuts"));
-        Assert.Contains("A saved navigation.plugins binding, for example on Primary+6, still opens All plugins on the Plugins page", help, StringComparison.Ordinal);
+        Assert.Contains("A saved navigation.plugins binding, for example on Primary+6, still opens Any type on the Plugins page", help, StringComparison.Ordinal);
         Assert.Contains("a saved Plugins binding on Ctrl+6 or Ctrl+8, takes precedence over the Booru default and keeps its meaning", Plain(Read(Help)), StringComparison.Ordinal);
         foreach (string file in new[] { Help, DanbooruGuide })
             Assert.Contains("hat Vorrang vor dem Booru-Standard", Plain(Read(file)), StringComparison.Ordinal);
