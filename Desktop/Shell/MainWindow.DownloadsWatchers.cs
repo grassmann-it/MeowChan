@@ -51,6 +51,7 @@ public partial class MainWindow
     private int _downloadsWatcherReadRequested;
     private bool _downloadsWatcherClockRequested;
     private ContextMenuHost? _downloadsWatcherMenu;
+    private WatcherRow? _downloadsWatcherMenuTarget;
     private ContextMenuHost? _downloadsWatcherDetailsMenu;
     private readonly BooruWatcherCheckReportExpander _downloadsWatcherReport = new() { GroupResults = true };
     private DispatcherTimer? _downloadsWatcherClock;
@@ -129,10 +130,7 @@ public partial class MainWindow
             _downloadsWatcherClockRequested = true;
             _downloadsWatcherUpdate?.Request();
         };
-        var tabLabel = new FuncDataTemplate<string>((label, _) => new TextBlock
-        {
-            Text = label, TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        var tabLabel = new FuncDataTemplate<string>((label, _) => new TrimTipTextBlock { Text = label, AlwaysTip = true });
         foreach (TabItem tab in new[] { ThreadsTab, BoardsTab, BooruWatchersTab }) tab.HeaderTemplate = tabLabel;
         DownloadsWatcherList.ItemTemplate = new FuncDataTemplate<WatcherRow>((row, _) =>
         {
@@ -176,6 +174,7 @@ public partial class MainWindow
         {
             int index = DownloadsWatcherFilterPicker.SelectedIndex;
             if (index < 0 || index == (int)_downloadsWatcherFilter) return;
+            _downloadsWatcherMenu?.Close();
             _downloadsWatcherDetailsMenu.Close();
             CancelDownloadsWatcherRemoval();
             ++_downloadsWatcherNavigationRevision;
@@ -292,6 +291,7 @@ public partial class MainWindow
                 if (origin is not { DataContext: WatcherRow target } row) return null;
                 // A context press leaves the selection alone. Return focus to the row that opened the menu.
                 row.Focus();
+                _downloadsWatcherMenuTarget = target;
                 return ComposeDownloadsWatcherMenu(target);
             },
             fallbackFocus: FocusDownloadsWatcherList, resolveOrigin: () => (Control?)origin ?? list,
@@ -431,6 +431,7 @@ public partial class MainWindow
         _downloadsWatcherVisit = null;
         CancelDownloadsWatcherRemoval();
         _downloadsWatcherMenu?.Close();
+        _downloadsWatcherMenuTarget = null;
         _downloadsWatcherDetailsMenu?.Close();
         ++_downloadsWatcherNavigationRevision;
         visit.Cancel();
@@ -514,7 +515,11 @@ public partial class MainWindow
                     DownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession), state));
             }
         }
-        ReplaceDownloadsWatcherRows(rows);
+        if (!ReplaceDownloadsWatcherRows(rows))
+        {
+            RenderDownloadsWatcherInspector();
+            return;
+        }
         bool anyRows = watcherCount != 0;
         bool showContentChoice = !loading && contentProblem is not null
             && (anyRows || _downloadsWatcherContent?.Snapshot.State is BooruContentProfileState.Unreadable or BooruContentProfileState.Unsupported);
@@ -581,10 +586,19 @@ public partial class MainWindow
         return retry is { } at ? Texts.T("downloads.watcher.retryAt", BooruText.Time(at)) : Texts.T("booru.ui.watcher.nextCheck", next);
     }
 
-    private void ReplaceDownloadsWatcherRows(List<WatcherRow> rows)
+    private bool ReplaceDownloadsWatcherRows(List<WatcherRow> rows)
     {
-        if (_downloadsWatcherRows.SequenceEqual(rows)) return;
-        if (TryPatchDownloadsWatcherTimes(rows)) return;
+        if (_downloadsWatcherRows.SequenceEqual(rows) || TryPatchDownloadsWatcherTimes(rows)) return true;
+        if (_downloadsWatcherMenu?.OpenMenu is { } menu && _downloadsWatcherMenuTarget is { } target
+            && ReferenceEquals(_downloadsWatcherSources.GetValueOrDefault(target.Owner.Services), target.Owner)
+            && FindDownloadsWatcher(target, target.Owner.Model.View) is not null)
+        {
+            // A refresh queued before the menu opened can still cross the retry boundary. Keep the
+            // mounted anchor until the popup closes. Actions resolve the target against the live model.
+            menu.Closed -= RefreshDownloadsWatcherRowsAfterMenu;
+            menu.Closed += RefreshDownloadsWatcherRowsAfterMenu;
+            return false;
+        }
         _downloadsWatcherMenu?.Close();
         bool listHadFocus = DownloadsWatcherList.IsKeyboardFocusWithin;
         _downloadsWatcherRows = rows.ToArray();
@@ -600,6 +614,14 @@ public partial class MainWindow
             && _pendingWatcherDetails is null && !_readingDownloadsWatcherDetails)
             ReadDownloadsWatcherDetails();
         RefreshDownloadsToolbarEmptiness(false);
+        return true;
+    }
+
+    private void RefreshDownloadsWatcherRowsAfterMenu(object? sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu menu) menu.Closed -= RefreshDownloadsWatcherRowsAfterMenu;
+        if (_downloadsWatcherMenu?.OpenMenu is null) _downloadsWatcherMenuTarget = null;
+        if (DownloadsWatcherTabShowing) _downloadsWatcherUpdate?.Request();
     }
 
     /// <summary>

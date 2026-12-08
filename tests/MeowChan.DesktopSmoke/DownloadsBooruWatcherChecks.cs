@@ -169,11 +169,16 @@ internal static class DownloadsBooruWatcherChecks
                 Require(!check.IsEnabled && reason is { Length: > 0 }
                     && AutomationProperties.GetHelpText(check)?.Contains(reason, StringComparison.Ordinal) == true,
                     "The disabled check in the menu differs from its inspector button.");
+                object? selected = watchers.SelectedItem;
                 fixture.Clock.Advance(TimeSpan.FromMinutes(7));
                 try
                 {
+                    fixture.Queue.RaiseLocalStatesChanged();
                     await Task.Delay(TimeSpan.FromMilliseconds(1200));
-                    Require(menu.IsOpen && ReferenceEquals(cooldown.ContextMenu, menu), "The cooldown clock closed the open row menu.");
+                    Require(menu.IsOpen && ReferenceEquals(cooldown.ContextMenu, menu)
+                        && ReferenceEquals(watchers.ContainerFromIndex(0), cooldown)
+                        && ReferenceEquals(watchers.SelectedItem, selected),
+                        "The cooldown refresh changed the open row menu, its target, or the selection.");
                 }
                 finally { fixture.Clock.Advance(TimeSpan.FromMinutes(-7)); }
                 await native.KeyAsync(MediaNativeInput.Escape);

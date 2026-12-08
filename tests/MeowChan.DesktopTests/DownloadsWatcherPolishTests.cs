@@ -56,7 +56,8 @@ public sealed class DownloadsWatcherPolishTests
             updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
         BooruUiHarness harness = new();
         DateTimeOffset now = harness.Clock.GetUtcNow();
-        string query = string.Join(" ", Enumerable.Repeat("landscape -dog rating:g", 8));
+        const string query = "sunset_over_a_wide_mountain_landscape_with_clouds_and_a_reflection_in_the_lake_surrounded_by_old_pine_trees"
+            + " -domestic_dog_with_a_red_collar_running_along_the_shore_of_a_mountain_lake rating:g";
         BooruWatcherView active = BooruUiFixtures.Watcher("w-layout", query, clock: harness.Clock);
         harness.Watchers.Seed(active);
         session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = ReadyContent() };
@@ -107,6 +108,7 @@ public sealed class DownloadsWatcherPolishTests
             && Find<TextBlock>("DownloadsWatcherNewFindingsText").Text == Texts.T("downloads.watcher.visit.onlyNew", 194),
             "all virtualized findings");
         window.UpdateLayout();
+        Assert.InRange(Find<Control>("InspectorLayout").Bounds.Width, dockWidth - 1, dockWidth + 1);
         Assert.Equal(query, ToolTip.GetTip(title));
         Assert.Equal(TextTrimming.CharacterEllipsis, title.TextTrimming);
         if (dockWidth == 880) Assert.Equal(0, Grid.GetRow(Find<Control>("InspectorActionRow")));
@@ -239,6 +241,10 @@ public sealed class DownloadsWatcherPolishTests
         Border pill = fixture.Find<Border>("InspectorStatusChip");
         TextBlock label = fixture.Find<TextBlock>("InspectorStatus");
         double initialWidth = AssertPill();
+        Control actionRow = fixture.Find<Control>("InspectorActionRow");
+        Assert.All(controls.Skip(1).Take(6), action =>
+            Assert.True(BoundsIn(actionRow, fixture.Window).Inflate(.5).Contains(BoundsIn(action, fixture.Window)),
+                $"{action.Name} is outside the {actionRow.Bounds.Width:0.#} DIP action row."));
         string? initialStatus = label.Text;
         Assert.Equal(Texts.T("work.watching"), initialStatus);
         string? initialProgress = fixture.Find<TextBlock>("InspectorProgress").Text;

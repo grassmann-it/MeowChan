@@ -374,18 +374,20 @@ public sealed class DownloadsInspectorUx5Tests
                 "Enter opened the exact remote finding in Booru’s gallery");
             Assert.Equal(["42"], search.PostReads);
 
-            window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
+            WorkspaceNavigationTab downloads = window.FindControl<WorkspaceNavigationTab>("DownloadsNavigationButton")!;
+            Control downloadsHost = window.FindControl<Control>("WorkspaceBody")!;
+            Control mediaHost = window.FindControl<Control>("MediaPageHost")!;
+            Control booruHost = window.FindControl<Control>("BooruPageHost")!;
+            downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => downloads.IsSelected && downloadsHost.IsEffectivelyVisible
+                && findings.IsEffectivelyVisible && findings.IsEffectivelyEnabled && findings.ItemCount == 2,
                 "returning to watcher findings before double-clicking a local finding");
-            Assert.NotEqual(true, window.MediaPageForTests?.IsEffectivelyVisible);
+            Assert.False(mediaHost.IsEffectivelyVisible);
+            Assert.False(booruHost.IsEffectivelyVisible);
             window.UpdateLayout();
             ListBoxItem localRowAgain = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
-            using (Avalonia.Input.Pointer pointer = new(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
-            {
-                localRowAgain.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                    new PointerEventArgs(InputElement.PointerReleasedEvent, localRowAgain, pointer, localRowAgain, default, 0,
-                        PointerPointProperties.None, KeyModifiers.None)));
-            }
+            Assert.True(localRowAgain.IsEffectivelyVisible && localRowAgain.IsEffectivelyEnabled);
+            ContextGestures.DoubleClick(localRowAgain);
             await BooruTestSupport.WaitAsync(GalleryAtOriginal, "double-click opened the saved finding in the gallery");
             Assert.Equal(["42"], search.PostReads);
 

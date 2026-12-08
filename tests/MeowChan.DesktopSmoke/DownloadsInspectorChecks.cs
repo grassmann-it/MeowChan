@@ -155,9 +155,14 @@ internal static class DownloadsInspectorChecks
 
             bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(3), imageReply)
                 && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };
+            Border picture = Part<Border>(openMedia, "InspectorPostMediaPicture");
+            ReaderBodyTextBlock imageText = Part<ReaderBodyTextBlock>(imageReply, "RecentPostText");
+            Require(!imageText.IsEffectivelyVisible && !imageText.Focusable, "The image-only reply exposed an empty text block.");
             Button readImage = Part<Button>(imageReply, "RecentPostRead");
             Press(imageReply, Key.Tab);
-            Require(readImage.IsFocused, "The image-only reply added a text scroll stop before Open in reader.");
+            Require(picture.IsFocused, "Tab from the image-only reply did not reach its picture.");
+            Press(picture, Key.Tab);
+            Require(readImage.IsFocused, "Tab from the picture did not reach Open in reader.");
             SmokeActionClick.Execute(readImage);
             await CheckImageReaderAndReturnAsync();
             Tap(Part<Grid>(await RealizeRecentAsync(2), "RecentPostSummary"), twice: true);

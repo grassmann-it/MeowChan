@@ -42,7 +42,9 @@ public partial class MainWindow
         Grid.SetRow(InspectorBarStatistics, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorBarStatistics, singleLine ? 1 : 2);
         // Leave space for the actions, even when the progress summary or Problems label is long.
-        double progressWidth = Math.Clamp(width - 420, InspectorProblemsChip.IsVisible ? 144 : 72, 320);
+        // The standard side dock has room for six thread icons when the summary uses its compact numbers.
+        double minimumProgressWidth = InspectorProblemsChip.IsVisible ? 144 : IsDownloadsWatcherTab ? 72 : 56;
+        double progressWidth = Math.Clamp(width - 420, minimumProgressWidth, 320);
         InspectorBarStatistics.MaxWidth = singleLine ? 100 : progressWidth;
         InspectorBarStatistics.Width = singleLine ? double.NaN : progressWidth;
         InspectorSource.IsVisible = InspectorSource.Text?.Length > 0 && !_downloadsDetailsBar;

@@ -442,12 +442,16 @@ public static class ActionLabelPlan
         }
         if (optionalLabels != null)
         {
-            // Fit every optional icon that has room, in row order, before spending surplus on labels.
+            // Fit optional icons in order until the first overflow, then spend surplus on labels.
+            bool overflow = false;
             for (int i = 0; i < count; i++)
             {
+                parked[i] = false;
+                if (!visible[i] || !optional[i]) continue;
                 double cost = compact[i] + (standing > 0 ? gap : 0);
-                parked[i] = visible[i] && optional[i] && used + cost > available + Tolerance;
-                if (!visible[i] || !optional[i] || parked[i]) continue;
+                overflow = overflow || used + cost > available + Tolerance;
+                parked[i] = overflow;
+                if (overflow) continue;
                 used += cost;
                 standing++;
             }
