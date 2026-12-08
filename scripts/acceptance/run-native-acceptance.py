@@ -21,8 +21,8 @@ from typing import Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-BASE_29_SCENES: tuple[str, ...] = (
-    # NORMAL (9)
+BASE_SCENES: tuple[str, ...] = (
+    # NORMAL
     "normal-core",
     "normal-grid",
     "normal-settings-page",
@@ -32,6 +32,10 @@ BASE_29_SCENES: tuple[str, ...] = (
     "pause-controls",
     "rules-page",
     "settings-core",
+    "settings-fields-en-1",
+    "settings-fields-en-2",
+    "settings-fields-de-1",
+    "settings-fields-de-2",
     # MODES (5)
     "locked-profile",
     "no-tray",
@@ -64,7 +68,7 @@ GALLERY_ERROR_SCENES: tuple[str, ...] = (
     "gallery-errors-failure-reader-return",
 )
 
-ALL_33_SCENES: tuple[str, ...] = BASE_29_SCENES + GALLERY_ERROR_SCENES
+ALL_SCENES: tuple[str, ...] = BASE_SCENES + GALLERY_ERROR_SCENES
 
 # Dedicated Linux GUI tasks from .github/workflows/dotnet-desktop.yml (8 runs).
 # Every MEOWCHAN_*_ONLY selector listed here is registered in SmokeScenarios.cs.
@@ -213,7 +217,7 @@ def run_scenes_phase(
     allow_native_desktop: bool,
     runner: Callable[..., subprocess.CompletedProcess[str]],
 ) -> dict[str, object]:
-    expected = list(BASE_29_SCENES if scenes_29_only else ALL_33_SCENES)
+    expected = list(BASE_SCENES if scenes_29_only else ALL_SCENES)
     dest = output / ("scenes-29" if scenes_29_only else "scenes-33")
     command = [
         sys.executable,
@@ -475,7 +479,7 @@ def main(
         default="all",
         help="Which automated acceptance phase(s) to execute",
     )
-    parser.add_argument("--scenes-29-only", action="store_true", help="Run only the 29 base scenes (omit 4 GALLERY_ERRORS)")
+    parser.add_argument("--scenes-29-only", action="store_true", help="Run the base scene inventory (omit the 4 gallery-error scenes)")
     parser.add_argument("--timeout", type=int, default=180, help="Per-scene timeout in seconds for Phase 1a")
     parser.add_argument("--registry-timeout", type=int, default=300, help="Per-scenario timeout in seconds for registry runs")
     parser.add_argument("--allow-native-desktop", action="store_true", help="Forward --allow-native-desktop (Windows/macOS only)")
