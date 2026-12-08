@@ -75,6 +75,7 @@ internal sealed record BooruSearchView(
     internal int HiddenCount => HiddenPosts.Length;
     internal bool HasContentRules { get; init; }
     internal bool AIBooruGeneralOnly { get; init; }
+    internal bool? AccountIndependent { get; init; }
     // Keep the stored input separate from the restriction captured with this search target.
     internal string? EffectiveExecutedQuery => ExecutedQuery is { Length: > 0 } query && ProviderId == AIBooruSource.Id && AIBooruGeneralOnly
         ? AIBooruSource.RestrictToGeneral(query) : ExecutedQuery;
@@ -393,6 +394,7 @@ internal sealed partial class BooruSearchModel : IDisposable
                 {
                     Status = value.Posts.IsEmpty ? BooruSearchStatus.Empty : BooruSearchStatus.Results,
                     Rows = rows, IsEnd = value.IsEnd || value.Posts.IsEmpty,
+                    AccountIndependent = result.AccountIndependent,
                     // A jump to an empty page cannot establish how many preceding pages have results.
                     LastResultPage = value.Posts.IsEmpty ? null : value.IsEnd ? page
                         : _view.LastResultPage > page ? _view.LastResultPage : null,
@@ -441,6 +443,7 @@ internal sealed partial class BooruSearchModel : IDisposable
                 _view = _view with
                 {
                     Status = BooruSearchStatus.Results,
+                    AccountIndependent = result.AccountIndependent,
                     IsEnd = true, Code = null, RetryAt = null, HiddenPosts = follow ? [] : [post.Post.Id],
                     Rows = current is not null ? ImmutableArray.Create(new BooruResultRowView(current,
                         Preview: post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Loading)) : []
@@ -543,7 +546,7 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (BindingFor(_view)?.Previews is BooruHostPreviewPort host) host.ForgetPreview(row.Post, bytes);
             row.StoredPreview.Forget();
             SetRow(index, row with { Preview = BooruPreviewState.Unavailable, PreviewBytes = null,
-                PreviewRetryAt = null, StoredPreview = default });
+                PreviewRetryAt = null, StoredPreview = default, FromSavedPreview = false });
         }
         RaiseChanged();
     }
@@ -630,7 +633,7 @@ internal sealed partial class BooruSearchModel : IDisposable
                     BooruPreviewFailure.Permanent or BooruPreviewFailure.Transient => BooruPreviewState.Unavailable,
                     _ => bytes != null ? BooruPreviewState.Ready : BooruPreviewState.Pending
                 },
-                PreviewBytes = bytes, StoredPreview = default,
+                PreviewBytes = bytes, StoredPreview = default, FromSavedPreview = false,
                 PreviewFailures = failures, PreviewRetryAt = retryAt
             });
         }

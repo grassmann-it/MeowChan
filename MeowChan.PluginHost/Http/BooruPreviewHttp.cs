@@ -3,6 +3,7 @@ using System.Net;
 using MeowChan.PluginHost.Sources.Booru;
 using System.Net.Http.Headers;
 using MeowChan.Http;
+using MeowChan.Diagnostics;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Http;
@@ -543,6 +544,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             Interlocked.Increment(ref _requests);
+            PerformanceDiagnostics.Record("booru.preview.network", value: 1);
             return _transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         }
     }

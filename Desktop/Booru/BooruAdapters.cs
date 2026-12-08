@@ -119,12 +119,14 @@ internal sealed class BooruHostSearchAdapter : IBooruSearchPort
             cancellationToken.ThrowIfCancellationRequested();
             if (!operation.IsCurrent) return Unavailable<BooruResultPage>();
             if (worker is null) return BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Unavailable, "no-worker");
-            if (!operation.TryStart(() => _service.SearchAsync(worker, ProviderId, canonicalQuery, page, limit, operation.Token),
+            bool? anonymous = null;
+            if (!operation.TryStart(() => _service.SearchAsync(worker, ProviderId, canonicalQuery, page, limit, operation.Token,
+                    accountAccess: bound => anonymous = !bound),
                 out Task<BooruSearchResult> pending))
                 return Unavailable<BooruResultPage>();
             BooruSearchResult result = await pending.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return operation.IsCurrent ? BooruSdkMapper.Map(result) : Unavailable<BooruResultPage>();
+            return operation.IsCurrent ? BooruSdkMapper.Map(result) with { AccountIndependent = anonymous } : Unavailable<BooruResultPage>();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) when (!operation.IsCurrent) { return Unavailable<BooruResultPage>(); }
@@ -142,12 +144,14 @@ internal sealed class BooruHostSearchAdapter : IBooruSearchPort
             cancellationToken.ThrowIfCancellationRequested();
             if (!operation.IsCurrent) return Unavailable<BooruPostView>();
             if (worker is null) return BooruCallResult<BooruPostView>.Of(BooruCallStatus.Unavailable, "no-worker");
-            if (!operation.TryStart(() => _service.ReadPostAsync(worker, new BooruPostId(ProviderId, postId), operation.Token),
+            bool? anonymous = null;
+            if (!operation.TryStart(() => _service.ReadPostAsync(worker, new BooruPostId(ProviderId, postId), operation.Token,
+                    accountAccess: bound => anonymous = !bound),
                 out Task<BooruPostResult> pending))
                 return Unavailable<BooruPostView>();
             BooruPostResult result = await pending.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return operation.IsCurrent ? BooruSdkMapper.Map(result) : Unavailable<BooruPostView>();
+            return operation.IsCurrent ? BooruSdkMapper.Map(result) with { AccountIndependent = anonymous } : Unavailable<BooruPostView>();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) when (!operation.IsCurrent) { return Unavailable<BooruPostView>(); }

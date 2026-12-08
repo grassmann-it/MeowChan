@@ -172,6 +172,7 @@ internal sealed record BooruResultRowView(
     internal BooruResultLocalState Local { get; init; }
     internal BooruResultMediaStatus Media { get; init; }
     internal BooruPreviewBodies.Handle StoredPreview { get; init; }
+    internal bool FromSavedPreview { get; init; }
     // Keep retry eligibility when the in-memory tab snapshot is parked and restored.
     internal int PreviewFailures { get; init; }
     internal DateTimeOffset? PreviewRetryAt { get; init; }

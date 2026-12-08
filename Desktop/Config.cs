@@ -3155,6 +3155,8 @@ namespace MeowChan
                 BooruSavedTabs = BooruSavedTabs,
                 BooruMd5BatchEnabled = BooruMd5BatchEnabled,
                 BooruSavedResultsPerTab = BooruSavedResultsPerTab,
+                BooruActiveTabPreviewKiB = BooruActiveTabPreviewKiB,
+                BooruOtherTabPreviewKiB = BooruOtherTabPreviewKiB,
                 BooruGallerySampleMiB = BooruGallerySampleMiB,
                 BooruGalleryCacheMiB = BooruGalleryCacheMiB,
                 BooruPreviewCacheMiB = BooruPreviewCacheMiB,

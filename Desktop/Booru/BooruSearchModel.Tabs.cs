@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using MeowChan.Booru;
+using MeowChan.Diagnostics;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
@@ -30,7 +31,7 @@ internal sealed partial class BooruSearchModel
             Rows = view.Rows.Select(row => row.PreviewBytes is not { } body ? row : row with
             {
                 PreviewBytes = null,
-                StoredPreview = row.StoredPreview.Owner != null || binding?.Previews is BooruHostPreviewPort
+                StoredPreview = row.StoredPreview.Owner != null || binding?.Previews is BooruHostPreviewPort && !row.FromSavedPreview
                     ? row.StoredPreview : PreviewBodiesFor(binding).Keep(body)
             }).ToImmutableArray()
         };
@@ -45,10 +46,12 @@ internal sealed partial class BooruSearchModel
             Rows = view.Rows.Select(row =>
             {
                 if (row.Preview != BooruPreviewState.Ready || row.PreviewBytes != null) return row;
-                byte[]? body = row.StoredPreview.Read() ?? port?.ReadCachedPreview(row.Post);
+                byte[]? parked = row.StoredPreview.Read();
+                byte[]? body = parked ?? port?.ReadCachedPreview(row.Post);
                 return row with
                 {
                     PreviewBytes = body,
+                    FromSavedPreview = parked is not null && row.FromSavedPreview,
                     Preview = body != null ? BooruPreviewState.Ready
                         : row.Post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Pending
                 };
@@ -95,6 +98,8 @@ internal sealed partial class BooruSearchModel
     internal BooruSourceProfile? ProfileFor(BooruSearchView view) => BindingFor(view)?.Source?.BooruProfile;
 
     internal bool IsBound(BooruSearchView view) => BindingFor(view) is not null;
+
+    internal bool CanDisplaySavedTarget(BooruSearchTabTarget target) => BindingFor(target.Source, target.Instance) is not null;
 
     private Binding? BindingFor(BooruSearchView view) => BindingFor(view.ProviderId, view.InstanceId);
 
@@ -160,7 +165,15 @@ internal sealed partial class BooruSearchModel
         string input = target.Draft?.ToInput(target.Source, mode == BooruInputMode.Post) ?? executedPost ?? target.Query ?? string.Empty;
         var hidden = ImmutableArray.CreateBuilder<BooruPostId>();
         BooruContentFilter? filter = _content?.Snapshot.Filter;
-        var resolve = target.Rows is { Length: > 0 } ? binding?.Queue.ResolveSavedContent() : null;
+        Func<BooruPostView, BooruPostView?>? resolve = null;
+        if (target.Rows is { Length: > 0 } savedRows)
+        {
+            if (binding is null)
+                PerformanceDiagnostics.Record("booru.tabs.rows.unbound", value: savedRows.Length);
+            else
+                using (PerformanceDiagnostics.Measure("booru.tabs.catalog.view"))
+                    resolve = binding.Queue.ResolveSavedContent();
+        }
         ImmutableArray<BooruResultRowView> rows = bound && target.Rows is { } cached
             ? cached.Take(resultLimit).Where(row => IsValidCachedPost(row.Post, target, source)).SelectMany(row =>
             {
@@ -173,7 +186,8 @@ internal sealed partial class BooruSearchModel
                 }
                 BooruPreviewState preview = row.Preview is not null || row.StoredPreview.Owner != null ? BooruPreviewState.Ready
                     : post.PreviewUrl is not null ? BooruPreviewState.Pending : BooruPreviewState.None;
-                return new[] { new BooruResultRowView(post, Preview: preview, PreviewBytes: row.Preview) { StoredPreview = row.StoredPreview } };
+                return new[] { new BooruResultRowView(post, Preview: preview, PreviewBytes: row.Preview)
+                    { StoredPreview = row.StoredPreview, FromSavedPreview = preview == BooruPreviewState.Ready } };
             }).ToImmutableArray()
             : ImmutableArray<BooruResultRowView>.Empty;
         BooruSearchStatus status = !bound ? BooruSearchStatus.Unavailable
@@ -186,7 +200,7 @@ internal sealed partial class BooruSearchModel
         {
             PagerLimits = limits, LastResultPage = target.KnownLastResultPage(limits.Pages), HiddenPosts = hidden.ToImmutable(),
             HasContentRules = _content is not null, HasInputEdit = target.Draft is not null,
-            AIBooruGeneralOnly = target.AIBooruGeneralOnly
+            AIBooruGeneralOnly = target.AIBooruGeneralOnly, AccountIndependent = target.AccountIndependent ? true : null
         };
     }
 
@@ -208,7 +222,8 @@ internal sealed partial class BooruSearchModel
         {
             if (row.IsKeyOnly) return row;
             BooruPostView? current = resolve(BooruPostView.From(row.Post, target.Instance, cached: true));
-            return current is null ? BooruSearchTabRow.ForKey(row.Post.Id) : row with { Post = current.Post };
+            return current is null ? BooruSearchTabRow.ForKey(row.Post.Id)
+                : target.AccountIndependent ? row : row with { Post = current.Post };
         }).ToArray() };
     }
 

@@ -86,6 +86,32 @@ public partial class SettingsEditor
     public int BooruTabSourcePrefixMaximum => Config.BooruTabSourcePrefixMaximum;
     public string BooruTabSourceLabel => Texts.T("booru.tabs.source");
 
+    private decimal? _booruActiveTabPreviewKiB = Config.BooruActiveTabPreviewKiBDefault;
+    public decimal? BooruActiveTabPreviewKiB
+    {
+        get => _booruActiveTabPreviewKiB;
+        set => SetField(ref _booruActiveTabPreviewKiB, value, nameof(BooruActiveTabPreviewKiB));
+    }
+    public int BooruActiveTabPreviewKiBMinimum => Config.BooruActiveTabPreviewKiBMinimum;
+    public int BooruActiveTabPreviewKiBMaximum => Config.BooruActiveTabPreviewKiBMaximum;
+    public string BooruActiveTabPreviewKiBLabel => Texts.T("settings.limits.booruActiveTabPreviewKiB");
+    public string BooruActiveTabPreviewKiBHint => Texts.T("settings.limits.booruTabPreviewKiB.hint",
+        Config.BooruActiveTabPreviewKiBDefault, BooruActiveTabPreviewKiBMinimum, BooruActiveTabPreviewKiBMaximum);
+    public string BooruActiveTabPreviewKiBHelp => FieldHelp(nameof(BooruActiveTabPreviewKiBInput), BooruActiveTabPreviewKiBHint);
+
+    private decimal? _booruOtherTabPreviewKiB = Config.BooruOtherTabPreviewKiBDefault;
+    public decimal? BooruOtherTabPreviewKiB
+    {
+        get => _booruOtherTabPreviewKiB;
+        set => SetField(ref _booruOtherTabPreviewKiB, value, nameof(BooruOtherTabPreviewKiB));
+    }
+    public int BooruOtherTabPreviewKiBMinimum => Config.BooruOtherTabPreviewKiBMinimum;
+    public int BooruOtherTabPreviewKiBMaximum => Config.BooruOtherTabPreviewKiBMaximum;
+    public string BooruOtherTabPreviewKiBLabel => Texts.T("settings.limits.booruOtherTabPreviewKiB");
+    public string BooruOtherTabPreviewKiBHint => Texts.T("settings.limits.booruTabPreviewKiB.hint",
+        Config.BooruOtherTabPreviewKiBDefault, BooruOtherTabPreviewKiBMinimum, BooruOtherTabPreviewKiBMaximum);
+    public string BooruOtherTabPreviewKiBHelp => FieldHelp(nameof(BooruOtherTabPreviewKiBInput), BooruOtherTabPreviewKiBHint);
+
     internal void SetBooruTabSources(IEnumerable<IBooruSearchPort> sources)
     {
         BooruTabSourceChoice[] installed = sources.Select(source => new BooruTabSourceChoice(

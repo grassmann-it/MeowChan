@@ -39,6 +39,7 @@ internal sealed record BooruCallResult<T>(BooruCallStatus Status, T? Value = def
 {
     /// <summary>The identity from a validated provider absence, distinct from a failed lookup.</summary>
     internal (BooruPostId Post, long ObservationStamp)? ConfirmedMissingPost { get; init; }
+    internal bool? AccountIndependent { get; init; }
 
     internal static BooruCallResult<T> Ok(T value) => new(BooruCallStatus.Ok, value);
     internal static BooruCallResult<T> Of(BooruCallStatus status, string? code = null,

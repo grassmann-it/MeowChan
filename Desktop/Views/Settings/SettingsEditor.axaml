@@ -2915,6 +2915,30 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruActiveTabPreviewKiBFieldLabel" Text="{Binding BooruActiveTabPreviewKiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruActiveTabPreviewKiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruActiveTabPreviewKiBInput" Value="{Binding BooruActiveTabPreviewKiB, Mode=TwoWay}" Minimum="{Binding BooruActiveTabPreviewKiBMinimum}" Maximum="{Binding BooruActiveTabPreviewKiBMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruActiveTabPreviewKiBFieldLabel}" AutomationProperties.Name="{Binding BooruActiveTabPreviewKiBLabel}" AutomationProperties.HelpText="{Binding BooruActiveTabPreviewKiBHelp}" />
+                                <TextBlock x:Name="BooruActiveTabPreviewKiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruOtherTabPreviewKiBFieldLabel" Text="{Binding BooruOtherTabPreviewKiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruOtherTabPreviewKiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruOtherTabPreviewKiBInput" Value="{Binding BooruOtherTabPreviewKiB, Mode=TwoWay}" Minimum="{Binding BooruOtherTabPreviewKiBMinimum}" Maximum="{Binding BooruOtherTabPreviewKiBMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruOtherTabPreviewKiBFieldLabel}" AutomationProperties.Name="{Binding BooruOtherTabPreviewKiBLabel}" AutomationProperties.HelpText="{Binding BooruOtherTabPreviewKiBHelp}" />
+                                <TextBlock x:Name="BooruOtherTabPreviewKiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruGallerySampleMiBFieldLabel" Text="{Binding BooruGallerySampleMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruGallerySampleMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

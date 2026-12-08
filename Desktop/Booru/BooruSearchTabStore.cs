@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Diagnostics;
 using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
@@ -42,7 +43,9 @@ internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CustomTitle = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSafebooru = false,
     [property: JsonPropertyName(BooruTabDocument.AIBooruGeneralOnlyMember), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool AIBooruGeneralOnly = false)
+    bool AIBooruGeneralOnly = false,
+    [property: JsonPropertyName(BooruTabDocument.AccountIndependentMember), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool AccountIndependent = false)
 {
     internal string Source => SourceId ?? DanbooruPostReference.ProviderId;
     internal string Instance => InstanceId ?? BooruPostKey.DefaultInstance;
@@ -136,7 +139,8 @@ internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget
 }
 
 /// <summary>Stores profile-local tab snapshots, without transfer state or exception data.</summary>
-internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = null)
+internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = null,
+    Func<BooruSearchTabTarget, bool>? requiresAnonymousEvidence = null)
 {
     internal const string FileName = BooruTabDocument.FileName;
     internal const string TitlesFileName = BooruTabDocument.TitlesFileName;
@@ -145,7 +149,18 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     private const int TitlesVersion = 2;
     private const int MaximumTitlesBytes = BooruTabDocument.MaximumTitlesBytes;
     private const int MaximumFileBytes = BooruTabDocument.MaximumFileBytes;
-    private const int MaximumRowsJsonBytes = 448 * 1024;
+    internal const int MaximumSavedBytes = 12 * 1024 * 1024;
+
+    internal readonly record struct PreviewBudget(int ActiveKiB, int OtherKiB)
+    {
+        internal static PreviewBudget Default => new(Config.BooruActiveTabPreviewKiBDefault, Config.BooruOtherTabPreviewKiBDefault);
+
+        internal static PreviewBudget From(Config config) => new(config.BooruActiveTabPreviewKiB, config.BooruOtherTabPreviewKiB);
+
+        internal int Bytes(bool active) => 1024 * (active
+            ? Math.Clamp(ActiveKiB, Config.BooruActiveTabPreviewKiBMinimum, Config.BooruActiveTabPreviewKiBMaximum)
+            : Math.Clamp(OtherKiB, Config.BooruOtherTabPreviewKiBMinimum, Config.BooruOtherTabPreviewKiBMaximum));
+    }
 
     private static readonly JsonSerializerOptions Json = new(BooruTabDocument.Json)
     {
@@ -184,7 +199,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     private bool _examinedExisting;
     private bool _preserveExisting;
 
-    private sealed record QueuedSave(BooruSearchTabState State, ProfileAdmissionToken Admission, bool InspectExisting);
+    private sealed record QueuedSave(BooruSearchTabState State, ProfileAdmissionToken Admission, bool InspectExisting, PreviewBudget Budget);
 
     internal Task<bool> PendingSave
     {
@@ -198,25 +213,25 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         return ReadUnderLease(migrateLegacy);
     }
 
-    internal async Task<BooruSearchTabState?> RestoreAsync()
+    internal async Task<BooruSearchTabState?> RestoreAsync(long trace = 0)
     {
         await PendingSave.ConfigureAwait(false);
-        return await Task.Run(() => ReadUnderLease(migrateLegacy: true)).ConfigureAwait(false);
+        return await Task.Run(() => ReadUnderLease(migrateLegacy: true, trace)).ConfigureAwait(false);
     }
 
-    private BooruSearchTabState? ReadUnderLease(bool migrateLegacy)
+    private BooruSearchTabState? ReadUnderLease(bool migrateLegacy, long trace = 0)
     {
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
-        return lease.RunStoreWrite(admission, () => ReadExisting(migrateLegacy));
+        return lease.RunStoreWrite(admission, () => ReadExisting(migrateLegacy, trace));
     }
 
-    internal void Write(BooruSearchTabState state)
+    internal void Write(BooruSearchTabState state, PreviewBudget? budget = null)
     {
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
-        WriteUnderAdmission(admission, state);
+        WriteUnderAdmission(admission, state, budget ?? PreviewBudget.Default);
     }
 
-    internal Task<bool> Save(BooruSearchTabState state, bool inspectExisting = false)
+    internal Task<bool> Save(BooruSearchTabState state, bool inspectExisting = false, PreviewBudget? budget = null)
     {
         ProfileAdmissionToken admission;
         try
@@ -237,7 +252,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         lock (_saveGate)
         {
             _queuedSave?.Admission.Dispose();
-            _queuedSave = new QueuedSave(state, admission, inspectExisting);
+            _queuedSave = new QueuedSave(state, admission, inspectExisting, budget ?? PreviewBudget.Default);
             if (_pendingSave.IsCompleted)
             {
                 TaskCompletionSource<bool> drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -271,7 +286,8 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
                 {
                     try
                     {
-                        saved = WriteUnderAdmission(request.Admission, request.State, coalesce: true, request.InspectExisting);
+                        saved = WriteUnderAdmission(request.Admission, request.State, request.Budget,
+                            coalesce: true, inspectExisting: request.InspectExisting);
                     }
                     catch (Exception error) when (IsStoreError(error))
                     {
@@ -297,9 +313,11 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         get { lock (_saveGate) return _queuedSave is not null; }
     }
 
-    private bool WriteUnderAdmission(ProfileAdmissionToken admission, BooruSearchTabState state, bool coalesce = false, bool inspectExisting = false)
+    private bool WriteUnderAdmission(ProfileAdmissionToken admission, BooruSearchTabState state, PreviewBudget budget,
+        bool coalesce = false, bool inspectExisting = false)
     {
         if (coalesce && HasQueuedSave) return false;
+        using var measurement = PerformanceDiagnostics.Measure("booru.tabs.write");
         Validate(state);
         return lease.RunStoreWrite(admission, () =>
         {
@@ -312,10 +330,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
             BooruContentProfileSnapshot content = _contentStore.Load();
             BooruSearchTabState permitted = BooruTabDocument.RedactsCachedRows(content.State)
                 ? state.RedactCachedRows(CachedRowsAllowed(content.Filter)) : state;
-            Replace(permitted with
-            {
-                Tabs = Array.ConvertAll(permitted.Tabs, tab => tab is null ? null : tab with { Rows = FitRows(tab.Rows) })
-            });
+            Replace(RedactUnverifiedRows(permitted), budget);
             _examinedExisting = true;
             _preserveExisting = false;
             return true;
@@ -325,8 +340,9 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     // Every saved tab, also inactive, deferred or of a disabled source, is checked against the stored catalog claims and
     // the pending fence: a later rating upgrade or an unconfirmed observation must not stay on disk with the old claim.
     // An unreadable catalog fails closed. Caller holds the profile lease.
-    private Func<BooruPost, string, bool> CachedRowsAllowed(BooruContentFilter filter)
+    private Func<BooruPost, string, bool> CachedRowsAllowed(BooruContentFilter filter, long trace = 0)
     {
+        using var measurement = PerformanceDiagnostics.Measure("booru.tabs.catalog", trace);
         BooruCatalogSnapshot? catalog;
         try { catalog = _catalog.Read(sweepTemporaries: false); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -344,7 +360,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         catch (FileNotFoundException) { return false; }
     }
 
-    private BooruSearchTabState? ReadExisting(bool migrateLegacy)
+    private BooruSearchTabState? ReadExisting(bool migrateLegacy, long trace = 0)
     {
         _contentStore.CompletePendingTabRedaction();
         _examinedExisting = true;
@@ -354,13 +370,18 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         bool rewrite;
         try
         {
-            lease.EnsureDirectoryIdentity();
-            string? text = ReadMeteredText(_path, MaximumFileBytes);
+            string? text;
+            using (PerformanceDiagnostics.Measure("booru.tabs.read", trace))
+            {
+                lease.EnsureDirectoryIdentity();
+                text = ReadMeteredText(_path, MaximumFileBytes);
+            }
             if (text is null)
             {
                 _preserveExisting = HasExistingEntry();
                 return null;
             }
+            using var measurement = PerformanceDiagnostics.Measure("booru.tabs.parse", trace);
             JsonObject root = BooruTabDocument.Parse(text);
             if (BooruTabDocument.IsUnsupported(root)) return null;
             bool current = root["version"]?.GetValue<int>() == Version;
@@ -387,13 +408,18 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         if (BooruTabDocument.RedactsCachedRows(content.State)
             && state.Tabs.Any(tab => tab?.Rows is { Length: > 0 } rows && rows.Any(row => !row.IsKeyOnly)))
         {
-            BooruSearchTabState redacted = state.RedactCachedRows(CachedRowsAllowed(content.Filter));
+            var allows = CachedRowsAllowed(content.Filter, trace);
+            using var measurement = PerformanceDiagnostics.Measure("booru.tabs.filter.store", trace);
+            BooruSearchTabState redacted = state.RedactCachedRows(allows);
             if (!ReferenceEquals(redacted, state))
             {
                 state = redacted;
                 if (migrateLegacy && content.State == BooruContentProfileState.Ready) rewrite = true;
             }
         }
+        BooruSearchTabState verified = RedactUnverifiedRows(state);
+        rewrite |= !ReferenceEquals(verified, state);
+        state = verified;
         if (rewrite)
         {
             // Convert the complete file before applying the current view limits. An untouched
@@ -405,6 +431,14 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
             }
         }
         return state;
+    }
+
+    private BooruSearchTabState RedactUnverifiedRows(BooruSearchTabState state)
+    {
+        if (requiresAnonymousEvidence is null) return state;
+        BooruSearchTabTarget?[] tabs = Array.ConvertAll(state.Tabs, tab => tab is { AccountIndependent: false }
+            && requiresAnonymousEvidence(tab) ? tab.RedactCachedRows((_, _) => false) : tab);
+        return state.Tabs.SequenceEqual(tabs) ? state : state with { Tabs = tabs };
     }
 
     private BooruSearchTabState ReadTitles(BooruSearchTabState state, string stateText)
@@ -439,15 +473,19 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
 
     private static string StateDigest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
-    private void Replace(BooruSearchTabState state)
+    private void Replace(BooruSearchTabState state, PreviewBudget? budget = null)
     {
         BooruSearchTabState scoped = state with
         {
             Tabs = Array.ConvertAll(state.Tabs, ExplicitScope),
             StartDraft = ExplicitScope(state.StartDraft)
         };
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, scoped), Json);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version,
+            budget is { } limits ? FitRows(scoped, limits) : scoped), Json);
+        if (budget is null && bytes.Length > MaximumSavedBytes)
+            bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, FitRows(scoped, PreviewBudget.Default)), Json);
         if (bytes.Length > MaximumFileBytes) throw new InvalidDataException("The Booru tab state exceeds its file bound.");
+        PerformanceDiagnostics.Record("booru.tabs.write.bytes", value: bytes.Length);
         lease.EnsureDirectoryIdentity();
         TabTitle?[] titles = Array.ConvertAll(state.Tabs, tab => tab is { CustomTitle: not null } or { IsSafebooru: true }
             ? new TabTitle(tab.CustomTitle, tab.IsSafebooru) : null);
@@ -483,28 +521,50 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     private static BooruSearchTabTarget? ExplicitScope(BooruSearchTabTarget? target) =>
         target is null ? null : target with { SourceId = target.Source, InstanceId = target.Instance, CustomTitle = null, IsSafebooru = false };
 
-    private static BooruSearchTabRow[]? FitRows(BooruSearchTabRow[]? rows)
+    private static BooruSearchTabState FitRows(BooruSearchTabState state, PreviewBudget budget)
     {
-        if (rows is not { Length: > 0 }) return rows;
-        List<BooruSearchTabRow> retained = new(rows.Length);
-        int remaining = MaximumRowsJsonBytes;
-        foreach (BooruSearchTabRow row in rows)
+        // Reserve the entire document structure and every post key before allocating any result metadata.
+        BooruSearchTabTarget?[] tabs = Array.ConvertAll(state.Tabs, tab => tab?.RedactCachedRows((_, _) => false));
+        BooruSearchTabState fitted = state with { Tabs = tabs };
+        int remaining = MaximumSavedBytes - JsonSerializer.SerializeToUtf8Bytes(new Document(Version, fitted), Json).Length;
+        int[] metadataBytes = new int[tabs.Length];
+        int[] byPriority = Enumerable.Range(0, tabs.Length).Where(index => index != state.ActiveIndex)
+            .Prepend(state.ActiveIndex).ToArray();
+        foreach (int index in byPriority)
         {
-            BooruSearchTabRow metadata = row with { Preview = null };
-            remaining -= JsonSerializer.SerializeToUtf8Bytes(metadata, Json).Length + 1;
-            if (remaining < 0) break;
-            retained.Add(metadata);
+            if (tabs[index] is not { Rows: { Length: > 0 } keys } tab || state.Tabs[index]?.Rows is not { } rows) continue;
+            BooruSearchTabRow[] retained = (BooruSearchTabRow[])keys.Clone();
+            tabs[index] = tab with { Rows = retained };
+            for (int row = 0; row < rows.Length; row++)
+            {
+                int keyBytes = JsonSerializer.SerializeToUtf8Bytes(keys[row], Json).Length;
+                metadataBytes[index] += keyBytes + 1;
+                if (rows[row].IsKeyOnly) continue;
+                BooruSearchTabRow metadata = rows[row] with { Preview = null };
+                int extra = JsonSerializer.SerializeToUtf8Bytes(metadata, Json).Length - keyBytes;
+                if (extra > remaining) continue;
+                retained[row] = metadata;
+                remaining -= extra;
+                metadataBytes[index] += extra;
+            }
         }
-        // Spend the rest of the budget on previews once the result metadata is reserved.
-        for (int index = 0; index < retained.Count; index++)
+
+        foreach (int index in byPriority)
         {
-            if (rows[index].Preview is not { } preview) continue;
-            int encodedLength = 4 * ((preview.Length + 2) / 3) + 2;
-            if (encodedLength > remaining) continue;
-            retained[index] = rows[index];
-            remaining -= encodedLength;
+            if (tabs[index]?.Rows is not { Length: > 0 } retained || state.Tabs[index]?.Rows is not { } rows) continue;
+            int tabRemaining = budget.Bytes(index == state.ActiveIndex) - metadataBytes[index];
+            for (int row = 0; row < rows.Length; row++)
+            {
+                if (retained[row].IsKeyOnly || rows[row].Preview is not { } preview) continue;
+                // JSON replaces null (4 bytes) with quoted Base64, which uses only JSON-safe ASCII.
+                int extra = 4 * ((preview.Length + 2) / 3) + 2 - 4;
+                if (extra > tabRemaining || extra > remaining) continue;
+                retained[row] = rows[row];
+                remaining -= extra;
+                tabRemaining -= extra;
+            }
         }
-        return retained.ToArray();
+        return fitted;
     }
 
     private static void Validate(BooruSearchTabState state)
