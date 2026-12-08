@@ -19,6 +19,29 @@ internal sealed record PrivateTagLoadSnapshot(PrivateTagLoadState State,
     PrivateTagStoreSnapshot? Snapshot, string? Error);
 
 /// <summary>
+/// Working-block limits for batched archive media-directory reads (start-up tag reconciliation and favorite
+/// resolution). Each block uses <see cref="ArchiveReader.GetMediaDirectoriesBatchAsync"/>, whose SQL helper
+/// chunks at <see cref="SqlChunkThreads"/> distinct thread IDs per statement.
+/// </summary>
+internal sealed class ArchiveDirectoryBatchLimits
+{
+    internal const int SqlChunkThreads = 300;
+    internal const int DefaultBlockThreads = 900;
+    internal const int MinimumBlockThreads = 1;
+    internal const int MaximumBlockThreads = 3000;
+
+    internal static ArchiveDirectoryBatchLimits Default { get; } = new();
+
+    internal ArchiveDirectoryBatchLimits(int blockThreads = DefaultBlockThreads) =>
+        BlockThreads = Math.Clamp(blockThreads, MinimumBlockThreads, MaximumBlockThreads);
+
+    internal int BlockThreads { get; }
+
+    internal static int StatementCount(int distinctThreads) =>
+        distinctThreads <= 0 ? 0 : ((distinctThreads - 1) / SqlChunkThreads) + 1;
+}
+
+/// <summary>
 /// Host commands for the profile's own tags (contract: private-tag-store-v1). Every mutation is an
 /// admitted interactive command; reads are passive. Names never enter diagnostics targets.
 /// </summary>
@@ -32,7 +55,25 @@ internal sealed partial class DesktopSessionHost
     private PrivateTagLoadSnapshot _publishedPrivateTags = new(PrivateTagLoadState.Unavailable, null, "Private tags are loading.");
     private bool _passiveMetadataInitialized;
     private long _privateTagDiskReads;
+    private ArchiveDirectoryBatchLimits _archiveDirectoryBatchLimits = ArchiveDirectoryBatchLimits.Default;
+    private long _archiveDirectoryBatchCalls;
+    private long _archiveDirectoryBatchSelects;
+    private long _archiveDirectorySingleCalls;
+    private long _mediaTagReconcileThreads;
+
     internal long PrivateTagDiskReadsForTests => Interlocked.Read(ref _privateTagDiskReads);
+    internal ArchiveDirectoryBatchLimits ArchiveDirectoryBatchLimits
+    {
+        get => Volatile.Read(ref _archiveDirectoryBatchLimits);
+        set => Volatile.Write(ref _archiveDirectoryBatchLimits, value ?? ArchiveDirectoryBatchLimits.Default);
+    }
+    internal long ArchiveDirectoryBatchCallsForTests => Interlocked.Read(ref _archiveDirectoryBatchCalls);
+    internal long ArchiveDirectoryBatchSelectsForTests => Interlocked.Read(ref _archiveDirectoryBatchSelects);
+    internal long ArchiveDirectorySingleCallsForTests => Interlocked.Read(ref _archiveDirectorySingleCalls);
+    internal long MediaTagReconcileThreadsForTests => Interlocked.Read(ref _mediaTagReconcileThreads);
+    internal Func<ArchiveReader, IReadOnlyList<ResourceId>, CancellationToken,
+        Task<IReadOnlyDictionary<ResourceId, IReadOnlyList<string>>>>? ArchiveMediaDirectoriesBatchForTests { get; set; }
+    internal Func<ArchiveReader, ResourceId, CancellationToken, Task<IReadOnlyList<string>>>? ArchiveMediaDirectoriesSingleForTests { get; set; }
 
     /// <summary>Hands the configured own-tag limits (Settings, validated by <see cref="Config.Validate"/>) to the stores.</summary>
     private void ApplyPrivateTagLimits()
@@ -533,22 +574,56 @@ internal sealed partial class DesktopSessionHost
             var targets = (tags?.MediaAssignments.Select(a => a.Target) ?? [])
                 .Concat(persons?.Assignments.Select(a => a.Bound).OfType<PrivateMediaTagTarget>() ?? []).ToArray();
             if (targets.Length == 0) return;
+            List<(ResourceId Thread, HashSet<string> Keys)> grouped = GroupReconcileTargetsByThread(targets);
+            Interlocked.Add(ref _mediaTagReconcileThreads, grouped.Count);
             ArchiveReader? reader = null;
             IReadOnlyList<MediaTagKeyHandover> pending;
+            int runBatchCalls = 0, runBatchSelects = 0, runSingleCalls = 0;
             try
             {
                 try { reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false); }
                 catch (FileNotFoundException) { /* A profile may keep tags without an archive catalog. */ }
-                pending = await MediaTagKeyCarryOver.FindPendingAsync(targets, async (thread, ct) =>
+                int blockSize = ArchiveDirectoryBatchLimits.BlockThreads;
+                List<MediaTagKeyHandover> collected = new();
+                for (int start = 0; start < grouped.Count; start += blockSize)
                 {
-                    List<string> directories = new();
-                    if (reader != null) directories.AddRange(await reader.GetMediaDirectoriesAsync(thread, ct).ConfigureAwait(false));
-                    try { directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath, thread.Source, thread.Board, thread.Thread!)); }
-                    catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
-                    return directories;
-                }, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    int count = Math.Min(blockSize, grouped.Count - start);
+                    IReadOnlyDictionary<ResourceId, IReadOnlyList<string>>? batchDirectories = null;
+                    if (reader != null)
+                    {
+                        ResourceId[] blockThreads = new ResourceId[count];
+                        for (int offset = 0; offset < count; offset++) blockThreads[offset] = grouped[start + offset].Thread;
+                        runBatchCalls++;
+                        batchDirectories = await TryReadMediaDirectoriesBatchAsync(reader, blockThreads, token).ConfigureAwait(false);
+                        if (batchDirectories != null) runBatchSelects += ArchiveDirectoryBatchLimits.StatementCount(count);
+                    }
+                    for (int offset = 0; offset < count; offset++)
+                    {
+                        (ResourceId thread, HashSet<string> keys) = grouped[start + offset];
+                        collected.AddRange(await MediaTagKeyCarryOver.FindPendingForThreadAsync(thread, keys, (id, ct) =>
+                        {
+                            if (reader == null)
+                                return ct.IsCancellationRequested
+                                    ? Task.FromCanceled<IReadOnlyList<string>>(ct)
+                                    : Task.FromResult(CombineReconcileMediaDirectories(null, id));
+                            if (batchDirectories != null && batchDirectories.TryGetValue(id, out IReadOnlyList<string>? archived))
+                                return ct.IsCancellationRequested
+                                    ? Task.FromCanceled<IReadOnlyList<string>>(ct)
+                                    : Task.FromResult(CombineReconcileMediaDirectories(archived, id));
+                            runSingleCalls++;
+                            return ResolveReconcileMediaDirectoriesFallbackAsync(reader, id, ct);
+                        }, token).ConfigureAwait(false));
+                    }
+                }
+                pending = Array.AsReadOnly(collected.ToArray());
             }
             finally { if (reader != null) await reader.DisposeAsync().ConfigureAwait(false); }
+            string directoryOutcome = reader == null ? "no-catalog" : runSingleCalls > 0 ? "fallback" : "batch";
+            MeowChan.Diagnostics.PerformanceDiagnostics.Record("host.tags.reconcile.batches", directoryOutcome,
+                epoch: _epoch, revision: grouped.Count, value: runBatchCalls);
+            MeowChan.Diagnostics.PerformanceDiagnostics.Record("host.tags.reconcile.selects", directoryOutcome,
+                epoch: _epoch, revision: grouped.Count, value: runBatchSelects + runSingleCalls);
             if (pending.Count == 0) return;
             await RunInteractiveWithAdmissionAsync("reconcile-media-tags", "profile",
                 async admission =>
@@ -567,6 +642,82 @@ internal sealed partial class DesktopSessionHost
         catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException
             or DesktopSessionBusyException or InvalidOperationException) { /* Stopping or busy: the next start reconciles. */ }
         catch (Exception error) { _logger.Warning(error, "Could not reconcile private media tags."); }
+    }
+
+    private static List<(ResourceId Thread, HashSet<string> Keys)> GroupReconcileTargetsByThread(
+        IReadOnlyList<PrivateMediaTagTarget> targets)
+    {
+        List<(ResourceId Thread, HashSet<string> Keys)> ordered = new();
+        Dictionary<ResourceId, HashSet<string>> byThread = new();
+        for (int index = 0; index < targets.Count; index++)
+        {
+            PrivateMediaTagTarget target = targets[index];
+            ResourceId thread = target.Reference.Resource;
+            if (!byThread.TryGetValue(thread, out HashSet<string>? keys))
+            {
+                keys = new HashSet<string>(StringComparer.Ordinal);
+                byThread.Add(thread, keys);
+                ordered.Add((thread, keys));
+            }
+            keys.Add(target.Reference.RevisionKey);
+        }
+        return ordered;
+    }
+
+    private async Task<IReadOnlyDictionary<ResourceId, IReadOnlyList<string>>?> TryReadMediaDirectoriesBatchAsync(
+        ArchiveReader reader, IReadOnlyList<ResourceId> threads, CancellationToken token)
+    {
+        Interlocked.Increment(ref _archiveDirectoryBatchCalls);
+        int selects = ArchiveDirectoryBatchLimits.StatementCount(threads.Count);
+        try
+        {
+            IReadOnlyDictionary<ResourceId, IReadOnlyList<string>> result = ArchiveMediaDirectoriesBatchForTests is { } seam
+                ? await seam(reader, threads, token).ConfigureAwait(false)
+                : await reader.GetMediaDirectoriesBatchAsync(threads, token).ConfigureAwait(false);
+            Interlocked.Add(ref _archiveDirectoryBatchSelects, selects);
+            return result;
+        }
+        catch (Exception error) when (!token.IsCancellationRequested
+            && error is not OperationCanceledException and not ObjectDisposedException)
+        {
+            // A batch failure must not discard readable threads in the block; callers fall back per thread.
+            return null;
+        }
+    }
+
+    private Task<IReadOnlyList<string>> ReadMediaDirectoriesSingleAsync(
+        ArchiveReader reader, ResourceId thread, CancellationToken token)
+    {
+        Interlocked.Increment(ref _archiveDirectorySingleCalls);
+        return ArchiveMediaDirectoriesSingleForTests is { } seam
+            ? seam(reader, thread, token)
+            : reader.GetMediaDirectoriesAsync(thread, token);
+    }
+
+    private async Task<IReadOnlyList<string>> ResolveReconcileMediaDirectoriesFallbackAsync(
+        ArchiveReader reader, ResourceId thread, CancellationToken token)
+    {
+        IReadOnlyList<string>? archived = null;
+        try
+        {
+            archived = await ReadMediaDirectoriesSingleAsync(reader, thread, token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested
+            && error is ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // Keep processing other readable threads and the conventional directory on a per-thread catalog failure;
+            // IOException, InvalidDataException and UnauthorizedAccessException stay on FindPendingForThreadAsync's path.
+        }
+        return CombineReconcileMediaDirectories(archived, thread);
+    }
+
+    private IReadOnlyList<string> CombineReconcileMediaDirectories(IReadOnlyList<string>? archived, ResourceId thread)
+    {
+        List<string> directories = archived is { Count: > 0 } ? new(archived.Count + 1) : new(1);
+        if (archived != null) directories.AddRange(archived);
+        try { directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath, thread.Source, thread.Board, thread.Thread!)); }
+        catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
+        return directories;
     }
 
     private async Task<PrivateTagCommit> MutatePrivateTagsAsync(Func<PrivateTagStore, PrivateTagCommit> change,
