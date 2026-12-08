@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 import platform as host_platform
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -33,6 +34,15 @@ PLATFORMS = ('macos-15', 'macos-15-intel')
 ARCHITECTURES = {'macos-15': 'arm64', 'macos-15-intel': 'x86_64'}
 SCHEMA = 1
 DISCOVERY_TIMEOUT = 60
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MAX_TRX_DIAGNOSTIC_BYTES = 32 * 1024 * 1024  # Full Core reports exceed 16 MiB.
+MAX_FAILURE_LOG_CHARS = 12 * 1024
+FAILURE_OUTCOMES = {'Failed', 'Error', 'Timeout', 'Aborted', 'NotRunnable', 'Disconnected', 'Inconclusive'}
+METHOD_NAME = re.compile(r'[A-Za-z_][A-Za-z_0-9`]*(?:[.+][A-Za-z_][A-Za-z_0-9`]*)*\.[A-Za-z_][A-Za-z_0-9]*')
+EXECUTION_ID = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+SOURCE_PATH = re.compile(r'(?:[A-Za-z0-9_][A-Za-z0-9_.+-]*/)*[A-Za-z0-9_][A-Za-z0-9_.+-]*\.cs')
+STACK_FRAME = re.compile(r'\s*at .+ in (.+):line ([1-9][0-9]{0,8})\s*')
+XUNIT_FRAME = re.compile(r'\s*(.+)\(([1-9][0-9]{0,8}),\d+\):\s+at .+')
 COLLECTOR_EVENT = re.compile(
     r"^TpTrace Information: .*?, (\d{4}/\d\d/\d\d, \d\d:\d\d:\d\d\.\d{3}), \d+, datacollector\.dll, "
     r"DataCollectionTestCaseEventHandler: Test case '.* - "
@@ -257,24 +267,110 @@ def trx_coverage(results, inventory, assigned):
                 methods=sorted(set(case['method'] for case in expected.values())))
 
 
-def failed_method_outcomes(results, inventory, assigned):
-    """Emit only bounded, discovery-bound method identities and outcome labels."""
-    files = list(results.glob('*.trx'))
-    if len(files) != 1:
-        return []
+class DiagnosticTree(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise ValueError('Unexpected diagnostic XML doctype')
+
+
+def diagnostic_xml(path, max_bytes, started_ns=0):
     try:
-        root = ET.parse(files[0]).getroot()
-    except (OSError, ET.ParseError):
-        return []
-    methods = {case['id']: case['method'] for case in inventory if case['method'] in assigned}
-    failure_labels = {'Failed', 'Error', 'Timeout', 'Aborted', 'NotRunnable', 'Disconnected', 'Inconclusive'}
-    failures = set()
-    for row in root.findall('./{*}Results/{*}UnitTestResult'):
+        info = path.lstat()
+        reparse_point = getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        if (stat.S_ISREG(info.st_mode) and not reparse_point
+                and info.st_mtime_ns >= started_ns and 0 < info.st_size <= max_bytes):
+            return ET.parse(path, parser=ET.XMLParser(target=DiagnosticTree())).getroot()
+    except (OSError, ValueError, LookupError, ET.ParseError):
+        pass
+    return None
+
+
+def first_project_frame(stack, repo_root):
+    for line in stack.splitlines():
+        match = STACK_FRAME.fullmatch(line) or XUNIT_FRAME.fullmatch(line)
+        if match is None:
+            continue
+        source, number = match.groups()
+        source = source.replace('\\', '/').removeprefix('/_/')  # SDK deterministic source root
+        try:
+            relative = (repo_root / source).resolve().relative_to(repo_root).as_posix()
+            if len(relative) <= 180 and SOURCE_PATH.fullmatch(relative) and (repo_root / relative).is_file():
+                return f'{relative}:{number}'
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return None
+
+
+def trx_failure_details(root, methods, repo_root):
+    """Number TRX rows within each method and prefer a failing row with a source frame."""
+    if root is None or root.tag.rsplit('}', 1)[-1] != 'TestRun':
+        return None
+    results = root.find('./{*}Results')
+    if results is None:
+        return None
+    repo_root = repo_root.resolve()
+    methods = {identity: method for identity, method in methods.items()
+               if method and len(method) <= 256 and METHOD_NAME.fullmatch(method)}
+    cases = Counter()
+    failures = {}
+    failed_cases = unmapped_cases = 0
+    for row in results.iterfind('./{*}UnitTestResult'):
         method = methods.get(row.get('testId'))
+        if method:
+            cases[method] += 1
         outcome = row.get('outcome')
-        if method and outcome in failure_labels and re.fullmatch(r'[A-Za-z0-9_.+`]{1,256}', method):
-            failures.add((method, outcome))
-    return [dict(method=method, outcome=outcome) for method, outcome in sorted(failures)[:25]]
+        if outcome not in FAILURE_OUTCOMES:
+            continue
+        failed_cases += 1
+        if not method:
+            unmapped_cases += 1
+            continue
+        failure = failures.setdefault(method, dict(failed_cases=0, frame=None, outcomes=set()))
+        failure['failed_cases'] += 1
+        failure['outcomes'].add(outcome)
+        if failure['frame'] is not None:
+            continue
+        stack = row.findtext('./{*}Output/{*}ErrorInfo/{*}StackTrace', '')
+        frame = first_project_frame(stack, repo_root)
+        if failure['failed_cases'] == 1 or frame is not None:
+            execution = row.get('executionId', '')
+            failure.update(case=cases[method], outcome=outcome, frame=frame,
+                           execution_id=execution if EXECUTION_ID.fullmatch(execution) else None)
+    for failure in failures.values():
+        failure['outcomes'] = sorted(failure['outcomes'])
+    return dict(failed_cases=failed_cases, unmapped_cases=unmapped_cases, methods=failures)
+
+
+def failure_log_lines(context, details):
+    if details is None:
+        return [f'{context}: TRX unavailable']
+    methods = details['methods']
+    lines = [f'{context}: failed methods={len(methods)} cases={details["failed_cases"]} '
+             f'unmapped_cases={details["unmapped_cases"]}']
+    remaining = MAX_FAILURE_LOG_CHARS - len(lines[0]) - 1
+    for index, (method, failure) in enumerate(sorted(methods.items())):
+        line = f'{context}: {method} case={failure["case"]} outcome={failure["outcome"]}'
+        if failure['execution_id']:
+            line += f' execution={failure["execution_id"]}'
+        line += f' failed_cases={failure["failed_cases"]} frame={failure["frame"] or "unavailable"}'
+        omitted = f'{context}: ... omitted_methods={len(methods) - index}'
+        if len(line) + len(omitted) + 2 > remaining:
+            lines.append(omitted)
+            break
+        lines.append(line)
+        remaining -= len(line) + 1
+    return lines
+
+
+def native_failure_details(results, inventory, assigned):
+    try:
+        files = list(results.glob('*.trx'))
+        if len(files) == 1:
+            assigned = set(assigned)
+            methods = {case['id']: case['method'] for case in inventory if case['method'] in assigned}
+            return trx_failure_details(diagnostic_xml(files[0], MAX_TRX_DIAGNOSTIC_BYTES), methods, REPO_ROOT)
+    except (OSError, RuntimeError):
+        pass
+    return None
 
 
 def desktop_test_progress(target, inventory, assigned, cutoff):
@@ -355,17 +451,20 @@ def desktop_failure_diagnostics(phase, target, result, inventory=(), assigned=()
 def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
     started = time.monotonic()
     report = dict(name=name, budget_seconds=budget, passed=False)
+    phase = 'setup'
     try:
         project = Path(project)
         assembly = project.parent / 'bin/Release/net10.0' / (project.stem + '.dll')
         require(assembly.is_file(), f'Missing built test assembly: {assembly}')
         discovery = output / 'discovery'
+        phase = 'discovery'
         command = ['dotnet', 'vstest', str(assembly), '--ListTests', '--Diag:' + str(discovery / 'vstest-diag.log')]
         report['discovery'] = watchdog.run_one('discovery', command, discovery, min(DISCOVERY_TIMEOUT, budget))
         if name == 'desktop' and report['discovery']['timeout']:
             report['remaining_seconds_after_discovery'] = round(max(0, budget - (time.monotonic() - started)), 3)
             report['failure_diagnostics'] = desktop_failure_diagnostics('discovery', discovery, report['discovery'])
         require(process_passed(report['discovery']), 'Discovery process failed/timed out/left children')
+        phase = 'planning'
         inventory = discovery_inventory(discovery / 'vstest-diag.log',
                                         discovery / 'discovery-inventory.json')
         report['inventory'] = inventory
@@ -378,21 +477,43 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
         report['remaining_seconds_after_discovery'] = round(max(0, remaining), 3)
         require(remaining > 0, 'Suite deadline exhausted during discovery')
         target = output / 'run'
+        phase = 'execution'
         command = watchdog.build_test_command(str(project), target) + ['--settings', str(settings)]
         report['run'] = watchdog.run_one(name, command, target, remaining)
         # A post-cleanup exit 0 is NEVER acceptance after a timeout.
-        if not process_passed(report['run']):
-            report['failed_methods'] = failed_method_outcomes(target / 'results', inventory, assigned)
-            if name == 'desktop':
-                report['failure_diagnostics'] = desktop_failure_diagnostics(
-                    'execution', target, report['run'], inventory, assigned)
+        if not process_passed(report['run']) and name == 'desktop':
+            report['failure_diagnostics'] = desktop_failure_diagnostics(
+                'execution', target, report['run'], inventory, assigned)
         require(process_passed(report['run']), 'Test process failed/timed out/left children')
+        phase = 'coverage'
         report['coverage'] = trx_coverage(target / 'results', inventory, assigned)
         report['passed'] = True
     except Exception as exc:
         report['error'] = str(exc)
+        report['failed_phase'] = phase
+        if phase in ('execution', 'coverage'):
+            details = native_failure_details(target / 'results', inventory, assigned)
+            report['test_failures'] = details
+            if phase == 'execution':
+                methods = details['methods'] if details else {}
+                report['failed_methods'] = [dict(method=method, outcome=outcome)
+                                            for method in sorted(methods) for outcome in methods[method]['outcomes']][:25]
     report['seconds'] = round(time.monotonic() - started, 2)
     return report
+
+
+def print_suite_result(result):
+    summary = {key: result[key] for key in ('name', 'passed', 'failed_phase', 'budget_seconds',
+                                           'remaining_seconds_after_discovery', 'seconds', 'failure_diagnostics')
+               if key in result}
+    for phase in ('discovery', 'run'):
+        if phase in result:
+            process = result[phase]
+            summary[phase] = {key: process[key] for key in ('timeout', 'exit_code', 'seconds') if key in process}
+            summary[phase]['cleanup_complete'] = process.get('cleanup', {}).get('complete')
+    print(json.dumps(summary), flush=True)
+    if 'test_failures' in result:
+        print('\n'.join(failure_log_lines(result['name'], result['test_failures'])), file=sys.stderr, flush=True)
 
 
 def run_worker(shard, platform, source, output, candidate=False, shard_count=SHARD_COUNT):
@@ -415,7 +536,10 @@ def run_worker(shard, platform, source, output, candidate=False, shard_count=SHA
         result = run_suite(name, project, output / name, shard, budget, shard_count)
         manifest['suites'].append(result)
         write_json(output / 'manifest.json', manifest)
-        print(json.dumps({key: value for key, value in result.items() if key not in ('inventory', 'assigned')}), flush=True)
+        try:
+            print_suite_result(result)
+        except OSError:
+            pass  # The manifest and worker exit still reflect the suite results.
     manifest['passed'] = all(suite['passed'] for suite in manifest['suites'])
     write_json(output / 'manifest.json', manifest)
     watchdog.bound_evidence(output)

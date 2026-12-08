@@ -1,7 +1,9 @@
 """Native inventory/sharding/gate contracts; no full .NET suite or GUI needed."""
+from contextlib import redirect_stderr, redirect_stdout
 import copy
 from datetime import datetime
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -520,6 +522,76 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(0, diagnostics['live_processes_at_timeout']['count'])
         self.assertEqual([], diagnostics['live_processes_at_timeout']['processes'])
         self.assertIsNone(diagnostics['test_progress'])
+
+    def test_worker_logs_deduplicated_failures_and_missing_trx_without_private_output(self):
+        project = self.root / 'Probe.csproj'
+        assembly = self.root / 'bin/Release/net10.0/Probe.dll'
+        assembly.parent.mkdir(parents=True)
+        assembly.touch()
+        cases = [dict(id=str(i), method=f'Example.Tests.Test{i:02}', deferred=i == 0) for i in range(12)]
+        other_cases = [dict(id=f'other-{i}', method=f'Example.Other{i}.Test', deferred=False) for i in range(7)]
+        source = 'tests/MeowChan.Tests/ProfileDatabaseDrainTests.cs'
+        private = 'private-assertion-data'
+        output = self.root / 'out'
+        original_trx = None
+
+        def run(name, command, target, timeout):
+            nonlocal original_trx
+            target.mkdir(parents=True)
+            if name == 'discovery':
+                return dict(OK, command=command)
+            if name == 'core':
+                path = target / 'results/tests.trx'
+                root = write_trx(path, cases)
+                for row in root.findall('./Results/UnitTestResult'):
+                    row.set('outcome', 'Failed')
+                    row.set('testName', private)
+                    error_info = ET.SubElement(ET.SubElement(row, 'Output'), 'ErrorInfo')
+                    ET.SubElement(error_info, 'Message').text = private
+                    if row.get('executionId') == '0-1':
+                        ET.SubElement(error_info, 'StackTrace').text = (
+                            f'/private/{private}.cs(40,0): at Example.Dependency.Load()\n'
+                            f'/_/{source}(41,0): at Example.Tests.Test00({private})')
+                ET.ElementTree(root).write(path)
+                original_trx = path.read_bytes()
+            return dict(OK, exit_code=7, command=command, error=private)
+
+        projects = (('core', project), ('desktop', project))
+        with mock.patch.object(runner.sys, 'platform', 'darwin'), \
+             mock.patch.object(runner.host_platform, 'machine', return_value='arm64'), \
+             mock.patch.object(runner.subprocess, 'check_output', return_value=SOURCE), \
+             mock.patch.object(runner.watchdog, 'PROJECTS', projects), \
+             mock.patch.object(runner.watchdog, 'run_one', side_effect=run), \
+             mock.patch.object(runner, 'discovery_inventory', return_value=cases + other_cases), \
+             redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+            self.assertFalse(runner.run_worker(1, 'macos-15', SOURCE, output))
+
+        job_log = stdout.getvalue() + stderr.getvalue()
+        self.assertIn('"exit_code": 7', job_log)
+        self.assertIn('core: failed methods=12 cases=13 unmapped_cases=0', job_log)
+        self.assertEqual(1, job_log.count('Example.Tests.Test00'))
+        self.assertIn(f'Test00 case=2 outcome=Failed failed_cases=2 frame={source}:41', job_log)
+        self.assertIn('Example.Tests.Test11 case=1 outcome=Failed failed_cases=1 frame=unavailable', job_log)
+        self.assertIn('desktop: TRX unavailable', job_log)
+        for forbidden in (str(self.root), private, 'Runtime-random', 'execution=0-1'):
+            self.assertNotIn(forbidden, job_log)
+        manifest = json.loads((output / 'shard-01/manifest.json').read_text())
+        self.assertEqual(private, manifest['suites'][0]['run']['error'])
+        self.assertEqual(original_trx, (output / 'shard-01/core/run/results/tests.trx').read_bytes())
+
+    def test_failure_log_text_budget_counts_every_omitted_method(self):
+        root = ET.Element('TestRun')
+        results = ET.SubElement(root, 'Results')
+        methods = {str(i): f'Example.Tests.{"LongName" * 28}{i:02}' for i in range(80)}
+        for identity in methods:
+            ET.SubElement(results, 'UnitTestResult', testId=identity, outcome='Failed')
+        details = runner.trx_failure_details(root, methods, self.root)
+        lines = runner.failure_log_lines('desktop', details)
+        shown = len(lines) - 2
+        self.assertGreater(shown, 10)
+        self.assertLess(shown, len(methods))
+        self.assertEqual(f'desktop: ... omitted_methods={len(methods) - shown}', lines[-1])
+        self.assertLessEqual(len('\n'.join(lines) + '\n'), runner.MAX_FAILURE_LOG_CHARS)
 
     def test_worker_continues_after_core_failure_and_refuses_stale_result_reuse(self):
         def run(name, project, directory, shard, budget, shard_count):

@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from functools import partial
 from pathlib import Path
 from unittest import mock
@@ -112,27 +112,33 @@ class DotnetShardRunnerTests(unittest.TestCase):
                 return runner.run_shard(name, projects, project_runner=partial(runner.run_project, popen_factory=launch), **kwargs)
 
             def run():
-                with redirect_stdout(io.StringIO()) as output:
+                with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as diagnostics:
                     code = runner.run_all(results_root=root, repo_root=ROOT, dotnet="dotnet", lane="lane-c",
                         shard_timeout_seconds=10, light_shard_timeout_seconds=10, project_timeout_seconds=10,
                         light_project_timeout_seconds=10, cleanup_grace_seconds=0, shard_runner=shard)
                 self.assertEqual(1, code)
                 self.assertEqual(23, json.loads((directory / "status.json").read_text())["exit_code"])
-                return output.getvalue()
+                return output.getvalue(), diagnostics.getvalue()
 
             with mock.patch.object(runner.time, "time_ns", return_value=future_ns - 1):
                 status = f"shard-03 {project}: failed exit=23"
-                self.assertIn(status + " failed tests: Current.Tests.CurrentFailure\n", run())
-                retry_log = run()
+                log, diagnostics = run()
+                self.assertIn(status + " failed tests: Current.Tests.CurrentFailure\n", log)
+                self.assertIn("Current.Tests.CurrentFailure case=1 outcome=Failed", diagnostics)
+                retry_log, diagnostics = run()
                 self.assertIn(status + "\n", retry_log)
                 self.assertNotIn("failed tests:", retry_log)
+                self.assertEqual(f"shard-03 {project}: TRX unavailable\n", diagnostics)
             self.assertEqual(prior_xml, legacy.read_bytes())
             self.assertTrue(attempts[0].is_file())
             self.assertFalse(attempts[1].exists())
 
-    def test_normal_project_failure_prints_only_bounded_definition_names(self):
+    def test_normal_project_failure_prints_safe_cases_and_frames_beyond_ten_methods(self):
         project = Path(EXPECTED_SHARDS["shard-03"][0]).stem
         private = r"\\private-host\share\case-98.7"
+        source = "tests/MeowChan.Tests/ProfileDatabaseDrainTests.cs"
+        later_source = "libmeowchan/Persistence/ProfileDatabaseGate.cs"
+        execution = "00000000-0000-0000-0000-000000000001"
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "shard-03" / project
 
@@ -142,14 +148,20 @@ class DotnetShardRunnerTests(unittest.TestCase):
                 root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
                 results = ET.SubElement(root, "Results")
                 definitions = ET.SubElement(root, "TestDefinitions")
-                def row(identity, member, outcome="Failed", cls="Example.Tests"):
+                def row(identity, member, outcome="Failed", cls="Example.Tests", stack=None):
                     result = ET.SubElement(results, "UnitTestResult", testId=identity, outcome=outcome, testName=private)
-                    ET.SubElement(result, "Output").text = private
+                    error_info = ET.SubElement(ET.SubElement(result, "Output"), "ErrorInfo")
+                    ET.SubElement(error_info, "Message").text = private
+                    if stack:
+                        result.set("executionId", execution)
+                        ET.SubElement(error_info, "StackTrace").text = stack
                     unit = ET.SubElement(definitions, "UnitTest", id=identity, name=private)
                     ET.SubElement(unit, "TestMethod", className=cls, name=member)
                 for i in range(runner.MAX_FAILURE_NAMES + 1):
                     row(str(i), f"Test{i:02}({private})")
-                row("repeat", "Test00")
+                row("repeat", "Test00", stack=(f"   at Dependency.Entry({private}) in {private}/Example.cs:line 91\n"
+                                               f"   at Example.Tests.Test00({private}) in {ROOT / source}:line 39\n"
+                                               f"   at Product.Call() in {ROOT / later_source}:line 11"))
                 row("ok", "PassedCase", "Passed")
                 row("skip", "SkippedCase", "NotExecuted")
                 row("path", "Member", cls=private)
@@ -165,17 +177,24 @@ class DotnetShardRunnerTests(unittest.TestCase):
             def shard(name, projects, **kwargs):
                 return runner.run_shard(name, projects, project_runner=partial(runner.run_project, popen_factory=launch), **kwargs)
 
-            with mock.patch.object(runner.time, "time_ns", return_value=1), redirect_stdout(io.StringIO()) as output:
+            with mock.patch.object(runner.time, "time_ns", return_value=1), \
+                 redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as diagnostics:
                 code = runner.run_all(results_root=Path(temporary), repo_root=ROOT, dotnet="dotnet", lane="lane-c",
                     shard_timeout_seconds=10, light_shard_timeout_seconds=10, project_timeout_seconds=10,
                     light_project_timeout_seconds=10, cleanup_grace_seconds=0, shard_runner=shard)
             self.assertEqual(1, code)
             self.assertEqual(23, json.loads((directory / "status.json").read_text())["exit_code"])
             log = output.getvalue()
+            detail = diagnostics.getvalue()
             names = ", ".join(f"Example.Tests.Test{i:02}" for i in range(runner.MAX_FAILURE_NAMES))
-            self.assertIn(f"shard-03 {project}: failed exit=23 failed tests: {names}, ...\n", log)
-            for forbidden in (private, temporary, "PassedCase", "SkippedCase", "First", "Second", "Example.Other"):
-                self.assertNotIn(forbidden, log)
+            self.assertIn(f"shard-03 {project}: failed exit=23 failed tests: {names}, ... (omitted_methods=1)\n", log)
+            self.assertIn("failed methods=11 cases=16 unmapped_cases=4", detail)
+            self.assertEqual(1, detail.count("Example.Tests.Test00"))
+            self.assertIn(f"Test00 case=2 outcome=Failed execution={execution} failed_cases=2 frame={source}:39", detail)
+            self.assertIn("Example.Tests.Test10 case=1 outcome=Failed failed_cases=1 frame=unavailable", detail)
+            for forbidden in (private, temporary, str(ROOT), later_source, "PassedCase", "SkippedCase", "First", "Second", "Example.Other"):
+                self.assertNotIn(forbidden, log + detail)
+            self.assertIn(private.encode(), next(directory.glob("*.trx")).read_bytes())
 
     def test_unusable_trx_and_unsafe_or_ambiguous_sequence_leave_process_status(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -220,7 +239,7 @@ class DotnetShardRunnerTests(unittest.TestCase):
             (directory / "attachment").symlink_to(target, target_is_directory=True)
             (directory / "Sequence_link.xml").symlink_to(xml)
             os.mkfifo(directory / "Sequence_pipe.xml")
-            with mock.patch.object(runner.ET, "parse") as reader:
+            with mock.patch.object(ET, "parse") as reader:
                 self.assertIsNone(runner._last_observed(directory, 0))
                 reader.assert_not_called()
             current = directory / "Sequence_run.xml"
