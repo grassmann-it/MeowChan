@@ -75,11 +75,12 @@ public sealed partial class MediaPage
     /// <summary>The selected tiles in page order. Selected tiles are always among the shown ones.</summary>
     internal IReadOnlyList<MediaLibraryTile> SelectedTiles => MediaLibrarySelection.Pick(_tiles, _grid.Selection.SelectedIndexes);
 
+    private StackPanel? _selectionBar;
+
     private StackPanel BuildSelectionBar()
     {
         AutomationProperties.SetLiveSetting(_selectionText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_selectionReason, AutomationLiveSetting.Polite);
-        AutomationProperties.SetLiveSetting(_selectionNote, AutomationLiveSetting.Polite);
         // The action row exists only while something is selected: the counter and the actions share one line (the how-to is the tag action's tooltip).
         // It is as high as the summary line it replaces (Workspace.Size.Control, 32), so the grid does not move when the selection starts or ends.
         _selectionRow.IsVisible = false;
@@ -125,7 +126,6 @@ public sealed partial class MediaPage
         _selContactSheet.Click += (_, _) => OpenActions.Start(ExportContactSheetAsync, "media.selection.contactSheet");
         _selClear.Click += (_, _) => ClearSelection();
         CommandBindings.ObservePresentation(_selTag, () => { if (!_lifetime.IsCancellationRequested) UpdateSelectionBar(); });
-        AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);
         return new StackPanel { Spacing = 2, Children = { _selectionRow, BuildQueueAsk() } };
     }
 
@@ -158,6 +158,13 @@ public sealed partial class MediaPage
 
     private void LocalizeSelection()
     {
+        if (_selectionBar != null) LocalizeSelectionActions();
+        LocalizeExportAll();
+        UpdateSelectionBar();
+    }
+
+    private void LocalizeSelectionActions()
+    {
         _selCopyTable.Content = Texts.T("media.selection.copyTable");
         AutomationProperties.SetName(_selCopyTable, (string)_selCopyTable.Content);
         _selExport.Content = Texts.T("media.selection.export");
@@ -171,8 +178,6 @@ public sealed partial class MediaPage
         LocalizeSelectionCompare();
         ApplyClearLabel();
         LocalizeQueue();
-        LocalizeExportAll();
-        UpdateSelectionBar();
     }
 
     internal void ClearSelection()
@@ -312,6 +317,15 @@ public sealed partial class MediaPage
         // (no tile list is built, which for a selected library of 200,000 tiles would be copied and sorted on every update).
         int count = _grid.Selection.Count;
         UpdateMediaHeaderContext();
+        if (count > 0) EnsureSelectionBar();
+        if (_selectionBar == null)
+        {
+            UpdateExportAll();
+            UpdateFolderVersionNote(count);
+            UpdateMediaStampBar(0);
+            RefreshWorkView();
+            return;
+        }
         (int notSaved, long savedBytes) = count == 0 ? (0, 0L) : SummarizeSelection();
         bool building = IndexActionsBlocked;
         string? reason = count == 0 ? Texts.T("media.selection.reason.none") : building ? Texts.T("media.selection.reason.building") : null;

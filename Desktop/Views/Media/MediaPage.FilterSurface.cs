@@ -39,6 +39,23 @@ public sealed partial class MediaPage
     /// <summary>The inline section in the header; its visibility follows the toggle. Holds the unchanged filter row.</summary>
     private Border BuildFilterSurface(Control fields)
     {
+        Border surface = new()
+        {
+            Name = "MediaFilterSurface",
+            Padding = new Thickness(WorkspaceMetrics.Space12),
+            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4),
+            IsVisible = false, Classes = { "workspace-section" }
+        };
+        KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
+        surface.GotFocus += (_, _) => MeasureVisibleFilterSurface(surface);
+        surface.LayoutUpdated += (_, _) => MeasureVisibleFilterSurface(surface);
+        _filterSurfaceController = new FilterSurfaceController(this, _filters, surface, () => _lifetime.IsCancellationRequested, drivesVisibility: true, overlay: false);
+        if (!_deferSetup) MountFilterSurfaceContent(surface, fields);
+        return _filterSurface = surface;
+    }
+
+    private void MountFilterSurfaceContent(Border surface, Control fields)
+    {
         ScrollViewer.SetHorizontalScrollBarVisibility(_filterScroll, ScrollBarVisibility.Disabled);
         StackPanel body = new() { Spacing = WorkspaceMetrics.Space8, Children = { fields, _savedFilters } };
         _filterScroll.Content = new Border { Padding = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0), Child = body };
@@ -58,18 +75,7 @@ public sealed partial class MediaPage
         };
         _filterSurfaceClose.Click += (_, _) => CloseFilterSurface(restoreFocus: true);
         Avalonia.Controls.Grid.SetRow(_filterScroll, 1);
-        Border surface = new()
-        {
-            Name = "MediaFilterSurface", Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, _filterScroll } },
-            Padding = new Thickness(WorkspaceMetrics.Space12),
-            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4),
-            IsVisible = false, Classes = { "workspace-section" }
-        };
-        KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
-        surface.GotFocus += (_, _) => MeasureVisibleFilterSurface(surface);
-        surface.LayoutUpdated += (_, _) => MeasureVisibleFilterSurface(surface);
-        _filterSurfaceController = new FilterSurfaceController(this, _filters, surface, () => _lifetime.IsCancellationRequested, drivesVisibility: true, overlay: false);
-        return _filterSurface = surface;
+        surface.Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, _filterScroll } };
     }
 
     private void BeginFilterOpenMeasurement()
@@ -117,6 +123,7 @@ public sealed partial class MediaPage
     private void UpdateFilterToggle()
     {
         int count = ActiveFilterCount;
+        if (count > 0) EnsureFilterFieldsBuilt();
         string label = Texts.T("media.filters");
         _filters.Show(label, count, count > 0 ? Texts.Count("media.filters.countName", count) : label);
         _filterSurfaceReset.IsVisible = count > 0;
@@ -124,14 +131,19 @@ public sealed partial class MediaPage
 
     private void LocalizeFilterSurface()
     {
-        _savedFilters.Content = Texts.T("media.savedFilters.title");
         AutomationProperties.SetName(_filterSurface!, Texts.T("media.filters"));
+        if (_filterSurface!.Child != null) LocalizeFilterSurfaceContent();
+        UpdateFilterToggle();
+    }
+
+    private void LocalizeFilterSurfaceContent()
+    {
+        _savedFilters.Content = Texts.T("media.savedFilters.title");
         _filterSurfaceTitle.Text = Texts.T("media.filters");
         _filterSurfaceReset.Content = Texts.T("media.filter.resetAll");
         CommandBindings.EnsureIconBeforeText(_filterSurfaceReset, CommandCatalog.Get("media.filter.reset-all").Icon);
         ToolTip.SetTip(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
         AutomationProperties.SetName(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
         OverlayFrame.MakeClose(_filterSurfaceClose, Texts.T("action.close"));
-        UpdateFilterToggle();
     }
 }

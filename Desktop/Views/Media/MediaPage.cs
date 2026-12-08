@@ -217,6 +217,7 @@ public sealed partial class MediaPage : UserControl
         // Search, order, view tools and the page menu share the one header row. Status details sit below it.
         _pageHeader.Children.Add(BuildToolbar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
+        AutomationProperties.SetLiveSetting(_selectionNote, AutomationLiveSetting.Polite);
         _pageHeader.Children.Add(_selectionNote);
         _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
@@ -226,14 +227,17 @@ public sealed partial class MediaPage : UserControl
         _albumScope.HorizontalAlignment = HorizontalAlignment.Left;
         _albumScope.Click += (_, _) => ChangeAlbumScope(null);
         _headerBody.Children.Add(_albumScope);
-        _pageHeader.Children.Add(_dropDestinations);
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
-        _headerBody.Children.Add(BuildManagedMatchesLink());
+        if (!deferSetup) _headerBody.Children.Add(BuildManagedMatchesLink());
         _headerBody.Children.Add(filterSurface);
-        _headerBody.Children.Add(BuildExportAllAsk());
-        StackPanel selectionBar = BuildSelectionBar();
-        TrackHeaderGroupVisibility(selectionBar);
-        _headerBody.Children.Add(selectionBar);
+        _exportAll.Click += async (_, _) => await ExportAllAsync();
+        AddHandler(KeyDownEvent, OnPageEscape, RoutingStrategies.Bubble);
+        if (!deferSetup)
+        {
+            EnsureExportAllAsk();
+            EnsureSelectionBar();
+            MountDropDestinations();
+        }
         _pageHeader.Children.Add(BuildMediaStampFeedback());
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {
@@ -324,6 +328,17 @@ public sealed partial class MediaPage : UserControl
         if (deferSetup) _workViewRegistered = false;
         Texts.Changed += OnLanguageChanged;
         if (!deferSetup) Localize();
+    }
+
+    private void EnsureSelectionBar()
+    {
+        if (_selectionBar != null) return;
+        using var phase = PerformanceDiagnostics.Measure("media.header.selection.mount");
+        StackPanel selectionBar = BuildSelectionBar();
+        _selectionBar = selectionBar;
+        TrackHeaderGroupVisibility(selectionBar);
+        _headerBody.Children.Add(selectionBar);
+        if (_deferSetup && !_deferSetupPending) LocalizeSelectionActions();
     }
 
     /// <summary>Finishes deferred shell setup in one layout + localize + work-view pass after host preferences are wired.</summary>
@@ -594,13 +609,6 @@ public sealed partial class MediaPage : UserControl
             if (_snapshot is { } current && (changed || _audioScan == null)) StartAudioProbe(current);
             Task userData = _userDataTask;
             if (!userData.IsCompleted) await userData.WaitAsync(building.Token);
-            if (_deferSetup && !_filterFieldsBuilt && _snapshot is { Complete: true } && ReferenceEquals(_building, building) && !building.IsCancellationRequested)
-            {
-                Task pendingPresent = PresentTask;
-                if (!pendingPresent.IsCompleted) await pendingPresent.WaitAsync(building.Token);
-                if (ReferenceEquals(_building, building) && !building.IsCancellationRequested && !_filterFieldsBuilt)
-                    await Dispatcher.UIThread.InvokeAsync(() => { EnsureFilterFieldsBuilt(); }, DispatcherPriority.Background, building.Token);
-            }
         }
         catch (OperationCanceledException) when (building.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException

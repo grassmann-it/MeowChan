@@ -265,6 +265,11 @@ public sealed partial class MediaPage
         if (_deferSetup)
         {
             _filterFieldsSlot.Child = row;
+            if (_filterSurface is { Child: null } surface)
+            {
+                MountFilterSurfaceContent(surface, _filterFieldsSlot);
+                LocalizeFilterSurfaceContent();
+            }
             if (Bounds.Height > 0) ApplyFilterSurfaceHeight(Bounds.Height);
             if (_filterFieldsLocalized) LocalizeFilterFields();
             if (_filterFieldsSyncPending)

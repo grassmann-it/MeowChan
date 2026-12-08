@@ -41,15 +41,18 @@ public sealed partial class MediaPage
     }
     internal bool ExportAllAsking => _exportAllAsk.IsVisible;
 
-    private Control BuildExportAllAsk()
+    private void EnsureExportAllAsk()
     {
+        if (_exportAllAsk.Parent != null) return;
         AutomationProperties.SetLiveSetting(_exportAllText, AutomationLiveSetting.Polite);
         _exportAllYes.Classes.Add("primary");
         foreach (Control control in new Control[] { _exportAllText, _exportAllYes, _exportAllNo }) _exportAllAsk.Children.Add(control);
-        _exportAll.Click += async (_, _) => await ExportAllAsync();
         _exportAllYes.Click += async (_, _) => await ConfirmExportAllAsync();
         _exportAllNo.Click += (_, _) => DismissExportAllAsk();
-        return WarningCard(_exportAllAsk);
+        Border card = WarningCard(_exportAllAsk);
+        int position = _selectionBar == null ? _headerBody.Children.Count : _headerBody.Children.IndexOf(_selectionBar);
+        _headerBody.Children.Insert(position, card);
+        LocalizeExportAllConfirmation();
     }
 
     /// <summary>An inline question as a warning card (a surface, not a bare row of text and buttons); it shows exactly while its content does.</summary>
@@ -63,6 +66,11 @@ public sealed partial class MediaPage
     private void LocalizeExportAll()
     {
         _exportAll.Content = Texts.T("media.exportAll");
+        if (_exportAllAsk.Parent != null) LocalizeExportAllConfirmation();
+    }
+
+    private void LocalizeExportAllConfirmation()
+    {
         _exportAllYes.Content = Texts.T("media.exportAll.confirm.yes");
         _exportAllNo.Content = Texts.T("media.exportAll.confirm.no");
         if (_exportAllPending != null) _exportAllText.Text = AskText(MediaLibraryExport.Measure(_exportAllPending));
@@ -99,6 +107,7 @@ public sealed partial class MediaPage
         MediaLibraryExportSize size = MediaLibraryExport.Measure(tiles);
         if (size.Exceeds(ExportAllConfirmAbove.Files, ExportAllConfirmAbove.Bytes))
         {
+            EnsureExportAllAsk();
             _exportAllPending = tiles;
             _exportAllText.Text = AskText(size);
             _exportAllAsk.IsVisible = true;

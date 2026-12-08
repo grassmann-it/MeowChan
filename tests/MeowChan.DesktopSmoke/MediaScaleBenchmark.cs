@@ -164,8 +164,11 @@ internal static class MediaScaleBenchmark
         object Shown() => new { tiles = page.Tiles.Count, entries = page.ShownEntries.Count };
 
         // 4. Filter changes: each one runs Present() synchronously.
+        FilterToggleButton filterToggle = Find<FilterToggleButton>(page, "MediaFilters");
+        filterToggle.IsChecked = true;
         CheckBox missing = Find<CheckBox>(page, "MediaShowMissing");
         ComboBox kind = Find<ComboBox>(page, "MediaKindFilter");
+        filterToggle.IsChecked = false;
         string[] addable = page.AddableTagNames;
         await recorder.UiStepAsync("4 filter", "show missing on", () => missing.IsChecked = true, Shown);
         await recorder.UiStepAsync("4 filter", "show missing off", () => missing.IsChecked = false, Shown);

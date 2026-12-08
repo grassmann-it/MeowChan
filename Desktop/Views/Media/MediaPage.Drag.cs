@@ -55,8 +55,6 @@ public sealed partial class MediaPage
 
     private void InitializeWorkspaceDrag()
     {
-        _dropDestinations.Children.Add(_albumDrop);
-        _dropDestinations.Children.Add(_collectionDrop);
         _checkCollection.Click += (_, _) =>
         {
             _selMore.Flyout?.Hide();
@@ -79,6 +77,7 @@ public sealed partial class MediaPage
             if (members.Length == 0) return null;
             return new(new MembersDrag(this, members), Current, visible =>
             {
+                if (visible) MountDropDestinations();
                 _albumDrop.Content = Texts.T("drop.album.target");
                 _collectionDrop.Content = Texts.T("drop.collection.target");
                 _albumDrop.IsVisible = visible && _albumStore != null;
@@ -86,10 +85,6 @@ public sealed partial class MediaPage
                 _dropDestinations.IsVisible = visible;
             });
         });
-        WorkspaceDrag.Target(_albumDrop, (value, _) => value is MembersDrag source && source.Page == this && ReadyForWorkspaceDrag()
-            ? new(_albumDrop, () => OpenActions.Start(() => OpenAlbumsAsync(_more, fromSelection: false, dropped: source.Members), "media.albums.drop")) : null);
-        WorkspaceDrag.Target(_collectionDrop, (value, _) => value is MembersDrag source && source.Page == this && ReadyForWorkspaceDrag()
-            ? new(_collectionDrop, () => OpenActions.Start(() => CheckMediaInCollectionAsync(source.Members), "media.collections.drop")) : null);
         WorkspaceDrag.Target(_grid, (value, hit) =>
         {
             if (value is not TagDrag source || source.Page != this || !ReadyForWorkspaceDrag() || TagServices is not { } services
@@ -103,5 +98,17 @@ public sealed partial class MediaPage
             return new(tile, () => OpenActions.Start(() => OpenSelectionTagDialogAsync(tiles, services, current, returnTo: _grid,
                 droppedTag: source.Tag), "media.tags.drop"));
         });
+    }
+
+    private void MountDropDestinations()
+    {
+        if (_dropDestinations.Parent != null) return;
+        _dropDestinations.Children.Add(_albumDrop);
+        _dropDestinations.Children.Add(_collectionDrop);
+        WorkspaceDrag.Target(_albumDrop, (value, _) => value is MembersDrag source && source.Page == this && ReadyForWorkspaceDrag()
+            ? new(_albumDrop, () => OpenActions.Start(() => OpenAlbumsAsync(_more, fromSelection: false, dropped: source.Members), "media.albums.drop")) : null);
+        WorkspaceDrag.Target(_collectionDrop, (value, _) => value is MembersDrag source && source.Page == this && ReadyForWorkspaceDrag()
+            ? new(_collectionDrop, () => OpenActions.Start(() => CheckMediaInCollectionAsync(source.Members), "media.collections.drop")) : null);
+        _pageHeader.Children.Insert(_pageHeader.Children.IndexOf(_selectionNote) + 1, _dropDestinations);
     }
 }
