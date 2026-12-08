@@ -1,12 +1,11 @@
-using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -34,7 +33,7 @@ public sealed class StartupSplashDialogTests : IDisposable
     }
 
     [Fact]
-    public void StartupSplashShowsWordmarkLargeMascotVersionTaglineHintAndClickOnlySupportLink() =>
+    public void StartupSplashShowsTaglineBesideMascotChangelogHighlightsAndClickOnlyLinks() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -70,23 +69,55 @@ public sealed class StartupSplashDialogTests : IDisposable
                 TextBlock version = SidePanelDesignTests.ById<TextBlock>(window, "SplashVersion");
                 Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
 
-                TrimTipTextBlock tagline = SidePanelDesignTests.ById<TrimTipTextBlock>(window, "SplashTagline");
-                TrimTipTextBlock hint = SidePanelDesignTests.ById<TrimTipTextBlock>(window, "SplashHint");
-                Assert.True(tagline.IsVisible && !string.IsNullOrWhiteSpace(tagline.Text));
-                Assert.True(hint.IsVisible && !string.IsNullOrWhiteSpace(hint.Text));
-                Assert.Contains(StartupSplashPresentation.HintKeys, key => Texts.T(key) == hint.Text);
+                TextBlock tagline = SidePanelDesignTests.ById<TextBlock>(window, "SplashTagline");
+                Assert.True(tagline.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(tagline.Text));
+                Rect mascotBounds = BoundsIn(mascot, window);
+                Rect wordmarkBounds = BoundsIn(wordmark, window);
+                Rect versionBounds = BoundsIn(version, window);
+                Rect taglineBounds = BoundsIn(tagline, window);
+                Assert.True(taglineBounds.Left >= mascotBounds.Right);
+                Assert.True(taglineBounds.Top < mascotBounds.Bottom);
+                Assert.Equal(wordmarkBounds.Left, taglineBounds.Left);
+                Assert.True(versionBounds.Left >= wordmarkBounds.Right);
+                Assert.True(taglineBounds.Top >= Math.Max(wordmarkBounds.Bottom, versionBounds.Bottom));
+
+                StackPanel highlights = SidePanelDesignTests.ById<StackPanel>(window, "SplashReleaseHighlights");
+                await BooruTestSupport.WaitAsync(() => highlights.IsEffectivelyVisible, "bundled release highlights to appear");
+                TextBlock[] highlightTexts = highlights.Children.Cast<TextBlock>().ToArray();
+                Assert.Equal(4, highlightTexts.Length);
+                Assert.Equal("New in 1.2.0", highlightTexts[0].Text);
+                string?[] changelogTitles = AboutReleaseNotes.ReadBundled("1.2.0")!
+                    .SelectMany(section => section.Entries).Select(entry => entry.Title).ToArray();
+                string[] titles = highlightTexts.Skip(1).Select(text =>
+                {
+                    Assert.StartsWith("• ", text.Text);
+                    return text.Text![2..];
+                }).ToArray();
+                Assert.Equal(3, titles.Distinct().Count());
+                Assert.All(titles, title => Assert.Contains(title, changelogTitles));
 
                 Button cancel = SidePanelDesignTests.ById<Button>(window, "ProfileCopyCancel");
                 Button support = SidePanelDesignTests.ById<Button>(window, "SplashSupportLink");
+                Button reportBug = SidePanelDesignTests.ById<Button>(window, "SplashReportBugLink");
                 await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "Cancel to keep initial focus");
                 Assert.False(support.IsFocused);
+                Assert.False(reportBug.IsFocused);
+                Assert.True(support.IsEffectivelyVisible && reportBug.IsEffectivelyVisible);
+                window.UpdateLayout();
+                Assert.True(BoundsIn(support, window).Right <= BoundsIn(reportBug, window).Left);
+                Assert.InRange(Math.Abs(BoundsIn(support, window).Center.Y - BoundsIn(reportBug, window).Center.Y), 0, 1);
                 Assert.Equal(Texts.T("startup.splash.support"), support.Content);
+                Assert.Equal("Report a bug", reportBug.Content);
                 Assert.Equal(AboutWindow.DonationUrl, support.Tag);
+                Assert.Equal(AboutWindow.ReportIssueUrl, reportBug.Tag);
                 Assert.Empty(opened);
 
                 support.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => opened.Count == 1, "support link click to open donation URL");
                 Assert.Equal([AboutWindow.DonationUrl], opened);
+                reportBug.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => opened.Count == 2, "bug report link click to open the About issue URL");
+                Assert.Equal([AboutWindow.DonationUrl, AboutWindow.ReportIssueUrl], opened);
             }
             finally { window.Close(); }
         });
@@ -253,8 +284,8 @@ public sealed class StartupSplashDialogTests : IDisposable
     }
 
     [Fact]
-    public void AllTwelveLanguagesTranslateStartupSplashTextsAndRefreshLive() =>
-        BooruComponentDispatcher.Run(() =>
+    public void AllTwelveLanguagesTranslateStartupSplashTextsAndWrapTaglinesInPlace() =>
+        BooruComponentDispatcher.Run(async () =>
         {
             string[] codes = Texts.Languages.Select(language => language.Code).ToArray();
             Assert.Equal(12, codes.Length);
@@ -263,49 +294,70 @@ public sealed class StartupSplashDialogTests : IDisposable
             [
                 "profile.startup.loadingSettings",
                 "profile.startup.preparingSession",
-                "startup.splash.support",
-                .. StartupSplashPresentation.HintKeys
+                .. StartupSplashCatalog.Entries.Select(entry => entry.Key)
             ];
 
-            foreach (string code in codes)
-            {
-                Texts.SetLanguage(code);
-                Assert.Empty(Texts.Warnings);
-                foreach (string key in keys)
-                {
-                    string value = Texts.T(key);
-                    Assert.False(string.IsNullOrWhiteSpace(value), $"{code}: {key}");
-                    Assert.NotEqual(key, value);
-                    Assert.DoesNotContain("{0}", value);
-                    if (code != "en")
-                        Assert.NotEqual(BuiltInCatalog.English[key], value);
-                }
-            }
-
-            Texts.SetLanguage("en");
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            DateOnly today = new(2026, 6, 15);
+            const int randomSeed = 11;
+            string taglineId = StartupSplashPresentation.PickTagline(TaglineCatalog.Available(), today, new Random(randomSeed))!.Id;
             ProfileCopyWindow window = new("MeowChan", modal: false, openLink: null,
-                random: new Random(11), today: new DateOnly(2026, 6, 15), version: "1.2.0");
+                random: new Random(randomSeed), today: today, version: "1.2.0", mascotMode: Config.MascotModeBuiltin);
             try
             {
                 window.Show();
                 TextBlock status = SidePanelDesignTests.ById<TextBlock>(window, "ProfileCopyStatus");
                 TextBlock version = SidePanelDesignTests.ById<TextBlock>(window, "SplashVersion");
+                TextBlock tagline = SidePanelDesignTests.ById<TextBlock>(window, "SplashTagline");
+                Image mascot = SidePanelDesignTests.ById<Image>(window, "SplashMascot");
                 Button support = SidePanelDesignTests.ById<Button>(window, "SplashSupportLink");
+                Button reportBug = SidePanelDesignTests.ById<Button>(window, "SplashReportBugLink");
                 Button cancel = SidePanelDesignTests.ById<Button>(window, "ProfileCopyCancel");
-                TrimTipTextBlock hint = SidePanelDesignTests.ById<TrimTipTextBlock>(window, "SplashHint");
+                StackPanel highlights = SidePanelDesignTests.ById<StackPanel>(window, "SplashReleaseHighlights");
+                await BooruTestSupport.WaitAsync(() => highlights.IsEffectivelyVisible, "bundled release highlights to appear");
 
-                Texts.SetLanguage("de");
-                Assert.Equal(Texts.T("profile.state.checking"), status.Text);
-                Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
-                Assert.Equal("Entwicklung unterstützen", support.Content);
-                Assert.Equal(Texts.T("action.cancel"), cancel.Content);
-                Assert.Contains(StartupSplashPresentation.HintKeys, key => Texts.T(key) == hint.Text);
+                foreach (string code in codes)
+                {
+                    Texts.SetLanguage(code);
+                    window.UpdateLayout();
+                    Assert.Empty(Texts.Warnings);
+                    foreach (string key in keys)
+                    {
+                        string value = Assert.IsType<string>(Texts.Own(key));
+                        Assert.False(string.IsNullOrWhiteSpace(value), $"{code}: {key}");
+                        Assert.NotEqual(key, value);
+                        if (key == "startup.splash.whatsNew")
+                            Assert.Contains("1.2.0", Texts.T(key, "1.2.0"));
+                        else
+                            Assert.DoesNotContain("{0}", value);
+                        if (code != "en")
+                            Assert.NotEqual(BuiltInCatalog.English[key], value);
+                    }
 
-                Texts.SetLanguage("ja");
-                Assert.Equal(Texts.T("profile.state.checking"), status.Text);
-                Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
-                Assert.Equal(Texts.T("startup.splash.support"), support.Content);
+                    Assert.Equal(Texts.T("profile.state.checking"), status.Text);
+                    Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
+                    Assert.Equal(Texts.T("startup.splash.support"), support.Content);
+                    Assert.Equal(Texts.T("startup.splash.reportBug"), reportBug.Content);
+                    Assert.Equal(Texts.T("action.cancel"), cancel.Content);
+                    Assert.Equal(TaglineCatalog.Available().Single(entry => entry.Id == taglineId).Text, tagline.Text);
+                    Assert.True(BoundsIn(tagline, window).Left >= BoundsIn(mascot, window).Right);
+                    Assert.True(tagline.TextLayout.Width <= tagline.Bounds.Width + 1);
+                    Assert.True(tagline.TextLayout.Height <= tagline.Bounds.Height + 1);
+                    Assert.DoesNotContain(tagline.TextLayout.TextLines, line => line.HasCollapsed);
+                    Assert.Equal(
+                        [Texts.T("startup.splash.whatsNew", "1.2.0"), .. StartupSplashCatalog.Highlights.Select(entry => "• " + Texts.T(entry.Key))],
+                        highlights.Children.Cast<TextBlock>().Select(text => text.Text));
+                }
+
+                tagline.Text = string.Join(" ", Enumerable.Repeat("WWWWWWWWW", 12));
+                window.UpdateLayout();
+                Assert.Equal(TextWrapping.Wrap, tagline.TextWrapping);
+                Assert.Equal(TextTrimming.None, tagline.TextTrimming);
+                Assert.True(tagline.TextLayout.TextLines.Count > 1);
+                Assert.DoesNotContain(tagline.TextLayout.TextLines, line => line.HasCollapsed);
+                Assert.True(tagline.TextLayout.Width <= tagline.Bounds.Width + 1);
+                Assert.True(tagline.TextLayout.Height <= tagline.Bounds.Height + 1);
+                Assert.True(BoundsIn(tagline, window).Left >= BoundsIn(mascot, window).Right);
             }
             finally { window.Close(); }
         });
@@ -332,13 +384,19 @@ public sealed class StartupSplashDialogTests : IDisposable
     }
 
     [Fact]
-    public void ModalCopyStaysCompactAndDonationUrlMatchesAboutWindow() =>
+    public void ModalCopyStaysCompactAndSplashLinksMatchAboutWindow() =>
         BooruComponentDispatcher.Run(() =>
         {
-            string aboutXaml = File.ReadAllText(Source("Desktop/Views/About/AboutWindow.axaml"));
-            Assert.Contains($"Tag=\"{AboutWindow.DonationUrl}\"", aboutXaml);
-
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            AboutWindow about = new();
+            try
+            {
+                about.Show();
+                Assert.Equal(AboutWindow.DonationUrl, about.FindControl<Button>("DonationLink")!.Tag);
+                Assert.Equal(AboutWindow.ReportIssueUrl, about.FindControl<Button>("ReportIssueLink")!.Tag);
+            }
+            finally { about.Close(); }
+
             ProfileCopyWindow modal = new("Restore profile", modal: true);
             try
             {
@@ -348,7 +406,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                 Assert.Equal(SizeToContent.Height, modal.SizeToContent);
                 Assert.NotNull(SidePanelDesignTests.ById<Button>(modal, "ProfileCopyCancel"));
                 Assert.Empty(modal.GetVisualDescendants().OfType<Button>()
-                    .Where(button => AutomationProperties.GetAutomationId(button) == "SplashSupportLink"));
+                    .Where(button => AutomationProperties.GetAutomationId(button) is "SplashSupportLink" or "SplashReportBugLink"));
             }
             finally { modal.Close(); }
         });
@@ -356,6 +414,5 @@ public sealed class StartupSplashDialogTests : IDisposable
     private static IEnumerable<Image> VisibleSplashImages(ProfileCopyWindow window) =>
         window.GetVisualDescendants().OfType<Image>().Where(image => image.IsEffectivelyVisible && image.Source != null);
 
-    private static string Source(string path, [CallerFilePath] string sourcePath = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", path));
+    private static Rect BoundsIn(Control control, Window window) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
 }

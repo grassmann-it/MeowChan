@@ -461,7 +461,7 @@ public static class Texts
         return new Catalog(new LanguageInfo(code, nativeName.Trim()), new ReadOnlyDictionary<string, string>(accepted));
     }
 
-    // Exact retired keys from the 1.1.x catalogs and the early 1.2 Booru search view.
+    // Exact retired keys from older localization catalogs.
     private static bool IsRetiredKey(string key) => key is
         "admission.summary" or "archive.page" or "booru.ui.loadFilter.count" or "booru.ui.loadFilter.empty"
         or "booru.ui.page.resultsPerPage" or "booru.ui.post.rating" or "booru.ui.query.hint" or "detail.board" or "detail.error"
@@ -472,6 +472,8 @@ public static class Texts
         or "reader.sidebar.threadNoMedia" or "readerFind.close" or "settings.reader.pageSize"
         or "settings.reader.pageSize.hint" or "tagging.page.progress.done" or "tagging.page.subtitle"
         or "tags.close"
+        or "startup.splash.hint.toolbars" or "startup.splash.hint.themes" or "startup.splash.hint.dragDrop"
+        or "startup.splash.hint.markDelete" or "startup.splash.hint.whatsNew" or "startup.splash.hint.notifications"
         || key.StartsWith("shell.tagline.quip.", StringComparison.Ordinal) && key["shell.tagline.quip.".Length..] is (
         "accidentalclosetab" or "acmeanvils" or "acmeerror" or "adalovelace" or "allfourpaws" or "almwifi"
         or "alucardpreview" or "alucardtrash" or "archivecomplete" or "archivesit" or "archivetreasure"

@@ -43,6 +43,7 @@ public partial class AboutWindow : Window
     internal const string PhotoCreditName = "Alexander Huxel · Webentwicklung Huxel";
     // Shared donation destination used in AboutWindow and the startup dialog.
     internal const string DonationUrl = "https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ";
+    internal const string ReportIssueUrl = "https://github.com/grassmann-it/MeowChan/issues/new";
 
     public AboutWindow() : this(null) { }
 
@@ -55,6 +56,7 @@ public partial class AboutWindow : Window
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
         _loadLegal = loadLegal ?? (() => Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory)));
         InitializeComponent();
+        ReportIssueLink.Tag = ReportIssueUrl;
         // The frame owns the dialog inset; only the gap below the tab strip belongs to the tabs.
         AboutTabs.Padding = new Thickness(0, WorkspaceMetrics.Space12, 0, 0);
         WindowChrome.Apply(this);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -9,7 +10,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -51,17 +51,17 @@ internal sealed class ProfileCopyWindow : Window
     };
     private readonly Image? _mascot;
     private readonly TextBlock? _versionText;
-    private readonly TrimTipTextBlock? _taglineText;
-    private readonly TrimTipTextBlock? _hintText;
+    private readonly TextBlock? _taglineText;
+    private readonly StackPanel? _releaseHighlights;
     private readonly Button? _supportLink;
+    private readonly Button? _reportBugLink;
+    private IReadOnlyList<string> _releaseHighlightKeys = [];
     private CancellationTokenSource? _running;
     private string? _startupMascotMode;
     private string? _phaseKey;
     private string? _taglineId;
-    private string? _hintKey;
     private long _phaseGeneration;
     private bool _handingOff;
-    private bool _openingSupportLink;
     private bool _closed;
 
     internal ProfileCopyWindow(string title, bool modal = false)
@@ -123,6 +123,7 @@ internal sealed class ProfileCopyWindow : Window
                 Height = MascotSize,
                 Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, WorkspaceMetrics.Space16, 0),
                 IsHitTestVisible = false
             };
             AutomationProperties.SetAutomationId(_mascot, "SplashMascot");
@@ -148,32 +149,41 @@ internal sealed class ProfileCopyWindow : Window
             {
                 Name = "SplashVersion",
                 Classes = { "workspace-meta", "tnum" },
-                TextWrapping = TextWrapping.NoWrap
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetAutomationId(_versionText, "SplashVersion");
+
+            WrapPanel nameAndVersion = new()
+            {
+                ItemSpacing = WorkspaceMetrics.Space12,
+                Children = { wordmark, _versionText }
+            };
+
+            _taglineText = new TextBlock
+            {
+                Name = "SplashTagline",
+                Classes = { "workspace-meta" },
+                FontStyle = FontStyle.Italic,
+                TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.None
+            };
+            AutomationProperties.SetAutomationId(_taglineText, "SplashTagline");
 
             StackPanel identity = new()
             {
                 VerticalAlignment = VerticalAlignment.Center,
                 Spacing = WorkspaceMetrics.Space4,
-                Children = { wordmark, _versionText }
+                Children = { nameAndVersion, _taglineText }
             };
 
-            StackPanel hero = new()
+            Grid hero = new()
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = WorkspaceMetrics.Space16,
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
                 MinHeight = MascotSize,
                 Children = { _mascot, identity }
             };
-
-            _taglineText = new TrimTipTextBlock
-            {
-                Name = "SplashTagline",
-                Classes = { "workspace-meta" },
-                FontStyle = FontStyle.Italic
-            };
-            AutomationProperties.SetAutomationId(_taglineText, "SplashTagline");
+            Grid.SetColumn(identity, 1);
 
             Border progressCard = new()
             {
@@ -186,36 +196,29 @@ internal sealed class ProfileCopyWindow : Window
                 }
             };
 
-            _hintText = new TrimTipTextBlock
+            _releaseHighlights = new StackPanel
             {
-                Name = "SplashHint",
-                Classes = { "workspace-meta" }
+                Name = "SplashReleaseHighlights",
+                Spacing = WorkspaceMetrics.Space4,
+                IsVisible = false
             };
-            AutomationProperties.SetAutomationId(_hintText, "SplashHint");
+            AutomationProperties.SetAutomationId(_releaseHighlights, "SplashReleaseHighlights");
 
-            _supportLink = new Button
+            _supportLink = BuildSplashLink("SplashSupportLink", AboutWindow.DonationUrl);
+            _reportBugLink = BuildSplashLink("SplashReportBugLink", AboutWindow.ReportIssueUrl);
+            WrapPanel links = new()
             {
-                Name = "SplashSupportLink",
-                Classes = { "link" },
-                Tag = AboutWindow.DonationUrl,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(0, 2),
-                MinHeight = 0
+                ItemSpacing = WorkspaceMetrics.Space16,
+                Children = { _supportLink, _reportBugLink }
             };
-            _supportLink[!Button.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
-            AutomationProperties.SetAutomationId(_supportLink, "SplashSupportLink");
-            ToolTip.SetTip(_supportLink, AboutWindow.DonationUrl);
-            AutomationProperties.SetHelpText(_supportLink, AboutWindow.DonationUrl);
-            _supportLink.Click += OnSupportLinkClick;
 
             StackPanel splashBody = new()
             {
                 Spacing = WorkspaceMetrics.Space12,
-                Children = { hero, _taglineText, progressCard, _hintText }
+                Children = { hero, progressCard, _releaseHighlights }
             };
 
-            Grid dialogFrame = DialogFrame.Build(null, DialogFrame.Body(splashBody), DialogFooter.Build(_cancel, status: _supportLink));
+            Grid dialogFrame = DialogFrame.Build(null, DialogFrame.Body(splashBody), DialogFooter.Build(_cancel, status: links));
             framedContent = new Border
             {
                 Name = "SplashAccentFrame",
@@ -240,11 +243,12 @@ internal sealed class ProfileCopyWindow : Window
         DialogEscape.Attach(this);
         RefreshLocalizedTexts();
         Texts.Changed += OnTextsChanged;
-        Opened += (_, _) =>
+        Opened += async (_, _) =>
         {
             if (_closed) return;
             if (_isSplash) ApplyMascot(ActualThemeVariant);
             if (_cancel.IsEnabled) _cancel.Focus();
+            if (_releaseHighlights != null) await LoadReleaseHighlightsAsync();
         };
         _cancel.Click += (_, _) => Close();
         Closed += (_, _) =>
@@ -388,31 +392,74 @@ internal sealed class ProfileCopyWindow : Window
             _taglineText.Text = tagline;
             _taglineText.IsVisible = !string.IsNullOrWhiteSpace(tagline);
         }
-        if (_hintText != null)
-        {
-            _hintKey ??= StartupSplashPresentation.PickHintKey(_random);
-            string hint = Texts.T(_hintKey);
-            _hintText.Text = hint;
-            _hintText.IsVisible = !string.IsNullOrWhiteSpace(hint);
-        }
-        if (_supportLink != null)
-        {
-            string supportLabel = Texts.T("startup.splash.support");
-            _supportLink.Content = supportLabel;
-            AutomationProperties.SetName(_supportLink, supportLabel);
-        }
+        RefreshReleaseHighlights();
+        if (_supportLink != null) LocalizeSplashLink(_supportLink, "startup.splash.support");
+        if (_reportBugLink != null) LocalizeSplashLink(_reportBugLink, "startup.splash.reportBug");
     }
 
-    private async void OnSupportLinkClick(object? sender, RoutedEventArgs e)
+    private async Task LoadReleaseHighlightsAsync()
     {
-        if (_closed || _openingSupportLink) return;
-        _openingSupportLink = true;
-        try { await _openLink(AboutWindow.DonationUrl); }
-        catch (Exception error)
+        // The splash and profile startup can proceed while the bundled notes are read.
+        try
         {
-            Log.Warning(error, "Could not open startup support link.");
+            IReadOnlyList<string> keys = await Task.Run(StartupSplashPresentation.ReadReleaseHighlightKeys);
+            if (_closed) return;
+            _releaseHighlightKeys = keys;
+            RefreshReleaseHighlights();
         }
-        finally { _openingSupportLink = false; }
+        catch (IOException error) { Log.Warning(error, "Could not read the bundled startup release highlights."); }
+    }
+
+    private void RefreshReleaseHighlights()
+    {
+        if (_releaseHighlights == null || _releaseHighlightKeys.Count == 0) return;
+        TextBlock heading = new()
+        {
+            Text = Texts.T("startup.splash.whatsNew", StartupSplashPresentation.HighlightVersion),
+            Classes = { "workspace-meta" },
+            FontWeight = FontWeight.SemiBold
+        };
+        AutomationProperties.SetHeadingLevel(heading, 2);
+        _releaseHighlights.Children.Clear();
+        _releaseHighlights.Children.Add(heading);
+        foreach (string key in _releaseHighlightKeys)
+            _releaseHighlights.Children.Add(new TextBlock { Text = "• " + Texts.T(key), Classes = { "workspace-meta" } });
+        _releaseHighlights.IsVisible = true;
+    }
+
+    private Button BuildSplashLink(string name, string url)
+    {
+        Button link = new()
+        {
+            Name = name,
+            Classes = { "link" },
+            Tag = url,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(0, 2),
+            MinHeight = 0
+        };
+        link[!Button.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
+        AutomationProperties.SetAutomationId(link, name);
+        ToolTip.SetTip(link, url);
+        AutomationProperties.SetHelpText(link, url);
+        bool opening = false;
+        link.Click += async (_, _) =>
+        {
+            if (_closed || opening) return;
+            opening = true;
+            try { await _openLink(url); }
+            catch (Exception error) { Log.Warning(error, "Could not open startup link {Url}.", url); }
+            finally { opening = false; }
+        };
+        return link;
+    }
+
+    private static void LocalizeSplashLink(Button link, string key)
+    {
+        string label = Texts.T(key);
+        link.Content = label;
+        AutomationProperties.SetName(link, label);
     }
 
     // The usual progress template ticks on the UI thread, which is also needed to build the shell's XAML.

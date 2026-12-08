@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Avalonia.Styling;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
@@ -19,18 +20,10 @@ internal sealed record StartupAppearance(
         new(null, null, ThemeColorOverrides.Empty, false, Config.MascotModeBuiltin);
 }
 
-/// <summary>Pure selection and formatting rules for the 1.2.0 startup splash dialog.</summary>
+/// <summary>Selection and formatting rules for the 1.2.0 startup splash dialog.</summary>
 internal static class StartupSplashPresentation
 {
-    internal static readonly IReadOnlyList<string> HintKeys = Array.AsReadOnly(new[]
-    {
-        "startup.splash.hint.toolbars",
-        "startup.splash.hint.themes",
-        "startup.splash.hint.dragDrop",
-        "startup.splash.hint.markDelete",
-        "startup.splash.hint.whatsNew",
-        "startup.splash.hint.notifications"
-    });
+    internal const string HighlightVersion = "1.2.0";
 
     internal static string AppVersion(Assembly? assembly = null)
     {
@@ -61,10 +54,16 @@ internal static class StartupSplashPresentation
         return eligible[random.Next(eligible.Length)];
     }
 
-    internal static string PickHintKey(Random random)
+    internal static IReadOnlyList<string> ReadReleaseHighlightKeys()
     {
-        ArgumentNullException.ThrowIfNull(random);
-        return HintKeys[random.Next(HintKeys.Count)];
+        IReadOnlyList<AboutReleaseNoteSection> sections = AboutReleaseNotes.ReadBundled(HighlightVersion) ?? [];
+        HashSet<string> titles = sections.SelectMany(section => section.Entries)
+            .Select(entry => entry.Title)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        return StartupSplashCatalog.Highlights.Where(highlight => titles.Contains(highlight.English))
+            .Select(highlight => highlight.Key)
+            .ToArray();
     }
 
     /// <summary>Clamps a known determinate ratio to [0, 1]; returns null for unknown or non-finite values.</summary>
