@@ -19,11 +19,11 @@ public sealed partial class ActionToolBar
         Popup.IsOpenProperty.Changed.AddClassHandler<Popup>((popup, change) =>
         {
             // Context menus, attached flyouts and cascades all ultimately use a Popup.
-            if (change.NewValue is not true || !popup.IsLightDismissEnabled
-                || popup.PlacementTarget is not { } target || FindActionAnchor(target) is not { } anchor)
-                return;
-            if (!ReferenceEquals(popup, anchor.Toolbar._popup))
-                anchor.Toolbar.HoldPopupAnchor(popup, anchor.Action);
+            if (change.NewValue is not true || popup.Child is ToolTip) return;
+            Control? target = popup.PlacementTarget ?? popup.TemplatedParent as Control ?? popup.Parent as Control;
+            if (target == null || FindActionAnchor(target) is not { } anchor) return;
+            if (ReferenceEquals(popup, anchor.Toolbar._popup)) anchor.Toolbar.DirectHost?.HoldActionFit();
+            else anchor.Toolbar.HoldPopupAnchor(popup, anchor.Action);
         });
         Button.IsPressedProperty.Changed.AddClassHandler<Button>((button, change) =>
         {
@@ -46,6 +46,7 @@ public sealed partial class ActionToolBar
             if (control.TemplatedParent is ActionToolBar toolbar && ReferenceEquals(control, toolbar.More))
                 return (toolbar, control);
             // A cascaded submenu lives in a separate popup tree. Its parent More popup already holds the projection.
+            if (control is ActionToolBar bar && ReferenceEquals(control, target)) return (bar, control);
             if (control is ActionToolBar or TopLevel) break;
         }
         return null;
@@ -53,6 +54,7 @@ public sealed partial class ActionToolBar
 
     private void HoldPopupAnchor(Popup popup, Control action)
     {
+        DirectHost?.HoldActionFit();
         if (!_openActionPopups.TryAdd(popup, action)) return;
         popup.Closed += OnActionPopupClosed;
     }
@@ -74,7 +76,14 @@ public sealed partial class ActionToolBar
     internal bool HoldsActionProjection => _popup?.IsOpen == true
         || (_pressedFlyoutAction is { IsEffectivelyVisible: true, IsPressed: true } button
             && FindActionAnchor(button) is { } pressed && !IsOmitted(pressed.Action))
-        || _openActionPopups.Values.Any(action => action.IsEffectivelyVisible && !IsOmitted(action));
+        || _openActionPopups.Keys.Any(popup => popup.IsOpen);
+
+    private void CloseActionPopups()
+    {
+        _pressedFlyoutAction = null;
+        if (_popup != null) _popup.IsOpen = false;
+        foreach (Popup popup in _openActionPopups.Keys.ToArray()) popup.IsOpen = false;
+    }
 
     private bool HasPopupAtMore => _openActionPopups.Any(entry => entry.Key.IsOpen && ReferenceEquals(entry.Value, More));
 

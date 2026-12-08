@@ -280,6 +280,20 @@ public sealed partial class MediaPage
     private void UpdateMore(Button more, List<Control> items)
     {
         more.IsVisible = items.Count > 0;
+        if (items is [Button single] && WorkViewElement.GetId(single) is { } id
+            && !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id)
+            && (ReferenceEquals(more, _selMore) || WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, _workView))))
+        {
+            string? command = SelectionOrPageCommand(single, WorkViewPolicy.Get(id));
+            string? action = AutomationProperties.GetName(single) ?? single.Content as string;
+            if (!string.IsNullOrEmpty(action))
+            {
+                string icon = OverflowIconOf(single) ?? (command != null ? CommandCatalog.Get(command).Icon : WorkspaceIcons.ChevronDown);
+                WorkViewMoreSurface.ApplyActionIcon(more, icon, action, ToolTip.GetTip(single) as string);
+                AutomationProperties.SetHelpText(more, action);
+                return;
+            }
+        }
         string label = more == _selMore ? Texts.T("media.selection.menu") : Texts.T("workview.pageActions", _mediaTitleBar.PageName);
         string name = items.Count > 0 ? label + " · " + Texts.Count("workview.moreCount", items.Count) : label;
         WorkViewMoreSurface.Apply(more, name);

@@ -1235,6 +1235,10 @@ public sealed class DownloadsBooruWatcherTests
                 await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(CheckButton()), problem), "watcher approval tooltip");
                 Assert.Equal(Texts.T("downloads.watcher.account"),
                     CardButton(BooruWorkbenchView.WatcherAccountPrefix).Content);
+                Assert.True(CardButton(BooruWorkbenchView.WatcherAccountPrefix).IsEffectivelyVisible);
+                ContextMenu overflow = OpenBooruWatcherCardMenu(page, watcherId);
+                Assert.DoesNotContain(overflow.Items.OfType<MenuItem>(), item => Equals(item.Tag, "booru.accounts.title"));
+                overflow.Close();
                 Assert.False(CheckButton().IsEffectivelyEnabled);
                 Assert.Equal(blocked, CardStatus());
                 TextBlock banner = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "BooruWatcherSessionPause");

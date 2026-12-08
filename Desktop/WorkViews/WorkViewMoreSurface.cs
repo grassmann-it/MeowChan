@@ -58,10 +58,24 @@ public static class WorkViewMoreSurface
         {
             more.ContentTemplate = null;
             WorkspaceIcons.MakeSquare(more, WorkspaceIcons.More, name, Texts.T("workview.more"));
+            IconButtons.Record(more, WorkspaceIcons.More);
         }
         more.Classes.Set("danger", false);
         AutomationProperties.SetName(more, name);
         ToolTip.SetTip(more, Texts.T("workview.more"));
+    }
+
+    internal static void ApplyActionIcon(Button button, string icon, string label, string? tooltip = null)
+    {
+        if (MenuIcons.KeyOf(button.Content as Control) != icon)
+        {
+            Control glyph = CommandBindings.IconFromKey(icon, deferMask: true);
+            glyph.MinWidth = glyph.MinHeight = WorkspaceMetrics.IconNormal;
+            button.Content = glyph;
+        }
+        IconButtons.Record(button, icon);
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, tooltip ?? label);
     }
 
     internal static void Configure(Button more, IReadOnlyList<Entry> entries)

@@ -24,6 +24,8 @@ public sealed partial class ActionToolBar
     private ToolbarLayout _labelLayout = ToolbarLayout.Default;
     private int _customizationRevision;
     private ToolbarSpacePlan? _spacePlan;
+    private ToolbarSpacePlan? _appliedSpacePlan;
+    private bool _resetSpaceStep;
     private (long Revision, double MoreWidth)? _spacePlanKey;
 
     internal readonly record struct ActionWidth(double Text, double Icon, bool Adaptive);
@@ -32,9 +34,10 @@ public sealed partial class ActionToolBar
     internal bool UsesLabelPlan => _labelPlan != null;
     internal int SpaceStep { get; private set; }
     internal double LabelDecisionWidth { get; set; } = double.PositiveInfinity;
-    internal IReadOnlyList<ToolbarSpaceStep> Steps => _spacePlan?.Steps ?? Array.Empty<ToolbarSpaceStep>();
-    internal IReadOnlyList<double> StepNeeds => _spacePlan?.Needs ?? Array.Empty<double>();
+    internal IReadOnlyList<ToolbarSpaceStep> Steps => _appliedSpacePlan?.Steps ?? Array.Empty<ToolbarSpaceStep>();
+    internal IReadOnlyList<double> StepNeeds => _appliedSpacePlan?.Needs ?? Array.Empty<double>();
     internal long LayoutRevision { get; private set; }
+    internal long ActionInputsRevision { get; private set; }
 
     internal void UseLabelPlan(ToolbarLabelPlan plan)
     {
@@ -50,7 +53,11 @@ public sealed partial class ActionToolBar
         if (ReferenceEquals(_labelLayout, layout) && _customizationRevision == revision) return false;
         _labelLayout = layout;
         _customizationRevision = revision;
-        if (UsesLabelPlan) InvalidateActionFit();
+        if (UsesLabelPlan)
+        {
+            ActionInputsRevision++;
+            InvalidateActionFit();
+        }
         else InvalidateLabelItems();
         return true;
     }
@@ -59,12 +66,21 @@ public sealed partial class ActionToolBar
     {
         _legacyLabelItems = null;
         _spacePlan = null;
+        _resetSpaceStep = true;
         InvalidateLabelWidths();
     }
 
     internal void InvalidateLabelWidths()
     {
         if (MeasuringActions) return;
+        ActionInputsRevision++;
+        InvalidateActionMetrics();
+    }
+
+    internal void InvalidateActionMetrics()
+    {
+        if (MeasuringActions) return;
+        // A style or focus change can invalidate the measurements without changing the offered actions.
         _actionWidths = null;
         InvalidateActionFit();
     }
@@ -141,7 +157,6 @@ public sealed partial class ActionToolBar
                 labelClass, rank, widths[i].Adaptive ? _labelLayout.LabelFor(id) : ToolbarItemLabel.Icon, choice?.Pinned == true);
         }
         ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap);
-        if (_spacePlan == null || !_spacePlan.Steps.SequenceEqual(plan.Steps)) SpaceStep = plan.Steps.Count;
         _spacePlan = plan;
         _spacePlanKey = key;
         return plan;
@@ -150,7 +165,12 @@ public sealed partial class ActionToolBar
     internal void ApplySpaceLabels(ToolbarSpacePlan plan, double width, bool[] shown, bool[] labelled,
         bool[] returning, double reentryMargin)
     {
-        SpaceStep = plan.Resolve(width, SpaceStep);
+        // Header width probes may build a plan, but only a fit can advance the applied step.
+        int previous = !_resetSpaceStep && _appliedSpacePlan is { } applied && applied.Steps.SequenceEqual(plan.Steps)
+            ? SpaceStep : plan.Steps.Count;
+        SpaceStep = plan.Resolve(width, previous);
+        _appliedSpacePlan = plan;
+        _resetSpaceStep = false;
         plan.Project(SpaceStep, width, shown, labelled, returning, reentryMargin);
         for (int i = 0; i < GeneratedItems.Length; i++)
         {
@@ -221,6 +241,15 @@ public sealed partial class ActionToolBar
 
     internal static double FittedActionWidth(Control item, ActionWidth width) =>
         IsCompactLabel(item) ? width.Icon : width.Text;
+
+    internal bool CanCompactSingleAction(Control item, ActionWidth width) => width.Adaptive
+        && _labelLayout.LabelFor(WorkViewElement.GetId(item)) != ToolbarItemLabel.Text;
+
+    internal static void CompactSingleAction(Control item)
+    {
+        item.Classes.Set(CompactLabelClass, true);
+        ToolbarBarPresenter.UpdateIconOnlyName(item, true);
+    }
 
     // Record the mounted variant and let the dispatcher coalesce a new fit.
     internal bool RecordInlineActionWidths(bool includeNarrower)

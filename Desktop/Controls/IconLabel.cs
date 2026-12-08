@@ -96,7 +96,11 @@ internal class IconLabel : Panel
     {
         if (!IsTextMetricProperty(change.Property) && change.Property != TextBlock.PaddingProperty) return;
         _naturalTextSize = null;
-        this.FindLogicalAncestorOfType<ActionToolBar>()?.InvalidateLabelWidths();
+        if (this.FindLogicalAncestorOfType<ActionToolBar>() is { } bar)
+        {
+            if (change.Property == TextBlock.TextProperty) bar.InvalidateLabelWidths();
+            else bar.InvalidateActionMetrics();
+        }
         if (!_fitHostUpdateQueued
             && this.GetVisualAncestors().FirstOrDefault(ancestor => ancestor is ILabelFitHost) is Layoutable host)
         {

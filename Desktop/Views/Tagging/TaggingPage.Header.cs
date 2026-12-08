@@ -242,8 +242,20 @@ public sealed partial class TaggingPage
         string name = _selectionMenuAllowed ? SelectionMenuName(SelectedCount)
             : Texts.T("tagging.page.title") + " · " + ActionToolBar.OverflowAccessibleName(QueueOverflowCount);
         AutomationProperties.SetAutomationId(_selMore, _selectionMenuAllowed ? "tagging.selection.more" : "tagging.actions.more");
-        ToolTip.SetTip(_selMore, name);
-        AutomationProperties.SetName(_selMore, name);
+        if (!_selectionMenuAllowed && QueueOverflowCount == 1
+            && QueueActions.FirstOrDefault(IsQueueOverflowed) is { } single
+            && WorkViewElement.GetId(single) is { } id && !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id)
+            && (IconButtons.KeyOf(single) ?? MenuIcons.KeyOf((single.Content as IconLabel)?.Icon)) is { } icon
+            && AutomationProperties.GetName(single) is { } label)
+        {
+            name = label;
+            WorkViewMoreSurface.ApplyActionIcon(_selMore, icon, name, ToolTip.GetTip(single) as string);
+        }
+        else
+        {
+            WorkViewMoreSurface.Apply(_selMore, name);
+            ToolTip.SetTip(_selMore, name);
+        }
         AutomationProperties.SetHelpText(_selMore, name);
     }
 }

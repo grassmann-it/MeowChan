@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Controls;
@@ -47,6 +48,20 @@ internal static class InspectorPreviewActions
         AutomationProperties.SetName(button, label);
         ToolTip.SetShowOnDisabled(button, true);
         ToolTip.SetTip(button, unavailable ?? label);
+    }
+
+    internal static InspectorPreviewAction? SingleSecondary(bool canCopy, bool hasFile) =>
+        canCopy == hasFile ? null : canCopy ? InspectorPreviewAction.CopyLink : InspectorPreviewAction.ShowFile;
+
+    internal static void PresentSecondary(Button button, InspectorPreviewAction? single)
+    {
+        if (single is { } action)
+        {
+            var (command, text) = Describe(action);
+            WorkViewMoreSurface.ApplyActionIcon(button, CommandCatalog.Get(command).Icon, Texts.T(text));
+            AutomationProperties.SetItemStatus(button, string.Empty);
+        }
+        else WorkViewMoreSurface.ApplyActionIcon(button, "more-horizontal", Texts.T("detail.moreActions"));
     }
 
     internal static ContextMenu MediaMenu(GalleryEntry entry, Control origin, Func<bool> current,

@@ -24,6 +24,7 @@ internal sealed partial class BooruWorkbenchView
     private bool _workViewRegistered;
     private ContextMenuHost _pageMenu = null!;
     private bool _catalogUsageRevealed;
+    private bool _catalogUsageOnHeader;
 
     internal WorkView CurrentWorkView => _workView;
 
@@ -55,8 +56,13 @@ internal sealed partial class BooruWorkbenchView
         WorkViewElement.SetId(_storageHost, "booru.catalog.usage");
         PopupToggle.Prepare(_more);
         _more.Focusable = true;
-        _pageMenu = new ContextMenuHost(_more, BuildPageMenu, toggle: true, placement: PlacementMode.BottomEdgeAlignedRight);
-        _more.Click += (_, _) => _pageMenu.Activate();
+        _pageMenu = new ContextMenuHost(_more, () => _catalogUsageOnHeader ? null : BuildPageMenu(),
+            toggle: true, placement: PlacementMode.BottomEdgeAlignedRight);
+        _more.Click += (_, _) =>
+        {
+            if (_catalogUsageOnHeader) ToggleCatalogUsage();
+            else _pageMenu.Activate();
+        };
         AutomationProperties.SetAutomationId(_contentRules, _contentRules.Name);
         _contentRules.Click += (_, _) =>
         {
@@ -123,10 +129,23 @@ internal sealed partial class BooruWorkbenchView
         _refreshSidebarActions?.Invoke();
         _contentRules.IsVisible = _model.Services.Content is not null && EditContent is not null;
         IconButtons.Apply(_contentRules, "shield", Texts.T("booru.content.title"));
-        int actions = BuildPageMenu()?.ToModel().Entries.Count(entry => entry.Invoke != null || entry.Children is { Count: > 0 }) ?? 0;
-        _more.IsVisible = actions > 0;
-        WorkViewMoreSurface.Apply(_more, ActionToolBar.OverflowAccessibleName(actions));
-        if (actions == 0) _pageMenu.Close();
+        ContextMenuEntry[] actions = BuildPageMenu()?.ToModel().Entries
+            .Where(entry => entry.Invoke != null || entry.Children is { Count: > 0 }).ToArray() ?? [];
+        _more.IsVisible = actions.Length > 0;
+        bool wasDirect = _catalogUsageOnHeader;
+        _catalogUsageOnHeader = actions is [{ Id: "booru.catalog.usage" }];
+        if (_catalogUsageOnHeader)
+        {
+            _pageMenu.Close();
+            WorkViewMoreSurface.ApplyActionIcon(_more, "info", actions[0].Label);
+            AutomationProperties.SetItemStatus(_more, Texts.T(_catalogUsageRevealed ? "shortcuts.group.expanded" : "shortcuts.group.collapsed"));
+        }
+        else
+        {
+            WorkViewMoreSurface.Apply(_more, ActionToolBar.OverflowAccessibleName(actions.Length));
+            if (wasDirect) PopupToggle.Present(_more, false);
+            if (actions.Length == 0) _pageMenu.Close();
+        }
     }
 
     private void DismissActionMenus()

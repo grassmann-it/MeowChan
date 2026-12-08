@@ -60,7 +60,7 @@ public partial class ArchivePage
         ReaderSidebarToggles.ShowLabels = false;
         foreach (Control segment in ReaderSidebarToggles.Children) segment.PropertyChanged += (_, e) =>
         {
-            if (ActionToolBar.IsActionSizeProperty(e.Property)) ReaderToolbar.InvalidateLabelWidths();
+            if (ActionToolBar.IsActionSizeProperty(e.Property)) ReaderToolbar.InvalidateActionMetrics();
         };
         ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
     }

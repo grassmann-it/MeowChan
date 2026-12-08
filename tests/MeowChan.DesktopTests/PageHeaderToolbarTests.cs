@@ -454,7 +454,7 @@ public sealed class PageHeaderToolbarTests
     [InlineData(800)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public void StatusKeepsItsSegmentsAtTheStartAndOneMoreAtTheEnd(double width) => BooruComponentDispatcher.Run(() =>
+    public void StatusKeepsItsSegmentsAtTheStartAndCopiesTheSummaryDirectlyAtTheEnd(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         StatusPage page = new();
@@ -487,17 +487,16 @@ public sealed class PageHeaderToolbarTests
                 }
             }
             Assert.Equal(0, page.Segments.SelectedIndex);
-            Assert.Contains(Texts.T("nav.status"), AutomationProperties.GetName(more));
+            Assert.Equal(Texts.T("status.copySummary"), AutomationProperties.GetName(more));
             Assert.True(more.Focusable && more.IsTabStop);
             Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.status"));
             Assert.Equal(StatusPage.ComposeStrip(0, 0, 0, null), AutomationProperties.GetHelpText(more));
             Assert.Contains(page.StripText, Assert.IsType<string>(ToolTip.GetTip(more)));
             page.ApplyCounts(12, 812, 3);
             Assert.Equal(StatusPage.ComposeStrip(12, 812, 3, null), AutomationProperties.GetHelpText(more));
-            MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
-            MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>());
-            Assert.Equal(Texts.T("status.copySummary"), copy.Header);
-            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Null(more.Flyout);
+            Assert.Equal("copy", IconButtons.KeyOf(more));
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(page.StripText, copied);
         }
         finally { window.Close(); page.EndLifetime(); }

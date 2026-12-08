@@ -32,7 +32,13 @@ public partial class MainWindow
         ContextMenuHost? menu = null;
         _inspectorSplitMore.AttachedToVisualTree += (_, _) =>
             menu = ContextMenuHost.Install(_inspectorSplitMore, BuildInspectorSplitMoreMenu, toggle: true);
-        _inspectorSplitMore.Click += (_, e) => { e.Handled = true; menu?.Activate(); };
+        _inspectorSplitMore.Click += (_, e) =>
+        {
+            e.Handled = true;
+            if (_inspectorSplitActionEntry is not { Post: { } post } entry || !InspectorSplitActionIsCurrent(entry)) return;
+            if (InspectorPostLink(post.PostId) != null) menu?.Activate();
+            else InvokeInspectorSplitAction(InspectorPreviewAction.ShowFile);
+        };
         // Label priority follows child order (K1 Reader, K2 Gallery, K3 Queue, More icon only). See minireader-actions-opus-2026-12-07.md §1.3.
         _inspectorSplitActions = new ActionLabelRow
         {
@@ -60,13 +66,15 @@ public partial class MainWindow
         _inspectorSplitActionEntry = entry;
         _inspectorSplitActions.IsVisible = entry != null;
         InspectorSplitMedia.Open.IsVisible = entry == null;
-        if (entry == null) return;
+        if (entry?.Post is not { } currentPost) return;
         string? blocked = TagQueueActions.BlockedReason(entry);
         _inspectorSplitQueue.IsEnabled = blocked == null;
         InspectorPreviewActions.Localize(_inspectorSplitRead, InspectorPreviewAction.Reader);
         InspectorPreviewActions.Localize(_inspectorSplitGallery, InspectorPreviewAction.Gallery);
         InspectorPreviewActions.Localize(_inspectorSplitQueue, InspectorPreviewAction.Queue, blocked);
-        IconButtons.Apply(_inspectorSplitMore, "more-horizontal", Texts.T("detail.moreActions"));
+        bool canCopy = InspectorPostLink(currentPost.PostId) != null;
+        if (!canCopy) _inspectorSplitMore.ContextMenu?.Close();
+        InspectorPreviewActions.PresentSecondary(_inspectorSplitMore, InspectorPreviewActions.SingleSecondary(canCopy, hasFile: true));
     }
 
     private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => ReferenceEquals(entry, _inspectorSplitActionEntry)
@@ -75,7 +83,8 @@ public partial class MainWindow
     private ContextMenuBuilder? BuildInspectorSplitMoreMenu()
     {
         if (_inspectorSplitActionEntry is not { Post: { } post } entry || !InspectorSplitActionIsCurrent(entry)) return null;
-        return InspectorPreviewActions.Menu(primary: false, hasPost: true, InspectorPostLink(post.PostId) != null,
+        if (InspectorPostLink(post.PostId) == null) return null;
+        return InspectorPreviewActions.Menu(primary: false, hasPost: true, canCopy: true,
             entry, InvokeInspectorSplitAction, () => InspectorSplitActionIsCurrent(entry));
     }
 

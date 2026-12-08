@@ -1050,7 +1050,16 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _queue = InspectorPreviewActions.Button("RecentPostQueue", InspectorPreviewAction.Queue,
                 () => InvokeAction(InspectorPreviewAction.Queue));
             _moreMenu = new ContextMenuHost(_more, BuildMoreMenu, toggle: true);
-            _more.Click += (_, e) => { e.Handled = true; _moreMenu.Activate(); };
+            _more.Click += (_, e) =>
+            {
+                e.Handled = true;
+                if (DataContext is not InspectorRecentPost post || Item is not { } item || !_owner.IsPostExpanded(post.Id)) return;
+                GalleryEntry? entry = ActionEntry(post);
+                bool canCopy = _owner.CanCopyPostLink?.Invoke(post.Id) == true;
+                if (InspectorPreviewActions.SingleSecondary(canCopy, entry != null) is { } action)
+                    _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
+                else _moreMenu.Activate();
+            };
             // Label priority follows child order (K1 Reader, K2 Gallery, K3 Queue, More icon only). See minireader-actions-opus-2026-12-07.md §1.3.
             _actions = new()
             {
@@ -1279,7 +1288,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 _actionsLanguage = Texts.Language;
                 InspectorPreviewActions.Localize(_read, InspectorPreviewAction.Reader);
                 InspectorPreviewActions.Localize(_gallery, InspectorPreviewAction.Gallery);
-                IconButtons.Apply(_more, "more-horizontal", Texts.T("detail.moreActions"));
             }
             // The split pane carries these same actions under the reply's preview.
             _actions.IsVisible = !_owner.SplitMode || _owner.IsOpeningPost(post.Id)
@@ -1294,8 +1302,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
             string? blocked = entry == null ? null : TagQueueActions.BlockedReason(entry);
             _queue.IsEnabled = blocked == null;
             InspectorPreviewActions.Localize(_queue, InspectorPreviewAction.Queue, blocked);
-            _more.IsVisible = entry != null || _owner.CanCopyPostLink?.Invoke(post.Id) == true;
-            if (!_more.IsVisible) _moreMenu.Close();
+            bool canCopy = _owner.CanCopyPostLink?.Invoke(post.Id) == true;
+            _more.IsVisible = entry != null || canCopy;
+            InspectorPreviewAction? single = InspectorPreviewActions.SingleSecondary(canCopy, entry != null);
+            if (!_more.IsVisible || single != null) _moreMenu.Close();
+            if (_more.IsVisible) InspectorPreviewActions.PresentSecondary(_more, single);
         }
 
         private void InvokeAction(InspectorPreviewAction action)
@@ -1308,7 +1319,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             if (DataContext is not InspectorRecentPost post || Item is not { } item) return null;
             GalleryEntry? entry = ActionEntry(post);
-            return InspectorPreviewActions.Menu(primary: false, hasPost: true, _owner.CanCopyPostLink?.Invoke(post.Id) == true,
+            if (entry == null || _owner.CanCopyPostLink?.Invoke(post.Id) != true) return null;
+            return InspectorPreviewActions.Menu(primary: false, hasPost: true, canCopy: true,
                 entry, action => _owner.ActionRequested?.Invoke(action, post.Id, entry, item),
                 () => ReferenceEquals(DataContext, post) && _owner.IsPostExpanded(post.Id)
                     && (entry == null || ActionEntry(post)?.EntryKey == entry.EntryKey));

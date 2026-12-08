@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -88,9 +89,12 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 ActionToolBar bar = Find<ActionToolBar>(archive, "ReaderToolbar");
                 StackPanel header = Find<StackPanel>(archive, "ReaderHeaderRows");
                 Button copy = Find<Button>(archive, "ReaderCopyPostLink");
+                Button postLink = Find<Button>(archive, "ArchivePostLinkOpen");
                 Button archiveMenu = Find<Button>(archive, "ArchiveReaderPageMenu");
+                Assert.Equal("post.copy-link", CommandBindings.ActionId(copy));
+                Assert.Equal("archive.post-link", CommandBindings.ActionId(postLink));
                 output.WriteLine(TableHeader);
-                foreach (int width in new[] { 1280, 940, 760, 940, 1280 })
+                foreach (int width in new[] { 1280, 1366, 1500, 1920, 940, 760, 940, 1280 })
                 {
                     BooruReviewTestPlatform.Resize(window, width);
                     Layout(window, $"embedded reader (en): resize {width} DIP");
@@ -112,8 +116,26 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
                         item => Assert.NotEqual(direct.Contains(item), bar.IsInOverflow(item)));
 
-                    Assert.True(bar.IsInOverflow(copy), "Copy post link must remain available under More.");
-                    if (width is 760 or 940) Assert.True(bar.IsInOverflow(archiveMenu));
+                    if (width == 1920)
+                    {
+                        Assert.Contains(copy, direct);
+                        if (entries.Length == 1)
+                        {
+                            Assert.True(bar.IsInOverflow(archiveMenu));
+                            Assert.True(ActionToolBar.IsExplicitMenuAction(archiveMenu));
+                        }
+                    }
+                    string[] commands = direct.Concat(entries).Select(CommandBindings.ActionId).OfType<string>().ToArray();
+                    Assert.Single(commands, id => id == "post.copy-link");
+                    Assert.Single(commands, id => id == "archive.post-link");
+                    Assert.Equal(commands.Length, commands.Distinct(StringComparer.Ordinal).Count());
+                    var nestedCommands = archive.BuildArchivePageMenu()!.Items.OfType<MenuItem>().Select(item => item.Tag);
+                    Assert.DoesNotContain("archive.post-link", nestedCommands);
+                    Assert.DoesNotContain("post.copy-link", nestedCommands);
+                    if (width is 760 or 940)
+                    {
+                        Assert.True(bar.IsInOverflow(archiveMenu));
+                    }
 
                     Assert.All(direct.Append(more).Where(item => item.IsEffectivelyVisible), item =>
                     {
@@ -126,16 +148,45 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     if (more.IsEffectivelyVisible)
                     {
                         Popup popup = Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>().Single();
+                        var buttons = ButtonPositions();
+                        var labels = Labels();
+                        int step = bar.SpaceStep;
+                        int fits = inline.FitPassCount;
+                        if (width == 1500) Assert.NotEmpty(labels);
                         ContextGestures.Click(more);
                         try
                         {
                             Assert.True(popup.IsOpen);
-                            Assert.Equal(direct, inline.Children.Where(item => item.IsEffectivelyVisible));
+                            AssertProjection();
                             Assert.Equal(entries, menu.Children.Where(item => item.IsEffectivelyVisible));
                             Assert.All(entries, item => Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, item.Name));
                             CheckClips("Posts · Werkzeugleistenmenü offen");
                         }
                         finally { more.IsChecked = false; }
+                        ContextGestures.Settle(window);
+                        Assert.False(popup.IsOpen);
+                        AssertProjection();
+
+                        (Control Control, Rect Bounds)[] ButtonPositions() => inline.Children
+                            .Append(more).Where(item => item.IsEffectivelyVisible)
+                            .Select(item => (item, BoundsInWindow(item))).ToArray();
+
+                        (TextBlock Label, string? Text, Rect Bounds)[] Labels() => inline.Children
+                            .SelectMany(item => item.GetVisualDescendants().OfType<TextBlock>())
+                            .Where(label => label.IsEffectivelyVisible && label.Opacity > 0 && label.Bounds.Width > 0)
+                            .Select(label => (label, label.Text, BoundsInWindow(label))).ToArray();
+
+                        Rect BoundsInWindow(Control item) =>
+                            new(Assert.IsType<Point>(item.TranslatePoint(default, window)), item.Bounds.Size);
+
+                        void AssertProjection()
+                        {
+                            Assert.Equal(step, bar.SpaceStep);
+                            Assert.Equal(fits, inline.FitPassCount);
+                            Assert.Equal(entries, menu.Children.Where(item => item.IsVisible));
+                            Assert.Equal(buttons, ButtonPositions());
+                            Assert.Equal(labels, Labels());
+                        }
                     }
 
                     void CheckClips(string state)
@@ -511,6 +562,19 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): inspecting {page} · {state}");
             Assert.Equal(width, window.ClientSize.Width, precision: 1);
             Assert.Equal(language, Texts.Language);
+            if (width >= 1920)
+            {
+                foreach (ActionToolBar bar in window.GetVisualDescendants().OfType<ActionToolBar>().Where(bar => bar.IsEffectivelyVisible))
+                {
+                    Control[] offered = bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)).ToArray();
+                    Control[] parked = offered.Where(bar.IsInOverflow).ToArray();
+                    Assert.All(offered, item => Assert.NotEqual(bar.DirectHost!.Children.Contains(item), bar.IsInOverflow(item)));
+                    if (parked is [Control single] && WorkspaceIcons.KeyOf(bar.More?.Content) == WorkspaceIcons.More)
+                        Assert.True(ActionToolBar.IsExplicitMenuAction(single), $"{bar.Name}: {single.Name} is alone under More.");
+                    string[] inlineIds = offered.Except(parked).Select(CommandBindings.ActionId).OfType<string>().ToArray();
+                    Assert.DoesNotContain(parked.Select(CommandBindings.ActionId).OfType<string>(), inlineIds.Contains);
+                }
+            }
             int before = findings.Count;
             VisualClipGuard.Inspect(window, finding =>
             {
