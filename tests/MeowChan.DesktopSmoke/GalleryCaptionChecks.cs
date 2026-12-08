@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -13,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Theming;
 using Texts = MeowChan.Desktop.Localization.Texts;
 
 namespace MeowChan.DesktopSmoke;
@@ -245,6 +247,7 @@ internal static class GalleryCaptionChecks
     {
         ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
         bool originalContext = viewer.CaptureState().ContextOpen;
+        bool selectorChecked = false;
         Dictionary<string, Color>? firstLight = null, previous = null;
         try
         {
@@ -311,16 +314,18 @@ internal static class GalleryCaptionChecks
                 if (current.Key != held.Key || current.PostId != held.PostId || current.AttachmentPosition != held.AttachmentPosition
                     || current.ManualZoom != held.ManualZoom || !current.ContextOpen)
                     throw new InvalidOperationException("Live theme change lost the gallery asset, zoom mode or context.");
-                ComboBox? selector = viewer.GetGalleryVisualDescendants().OfType<ComboBox>().SingleOrDefault(control => control.Name == "GalleryPostAssociation");
-                if (expectedAssociations is int count && selector?.ItemCount != count)
-                    throw new InvalidOperationException($"The gallery post selector must contain {count} associations.");
-                if (selector != null)
-                    await CheckContextSelectorAsync(window, viewer, variant);
+                if (expectedAssociations != null || ContextSelector(viewer) != null)
+                {
+                    await CheckContextSelectorAsync(window, viewer, variant, expectedAssociations);
+                    selectorChecked = true;
+                }
                 Console.WriteLine("SMOKE gallery live theme: " + JsonSerializer.Serialize(new
                 { theme = variant.ToString(), colors = colors.ToDictionary(pair => pair.Key, pair => pair.Value.ToString()), asset = current.Key?.ToString() }));
                 Program.CaptureWindow(window, "smoke-gallery-live-theme-" + (previous == null ? "first-" : "return-") + variant.ToString().ToLowerInvariant() + ".png");
                 previous = colors;
             }
+            if (selectorChecked)
+                await CheckHighContrastSelectorAsync(window, viewer, expectedAssociations);
         }
         finally
         {
@@ -333,48 +338,147 @@ internal static class GalleryCaptionChecks
     private static Color Solid(IBrush? brush) => brush is ISolidColorBrush solid
         ? solid.Color : throw new InvalidOperationException("Gallery theme did not resolve a solid brush.");
 
-    private static async Task CheckContextSelectorAsync(MainWindow window, GalleryViewer viewer, ThemeVariant workspaceTheme)
+    private static ComboBox? ContextSelector(GalleryViewer viewer) =>
+        Find<Border>(viewer, "GalleryContext").GetVisualDescendants().OfType<ComboBox>()
+            .SingleOrDefault(control => control.Name == "GalleryPostAssociation");
+
+    private static async Task CheckHighContrastSelectorAsync(MainWindow window, GalleryViewer viewer, int? expectedAssociations)
     {
-        ComboBox selector = Find<ComboBox>(viewer, "GalleryPostAssociation");
-        int selected = selector.SelectedIndex;
-        foreach (bool enabled in new[] { true, false })
+        Application app = Application.Current!;
+        ResourceDictionary resources = new();
+        ThemeRuntimeHost host = new(resources, ThemeRuntime.ReadBase(app.Styles, ThemeTokenTheme.Dark),
+            ThemeRuntime.ReadBase(app.Styles, ThemeTokenTheme.Light));
+        if (!host.TryApplyConfiguration(null, ThemeColorOverrides.Empty, PersonalDesignOverrides.Empty,
+                new SystemDesignSignals(HighContrast: true), out _))
+            throw new InvalidOperationException("The gallery test could not publish the high-contrast palette.");
+        app.Resources.MergedDictionaries.Add(resources);
+        try
         {
-            selector.IsEnabled = enabled;
-            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Render);
-            await Task.Delay(220); // Let native Semi state transitions settle.
-            if (selector.ActualThemeVariant != workspaceTheme || window.ActualThemeVariant != workspaceTheme
-                || viewer.ActualThemeVariant != workspaceTheme)
-                throw new InvalidOperationException("Post selector does not follow the workspace theme.");
-            TextBlock label = selector.GetVisualDescendants().OfType<TextBlock>().First(text => text.IsEffectivelyVisible && text.Text?.StartsWith("#") == true);
-            IconGlyph arrow = selector.GetVisualDescendants().OfType<IconGlyph>().Single(icon => icon.Name == "DropDownGlyph");
-            // Compare actual rendered template brushes to the current themed post surface.
-            Color contextBackground = ((ISolidColorBrush)Find<Border>(viewer, "GalleryContext").Background!).Color;
-            Border selectorBackground = selector.GetTemplateDescendants().OfType<Border>().Single(border => border.Name == "Background");
-            Color background = Composite(selectorBackground.Background, contextBackground);
-            double textContrast = Contrast(label.Foreground, background), arrowContrast = Contrast(arrow.Foreground, background);
-            Console.WriteLine($"SMOKE gallery context selector: workspace={workspaceTheme}, enabled={enabled}, text={textContrast:0.###}, arrow={arrowContrast:0.###}");
-            if (enabled && (textContrast < 4.5 || arrowContrast < 3))
-                throw new InvalidOperationException("Post selector label or chevron is unreadable against its themed context.");
-            Program.CaptureWindow(window, $"smoke-gallery-context-selector-{workspaceTheme.ToString().ToLowerInvariant()}-{(enabled ? "enabled" : "disabled")}.png");
+            foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                app.RequestedThemeVariant = variant;
+                Color text = host.Current(ThemeRuntime.Base(variant))!.Colors["Workspace.Text"];
+                await CheckContextSelectorAsync(window, viewer, variant, expectedAssociations, text);
+            }
         }
-        selector.IsEnabled = true;
-        selector.IsDropDownOpen = true;
-        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Render);
-        Popup popup = selector.GetTemplateDescendants().OfType<Popup>().Single();
-        await Program.WaitUntilAsync(() => popup.IsOpen && popup.Child is { Bounds.Width: > 0, Bounds.Height: > 0 });
-        Control child = popup.Child!;
-        if (child.ActualThemeVariant != workspaceTheme || selector.SelectedIndex != selected)
-            throw new InvalidOperationException("Post selector popup lost its host theme resources or changed the association.");
+        finally { app.Resources.MergedDictionaries.Remove(resources); }
+    }
+
+    private static async Task CheckContextSelectorAsync(MainWindow window, GalleryViewer viewer, ThemeVariant workspaceTheme,
+        int? expectedAssociations = null, Color? highContrastText = null)
+    {
+        ComboBox? selector = null;
+        bool originalEnabled = true;
+        int? selected = null;
+        string captureTheme = workspaceTheme.ToString().ToLowerInvariant();
+        if (highContrastText != null) captureTheme = "high-contrast-" + captureTheme;
+
+        void RestoreProbe()
+        {
+            if (selector == null) return;
+            selector.IsDropDownOpen = false;
+            selector.IsEnabled = originalEnabled;
+        }
+
+        string SelectorState() => $"workspace={workspaceTheme}, window={window.ActualThemeVariant}, viewer={viewer.ActualThemeVariant}, " +
+            $"selector={selector?.ActualThemeVariant}, attached={selector?.IsAttachedToVisualTree()}, " +
+            $"root={(selector == null ? null : TopLevel.GetTopLevel(selector)?.GetType().Name)}, " +
+            $"bounds={selector?.Bounds}, count={selector?.ItemCount}, selection={selector?.SelectedIndex}.";
+
+        async Task<ComboBox> SettleSelectorAsync(bool enabled)
+        {
+            long changed = Stopwatch.GetTimestamp();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Render);
+            await Program.WaitUntilAsync(() =>
+            {
+                ComboBox? current = ContextSelector(viewer);
+                if (current is not { IsEffectivelyVisible: true, IsArrangeValid: true }
+                    || !current.IsAttachedToVisualTree() || TopLevel.GetTopLevel(current) == null)
+                    return false;
+                if (!ReferenceEquals(selector, current))
+                {
+                    RestoreProbe();
+                    selector = current;
+                    originalEnabled = current.IsEnabled;
+                    changed = Stopwatch.GetTimestamp();
+                }
+                if (current.IsEnabled != enabled)
+                {
+                    current.IsEnabled = enabled;
+                    changed = Stopwatch.GetTimestamp();
+                }
+                return Stopwatch.GetElapsedTime(changed) >= TimeSpan.FromMilliseconds(220)
+                    && current.ActualThemeVariant == workspaceTheme && window.ActualThemeVariant == workspaceTheme
+                    && viewer.ActualThemeVariant == workspaceTheme;
+            }, () => "The current attached post selector did not adopt the workspace theme. " + SelectorState());
+            ComboBox settled = selector!;
+            selected ??= settled.SelectedIndex;
+            if (settled.SelectedIndex != selected || expectedAssociations is int count && settled.ItemCount != count)
+                throw new InvalidOperationException("The post selector changed the association or its inventory. " + SelectorState());
+            return settled;
+        }
+
+        try
+        {
+            foreach (bool enabled in new[] { true, false })
+            {
+                ComboBox current = await SettleSelectorAsync(enabled);
+                TextBlock label = current.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.IsEffectivelyVisible && text.Text?.StartsWith("#") == true);
+                IconGlyph arrow = current.GetVisualDescendants().OfType<IconGlyph>().Single(icon => icon.Name == "DropDownGlyph");
+                Border selectorBackground = current.GetTemplateDescendants().OfType<Border>().Single(border => border.Name == "Background");
+                Color background = Composite(selectorBackground.Background, Solid(Find<Border>(viewer, "GalleryContext").Background));
+                double textContrast = Contrast(label.Foreground, background), arrowContrast = Contrast(arrow.Foreground, background);
+                Console.WriteLine($"SMOKE gallery context selector: {SelectorState()} enabled={enabled}, " +
+                    $"text={Solid(label.Foreground)} on {background} ({textContrast:0.###}), " +
+                    $"arrow={Solid(arrow.Foreground)} on {background} ({arrowContrast:0.###}), palette={captureTheme}");
+                if (enabled && (textContrast < 4.5 || arrowContrast < 3
+                    || highContrastText is Color expectedText && Solid(label.Foreground) != expectedText))
+                    throw new InvalidOperationException("Post selector label or chevron is unreadable against its themed context. " + SelectorState());
+                Program.CaptureWindow(window, $"smoke-gallery-context-selector-{captureTheme}-{(enabled ? "enabled" : "disabled")}.png");
+            }
+            ComboBox enabledSelector = await SettleSelectorAsync(true);
+            enabledSelector.IsDropDownOpen = true;
+            Popup popup = enabledSelector.GetTemplateDescendants().OfType<Popup>().Single();
+            await Program.WaitUntilAsync(() => popup.IsOpen && popup.Child is { Bounds.Width: > 0, Bounds.Height: > 0 } popupChild
+                && popupChild.IsAttachedToVisualTree() && TopLevel.GetTopLevel(popupChild) is { IsVisible: true },
+                () => "The current selector popup did not present its child. " + SelectorState());
+            Control child = popup.Child!;
+            if (!ReferenceEquals(ContextSelector(viewer), enabledSelector) || !enabledSelector.IsAttachedToVisualTree()
+                || child.ActualThemeVariant != workspaceTheme || enabledSelector.SelectedIndex != selected)
+                throw new InvalidOperationException("Post selector popup lost its current host, theme resources or association. " + SelectorState());
+            CheckContextPopupRows(child, workspaceTheme, Solid(Find<Border>(viewer, "GalleryContext").Background), highContrastText);
+            Program.CaptureWindow(window, $"smoke-gallery-context-selector-{captureTheme}-open.png");
+            CaptureContextPopup(window, enabledSelector, child, workspaceTheme, captureTheme);
+        }
+        finally { RestoreProbe(); }
+    }
+
+    private static void CheckContextPopupRows(Control child, ThemeVariant workspaceTheme, Color backdrop, Color? highContrastText)
+    {
+        child.UpdateLayout();
+        Color popupBackground = Composite(((Border)child).Background, backdrop);
         ComboBoxItem[] items = child.GetVisualDescendants().OfType<ComboBoxItem>().ToArray();
         // The 55-association fixture is virtualized; inspect the visible popup rows.
         if (items.Length == 0 || items.Any(item => item.ActualThemeVariant != workspaceTheme))
             throw new InvalidOperationException("Post selector popup rows lost the host theme.");
-        Program.CaptureWindow(window, $"smoke-gallery-context-selector-{workspaceTheme.ToString().ToLowerInvariant()}-open.png");
-        CaptureContextPopup(window, selector, child, workspaceTheme);
-        selector.IsDropDownOpen = false;
+        ComboBoxItem[] visible = items.Where(item => VisibleBounds(item, child) is { Width: > 0, Height: > 0 }).ToArray();
+        if (visible.Length == 0) throw new InvalidOperationException("Post selector popup has no visible association row.");
+        foreach (ComboBoxItem item in visible)
+        {
+            Border row = item.GetTemplateDescendants().OfType<Border>().Single(border => border.Name == "RowBackground");
+            TextBlock label = item.GetVisualDescendants().OfType<TextBlock>()
+                .Single(text => text.IsEffectivelyVisible && Equals(text.Text, item.Content));
+            Color background = Composite(row.Background, popupBackground);
+            double contrast = Contrast(label.Foreground, background);
+            Console.WriteLine($"SMOKE gallery selector popup: theme={child.ActualThemeVariant}, root={TopLevel.GetTopLevel(child)?.GetType().Name}, " +
+                $"row={item.ActualThemeVariant}, text={Solid(label.Foreground)} on {background} ({contrast:0.###}).");
+            if (contrast < 4.5 || highContrastText is Color expected && Solid(label.Foreground) != expected)
+                throw new InvalidOperationException("A visible post selector popup row lost its themed text contrast.");
+        }
     }
 
-    private static void CaptureContextPopup(MainWindow owner, ComboBox selector, Control child, ThemeVariant workspaceTheme)
+    private static void CaptureContextPopup(MainWindow owner, ComboBox selector, Control child, ThemeVariant workspaceTheme, string captureTheme)
     {
         // Native popups have their own top level and are absent from owner captures.
         TopLevel popupRoot = TopLevel.GetTopLevel(child)
@@ -382,7 +486,7 @@ internal static class GalleryCaptionChecks
         child.UpdateLayout();
         double scale = popupRoot.RenderScaling;
         PixelSize pixels = PixelSize.FromSize(child.Bounds.Size, scale);
-        string stem = "smoke-gallery-context-selector-" + workspaceTheme.ToString().ToLowerInvariant() + "-popup";
+        string stem = "smoke-gallery-context-selector-" + captureTheme + "-popup";
         using RenderTargetBitmap image = new(pixels, new Vector(96 * scale, 96 * scale));
         image.Render(child);
         image.Save(Path.Combine(AppContext.BaseDirectory, stem + ".png"), PngBitmapEncoderOptions.Default);
