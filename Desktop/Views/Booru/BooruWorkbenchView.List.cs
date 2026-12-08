@@ -242,8 +242,10 @@ internal sealed class BooruListCardLayout : Panel
     private const double StackedTextWidth = 224;
     private static readonly StyledProperty<double> RowHeightAdjustmentProperty =
         AvaloniaProperty.Register<BooruListCardLayout, double>("RowHeightAdjustment");
+    private static readonly StyledProperty<Thickness> ListCardInsetProperty =
+        AvaloniaProperty.Register<BooruListCardLayout, Thickness>("ListCardInset", new Thickness(WorkspaceMetrics.Space12));
 
-    static BooruListCardLayout() => AffectsMeasure<BooruListCardLayout>(RowHeightAdjustmentProperty);
+    static BooruListCardLayout() => AffectsMeasure<BooruListCardLayout>(RowHeightAdjustmentProperty, ListCardInsetProperty);
 
     private readonly Border _card;
     private readonly BooruListLayoutSettings _settings;
@@ -273,7 +275,22 @@ internal sealed class BooruListCardLayout : Panel
         _notices = notices;
         _selectionBar = selectionBar;
         this[!RowHeightAdjustmentProperty] = new DynamicResourceExtension("Workspace.Layout.ListRowHeightAdjustment");
+        this[!ListCardInsetProperty] = new DynamicResourceExtension("Workspace.Inset.ListCard");
+        ApplyCardHorizontalPadding(GetValue(ListCardInsetProperty));
         Children.AddRange([picture, facts, actions, tags, notices, selectionBar]);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ListCardInsetProperty)
+            ApplyCardHorizontalPadding(change.GetNewValue<Thickness>());
+    }
+
+    private void ApplyCardHorizontalPadding(Thickness inset)
+    {
+        Thickness horizontal = new(inset.Left, 0, inset.Right, 0);
+        if (_card.Padding != horizontal) _card.Padding = horizontal;
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -293,12 +310,12 @@ internal sealed class BooruListCardLayout : Panel
         double factsY = stacked ? band.Height + textInset : textInset;
         _facts.Measure(new Size(textWidth, double.PositiveInfinity));
         _factsSlot = new Rect(textX, factsY, textWidth, _facts.DesiredSize.Height);
-        _actions.Measure(new Size(textWidth, BooruListLayoutSettings.ActionHeight));
+        _actions.Measure(new Size(textWidth, double.PositiveInfinity));
 
         // Side-by-side results share one bottom edge for the preview and actions, above the card inset.
         double pictureInset = tagsAlongside ? textInset : 0;
         double minimumActionsBottom = tagsAlongside ? Math.Max(pictureInset + band.Height, rowHeight - pictureInset)
-            : band.Height + BooruListLayoutSettings.ActionHeight;
+            : band.Height + _actions.DesiredSize.Height;
         double actionsBottom = Math.Max(minimumActionsBottom, _factsSlot.Bottom + textInset + _actions.DesiredSize.Height);
         double tagsX = tagsAlongside ? textX : 0;
         double tagsY = tagsAlongside ? _factsSlot.Bottom + _factsTagGap : actionsBottom + textInset;

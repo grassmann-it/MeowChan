@@ -104,6 +104,21 @@ internal sealed class BooruResultActionRow : Panel
     private const int LabelInset = 8;
     private const int StatusGap = 12;
     private const int StatusMinimumWidth = 96;
+    private static readonly StyledProperty<double> MetaFontSizeProperty =
+        AvaloniaProperty.Register<BooruResultActionRow, double>("MetaFontSize", 12);
+
+    static BooruResultActionRow() => AffectsMeasure<BooruResultActionRow>(MetaFontSizeProperty);
+
+    private double EffectiveHeight
+    {
+        get
+        {
+            double fontSize = GetValue(MetaFontSizeProperty);
+            return double.IsFinite(fontSize) && fontSize > 0
+                ? Math.Max(HeightDip, Math.Ceiling(fontSize * 1.4) + 6)
+                : HeightDip;
+        }
+    }
 
     internal static string ShortLabel(string key) => Texts.T("booru.ui.result.short." + key);
 
@@ -127,7 +142,7 @@ internal sealed class BooruResultActionRow : Panel
         internal double Primary { get; private set; }
         private double _all;
 
-        internal int Tier(Button primary, Button secondary, double width)
+        internal int Tier(Button primary, Button secondary, double width, double rowHeight)
         {
             var style = (Font.From(primary), Font.From(secondary), Texts.Language);
             if (!_style.Equals(style))
@@ -140,7 +155,7 @@ internal sealed class BooruResultActionRow : Panel
                     + Measure(Texts.T("booru.gallery.name"), _style.Secondary) + 3 * Gap;
             }
 
-            return width >= _all ? 1 : width >= Primary + 3 * (HeightDip + Gap) ? 2 : 3;
+            return width >= _all ? 1 : width >= Primary + 3 * (rowHeight + Gap) ? 2 : 3;
 
             double Width(string key, Font font) => Measure(ShortLabel(key), font);
         }
@@ -169,6 +184,7 @@ internal sealed class BooruResultActionRow : Panel
         _postId = postId;
         Name = "BooruResultActions:" + postId;
         AutomationProperties.SetAutomationId(this, Name);
+        this[!MetaFontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
         _labels = labels;
         _status = status;
         _more = new Button { Name = Name + ".More", Classes = { "ghost" }, Content = string.Empty };
@@ -194,12 +210,13 @@ internal sealed class BooruResultActionRow : Panel
     private static void PrepareButton(Button button)
     {
         button.Width = double.NaN;
-        button.Height = HeightDip;
+        button.Height = double.NaN;
         button.MinWidth = 0;
         button.MinHeight = 0;
         button.Focusable = false;
         button.IsTabStop = false;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.VerticalAlignment = VerticalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.VerticalContentAlignment = VerticalAlignment.Center;
         button[!Button.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
@@ -215,30 +232,31 @@ internal sealed class BooruResultActionRow : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = availableSize.Width;
-        int tier = _labels.Tier(_entries[0].Button, _entries[^1].Button, width);
+        double rowHeight = EffectiveHeight;
+        int tier = _labels.Tier(_entries[0].Button, _entries[^1].Button, width, rowHeight);
         var widths = new double[_entries.Count];
         double needed = -Gap;
         for (int i = 0; i < _entries.Count; i++)
         {
             Entry entry = _entries[i];
             if (!entry.Button.IsVisible) continue;
-            double labelWidth = _labels.Measure((string)entry.Button.Content!, LabelWidths.Font.From(entry.Button));
+            double labelWidth = Math.Max(rowHeight, _labels.Measure((string)entry.Button.Content!, LabelWidths.Font.From(entry.Button)));
             widths[i] = tier == 1 || (tier == 2 && entry.Primary)
-                ? entry.Primary ? Math.Max(_labels.Primary, labelWidth) : labelWidth
-                : HeightDip;
+                ? entry.Primary ? Math.Max(Math.Max(_labels.Primary, rowHeight), labelWidth) : labelWidth
+                : rowHeight;
             needed += widths[i] + Gap;
         }
         for (int i = widths.Length - 1; i >= 0 && needed > width; i--)
         {
             if (!_entries[i].Extra || widths[i] == 0) continue;
-            needed -= widths[i] - HeightDip;
-            widths[i] = HeightDip;
+            needed -= widths[i] - rowHeight;
+            widths[i] = rowHeight;
         }
 
         List<Entry> overflow = [];
         if (needed > width)
         {
-            needed += HeightDip + Gap;
+            needed += rowHeight + Gap;
             HideEntries(extras: true);
             HideEntries(extras: false);
         }
@@ -246,7 +264,7 @@ internal sealed class BooruResultActionRow : Panel
         if (overflow.Count == 1)
         {
             // The one remaining action can use the icon slot reserved for More.
-            widths[_entries.IndexOf(overflow[0])] = HeightDip;
+            widths[_entries.IndexOf(overflow[0])] = rowHeight;
             overflow.Clear();
         }
         Entry[] orderedOverflow = _entries.Where(overflow.Contains).ToArray();
@@ -268,7 +286,7 @@ internal sealed class BooruResultActionRow : Panel
             AutomationProperties.SetAccessibilityView(entry.Button, displayed ? AccessibilityView.Content : AccessibilityView.Raw);
             if (displayed)
             {
-                bool showLabel = buttonWidth > HeightDip;
+                bool showLabel = buttonWidth > rowHeight;
                 if (entry.LabelShown != showLabel)
                 {
                     entry.LabelShown = showLabel;
@@ -290,16 +308,16 @@ internal sealed class BooruResultActionRow : Panel
             ToolTip.SetTip(_more, name);
             AutomationProperties.SetName(_more, name);
         }
-        Place(_entries.Count, _more.IsVisible ? Math.Min(HeightDip, Math.Max(0, width - x)) : 0);
+        Place(_entries.Count, _more.IsVisible ? Math.Min(rowHeight, Math.Max(0, width - x)) : 0);
         x += StatusGap - Gap;
         Place(_entries.Count + 1, width - x >= StatusMinimumWidth ? width - x : 0);
-        return new Size(width, HeightDip);
+        return new Size(width, rowHeight);
 
         void HideEntries(bool extras)
         {
             for (int i = widths.Length - 1; i >= 0 && needed > width; i--)
             {
-            if (_entries[i].Extra != extras || widths[i] == 0) continue;
+                if (_entries[i].Extra != extras || widths[i] == 0) continue;
                 needed -= widths[i] + Gap;
                 widths[i] = 0;
                 overflow.Add(_entries[i]);
@@ -311,7 +329,7 @@ internal sealed class BooruResultActionRow : Panel
             Control control = Children[index];
             if (index >= _entries.Count) control.IsVisible = elementWidth > 0;
             if (elementWidth <= 0) return;
-            _slots[index] = new Rect(x, 0, elementWidth, HeightDip);
+            _slots[index] = new Rect(x, 0, elementWidth, rowHeight);
             control.Measure(_slots[index].Size);
             x += elementWidth + Gap;
         }

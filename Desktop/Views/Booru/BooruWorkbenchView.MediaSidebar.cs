@@ -50,7 +50,9 @@ internal sealed partial class BooruWorkbenchView
     private readonly Border _overlayShadow = new()
     {
         Name = "BooruMediaOverlayShadow", IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+        BorderThickness = new Thickness(1, 0, 0, 0),
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4"),
+        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
         [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
     private bool _sidebarOverlay;
@@ -905,11 +907,12 @@ internal sealed partial class BooruWorkbenchView
 
         static Button CreateButton(string name) => new()
         {
-            Name = name, Focusable = true, IsTabStop = true, Height = WorkspaceMetrics.InputHeight,
+            Name = name, Focusable = true, IsTabStop = true,
             MinHeight = 0, MinWidth = 0, BorderThickness = new Thickness(1),
             Padding = new Thickness((WorkspaceMetrics.InputHeight - WorkspaceMetrics.IconNormal) / 2 - 1, 0),
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            [!Button.HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
         };
     }
 
@@ -945,9 +948,11 @@ internal sealed partial class BooruWorkbenchView
             if (tags.Length == 0) continue;
             string label = Texts.T("booru.ui.tagCategory." + category);
             string color = category == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : category.ToString();
+            const double CategoryDotSize = 8;
             Border dot = new()
             {
-                Width = 8, Height = 8, CornerRadius = new CornerRadius(4), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Width = CategoryDotSize, Height = CategoryDotSize, CornerRadius = new CornerRadius(CategoryDotSize / 2),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color)
             };
             TextBlock categoryName = new()
