@@ -739,8 +739,8 @@ public sealed class BooruSearchTabPersistenceTests
         {
             using TempDirectory profile = new();
             Config config = new() { BooruSearchTabs = 2, BooruSavedTabs = 3, BooruSavedResultsPerTab = 2 };
-            byte[] blockedPreview = [11, 12, 13];
-            byte[] allowedPreview = [21, 22, 23];
+            byte[] blockedPreview = BooruUiFixtures.Png(11);
+            byte[] allowedPreview = BooruUiFixtures.Png(21);
             string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
             BooruWorkspaceContent content = new(ContentRules(1, BooruPostClaimRating.Explicit));
             using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
@@ -826,8 +826,8 @@ public sealed class BooruSearchTabPersistenceTests
             BooruUiHarness offline = new();
             FakeBooruSearchPort search = new() { ProviderId = source.SourceId, ProviderName = source.Name };
             Config config = new() { BooruSavedResultsPerTab = 1 };
-            byte[] firstPreview = [21, 22, 23];
-            byte[] lastPreview = [31, 32, 33];
+            byte[] firstPreview = BooruUiFixtures.Png(21);
+            byte[] lastPreview = BooruUiFixtures.Png(30);
             BooruPost first = new(new(AIBooruSource.Id, "44"), BooruFieldPresence.Rating, new("https://aibooru.online/posts/44"),
                 Rating: BooruRating.General, RawRating: "g");
             BooruPost blocked = first with
@@ -837,7 +837,7 @@ public sealed class BooruSearchTabPersistenceTests
             };
             BooruPost last = first with { Id = new(AIBooruSource.Id, "42"), PostUrl = new("https://aibooru.online/posts/42") };
             BooruSearchTabTarget saved = new(AIBooruSource.Id, null, null, "cat",
-                Rows: [new(first, firstPreview), new(blocked, [11, 12, 13]), new(last, lastPreview)]);
+                Rows: [new(first, firstPreview), new(blocked, BooruUiFixtures.Png(11)), new(last, lastPreview)]);
             const string restrictedUrl = "https://aibooru.online/posts?tags=cat%20rating%3Ag&page=1";
 
             using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
@@ -924,8 +924,8 @@ public sealed class BooruSearchTabPersistenceTests
         BooruUiHarness offline = new();
         FakeBooruSearchPort port = new() { ProviderId = source.SourceId, ProviderName = source.Name };
         Config config = new() { BooruSearchTabs = 2, BooruSavedTabs = 2, BooruSavedResultsPerTab = 1 };
-        byte[] firstPreview = [21, 22, 23];
-        byte[] lastPreview = [31, 32, 33];
+        byte[] firstPreview = BooruUiFixtures.Png(21);
+        byte[] lastPreview = BooruUiFixtures.Png(30);
         BooruPost first = new(new(source.SourceId, "44"), BooruFieldPresence.Rating, new("https://aibooru.online/posts/44"),
             Rating: BooruRating.General, RawRating: "g");
         BooruPost blocked = first with
@@ -936,7 +936,7 @@ public sealed class BooruSearchTabPersistenceTests
         };
         BooruPost last = first with { Id = new(source.SourceId, "42"), PostUrl = new("https://aibooru.online/posts/42") };
         BooruSearchTabTarget saved = new(source.SourceId, null, null, "cat", CustomTitle: "Active",
-            Rows: [new(first, firstPreview), new(blocked, [11, 12, 13]), new(last, lastPreview)]);
+            Rows: [new(first, firstPreview), new(blocked, BooruUiFixtures.Png(11)), new(last, lastPreview)]);
         BooruSearchTabTarget sameQuery = saved with { CustomTitle = "Other cats", Rows = null };
         BooruSearchTabTarget deferred = saved with { Query = "bird", CustomTitle = "Birds", Rows = null };
         const string restrictedUrl = "https://aibooru.online/posts?tags=cat%20rating%3Ag&page=1";
@@ -1244,6 +1244,8 @@ public sealed class BooruSearchTabPersistenceTests
             search.SetMode(BooruInputMode.Post);
             search.SetInput("https://danbooru.donmai.us/posts/42");
             BooruComponentDispatcher.Wait(search.SubmitAsync());
+            BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(
+                () => search.View.Rows is [{ Preview: BooruPreviewState.Ready }], "exact post preview before saving the tab"));
             int active = tabs.Add(copyCurrent: false);
             search.ReadPagerLimits = () => new(3, 2);
             search.SetInput("  cat  ");

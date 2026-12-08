@@ -173,10 +173,11 @@ public sealed class BooruPreviewPrivacyTests
                 else page.View.SetResultView(resultView, save: false);
                 ContextGestures.Settle(window);
 
-                var status = SidePanelDesignTests.ById<TextBlock>(page, "BooruSelectionCount");
+                var status = SidePanelDesignTests.ById<Button>(page, "BooruSelectionBar");
                 Assert.False(status.IsEffectivelyVisible);
                 ContextGestures.KeyStroke(Hit(), Key.Space, PhysicalKey.Space);
                 Assert.True(status.IsEffectivelyVisible);
+                Assert.Equal(1.ToString("N0", Texts.Culture), SidePanelDesignTests.ById<TextBlock>(page, "BooruSelectionCount").Text);
                 var preview = await PreviewAsync();
                 var picture = Assert.IsType<Border>(preview.Children[0]);
                 Assert.IsType<BlurEffect>(picture.Effect);
