@@ -27,6 +27,9 @@ internal sealed class SoftwareVideoSurface : IDisposable
     private readonly MediaPlayer.LibVLCVideoDisplayCb _display;
     private readonly List<FrameBuffer> _allocations = new();
     private GCHandle _root;
+    private readonly int _maximumWidth = 3840, _maximumHeight = 2160;
+    private readonly long _maximumSourcePixels = 80_000_000;
+    private readonly Action? _sourceTooLarge;
     // The allocation lock also serializes display callbacks and ownership of the pending copy.
     private (byte[] Bytes, FrameBuffer Buffer)? _pending;
     private int _disposed, _presented, _nonUniform, _captured, _blackProbe;
@@ -55,8 +58,13 @@ internal sealed class SoftwareVideoSurface : IDisposable
         _display = (opaque, _) => Capture(opaque);
     }
 
-    internal SoftwareVideoSurface(Image image, MediaPlayer player) : this(image)
+    internal SoftwareVideoSurface(Image image, MediaPlayer player, int maximumWidth = 3840, int maximumHeight = 2160,
+        long maximumSourcePixels = 80_000_000, Action? sourceTooLarge = null) : this(image)
     {
+        _maximumWidth = maximumWidth;
+        _maximumHeight = maximumHeight;
+        _maximumSourcePixels = maximumSourcePixels;
+        _sourceTooLarge = sourceTooLarge;
         // Keep delegates and unmanaged buffers alive independently until native
         // MediaPlayer.Dispose has joined every callback (see Dispose contract).
         _root = GCHandle.Alloc(this);
@@ -71,8 +79,13 @@ internal sealed class SoftwareVideoSurface : IDisposable
     {
         try
         {
-            if (width == 0 || height == 0 || (long)width * height > 80_000_000) return 0;
-            double scale = Math.Min(1, Math.Min(3840d / width, 2160d / height));
+            if (width == 0 || height == 0) return 0;
+            if ((ulong)width * height > (ulong)_maximumSourcePixels)
+            {
+                _sourceTooLarge?.Invoke();
+                return 0;
+            }
+            double scale = Math.Min(1, Math.Min((double)_maximumWidth / width, (double)_maximumHeight / height));
             width = (uint)Math.Max(1, (int)(width * scale));
             height = (uint)Math.Max(1, (int)(height * scale));
             pitches = (width * 4 + 31) & ~31u;

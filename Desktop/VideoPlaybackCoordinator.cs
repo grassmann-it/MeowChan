@@ -16,6 +16,14 @@ internal sealed class VideoPlaybackCoordinator
     private Func<Task>? _retire;
     private Task _drain = Task.CompletedTask;
 
+    internal bool TryClaimIdle(object owner, Func<Task> retire)
+    {
+        if (_owner != null || !_drain.IsCompletedSuccessfully) return false;
+        _owner = owner;
+        _retire = retire;
+        return true;
+    }
+
     internal Task Claim(object owner, Func<Task> retire)
     {
         if (ReferenceEquals(_owner, owner)) return _drain;

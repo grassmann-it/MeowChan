@@ -84,13 +84,20 @@ internal static class VideoScrubSlots
 internal readonly record struct VideoScrubFrameKey(string Sha256, long Length, int Slot)
 {
     internal const int FormatVersion = 1;
+    private long? KeyframeMilliseconds { get; init; }
 
-    internal string FileName => string.Create(CultureInfo.InvariantCulture,
-        $"v{FormatVersion}-{Sha256}-{Length}-{VideoScrubPreviewOptions.ThumbnailMaximumWidth}x{VideoScrubPreviewOptions.ThumbnailMaximumHeight}-s{Slot:D2}.png");
+    internal string FileName => KeyframeMilliseconds is long position
+        ? string.Create(CultureInfo.InvariantCulture,
+            $"v{FormatVersion}-{Sha256}-{Length}-{VideoScrubPreviewOptions.ThumbnailMaximumWidth}x{VideoScrubPreviewOptions.ThumbnailMaximumHeight}-k{position}.png")
+        : string.Create(CultureInfo.InvariantCulture,
+            $"v{FormatVersion}-{Sha256}-{Length}-{VideoScrubPreviewOptions.ThumbnailMaximumWidth}x{VideoScrubPreviewOptions.ThumbnailMaximumHeight}-s{Slot:D2}.png");
 
     /// <summary>Only a recorded video of this manifest with a well-formed checksum and a supported length has scrub previews.</summary>
     internal static bool IsEligible(MediaAssetSnapshot manifest, MediaAssetReference asset) =>
         VideoPosterCache.IsEligibleSource(manifest, asset, Config.MediaDecoderOptions.Current);
+
+    internal static VideoScrubFrameKey ForKeyframe(MediaAssetReference asset, long positionMs) =>
+        new(asset.Sha256.ToLowerInvariant(), asset.Length, 0) { KeyframeMilliseconds = positionMs };
 
     internal static VideoScrubFrameKey For(MediaAssetReference asset, int slot) =>
         new(asset.Sha256.ToLowerInvariant(), asset.Length, VideoScrubSlots.Validate(slot));

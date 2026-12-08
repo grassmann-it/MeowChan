@@ -1547,6 +1547,7 @@ namespace MeowChan
             ReaderTextlessMediaWidth = Math.Clamp(ReaderTextlessMediaWidth, ReaderTextlessMediaWidthMinimum, ReaderTextlessMediaWidthMaximum);
             ReaderHoverEnlargeSize = Math.Clamp(ReaderHoverEnlargeSize, ReaderHoverEnlargeSizeMinimum, ReaderHoverEnlargeSizeMaximum);
             ReaderHoverEnlargeDelayMs = Math.Clamp(ReaderHoverEnlargeDelayMs, ReaderHoverEnlargeDelayMsMinimum, ReaderHoverEnlargeDelayMsMaximum);
+            ClampReaderHoverVideo();
             ReaderFocusedMediaScalePercent = Math.Clamp(ReaderFocusedMediaScalePercent, ReaderFocusedMediaScalePercentMinimum, ReaderFocusedMediaScalePercentMaximum);
             ReaderFocusedPostTopPaddingPercent = Math.Clamp(ReaderFocusedPostTopPaddingPercent, ReaderFocusedPostTopPaddingPercentMinimum, ReaderFocusedPostTopPaddingPercentMaximum);
             ReaderMediaSidebarWidth = Math.Clamp(ReaderMediaSidebarWidth, ReaderMediaSidebarWidthMinimum, ReaderMediaSidebarWidthMaximum);
@@ -2805,6 +2806,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ReaderHoverEnlargeSize), "ReaderHoverEnlargeSize is outside its supported range.");
             if (ReaderHoverEnlargeDelayMs is < ReaderHoverEnlargeDelayMsMinimum or > ReaderHoverEnlargeDelayMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderHoverEnlargeDelayMs), "ReaderHoverEnlargeDelayMs is outside its supported range.");
+            ValidateReaderHoverVideo();
             if (ReaderFocusedMediaScalePercent is < ReaderFocusedMediaScalePercentMinimum or > ReaderFocusedMediaScalePercentMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderFocusedMediaScalePercent), "ReaderFocusedMediaScalePercent is outside its supported range.");
             if (ReaderFocusedPostTopPaddingPercent is < ReaderFocusedPostTopPaddingPercentMinimum or > ReaderFocusedPostTopPaddingPercentMaximum)
@@ -3338,6 +3340,12 @@ namespace MeowChan
                 ReaderTextlessMediaWidth = ReaderTextlessMediaWidth,
                 ReaderHoverEnlargeSize = ReaderHoverEnlargeSize,
                 ReaderHoverEnlargeDelayMs = ReaderHoverEnlargeDelayMs,
+                ReaderHoverVideoAutoplay = ReaderHoverVideoAutoplay,
+                ReaderHoverVideoDelayMs = ReaderHoverVideoDelayMs,
+                ReaderHoverVideoMaxFileMiB = ReaderHoverVideoMaxFileMiB,
+                ReaderHoverVideoMaxMegapixels = ReaderHoverVideoMaxMegapixels,
+                ReaderHoverVideoInterval = ReaderHoverVideoInterval,
+                ReaderHoverVideoIntervalMode = ReaderHoverVideoIntervalMode,
                 ReaderFocusedMediaScalePercent = ReaderFocusedMediaScalePercent,
                 ReaderFocusedPostTopPaddingPercent = ReaderFocusedPostTopPaddingPercent,
                 ReaderTextlessLargeImages = ReaderTextlessLargeImages,
@@ -3843,6 +3851,7 @@ namespace MeowChan
             ReaderTextlessMediaWidth = source.ReaderTextlessMediaWidth;
             ReaderHoverEnlargeSize = source.ReaderHoverEnlargeSize;
             ReaderHoverEnlargeDelayMs = source.ReaderHoverEnlargeDelayMs;
+            CopyReaderHoverVideoFrom(source);
             ReaderFocusedMediaScalePercent = source.ReaderFocusedMediaScalePercent;
             ReaderFocusedPostTopPaddingPercent = source.ReaderFocusedPostTopPaddingPercent;
             ReaderTextlessLargeImages = source.ReaderTextlessLargeImages;
@@ -4302,6 +4311,7 @@ namespace MeowChan
             ReaderTextlessMediaWidth = source.ReaderTextlessMediaWidth;
             ReaderHoverEnlargeSize = source.ReaderHoverEnlargeSize;
             ReaderHoverEnlargeDelayMs = source.ReaderHoverEnlargeDelayMs;
+            CopyReaderHoverVideoFrom(source);
             ReaderFocusedMediaScalePercent = source.ReaderFocusedMediaScalePercent;
             ReaderFocusedPostTopPaddingPercent = source.ReaderFocusedPostTopPaddingPercent;
             ReaderTextlessLargeImages = source.ReaderTextlessLargeImages;

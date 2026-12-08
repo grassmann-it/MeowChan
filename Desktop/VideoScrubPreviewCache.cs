@@ -23,6 +23,11 @@ internal interface IVideoScrubFrameDecoder
     /// <summary>P-086: resources shared by the decodes of one scrub session, or null (each decode stands alone).</summary>
     VideoDecodeContext? CreateContext() => null;
 
+    Task<byte[]> DecodeKeyframeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight,
+        CancellationToken token, VideoDecodeContext? context, string sourceName, long sourcePixels) =>
+        DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token, context, sourceName);
+
+
     /// <summary>Like <see cref="DecodeAsync(Stream, TimeSpan, int, int, CancellationToken)"/> with the session's shared resources.</summary>
     Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
         VideoDecodeContext? context) => DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token);
@@ -63,6 +68,11 @@ internal sealed class NativeVideoScrubFrameDecoder : IVideoScrubFrameDecoder
     public Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
         VideoDecodeContext? context, string? sourceName) =>
         VideoPosterDecoder.DecodeAtAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, token, context);
+
+    public Task<byte[]> DecodeKeyframeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight,
+        CancellationToken token, VideoDecodeContext? context, string sourceName, long sourcePixels) =>
+        VideoPosterDecoder.DecodeAtAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, token, context, fastSeek: true, sourcePixels: sourcePixels);
+
 }
 
 /// <summary>

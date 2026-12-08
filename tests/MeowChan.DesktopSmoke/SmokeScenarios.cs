@@ -307,6 +307,8 @@ internal static partial class SmokeScenarios
         Root("gallery-fit", "MEOWCHAN_GALLERY_FIT_ONLY"),
         Root("gallery-apng", "MEOWCHAN_GALLERY_APNG_ONLY", "APNG: native viewer, changing rendered pixels, native pause/resume, and a still PNG successor; private Xvfb"),
         Root("tile-hover-preview", "MEOWCHAN_TILE_HOVER_PREVIEW_ONLY", "tile hover: native X11 pointer over saved Media and offline Booru previews, privacy revocation and no extra media request; private Xvfb"),
+        Root("reader-hover-video", "MEOWCHAN_READER_HOVER_VIDEO_ONLY", "reader video hover: native muted playback and release, 20 saved clips, preview privacy, reduced motion and cached still sequence on a private display")
+            with { NightlyEnvironment = [VideoWithAudio] },
         // Prefer the direct GalleryViewerChecks branch for a standalone focus run.
         // GalleryViewerChecks runs in these branches; FAVORITES returns before FOCUS is read.
         // Under --download-session it replaces DownloadSessionChecks just as the shell alternatives do.

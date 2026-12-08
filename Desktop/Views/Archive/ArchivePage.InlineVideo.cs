@@ -76,11 +76,12 @@ public partial class ArchivePage
         _sidebarVideoAutoplayKey = null;
         _sidebarPlayRequested = false;
         // The quote preview's player is disposed like the reader's own (shutdown and media deletion wait for its native cleanup too).
+        Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;
         Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;
         Task previewGif = _quotePreviewMedia?.WhenGifReleasedAsync() ?? Task.CompletedTask;
         _sidebarVideo?.SuppressAutoplay();
         Task sidebar = _sidebarVideo?.ReleaseAsync() ?? Task.CompletedTask;
-        return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview, previewGif, sidebar);
+        return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), hover, preview, previewGif, sidebar);
     }
 
     /// <summary>Application shutdown: seals the reader's inline video owners against late starts and joins all native cleanups.</summary>
@@ -90,14 +91,16 @@ public partial class ArchivePage
         CloseQuotePreview();
         _sidebarVideoAutoplay?.Stop();
         _sidebarVideoAutoplayKey = null;
+        Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;
         Task preview = _quotePreviewMedia?.CloseForShutdownAsync() ?? Task.CompletedTask;
         Task sidebar = _sidebarVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;
-        return Task.WhenAll(_inlineVideo.CloseForShutdownAsync(), preview, sidebar);
+        return Task.WhenAll(_inlineVideo.CloseForShutdownAsync(), hover, preview, sidebar);
     }
 
     /// <summary>Every inline video pauses (gallery over the reader, window minimised); pending sidebar starts are cancelled.</summary>
     internal Task PauseInlineVideos()
     {
+        _hoverEnlarge?.Close();
         CloseQuotePreview(); // a preview never plays under the gallery or in a minimised window
         _sidebarVideoAutoplay?.Stop();
         return _sidebarVideo is { ActivationTask.IsCompleted: false } starting

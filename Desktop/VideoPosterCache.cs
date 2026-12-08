@@ -109,6 +109,26 @@ internal static class VideoPosterCache
     internal static SemaphoreSlim NativeDecodeGate => Gate;
     private static readonly object FailuresLock = new();
     private static readonly Dictionary<string, (DateTime RetryAt, long DurationMs)> Failures = new(StringComparer.Ordinal);
+
+    // Ephemeral metadata follows the verified bytes even when two posts reference the same video.
+    private static readonly Dictionary<(string Hash, long Bytes), ReaderHoverVideoInfo> VideoInfo = new();
+
+    internal static bool TryGetInfo(MediaAssetReference asset, out ReaderHoverVideoInfo info)
+    {
+        lock (VideoInfo) return VideoInfo.TryGetValue((asset.Sha256.ToLowerInvariant(), asset.Length), out info);
+    }
+
+    internal static void RememberInfo(MediaAssetReference asset, ReaderHoverVideoInfo info)
+    {
+        if (info.Width == 0 || info.Height == 0 || info.DurationMs <= 0) return;
+        lock (VideoInfo)
+        {
+            var key = (asset.Sha256.ToLowerInvariant(), asset.Length);
+            if (VideoInfo.Count >= 128 && !VideoInfo.ContainsKey(key)) VideoInfo.Remove(VideoInfo.Keys.First());
+            VideoInfo[key] = info;
+        }
+    }
+
     /// <summary>Process-wide request admission: 8 working requests, at most 64 more waiting for a slot.</summary>
     internal static VideoPosterAdmission Admission { get; } = new(activeLimit: 8, queueLimit: 64);
 
@@ -277,6 +297,7 @@ internal static class VideoPosterCache
         {
             CancellationToken boundedToken = default;
             long durationMs = 0;
+            ReaderHoverVideoInfo info = default;
             try
             {
                 using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -344,7 +365,7 @@ internal static class VideoPosterCache
                                 {
                                     Interlocked.Exchange(ref durationMs, length);
                                     durationObserved?.Invoke(length);
-                                }));
+                                }, previewInfoObserved: observed => info = observed));
                         Task<byte[]> decoding;
                         diagnostics?.CachePhase = "decode";
                         using (PerformanceDiagnostics.Measure("gallery.poster.decode", request, asset: asset.AssetId))
@@ -364,6 +385,7 @@ internal static class VideoPosterCache
                     // was running. Do not publish or return that frame until the original is verified once more.
                     diagnostics?.CachePhase = "verify original after decode";
                     await VerifyOriginalAsync(manifest, asset, verificationMemo, bounded.Token, request);
+                    RememberInfo(asset, info);
                     bounded.Token.ThrowIfCancellationRequested();
                     diagnostics?.CachePhase = "publish PNG";
                     Directory.CreateDirectory(directory);

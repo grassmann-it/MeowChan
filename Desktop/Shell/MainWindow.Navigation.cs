@@ -174,6 +174,7 @@ public partial class MainWindow
         _archivePage.ReadArchiveMediaInventoryAsync = (directories, token) =>
             ArchiveThreadMediaInventory.ReadAsync(directories, token, _session.OpenMediaManifestAsync);
         _archivePage.PlaybackGate = _playbackGate;
+        _archivePage.ReaderHoverPrivacy = _session.AllowsMediaSidecar;
         _archivePage.AttachTransferImport(_session);
         _archivePage.AttachTransferExport(_session);
         _archivePage.AttachSavedSearches(_session);

@@ -146,6 +146,8 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         false, ReaderDisplayPreferences.FocusedMediaScaleDefault, false, ReaderDisplayPreferences.HoverEnlargeSizeDefault,
         ReaderDisplayPreferences.HoverEnlargeDelayDefault);
 
+    internal ReaderHoverVideoOptions HoverVideo { get; init; } = ReaderHoverVideoOptions.Default;
+
     internal int FocusedPostTopPaddingPercent { get; init; } = ReaderDisplayPreferences.FocusedPostTopPaddingPercentDefault;
 
     /// <summary>The media sidebar of the large reader (R8) presents the focused post's media in its own column; on by default.</summary>
@@ -178,6 +180,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         config.ReaderHoverEnlargeDelayMs)
     {
         FocusedPostTopPaddingPercent = config.ReaderFocusedPostTopPaddingPercent,
+        HoverVideo = ReaderHoverVideoOptions.From(config),
         Sidebar = config.ReaderMediaSidebar,
         SidebarAlways = config.ReaderMediaSidebarScope == Config.ReaderMediaSidebarScopeAlways,
         SidebarRight = config.ReaderMediaSidebarSide == Config.ReaderMediaSidebarSideRight,

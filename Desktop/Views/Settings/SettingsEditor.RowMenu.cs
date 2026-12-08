@@ -378,6 +378,19 @@ public partial class SettingsEditor
         yield return Flag(ReaderHoverEnlargeInput, () => ReaderHoverEnlarge, value => ReaderHoverEnlarge = value, config => config.ReaderHoverEnlarge);
         yield return Number(ReaderHoverEnlargeSizeInput, () => ReaderHoverEnlargeSize, value => ReaderHoverEnlargeSize = value, config => config.ReaderHoverEnlargeSize);
         yield return Number(ReaderHoverEnlargeDelayMsInput, () => ReaderHoverEnlargeDelayMs, value => ReaderHoverEnlargeDelayMs = value, config => config.ReaderHoverEnlargeDelayMs);
+        yield return Flag(ReaderHoverVideoAutoplayInput, () => ReaderHoverVideoAutoplay,
+            value => ReaderHoverVideoAutoplay = value, config => config.ReaderHoverVideoAutoplay);
+        yield return Choice(ReaderHoverVideoIntervalModeInput, () => SelectedReaderHoverVideoIntervalMode?.Value,
+            value => SelectedReaderHoverVideoIntervalMode = Choice(ReaderHoverVideoIntervalModeChoices, value) ?? SelectedReaderHoverVideoIntervalMode,
+            config => config.ReaderHoverVideoIntervalMode);
+        yield return Number(ReaderHoverVideoDelayMsInput, () => ReaderHoverVideoDelayMs,
+            value => ReaderHoverVideoDelayMs = value, config => config.ReaderHoverVideoDelayMs);
+        yield return Number(ReaderHoverVideoMaxFileMiBInput, () => ReaderHoverVideoMaxFileMiB,
+            value => ReaderHoverVideoMaxFileMiB = value, config => config.ReaderHoverVideoMaxFileMiB);
+        yield return Number(ReaderHoverVideoMaxMegapixelsInput, () => ReaderHoverVideoMaxMegapixels,
+            value => ReaderHoverVideoMaxMegapixels = value, config => config.ReaderHoverVideoMaxMegapixels);
+        yield return Number(ReaderHoverVideoIntervalInput, () => ReaderHoverVideoInterval,
+            value => ReaderHoverVideoInterval = value, config => config.ReaderHoverVideoInterval);
         yield return Flag(ReaderMediaSidebarInput, () => ReaderMediaSidebar, value => ReaderMediaSidebar = value, config => config.ReaderMediaSidebar);
         yield return Choice(ReaderMediaSidebarScopeInput, () => SelectedReaderMediaSidebarScope?.Value,
             value => SelectedReaderMediaSidebarScope = Choice(ReaderMediaSidebarScopeChoices, value) ?? SelectedReaderMediaSidebarScope, config => config.ReaderMediaSidebarScope);
