@@ -30,28 +30,45 @@ public sealed class ProfileDatabaseDrainTests
     {
         using TempDirectory temp = new();
         string original = Directory.CreateDirectory(Path.Combine(temp.Path, "original")).FullName;
+        ProfileDirectoryIdentity before = ProfileDirectoryIdentity.ResolvePhysicalDirectory(original).Identity;
         ProfileDatabaseGate owner = ProfileDatabaseGate.ForDirectory(original);
         string moved = Path.Combine(temp.Path, "moved");
         // Renaming gives the same directory a different canonical path without requiring a privileged bind mount.
         Directory.Move(original, moved);
-        string alias = ProfileDirectoryIdentity.ResolvePhysicalDirectory(moved).Path;
+        var (alias, after) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(moved);
         Assert.NotEqual(original, alias);
+        Assert.Equal(before.Key, after.Key);
         ProfileDatabaseGate reader = ProfileDatabaseGate.ForDatabase(Path.Combine(alias, "archive.db"));
         long epoch = reader.Epoch;
 
         using (owner.Pin(epoch))
-        using (reader.Pin(epoch))
-            Assert.Throws<LockRecursionException>(() => { using var drain = owner.Drain(); });
+        {
+            Assert.Throws<LockRecursionException>(() => { using var drain = reader.Drain(); });
+            using (reader.Pin(epoch))
+                Assert.Throws<LockRecursionException>(() => { using var drain = owner.Drain(); });
+        }
+
+        ProfileDatabaseGate missingPath = ProfileDatabaseGate.ForDirectory(original);
+        using (missingPath.Drain())
+        {
+            Assert.False(reader.IsDrainingOnCurrentThread);
+            missingPath.InvalidateReaders();
+        }
 
         // Reuse the old path for a different directory; its discard marker must not affect the alias.
         Directory.CreateDirectory(original);
+        Assert.NotEqual(before.Key, ProfileDirectoryIdentity.ResolvePhysicalDirectory(original).Identity.Key);
+        ProfileDatabaseGate replacement = ProfileDatabaseGate.ForDirectory(original);
+        Assert.Equal(0L, replacement.Epoch);
         File.WriteAllText(Path.Combine(original, ProfileLease.DiscardMarkerName), "discard");
+        Assert.Throws<IOException>(() => { using var pin = replacement.Pin(); });
         using (reader.Pin(epoch)) { }
 
         using (owner.Drain())
         {
             using (reader.Drain()) Assert.True(owner.IsDrainingOnCurrentThread);
             Assert.True(reader.IsDrainingOnCurrentThread);
+            Assert.False(replacement.IsDrainingOnCurrentThread);
             Assert.Throws<InvalidOperationException>(() => { using var pin = reader.Pin(epoch); });
             owner.InvalidateReaders();
         }

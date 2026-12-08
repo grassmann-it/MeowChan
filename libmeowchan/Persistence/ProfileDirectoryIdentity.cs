@@ -21,6 +21,9 @@ internal sealed class ProfileDirectoryIdentity
 
     internal (ulong Device, ulong Inode) Key => (_volume, _file);
 
+    internal (ulong Device, ulong Inode, ulong BirthTime, ulong BirthFraction) AdmissionKey =>
+        (_volume, _file, _birthTime, _birthFraction);
+
     internal string DiscardToken => FormattableString.Invariant($"{_volume:x16}-{_file:x16}");
 
     // When the filesystem exposes a birth time, it also fences inode reuse
@@ -123,7 +126,7 @@ internal sealed class ProfileDirectoryIdentity
 
     // Follow the registered path (which may be an alias). Callers must identify the object and
     // open its children using this handle, not by resolving the registered path again.
-    internal static SafeFileHandle OpenDirectory(string path)
+    internal static SafeFileHandle OpenDirectory(string path, bool linuxPathOnly = false)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -138,14 +141,15 @@ internal sealed class ProfileDirectoryIdentity
         int flags = OperatingSystem.IsMacOS()
             ? 0x100000 | 0x1000000 // O_DIRECTORY | O_CLOEXEC (Darwin)
             : (architecture == Architecture.Arm64 ? 0x4000 : 0x10000) | 0x80000; // Linux
+        if (linuxPathOnly && OperatingSystem.IsLinux()) flags |= 0x200000; // O_PATH needs traversal permission only.
         int descriptor = UnixOpen(path, flags, 0);
         if (descriptor < 0) throw Invalid();
         return new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
     }
 
-    internal SafeFileHandle OpenMatchingDirectory(string path)
+    internal SafeFileHandle OpenMatchingDirectory(string path, bool linuxPathOnly = false)
     {
-        SafeFileHandle handle = OpenDirectory(path);
+        SafeFileHandle handle = OpenDirectory(path, linuxPathOnly);
         try
         {
             EnsureMatches(handle);
