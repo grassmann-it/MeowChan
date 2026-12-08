@@ -170,7 +170,7 @@ public sealed class EffectiveShortcutBindings
     internal static readonly IReadOnlySet<string> RetiredCommands = new HashSet<string>(StringComparer.Ordinal)
     {
         "media.panel.previous", "media.panel.next", CommandCatalog.RetiredArchiveDelete,
-        "dock.bottom.toggle", "dock.bottom.toggle-full",
+        "dock.bottom.toggle", "dock.bottom.toggle-full", "archive.check-local-files",
     };
     /// <summary>Commands whose default gesture set was introduced or changed after profiles with saved
     /// bindings may already exist, with the revision that did it. A new default on such a command yields to

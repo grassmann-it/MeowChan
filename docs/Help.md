@@ -2421,15 +2421,14 @@ On a later media observation, an expired receipt can lead to a background
 recheck; expiry alone does not schedule a check. If MeowChan notices a missing
 original or a changed file stamp, it queues the original for repair without
 waiting for the background recheck. An outside edit that preserves the stamp can
-stay unnoticed until the contents are actually checked again. **Check local
-files…** checks independently of the receipt.
+stay unnoticed until the contents are actually checked again.
 
 **Ended threads.** **Check saved media from ended threads only when changed**
 (German: **Gespeicherte Medien beendeter Threads nur bei Änderungen prüfen**)
 under **Settings → Downloads** is on by default. For ended threads and paused,
 unwatched or unreachable sources, MeowChan checks file metadata such as size
-and modification time only occasionally. A detected change, a manual check or
-an export still triggers a full check. Turn it off to restore the previous
+and modification time only occasionally. A detected change or an export
+triggers a full check. Turn it off to restore the previous
 background check schedule.
 
 **Recheck read budget.** **Background recheck read budget (MiB per minute)**
@@ -2458,15 +2457,14 @@ Nachprüfung im Hintergrund führen; der Ablauf allein plant keine Prüfung ein.
 Bemerkt MeowChan ein fehlendes Original oder einen geänderten Dateistempel, reiht
 es das Original zur Reparatur ein, ohne auf die Hintergrundprüfung zu warten.
 Eine Änderung von außen bei unverändertem Stempel kann bis zur nächsten
-tatsächlichen Inhaltsprüfung unbemerkt bleiben. **Lokale Dateien prüfen…** prüft
-unabhängig von der Quittung.
+tatsächlichen Inhaltsprüfung unbemerkt bleiben.
 
 **Beendete Threads.** **Gespeicherte Medien beendeter Threads nur bei
 Änderungen prüfen** unter **Einstellungen → Downloads** ist standardmäßig an.
 Bei beendeten Threads sowie pausierten, unbeobachteten oder nicht erreichbaren
 Quellen prüft MeowChan Dateimetadaten wie Größe und Änderungszeit nur
-gelegentlich. Eine erkannte Änderung, eine manuelle Prüfung und ein Export
-führen weiterhin zur vollständigen Prüfung. Schalte die Option aus, um zum
+gelegentlich. Eine erkannte Änderung oder ein Export führt zur vollständigen
+Prüfung. Schalte die Option aus, um zum
 bisherigen Prüfplan im Hintergrund zurückzukehren.
 
 **Lesebudget der Nachprüfung.** Das **Lesebudget der Nachprüfung im Hintergrund
@@ -2816,7 +2814,7 @@ Lesebudget für Medienordner (Standard 64 MiB/min, Bereich 1–4096 MiB/min) gil
 gemeinsam für das Hintergrund-Hashing von Medienordnern und die optionale lokale
 Foto-Ähnlichkeitsindizierung; das Lesebudget der Nachprüfung im Hintergrund
 (Standard 64 MiB/min, Bereich 1–256 MiB/min) gilt gemeinsam für
-Prüfquittungen, Speicherort-Bestätigung und lokale Archiv-Dateiprüfungen.
+Prüfquittungen und Speicherort-Bestätigung.
 
 ### Settings and session messages
 
@@ -5609,31 +5607,6 @@ SHA-256 belegt ist. So kann etwa ein fehlendes Original eines 4chan- oder
 wurde. Am Ziel entsteht eine eigene Datei. Lässt sich die Identität oder die
 lokale Kopie nicht bestätigen, läuft der gewöhnliche Download. Die
 Wiederverwendung erfolgt automatisch.
-
-To check a thread’s originals, select one thread in **Archive** and choose
-**Check local files…** from its context menu, or open **Thread** in the reader.
-In **Downloads**, the context menu of one thread or board offers the same check.
-A board check covers that source’s archived threads and their registered media
-locations. The report separates missing, damaged and unverifiable originals.
-When the recorded drive cannot be reached at its saved location, the report
-counts that location under **Unavailable media locations**. Paths reserved by
-the recycle bin have their own count. The check does not queue downloads or use
-verification receipts (see [Download scheduling](#download-scheduling)). For
-verifiable originals it compares the size and, if the size matches, computes a
-fresh SHA-256 hash for comparison.
-
-Wähle im **Archiv** einen Thread und im Kontextmenü **Lokale Dateien prüfen…**
-oder öffne im Reader das Menü **Thread**. Unter **Downloads** bietet das
-Kontextmenü eines einzelnen Threads oder Boards dieselbe Prüfung. Bei einem
-Board werden dessen archivierte Threads dieser Quelle und ihre registrierten
-Medienorte geprüft. Der Bericht unterscheidet fehlende, beschädigte und nicht
-prüfbare Originale. Ist das gespeicherte Laufwerk am registrierten Ort
-nicht erreichbar, zählt der Bericht diesen Ort unter **Nicht verfügbare
-Medienorte**. **Durch Papierkorb reserviert** hat einen eigenen Zähler.
-Die Prüfung reiht keine Downloads ein und verwendet keine Prüfquittungen
-(siehe [Download scheduling](#download-scheduling)). Bei prüfbaren Originalen
-vergleicht sie die Größe und berechnet bei passender Größe einen neuen
-SHA-256-Hash zum Abgleich.
 
 **New in 1.1.0:** Download rows reuse known locally saved thread
 titles on restart without waiting for the source website. When a thread truly

@@ -22,7 +22,7 @@ public partial class ArchivePage
     {
         "reader.thread-info", "reader.jump-to-day", "thread.tags", "thread.favorite-toggle", "export.open-html-dialog",
         "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-        "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
+        "thread.details", "thread.show-in-media", "location.open-folder", "location.open-source", "selection.copy-links",
         "watch.remove"
     };
 
@@ -167,12 +167,6 @@ public partial class ArchivePage
         builder.Section();
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.MediaDirectory), () => Texts.T("archive.command.noFolder"));
-        Add("archive.check-local-files", () =>
-        {
-            if (id != null && CheckLocalFiles is { } checkLocal)
-                OpenActions.Start(() => checkLocal(id, ArchiveReaderPane), "archive.check-local-files");
-        }, () => id != null && _thread?.Summary.Id == id && CheckLocalFiles != null,
-            () => Texts.T("archive.localCheck.unavailable"));
         Add("location.open-source", () => { if (row != null) RunArchiveLeadAction(row, "browser"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.Url), () => Texts.T("archive.command.noSource"));
         Uri? thirdPartyArchive = OpenThirdPartyArchive is { } openArchive

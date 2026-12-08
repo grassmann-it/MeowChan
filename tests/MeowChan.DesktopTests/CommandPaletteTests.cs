@@ -82,6 +82,9 @@ public sealed class CommandPaletteTests : IDisposable
         palette = await OpenFromShellAsync();
         TextBox search = Assert.Single(palette.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
         Assert.Same(search, palette.FocusManager!.GetFocusedElement());
+        ListBox results = Assert.Single(palette.GetVisualDescendants().OfType<ListBox>(), control => control.Name == "CommandPaletteResults");
+        Assert.NotEmpty(results.Items);
+        Assert.DoesNotContain(results.Items.OfType<CommandPaletteDialog.Entry>(), entry => entry.Id == "archive.check-local-files");
         const string settings = "navigation.settings";
         search.Text = settings;
         bool IsSettings(ListBoxItem item) => item.Content is CommandPaletteDialog.Entry { Id: settings };

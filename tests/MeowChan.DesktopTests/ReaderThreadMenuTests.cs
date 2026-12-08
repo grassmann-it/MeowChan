@@ -48,7 +48,7 @@ public sealed class ReaderThreadMenuTests : IDisposable
         [
             "reader.thread-info", "reader.jump-to-day", "thread.tags", "thread.favorite-toggle", "export.open-html-dialog",
             "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-            "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files",
+            "thread.details", "thread.show-in-media", "location.open-folder",
             "location.open-source", "selection.copy-links", "watch.remove"
         ];
         Assert.Equal(expected, ArchivePage.ReaderThreadMenuIds);

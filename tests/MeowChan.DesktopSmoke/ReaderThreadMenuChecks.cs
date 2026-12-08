@@ -45,17 +45,10 @@ internal static class ReaderThreadMenuChecks
                     Html: "<p>Saved post " + post + "</p>")).ToArray()));
             bool watched = false;
             List<string> calls = [];
-            (ResourceId Target, Control Origin)? localCheck = null;
             page = new ArchivePage(token => ArchiveReader.OpenAsync(profile, token), (target, enabled) => { calls.Add("capture:" + target.Thread + ":" + enabled); return Task.CompletedTask; }, _ => { })
             {
                 CanRemoveWatch = _ => watched,
                 ReaderRefreshAllowed = () => false,
-                CheckLocalFiles = (target, origin) =>
-                {
-                    localCheck = (target, origin);
-                    calls.Add("local-files:" + target.Thread);
-                    return Task.CompletedTask;
-                },
                 CheckSelectedWatches = (ids, retry) => { calls.Add((retry ? "retry:" : "check:") + string.Join(",", ids.Select(item => item.Thread))); return Task.CompletedTask; },
                 CopySelectedUrls = urls => { calls.Add("copy:" + string.Join(",", urls)); return Task.CompletedTask; },
                 RemoveSelectedWatches = ids => { calls.Add("remove:" + string.Join(",", ids.Select(item => item.Thread))); return Task.CompletedTask; },
@@ -73,7 +66,6 @@ internal static class ReaderThreadMenuChecks
 
             Button open = page.FindControl<Button>("ReaderThreadOpen")!;
             Button gear = page.FindControl<Button>("ReaderSettingsOpen")!;
-            Control readerPane = page.FindControl<Control>("ArchiveReaderPane")!;
             MenuItem[] Items() => page.BuildReaderThreadMenu().Items.OfType<MenuItem>().ToArray();
             MenuItem Item(string command) => Items().Single(item => AutomationProperties.GetAutomationId(item) == command);
             // Fable §1 Z2 places the action directly below the source for this /g/ thread.
@@ -94,6 +86,7 @@ internal static class ReaderThreadMenuChecks
 
                 watched = false;
                 string?[] actualIds = Items().Select(AutomationProperties.GetAutomationId).ToArray();
+                Require(!actualIds.Contains("archive.check-local-files"), "The Thread menu still offers the local file check.");
                 Require(actualIds.SequenceEqual(expectedIds),
                     "The Thread menu lists other entries: " + string.Join(", ", actualIds));
                 var segmented = page.BuildReaderThreadMenu().Items;
@@ -113,7 +106,7 @@ internal static class ReaderThreadMenuChecks
                         command + " is enabled without a watch or does not name the reason.");
                 }
                 RequireReviewChangesUnavailable(Item(ReviewChanges));
-                foreach (string command in new[] { "archive.capture-toggle", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links" })
+                foreach (string command in new[] { "archive.capture-toggle", "thread.details", "thread.show-in-media", "location.open-folder", "location.open-source", "selection.copy-links" })
                     Require(Item(command).IsEnabled, command + " is disabled although it needs no watch.");
 
                 Require(!Items().Any(item => Equals(AutomationProperties.GetAutomationId(item), BookmarkManager)),
@@ -142,20 +135,15 @@ internal static class ReaderThreadMenuChecks
                     ["archive.capture-toggle"] = "capture:7300:" + !captureBefore, ["watch.check"] = "check:7300", ["watch.retry-media"] = "retry:7300",
                     ["rules.edit-scope"] = "rules:7300", ["thread.details"] = "details:7300",
                     ["thread.show-in-media"] = "media:7300:" + title, ["location.open-folder"] = "folder:7300",
-                    ["archive.check-local-files"] = "local-files:7300",
                     ["location.open-source"] = "browser:7300", [OpenThirdPartyArchive] = "https://desuarchive.org/g/thread/7300/",
                     ["selection.copy-links"] = "copy:" + url, ["watch.remove"] = "remove:7300"
                 };
                 foreach (string command in expectedIds.Where(expected.ContainsKey))
                 {
                     calls.Clear();
-                    localCheck = null;
                     SmokeActionClick.Execute(Item(command));
                     await Program.WaitUntilAsync(() => calls.Count > 0, () => command + " did nothing.");
                     Require(calls.Contains(expected[command]), command + " reached the shell as " + string.Join("|", calls) + ", expected " + expected[command] + ".");
-                    if (command == "archive.check-local-files")
-                        Require(localCheck is { } check && check.Target == id && ReferenceEquals(check.Origin, readerPane)
-                            && calls.Count == 1, "The local file check must target the open thread exactly once from its reader pane.");
                     await Program.WaitUntilAsync(() => !page.IsBusy, () => "busy after " + command);
                 }
                 Console.WriteLine("SMOKE reader thread menu " + (detached ? "detached" : "embedded") + ": watch gates, bookmark manager and callbacks passed.");

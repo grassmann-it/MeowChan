@@ -311,21 +311,16 @@ internal static class SelectionChecks
             "selection.copy-links", "location.open-folder", "location.open-source", "location.open-third-party-archive", "watch.check", "watch.retry-media",
             "rules.edit-scope", "watch.remove"
         };
-        const string localFileCheck = "archive.check-local-files";
         if (single)
         {
             expected.InsertRange(expected.IndexOf("thread.show-in-media") + 1, ["thread.tags", "thread.tag-media", "thread.stamp-media"]);
             expected.Insert(expected.IndexOf("export.open-html-dialog") + 1, "export.open-urltext-dialog");
-            expected.Insert(expected.IndexOf("location.open-folder") + 1, localFileCheck);
         }
         MenuItem[] actions = menu.Items.OfType<MenuItem>().Where(item => item.Tag is string).ToArray();
         string[] actual = actions.Select(item => AutomationProperties.GetAutomationId(item) ?? string.Empty).ToArray();
         Require(actual.SequenceEqual(expected),
             $"Archive {(single ? "single" : "batch")} context menu action order differs from the shared contract: "
             + string.Join(", ", actual) + "; expected: " + string.Join(", ", expected));
-        if (single)
-            Require(actions.Single(item => Equals(item.Tag, localFileCheck)).Command?.CanExecute(null) == true,
-                "The archive single selection did not enable the local-file check.");
     }
 
     private static async Task CheckKeyboardContextAsync(Control list, ContextMenu menu, bool? singleArchiveSelection = null)

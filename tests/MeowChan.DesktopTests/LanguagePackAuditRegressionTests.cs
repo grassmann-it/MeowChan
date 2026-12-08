@@ -130,7 +130,10 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
         Assert.Equal("The check was cancelled.", BuiltInCatalog.English["archive.localCheck.canceled"]);
         Assert.DoesNotContain("verifiziert", BuiltInCatalog.German["localTagger.invalid"], StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Marktplatz-Pakete", BuiltInCatalog.German["budgets.pluginSourcesPerWorkerHint"], StringComparison.Ordinal);
-        Assert.Contains("“Check local files”", Texts.T("downloadStorage.verificationHoursHint", 12, 1, 24), StringComparison.Ordinal);
+        string verificationHint = Texts.T("downloadStorage.verificationHoursHint", 12, 1, 24);
+        Assert.Contains("Missing or altered files are queued for repair as soon as detected.", verificationHint, StringComparison.Ordinal);
+        Assert.DoesNotContain("Check local files", verificationHint, StringComparison.Ordinal);
+        Assert.DoesNotContain("Lokale Dateien prüfen", BuiltInCatalog.German["downloadStorage.verificationHoursHint"], StringComparison.Ordinal);
         Assert.DoesNotContain("‘", BuiltInCatalog.English["downloadStorage.verificationHoursHint"], StringComparison.Ordinal);
         Assert.DoesNotContain("‘", BuiltInCatalog.English["budgets.verificationBacklogHint"], StringComparison.Ordinal);
         Assert.DoesNotContain("‘", BuiltInCatalog.English["media.collections.threadSet"], StringComparison.Ordinal);

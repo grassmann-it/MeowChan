@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan;
@@ -9,9 +10,10 @@ public partial class MainWindow
 {
     private ArchiveLocalFileCheckDialog? _localFileCheckDialog;
 
-    private async Task OpenArchiveLocalFileCheckAsync(ResourceId scope, Control origin)
+    internal async Task OpenArchiveLocalFileCheckAsync(ResourceId scope, Control origin)
     {
-        if (_isClosing || _localFileCheckDialog != null || !origin.IsEffectivelyVisible) return;
+        if (!DesktopFeatureFlags.ArchiveLocalFileCheckEnabled
+            || _isClosing || _localFileCheckDialog != null || !origin.IsEffectivelyVisible) return;
         using var dialog = new ArchiveLocalFileCheckDialog(scope,
             (progress, token) => _session.CheckArchiveLocalFilesAsync(scope, progress, token),
             _config.GetDialogPageLimitOptions().Clamped().ArchiveLocalFileCheckPageSize);

@@ -461,9 +461,10 @@ public static class Texts
         return new Catalog(new LanguageInfo(code, nativeName.Trim()), new ReadOnlyDictionary<string, string>(accepted));
     }
 
-    // Exact retired keys from the 1.1.x catalogs and the early 1.2 Booru search view.
+    // Exact keys retired from earlier catalogs.
     private static bool IsRetiredKey(string key) => key is
         "admission.summary" or "archive.page" or "booru.ui.loadFilter.count" or "booru.ui.loadFilter.empty"
+        or "command.archive.check-local-files" or "budgets.archiveLocalFileCheckPageSize" or "budgets.archiveLocalFileCheckPageSizeHint"
         or "booru.ui.page.resultsPerPage" or "booru.ui.post.rating" or "booru.ui.query.hint" or "detail.board" or "detail.error"
         or "detail.noError" or "detail.progress" or "detail.queue" or "detail.source" or "detail.thread"
         or "downloads.copySessionUrls" or "downloads.copySessionUrlsHint" or "downloads.searchClose"

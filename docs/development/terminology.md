@@ -36,7 +36,7 @@ MeowChan speaks calmly, concretely and without alarmism. Messages explain what h
 
 ### Address and voice
 
-- **English:** Direct `you` / imperative (`Choose…`, `Check…`, `Enter…`). Sentence case everywhere (`Add to tagging queue`, `Check local files`), except product and page proper names (`MeowChan`, `Downloads`, `Archive`, `Booru`, `Media`, `Tagging`, `Plugins`, `Settings`, `Reader`).
+- **English:** Direct `you` / imperative (`Choose…`, `Check…`, `Enter…`). Sentence case everywhere (`Add to tagging queue`, `Open source`), except product and page proper names (`MeowChan`, `Downloads`, `Archive`, `Booru`, `Media`, `Tagging`, `Plugins`, `Settings`, `Reader`).
 - **German:** Informal **`du`** (`Wähle…`, `Prüfe…`, `Gib… ein`, `Versuche es erneut.`) in all sentences, hints, empty states and error texts. Never use formal `Sie`. Short menu commands and button labels use the infinitive (`Jetzt prüfen`, `Konto speichern`, `Papierkorb leeren…`). Do not mix infinitive and `du` within the same message.
 
 ### Empty states (`Leerzustände`)
