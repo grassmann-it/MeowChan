@@ -8,12 +8,14 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -192,6 +194,30 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Classes.Add("booru-gallery");
         Focusable = false;
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
+        Styles.Add(new Style(selector => selector.OfType<Border>().Class("booru-stage-overlay"))
+        {
+            Setters =
+            {
+                new Setter(OpacityProperty, 0.92),
+                new Setter(BorderThicknessProperty, new Thickness(1))
+            }
+        });
+        Styles.Add(new Style(selector => selector.Is<TopLevel>().Class("high-contrast").Descendant().OfType<Border>().Class("booru-stage-overlay"))
+        {
+            Setters =
+            {
+                new Setter(OpacityProperty, 1d),
+                new Setter(BorderThicknessProperty, new Thickness(2))
+            }
+        });
+        Styles.Add(new Style(selector => selector.Is<TopLevel>().Class("high-contrast").Descendant().OfType<Border>().Class("booru-stage"))
+        {
+            Setters =
+            {
+                new Setter(BorderBrushProperty, new DynamicResourceExtension("Workspace.ControlBorder")),
+                new Setter(BorderThicknessProperty, new Thickness(1))
+            }
+        });
 
         Border focusRingInner = new() { Classes = { "booru-stage-focus-inner" }, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(focusRingInner, AccessibilityView.Raw);
@@ -333,22 +359,38 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private static Border EdgeZone(string name, HorizontalAlignment side, string chevron)
     {
-        IconGlyph icon = new() { Role = chevron, SlotSize = WorkspaceMetrics.ChevronNormal, IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        IconGlyph icon = new()
+        {
+            Role = chevron, SlotSize = WorkspaceMetrics.ChevronNormal,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            [!IconGlyph.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim")
+        };
+        Border badge = new()
+        {
+            Classes = { "booru-edge-badge" }, IsVisible = false, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(WorkspaceMetrics.Space8), BorderThickness = new Thickness(1),
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder"),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+            [!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim"),
+            Child = icon
+        };
         Border zone = new()
         {
             Name = name, Width = EdgeZoneWidth, HorizontalAlignment = side, VerticalAlignment = VerticalAlignment.Stretch,
-            Background = Brushes.Transparent, Focusable = false, IsTabStop = false, Child = icon
+            Background = Brushes.Transparent, Focusable = false, IsTabStop = false, Child = badge
         };
         AutomationProperties.SetAccessibilityView(zone, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         // The chevron shows only while the pointer is in the zone (the cursor is made then: it needs the platform's cursor factory).
         zone.PointerEntered += (_, _) =>
         {
-            icon.IsVisible = true;
+            badge.IsVisible = true;
             if (zone.Cursor is null) zone.Cursor = new Cursor(StandardCursorType.Hand);
         };
-        zone.PointerExited += (_, _) => icon.IsVisible = false;
+        zone.PointerExited += (_, _) => badge.IsVisible = false;
         return zone;
     }
 
@@ -366,18 +408,21 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Control SampleWarning => _sampleWarning;
     internal BooruPreviewPresentation Presentation => _presentation;
 
-    /// <summary>An opaque E4 surface with the control radius, for a small overlay that carries its own icon (the tiles' eye badge).</summary>
+    /// <summary>An opaque E4 surface with a crisp border and the control radius, for small overlays over arbitrary artwork.</summary>
     internal static void ApplyOverlaySurface(Border border)
     {
         border[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
+        border[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
+        border.BorderThickness = new Thickness(1);
         border[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
     }
 
-    /// <summary>E4 at 92 % behind the stage overlays, so their contrast holds on any picture.</summary>
+    /// <summary>Bordered E4 behind stage overlays (92 % normally, 100 % with 2-DIP outline in High Contrast).</summary>
     internal static Border StageOverlaySurface() => new()
     {
-        Classes = { "booru-stage-overlay" }, Opacity = 0.92, IsHitTestVisible = false,
+        Classes = { "booru-stage-overlay" }, IsHitTestVisible = false,
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4"),
+        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
         [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
         [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
