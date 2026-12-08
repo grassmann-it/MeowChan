@@ -905,7 +905,8 @@ internal sealed partial class BooruWorkbenchView
 
         static Button CreateButton(string name) => new()
         {
-            Name = name, Focusable = true, IsTabStop = true, Height = WorkspaceMetrics.InputHeight,
+            Name = name, Focusable = true, IsTabStop = true,
+            [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
             MinHeight = 0, MinWidth = 0, BorderThickness = new Thickness(1),
             Padding = new Thickness((WorkspaceMetrics.InputHeight - WorkspaceMetrics.IconNormal) / 2 - 1, 0),
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
