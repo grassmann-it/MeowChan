@@ -23,7 +23,7 @@ SPEC.loader.exec_module(runner)
 
 @contextmanager
 def posix_signal_constants():
-    # These four tests simulate POSIX with a mocked killpg, even on Windows.
+    # These tests simulate POSIX with a mocked killpg, even on Windows.
     # Never use these fixture constants to signal a real process.
     with mock.patch.object(runner.signal, "SIGTERM", 15, create=True), \
             mock.patch.object(runner.signal, "SIGKILL", 9, create=True):
@@ -133,15 +133,51 @@ class DesktopSmokeRunnerTests(unittest.TestCase):
 
     @posix_signal_constants()
     def test_group_surviving_sigkill_is_cleanup_failure(self):
-        with mock.patch.object(runner.os, "name", "posix"), \
-                mock.patch.object(runner.os, "killpg", create=True) as kill, \
-                mock.patch.object(runner.time, "monotonic", side_effect=[0, 3, 4, 15]):
-            process = mock.Mock(pid=12345)
-            process.poll.return_value = 0  # Leader gone, descendant group still present.
-            with self.assertRaises(subprocess.TimeoutExpired):
-                runner.stop_owned_processes(process)
-            self.assertEqual([signal.SIGTERM, 0, signal.SIGKILL, 0],
-                             [call.args[1] for call in kill.call_args_list])
+        for platform in ("darwin", "linux"):
+            with self.subTest(platform=platform), \
+                    mock.patch.object(runner.sys, "platform", platform), \
+                    mock.patch.object(runner.os, "name", "posix"), \
+                    mock.patch.object(runner.os, "killpg", create=True) as kill, \
+                    mock.patch.object(runner.subprocess, "run", return_value=mock.Mock(
+                        returncode=0, stdout="1 1 S\n99 12345 S\n")) as inventory, \
+                    mock.patch.object(runner.time, "monotonic", side_effect=[0, 3, 4, 15]):
+                process = mock.Mock(pid=12345)
+                process.poll.return_value = 0
+                with self.assertRaises(subprocess.TimeoutExpired) as failure:
+                    runner.stop_owned_processes(process)
+                self.assertEqual("owned process group cleanup", failure.exception.cmd)
+                self.assertEqual([mock.call(12345, sig) for sig in (signal.SIGTERM, 0, signal.SIGKILL, 0)],
+                                 kill.call_args_list)
+                self.assertEqual(2 if platform == "darwin" else 0, inventory.call_count)
+                process.wait.assert_not_called()
+
+    @posix_signal_constants()
+    def test_darwin_cleanup_at_deadline_requires_no_live_group_member(self):
+        for status, table, absent in (
+            (0, "1 1 S\n99 99 S\n", True),
+            (0, "1 1 S\n99 12345 Z+\n", True),
+            (1, "1 1 S\n", False),
+        ):
+            with self.subTest(status=status, table=table), \
+                    mock.patch.object(runner.sys, "platform", "darwin"), \
+                    mock.patch.object(runner.os, "name", "posix"), \
+                    mock.patch.object(runner.os, "killpg", create=True) as kill, \
+                    mock.patch.object(runner.subprocess, "run", return_value=mock.Mock(
+                        returncode=status, stdout=table)) as inventory, \
+                    mock.patch.object(runner.time, "monotonic", side_effect=[0, 3, 4, 15]):
+                process = mock.Mock(pid=12345)
+                process.poll.return_value = 0
+                if absent:
+                    runner.stop_owned_processes(process)
+                    process.wait.assert_called_once_with(timeout=10)
+                    expected = (signal.SIGTERM, 0)
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        runner.stop_owned_processes(process)
+                    process.wait.assert_not_called()
+                    expected = (signal.SIGTERM, 0, signal.SIGKILL, 0)
+                self.assertEqual([mock.call(12345, sig) for sig in expected], kill.call_args_list)
+                self.assertEqual(1 if absent else 2, inventory.call_count)
 
     def test_windows_cleanup_checks_taskkill_and_reaps_child(self):
         for status in (0, 1):

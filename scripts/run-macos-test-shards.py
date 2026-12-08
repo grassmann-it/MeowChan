@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from datetime import datetime
 import hashlib
 import importlib.util
 import json
@@ -32,6 +33,10 @@ PLATFORMS = ('macos-15', 'macos-15-intel')
 ARCHITECTURES = {'macos-15': 'arm64', 'macos-15-intel': 'x86_64'}
 SCHEMA = 1
 DISCOVERY_TIMEOUT = 60
+COLLECTOR_EVENT = re.compile(
+    r"^TpTrace Information: .*?, (\d{4}/\d\d/\d\d, \d\d:\d\d:\d\d\.\d{3}), \d+, datacollector\.dll, "
+    r"DataCollectionTestCaseEventHandler: Test case '.* - "
+    r"([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})' (started\.|completed)$")
 
 
 def require(condition, message):
@@ -272,6 +277,81 @@ def failed_method_outcomes(results, inventory, assigned):
     return [dict(method=method, outcome=outcome) for method, outcome in sorted(failures)[:25]]
 
 
+def desktop_test_progress(target, inventory, assigned, cutoff):
+    """Read the existing blame collector's start/end events for local discovery IDs."""
+    traces = list(target.glob('vstest-diag.datacollector.*.log'))
+    if len(traces) != 1:
+        return None
+    methods = set(assigned)
+    remaining = defaultdict(set)
+    deferred_classes = set()
+    cases = {}
+    for case in inventory:
+        method = case['method']
+        if method in methods:
+            class_name = method.rsplit('.', 1)[0]
+            identity = case['id']
+            cases[identity] = (method, class_name)
+            remaining[class_name].add(identity)
+            if case['deferred']:
+                deferred_classes.add(class_name)
+
+    active = {}
+    last_start = last_end = last_completed_class = None
+    with traces[0].open(encoding='utf-8-sig', errors='replace') as trace:
+        for line in trace:
+            event = COLLECTOR_EVENT.match(line)
+            if not event:
+                continue
+            timestamp, identity, transition = event.groups()
+            if identity not in cases or (cutoff is not None and timestamp > cutoff):
+                continue
+            method, class_name = cases[identity]
+            observed = dict(method=method, case_id=identity, at=timestamp)
+            if transition == 'started.':
+                active[identity] = last_start = observed
+                continue
+            last_end = observed
+            active.pop(identity, None)
+            if identity in remaining[class_name]:
+                remaining[class_name].remove(identity)
+                # Discovery cannot tell us how many runtime rows a deferred theory has.
+                if not remaining[class_name] and class_name not in deferred_classes:
+                    last_completed_class = class_name
+    if last_start is None and last_end is None:
+        return None
+    return dict(last_started_class=last_start['method'].rsplit('.', 1)[0] if last_start else None,
+                last_started_test=last_start, last_completed_class=last_completed_class,
+                last_completed_test=last_end, open_test_count=len(active),
+                open_tests=list(active.values())[-8:])
+
+
+def desktop_failure_diagnostics(phase, target, result, inventory=(), assigned=()):
+    diagnostics = dict(phase=phase, live_processes_at_timeout=None, test_progress=None)
+    cutoff = None
+    if result['timeout']:
+        snapshot = target / 'processes.txt'
+        try:
+            # The watchdog writes this snapshot before sampling or cleaning up.
+            captured = datetime.fromtimestamp(snapshot.stat().st_mtime)
+            cutoff = captured.strftime('%Y/%m/%d, %H:%M:%S.%f')[:-3]
+            lines = snapshot.read_text(encoding='utf-8', errors='replace').splitlines()
+            live = []
+            for line in filter(str.strip, lines):
+                pid, parent, group, state, elapsed, _ = line.split(None, 5)
+                if int(group) == result['pid'] and not state.startswith('Z'):
+                    live.append(dict(pid=int(pid), parent_pid=int(parent), state=state, elapsed=elapsed))
+            diagnostics['live_processes_at_timeout'] = dict(at=cutoff, count=len(live), processes=live[:16])
+        except (OSError, ValueError):
+            pass
+    if phase == 'execution':
+        try:
+            diagnostics['test_progress'] = desktop_test_progress(target, inventory, assigned, cutoff)
+        except OSError:
+            pass
+    return diagnostics
+
+
 def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
     started = time.monotonic()
     report = dict(name=name, budget_seconds=budget, passed=False)
@@ -282,6 +362,9 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
         discovery = output / 'discovery'
         command = ['dotnet', 'vstest', str(assembly), '--ListTests', '--Diag:' + str(discovery / 'vstest-diag.log')]
         report['discovery'] = watchdog.run_one('discovery', command, discovery, min(DISCOVERY_TIMEOUT, budget))
+        if name == 'desktop' and report['discovery']['timeout']:
+            report['remaining_seconds_after_discovery'] = round(max(0, budget - (time.monotonic() - started)), 3)
+            report['failure_diagnostics'] = desktop_failure_diagnostics('discovery', discovery, report['discovery'])
         require(process_passed(report['discovery']), 'Discovery process failed/timed out/left children')
         inventory = discovery_inventory(discovery / 'vstest-diag.log',
                                         discovery / 'discovery-inventory.json')
@@ -292,6 +375,7 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
         settings = output / 'shard.runsettings'
         write_settings(settings, assigned)
         remaining = budget - (time.monotonic() - started)
+        report['remaining_seconds_after_discovery'] = round(max(0, remaining), 3)
         require(remaining > 0, 'Suite deadline exhausted during discovery')
         target = output / 'run'
         command = watchdog.build_test_command(str(project), target) + ['--settings', str(settings)]
@@ -299,6 +383,9 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
         # A post-cleanup exit 0 is NEVER acceptance after a timeout.
         if not process_passed(report['run']):
             report['failed_methods'] = failed_method_outcomes(target / 'results', inventory, assigned)
+            if name == 'desktop':
+                report['failure_diagnostics'] = desktop_failure_diagnostics(
+                    'execution', target, report['run'], inventory, assigned)
         require(process_passed(report['run']), 'Test process failed/timed out/left children')
         report['coverage'] = trx_coverage(target / 'results', inventory, assigned)
         report['passed'] = True
@@ -357,9 +444,9 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
         manifests[key] = (manifest, path.parent)
     expected = {(platform, shard) for platform in platforms for shard in range(1, shard_count + 1)}
     require(set(manifests) == expected, f'Missing/extra workers: {sorted(expected ^ set(manifests))}')
-    checks = []
+    checks, canonical = [], {}
     for platform in platforms:
-        canonical, observed = {}, defaultdict(list)
+        observed = defaultdict(list)
         profiles = set()
         for shard in range(1, shard_count + 1):
             manifest, directory = manifests[(platform, shard)]
