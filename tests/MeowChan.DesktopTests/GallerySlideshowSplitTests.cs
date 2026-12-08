@@ -1,15 +1,18 @@
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 
@@ -191,15 +194,42 @@ public sealed class GallerySlideshowSplitTests : IDisposable
     }
 
     [Fact]
-    public void TheMenuButtonUsesTokensAndAnIconInsteadOfAGlyphCharacter()
+    public void TheMenuButtonUsesTokensAndAnIconInsteadOfAGlyphCharacter() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Manual, (viewer, host, _) =>
     {
+        Button button = viewer.SlideshowMenuButton;
+        Assert.False(button.Content is string);
+        Assert.True(button.TryFindResource("Workspace.Size.SplitMenu", button.ActualThemeVariant, out object? menuWidth));
+        Assert.Equal(Assert.IsType<double>(menuWidth), button.Bounds.Width, 0.5);
+        AssertChevron(WorkspaceIcons.ChevronDown);
+
+        Assert.True(viewer.SetSlideshowMenuOpen(true));
+        host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        AssertChevron(WorkspaceIcons.ChevronUp);
+        Assert.True(viewer.SetSlideshowMenuOpen(false));
+        Dispatcher.UIThread.RunJobs();
+        AssertChevron(WorkspaceIcons.ChevronDown);
+
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
-        Assert.Contains("WorkspaceIcons.CreateChevron()", ReadSource("Desktop/Controls/SplitMenuButton.cs"));
-        Assert.Contains("IconGlyph CreateChevron(string key = ChevronDown", ReadSource("Desktop/Controls/WorkspaceIcons.cs"));
         Assert.DoesNotContain("Brush.Parse", menu);
         Assert.DoesNotContain("Color.Parse", menu);
         Assert.DoesNotContain("Colors.", menu);
-    }
+
+        void AssertChevron(string role)
+        {
+            IconGlyph icon = Assert.Single(button.GetVisualDescendants().OfType<IconGlyph>(), glyph => glyph.IsEffectivelyVisible);
+            Assert.Equal(role, icon.Role);
+            Assert.Equal(WorkspaceMetrics.ChevronNormal, icon.SlotSize);
+            Assert.True(icon.Bounds.Width > 0 && icon.Bounds.Height > 0);
+            Assert.False(icon.IsHitTestVisible);
+            var path = Assert.IsType<Avalonia.Controls.Shapes.Path>(icon.Child);
+            if (IconRuntime.Replacement(role) is { } mask)
+                Assert.Same(mask, Assert.IsType<ImageBrush>(path.OpacityMask).Source);
+            else
+                Assert.Same(WorkspaceIcons.GeometryOf(role), path.Data);
+        }
+    });
 
     // ---- texts ----
 
@@ -398,9 +428,13 @@ public sealed class GallerySlideshowSplitTests : IDisposable
                 control => control.Name == "GalleryVideoRepeatToggle");
             Assert.True(viewer.IsSlideshowMenuOpen);
             Assert.True(viewer.IsSlideshowSettingsLent);
-            Assert.True(repeat.IsEffectivelyVisible);
-            Assert.True(repeat.IsKeyboardFocusWithin);
-            Assert.Same(repeat, host.FocusManager!.GetFocusedElement());
+            Assert.False(repeat.IsEffectivelyVisible);
+            CascadingMenu mode = Assert.Single(
+                viewer.SlideshowSettingsPanel.GetVisualDescendants().OfType<CascadingMenu>(),
+                control => control.Name == "GalleryPlaybackModeSelector");
+            Assert.True(mode.Row.IsEffectivelyVisible);
+            Assert.True(mode.Row.IsKeyboardFocusWithin);
+            Assert.Same(mode.Row, TopLevel.GetTopLevel(mode.Row)!.FocusManager!.GetFocusedElement());
 
             Assert.True(viewer.SetSlideshowMenuOpen(false));
             Dispatcher.UIThread.RunJobs();

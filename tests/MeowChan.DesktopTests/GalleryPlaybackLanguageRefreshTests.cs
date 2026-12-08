@@ -10,7 +10,7 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
-// No native window, player or running dispatcher timer. Root owns isolated execution.
+// The component dispatcher owns the controls used for relabeling.
 [Collection("Localization")]
 public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
 {
@@ -88,7 +88,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     }
 
     [Fact]
-    public void SameCodeUserPackReloadUsesNormalTextsAndRefreshesChoices()
+    public void SameCodeUserPackReloadUsesNormalTextsAndRefreshesChoices() => BooruComponentDispatcher.Run(() =>
     {
         using var directory = new TempDirectory();
         const string key = "viewer.playback.manual";
@@ -127,7 +127,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         Assert.Equal("Manual", Texts.T(key));
         Assert.Equal(Texts.T(key), GalleryPlaybackCatalog.Get(key));
         Assert.Equal("Manual", Assert.IsType<string[]>(selector.ChoiceLabels)[0]);
-    }
+    });
 
     [Theory]
     [InlineData("en")]
@@ -150,7 +150,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void ChoiceRefreshPreservesSemanticIndexAndSuppressesSelectionFeedback(int mode)
+    public void ChoiceRefreshPreservesSemanticIndexAndSuppressesSelectionFeedback(int mode) => BooruComponentDispatcher.Run(() =>
     {
         var viewer = (GalleryViewer)RuntimeHelpers.GetUninitializedObject(typeof(GalleryViewer));
         var selector = new CascadingMenu();
@@ -185,10 +185,10 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         Set(viewer, "_updatingPlaybackControls", true);
         viewer.RefreshPlaybackModeChoices(new[] { "Manual", "Slideshow" });
         Assert.True(Get<bool>(viewer, "_updatingPlaybackControls")); // retain outer refresh guard
-    }
+    });
 
     [Fact]
-    public void RelabelingDoesNotResetCountdownGenerationTimerOrRawDiagnostic()
+    public void RelabelingDoesNotResetCountdownGenerationTimerOrRawDiagnostic() => BooruComponentDispatcher.Run(() =>
     {
         var viewer = (GalleryViewer)RuntimeHelpers.GetUninitializedObject(typeof(GalleryViewer));
         var clock = new Clock();
@@ -198,7 +198,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         slideshow.BeginMedia(41, video: false, hasNext: true);
         slideshow.ImageReady(41);
         slideshow.Start();
-        var timer = new DispatcherTimer(); // remains stopped; no dispatcher loop runs
+        var timer = new DispatcherTimer();
         var raw = new TextBlock { Text = "provider: errno=42 / сырой / ü" };
         Set(viewer, "_playbackMode", new CascadingMenu());
         Set(viewer, "_playbackPreferences", new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow));
@@ -227,7 +227,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         clock.Advance(TimeSpan.FromSeconds(1));
         slideshow.Tick();
         Assert.Equal(1, advances); // original five-second deadline, not restarted at relabel
-    }
+    });
 
     [Fact]
     public void BundledPacksMatchEveryPlaybackEntryAndPreserveFormattingContracts()

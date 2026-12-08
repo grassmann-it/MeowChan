@@ -216,11 +216,15 @@ public sealed class GallerySidePanelTests : IDisposable
     }
 
     [Fact]
-    public void ThePanelHandleKeepsTheSixDipGripAndTheSixteenDipKeyboardStep()
+    public void BothPanelHandlesUseTheGalleryGapAndTheSixteenDipKeyboardStep() => BooruComponentDispatcher.Run(async () =>
     {
-        Assert.Equal(6, GalleryViewer.PanelSplitterWidth);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        await using GalleryViewer viewer = new();
+        Assert.Equal(WorkspaceMetrics.GalleryChromeGap, viewer.PanelSplitter.Width);
+        Assert.Equal(WorkspaceMetrics.GalleryChromeGap, viewer.OverlayGrip.Width);
+        Assert.Equal(16, viewer.PanelSplitter.KeyboardIncrement);
         Assert.Equal(16, GalleryViewer.PanelSplitterStep);
-    }
+    });
 
     [Fact]
     public void ThePanelHandleIsAFocusableGridSplitterWithCommitWiring()

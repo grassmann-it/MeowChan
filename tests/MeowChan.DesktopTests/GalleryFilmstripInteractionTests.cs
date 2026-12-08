@@ -73,15 +73,21 @@ public sealed class GalleryFilmstripInteractionTests
 
         GalleryTagPanelController oldController = viewer.TagPanelController!;
         Assert.Equal(first.EntryKey, oldController.Entry.EntryKey);
+        QuickTagSurface oldSurface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        Assert.True(oldSurface.IsEffectivelyVisible && oldSurface.IsAttachedToVisualTree());
+        CancellationToken oldWriteToken = oldController.WriteToken;
+        RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
         if (useKeyboard)
-            Press(main, Key.T, PhysicalKey.T, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Press(main, Key.T, PhysicalKey.T, primary | RawInputModifiers.Shift);
         else
             viewer.CloseTagPanel();
         Settle(main);
 
         Assert.False(viewer.IsTagPanelOpen);
         Assert.Null(viewer.TagPanelController);
+        Assert.False(oldSurface.IsAttachedToVisualTree());
+        Assert.True(oldWriteToken.IsCancellationRequested);
         Assert.True(viewer.IsTagMode, "Free Tag mode must survive collapsing its overlay panel.");
         Assert.True(viewer.CanReopenTagInput, "Way back to tag input must remain available.");
 
@@ -94,10 +100,10 @@ public sealed class GalleryFilmstripInteractionTests
         Assert.Null(viewer.TagPanelController);
         Assert.True(viewer.IsTagMode);
 
-        // 4. Reopen Tag input via keyboard (media.tags.edit = Ctrl+Shift+T) or mouse (TagInputButton).
+        // 4. Reopen Tag input via the platform's media.tags.edit shortcut or the tag-input button.
         if (useKeyboard)
         {
-            Press(main, Key.T, PhysicalKey.T, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Press(main, Key.T, PhysicalKey.T, primary | RawInputModifiers.Shift);
         }
         else
         {
@@ -116,13 +122,14 @@ public sealed class GalleryFilmstripInteractionTests
         Assert.Empty(viewer.GetGalleryVisualDescendants().OfType<BottomDockHost>());
         Assert.NotSame(oldController, viewer.TagPanelController);
         Assert.Equal(second.EntryKey, viewer.TagPanelController!.Entry.EntryKey);
-        Assert.NotNull(viewer.TagSurface);
-        Assert.True(viewer.TagSurface!.Input.IsKeyboardFocusWithin,
+        QuickTagSurface newSurface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        Assert.True(newSurface.IsEffectivelyVisible && newSurface.IsAttachedToVisualTree());
+        Assert.True(newSurface.Input.IsKeyboardFocusWithin,
             "Focus must move into the reopened tag input after placement.");
 
         // Writing a tag now targets ONLY Medium 2, never Medium 1, and does not advance any queue.
         string tagName = useKeyboard ? "quick_tag_key_second" : "quick_tag_mouse_second";
-        await viewer.TagSurface.Session.AddAsync(tagName);
+        await newSurface.Session.AddAsync(tagName);
         Settle(main);
 
         PrivateTagStoreSnapshot snapshot = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);

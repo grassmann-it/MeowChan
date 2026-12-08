@@ -1,7 +1,10 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Gallery;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
@@ -9,8 +12,8 @@ namespace MeowChan.DesktopTests;
 /// <summary>
 /// Sweep S7 (16.11.2026) F4/F7/F8: a gallery opened on the Media page closes back to the page through the page's own return (restore now and
 /// once more after the activation's rebuild), keyed on the way back the gallery named rather than on its origin control; the restore is an
-/// observed run and an empty page after it still gets a focus. The real window (late presentation, focus on the tile) is the smoke's
-/// MEDIA_PAGE chain; these tests pin the shell's wiring and the page's pieces without a window.
+/// observed run and an empty page after it still gets a focus. The MEDIA_PAGE smoke covers late presentation and tile focus.
+/// These tests pin the shell's wiring and exercise the empty-page focus path in a headless window.
 /// </summary>
 [Collection("Booru exact navigation")]
 public sealed class GalleryMediaReturnTests
@@ -96,15 +99,38 @@ public sealed class GalleryMediaReturnTests
     // ---- F8: an empty page after the return still has a focus ----
 
     [Fact]
-    public void AReturnToAPageWithoutTilesFocusesTheEmptyStatesWayOut()
+    public void AReturnToAPageWithoutTilesFocusesTheEmptyStatesWayOut() => BooruComponentDispatcher.Run(async () =>
     {
-        string restore = Body("Desktop/Views/Media/MediaPage.Return.cs", "RestoreAsync");
-        int empty = restore.IndexOf("if (focus < 0)", StringComparison.Ordinal);
-        Assert.True(empty >= 0);
-        Assert.True(restore.IndexOf("EmptyReturnFocusTarget()?.Focus();", empty, StringComparison.Ordinal) > empty);
-        string target = Body("Desktop/Views/Media/MediaPage.Return.cs", "EmptyReturnFocusTarget");
-        Assert.Contains("_emptyActions.Children.Append(_nameFilter).Append(_refresh)", target);
-    }
+        string fallback = Body("Desktop/Views/Media/MediaPage.Return.cs", "EmptyReturnFocusTarget");
+        Assert.Contains("_emptyActions.Children.Append(_nameFilter).Append(_more)", fallback);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The fixture must not open archive data."));
+        page.GoToDownloadsRequested = () => { };
+        typeof(MediaPage).GetField("_snapshot", InstanceAny)!.SetValue(page, MediaLibrarySnapshot.Empty);
+        typeof(MediaPage).GetMethod("UpdateStatus", InstanceAny)!.Invoke(page, null);
+        Button previousFocus = new() { Content = "Gallery return" };
+        Window window = new() { Width = 1100, Height = 720, Content = new DockPanel { Children = { previousFocus, page } } };
+        DockPanel.SetDock(previousFocus, Dock.Top);
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(previousFocus.Focus());
+            Button downloads = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaGoDownloads");
+            Assert.True(downloads.IsEffectivelyVisible && downloads.IsEffectivelyEnabled);
+            Assert.Empty(page.ShownEntries);
+            MediaLibraryReturnPoint point = MediaLibraryReturn.Capture(MediaTagCountsTests.Entry(1), [], null, 0);
+            Assert.False(await page.ReturnToAsync(point));
+            Assert.Same(downloads, window.FocusManager!.GetFocusedElement());
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
 
     [Fact]
     public void TheEmptyPageFallbackTakesTheFirstShownEnabledFocusableControl() => BooruComponentDispatcher.Run(() =>

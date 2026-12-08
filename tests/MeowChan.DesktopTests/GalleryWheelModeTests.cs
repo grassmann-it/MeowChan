@@ -444,7 +444,13 @@ public sealed class GalleryWheelModeTests : IDisposable
         Assert.Equal("{Binding GalleryWheelModeChoices}", (string?)input.Attribute("ItemsSource"));
         Assert.Contains("Hint", input.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.HelpText").Value);
         System.Xml.Linq.XElement row = input.Ancestors().First(a => a.Name.LocalName == "Grid" && ((string?)a.Attribute("Classes"))?.Contains("settings-row") == true);
-        Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
+        System.Xml.Linq.XElement adjacentChoice = Assert.Single(group.Descendants(),
+            e => (string?)e.Attribute(x + "Name") == "GalleryBackgroundInput");
+        System.Xml.Linq.XElement adjacentRow = adjacentChoice.Ancestors().First(a => a.Name.LocalName == "Grid"
+            && ((string?)a.Attribute("Classes"))?.Contains("settings-row") == true);
+        Assert.Equal("*,340", (string?)row.Attribute("ColumnDefinitions"));
+        foreach (string layout in new[] { "ColumnDefinitions", "RowDefinitions", "ColumnSpacing" })
+            Assert.Equal(adjacentRow.Attribute(layout)!.Value, row.Attribute(layout)!.Value);
         Assert.Equal("settings-divider", (string?)row.Parent!.Attribute("Classes"));
         Assert.Contains("[\"GalleryWheelMode\"] =", Source("Desktop/Views/Settings/SettingsSearchAliases.cs"));
         Assert.Contains("Choice(GalleryWheelModeInput, () => SelectedGalleryWheelMode?.Value,", Source("Desktop/Views/Settings/SettingsEditor.RowMenu.cs"));

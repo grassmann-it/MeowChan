@@ -467,7 +467,9 @@ public sealed class GalleryFilmstripTests : IDisposable
             window.UpdateLayout();
             Border tile = Assert.IsAssignableFrom<Border>(strip.TileControl(0));
             Border clip = Assert.IsType<Border>(tile.Child);
-            Border outline = Assert.Single(Assert.IsType<Grid>(clip.Child).Children.OfType<Border>());
+            Border outline = TileOutline(clip);
+            Assert.True(Assert.Single(strip.GetVisualDescendants().OfType<Panel>(),
+                panel => panel.Name == "GalleryFilmstripTiles").ClipToBounds);
             Assert.True(clip.ClipToBounds);
             AssertRadii(new CornerRadius(7));
 
@@ -629,11 +631,14 @@ public sealed class GalleryFilmstripTests : IDisposable
         {
             Border tile = Assert.IsAssignableFrom<Border>(control);
             Border clip = Assert.IsType<Border>(tile.Child);
-            Border frame = Assert.Single(Assert.IsType<Grid>(clip.Child).Children.OfType<Border>());
+            Border frame = TileOutline(clip);
             Border inner = Assert.IsType<Border>(frame.Child);
             return (frame, inner);
         }
     });
+
+    private static Border TileOutline(Border clip) =>
+        Assert.Single(Assert.IsType<Grid>(clip.Child).Children.OfType<Border>(), border => border.Child is Border);
 
     [Fact]
     public void GalleryFilmstripPositionUsesTabularFigures() => BooruComponentDispatcher.Run(() =>
@@ -893,8 +898,7 @@ public sealed class GalleryFilmstripTests : IDisposable
         string filmstrip = Source("Desktop/GalleryViewer.Filmstrip.cs");
         Assert.Contains("MoveOverlayControlAt(_filmstrip, _dockStack, 0)", filmstrip);
         Assert.Contains("MoveOverlayControlAt(_filmstrip, _overlayFooter, 0)", filmstrip);
-        Assert.Contains("double pictureInset = mediaTab ? 0 : place.PictureTopInset;", filmstrip);
-        Assert.Contains("_viewport.Margin = new Thickness(0, pictureInset, 0, 0)", filmstrip);
+        Assert.Contains("_viewport.Margin = new Thickness(0, place.PictureTopInset, 0, 0)", filmstrip);
         Assert.DoesNotContain("TopRowClearance + GalleryFilmstripPlan.BandHeight", filmstrip);
         Assert.Contains("if (_filmstripPeek && !plan.FilmstripPeek) _filmstripPeek = false;", filmstrip);
         Assert.Contains("picture.Children.IndexOf(_close) + 1", filmstrip); // the top band is the tab stop after the way back
