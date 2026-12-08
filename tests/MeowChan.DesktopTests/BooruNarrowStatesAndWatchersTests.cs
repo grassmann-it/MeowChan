@@ -18,38 +18,46 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruNarrowStatesAndWatchersTests
 {
-    // At 700 DIP the Details switch opens the panel as an overlay at the right; Esc closes it and gives the focus back to the switch;
-    // the panel's download is reachable meanwhile, and the hits keep the whole width.
+    // At 700 DIP the hits keep the whole width and the overlay's download is reachable. Escape returns focus
+    // to the current hit after using the Details shortcut, or to the Details switch when it opened the overlay.
     [Fact]
     public void BelowTheInlineWidthDetailsOpensAnOverlayThatEscapeClosesWithFocusBack() => InWindow((harness, model, view, window) =>
     {
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
+        Border hit = Hit(view, "102");
+        Assert.True(hit.Focus(NavigationMethod.Directional));
         Resize(window, 700);
+        Assert.Equal(700, window.ClientSize.Width, precision: 0);
         BooruMediaSidebar sidebar = Sidebar(view);
         ToggleButton details = ById<ToggleButton>(view, "BooruMediaToggle");
         Assert.True(sidebar.IsVisible);
         Assert.True(view.MediaSidebarIsOverlayForTests);
         Assert.True(details.IsEnabled);
         Assert.DoesNotContain(Texts.T("media.layout.panel.collapsed", 728), Assert.IsType<string>(ToolTip.GetTip(details)));
-        Control layout = Assert.IsAssignableFrom<Control>(sidebar.Parent);
+        Border shadow = ByName<Border>(view, "BooruMediaOverlayShadow");
+        Control layout = Assert.IsAssignableFrom<Control>(shadow.GetVisualParent());
         Assert.True(ById<Control>(view, "BooruResultScroll").Bounds.Width >= layout.Bounds.Width - 1);
-        Assert.True(ById<Control>(view, "BooruMediaOverlayShadow").IsVisible);
+        Assert.True(shadow.IsEffectivelyVisible);
+        Assert.Equal(layout.Bounds.Width, In(sidebar, layout).Right, precision: 0);
 
         ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
         Settle(window);
-        Assert.False(sidebar.IsVisible);
+        Assert.False(sidebar.IsEffectivelyVisible);
         Assert.True(details.IsFocused);
+
+        RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        ContextGestures.KeyStroke(hit, Key.M, PhysicalKey.M, primary | RawInputModifiers.Shift);
+        Assert.True(sidebar.IsEffectivelyVisible && view.MediaSidebarIsOverlayForTests);
+        Assert.True(sidebar.IsKeyboardFocusWithin);
+        CloseWithEscape();
+        Assert.True(Hit(view, "102").IsFocused);
 
         ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
         Settle(window);
         Assert.True(sidebar.IsVisible && view.MediaSidebarIsOverlayForTests);
         Assert.True(sidebar.IsKeyboardFocusWithin);
-        Button download = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
-        Assert.True(download.IsEffectivelyVisible && download.Focus(NavigationMethod.Tab));
-        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        Settle(window);
-        Assert.False(sidebar.IsVisible);
+        CloseWithEscape();
         Assert.True(details.IsFocused);
 
         // Wide again: the same open panel stands inline beside the hits.
@@ -57,7 +65,20 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Resize(window, 1280);
         Assert.True(sidebar.IsVisible);
         Assert.False(view.MediaSidebarIsOverlayForTests);
-        Assert.False(ById<Control>(view, "BooruMediaOverlayShadow").IsVisible);
+        Assert.False(shadow.IsVisible);
+
+        void CloseWithEscape()
+        {
+            Button download = ById<Button>(sidebar, "BooruPanelBooruLoad:102");
+            Assert.True(download.IsEffectivelyVisible);
+            Assert.True(download.Focus(NavigationMethod.Tab));
+            Assert.True(download.IsFocused);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Settle(window);
+            Assert.False(sidebar.IsEffectivelyVisible);
+            Assert.False(shadow.IsEffectivelyVisible);
+        }
     });
 
     // Each state stands centred with one action: a new tab offers its search chips, an error offers Retry, hits hidden by the content
@@ -65,14 +86,16 @@ public sealed class BooruNarrowStatesAndWatchersTests
     [Fact]
     public void ANewTabShowsItsSourceAnExampleAndNoExtraStatusLine() => InWindow((harness, model, view, window) =>
     {
-        Settle(window);
-        WorkspaceEmptyState state = ById<WorkspaceEmptyState>(view, "BooruNewTabState");
+        Resize(window, 700);
+        Assert.Equal(700, window.ClientSize.Width, precision: 0);
+        WorkspaceEmptyState state = ByName<WorkspaceEmptyState>(view, "BooruNewTabState");
         Assert.True(state.IsEffectivelyVisible);
         Assert.Equal(Texts.T("booru.empty.newTab.title", model.Search.View.ProviderName), state.Title);
-        Assert.StartsWith(Texts.T("booru.empty.newTab.example", string.Empty).TrimEnd(), state.Sentence!.Text);
-        Assert.False(ById<Control>(view, BooruWorkbenchView.StatusName).IsVisible);
-        Control host = ById<Control>(view, BooruWorkbenchView.StateHostName);
-        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Center, host.HorizontalAlignment);
+        TextBlock example = Assert.IsType<TextBlock>(state.Sentence);
+        Assert.True(example.IsEffectivelyVisible);
+        Assert.Equal(Texts.T("booru.empty.newTab.example", "cat blue_eyes"), example.Text);
+        Assert.False(ByName<Border>(view, BooruWorkbenchView.StatusName).IsEffectivelyVisible);
+        AssertCentered(view, state);
         Assert.Contains("primary", ById<Button>(view, BooruWorkbenchView.SubmitName).Classes);
         Assert.Empty(harness.Search.Searches);
     });
@@ -80,17 +103,48 @@ public sealed class BooruNarrowStatesAndWatchersTests
     [Fact]
     public void AFailedSearchShowsItsSentenceWithRetryInTheCentre() => InWindow((harness, model, view, window) =>
     {
+        Resize(window, 700);
+        Assert.Equal(700, window.ClientSize.Width, precision: 0);
         harness.Search.OnSearch = (_, _, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed));
         BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
         Settle(window);
-        Control status = ById<Control>(view, BooruWorkbenchView.StatusName);
+        Assert.Equal(BooruSearchStatus.Failed, model.Search.View.Status);
+        Border status = ByName<Border>(view, BooruWorkbenchView.StatusName);
         Assert.True(status.IsEffectivelyVisible);
-        Assert.True(status.GetVisualAncestors().OfType<Control>().Any(control => control.Name == BooruWorkbenchView.StateHostName));
-        Button retry = ById<Button>(view, BooruWorkbenchView.RetryName);
+        AssertCentered(view, status);
+        TextBlock sentence = view.SearchRepairForTests.Text;
+        Assert.True(status.IsVisualAncestorOf(sentence));
+        Assert.True(sentence.IsEffectivelyVisible);
+        Assert.Equal(BooruText.SearchStatus(model.Search.View, paused: false), sentence.Text);
+        Button retry = ById<Button>(status, BooruWorkbenchView.RetryName);
         Assert.True(retry.IsEffectivelyVisible);
-        Assert.False(ById<WorkspaceEmptyState>(view, "BooruNewTabState").IsVisible);
+        Assert.Equal(Texts.T("booru.ui.status.retry"), retry.Content);
+        Assert.False(ByName<WorkspaceEmptyState>(view, "BooruNewTabState").IsEffectivelyVisible);
         Assert.False(ById<Control>(view, BooruWorkbenchView.NoticeBandName).IsVisible);
+
+        harness.Serve(pages: 1, perPage: 1);
+        ContextGestures.KeyStroke(retry, Key.Space, PhysicalKey.Space);
+        BooruComponentDispatcher.WaitUntil(() => model.Search.View.Status == BooruSearchStatus.Results, "the retried search results");
+        Settle(window);
+        Assert.Equal(new[] { ("cat", 1), ("cat", 1) }, harness.Search.Searches);
+        Assert.False(status.IsEffectivelyVisible);
+        Assert.True(Hit(view, "101").IsEffectivelyVisible);
     });
+
+    private static T ByName<T>(Control root, string name) where T : Control =>
+        Assert.Single(root.GetVisualDescendants().OfType<T>(), control => control.Name == name);
+
+    private static void AssertCentered(BooruWorkbenchView view, Control state)
+    {
+        Control host = ById<Control>(view, BooruWorkbenchView.StateHostName);
+        Assert.True(host.IsVisualAncestorOf(state));
+        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Center, host.HorizontalAlignment);
+        Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, host.VerticalAlignment);
+        Control results = ById<Control>(view, "BooruResultScroll");
+        Assert.True(state.Bounds.Width > 0 && state.Bounds.Height > 0);
+        Assert.InRange(Math.Abs(In(state, view).Center.X - In(results, view).Center.X), 0, 1);
+        Assert.InRange(Math.Abs(In(state, view).Center.Y - In(results, view).Center.Y), 0, 1);
+    }
 
     // A source with two paused watchers: the tab and the header button both say 2; the tooltip says none of them is active; a click
     // on the button while the watcher tab is open keeps it open.
