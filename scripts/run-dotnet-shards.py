@@ -11,6 +11,7 @@ itself.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -20,13 +21,16 @@ import subprocess
 import sys
 import time
 import uuid
-import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
+
+SPEC = importlib.util.spec_from_file_location("offline_diagnostics", Path(__file__).with_name("run-macos-test-shards.py"))
+diagnostics = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(diagnostics)
 
 # Keep every solution test project in exactly one group.  The two largest
 # process-heavy assemblies remain alone; the smaller assemblies share workers
@@ -72,7 +76,6 @@ DEFAULT_PROJECT_TIMEOUT_SECONDS = 1800.0
 DEFAULT_LIGHT_PROJECT_TIMEOUT_SECONDS = 900.0
 DEFAULT_CLEANUP_GRACE_SECONDS = 30.0
 MAX_DIAGNOSTIC_BYTES = 16 * 1024 * 1024
-MAX_TRX_DIAGNOSTIC_BYTES = 32 * 1024 * 1024  # Full Core reports exceed 16 MiB.
 MAX_FAILURE_NAMES = 10
 IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
 QUALIFIED_METHOD = re.compile(rf"{IDENTIFIER}(?:[.+]{IDENTIFIER})*\.{IDENTIFIER}")
@@ -563,11 +566,6 @@ def _failed_shard_result(
     return result
 
 
-class _DiagnosticTree(ET.TreeBuilder):
-    def doctype(self, name, pubid, system):
-        raise ValueError("Unexpected diagnostic XML doctype")
-
-
 def _local_stat(path):
     info = path.lstat()
     if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
@@ -585,25 +583,16 @@ def _current_diagnostic_file(path, started_ns, max_bytes):
 
 
 def _diagnostic_xml(path, started_ns, *, max_bytes=None):
-    if max_bytes is None:
-        max_bytes = MAX_DIAGNOSTIC_BYTES
-    try:
-        if _current_diagnostic_file(path, started_ns, max_bytes):
-            return ET.parse(path, parser=ET.XMLParser(target=_DiagnosticTree())).getroot()
-    except (OSError, ValueError, LookupError, ET.ParseError):
-        pass
-    return None
+    return diagnostics.diagnostic_xml(path, MAX_DIAGNOSTIC_BYTES if max_bytes is None else max_bytes, started_ns)
 
 
-def _failed_methods(root):
+def _trx_methods(root):
     if root is None or root.tag.rsplit("}", 1)[-1] != "TestRun":
-        return []
-    failed_ids = {row.get("testId") for row in root.iterfind("./{*}Results/{*}UnitTestResult")
-                  if row.get("outcome") in {"Failed", "Error", "Timeout", "Aborted", "NotRunnable", "Disconnected"}}
+        return {}
     definitions = {}
     for unit in root.iterfind("./{*}TestDefinitions/{*}UnitTest"):
         identity = unit.get("id")
-        if not identity or identity not in failed_ids:
+        if not identity:
             continue
         methods = unit.findall("./{*}TestMethod")
         name = None
@@ -611,10 +600,10 @@ def _failed_methods(root):
             method = methods[0]
             member = method.get("name", "").partition("(")[0]
             candidate = method.get("className", "") + "." + member
-            if len(candidate) <= 256 and re.fullmatch(IDENTIFIER, member) and QUALIFIED_METHOD.fullmatch(candidate):
+            if re.fullmatch(IDENTIFIER, member):
                 name = candidate
         definitions[identity] = name
-    return sorted({name for name in definitions.values() if name})
+    return definitions
 
 
 def _last_observed(directory, started_ns):
@@ -647,46 +636,55 @@ def _last_observed(directory, started_ns):
     return None
 
 
-def _failure_detail(project, name, started_ns):
-    if project["status"] not in ("failed", "timed_out") or not project.get("results_directory"):
-        return ""
+def _failure_detail(project, name, started_ns, repo_root):
     directory = Path(project["results_directory"])
     if not stat.S_ISDIR(_local_stat(directory).st_mode):
-        return ""
+        return "", None
     prefix = "trx;LogFileName="
     trx_names = [arg[len(prefix):] for arg in project.get("command", ()) if arg.startswith(prefix)]
-    names = []
+    details = None
     if len(trx_names) == 1 and re.fullmatch(rf"{re.escape(name)}(?:-[0-9a-f]{{32}})?\.trx", trx_names[0]):
-        trx = _diagnostic_xml(directory / trx_names[0], started_ns, max_bytes=MAX_TRX_DIAGNOSTIC_BYTES)
-        names = _failed_methods(trx)
+        trx = _diagnostic_xml(directory / trx_names[0], started_ns, max_bytes=diagnostics.MAX_TRX_DIAGNOSTIC_BYTES)
+        details = diagnostics.trx_failure_details(trx, _trx_methods(trx), repo_root)
+    names = sorted(details["methods"]) if details else []
     if names:
         shown = names[:MAX_FAILURE_NAMES]
         if len(names) > len(shown):
-            shown.append("...")
-        return " failed tests: " + ", ".join(shown)
+            shown.append(f"... (omitted_methods={len(names) - len(shown)})")
+        return " failed tests: " + ", ".join(shown), details
     last = _last_observed(directory, started_ns)
-    return f" last observed: {last} (hang cause unknown)" if last else ""
+    return (f" last observed: {last} (hang cause unknown)" if last else ""), details
 
 
-def _print_project_failures(shards, started_ns):
+def _print_project_failures(shards, started_ns, repo_root=diagnostics.REPO_ROOT):
     for shard in shards:
         for project in shard["projects"]:
             status = project["status"]
             if status == "passed":
                 continue
             name = Path(project["project"]).stem
-            line = f"{shard['shard']} {name}: {status}"
+            context = f"{shard['shard']} {name}"
+            line = f"{context}: {status}"
             if project.get("exit_code") is not None:
                 line += f" exit={project['exit_code']}"
             phase = project.get("failed_phase")
             if phase in ("setup", "discovery", "planning", "execution", "coverage"):
                 line += f" phase={phase}"
-            try:
-                line += _failure_detail(project, name, started_ns)
-            except Exception:
-                # Optional evidence must never supersede the process result.
-                pass
-            print(line)
+            has_results = status in ("failed", "timed_out") and project.get("results_directory")
+            details = None
+            if has_results:
+                try:
+                    suffix, details = _failure_detail(project, name, started_ns, repo_root)
+                    line += suffix
+                except Exception:
+                    # Optional evidence must never supersede the process result.
+                    pass
+            print(line, flush=True)
+            if has_results:
+                try:
+                    print("\n".join(diagnostics.failure_log_lines(context, details)), file=sys.stderr, flush=True)
+                except OSError:
+                    pass
 
 
 def run_all(
@@ -813,7 +811,7 @@ def run_all(
             )
     if aggregate_status == "failed":
         try:
-            _print_project_failures(ordered_results, started_ns)
+            _print_project_failures(ordered_results, started_ns, repo_root)
             print(f"aggregate_status=failed exit_code={aggregate['exit_code']}")
         except Exception:  # Even a diagnostic output failure must preserve the recorded exit.
             pass
@@ -845,7 +843,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.desktop_platform:
         if not args.lane or not args.source:
             raise ValueError("Desktop cells require --lane and --source")
-        import importlib.util
         spec = importlib.util.spec_from_file_location("desktop_cells", Path(__file__).with_name("desktop-test-shards.py"))
         cells = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cells)
