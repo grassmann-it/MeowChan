@@ -8610,6 +8610,13 @@
     "startup.shell.placeholder.rules": "Pravidla médií se zobrazí automaticky po načtení místního katalogu profilu.",
     "startup.shell.booruDraft.watermark": "Návrh vyhledávacích štítků (neodesílá se automaticky)",
     "startup.shell.booruDraft.searchAction": "Hledat",
-    "startup.shell.reason.booruPending": "K dispozici, jakmile budou zdroje Booru připraveny."
+    "startup.shell.reason.booruPending": "K dispozici, jakmile budou zdroje Booru připraveny.",
+    "downloads.early.scope": "Hledá se v {0} načtených položkách. Úplné hledání bude následovat.",
+    "downloads.early.snapshotStatus": "Stav k {0}. Probíhá ověření.",
+    "downloads.early.gone": "Vybraná položka již není dostupná.",
+    "downloads.early.awaiting": "Dostupné, až budou stahování připravena.",
+    "downloads.early.pausePending": "Vyžádáno pozastavení",
+    "downloads.early.pauseUnconfirmed": "Stahování je v této relaci pozastaveno. Pozastavení se nepodařilo uložit pro příští spuštění.",
+    "downloads.early.paused": "Pozastaveno"
   }
 }

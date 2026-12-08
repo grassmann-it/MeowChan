@@ -8531,6 +8531,13 @@
     "startup.shell.placeholder.rules": "Les règles multimédias apparaissent automatiquement une fois le catalogue local du profil chargé.",
     "startup.shell.booruDraft.watermark": "Brouillon de mots-clés de recherche (non envoyé automatiquement)",
     "startup.shell.booruDraft.searchAction": "Rechercher",
-    "startup.shell.reason.booruPending": "Disponible dès que les sources Booru sont prêtes."
+    "startup.shell.reason.booruPending": "Disponible dès que les sources Booru sont prêtes.",
+    "downloads.early.scope": "Recherche dans {0} éléments chargés. La recherche complète suivra.",
+    "downloads.early.snapshotStatus": "État au {0}. Vérification en cours.",
+    "downloads.early.gone": "L’élément sélectionné n’est plus disponible.",
+    "downloads.early.awaiting": "Disponible dès que les téléchargements sont prêts.",
+    "downloads.early.pausePending": "Pause demandée",
+    "downloads.early.pauseUnconfirmed": "Les téléchargements sont en pause pour cette session. La pause n’a pas pu être enregistrée pour le prochain démarrage.",
+    "downloads.early.paused": "En pause"
   }
 }

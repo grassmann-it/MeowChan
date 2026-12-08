@@ -34,6 +34,7 @@ public partial class MainWindow
                 epoch: projection.Epoch, revision: projection.Version,
                 value: (long)System.Diagnostics.Stopwatch.GetElapsedTime(projection.CapturedAtTimestamp).TotalMicroseconds);
         UpdatePauseControls(_restoreCompleted && !WorkspaceEditorBusy);
+        RefreshEarlyDownloadsControls();
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
@@ -55,6 +56,14 @@ public partial class MainWindow
                 || _applyingDownloadSearchRevision != _downloadSearchQueryRevision || !ReferenceEquals(_applyingRowLanguages, Texts.Languages))
                 _pendingSessionProjection = projection;
             PostSessionRowSlice();
+            return;
+        }
+        if (DownloadsWarmstartShown && (projection.View.State == DesktopSessionState.Starting
+            || projection.View.State == DesktopSessionState.Ready && projection.IsStale))
+        {
+            RefreshWorkspaceForSessionProgress();
+            RefreshDiagnosticPage(projection.View);
+            RefreshSourcesPage(projection.View);
             return;
         }
         // Pure presentation invalidations (language, navigation and uncovering) still refresh a complete frame.
@@ -87,6 +96,8 @@ public partial class MainWindow
         _applyingSessionProjection = null;
         _appliedSessionProjection = null;
         _threadReconciliation = null; _boardReconciliation = null;
+        _downloadsPromotion?.Dispose();
+        _downloadsPromotion = null;
         _sessionRowsApplying = false;
         _sessionRowsApplied?.TrySetResult();
         _sessionRowsApplied = null;
@@ -109,7 +120,7 @@ public partial class MainWindow
         CaptureDownloadSearchInput();
         _threadReconciliation = new(projection.View.Threads, _threadRows, UrlList,
             entry => entry.WatchId, row => row.WatchId,
-            entry => { ThreadRow row = new(entry); row.SetPaused(projection.IsPaused); row.StatusColumnVisible = _statusColumnVisible; return row; },
+            entry => CreateDownloadsThreadRow(entry, projection),
             (row, entry) => { row.UpdateSnapshot(entry); row.SetPaused(projection.IsPaused); },
             row => { _threadFilterExclusions.Remove(row.WatchId); row.Dispose(); },
             projection.Epoch, projection.Version);
@@ -119,6 +130,20 @@ public partial class MainWindow
             row => { _boardFilterExclusions.Remove(row.WatchId); row.Dispose(); }, projection.Epoch, projection.Version);
         // Existing selection and focus stay owned by the grids; commands/filter/inspector cannot consume a partial frame.
         RefreshClipboardMonitor();
+    }
+
+    private ThreadRow CreateDownloadsThreadRow(DesktopThreadEntry entry, DesktopSessionProjection projection)
+    {
+        ThreadRow row = new(entry);
+        row.SetPaused(projection.IsPaused);
+        row.StatusColumnVisible = _statusColumnVisible;
+        if (projection.View.State != DesktopSessionState.Ready || projection.IsStale
+            || !_cachedThreadsByKey.TryGetValue(DownloadsWarmstartSection.Key(entry), out ThreadRow? cached)
+            || !cached.PromoteFromWarmstart(row))
+            return row;
+        row.Dispose();
+        cached.StatusColumnVisible = _statusColumnVisible;
+        return cached;
     }
 
     private void PostSessionRowSlice()
@@ -155,7 +180,7 @@ public partial class MainWindow
         {
             _boardReconciliation.Step(64, TimeSpan.FromMilliseconds(4)); PostSessionRowSlice(); return;
         }
-        if (!StepDownloadSearch(_applyingSessionProjection!)) { PostSessionRowSlice(); return; }
+        if (!StepDownloadsResultFrame(_applyingSessionProjection!)) { PostSessionRowSlice(); return; }
 
         DesktopSessionProjection complete = _applyingSessionProjection!;
         _appliedSessionProjection = complete;
@@ -168,6 +193,7 @@ public partial class MainWindow
         // waiting for another clipboard poll would leave a stale disabled action.
         RefreshClipboardMonitor();
         RefreshStartupPreview();
+        RememberDownloadsView();
         if (!SelectedThreads().Any(row => row.WatchId == _threadLeadId)) _threadLeadId = SelectedThreads().FirstOrDefault()?.WatchId;
         if (!SelectedBoards().Any(row => row.WatchId == _boardLeadId)) _boardLeadId = SelectedBoards().FirstOrDefault()?.WatchId;
         _sessionRowsApplied?.TrySetResult();
@@ -183,5 +209,25 @@ public partial class MainWindow
             _pendingSessionProjection = null;
             _sessionRefresh.RequestImmediate();
         }
+    }
+
+    private bool StepDownloadsResultFrame(DesktopSessionProjection projection)
+    {
+        // Selection changes caused by collection edits belong to the same guarded slice as the
+        // existing search plan. Actual clicks and typing between slices stay with the grids.
+        if (DownloadsWarmstartShown && projection.View.State != DesktopSessionState.Starting
+            && (projection.View.State != DesktopSessionState.Ready || !projection.IsStale))
+        {
+            _steppingDownloadSearch = true;
+            try { if (!StepPromoteDownloadsWarmstart(projection)) return false; }
+            finally { _steppingDownloadSearch = false; }
+        }
+        if (!StepDownloadSearch(projection)) return false;
+        if (_warmstartPromotionCompleted)
+        {
+            _warmstartPromotionCompleted = false;
+            RecordLivePromoted(DownloadsWarmstartSection.Name);
+        }
+        return true;
     }
 }

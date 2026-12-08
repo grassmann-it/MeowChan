@@ -8531,6 +8531,13 @@
     "startup.shell.placeholder.rules": "Las reglas multimedia aparecerán automáticamente cuando se haya cargado el catálogo local del perfil.",
     "startup.shell.booruDraft.watermark": "Borrador de etiquetas de búsqueda (no se envía automáticamente)",
     "startup.shell.booruDraft.searchAction": "Buscar",
-    "startup.shell.reason.booruPending": "Disponible cuando las fuentes de Booru estén listas."
+    "startup.shell.reason.booruPending": "Disponible cuando las fuentes de Booru estén listas.",
+    "downloads.early.scope": "Buscando en {0} elementos cargados. Después se realizará la búsqueda completa.",
+    "downloads.early.snapshotStatus": "Estado del {0}. Verificación en curso.",
+    "downloads.early.gone": "El elemento seleccionado ya no está disponible.",
+    "downloads.early.awaiting": "Disponible cuando las descargas estén listas.",
+    "downloads.early.pausePending": "Pausa solicitada",
+    "downloads.early.pauseUnconfirmed": "Las descargas están pausadas en esta sesión. No se pudo guardar la pausa para el próximo inicio.",
+    "downloads.early.paused": "En pausa"
   }
 }

@@ -8610,6 +8610,13 @@
     "startup.shell.placeholder.rules": "Reguły mediów pojawią się automatycznie po wczytaniu lokalnego katalogu profilu.",
     "startup.shell.booruDraft.watermark": "Szkic tagów wyszukiwania (nie jest wysyłany automatycznie)",
     "startup.shell.booruDraft.searchAction": "Szukaj",
-    "startup.shell.reason.booruPending": "Dostępne, gdy źródła Booru będą gotowe."
+    "startup.shell.reason.booruPending": "Dostępne, gdy źródła Booru będą gotowe.",
+    "downloads.early.scope": "Wyszukiwanie wśród {0} wczytanych pozycji. Pełne wyszukiwanie nastąpi później.",
+    "downloads.early.snapshotStatus": "Stan z {0}. Trwa weryfikacja.",
+    "downloads.early.gone": "Wybrana pozycja nie jest już dostępna.",
+    "downloads.early.awaiting": "Dostępne po przygotowaniu pobierania.",
+    "downloads.early.pausePending": "Zażądano wstrzymania",
+    "downloads.early.pauseUnconfirmed": "Pobieranie wstrzymano w tej sesji. Nie udało się zapisać wstrzymania na następne uruchomienie.",
+    "downloads.early.paused": "Wstrzymano"
   }
 }

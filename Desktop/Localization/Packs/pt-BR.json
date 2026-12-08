@@ -8537,6 +8537,13 @@
     "startup.shell.placeholder.rules": "As regras de mídia aparecem automaticamente assim que o catálogo local do perfil for carregado.",
     "startup.shell.booruDraft.watermark": "Rascunho de tags de busca (não enviado automaticamente)",
     "startup.shell.booruDraft.searchAction": "Pesquisar",
-    "startup.shell.reason.booruPending": "Disponível assim que as fontes do Booru estiverem prontas."
+    "startup.shell.reason.booruPending": "Disponível assim que as fontes do Booru estiverem prontas.",
+    "downloads.early.scope": "Buscando em {0} itens carregados. A busca completa será feita em seguida.",
+    "downloads.early.snapshotStatus": "Estado em {0}. Verificação em andamento.",
+    "downloads.early.gone": "O item selecionado não está mais disponível.",
+    "downloads.early.awaiting": "Disponível quando os downloads estiverem prontos.",
+    "downloads.early.pausePending": "Pausa solicitada",
+    "downloads.early.pauseUnconfirmed": "Os downloads estão pausados nesta sessão. Não foi possível salvar a pausa para a próxima inicialização.",
+    "downloads.early.paused": "Pausado"
   }
 }

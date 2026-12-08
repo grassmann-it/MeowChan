@@ -185,7 +185,7 @@ internal sealed partial class DesktopSessionHost
         new DesktopSessionView(Array.AsReadOnly(Array.Empty<DesktopThreadEntry>()),
             Array.AsReadOnly(Array.Empty<DesktopBoardEntry>()), Array.AsReadOnly(Array.Empty<string>()),
             DesktopSessionState.Starting, null),
-        false, false, Stopwatch.GetTimestamp(), null);
+        ConfirmedStartupPause, IsPauseTransitioning, Stopwatch.GetTimestamp(), null);
 
     private void RequestProjection() => _ = QueueProjection(urgent: false);
 
@@ -364,15 +364,20 @@ internal sealed partial class DesktopSessionHost
                 };
             }
             // Lifecycle is authoritative at publication time, including shutdown accepted during a slow capture.
+            bool capturedReady = result.View.State == DesktopSessionState.Ready && !result.IsStale;
             lock (_lifecycle)
             {
                 if (_projectionClosed) return Projection;
                 result = result with { Version = ++_projectionVersion,
+                    IsPaused = _state == DesktopSessionState.Starting ? ConfirmedStartupPause : result.IsPaused,
+                    IsPauseTransitioning = IsPauseTransitioning,
                     View = result.View with { State = _state, StartupError = _startupError } };
                 if (!result.IsStale && _state == DesktopSessionState.Ready && downloadTracking != null
                     && IsCurrentDownloadCompletionTracking(downloadTracking))
                     completed = downloadTracking.CommitCapture();
                 Volatile.Write(ref _published, result);
+                if (capturedReady && _state == DesktopSessionState.Ready)
+                    Volatile.Write(ref _downloadsReadyRevision, result.Version);
             }
             long elapsed = Stopwatch.GetTimestamp() - started;
             Interlocked.Increment(ref _captureCount);
@@ -388,6 +393,7 @@ internal sealed partial class DesktopSessionHost
             try { ThreadDownloadsCompleted?.Invoke(downloadTracking, completed); }
             catch (Exception exception) { _logger.Error(exception, "Desktop download completion observer failed."); }
         }
+        OfferDownloadsWarmstart(result);
         NotifyProjectionObservers();
         return result;
     }

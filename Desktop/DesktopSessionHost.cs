@@ -25,8 +25,16 @@ namespace MeowChan.Desktop;
 internal enum DesktopSessionState { Starting, Ready, RecoveryFailed, Stopping, Stopped }
 
 /// <summary>A passive desktop projection. WatchId identifies this watch lifetime, not just its URL.</summary>
-public sealed record DesktopThreadEntry(long WatchId, ThreadSnapshot Snapshot, string HostName, string BoardName);
-public sealed record DesktopBoardEntry(long WatchId, BoardSnapshot Snapshot, string HostName, string BoardName);
+public sealed record DesktopThreadEntry(long WatchId, ThreadSnapshot Snapshot, string HostName, string BoardName)
+{
+    internal long WorkGeneration { get; init; }
+}
+public sealed record DesktopBoardEntry(long WatchId, BoardSnapshot Snapshot, string HostName, string BoardName)
+{
+    internal long WorkGeneration { get; init; }
+}
+
+internal enum EarlyDownloadPause { None, Requested, Confirmed, SessionOnly }
 
 internal sealed record DesktopAdmissionResult(AdmissionStatus Status, long? WatchId = null);
 internal sealed record DesktopSessionView(IReadOnlyList<DesktopThreadEntry> Threads,
@@ -224,6 +232,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            StartDownloadsWarmstartRead(_profileStartupAdmission!, _startupCancellation.Token);
             FavoriteExportPendingJournal.RecoverAtStartup(_profileLease.ProfileDirectory);
             ApplySqliteTuning(Config);
             VideoDecoding = new VideoDecodingSession(_profileLease.ProfileDirectory, Config.VideoHardwareDecoding);
@@ -324,6 +333,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 TryCleanup("photo work gate", _photoWork.Dispose);
                 // The probe may already be running describe workers and writing its cache.
                 TryCleanup("startup cancellation", _startupCancellation.Cancel);
+                TryCleanup("downloads warmstart read", () => _downloadsWarmstartRead.GetAwaiter().GetResult());
                 TryCleanup("performance minutes", () => _performanceMinutesTask.GetAwaiter().GetResult());
                 TryCleanup("plugin session", () => Plugins?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("update session", () => Updates?.DisposeAsync().AsTask().GetAwaiter().GetResult());
@@ -482,6 +492,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.registry", epoch: _epoch))
                 await _registry.RestoreAdmittedAsync(_profileStartupAdmission, _startupCancellation.Token).ConfigureAwait(false);
             InitializePassiveMetadata();
+            await CloseStartupPauseAdmissionAsync().ConfigureAwait(false);
+            if (_earlyPauseFenceError is { } fenceError)
+                throw new InvalidOperationException("The startup download producers could not be paused.", fenceError);
             lock (_lifecycle)
             {
                 if (_state == DesktopSessionState.Starting)
@@ -536,6 +549,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         }
         catch (Exception exception)
         {
+            await CloseStartupPauseAdmissionAsync().ConfigureAwait(false);
             _logger.Error(exception, "Failed to restore the desktop session.");
             // Startup can fail after its first Booru generation opened. Close ingress before sealing the profile,
             // and release the generation below even when Registry rollback itself fails.
@@ -629,7 +643,10 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     _threads.Add(item.Key, identity);
                     _threadHandles.Add(identity.Id, item.Key);
                 }
-                threadEntries.Add(new DesktopThreadEntry(identity.Id, item.Value, identity.HostName, item.Key.Board.NiceName));
+                threadEntries.Add(new DesktopThreadEntry(identity.Id, item.Value, identity.HostName, item.Key.Board.NiceName)
+                {
+                    WorkGeneration = item.Key is MeowChan.Boards.Base.BaseThread thread ? thread.WatchGeneration : 0
+                });
                 downloadTracking?.Observe(identity.Id, item.Value);
                 activity = activity.Add(item.Value);
             }
@@ -642,7 +659,10 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     _boards.Add(item.Key, identity);
                     _boardHandles.Add(identity.Id, item.Key);
                 }
-                boardEntries.Add(new DesktopBoardEntry(identity.Id, item.Value, identity.HostName, item.Key.NiceName));
+                boardEntries.Add(new DesktopBoardEntry(identity.Id, item.Value, identity.HostName, item.Key.NiceName)
+                {
+                    WorkGeneration = item.Key is MeowChan.Boards.Base.BaseBoard board ? board.WatchGeneration : 0
+                });
                 activity = activity.Add(item.Value);
             }
             threads = threadEntries.ToArray();
@@ -925,7 +945,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
                 () =>
                 {
-                    candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
+                    CommitDownloadsSettings(candidate, admission);
                     PublishConfig(candidate);
                 }, admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
             _registry.SetCompletionScanSpacing(candidate.CompletionScanVisibleMilliseconds, candidate.CompletionScanTrayMilliseconds);
@@ -1034,7 +1054,89 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     }
 
     public bool IsPaused => Projection.IsPaused;
-    public bool IsPauseTransitioning { get; private set; }
+    private volatile bool _pauseTransitioning;
+    private bool _startupPauseAdmissionClosed;
+    private Task? _earlyPauseRequest;
+    private Exception? _earlyPauseFenceError;
+    private volatile EarlyDownloadPause _earlyPause;
+    internal EarlyDownloadPause EarlyPause => _earlyPause;
+    public bool IsPauseTransitioning => _pauseTransitioning || _earlyPause == EarlyDownloadPause.Requested;
+
+    internal bool CanPauseBeforeReady
+    {
+        get
+        {
+            lock (_lifecycle)
+                return _state == DesktopSessionState.Starting && !_startupPauseAdmissionClosed
+                    && _earlyPause == EarlyDownloadPause.None && !ConfirmedStartupPause;
+        }
+    }
+
+    private bool ConfirmedStartupPause => Volatile.Read(ref _confirmedConfig)?.DownloadsPaused == true;
+    internal Action<ProfileAdmissionToken>? BeforeEarlyPauseReplaceForTests { get; set; }
+    internal Action<ProfileAdmissionToken>? AfterEarlyPauseReplaceForTests { get; set; }
+
+    internal Task PauseBeforeReadyAsync()
+    {
+        Task request;
+        lock (_lifecycle)
+        {
+            if (_earlyPauseRequest != null) return _earlyPauseRequest;
+            if (!CanPauseBeforeReady || _profileStartupAdmission is not { } admission)
+                return Task.FromException(new InvalidOperationException("Startup pause admission is closed."));
+
+            // Publishing the request and closing admission use the same monitor. Registry/queue
+            // activation cannot pass the cut until this request has set pause and settled its write.
+            _earlyPause = EarlyDownloadPause.Requested;
+            request = _earlyPauseRequest = Task.Run(() => PersistEarlyPauseAsync(admission));
+        }
+        SignalChanged();
+        return request;
+    }
+
+    private async Task PersistEarlyPauseAsync(ProfileAdmissionToken admission)
+    {
+        try
+        {
+            try { await _downloadQueue.SetPausedAsync(true).ConfigureAwait(false); }
+            catch (Exception error)
+            {
+                _earlyPauseFenceError = error;
+                _earlyPause = EarlyDownloadPause.None;
+                _logger.Warning(error, "Startup download pause could not close queue admission.");
+                return;
+            }
+            Config candidate = (Volatile.Read(ref _confirmedConfig) ?? Config).Clone();
+            candidate.DownloadsPaused = true;
+            candidate.BeforeAdmittedSaveMutationForTests = BeforeEarlyPauseReplaceForTests;
+            _profileLease.RunStoreWrite(admission, () =>
+            {
+                candidate.SaveConfigAdmitted(ProfileDirectory, admission);
+                StartupPreviewStore.FlushProfileDirectory(_profileLease);
+                AfterEarlyPauseReplaceForTests?.Invoke(admission);
+                return true;
+            });
+            candidate.BeforeAdmittedSaveMutationForTests = null;
+            Config.DownloadsPaused = true;
+            Volatile.Write(ref _confirmedConfig, candidate);
+            _earlyPause = EarlyDownloadPause.Confirmed;
+        }
+        catch (Exception error)
+        {
+            _logger.Warning(error, "Startup pause could not be saved.");
+            _earlyPause = EarlyDownloadPause.SessionOnly;
+        }
+        finally { SignalChanged(); }
+    }
+
+    private Task CloseStartupPauseAdmissionAsync()
+    {
+        lock (_lifecycle)
+        {
+            _startupPauseAdmissionClosed = true;
+            return _earlyPauseRequest ?? Task.CompletedTask;
+        }
+    }
 
     /// <summary>
     /// Runs on the thread pool from the first instruction: even when the command gate is free, the synchronous
@@ -1051,18 +1153,19 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Config candidate = Config.Clone();
             candidate.DownloadsPaused = paused;
             candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
-            IsPauseTransitioning = true;
+            _pauseTransitioning = true;
             SignalChanged();
             try
             {
                 await _registry.SetPausedAdmittedAsync(paused, admission).ConfigureAwait(false);
                 PublishConfig(candidate);
+                _earlyPause = EarlyDownloadPause.None;
             }
             finally
             {
                 // Follow the queue's actual state even if the registry transition failed after changing it.
                 try { SyncBooruSessionPause(); }
-                finally { IsPauseTransitioning = false; SignalChanged(); }
+                finally { _pauseTransitioning = false; SignalChanged(); }
             }
         }
         finally { _commands.Release(); }
@@ -1160,7 +1263,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (_finalWriteShutdownPlan == null)
             {
                 CaptureStartupPreviewCheckpoint();
-                plan = BeginFinalWriteShutdown(_startTask ?? Task.CompletedTask);
+                plan = BeginFinalWriteShutdown(Task.WhenAll(_startTask ?? Task.CompletedTask,
+                    _downloadsWarmstartRead, CloseStartupPauseAdmissionAsync()));
                 _state = DesktopSessionState.Stopping;
                 _acceptedDrain = CloseInteractiveAdmission();
                 _registry.CloseProducerIngress();
@@ -1213,6 +1317,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await Drain(startupCanceled).ConfigureAwait(false);
         await Drain(_performanceMinutesTask).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
+        RetireStartupDownloadsWarmstart();
         await Drain(photoStopped).ConfigureAwait(false);
         await Drain(_mediaInventoryTask).ConfigureAwait(false);
         if (_storageRelocation is { } relocation)
@@ -1281,7 +1386,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (terminalUse != null)
             {
                 await _commands.WaitAsync().ConfigureAwait(false);
-                try { SaveStartupPreviewCheckpoint(terminalUse.Admission!); }
+                try { await FlushDownloadsWarmstartAsync(terminalUse.Admission!).ConfigureAwait(false); }
                 finally { _commands.Release(); }
             }
         }

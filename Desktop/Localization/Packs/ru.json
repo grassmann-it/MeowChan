@@ -8589,6 +8589,13 @@
     "startup.shell.placeholder.rules": "Правила медиа появятся автоматически после загрузки локального каталога профиля.",
     "startup.shell.booruDraft.watermark": "Черновик тегов поиска (не отправляется автоматически)",
     "startup.shell.booruDraft.searchAction": "Искать",
-    "startup.shell.reason.booruPending": "Доступно, как только источники Booru будут готовы."
+    "startup.shell.reason.booruPending": "Доступно, как только источники Booru будут готовы.",
+    "downloads.early.scope": "Поиск среди загруженных записей ({0}). Полный поиск будет выполнен позже.",
+    "downloads.early.snapshotStatus": "Состояние на {0}. Идёт проверка.",
+    "downloads.early.gone": "Выбранная запись больше недоступна.",
+    "downloads.early.awaiting": "Доступно после подготовки загрузок.",
+    "downloads.early.pausePending": "Запрошена пауза",
+    "downloads.early.pauseUnconfirmed": "Загрузки приостановлены в этом сеансе. Не удалось сохранить паузу для следующего запуска.",
+    "downloads.early.paused": "Приостановлено"
   }
 }

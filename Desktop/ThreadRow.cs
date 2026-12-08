@@ -19,7 +19,9 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     // Initialize replaces this immutable list even when reloading the same language.
     private IReadOnlyList<LanguageInfo>? _presentationLanguages;
 
-    public long WatchId { get; }
+    public long WatchId { get; private set; }
+    internal long WorkGeneration { get; private set; }
+    internal DownloadsWarmstartRow? Warmstart { get; private set; }
     /// <summary>Display-only row from the last session's cache. Never in the handle maps, never a command target.</summary>
     public bool IsHistorical { get; private set; }
 
@@ -41,6 +43,49 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         row.HasProblem = false;
         row.IsWaitingStatus = false;
         return row;
+    }
+
+    internal static ThreadRow CreateWarmstart(DownloadsWarmstartRow cached)
+    {
+        var snapshot = new ThreadSnapshot(cached.Key.Id, cached.Key.Url, cached.Title, string.Empty, ThreadActivity.Pending,
+            ThreadSourceState.Active, null, cached.KnownMedia, cached.CompletedMedia, new Dictionary<string, FailureInfo>(),
+            null, default);
+        var row = new ThreadRow(new(0, snapshot, cached.SourceName, cached.BoardName))
+        {
+            IsHistorical = true,
+            Warmstart = cached,
+            WorkGeneration = cached.WorkGeneration
+        };
+        row.LocalizeWarmstart();
+        return row;
+    }
+
+    internal void LocalizeWarmstart()
+    {
+        if (Warmstart is not { } saved) return;
+        Status = CompactStatus = saved.Status is { } bucket
+            ? Texts.T("shell.lastKnownStatus") + " · " + Texts.T("downloads.statusFilter." + bucket.ToString().ToLowerInvariant())
+            : Texts.T("shell.lastKnownStatus");
+        Progress = Texts.T("progress.mediaOf", saved.CompletedMedia, saved.KnownMedia);
+        ErrorDetails = IssueDetails = ContextDetails = ExceptionHint = ActionGuidance = string.Empty;
+        HasProblem = saved.Status == DownloadStatusFilter.Problems;
+        IsWaitingStatus = saved.Status == DownloadStatusFilter.Waiting;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    }
+
+    internal bool PromoteFromWarmstart(ThreadRow live)
+    {
+        if (_disposed || Warmstart is not { WorkGeneration: > 0 } saved || live.IsHistorical
+            || saved.WorkGeneration != live.WorkGeneration || saved.Key != new DownloadsWarmstartKey(live.Snapshot.Id, live.Url))
+            return false;
+        WatchId = live.WatchId;
+        IsHistorical = false;
+        Warmstart = null;
+        _isPaused = live._isPaused;
+        _presentationLanguage = null;
+        UpdateSnapshot(new(WatchId, live.Snapshot, live.HostName, live.BoardName) { WorkGeneration = live.WorkGeneration });
+        ApplyUserPriority(live.IsHighPriority);
+        return true;
     }
     public ThreadSnapshot Snapshot { get; private set; }
     public string Url => Snapshot.Url;
@@ -99,7 +144,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     /// <summary>Precomputed waiting flag for status filtering without inspecting work media.</summary>
     public bool IsWaitingStatus { get; private set; }
     public bool IsHighPriority { get; private set; }
-    public string PriorityDescription => IsHighPriority
+    public string PriorityDescription => IsHighPriority || Warmstart?.HighPriority == true
         ? Texts.T("priority.rowDescription") : string.Empty;
     /// <summary>The arrow's tooltip and name: what the priority means, and that a click restores normal priority.</summary>
     public string PriorityActionDescription => IsHighPriority
@@ -116,7 +161,8 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     }
 
     public string CompactDetails => string.Join(Environment.NewLine,
-        new[] { CompactStatus, EndgameDetails, SavedProgress, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
+        new[] { CompactStatus, EndgameDetails, SavedProgress, ErrorDetails, Warmstart != null ? PriorityDescription : null }
+            .Where(value => !string.IsNullOrEmpty(value)));
     public string Progress { get; private set; } = string.Empty;
     public string SavedProgress => Texts.T("work.saved", CompletedMedia, SelectedMedia);
     public string IssueDetails { get; private set; } = string.Empty;
@@ -131,6 +177,8 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public double Completion { get; private set; }
     public int Queued { get; private set; }
     public int Active { get; private set; }
+    public string QueuedDisplay => IsHistorical ? "—" : Queued.ToString(Texts.Culture);
+    public string ActiveDisplay => IsHistorical ? "—" : Active.ToString(Texts.Culture);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -152,6 +200,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
 
         if (entry.WatchId != WatchId)
             throw new ArgumentException("A row cannot be rebound to another watch lifetime.", nameof(entry));
+        WorkGeneration = entry.WorkGeneration;
         ThreadSnapshot snapshot = entry.Snapshot;
         bool unchanged = _presentationLanguage == Texts.Language
             && ReferenceEquals(_presentationLanguages, Texts.Languages)
@@ -297,7 +346,9 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public string NextCheckText { get; private set; } = string.Empty;
 
     /// <summary>The status cell's tooltip: the status details and, while waiting, the time to the next automatic check.</summary>
-    public string StatusTip => NextCheckText.Length == 0 ? StatusDetails : StatusDetails + Environment.NewLine + NextCheckText;
+    public string StatusTip => Warmstart is { } saved
+        ? DownloadsEarlyCatalog.T("snapshotStatus", TimestampText.Detail(saved.ConfirmedAtUtc))
+        : NextCheckText.Length == 0 ? StatusDetails : StatusDetails + Environment.NewLine + NextCheckText;
 
     /// <summary>
     /// Recomputes <see cref="NextCheckText"/> for <paramref name="now"/>. The shell calls this from one timer that runs
@@ -350,7 +401,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     {
         if (_disposed || _isPaused == isPaused) return;
         _isPaused = isPaused;
-        UpdateSnapshot(new DesktopThreadEntry(WatchId, Snapshot, HostName, BoardName));
+        UpdateSnapshot(new DesktopThreadEntry(WatchId, Snapshot, HostName, BoardName) { WorkGeneration = WorkGeneration });
     }
 
     public void Dispose()

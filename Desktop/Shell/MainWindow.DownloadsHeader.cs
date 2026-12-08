@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -23,6 +24,7 @@ public partial class MainWindow
 
     private void InitializeDownloadsHeader()
     {
+        InitializeDownloadsWarmstartColumns();
         _copyListUrlsStatusTimeout.Tick += (_, _) => ClearCopyListUrlsStatus();
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyListUrlsButton.Command = new DelegateCommand(
@@ -48,13 +50,67 @@ public partial class MainWindow
             DownloadFilterButton.Flyout?.Hide();
             InspectorMoreActions.Flyout?.Hide();
             ArrangeDownloadsInspectorInset();
+            RememberDownloadsView(pageChanged: true);
         };
+        ThreadsDataGrid.Sorting += (_, _) => PostRememberDownloadsView();
+        BoardsDataGrid.Sorting += (_, _) => PostRememberDownloadsView();
+        WorkspaceBody.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && !WorkspaceBody.IsVisible) _session.FlushDownloadsWarmstart();
+        };
+        ThreadsDataGrid.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => PostRememberDownloadsView(), handledEventsToo: true);
+        BoardsDataGrid.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => PostRememberDownloadsView(), handledEventsToo: true);
         DownloadsListHeader.SizeChanged += (_, e) =>
         {
             if (e.WidthChanged) ArrangeDownloadsTabsHeader(e.NewSize.Width);
         };
         DownloadsResultsHeader.SizeChanged += (_, _) => ArrangeDownloadsInspectorInset();
         RefreshWorkspaceModeDescriptions();
+    }
+
+    private void InitializeDownloadsWarmstartColumns()
+    {
+        foreach (DataGridTemplateColumn column in ThreadsDataGrid.Columns.OfType<DataGridTemplateColumn>())
+        {
+            string? property = column.SortMemberPath switch
+            {
+                nameof(ThreadRow.Active) => nameof(ThreadRow.ActiveDisplay),
+                nameof(ThreadRow.Queued) => nameof(ThreadRow.QueuedDisplay),
+                _ => null
+            };
+            if (property == null) continue;
+            column.CellTemplate = new FuncDataTemplate<ThreadRow>((row, _) =>
+            {
+                TextBlock text = new()
+                {
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right
+                };
+                text.Bind(TextBlock.TextProperty, new Binding(property) { Source = row });
+                return text;
+            });
+        }
+
+        DataGridTemplateColumn? boardStatus = BoardsDataGrid.Columns.OfType<DataGridTemplateColumn>()
+            .FirstOrDefault(column => column.SortMemberPath == nameof(BoardRow.Status));
+        if (boardStatus == null) return;
+        boardStatus.CellTemplate = new FuncDataTemplate<BoardRow>((row, _) =>
+        {
+            TextBlock text = new() { VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
+            if (row != null && _cachedBoardRows.TryGetValue(row, out DownloadsWarmstartRow? saved))
+            {
+                text.Classes.Add("muted");
+                text.Text = WarmstartStatus(saved);
+                ToolTip.SetTip(text, DownloadsEarlyCatalog.T("snapshotStatus", TimestampText.Detail(saved.ConfirmedAtUtc)));
+            }
+            else
+            {
+                text.Bind(TextBlock.TextProperty, new Binding(nameof(BoardRow.Status)) { Source = row });
+                text.Bind(ToolTip.TipProperty, new Binding(nameof(BoardRow.ErrorDetails)) { Source = row });
+            }
+            return text;
+        });
     }
 
     private void OnDownloadStatusFilterKeyDown(object? sender, KeyEventArgs e)
