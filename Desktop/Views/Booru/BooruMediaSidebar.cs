@@ -55,7 +55,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly Grid _header = new()
     {
         Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,Auto,*,Auto"),
-        Height = WorkspaceMetrics.InputHeight, Margin = new Thickness(Inset, WorkspaceMetrics.Space8, Inset, 0)
+        [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
+        Margin = new Thickness(Inset, WorkspaceMetrics.Space8, Inset, 0)
     };
     private readonly IconGlyph _infoChevron = WorkspaceIcons.CreateChevron(compact: true);
     private readonly TextBlock _infoHeading = new() { Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center };
@@ -111,7 +112,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
 
     internal PanelCloseButton Close { get; } = new("BooruMediaClose")
     {
-        Focusable = true, IsTabStop = true, Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight
+        Focusable = true, IsTabStop = true,
+        [!WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
+        [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
     };
     internal DisclosureButton Info { get; } = new()
     {
@@ -130,7 +133,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     };
     internal ActionLabelRow Actions { get; } = new()
     {
-        Name = "BooruMediaActions", Margin = new Thickness(Inset, 0), FitLabelsBeforeOverflow = true
+        Name = "BooruMediaActions", FitLabelsBeforeOverflow = true,
+        [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
     };
     internal ScrollViewer Tags { get; } = new()
     {

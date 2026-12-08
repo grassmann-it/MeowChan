@@ -648,6 +648,100 @@ public sealed class BooruMediaSidebarTests
             Assert.Equal(1, harness.Search.Requests);
         });
 
+    [Fact]
+    public void HeaderAndActionsFollowTheControlHeightToken() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 1);
+        Search(model, view);
+        Assert.True(view.OpenGallery("101"));
+        Settle(window);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
+
+        foreach (double height in new[] { 28d, 32d })
+        {
+            sidebar.Resources[WorkspaceTokens.SizeControl] = height;
+            Settle(window);
+
+            Assert.Equal(height, header.Bounds.Height);
+            Assert.Equal(new Size(height, height), sidebar.Close.Bounds.Size);
+            Assert.Equal(height, sidebar.Actions.Bounds.Height);
+            Button[] buttons = sidebar.Actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+            Assert.NotEmpty(buttons);
+            Assert.All(buttons, button => Assert.Equal(height, button.Bounds.Height));
+            Assert.Equal(WorkspaceMetrics.Space8, In(header, sidebar).Top);
+            Assert.Equal(WorkspaceMetrics.Space8, In(sidebar.Actions, sidebar).Top - In(header, sidebar).Bottom);
+        }
+    });
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    [InlineData("ru")]
+    public void OptionalActionsStayOnTheRowWhileTheyFit(string language) => InWindow((harness, model, view, window) =>
+    {
+        string previousLanguage = Texts.Language;
+        try
+        {
+            Texts.SetLanguage(language);
+            view.SetResultView(BooruResultView.List, save: false);
+            view.ShowInMedia = (_, _) => Task.FromResult(true);
+            view.FindSimilar = (_, _) => Task.FromResult(true);
+            harness.Serve(pages: 1, perPage: 1);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            Search(model, view);
+            BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[0].Load == BooruRowLoad.AlreadyLoaded,
+                "the saved hit");
+
+            BooruMediaSidebar sidebar = Sidebar(view);
+            ActionLabelRow actions = sidebar.Actions;
+            foreach (int width in new[] { 360, 480, 660 })
+            {
+                view.ApplyMediaSidebarWidthForTests(width);
+                Settle(window);
+                Assert.Equal(width, sidebar.Bounds.Width);
+                Button[] secondary = actions.Children.OfType<Button>().Where(ActionLabelRow.GetOptional).ToArray();
+                Assert.Equal(3, secondary.Length);
+                var labels = secondary.Select(button => Assert.IsType<GalleryToolbarActionContent>(button.Content)).ToArray();
+                Assert.All(secondary, button =>
+                {
+                    Assert.True(ActionLabelRow.OnRow(button), $"{button.Name} should fit at {width} DIP.");
+                    AssertActionLabelFits(button, requireLabel: false);
+                });
+                foreach (var label in labels.Where(label => label.ShowLabel))
+                    Assert.DoesNotContain(label.Label.TextLayout.TextLines, line => line.HasCollapsed);
+
+                Button more = ById<Button>(actions, "BooruPanelPostActions:101");
+                double free = actions.Bounds.Width - In(more, actions).Right;
+                Assert.InRange(free, -0.5, actions.Bounds.Width);
+                if (labels.FirstOrDefault(label => !label.ShowLabel) is { } nextLabel)
+                    Assert.True(free + 0.5 < nextLabel.FullLabelWidth,
+                        $"'{nextLabel.Text}' has room for its label at {width} DIP.");
+
+                Assert.Equal("search", IconButtons.KeyOf(more));
+                Assert.Equal(Texts.T(MediaSourceMenu.SearchId), AutomationProperties.GetName(more));
+                Click(more);
+                ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+                Assert.Contains(menu.Items.OfType<MenuItem>(), item =>
+                    AutomationProperties.GetAutomationId(item) == MediaSourceMenu.SearchId + ".saucenao");
+                menu.Close();
+            }
+
+            view.ApplyMediaSidebarWidthForTests(658);
+            Assert.True(view.OpenGallery("101"));
+            Settle(window);
+            Assert.Equal(658, sidebar.Bounds.Width);
+            Button galleryMore = ById<Button>(actions, "BooruPanelPostActions:101");
+            Assert.Equal("more-horizontal", IconButtons.KeyOf(galleryMore));
+            Click(galleryMore);
+            ContextMenu galleryMenu = Assert.IsType<ContextMenu>(galleryMore.ContextMenu);
+            Assert.Equal(new[] { "BooruGalleryOpenWindow", "window.fullscreen", MediaSourceMenu.SearchId },
+                galleryMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+            galleryMenu.Close();
+        }
+        finally { Texts.SetLanguage(previousLanguage); }
+    });
+
     [Theory]
     [InlineData("de")]
     [InlineData("ru")]
