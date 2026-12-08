@@ -176,6 +176,9 @@ internal sealed partial class GalleryViewer
         if (_manualZoom || _highBitmap is not { } high || _fitBitmap is not { } fit || _info is not { } info || _gif != null) return;
         if (!GalleryFitTarget.Covers(fit.PixelSize, GalleryFitTarget.Calculate(info, CurrentFitRequest()))) return;
         _highBitmap = null;
+        // Once the detail is gone, the next manual zoom must be able to request Original again.
+        // A sufficient fit buffer can leave the last requested decode unchanged.
+        if (_desiredDecode is GalleryDecodeRequest.Original) _desiredDecode = null;
         // ApplyTransform may already have shown the spread using the detail bitmap. Switch both consumers before release.
         _image.Source = fit;
         PresentSpreadStage();
