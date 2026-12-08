@@ -417,14 +417,15 @@ public sealed class ViewportFrameClipTests
         AssertPartial(item, area, edge);
         Assert.Equal(partiallyVisible, item);
         Control focusTarget = focus ?? target();
+        string context = FrameContext(window, focusTarget, viewport);
         Assert.False(focusTarget.IsKeyboardFocusWithin);
         using SKBitmap selected = Render(window);
 
-        Assert.True(focusTarget.Focus(NavigationMethod.Tab));
+        Assert.True(focusTarget.Focus(NavigationMethod.Tab), context);
         Layout(window);
         scroll(offset); // Keyboard focus may first bring the item fully into view.
         using SKBitmap focused = Render(window);
-        Assert.True(focusTarget.IsKeyboardFocusWithin);
+        Assert.True(focusTarget.IsKeyboardFocusWithin, context);
         Assert.Equal(item, Bounds(target(), window));
         Assert.Equal(area, Bounds(viewport, window));
 
@@ -433,7 +434,7 @@ public sealed class ViewportFrameClipTests
         int selectionPixels = ChangedPixels(idle, selected, visible, scale);
         int focusPixels = ChangedPixels(selected, focused, visible, scale);
         Assert.True(Math.Max(selectionPixels, focusPixels) >= Math.Min(visible.Width, visible.Height) * scale,
-            $"Only {selectionPixels} selection pixels and {focusPixels} focus pixels changed inside {visible}.");
+            $"Only {selectionPixels} selection pixels and {focusPixels} focus pixels changed inside {visible}. {context}");
         if (insetFocus)
             CheckInsetFocusEdges(window, selected, focused, item, area);
         Rect nearby = item.Inflate(4);
@@ -447,8 +448,12 @@ public sealed class ViewportFrameClipTests
         int escapedSelection = ChangedPixels(idle, selected, outside, scale);
         int escapedFocus = ChangedPixels(selected, focused, outside, scale);
         Assert.True(escapedSelection == 0 && escapedFocus == 0,
-            $"{escapedSelection} selection pixels and {escapedFocus} focus pixels escaped at the {edge} edge into {outside} (viewport {area}, item {item}).");
+            $"{escapedSelection} selection pixels and {escapedFocus} focus pixels escaped at the {edge} edge into {outside} (viewport {area}, item {item}). {context}");
     }
+
+    private static string FrameContext(Window window, Control target, Control viewport) =>
+        $"{window.ActualThemeVariant}/{window.RenderScaling}×, {target.GetType().Name}/{target.Name} {Bounds(target, window)}, "
+        + $"{viewport.GetType().Name}/{viewport.Name} {Bounds(viewport, window)}, clip {viewport.ClipToBounds}, geometry {viewport.Clip}";
 
     private static void CheckInsetFocusEdges(Window window, SKBitmap before, SKBitmap after, Rect item, Rect viewport, Edge? clipped = Edge.Top)
     {
@@ -512,7 +517,7 @@ public sealed class ViewportFrameClipTests
         Edge edge = bottom ? Edge.Bottom : Edge.Top;
         AssertPartial(item, area, edge);
         Assert.True(first.Focus(NavigationMethod.Pointer));
-        Assert.True(clipped.Focus(NavigationMethod.Tab));
+        Assert.True(clipped.Focus(NavigationMethod.Tab), FrameContext(window, clipped, viewport));
         Layout(window);
         scroll.Offset = new Vector(0, offset);
         using SKBitmap focused = Render(window);
@@ -521,7 +526,8 @@ public sealed class ViewportFrameClipTests
         CheckInsetFocusEdges(window, clippedIdle, focused, item, area, edge);
         Rect outside = bottom ? new Rect(item.Left, area.Bottom, item.Width, item.Bottom - area.Bottom + 4)
             : new Rect(item.Left, item.Top - 4, item.Width, area.Top - item.Top + 4);
-        Assert.Equal(0, ChangedPixels(clippedIdle, focused, outside, window.RenderScaling));
+        int escaped = ChangedPixels(clippedIdle, focused, outside, window.RenderScaling);
+        Assert.True(escaped == 0, $"{escaped} focus pixels escaped into {outside}. {FrameContext(window, clipped, viewport)}");
     }
 
     private static void CheckRatingTip(Window window, ScrollViewer scroll, Control viewport, Control tile)

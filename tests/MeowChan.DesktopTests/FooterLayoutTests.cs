@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
@@ -599,22 +601,34 @@ public sealed class FooterLayoutTests
         }
 
         [Fact]
-        public void MoveButtonsShowTooltipsWhenDisabledAndShortcutColumnShrinksWithoutFixedMinimum()
+        public void MoveButtonsShowTooltipsWhenDisabledAndShortcutColumnShrinksWithoutFixedMinimum() => BooruComponentDispatcher.Run(() =>
         {
-            OwnedUiDispatcher.Run(() =>
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            var editor = new FooterLayoutEditor();
+            Window window = new() { Content = editor, Width = 800, Height = 800 };
+            try
             {
-                var editor = new FooterLayoutEditor();
-                foreach (Grid row in editor.Rows.Children.OfType<Grid>())
+                window.Show();
+                window.UpdateLayout();
+                Grid[] rows = editor.Rows.Children.OfType<Grid>().ToArray();
+                Assert.Equal(Pages.Length, rows.Length);
+                double[] wideColumns = rows.Select(row => row.ColumnDefinitions[1].ActualWidth).ToArray();
+                BooruReviewTestPlatform.Resize(window, 320);
+                for (int index = 0; index < rows.Length; index++)
                 {
+                    Grid row = rows[index];
                     Assert.Equal(5, row.ColumnDefinitions.Count);
                     Assert.True(row.ColumnDefinitions[0].Width.IsStar);
                     Assert.True(row.ColumnDefinitions[1].Width.IsStar);
-                    Assert.True(row.ColumnDefinitions[1].MaxWidth > 0 && row.ColumnDefinitions[1].MaxWidth <= 168);
+                    Assert.Equal(220, row.ColumnDefinitions[1].MaxWidth);
+                    Assert.Equal(0, row.ColumnDefinitions[1].MinWidth);
 
                     TextBlock title = Assert.IsType<TextBlock>(row.Children[0]);
                     TextBlock shortcut = Assert.IsType<TextBlock>(row.Children[1]);
                     Assert.Equal(0, title.MinWidth);
                     Assert.Equal(0, shortcut.MinWidth);
+                    Assert.True(row.ColumnDefinitions[1].ActualWidth > 0 && row.ColumnDefinitions[1].ActualWidth < wideColumns[index],
+                        $"{shortcut.Name}: column {row.ColumnDefinitions[1].ActualWidth} vs {wideColumns[index]} DIP, row {row.Bounds}, {window.ActualThemeVariant}");
 
                     Button up = Assert.IsType<Button>(row.Children[2]);
                     Button down = Assert.IsType<Button>(row.Children[3]);
@@ -622,6 +636,15 @@ public sealed class FooterLayoutTests
                     Assert.True(ToolTip.GetShowOnDisabled(down));
                     Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(up) as string));
                     Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(down) as string));
+                    string label = CommandCatalog.Label(Assert.IsType<string>(row.Tag));
+                    foreach (Button button in new[] { up, down })
+                    {
+                        string name = Texts.T(ReferenceEquals(button, up) ? "settings.footer.moveUp" : "settings.footer.moveDown", label);
+                        Assert.Equal(name, AutomationProperties.GetName(button));
+                        Assert.Equal(ToolTip.GetTip(button), AutomationProperties.GetHelpText(button));
+                        Assert.True(button.Bounds.Width > 0 && new Rect(row.Bounds.Size).Contains(button.Bounds),
+                            $"{row.Tag}/{button.Name}: {button.Bounds}, row {row.Bounds}, clip {row.ClipToBounds}, {window.ActualThemeVariant}");
+                    }
                 }
                 Button firstUp = editor.MoveButtonOf(Pages[0], up: true)!;
                 Button lastDown = editor.MoveButtonOf(Pages[^1], up: false)!;
@@ -629,8 +652,9 @@ public sealed class FooterLayoutTests
                 Assert.False(lastDown.IsEnabled);
                 Assert.True(ToolTip.GetShowOnDisabled(firstUp));
                 Assert.True(ToolTip.GetShowOnDisabled(lastDown));
-            });
-        }
+            }
+            finally { window.Close(); }
+        });
     }
 
     // ---- texts -----------------------------------------------------------------------------------------------------------------------

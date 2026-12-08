@@ -222,11 +222,11 @@ public sealed class BottomDockTabStripPolishTests : IDisposable
         Assert.Equal("{DynamicResource Workspace.Radius.Control}",
             Setting("Button.bottom-dock-tab /template/ ContentPresenter#PART_ContentPresenter", "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Hover}",
-            Setting("Button.bottom-dock-tab.bottom-dock-tab-active:pointerover /template/ ContentPresenter#PART_ContentPresenter", "Background"));
+            Setting("Button.bottom-dock-tab.bottom-dock-tab-active:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter", "Background"));
         Assert.Equal("{DynamicResource Workspace.Muted}",
             Setting("Button.bottom-dock-tab TextBlock.bottom-dock-tab-title", "Foreground"));
         Assert.Equal("{DynamicResource Workspace.Text}",
-            Setting("Button.bottom-dock-tab:pointerover TextBlock.bottom-dock-tab-title", "Foreground"));
+            Setting("Button.bottom-dock-tab:pointerover:not(:disabled) TextBlock.bottom-dock-tab-title", "Foreground"));
         Assert.Equal("{DynamicResource Workspace.Text}",
             Setting("Button.bottom-dock-tab.bottom-dock-tab-active TextBlock.bottom-dock-tab-title", "Foreground"));
         Assert.Equal("SemiBold",

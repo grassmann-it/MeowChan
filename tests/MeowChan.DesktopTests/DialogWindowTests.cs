@@ -151,10 +151,13 @@ public sealed class DialogWindowTests
     }
 
     [Fact]
-    public void FooterPutsThePrimaryActionRightMostAndKeepsTheOtherOrder()
+    public void FooterPutsThePrimaryActionRightMostAndKeepsTheOtherOrder() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
-        Button primary = new() { Name = "Primary" }, first = new() { Name = "First" }, second = new() { Name = "Second" };
+        Button primary = new() { Name = "Primary", Content = "Apply" };
+        Button first = new() { Name = "First", Content = "Reload" };
+        Button second = new() { Name = "Second", Content = "Close" };
         primary.Classes.Add("danger");
         // Explicit order, so the contract holds on every platform; the defaults and the PrimaryLeft case are in PlatformMannersAndModalShellTests.
         Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }, DialogButtonOrder.PrimaryRight));
@@ -165,15 +168,30 @@ public sealed class DialogWindowTests
         Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null, DialogButtonOrder.PrimaryLeft));
 
         Border footer = DialogFooter.Build(primary, new Control[] { first, second });
-        Assert.Contains("workspace-dialog-footer", footer.Classes);
-        WrapPanel actions = Assert.IsType<WrapPanel>(footer.Child);
-        Assert.Equal(DialogFooter.ActionsName, actions.Name);
-        Assert.Equal(new Control[] { first, second, primary }, actions.Children.ToArray());
-        Assert.Equal(8d, actions.ItemSpacing);
-        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, actions.HorizontalAlignment);
-        Assert.Contains("danger", primary.Classes); // the footer never changes a button's own classes
-        Assert.DoesNotContain("primary", primary.Classes);
-    }
+        Window window = new() { Width = 620, Height = 200, Content = footer };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.Contains("workspace-dialog-footer", footer.Classes);
+            WrapPanel actions = Assert.IsType<WrapPanel>(footer.Child);
+            Assert.Equal(DialogFooter.ActionsName, actions.Name);
+            Assert.Equal(new Control[] { first, second, primary }, actions.Children.ToArray());
+            Assert.Equal(8d, actions.ItemSpacing);
+            Assert.Equal(HorizontalAlignment.Right, actions.HorizontalAlignment);
+            foreach (Button button in new[] { first, second, primary })
+            {
+                Assert.True(button.IsEffectivelyVisible && button.IsEnabled && button.Focusable);
+                Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0 && new Rect(actions.Bounds.Size).Contains(button.Bounds),
+                    $"{button.Name}: {button.Bounds}, actions: {actions.Bounds}, theme: {window.ActualThemeVariant}");
+            }
+            Assert.Equal(8d, second.Bounds.Left - first.Bounds.Right, 0.5);
+            Assert.Equal(8d, primary.Bounds.Left - second.Bounds.Right, 0.5);
+            Assert.Contains("danger", primary.Classes);
+            Assert.DoesNotContain("primary", primary.Classes);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void FooterStatusStandsLeftOfTheActions()

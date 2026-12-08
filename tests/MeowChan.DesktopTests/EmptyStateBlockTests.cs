@@ -24,6 +24,7 @@ public sealed class EmptyStateBlockTests
             try
             {
                 window.Show();
+                BooruComponentDispatcher.DrainJobs();
                 window.UpdateLayout();
                 TextBlock sentence = Assert.IsType<TextBlock>(state.Sentence);
                 Assert.Equal(WorkspaceEmptyState.SentenceName, sentence.Name);
@@ -32,17 +33,23 @@ public sealed class EmptyStateBlockTests
                 Assert.Equal(HorizontalAlignment.Center, state.HorizontalAlignment);
                 Assert.Equal(VerticalAlignment.Center, state.VerticalAlignment);
                 Point centre = state.TranslatePoint(new Point(state.Bounds.Width / 2, state.Bounds.Height / 2), area)!.Value;
+                string layout = $"{state.Name} in {window.ActualThemeVariant}: bounds {state.Bounds}, area {area.Bounds}, clip {area.ClipToBounds}";
                 Assert.Equal(area.Bounds.Width / 2, centre.X, 1);
                 Assert.Equal(area.Bounds.Height / 2, centre.Y, 1);
-                Assert.True(state.Bounds.Width <= 400 + 0.5, "the sentence keeps the empty-state width");
+                Assert.True(state.Bounds.Width > 0 && state.Bounds.Width <= 400 + 0.5, layout);
 
                 state.Show("No collection matches the filters.", reset);
+                BooruComponentDispatcher.DrainJobs();
                 window.UpdateLayout();
                 Assert.Same(sentence, state.Sentence);
                 Assert.Equal("No collection matches the filters.", sentence.Text);
                 Assert.Same(reset, state.Action);
                 Assert.Equal(2, state.Children.Count);
                 Assert.True(reset.TranslatePoint(default, state)!.Value.Y >= sentence.Bounds.Bottom, "the action stands below the sentence");
+                Assert.True(reset.IsEffectivelyVisible && reset.IsEnabled && reset.Focusable);
+                Assert.Equal("Reset filters", reset.Content);
+                Assert.True(new Rect(state.Bounds.Size).Contains(reset.Bounds),
+                    $"{reset.Name}: {reset.Bounds}, state {state.Bounds}, clip {state.ClipToBounds}, theme {window.ActualThemeVariant}");
 
                 Button other = new() { Content = "Open settings" };
                 state.Show("Still empty.", other);

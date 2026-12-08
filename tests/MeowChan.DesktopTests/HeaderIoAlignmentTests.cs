@@ -219,8 +219,8 @@ public sealed class HeaderIoAlignmentTests
     }
 
     [Theory]
-    [InlineData("Down", "NetworkDown", "Workspace.Accent")]
-    [InlineData("Up", "NetworkUp", "Workspace.Accent")]
+    [InlineData("Down", "NetworkDown", "Workspace.Stats.Network")]
+    [InlineData("Up", "NetworkUp", "Workspace.Stats.Network")]
     [InlineData("Read", "DiskRead", "Workspace.Stats.Disk")]
     [InlineData("Write", "DiskWrite", "Workspace.Stats.Disk")]
     public void OptionalMarkersUseGraphColoursAndKeepOneAccessibleButton(string name, string direction, string brush)
@@ -236,7 +236,7 @@ public sealed class HeaderIoAlignmentTests
         Assert.Equal("Raw", (string?)cell.Attribute("AutomationProperties.AccessibilityView"));
         Assert.Equal("Transparent", (string?)cell.Attribute("Background"));
         Assert.DoesNotContain(cell.DescendantsAndSelf().Attributes(), a => a.Name.LocalName is "Click" or "PointerPressed");
-        Assert.Equal("Button", cell.Ancestors().First(node => node.Name.LocalName == "Button").Name.LocalName);
+        Assert.Single(cell.Ancestors(), node => node.Name.LocalName == "Button");
     }
 
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
