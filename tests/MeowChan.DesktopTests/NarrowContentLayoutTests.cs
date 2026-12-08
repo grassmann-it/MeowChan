@@ -376,7 +376,7 @@ public sealed class NarrowContentLayoutTests
         finally
         {
             window.Close();
-            page?.End();
+            page?.Dispose();
             BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
         }
     });
@@ -399,7 +399,8 @@ public sealed class NarrowContentLayoutTests
             }).ToArray();
             BooruComponentDispatcher.Wait(host.EnqueueTagQueueAsync(items));
             BooruComponentDispatcher.Wait(host.SetTagQueueCursorAsync(25));
-            page = new TaggingPage(host) { StartTagging = _ => Task.CompletedTask };
+            page = new TaggingPage(host);
+            page.StartTagging = _ => Task.CompletedTask;
             page.RestorePanelEnabled(false);
             window.Content = page;
             window.Show();
@@ -457,7 +458,7 @@ public sealed class NarrowContentLayoutTests
         finally
         {
             window.Close();
-            page?.End();
+            page?.Dispose();
             BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
         }
     });
