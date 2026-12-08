@@ -159,8 +159,10 @@ public sealed class DialogFooterLeadingTests
     [Fact]
     public void LeadingActionsHaveTheirOwnWidthInTheStackingThreshold()
     {
-        Assert.True(DialogFooterRow.Stacks(420, 220, 98, 120));
-        Assert.False(DialogFooterRow.Stacks(420, 180, 80, 120));
+        // The left group measures 218 DIP in total, including the 120 DIP of leading actions.
+        Assert.True(DialogFooterRow.Stacks(437, 220, 218, 120));
+        Assert.False(DialogFooterRow.Stacks(438, 220, 218, 120));
+        Assert.False(DialogFooterRow.Stacks(437, 220, 218));
         Assert.False(DialogFooterRow.Stacks(420, 220, 0, 0));
     }
 

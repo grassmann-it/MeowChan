@@ -380,7 +380,8 @@
                     <SolidColorBrush x:Key="Workspace.Text">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Muted">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.AccentSurface">#263042</SolidColorBrush>
+                    <!-- Keep selected chips distinct from the neutral fill when the accent is tinted for the Mila palette. -->
+                    <SolidColorBrush x:Key="Workspace.AccentSurface">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ToolbarToggleSurface">#2D3549</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.SegmentPressed">#3E3E46</SolidColorBrush>
                     <!-- Cards have a 1-px CardEdge. Menus, flyouts, filter surfaces and toasts use Overlay with the shared shadow. -->
@@ -431,7 +432,7 @@
                     <SolidColorBrush x:Key="Workspace.Stats.ReadSurface">#3A2D5C</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultPrimaryForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultPointeroverBackground">#38383F</SolidColorBrush>
-                    <SolidColorBrush x:Key="ButtonDefaultPressedBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="ButtonDefaultPressedBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonDefaultDisabledForeground">#A9A9B2</SolidColorBrush>
                     <!-- Disabled outline one step below the interactive one (Light: Border under ControlBorder); hover keeps it. -->
                     <SolidColorBrush x:Key="ButtonDefaultDisabledBorderBrush">#53535E</SolidColorBrush>
@@ -449,8 +450,8 @@
                     <SolidColorBrush x:Key="ButtonSolidDisabledForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="ButtonSolidDisabledBorderBrush">#53535E</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridRowPointeroverBackground">#38383F</SolidColorBrush>
-                    <SolidColorBrush x:Key="DataGridRowSelectedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="DataGridRowSelectedPointeroverBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="DataGridRowSelectedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="DataGridRowSelectedPointeroverBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridCellFocusBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridLineBrush">#303037</SolidColorBrush>
                     <!-- Text boxes and combo boxes use ControlBorder for their outline. -->
@@ -462,13 +463,13 @@
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipFill">#313135</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipHoverFill">#3C3C40</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipMutedForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSourceBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipExcludeBorder">#F39B90</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.ChipSelectedSurface">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.ChipSelectedSurface">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedBorder">#82B3FF</SolidColorBrush>
                     <!-- Danbooru category marks and semantic per-category chip tokens (WCAG AA >= 4.5:1). -->
                     <SolidColorBrush x:Key="Workspace.TagCategory.Artist">#E88A8A</SolidColorBrush>
@@ -522,15 +523,15 @@
                     <SolidColorBrush x:Key="ListBoxItemPointeroverBackground">#38383F</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLineHeaderPointeroverBackground">#38383F</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxSelectorPointeroverBackground">#38383F</SolidColorBrush>
-                    <SolidColorBrush x:Key="MenuItemPressedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemPressedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemPressedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderPressedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxSelectorPressedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemSelectedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="ComboBoxItemSelectedPointeroverBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemSelectedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="ListBoxItemSelectedPointeroverBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="MenuItemPressedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemPressedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemPressedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderPressedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxSelectorPressedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemSelectedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="ComboBoxItemSelectedPointeroverBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemSelectedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="ListBoxItemSelectedPointeroverBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="MenuItemForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="MenuItemPointeroverForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="ComboBoxItemForeground">#ECECEE</SolidColorBrush>
@@ -591,7 +592,7 @@
                     <SolidColorBrush x:Key="CheckBoxPointeroverBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxPressedBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxGlyphFill">#07070A</SolidColorBrush>
-                    <SolidColorBrush x:Key="CheckBoxCardCheckedBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="CheckBoxCardCheckedBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCardCheckedBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCardCheckedPointeroverBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="CheckBoxCardCheckedPressedBorderBrush">#A2C7FF</SolidColorBrush>
@@ -610,8 +611,8 @@
                     <SolidColorBrush x:Key="RadioButtonUncheckIconPressedBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCheckGlyphFill">#07070A</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonButtonCheckedForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="RadioButtonButtonCheckedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="RadioButtonCardCheckedBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="RadioButtonButtonCheckedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="RadioButtonCardCheckedBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCardCheckDefaultBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCardCheckPointeroverBorderBrush">#A2C7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="RadioButtonCardCheckPressedBorderBrush">#A2C7FF</SolidColorBrush>
@@ -625,23 +626,23 @@
                     <SolidColorBrush x:Key="ProgressBarPrimaryForeground">#82B3FF</SolidColorBrush>
                     <!-- Pagination, line and button tabs, breadcrumb: selected = AccentSurface fill with the accent label; hover/pressed breadcrumb labels use AccentHover and the pressed accent. -->
                     <SolidColorBrush x:Key="PaginationButtonSelectedForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="PaginationButtonSelectedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedBackground">#263042</SolidColorBrush>
-                    <SolidColorBrush x:Key="TabItemButtonHeaderSelectedBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="PaginationButtonSelectedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemLineHeaderSelectedBackground">#1B2F4D</SolidColorBrush>
+                    <SolidColorBrush x:Key="TabItemButtonHeaderSelectedBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemButtonHeaderSelectedForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BreadcrumbItemPointeroverForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BreadcrumbItemPressedForeground">#A2C7FF</SolidColorBrush>
                     <!-- Information banner and toast, loading icon, primary badge, grid-splitter and column-drag previews (the two previews keep Semi's 40 % alpha on the accent). -->
-                    <SolidColorBrush x:Key="BannerInformationBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="BannerInformationBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="BannerInformationBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="NotificationCardInformationIconForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="NotificationCardLightInformationBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="NotificationCardLightInformationBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="NotificationCardLightInformationBorderBrush">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="LoadingIconForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgePrimaryBadgeBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeForeground">#07070A</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeInvertedPrimaryBadgeForeground">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="BadgeLightPrimaryBadgeBackground">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="BadgeLightPrimaryBadgeBackground">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="BadgeLightPrimaryBadgeForeground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="GridSplitterPreviewBackground">#6682B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="DataGridDropLocationIndicatorBackground">#6682B3FF</SolidColorBrush>
@@ -659,7 +660,7 @@
                     <!-- Reader aliases follow the app palette until the post area supplies a classic scheme. -->
                     <SolidColorBrush x:Key="Reader.Canvas">#1A1A1D</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Card">#2A2A2F</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Selected">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Selected">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Hover">#38383F</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.HoverCard">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Edge">#707080</SolidColorBrush>
@@ -694,12 +695,12 @@
                     <SolidColorBrush x:Key="Workspace.DividerStrong">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.SubtleText">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.FocusRing">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.SelectionSurface">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.SelectionSurface">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.SelectionBorder">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.SelectionForeground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TextSelectionBackground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TextSelectionForeground">#07070A</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Status.Watching.Background">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Status.Watching.Background">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Status.Watching.Foreground">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Status.Watching.Border">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Status.Paused.Background">#2B2112</SolidColorBrush>
@@ -715,7 +716,7 @@
                     <SolidColorBrush x:Key="Workspace.Status.Neutral.Foreground">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Status.Neutral.Border">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.Network">#82B3FF</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.Stats.NetworkSurface">#263042</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.Stats.NetworkSurface">#1B2F4D</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.Warning">#F3C77A</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.Error">#F39B90</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Stats.Success">#A7EFCB</SolidColorBrush>

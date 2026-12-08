@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -128,13 +129,21 @@ public sealed class ChipStyleTests
             Assert.Equal("1", Setting(shown, "Opacity"));
             Assert.Equal("True", Setting(shown, "IsHitTestVisible"));
         }
-        // Static frame, no shadow; the star itself is the shared FavoriteStar icon (filled in Workspace.Favorite when set, ≥ 3:1 on the
-        // chip surface in both themes: FavoriteTintContrastTests), not a styled path.
+        // The shared filled heart sits on the checked presenter's chip surface.
         Assert.Equal("{DynamicResource Workspace.ChipBorder}", Setting("ToggleButton.tile-favorite", "BorderBrush"));
-        Assert.DoesNotContain(Styles().Descendants(A + "Setter"), setter => (string?)setter.Attribute("Property") == "BoxShadow"
-            && ((string?)setter.Parent!.Attribute("Selector"))!.Contains("tile-", StringComparison.Ordinal));
+        Assert.Equal("{DynamicResource Workspace.ChipSurface}",
+            Setting("ToggleButton.tile-favorite:checked /template/ ContentPresenter#PART_ContentPresenter", "Background"));
+        string[] shadowSelectors = Styles().Elements(A + "Style")
+            .Where(style => style.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "BoxShadow"))
+            .Select(style => (string)style.Attribute("Selector")!)
+            .ToArray();
+        Assert.DoesNotContain(shadowSelectors, selector =>
+            Regex.Replace(selector, @":not\([^)]*\)", string.Empty).Contains(".tile-", StringComparison.Ordinal));
+        Assert.All(shadowSelectors.Where(selector =>
+            selector.StartsWith(":is(TopLevel).effects-elevation-glow ToggleButton", StringComparison.Ordinal)),
+            selector => Assert.Contains(":not(.tile-favorite)", selector));
         Assert.DoesNotContain(Styles().Elements(A + "Style"), style => ((string?)style.Attribute("Selector"))!.Contains("tile-favorite-star", StringComparison.Ordinal));
-        foreach (string theme in new[] { "Dark", "Light" }) AssertContrast(theme, "Workspace.Favorite", "Workspace.ChipSurface", 3.0);
+        foreach (string theme in new[] { "Dark", "Light" }) AssertContrast(theme, FavoriteStar.Token, "Workspace.ChipSurface", 3.0);
     }
 
     [Theory]
@@ -295,7 +304,8 @@ public sealed class ChipStyleTests
             Pair("Workspace.ChipFill", "Workspace.Card", palette.Theme == ThemeTokenTheme.Light ? 1.20 : 1.10);
             Pair("Workspace.ChipHoverFill", "Workspace.ChipFill", 1.13);
             double selectedDeltaE = ContrastRules.DeltaE(ColorOf("Workspace.ChipSelectedFill"), ColorOf("Workspace.ChipFill"));
-            Assert.True(selectedDeltaE >= 4.0, $"{name}: ChipSelectedFill vs ChipFill DeltaE is {selectedDeltaE:0.00}, expected >= 4.0.");
+            Assert.True(selectedDeltaE >= 4.0,
+                $"{name}: Workspace.ChipSelectedFill ({ColorOf("Workspace.ChipSelectedFill")}) vs Workspace.ChipFill ({ColorOf("Workspace.ChipFill")}) has DeltaE {selectedDeltaE:0.00}, expected >= 4.0.");
             Pair("Workspace.OnAccent", "Workspace.Accent", 4.5);
             Assert.Equal(ColorOf("Workspace.ChipFill"), ColorOf("ClosableTagBackground"));
             Assert.Equal(ColorOf("Workspace.Text"), ColorOf("ClosableTagCloseButtonForeground"));
@@ -304,12 +314,18 @@ public sealed class ChipStyleTests
             {
                 string Composite(string key) => ContrastRules.Blend(ColorOf(key), ColorOf(surface), disabledOpacity);
                 foreach (string fill in new[] { "Workspace.ChipFill", "Workspace.ChipSelectedFill" })
-                    AssertRatio("disabled label", fill, ContrastRules.Contrast(Composite("Workspace.Text"), Composite(fill)), 4.5);
-                AssertRatio("disabled key", surface, ContrastRules.Contrast(Composite("Workspace.OnAccent"), Composite("Workspace.Accent")), 4.0);
+                    PairOnSurface("Workspace.Text", fill, 4.5);
+                PairOnSurface("Workspace.OnAccent", "Workspace.Accent", 4.0);
+
+                void PairOnSurface(string foreground, string background, double minimum) =>
+                    AssertRatio($"disabled {foreground} ({Composite(foreground)})",
+                        $"{background} ({Composite(background)}) over {surface} ({ColorOf(surface)})",
+                        ContrastRules.Contrast(Composite(foreground), Composite(background)), minimum);
             }
 
             void Pair(string foreground, string background, double minimum) =>
-                AssertRatio(foreground, background, ContrastRules.Contrast(ColorOf(foreground), ColorOf(background)), minimum);
+                AssertRatio($"{foreground} ({ColorOf(foreground)})", $"{background} ({ColorOf(background)})",
+                    ContrastRules.Contrast(ColorOf(foreground), ColorOf(background)), minimum);
 
             void AssertRatio(string foreground, string background, double ratio, double minimum) =>
                 Assert.True(ratio >= minimum, $"{name}: {foreground} on {background} is {ratio:0.00}:1, expected {minimum}:1.");
@@ -418,7 +434,8 @@ public sealed class ChipStyleTests
     private static void AssertContrast(string theme, string foreground, string background, double minimum)
     {
         double ratio = Contrast(Color(theme, foreground), Color(theme, background));
-        Assert.True(ratio >= minimum, $"{theme}: {foreground} on {background} is {ratio:0.00}:1, needs {minimum}:1");
+        Assert.True(ratio >= minimum,
+            $"{theme}: {foreground} ({Color(theme, foreground)}) on {background} ({Color(theme, background)}) is {ratio:0.00}:1, needs {minimum}:1");
     }
 
     internal static double Contrast(string first, string second)

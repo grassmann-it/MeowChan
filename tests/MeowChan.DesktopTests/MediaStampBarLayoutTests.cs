@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
@@ -28,8 +29,9 @@ public sealed class MediaStampBarLayoutTests
             Assert.IsType<string>(button.Content);
             Assert.Equal(list, button.Classes.Contains("bar-flat"));
             Assert.Equal(list, button.Classes.Contains("panel-row"));
-            Assert.Equal(list, button.ContentTemplate != null);
+            Assert.Equal(list || button.Name == "FixtureTagAll", button.ContentTemplate != null);
         });
+        if (!list) Assert.Equal(CommandCatalog.Get(MediaStampBar.TagAll).Icon, IconButtons.KeyOf(actions[0]));
         Assert.False(actions[^1].IsVisible);
     }
 

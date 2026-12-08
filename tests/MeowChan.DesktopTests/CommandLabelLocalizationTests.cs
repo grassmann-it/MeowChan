@@ -95,6 +95,10 @@ public sealed class CommandLabelLocalizationTests : IDisposable
         // catalogs deliberately have a few context-specific titles differing from
         // CommandDefinition's unused fallback; do not overwrite those titles.
         var commands = CommandCatalog.All.ToDictionary(command => command.LabelKey, StringComparer.Ordinal);
+        // The retired delete command still has a presentation definition for existing archive callers.
+        CommandDefinition archiveDelete = CommandCatalog.Get(CommandCatalog.RetiredArchiveDelete);
+        commands.Add("command.archive.delete-permanently", archiveDelete);
+        Assert.Equal("command.archive.delete-permanently", archiveDelete.LabelKey);
         foreach (var entry in CommandLabelCatalog.Entries)
         {
             if (entry.Key.EndsWith(".compact", StringComparison.Ordinal)) continue;

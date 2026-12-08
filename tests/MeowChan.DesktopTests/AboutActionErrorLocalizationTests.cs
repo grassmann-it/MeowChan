@@ -475,7 +475,10 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                 Button checkButton = window.FindControl<Button>("CheckUpdatesButton")!;
                 await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(releaseButton), releaseUrl),
                     "release link tooltip");
-                Assert.Equal(updates.View.Update!.DownloadUri.AbsoluteUri, ToolTip.GetTip(downloadButton));
+                Assert.Equal(downloadUrl, updates.View.Update!.DownloadUri.AbsoluteUri);
+                string downloadTip = Texts.T("updates.browserOnly") + Environment.NewLine + downloadUrl;
+                Assert.Equal(downloadTip, ToolTip.GetTip(downloadButton));
+                Assert.Equal(downloadTip, AutomationProperties.GetHelpText(downloadButton));
                 Assert.True(ToolTip.GetShowOnDisabled(checkButton));
                 Assert.True(checkButton.IsEnabled);
 
@@ -483,11 +486,14 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                 await updates.ConfigureAsync(config);
                 await BooruTestSupport.WaitAsync(() => !checkButton.IsEnabled, "environment-disabled update button");
                 Assert.True(ToolTip.GetShowOnDisabled(checkButton));
-                Assert.Equal(UpdatePresentation.Status(updates.View), ToolTip.GetTip(checkButton));
+                string disabledTip = UpdatePresentation.Status(updates.View) + Environment.NewLine + Texts.T("updates.privacy");
+                Assert.Equal(disabledTip, ToolTip.GetTip(checkButton));
 
                 Texts.SetLanguage("de");
-                await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(checkButton), Texts.T("updates.disabled")),
+                string localizedDisabledTip = Texts.T("updates.disabled") + Environment.NewLine + Texts.T("updates.privacy");
+                await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(checkButton), localizedDisabledTip),
                     "localized disabled update tooltip");
+                Assert.Equal(localizedDisabledTip, AutomationProperties.GetHelpText(checkButton));
                 Assert.Equal(HelpGuide.Address, ToolTip.GetTip(window.FindControl<Button>("UserGuideLink")!));
             }
             finally { window?.Close(); }
