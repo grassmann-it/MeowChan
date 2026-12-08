@@ -28,7 +28,7 @@ public partial class MainWindow
     /// <summary>The tagging page once it has been opened; null before.</summary>
     internal TaggingPage? TaggingPage => _taggingPage;
 
-    private bool CanShowTaggingPage => !_isClosing && _session.State == DesktopSessionState.Ready && !_largeReaderOpen && _gallery == null;
+    private bool CanShowTaggingPage => StartupPageAdmission.CanSelectTaggingSurface(CurrentShellNavigationContext);
 
     private void InitializeTaggingPage()
     {
@@ -42,17 +42,21 @@ public partial class MainWindow
         Closed += (_, _) => _taggingPage?.End();
     }
 
-    /// <summary>Opens the tagging page. False while the window cannot navigate (no restored session, busy editors, gallery or reader open).</summary>
+    /// <summary>Opens the tagging page. False while the window cannot navigate (busy editors, blocking profile decision, gallery or reader open).</summary>
     internal bool ShowTaggingPage()
     {
         if (!CanShowTaggingPage) return false;
-        EnsureTaggingPage();
         return NavigateWorkspace(WorkspacePage.Tagging);
     }
 
     private void EnsureTaggingPage()
     {
-        if (_taggingPage != null || _isClosing) return;
+        if (_isClosing) return;
+        if (_taggingPage != null)
+        {
+            if (!ReferenceEquals(TaggingPageHost.Content, _taggingPage)) TaggingPageHost.Content = _taggingPage;
+            return;
+        }
         _taggingPage = new TaggingPage(_session)
         {
             OpenPanelManifestAsync = _session.OpenMediaManifestAsync,
@@ -102,6 +106,7 @@ public partial class MainWindow
             if (change.Property == Avalonia.Visual.IsVisibleProperty && change.NewValue is false) _taggingPage.StopPanel();
         };
         TaggingPageHost.Content = _taggingPage;
+        ForwardStartupCapabilitiesTo(_taggingPage);
         RegisterTaggingPanelCommands(_taggingPage);
     }
 

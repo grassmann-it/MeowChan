@@ -133,9 +133,18 @@ public partial class MainWindow
         _ => CanRunMainMacMenuNode(node)
     };
 
-    private bool CanRunMainMacMenuNode(MacMenuNode node) => _workspaceInitialized && !_isClosing && IsEnabled && !HasVisibleShellDialog()
-        && (node.CommandId != "navigation.continue-reading" || CanResumeReading)
-        && (node.CommandId is not ("profile.new" or "profile.switch") || CanUseProfiles);
+    private bool CanRunMainMacMenuNode(MacMenuNode node)
+    {
+        if (!_workspaceInitialized || _isClosing || !IsEnabled || HasVisibleShellDialog()) return false;
+        if (node.CommandId == "navigation.continue-reading") return CanResumeReading;
+        if (node.CommandId is "profile.new" or "profile.switch") return CanUseProfiles;
+        if (node.CommandId == "navigation.settings" || (node.CommandId != null && MainPageOrder.CommandIds.Contains(node.CommandId)))
+            return CanNavigateByShellCommand(node.CommandId);
+        if (node.CommandId == "navigation.plugins") return CanSelectPage(WorkspacePage.Sources);
+        if (node.CommandId != null && MainPageOrder.StatusSegmentCommandIds.Contains(node.CommandId))
+            return CanSelectPage(WorkspacePage.Status);
+        return true;
+    }
 
     internal NativeMenuItem? AddMacProfileReturnAction(Func<Task> open)
     {
@@ -179,6 +188,33 @@ public partial class MainWindow
             case "workspace.view-cycle": _ = CycleWorkViewAsync(); return;
             // Help opens the shortcuts window directly, also when the user removed its gesture (KS2).
             case "viewer.shortcut-help": ShowShellHelp(); return;
+        }
+        if (node.CommandId == "navigation.settings" || (node.CommandId != null && MainPageOrder.CommandIds.Contains(node.CommandId)))
+        {
+            if (NavigateByShellCommand(node.CommandId)) RecordStartupInputAccepted(_selectedPage);
+            return;
+        }
+        if (node.CommandId == "navigation.plugins")
+        {
+            if (_gallery != null) CloseGallery(restoreOrigin: false);
+            if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+            if (NavigateWorkspace(WorkspacePage.Sources))
+            {
+                RecordStartupInputAccepted(WorkspacePage.Sources);
+                if (_sourcesPage is { } sources)
+                    OpenActions.Start(() => sources.ActivateAsync(SourcesPluginsFilter.AllPlugins), "navigation.plugins");
+                else
+                    _pendingSourcesFilter = SourcesPluginsFilter.AllPlugins;
+            }
+            return;
+        }
+        if (node.CommandId != null && MainPageOrder.StatusSegmentCommandIds.Contains(node.CommandId)
+            && StatusSegmentFor(node.CommandId) is { } segment)
+        {
+            if (_gallery != null) CloseGallery(restoreOrigin: false);
+            if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+            if (ShowStatus(segment)) RecordStartupInputAccepted(WorkspacePage.Status);
+            return;
         }
         foreach (string id in node.Commands)
             if (PressMenuGesture(id)) return;

@@ -99,7 +99,7 @@ public partial class MainWindow
         StatusSegment target = EffectiveStatusSegment(segment ?? CurrentStatusSegment);
         if (_selectedPage == WorkspacePage.Status)
         {
-            if (WorkspaceCommandBusy) return false;
+            if (WorkspaceCommandBusy || !CanSelectPage(WorkspacePage.Status)) return false;
             SelectStatusSegment(target, focusContent: true);
         }
         else

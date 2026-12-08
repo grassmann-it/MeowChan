@@ -124,6 +124,15 @@ public partial class MainWindow
         InitializeDownloadTypeAhead(); // audit V7 (MainWindow.MouseKeyboard.cs)
         InitializeDownloadMiddleClick(); // audit V5 (MainWindow.MouseKeyboard.cs)
         InitializeDownloadHeaderMenus(); // right-click on a column header (MainWindow.Columns.cs)
+        if (_archivePage != null) AttachArchiveSelectionCommands();
+    }
+
+    private bool _archiveSelectionCommandsAttached;
+
+    private void AttachArchiveSelectionCommands()
+    {
+        if (_archiveSelectionCommandsAttached || _archivePage == null) return;
+        _archiveSelectionCommandsAttached = true;
         ArchivePage.RemoveSelectedWatches = RemoveArchiveWatchesAsync;
         ArchivePage.DeletePermanentlyRequested = DeleteArchivePermanentlyAsync;
         ArchivePage.CanRemoveWatch = id => !_sessionRowsApplying && _threadRows.Values.Any(row => row.Snapshot.Id == id);

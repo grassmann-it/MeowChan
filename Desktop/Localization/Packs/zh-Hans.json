@@ -8356,6 +8356,20 @@
     "settings.platform.systemAccent.source.portal": "桌面设置（门户）",
     "settings.platform.systemFont": "使用系统字体",
     "settings.platform.systemFont.hint": "使用你系统的界面字体，而不是内置的 Inter。缺少的字符仍由 Inter 补充；阅读文本仍使用 Noto Sans。",
-    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个"
+    "booru.tabs.watchersSummary": "{0} · 共 {1} 个，活动 {2} 个",
+    "startup.shell.preparing": "正在准备 – {0}",
+    "startup.shell.phase.catalog": "正在加载目录",
+    "startup.shell.phase.plugins": "正在检查插件",
+    "startup.shell.phase.downloads": "正在恢复下载",
+    "startup.shell.phase.recoveryFailed": "需要启动恢复",
+    "startup.shell.openStatus": "打开状态",
+    "startup.shell.placeholder.media": "会话就绪后，媒体库将自动打开。",
+    "startup.shell.placeholder.tagging": "会话就绪后，标签队列将自动打开。",
+    "startup.shell.placeholder.booru": "仅在插件和内容设置验证完成后才会显示 Booru 来源和已保存的标签页。",
+    "startup.shell.placeholder.sources": "插件检查完成后，来源和插件将自动打开。",
+    "startup.shell.placeholder.rules": "本地配置文件目录加载完成后，媒体规则将自动显示。",
+    "startup.shell.booruDraft.watermark": "搜索标签草稿（不会自动提交）",
+    "startup.shell.booruDraft.searchAction": "搜索",
+    "startup.shell.reason.booruPending": "Booru 来源就绪后即可使用。"
   }
 }

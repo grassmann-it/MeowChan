@@ -126,8 +126,17 @@ public partial class MainWindow
     private bool EnsureBooruPage(bool openDisabledBooru = false)
     {
         if (!CanOpenBooru) return false;
+        if (!HasLiveBooruWorkbench)
+        {
+            MountStartupPlaceholder(WorkspacePage.Booru, BooruPageHost);
+            return true;
+        }
         IReadOnlyList<BooruWorkbenchServices> sources = _session.ActiveBooruServices;
-        if (_booruPage is { } current && current.HasSources(sources)) return true;
+        if (_booruPage is { } current && current.HasSources(sources))
+        {
+            if (!ReferenceEquals(BooruPageHost.Content, current)) BooruPageHost.Content = current;
+            return true;
+        }
         if (!openDisabledBooru && sources.Count > 0 && _session.BooruContent?.HasChoice == false)
         {
             RequestBooruContentChoice(() => NavigateWorkspace(WorkspacePage.Booru));
@@ -135,9 +144,11 @@ public partial class MainWindow
         }
         if ((sources.FirstOrDefault() ?? _session.DisabledBooruWorkbenchServices) is not { } services) return false;
 
+        string pendingDraft = TakeStartupBooruDraft();
         // A provider/profile composition is a lifetime boundary, even when it exposes the
         // same provider id. Never let callbacks from the previous page reach the new one.
         DisposeBooruPage();
+        DisposeStartupPlaceholder(WorkspacePage.Booru);
         IReadOnlyList<BooruDisabledSourceInfo> installedSources = _session.GetInstalledBooruWorkbenchSources();
         BooruPage page = new(services, sources, installedSources: installedSources, watcherList: _session.GetBooruWatcherList);
         page.View.EditContent = () => RequestBooruContentChoice();
@@ -182,6 +193,16 @@ public partial class MainWindow
         _ = page.RestoreSearchTabs(_booruTabStore ??= _session.CreateBooruSearchTabStore(), _session.Config);
         _booruPage = page;
         BooruPageHost.Content = page;
+        ForwardStartupCapabilitiesTo(page);
+        if (!string.IsNullOrWhiteSpace(pendingDraft) && sources.Count > 0)
+        {
+            OpenActions.Start(async () =>
+            {
+                await page.SearchTabsReady;
+                if (!_isClosing && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru)
+                    page.View.TryShowQueryInNewTab(pendingDraft, sources[0].Search, isSafebooru: false);
+            }, "booru.restore-early-draft");
+        }
         if (_pendingEnabledBooruTab is { } pending
             && sources.Any(active => active.Search.ProviderId == pending.SourceId))
         {
@@ -260,21 +281,25 @@ public partial class MainWindow
 
         _settingsEditor?.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
         if (_booruPage is { } page && !page.HasSources(_session.ActiveBooruServices)) DisposeBooruPage();
-        if (_selectedPage == WorkspacePage.Booru && CanOpenBooru)
+        if (_selectedPage == WorkspacePage.Booru && HasLiveBooruWorkbench)
         {
             _booruUnavailableNavigation.Clear();
             if (EnsureBooruPage())
             {
                 BooruPageHost.IsVisible = true;
                 _ = _booruPage?.ActivateAsync();
+                RecordLivePromoted("booru");
             }
         }
         else if (_selectedPage == WorkspacePage.Booru)
         {
-            // Dispose the unavailable composition immediately, but do not bypass the shell's
-            // admission/restore gates for the fallback. A blocked route remains pending and is
-            // completed from the normal busy/restore transitions below.
-            RequestBooruUnavailableFallback();
+            if (!CanOpenBooru)
+            {
+                // Dispose the unavailable composition immediately, but do not bypass the shell's
+                // admission/restore gates for the fallback. A blocked route remains pending and is
+                // completed from the normal busy/restore transitions below.
+                RequestBooruUnavailableFallback();
+            }
         }
         RefreshWatcherVisits();
         SyncBooruNavigation();
@@ -310,6 +335,8 @@ public partial class MainWindow
         if (_isClosing || _selectedPage != WorkspacePage.Booru || CanOpenBooru) return;
         // The disposed page must not remain the visible body while the ordinary route is gated.
         _booruPage?.View.DismissTileHoverPreview();
+        if (BooruPageHost.Content is StartupPagePlaceholder) BooruPageHost.Content = null;
+        DisposeStartupPlaceholder(WorkspacePage.Booru);
         BooruPageHost.IsVisible = false;
         _booruUnavailableNavigation.Request();
         TryCompleteBooruUnavailableFallback();

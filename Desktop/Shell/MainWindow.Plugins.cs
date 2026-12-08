@@ -18,6 +18,12 @@ public partial class MainWindow
     private async Task ReviewStartupPluginRepairsAsync()
     {
         if (_isClosing) return;
+        if (!_restoreCompleted)
+        {
+            ShowNotification(Texts.T("plugins.repair.review"), Texts.T("booru.ui.repair.notReady"),
+                NotificationType.Warning, operation: "plugins.repair.review");
+            return;
+        }
         EnsureSourcesPage();
         SourcesPage sources = _sourcesPage!;
         PluginsPage plugins = _pluginsPage!;

@@ -8577,6 +8577,20 @@
     "settings.platform.systemAccent.source.macos": "ustawień systemowych macOS",
     "settings.platform.systemAccent.source.portal": "ustawień pulpitu (portal)",
     "settings.platform.systemFont": "Użyj czcionki systemowej",
-    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans."
+    "settings.platform.systemFont.hint": "Używa czcionki interfejsu systemu zamiast dołączonej czcionki Inter. Inter zostaje jako zapas dla brakujących znaków; tekst do czytania pozostaje w Noto Sans.",
+    "startup.shell.preparing": "Przygotowywanie – {0}",
+    "startup.shell.phase.catalog": "Wczytywanie katalogu",
+    "startup.shell.phase.plugins": "Sprawdzanie wtyczek",
+    "startup.shell.phase.downloads": "Przywracanie pobrań",
+    "startup.shell.phase.recoveryFailed": "Wymagane odzyskiwanie przy uruchomieniu",
+    "startup.shell.openStatus": "Otwórz stan",
+    "startup.shell.placeholder.media": "Biblioteka mediów otworzy się automatycznie, gdy sesja będzie gotowa.",
+    "startup.shell.placeholder.tagging": "Kolejka tagowania otworzy się automatycznie, gdy sesja będzie gotowa.",
+    "startup.shell.placeholder.booru": "Źródła Booru i zapisane karty pojawią się dopiero po zweryfikowaniu wtyczek i ustawień treści.",
+    "startup.shell.placeholder.sources": "Źródła i wtyczki otworzą się automatycznie po zakończeniu sprawdzania wtyczek.",
+    "startup.shell.placeholder.rules": "Reguły mediów pojawią się automatycznie po wczytaniu lokalnego katalogu profilu.",
+    "startup.shell.booruDraft.watermark": "Szkic tagów wyszukiwania (nie jest wysyłany automatycznie)",
+    "startup.shell.booruDraft.searchAction": "Szukaj",
+    "startup.shell.reason.booruPending": "Dostępne, gdy źródła Booru będą gotowe."
   }
 }

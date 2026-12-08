@@ -16,14 +16,20 @@ public partial class MainWindow
 {
     private MenuItem? _booruMenu;
 
-    private bool CanOpenBooru => !_isClosing && _config.ShowBooruTools
+    private bool HasLiveBooruWorkbench => !_isClosing && _config.ShowBooruTools
         && _session.State == DesktopSessionState.Ready && (_session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
+
+    private bool CanOpenEarlyBooruPlaceholder => !_isClosing && _config.ShowBooruTools
+        && _session.State == DesktopSessionState.Starting
+        && (_session.Plugins != null || _session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
+
+    private bool CanOpenBooru => HasLiveBooruWorkbench || CanOpenEarlyBooruPlaceholder;
 
     private void InitializeBooru()
     {
         // Machine codes inside the page's sentences use the shared Booru message catalog.
         BooruText.CodeText = BooruCodeTexts.Localized;
-        _booruMenu = CommandBindings.CreateMenuItem("booru.open", ShowBooruWorkbench, () => CanOpenBooru);
+        _booruMenu = CommandBindings.CreateMenuItem("booru.open", ShowBooruWorkbench, () => CanSelectPage(WorkspacePage.Booru));
         _booruMenu.IsVisible = CanOpenBooru;
         int at = _postBookmarksMenu is null ? -1 : WorkspaceMenuItem.Items.IndexOf(_postBookmarksMenu);
         WorkspaceMenuItem.Items.Insert(at >= 0 ? at + 1 : WorkspaceMenuItem.Items.Count, _booruMenu);
@@ -120,7 +126,8 @@ public partial class MainWindow
 
     private void ShowBooruWorkbench()
     {
-        if (CanOpenBooru) NavigateWorkspace(WorkspacePage.Booru);
+        if (CanSelectPage(WorkspacePage.Booru) && NavigateWorkspace(WorkspacePage.Booru))
+            RecordStartupInputAccepted(WorkspacePage.Booru);
     }
 
     internal (string SourceName, bool IsDisabled)? ResolveBooruLinkForReader(System.Uri uri)

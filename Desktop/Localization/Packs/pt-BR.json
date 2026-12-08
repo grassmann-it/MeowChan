@@ -8504,6 +8504,20 @@
     "settings.platform.systemAccent.source.macos": "as configurações do sistema do macOS",
     "settings.platform.systemAccent.source.portal": "as configurações da área de trabalho (portal)",
     "settings.platform.systemFont": "Usar a fonte do sistema",
-    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans."
+    "settings.platform.systemFont.hint": "Usa a fonte de interface do seu sistema em vez da Inter incluída. A Inter continua como reserva para caracteres ausentes; o texto de leitura permanece em Noto Sans.",
+    "startup.shell.preparing": "Preparando – {0}",
+    "startup.shell.phase.catalog": "Carregando catálogo",
+    "startup.shell.phase.plugins": "Verificando plugins",
+    "startup.shell.phase.downloads": "Restaurando downloads",
+    "startup.shell.phase.recoveryFailed": "Recuperação de inicialização necessária",
+    "startup.shell.openStatus": "Abrir status",
+    "startup.shell.placeholder.media": "A biblioteca de mídia abre automaticamente assim que a sessão estiver pronta.",
+    "startup.shell.placeholder.tagging": "A fila de marcação abre automaticamente assim que a sessão estiver pronta.",
+    "startup.shell.placeholder.booru": "Fontes do Booru e abas salvas aparecem somente após a verificação dos plugins e das regras de conteúdo.",
+    "startup.shell.placeholder.sources": "Fontes e plugins abrem automaticamente quando a verificação de plugins terminar.",
+    "startup.shell.placeholder.rules": "As regras de mídia aparecem automaticamente assim que o catálogo local do perfil for carregado.",
+    "startup.shell.booruDraft.watermark": "Rascunho de tags de busca (não enviado automaticamente)",
+    "startup.shell.booruDraft.searchAction": "Pesquisar",
+    "startup.shell.reason.booruPending": "Disponível assim que as fontes do Booru estiverem prontas."
   }
 }

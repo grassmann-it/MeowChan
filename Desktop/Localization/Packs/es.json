@@ -8498,6 +8498,20 @@
     "settings.platform.systemAccent.source.macos": "los ajustes del sistema de macOS",
     "settings.platform.systemAccent.source.portal": "los ajustes del escritorio (portal)",
     "settings.platform.systemFont": "Usar la fuente del sistema",
-    "settings.platform.systemFont.hint": "Usa la fuente de interfaz de tu sistema en lugar de Inter, que viene incluida. Inter queda como respaldo para caracteres que falten; el texto de lectura sigue en Noto Sans."
+    "settings.platform.systemFont.hint": "Usa la fuente de interfaz de tu sistema en lugar de Inter, que viene incluida. Inter queda como respaldo para caracteres que falten; el texto de lectura sigue en Noto Sans.",
+    "startup.shell.preparing": "Preparando – {0}",
+    "startup.shell.phase.catalog": "Cargando catálogo",
+    "startup.shell.phase.plugins": "Comprobando complementos",
+    "startup.shell.phase.downloads": "Restaurando descargas",
+    "startup.shell.phase.recoveryFailed": "Se requiere recuperación de inicio",
+    "startup.shell.openStatus": "Abrir estado",
+    "startup.shell.placeholder.media": "La biblioteca multimedia se abrirá automáticamente cuando la sesión esté lista.",
+    "startup.shell.placeholder.tagging": "La cola de etiquetado se abrirá automáticamente cuando la sesión esté lista.",
+    "startup.shell.placeholder.booru": "Las fuentes de Booru y las pestañas guardadas aparecen solo después de verificar los complementos y las reglas de contenido.",
+    "startup.shell.placeholder.sources": "Las fuentes y complementos se abrirán automáticamente cuando finalicen las comprobaciones de complementos.",
+    "startup.shell.placeholder.rules": "Las reglas multimedia aparecerán automáticamente cuando se haya cargado el catálogo local del perfil.",
+    "startup.shell.booruDraft.watermark": "Borrador de etiquetas de búsqueda (no se envía automáticamente)",
+    "startup.shell.booruDraft.searchAction": "Buscar",
+    "startup.shell.reason.booruPending": "Disponible cuando las fuentes de Booru estén listas."
   }
 }

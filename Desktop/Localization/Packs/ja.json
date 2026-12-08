@@ -8356,6 +8356,20 @@
     "settings.platform.systemAccent.source.portal": "デスクトップの設定（ポータル）",
     "settings.platform.systemFont": "システムフォントを使う",
     "settings.platform.systemFont.hint": "同梱の Inter の代わりに、お使いのシステムのインターフェースフォントを使います。足りない文字は Inter で補い、読み取りテキストは Noto Sans のままです。",
-    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}"
+    "booru.tabs.watchersSummary": "{0} · 合計 {1}、有効 {2}",
+    "startup.shell.preparing": "準備中 – {0}",
+    "startup.shell.phase.catalog": "カタログを読み込み中",
+    "startup.shell.phase.plugins": "プラグインを確認中",
+    "startup.shell.phase.downloads": "ダウンロードを復元中",
+    "startup.shell.phase.recoveryFailed": "起動時の復旧が必要です",
+    "startup.shell.openStatus": "ステータスを開く",
+    "startup.shell.placeholder.media": "セッションの準備が整うと、メディアライブラリが自動的に開きます。",
+    "startup.shell.placeholder.tagging": "セッションの準備が整うと、タグ付けキューが自動的に開きます。",
+    "startup.shell.placeholder.booru": "プラグインとコンテンツ設定が確認された後にのみ、Booru ソースと保存済みタブが表示されます。",
+    "startup.shell.placeholder.sources": "プラグインの確認が完了すると、ソースとプラグインが自動的に開きます。",
+    "startup.shell.placeholder.rules": "ローカルプロファイルのカタログを読み込み終えると、メディアルールが自動的に表示されます。",
+    "startup.shell.booruDraft.watermark": "検索タグの下書き（自動送信はされません）",
+    "startup.shell.booruDraft.searchAction": "検索",
+    "startup.shell.reason.booruPending": "Booru ソースの準備が整うと利用できます。"
   }
 }
