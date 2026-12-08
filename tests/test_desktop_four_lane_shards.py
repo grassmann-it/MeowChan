@@ -3,7 +3,7 @@ import copy
 import importlib.util
 import io
 import json
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from functools import partial
 from pathlib import Path
 import subprocess
@@ -259,11 +259,13 @@ class DesktopFourLaneTests(unittest.TestCase):
         self.assertEqual('failed', result.status)
         fake.run_project.assert_called_once()
 
-    def test_failed_desktop_run_reports_last_observed_and_keeps_coverage_failed(self):
-        repo = self.root.resolve()
+    def _assert_failed_desktop_timeout_run(self, root, *, system, target, monotonic=None):
+        repo = root.resolve()
         assembly = repo / 'tests/MeowChan.DesktopTests/bin/Release/net10.0/MeowChan.DesktopTests.dll'
         assembly.parent.mkdir(parents=True)
         assembly.touch()
+        shard_timeout = 1800
+        project_timeout = 1800
 
         def launch(command, **kwargs):
             if '--ListTests' in command:
@@ -281,32 +283,89 @@ class DesktopFourLaneTests(unittest.TestCase):
 
         fake = SimpleNamespace(ShardResult=runner.ShardResult, build_test_command=runner.build_test_command,
                                run_project=partial(runner.run_project, popen_factory=launch))
-        system, target = ('Windows', 'windows-2022') if sys.platform == 'win32' else ('Linux', 'ubuntu-24.04')
         results = repo / 'results'
-        with mock.patch.object(cells, 'architecture', return_value='x64'), \
-             mock.patch.object(cells.platform, 'system', return_value=system), \
-             mock.patch.object(cells.subprocess, 'check_output', return_value=SOURCE), \
-             mock.patch.object(cells.planner, 'discovery_inventory', return_value=CASES), \
-             mock.patch.object(runner.time, 'time_ns', return_value=1), \
-             mock.patch.object(runner, 'terminate_process_tree') as cleanup, \
-             redirect_stdout(io.StringIO()) as output:
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(cells, 'architecture', return_value='x64'))
+            stack.enter_context(mock.patch.object(cells.platform, 'system', return_value=system))
+            stack.enter_context(mock.patch.object(cells.subprocess, 'check_output', return_value=SOURCE))
+            stack.enter_context(mock.patch.object(cells.planner, 'discovery_inventory', return_value=CASES))
+            stack.enter_context(mock.patch.object(runner.time, 'time_ns', return_value=1))
+            if monotonic is not None:
+                stack.enter_context(mock.patch.object(runner.time, 'monotonic', return_value=monotonic))
+            cleanup = stack.enter_context(mock.patch.object(runner, 'terminate_process_tree'))
+            output = stack.enter_context(redirect_stdout(io.StringIO()))
+            # Match runner.main()'s min(project_timeout, shard_timeout, remaining) clamp:
+            # coarse Windows GetTickCount64() ticks can make (started + 1800) - started
+            # round up to 1800.0000000000002 in IEEE 754 binary64.
             code = runner.run_all(lane='lane-b', repo_root=ROOT, results_root=results, dotnet='dotnet',
-                shard_timeout_seconds=1800, light_shard_timeout_seconds=900, project_timeout_seconds=1800,
-                light_project_timeout_seconds=900, cleanup_grace_seconds=30,
-                desktop_task=lambda budget: cells.run_cell(fake, 'lane-b', target, SOURCE,
-                    results / 'desktop-cells', repo, 'dotnet', budget, 30),
+                shard_timeout_seconds=shard_timeout, light_shard_timeout_seconds=900,
+                project_timeout_seconds=project_timeout, light_project_timeout_seconds=900,
+                cleanup_grace_seconds=30,
+                desktop_task=lambda remaining: cells.run_cell(fake, 'lane-b', target, SOURCE,
+                    results / 'desktop-cells', repo, 'dotnet',
+                    min(project_timeout, shard_timeout, remaining), 30),
                 shard_runner=lambda name, projects, **kw: runner.ShardResult(name, 'passed', 0, 0, 900))
-        self.assertEqual(1, code)
+        console = output.getvalue()
+        manifest_path = results / 'desktop-cells/lane-b/desktop-manifest.json'
+        self.assertTrue(manifest_path.is_file(), f'Missing desktop manifest; console={console!r}')
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        diagnostic = (
+            f"failed_phase={manifest.get('failed_phase')!r}, "
+            f"error={manifest.get('error')!r}, "
+            f"budget_seconds={manifest.get('budget_seconds')!r}, "
+            f"platform={manifest.get('platform')!r}, "
+            f"operating_system={manifest.get('operating_system')!r}, "
+            f"architecture={manifest.get('architecture')!r}, "
+            f"source={manifest.get('source')!r}"
+        )
+        self.assertEqual(1, code, diagnostic)
+        self.assertFalse(manifest['passed'], diagnostic)
+        self.assertNotIn('coverage', manifest, diagnostic)
+        self.assertEqual('execution', manifest.get('failed_phase'), diagnostic)
+        self.assertEqual('passed', manifest.get('discovery', {}).get('status'), diagnostic)
+        self.assertEqual(0, manifest.get('discovery', {}).get('exit_code'), diagnostic)
+        self.assertIn('run', manifest, diagnostic)
+        self.assertEqual(124, manifest['run']['exit_code'], diagnostic)
         self.assertIn('desktop-cell MeowChan.DesktopTests: timed_out exit=124 last observed: '
-                      'Example.UiTests.Last (hang cause unknown)', output.getvalue())
+                      'Example.UiTests.Last (hang cause unknown)', console, diagnostic)
         cleanup.assert_called_once()
-        self.assertNotIn('private', output.getvalue())
-        self.assertNotIn(str(repo), output.getvalue())
-        manifest = json.loads((results / 'desktop-cells/lane-b/desktop-manifest.json').read_text())
-        self.assertFalse(manifest['passed'])
-        self.assertNotIn('coverage', manifest)
-        self.assertEqual('execution', manifest['failed_phase'])
-        self.assertEqual(124, manifest['run']['exit_code'])
+        self.assertNotIn('private', console)
+        self.assertNotIn(str(repo), console)
+        return manifest
+
+    def test_failed_desktop_run_reports_last_observed_and_keeps_coverage_failed(self):
+        system, target = ('Windows', 'windows-2022') if sys.platform == 'win32' else ('Linux', 'ubuntu-24.04')
+        self._assert_failed_desktop_timeout_run(self.root, system=system, target=target)
+
+    def test_failed_desktop_run_survives_coarse_windows_monotonic_tick(self):
+        # Windows GetTickCount64() ticks every ~15.625ms; when two monotonic() calls land on
+        # the same tick, (started + 1800) - started can round up to 1800.0000000000002.
+        coarse_tick = 1724.001
+        overshoot = (coarse_tick + 1800) - coarse_tick
+        self.assertGreater(overshoot, cells.BUDGET)
+        coarse_root = self.root / 'coarse'
+        coarse_root.mkdir()
+        manifest = self._assert_failed_desktop_timeout_run(
+            coarse_root, system='Windows', target='windows-2022', monotonic=coarse_tick)
+        self.assertLessEqual(manifest['budget_seconds'], cells.BUDGET)
+
+        # Verify runner.main() applies the same budget clamp before entering cells.run_cell.
+        main_results = self.root.resolve() / 'main-check'
+        captured = {}
+        with mock.patch.object(runner, 'run_all', side_effect=lambda **kw: captured.update(kw) or 0):
+            self.assertEqual(0, runner.main([
+                '--lane', 'lane-b', '--desktop-platform', 'windows-2022', '--source', SOURCE,
+                '--results-root', str(main_results), '--repo-root', str(self.root.resolve()),
+            ]))
+        with mock.patch('platform.machine', return_value='AMD64'), \
+             mock.patch('platform.system', return_value='Windows'), \
+             mock.patch('subprocess.check_output', return_value=SOURCE):
+            shard = captured['desktop_task'](overshoot)
+        self.assertEqual('Missing built Desktop assembly', shard.error)
+        main_manifest = json.loads(
+            (main_results / 'desktop-cells/lane-b/desktop-manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual(1800.0, main_manifest['budget_seconds'])
+        self.assertEqual('setup', main_manifest['failed_phase'])
 
     def test_desktop_setup_failure_reports_phase_before_any_process_exit(self):
         fake = mock.Mock(ShardResult=runner.ShardResult)
