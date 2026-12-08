@@ -26,8 +26,16 @@ internal sealed class BooruPreviewDecoder
         token.ThrowIfCancellationRequested();
         if (bytes.Length == 0 || bytes.Length > limits.Bytes) throw new InvalidDataException("Invalid Booru preview.");
         using MemoryStream stream = new(bytes, writable: false);
-        GalleryImageInfo info = GalleryImageDecoder.Inspect(stream, maximumPixels: limits.MaximumPixels) with
-        { Format = "Preview", StillFrame = false };
+        GalleryImageInfo info;
+        try
+        {
+            info = GalleryImageDecoder.Inspect(stream, maximumPixels: limits.MaximumPixels, preview: true) with
+            { Format = "Preview", StillFrame = false };
+        }
+        catch (GalleryPreviewTooLargeException)
+        {
+            throw GalleryImageDecoder.LimitError(BooruText.PreviewPlaceholder(BooruPreviewState.PixelLimit));
+        }
         token.ThrowIfCancellationRequested();
         // Even detail/actual-size stays a bounded preview, never an original download.
         GalleryDecodeRequest.Fit fit = request is GalleryDecodeRequest.Fit requested

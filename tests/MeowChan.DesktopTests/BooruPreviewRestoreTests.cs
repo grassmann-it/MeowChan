@@ -79,9 +79,9 @@ public sealed class BooruPreviewRestoreTests
     });
 
     [Theory]
-    [InlineData(true, BooruPreviewTreatment.Show)]
-    [InlineData(false, BooruPreviewTreatment.Blur)]
-    public void AnAllowedPanelRequestsItsRestoredPreviewAtTheSameRevision(bool gallery, BooruPreviewTreatment visible)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAllowedPanelRequestsItsRestoredPreviewAtTheSameRevision(bool gallery)
         => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -113,7 +113,7 @@ public sealed class BooruPreviewRestoreTests
             Assert.Equal(BooruPreviewState.Pending, page.Model.Search.View.Rows[^1].Preview);
             Assert.Equal(0, harness.Previews.Requests);
 
-            var allowed = rules with { SensitivePreviewTreatment = visible };
+            var allowed = rules with { SensitivePreviewTreatment = gallery ? BooruPreviewTreatment.Show : BooruPreviewTreatment.Blur };
             content.Publish(new(BooruContentProfileState.Ready, allowed, new BooruContentFilter(2, allowed)));
             BooruComponentDispatcher.WaitUntil(() => gallery ? page.View.Gallery.HasDecodedPictureForTests
                 : page.GetVisualDescendants().OfType<Image>()
@@ -241,9 +241,20 @@ public sealed class BooruPreviewRestoreTests
             Assert.Equal(BooruPreviewState.Ready, Assert.Single(page.Model.Search.View.Rows).Preview);
             Assert.Same(bytes, Assert.Single(page.Model.Search.View.Rows).PreviewBytes);
 
+            Assert.True(page.View.OpenResultViewer("101"));
+            BooruResultViewerWindow popup = Assert.Single(window.OwnedWindows.OfType<BooruResultViewerWindow>());
+            TextBlock caption = FindByName<TextBlock>(popup, "BooruViewerCaption");
+            BooruComponentDispatcher.WaitUntil(() => caption.Text?.Contains(message, StringComparison.Ordinal) == true,
+                "the result viewer pixel limit");
+            Assert.Equal(BooruPreviewState.Ready, Assert.Single(page.Model.Search.View.Rows).Preview);
+            Assert.Null(FindByName<Image>(popup, "GalleryImage").Source);
+
             maximumPixels = 2_000_000;
             page.View.RefreshTabTitles();
+            BooruComponentDispatcher.WaitUntil(() => FindByName<Image>(popup, "GalleryImage").Source is not null,
+                "the resized result viewer preview");
             BooruComponentDispatcher.WaitUntil(() => page.View.Gallery.HasDecodedPictureForTests, "the resized gallery preview");
+            popup.Close();
             page.View.SetResultView(BooruResultView.List, save: false);
             BooruComponentDispatcher.WaitUntil(() => sidebar.HasDecodedPictureForTests, "the resized sidebar preview");
             Assert.Equal(1, harness.Previews.Requests);
@@ -278,8 +289,7 @@ public sealed class BooruPreviewRestoreTests
         {
             window.Show();
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
-            TextBlock placeholder = Assert.Single(page.View.Gallery.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.Name == "BooruGalleryPlaceholder");
+            TextBlock placeholder = FindByName<TextBlock>(page.View.Gallery, "BooruGalleryPlaceholder");
             BooruComponentDispatcher.WaitUntil(() => placeholder.IsEffectivelyVisible
                 && placeholder.Text == Texts.T("booru.ui.post.previewByteLimit"), "the HTTP byte limit in the gallery");
             Assert.Equal(BooruPreviewState.ByteLimit, Assert.Single(page.Model.Search.View.Rows).Preview);
@@ -292,6 +302,62 @@ public sealed class BooruPreviewRestoreTests
             Assert.Equal(1, transport.Requests);
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheResultViewerRetriesItsOwnFailedDecodeWhenReturningToThePost()
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        byte[] repaired = BooruUiFixtures.Png(102);
+        harness.Previews.OnPreview = post =>
+        {
+            Assert.Equal("102", post.PostId);
+            return harness.Previews.Requests == 1 ? [1, 2, 3] : repaired;
+        };
+        using BooruPage page = new(harness.Services);
+        var target = new BooruSearchTabTarget(null, null, null, "cat", Rows:
+            [new(BooruUiFixtures.Post("101").Post, BooruUiFixtures.Png(101)), new(BooruUiFixtures.Post("102").Post, null)]);
+        page.View.RestoreSearchTabs(new BooruSearchTabState(0, [target]), tabLimit: 2, resultLimit: 20);
+        page.View.SetResultView(BooruResultView.Gallery, save: false);
+        Window owner = new() { Content = page, Width = 1280, Height = 750 };
+        try
+        {
+            owner.Show();
+            ContextGestures.Settle(owner);
+            Assert.True(page.View.OpenResultViewer("101"));
+            BooruResultViewerWindow popup = Assert.Single(owner.OwnedWindows.OfType<BooruResultViewerWindow>());
+            TextBlock caption = FindByName<TextBlock>(popup, "BooruViewerCaption");
+            Image picture = FindByName<Image>(popup, "GalleryImage");
+            BooruComponentDispatcher.WaitUntil(() => picture.Source is not null, "the first viewer picture");
+            Assert.Equal(0, harness.Previews.Requests);
+            Navigate("Next");
+            Assert.Equal("102", popup.CurrentPostId);
+            BooruComponentDispatcher.WaitUntil(() => page.Model.Search.View.Rows[1].Preview == BooruPreviewState.Unavailable
+                && caption.Text?.Contains(Texts.T("booru.ui.post.previewUnavailable"), StringComparison.Ordinal) == true,
+                "the viewer's decode failure in the search result and caption");
+            Assert.Equal("101", page.View.Gallery.CurrentPostId);
+            Assert.Null(page.Model.Search.View.Rows[1].PreviewBytes);
+            Assert.Null(picture.Source);
+            Assert.DoesNotContain(Texts.T("booru.gallery.shown.preview"), caption.Text);
+            Assert.Equal(1, harness.Previews.Requests);
+
+            Navigate("Previous");
+            Assert.Equal("101", popup.CurrentPostId);
+            Navigate("Next");
+            BooruComponentDispatcher.WaitUntil(() => picture.Source is not null
+                && caption.Text?.Contains(Texts.T("booru.gallery.shown.preview"), StringComparison.Ordinal) == true,
+                "the repaired viewer picture after returning");
+            Assert.Equal("102", popup.CurrentPostId);
+            Assert.Same(repaired, page.Model.Search.View.Rows[1].PreviewBytes);
+            Assert.Equal(2, harness.Previews.Requests);
+            Assert.Equal(0, harness.Search.Requests);
+
+            void Navigate(string direction) => FindByName<Button>(popup, "BooruViewer" + direction)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        finally { owner.Close(); }
     });
 
     [Fact]
@@ -415,6 +481,9 @@ public sealed class BooruPreviewRestoreTests
 
     private static SourceDescription PreviewSource() => new("danbooru", "Danbooru", new Uri("https://danbooru.donmai.us/"),
         SourceCapabilities.Previews, [], [new("cdn.donmai.us", HttpHostPurpose.PreviewMedia)], new("1", []));
+
+    private static T FindByName<T>(Control parent, string name) where T : Control =>
+        Assert.Single(parent.GetVisualDescendants().OfType<T>(), child => child.Name == name);
 
     private static byte[] PreviewPng(int width, int height, bool noisy = false)
     {
