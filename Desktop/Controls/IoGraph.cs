@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Styling;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -177,6 +178,11 @@ public sealed class IoGraph : Control
             _penCache.Invalidate();
             InvalidateVisual();
         };
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            _penCache.Invalidate();
+            InvalidateVisual();
+        });
     }
 
     public IBrush? Stroke { get => GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }

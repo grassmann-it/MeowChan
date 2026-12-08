@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using MeowChan.Desktop.Performance;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -42,6 +43,11 @@ public sealed class MetricSparkline : Control
             _penCache.Invalidate();
             InvalidateVisual();
         };
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            _penCache.Invalidate();
+            InvalidateVisual();
+        });
     }
 
     public IBrush? Stroke { get => GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }

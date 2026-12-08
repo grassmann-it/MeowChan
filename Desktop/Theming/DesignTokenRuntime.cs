@@ -173,6 +173,7 @@ internal static class DesignTokenRuntime
         resources["Workspace.Text.BodyStrong"] = type.BodyStrong.SizeDip;
         resources["Workspace.Text.Subtitle"] = type.Subtitle.SizeDip;
         resources["Workspace.Text.Title"] = type.Title.SizeDip;
+        resources["Workspace.Text.HeaderTitle"] = type.Title.SizeDip;
         resources["Workspace.Text.Display"] = type.Display.SizeDip;
         resources["Workspace.Text.Section"] = type.SectionDip;
         resources["Workspace.Text.HeaderMetricTitle"] = type.HeaderMetricTitleDip;
@@ -183,6 +184,7 @@ internal static class DesignTokenRuntime
         resources["Workspace.LineHeight.BodyTwoLines"] = 2 * type.Body.LineHeightDip;
         resources["Workspace.LineHeight.Subtitle"] = type.Subtitle.LineHeightDip;
         resources["Workspace.LineHeight.Title"] = type.Title.LineHeightDip;
+        resources["Workspace.LineHeight.HeaderTitle"] = type.Title.LineHeightDip;
         resources["Workspace.LineHeight.Display"] = type.Display.LineHeightDip;
         resources["Workspace.LineHeight.HelpBulletInset"] = new Thickness(0, (type.Body.LineHeightDip - 4) / 2, 0, 0);
         resources[DesignTokenKeys.TypeTabularFontFeatures] = FontFeatureCollection.Parse(type.TabularFeatures);
