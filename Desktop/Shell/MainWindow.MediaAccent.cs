@@ -98,9 +98,9 @@ public partial class MainWindow
     {
         if (_mediaAccentEventsBound) return;
         _mediaAccentEventsBound = true;
-        Activated += OnMediaAccentEnvironmentOrThemeChanged;
-        ActualThemeVariantChanged += OnMediaAccentEnvironmentOrThemeChanged;
-        MeowChan.Desktop.Motion.MotionPolicy.Changed += OnMediaAccentEnvironmentOrThemeChanged;
+        Activated += OnMediaAccentActivated;
+        ActualThemeVariantChanged += OnMediaAccentThemeOrAccessibilityChanged;
+        MeowChan.Desktop.Motion.MotionPolicy.Changed += OnMediaAccentThemeOrAccessibilityChanged;
         _mediaAccentPlatformSettings = Application.Current?.PlatformSettings;
         if (_mediaAccentPlatformSettings != null)
             _mediaAccentPlatformSettings.ColorValuesChanged += OnMediaAccentPlatformColorValuesChanged;
@@ -110,9 +110,9 @@ public partial class MainWindow
     {
         if (!_mediaAccentEventsBound) return;
         _mediaAccentEventsBound = false;
-        Activated -= OnMediaAccentEnvironmentOrThemeChanged;
-        ActualThemeVariantChanged -= OnMediaAccentEnvironmentOrThemeChanged;
-        MeowChan.Desktop.Motion.MotionPolicy.Changed -= OnMediaAccentEnvironmentOrThemeChanged;
+        Activated -= OnMediaAccentActivated;
+        ActualThemeVariantChanged -= OnMediaAccentThemeOrAccessibilityChanged;
+        MeowChan.Desktop.Motion.MotionPolicy.Changed -= OnMediaAccentThemeOrAccessibilityChanged;
         if (_mediaAccentPlatformSettings != null)
         {
             _mediaAccentPlatformSettings.ColorValuesChanged -= OnMediaAccentPlatformColorValuesChanged;
@@ -120,22 +120,28 @@ public partial class MainWindow
         }
     }
 
-    private void OnMediaAccentEnvironmentOrThemeChanged(object? sender, EventArgs e)
+    private void OnMediaAccentActivated(object? sender, EventArgs e) =>
+        NotifyMediaAccentEnvironmentChanged(refreshPower: true);
+
+    private void OnMediaAccentThemeOrAccessibilityChanged(object? sender, EventArgs e) =>
+        NotifyMediaAccentEnvironmentChanged(refreshPower: false);
+
+    private void NotifyMediaAccentEnvironmentChanged(bool refreshPower)
     {
         if (_isClosing || _mediaAccent == null) return;
         if (!Dispatcher.UIThread.CheckAccess())
         {
             Dispatcher.UIThread.Post(() =>
             {
-                if (!_isClosing) _mediaAccent?.OnEnvironmentOrThemeChanged(ActualThemeVariant);
+                if (!_isClosing) _mediaAccent?.OnEnvironmentOrThemeChanged(ActualThemeVariant, refreshPower);
             }, DispatcherPriority.Background);
             return;
         }
-        _mediaAccent.OnEnvironmentOrThemeChanged(ActualThemeVariant);
+        _mediaAccent.OnEnvironmentOrThemeChanged(ActualThemeVariant, refreshPower);
     }
 
     private void OnMediaAccentPlatformColorValuesChanged(object? sender, PlatformColorValues e) =>
-        OnMediaAccentEnvironmentOrThemeChanged(sender, EventArgs.Empty);
+        NotifyMediaAccentEnvironmentChanged(refreshPower: false);
 
     private void DisposeMediaAccent()
     {

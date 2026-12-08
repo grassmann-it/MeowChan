@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media;
@@ -19,8 +20,14 @@ namespace MeowChan.Desktop.Theming;
 /// </summary>
 internal sealed class MediaAccentController : IDisposable
 {
+    private readonly record struct PowerProbeOutcome(long Epoch, MediaAccentPowerEnvironment Power, long Timestamp);
+
     private readonly MediaAccentCache _cache;
-    private readonly Func<MediaAccentEffectsEnvironment> _readEnvironment;
+    private readonly Func<MediaAccentEffectsEnvironment>? _readEnvironment;
+    private readonly Func<bool> _readHighContrast;
+    private readonly Func<CancellationToken, Task<MediaAccentPowerEnvironment>> _readPowerAndRemoteAsync;
+    private readonly Func<long> _timestamp;
+    private readonly int _powerCacheTtlMs;
     private readonly Func<bool> _isMotionReduced;
     private readonly Func<ThemeTokenTheme, ThemePaletteBase?> _getBasePalette;
     private readonly Func<ThemeTokenTheme, ThemePalette?> _getBaseApplied;
@@ -33,7 +40,17 @@ internal sealed class MediaAccentController : IDisposable
     private readonly MediaAccentTransition.Animator _animator;
 
     private CancellationTokenSource? _pendingCts;
+    private CancellationTokenSource? _powerProbeCts;
     private Task _pendingWork = Task.CompletedTask;
+    private Task<PowerProbeOutcome?>? _inflightPowerProbe;
+    private long _inflightPowerEpoch;
+    private long _powerEpoch;
+    private long _powerRefreshScheduledEpoch;
+    private bool _hasCachedPower;
+    private MediaAccentPowerEnvironment _cachedPower;
+    private long _cachedPowerTimestamp;
+    private long _cachedPowerEpoch;
+    private int _powerProbeCount;
     private int _generation;
     private string _mode = AccentColorMode.System;
     private bool _disableOnBatteryOrRdp = true;
@@ -56,11 +73,18 @@ internal sealed class MediaAccentController : IDisposable
         Action<ThemePalette>? commitFinal = null,
         Func<long>? timestamp = null,
         Func<Action, Task>? dispatchToUi = null,
-        bool enableTransitionTimer = true)
+        bool enableTransitionTimer = true,
+        Func<bool>? readHighContrast = null,
+        Func<CancellationToken, Task<MediaAccentPowerEnvironment>>? readPowerAndRemoteAsync = null,
+        int powerCacheTtlMs = MediaAccentEffectsPolicy.PowerProbeCacheTtlMsDefault)
     {
         _getBaseOverrides = getBaseOverrides ?? throw new ArgumentNullException(nameof(getBaseOverrides));
         _cache = cache ?? MediaAccentCache.Shared;
-        _readEnvironment = readEnvironment ?? MediaAccentEffectsPolicy.ReadEnvironment;
+        _readEnvironment = readEnvironment;
+        _readHighContrast = readHighContrast ?? MediaAccentEffectsPolicy.ReadHighContrast;
+        _readPowerAndRemoteAsync = readPowerAndRemoteAsync ?? DefaultReadPowerAndRemoteAsync;
+        _timestamp = timestamp ?? Stopwatch.GetTimestamp;
+        _powerCacheTtlMs = MediaAccentEffectsPolicy.ClampPowerProbeCacheTtlMs(powerCacheTtlMs);
         _isMotionReduced = isMotionReduced ?? (() => Motion.MotionPolicy.IsOff);
         _getBasePalette = getBasePalette ?? (theme => ThemeRuntime.BaseOf(ThemeRuntime.Variant(theme)));
         _getBaseApplied = getBaseApplied ?? (theme => ThemeRuntime.BaseApplied(ThemeRuntime.Variant(theme)));
@@ -70,19 +94,23 @@ internal sealed class MediaAccentController : IDisposable
         _applyFrame = applyFrame ?? ((theme, colors) => ThemeRuntime.UpdateDynamicAccentFrame(theme, colors));
         _commitFinal = commitFinal ?? (palette => ThemeRuntime.CommitDynamicAccentPalette(palette));
         _dispatchToUi = dispatchToUi ?? DefaultDispatchAsync;
-        _animator = new MediaAccentTransition.Animator(_applyFrame, _commitFinal, timestamp, enableTransitionTimer);
+        _animator = new MediaAccentTransition.Animator(_applyFrame, _commitFinal, _timestamp, enableTransitionTimer);
     }
 
     internal bool HasDynamicAccent => _dynamicAccentTheme.HasValue;
     internal bool IsTransitionRunning => _animator.IsRunning;
     internal Color? ActiveSeed => _activeSeed;
     internal Task PendingWork => _pendingWork;
+    internal int PowerProbeCount => Volatile.Read(ref _powerProbeCount);
     internal void StepTransitionAt(long nowTimestamp) => _animator.StepAt(nowTimestamp);
 
     internal void Configure(string? mode, bool disableOnBatteryOrRdp, int transitionMs, int cacheEntries, ThemeVariant activeVariant)
     {
         if (_disposed) return;
-        _mode = AccentColorMode.Normalize(mode);
+        string nextMode = AccentColorMode.Normalize(mode);
+        bool modeChanged = _mode != nextMode;
+        bool ruleChanged = _disableOnBatteryOrRdp != disableOnBatteryOrRdp;
+        _mode = nextMode;
         _disableOnBatteryOrRdp = disableOnBatteryOrRdp;
         _transitionMs = Math.Clamp(transitionMs, Config.MediaAccentTransitionMsMinimum, Config.MediaAccentTransitionMsMaximum);
         _activeVariant = activeVariant ?? ThemeVariant.Dark;
@@ -90,27 +118,31 @@ internal sealed class MediaAccentController : IDisposable
 
         if (!AccentColorMode.IsFromMedia(_mode))
         {
+            InvalidatePowerCache();
             CancelPending();
             _activeSeed = null;
             RestoreBasePalette(immediate: true);
             return;
         }
 
-        ReevaluateActiveAccent(immediate: true);
+        if (modeChanged || ruleChanged)
+            InvalidatePowerCache();
+
+        ReevaluateActiveAccent(immediate: true, refreshPower: modeChanged || ruleChanged);
     }
 
-    internal void OnEnvironmentOrThemeChanged(ThemeVariant activeVariant)
+    internal void OnEnvironmentOrThemeChanged(ThemeVariant activeVariant, bool refreshPower = true)
     {
         if (_disposed) return;
         _activeVariant = activeVariant ?? ThemeVariant.Dark;
         if (!AccentColorMode.IsFromMedia(_mode)) return;
-        ReevaluateActiveAccent(immediate: true);
+        ReevaluateActiveAccent(immediate: true, refreshPower: refreshPower);
     }
 
     internal void OnMediaImageShown(string? cacheKey, Bitmap bitmap)
     {
         if (_disposed || bitmap == null || !AccentColorMode.IsFromMedia(_mode)) return;
-        if (!IsAllowedNow())
+        if (!IsUiGateAllowed())
         {
             CancelPending();
             _activeSeed = null;
@@ -118,10 +150,33 @@ internal sealed class MediaAccentController : IDisposable
             return;
         }
 
+        bool hasFreshPower = false;
+        if (NeedsOffUiPowerCheck)
+        {
+            hasFreshPower = TryGetFreshCachedPower(out MediaAccentPowerEnvironment freshPower);
+            if (hasFreshPower && freshPower.BlocksEffects)
+            {
+                CancelPending();
+                _activeSeed = null;
+                RestoreBasePalette(immediate: true);
+                return;
+            }
+        }
+
         if (!string.IsNullOrEmpty(cacheKey) && _cache.TryGet(cacheKey, out Color? cached))
         {
-            CancelPending();
-            ApplyExtractedSeed(cached);
+            if (!NeedsOffUiPowerCheck || hasFreshPower)
+            {
+                CancelPending();
+                ApplyExtractedSeed(cached);
+                return;
+            }
+
+            (int cachedGeneration, CancellationToken cachedToken) = BeginPending();
+            Task<PowerProbeOutcome?> cachedProbe = EnsureInflightPowerProbe();
+            TrackPendingWork(OpenActions.StartObserved(
+                () => RunCachedAccentWithPowerProbeAsync(cachedGeneration, cached, cachedProbe, cachedToken),
+                "theme.mediaAccent.cached"));
             return;
         }
 
@@ -134,21 +189,32 @@ internal sealed class MediaAccentController : IDisposable
         }
         if (sample == null)
         {
-            CancelPending();
-            ApplyExtractedSeed(null);
+            if (!NeedsOffUiPowerCheck || hasFreshPower)
+            {
+                CancelPending();
+                ApplyExtractedSeed(null);
+                return;
+            }
+
+            (int emptyGeneration, CancellationToken emptyToken) = BeginPending();
+            Task<PowerProbeOutcome?> emptyProbe = EnsureInflightPowerProbe();
+            TrackPendingWork(OpenActions.StartObserved(
+                () => RunCachedAccentWithPowerProbeAsync(emptyGeneration, null, emptyProbe, emptyToken),
+                "theme.mediaAccent.cached"));
             return;
         }
 
         (int generation, CancellationToken token) = BeginPending();
-        _pendingWork = OpenActions.StartObserved(
-            () => RunImageQuantizationAsync(generation, cacheKey, sample, token),
-            "theme.mediaAccent.image");
+        Task<PowerProbeOutcome?>? powerProbe = NeedsOffUiPowerCheck && !hasFreshPower ? EnsureInflightPowerProbe() : null;
+        TrackPendingWork(OpenActions.StartObserved(
+            () => RunImageQuantizationAsync(generation, cacheKey, sample, powerProbe, token),
+            "theme.mediaAccent.image"));
     }
 
     internal void OnMediaVideoShown(GalleryEntry entry, string? posterCacheDirectory = null)
     {
         if (_disposed || entry == null || !AccentColorMode.IsFromMedia(_mode)) return;
-        if (!IsAllowedNow())
+        if (!IsUiGateAllowed())
         {
             CancelPending();
             _activeSeed = null;
@@ -156,18 +222,42 @@ internal sealed class MediaAccentController : IDisposable
             return;
         }
 
+        bool hasFreshPower = false;
+        if (NeedsOffUiPowerCheck)
+        {
+            hasFreshPower = TryGetFreshCachedPower(out MediaAccentPowerEnvironment freshPower);
+            if (hasFreshPower && freshPower.BlocksEffects)
+            {
+                CancelPending();
+                _activeSeed = null;
+                RestoreBasePalette(immediate: true);
+                return;
+            }
+        }
+
         string? cacheKey = entry.Asset.Sha256;
         if (!string.IsNullOrEmpty(cacheKey) && _cache.TryGet(cacheKey, out Color? cached))
         {
-            CancelPending();
-            ApplyExtractedSeed(cached);
+            if (!NeedsOffUiPowerCheck || hasFreshPower)
+            {
+                CancelPending();
+                ApplyExtractedSeed(cached);
+                return;
+            }
+
+            (int cachedGeneration, CancellationToken cachedToken) = BeginPending();
+            Task<PowerProbeOutcome?> cachedProbe = EnsureInflightPowerProbe();
+            TrackPendingWork(OpenActions.StartObserved(
+                () => RunCachedAccentWithPowerProbeAsync(cachedGeneration, cached, cachedProbe, cachedToken),
+                "theme.mediaAccent.cached"));
             return;
         }
 
         (int generation, CancellationToken token) = BeginPending();
-        _pendingWork = OpenActions.StartObserved(
-            () => RunVideoPosterQuantizationAsync(generation, entry, cacheKey, posterCacheDirectory, token),
-            "theme.mediaAccent.video");
+        Task<PowerProbeOutcome?>? powerProbe = NeedsOffUiPowerCheck && !hasFreshPower ? EnsureInflightPowerProbe() : null;
+        TrackPendingWork(OpenActions.StartObserved(
+            () => RunVideoPosterQuantizationAsync(generation, entry, cacheKey, posterCacheDirectory, powerProbe, token),
+            "theme.mediaAccent.video"));
     }
 
     internal void OnMediaCleared(bool immediate = false)
@@ -178,11 +268,41 @@ internal sealed class MediaAccentController : IDisposable
         RestoreBasePalette(immediate: immediate);
     }
 
-    private async Task RunImageQuantizationAsync(int generation, string? cacheKey, MediaAccentPixelSample sample, CancellationToken token)
+    private async Task RunCachedAccentWithPowerProbeAsync(
+        int generation, Color? cached, Task<PowerProbeOutcome?> powerProbe, CancellationToken token)
     {
+        PowerProbeOutcome? outcome;
+        try
+        {
+            outcome = await powerProbe.WaitAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await _dispatchToUi(() => ApplyOnUiThread(generation, cached, outcome)).ConfigureAwait(false);
+    }
+
+    private async Task RunImageQuantizationAsync(
+        int generation, string? cacheKey, MediaAccentPixelSample sample,
+        Task<PowerProbeOutcome?>? powerProbe, CancellationToken token)
+    {
+        PowerProbeOutcome? outcome = null;
         Color? extracted;
         try
         {
+            if (powerProbe != null)
+            {
+                outcome = await powerProbe.WaitAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (outcome is { } resolved && resolved.Power.BlocksEffects)
+                {
+                    await _dispatchToUi(() => ApplyPowerBlockedOnUiThread(generation, resolved)).ConfigureAwait(false);
+                    return;
+                }
+            }
             extracted = await Task.Run(() => MediaAccentQuantizer.QuantizeSample(sample, token), token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -198,15 +318,34 @@ internal sealed class MediaAccentController : IDisposable
         if (!string.IsNullOrEmpty(cacheKey))
             _cache.Set(cacheKey, extracted);
 
-        await _dispatchToUi(() => ApplyOnUiThread(generation, extracted)).ConfigureAwait(false);
+        await _dispatchToUi(() => ApplyOnUiThread(generation, extracted, outcome)).ConfigureAwait(false);
     }
 
-    private async Task RunVideoPosterQuantizationAsync(int generation, GalleryEntry entry, string? cacheKey, string? posterCacheDirectory, CancellationToken token)
+    private async Task RunVideoPosterQuantizationAsync(
+        int generation, GalleryEntry entry, string? cacheKey, string? posterCacheDirectory,
+        Task<PowerProbeOutcome?>? powerProbe, CancellationToken token)
     {
+        PowerProbeOutcome? outcome = null;
         Color? extracted = null;
         bool posterFound = false;
         try
         {
+            if (powerProbe != null)
+            {
+                outcome = await powerProbe.WaitAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (outcome == null)
+                {
+                    await _dispatchToUi(() => RetryVideoAfterSupersededPowerProbeOnUiThread(
+                        generation, entry, cacheKey, posterCacheDirectory)).ConfigureAwait(false);
+                    return;
+                }
+                if (outcome.Value.Power.BlocksEffects)
+                {
+                    await _dispatchToUi(() => ApplyPowerBlockedOnUiThread(generation, outcome.Value)).ConfigureAwait(false);
+                    return;
+                }
+            }
             byte[]? png = await _readVideoPosterAsync(entry, posterCacheDirectory, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (png is { Length: > 0 })
@@ -229,8 +368,11 @@ internal sealed class MediaAccentController : IDisposable
         if (posterFound && !string.IsNullOrEmpty(cacheKey))
             _cache.Set(cacheKey, extracted);
 
-        await _dispatchToUi(() => ApplyOnUiThread(generation, extracted)).ConfigureAwait(false);
+        await _dispatchToUi(() => ApplyOnUiThread(generation, extracted, outcome)).ConfigureAwait(false);
     }
+
+    private static Task<MediaAccentPowerEnvironment> DefaultReadPowerAndRemoteAsync(CancellationToken token) =>
+        Task.Run(MediaAccentEffectsPolicy.ReadPowerAndRemoteEnvironment, token);
 
     private static async Task DefaultDispatchAsync(Action action)
     {
@@ -242,28 +384,278 @@ internal sealed class MediaAccentController : IDisposable
         await Dispatcher.UIThread.InvokeAsync(action, DispatcherPriority.Background);
     }
 
-    private void ApplyOnUiThread(int generation, Color? extracted)
+    private void RetryVideoAfterSupersededPowerProbeOnUiThread(
+        int generation, GalleryEntry entry, string? cacheKey, string? posterCacheDirectory)
     {
         if (_disposed || generation != _generation) return;
-        if (!IsAllowedNow())
+        if (!IsUiGateAllowed())
+        {
+            CancelPending();
+            _activeSeed = null;
+            RestoreBasePalette(immediate: true);
+            return;
+        }
+        bool hasFreshPower = false;
+        if (NeedsOffUiPowerCheck)
+        {
+            hasFreshPower = TryGetFreshCachedPower(out MediaAccentPowerEnvironment freshPower);
+            if (hasFreshPower && freshPower.BlocksEffects)
+            {
+                CancelPending();
+                _activeSeed = null;
+                RestoreBasePalette(immediate: true);
+                return;
+            }
+        }
+        (int nextGeneration, CancellationToken token) = BeginPending();
+        Task<PowerProbeOutcome?>? nextProbe = NeedsOffUiPowerCheck && !hasFreshPower ? EnsureInflightPowerProbe() : null;
+        TrackPendingWork(OpenActions.StartObserved(
+            () => RunVideoPosterQuantizationAsync(nextGeneration, entry, cacheKey, posterCacheDirectory, nextProbe, token),
+            "theme.mediaAccent.video"));
+    }
+
+    private void ApplyPowerBlockedOnUiThread(int generation, PowerProbeOutcome outcome)
+    {
+        if (_disposed) return;
+        CommitPowerOutcomeOnUiThread(outcome);
+        if (generation != _generation) return;
+        ClearCompletedPendingCts(generation);
+        if (!NeedsOffUiPowerCheck) return;
+        if (outcome.Epoch != _powerEpoch)
+        {
+            StartPowerRefreshEvaluation(immediate: true);
+            return;
+        }
+        _activeSeed = null;
+        RestoreBasePalette(immediate: true);
+    }
+
+    private void ApplyOnUiThread(int generation, Color? extracted, PowerProbeOutcome? outcome)
+    {
+        if (_disposed) return;
+        CommitPowerOutcomeOnUiThread(outcome);
+        if (generation != _generation) return;
+        ClearCompletedPendingCts(generation);
+        if (!IsUiGateAllowed())
         {
             _activeSeed = null;
             RestoreBasePalette(immediate: true);
             return;
         }
+        if (NeedsOffUiPowerCheck)
+        {
+            if (_hasCachedPower && _cachedPowerEpoch == _powerEpoch)
+            {
+                if (_cachedPower.BlocksEffects)
+                {
+                    _activeSeed = null;
+                    RestoreBasePalette(immediate: true);
+                    return;
+                }
+            }
+            else
+            {
+                // Power state was invalidated while this extraction ran; retain the extracted seed
+                // without applying until the current epoch's off-UI power probe resolves.
+                _activeSeed = extracted;
+                StartPowerRefreshEvaluation(immediate: false);
+                return;
+            }
+        }
         ApplyExtractedSeed(extracted);
     }
 
-    private void ReevaluateActiveAccent(bool immediate)
+    private void ReevaluateActiveAccent(bool immediate, bool refreshPower)
     {
-        if (!IsAllowedNow())
+        if (!IsUiGateAllowed())
         {
             CancelPending();
             RestoreBasePalette(immediate: immediate);
             return;
         }
-        if (_activeSeed is { } seed)
+        if (!NeedsOffUiPowerCheck)
+        {
+            if (_activeSeed is { } seed)
+                ApplySeedToActiveTheme(seed, immediate);
+            return;
+        }
+
+        if (!refreshPower && TryGetFreshCachedPower(out MediaAccentPowerEnvironment cachedPower))
+        {
+            if (cachedPower.BlocksEffects)
+            {
+                CancelPending();
+                RestoreBasePalette(immediate: immediate);
+                return;
+            }
+            if (_activeSeed is { } seed)
+                ApplySeedToActiveTheme(seed, immediate);
+            return;
+        }
+
+        if (refreshPower)
+            InvalidatePowerCache();
+
+        if (_dynamicAccentTheme is { } previousTheme
+            && (!TryResolveTheme(out ThemeTokenTheme nextTheme) || previousTheme != nextTheme))
+        {
+            RestoreThemeBaseImmediately(previousTheme);
+        }
+
+        if (_activeSeed == null && !_dynamicAccentTheme.HasValue && _pendingCts == null)
+            return;
+
+        StartPowerRefreshEvaluation(immediate);
+    }
+
+    private void StartPowerRefreshEvaluation(bool immediate)
+    {
+        long epoch = _powerEpoch;
+        if (_powerRefreshScheduledEpoch == epoch && _inflightPowerProbe is { IsCompleted: false } && _inflightPowerEpoch == epoch)
+            return;
+        _powerRefreshScheduledEpoch = epoch;
+        Task<PowerProbeOutcome?> probeTask = EnsureInflightPowerProbe();
+        TrackPendingWork(OpenActions.StartObserved(
+            () => RunPowerRefreshEvaluationAsync(epoch, probeTask, immediate),
+            "theme.mediaAccent.power"));
+    }
+
+    private async Task RunPowerRefreshEvaluationAsync(long epoch, Task<PowerProbeOutcome?> probeTask, bool immediate)
+    {
+        PowerProbeOutcome? outcome = await probeTask.ConfigureAwait(false);
+        if (outcome == null) return;
+        await _dispatchToUi(() => ApplyPowerRefreshOnUiThread(epoch, outcome.Value, immediate)).ConfigureAwait(false);
+    }
+
+    private void ApplyPowerRefreshOnUiThread(long epoch, PowerProbeOutcome outcome, bool immediate)
+    {
+        if (_disposed || epoch != _powerEpoch) return;
+        if (_powerRefreshScheduledEpoch == epoch) _powerRefreshScheduledEpoch = 0;
+        CommitPowerOutcomeOnUiThread(outcome);
+        if (!IsUiGateAllowed())
+        {
+            CancelPending();
+            RestoreBasePalette(immediate: true);
+            return;
+        }
+        if (!_disableOnBatteryOrRdp)
+        {
+            if (_pendingCts == null && _activeSeed is { } unrestrictedSeed)
+                ApplySeedToActiveTheme(unrestrictedSeed, immediate);
+            return;
+        }
+        if (outcome.Power.BlocksEffects)
+        {
+            CancelPending();
+            RestoreBasePalette(immediate: immediate);
+            return;
+        }
+        if (_pendingCts == null && _activeSeed is { } seed)
             ApplySeedToActiveTheme(seed, immediate);
+    }
+
+    private bool NeedsOffUiPowerCheck => _readEnvironment == null && _disableOnBatteryOrRdp;
+
+    private bool IsUiGateAllowed()
+    {
+        if (!AccentColorMode.IsFromMedia(_mode)) return false;
+        if (_activeVariant == ThemePreference.SepiaVariant) return false;
+        if (_readEnvironment != null)
+            return MediaAccentEffectsPolicy.Evaluate(_mode, _disableOnBatteryOrRdp, isSepiaTheme: false, _readEnvironment()).Allowed;
+        return !_readHighContrast();
+    }
+
+    private bool TryGetFreshCachedPower(out MediaAccentPowerEnvironment power)
+    {
+        if (!_hasCachedPower || _cachedPowerEpoch != _powerEpoch || _powerCacheTtlMs <= 0)
+        {
+            power = default;
+            return false;
+        }
+        TimeSpan age = Stopwatch.GetElapsedTime(_cachedPowerTimestamp, _timestamp());
+        if (age < TimeSpan.Zero || age >= TimeSpan.FromMilliseconds(_powerCacheTtlMs))
+        {
+            power = default;
+            return false;
+        }
+        power = _cachedPower;
+        return true;
+    }
+
+    private void InvalidatePowerCache()
+    {
+        _powerEpoch++;
+        _powerRefreshScheduledEpoch = 0;
+        _hasCachedPower = false;
+        CancelPowerProbe();
+    }
+
+    private void CancelPowerProbe()
+    {
+        _inflightPowerProbe = null;
+        _inflightPowerEpoch = 0;
+        CancellationTokenSource? cts = _powerProbeCts;
+        _powerProbeCts = null;
+        if (cts == null) return;
+        try { cts.Cancel(); }
+        finally { cts.Dispose(); }
+    }
+
+    private Task<PowerProbeOutcome?> EnsureInflightPowerProbe()
+    {
+        if (_inflightPowerProbe is { } existing && _inflightPowerEpoch == _powerEpoch && !existing.IsCompleted)
+            return existing;
+
+        CancelPowerProbe();
+        long epoch = _powerEpoch;
+        CancellationTokenSource cts = new();
+        _powerProbeCts = cts;
+        Task<PowerProbeOutcome?> task = RunPowerProbeAsync(epoch, cts.Token);
+        _inflightPowerProbe = task;
+        _inflightPowerEpoch = epoch;
+        return task;
+    }
+
+    private async Task<PowerProbeOutcome?> RunPowerProbeAsync(long epoch, CancellationToken token)
+    {
+        Interlocked.Increment(ref _powerProbeCount);
+        try
+        {
+            MediaAccentPowerEnvironment power = await _readPowerAndRemoteAsync(token).ConfigureAwait(false);
+            if (token.IsCancellationRequested) return null;
+            return new PowerProbeOutcome(epoch, power, _timestamp());
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Debug(error, "Background media accent power probe failed.");
+            return token.IsCancellationRequested ? null : new PowerProbeOutcome(epoch, MediaAccentPowerEnvironment.Normal, _timestamp());
+        }
+    }
+
+    private void CommitPowerOutcomeOnUiThread(PowerProbeOutcome? outcome)
+    {
+        if (_disposed || outcome is not { } result || result.Epoch != _powerEpoch) return;
+        _cachedPower = result.Power;
+        _cachedPowerTimestamp = result.Timestamp;
+        _cachedPowerEpoch = result.Epoch;
+        _hasCachedPower = true;
+        if (_inflightPowerEpoch == result.Epoch && _inflightPowerProbe is { IsCompleted: true })
+            CancelPowerProbe();
+    }
+
+    private void TrackPendingWork(Task task) =>
+        _pendingWork = _pendingWork.IsCompleted ? task : Task.WhenAll(_pendingWork, task);
+
+    private void ClearCompletedPendingCts(int generation)
+    {
+        if (generation != _generation) return;
+        CancellationTokenSource? cts = _pendingCts;
+        _pendingCts = null;
+        cts?.Dispose();
     }
 
     private void ApplyExtractedSeed(Color? seed)
@@ -336,13 +728,6 @@ internal sealed class MediaAccentController : IDisposable
         if (_dynamicAccentTheme == theme) _dynamicAccentTheme = null;
     }
 
-    private bool IsAllowedNow()
-    {
-        bool isSepia = _activeVariant == ThemePreference.SepiaVariant;
-        MediaAccentEffectsEnvironment env = _readEnvironment();
-        return MediaAccentEffectsPolicy.Evaluate(_mode, _disableOnBatteryOrRdp, isSepia, env).Allowed;
-    }
-
     private bool TryResolveTheme(out ThemeTokenTheme theme)
     {
         if (_activeVariant == ThemePreference.SepiaVariant || _activeVariant == ThemeVariant.Default)
@@ -385,6 +770,10 @@ internal sealed class MediaAccentController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _powerEpoch++;
+        _powerRefreshScheduledEpoch = 0;
+        _hasCachedPower = false;
+        CancelPowerProbe();
         CancelPending();
         _activeSeed = null;
         _animator.Dispose();

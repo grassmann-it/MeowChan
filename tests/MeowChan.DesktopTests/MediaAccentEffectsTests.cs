@@ -566,6 +566,360 @@ public sealed class MediaAccentEffectsTests
         }
     }
 
+    [Fact]
+    public void PowerProbePolicyEliminatesProcessLaunchEnforcesTtlBoundsAndKeepsUiSignalsSeparate()
+    {
+        string policySource = File.ReadAllText(ThemePaletteTests.Root("Desktop/Theming/MediaAccentEffectsPolicy.cs"));
+        Assert.DoesNotContain("Process.Start", policySource, StringComparison.Ordinal);
+        Assert.DoesNotContain("/usr/bin/pmset", policySource, StringComparison.Ordinal);
+        Assert.Contains("IOPSCopyPowerSourcesInfo", policySource, StringComparison.Ordinal);
+
+        string controllerSource = File.ReadAllText(ThemePaletteTests.Root("Desktop/Theming/MediaAccentController.cs"));
+        Assert.Contains("Task.Run(MediaAccentEffectsPolicy.ReadPowerAndRemoteEnvironment, token)", controllerSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("MediaAccentEffectsPolicy.ReadEnvironment", controllerSource, StringComparison.Ordinal);
+
+        string windowSource = File.ReadAllText(ThemePaletteTests.Root("Desktop/Shell/MainWindow.MediaAccent.cs"));
+        Assert.Contains("NotifyMediaAccentEnvironmentChanged(refreshPower: true)", windowSource, StringComparison.Ordinal);
+        Assert.Contains("NotifyMediaAccentEnvironmentChanged(refreshPower: false)", windowSource, StringComparison.Ordinal);
+
+        Assert.Equal(5_000, MediaAccentEffectsPolicy.PowerProbeCacheTtlMsDefault);
+        Assert.Equal(0, MediaAccentEffectsPolicy.PowerProbeCacheTtlMsMinimum);
+        Assert.Equal(60_000, MediaAccentEffectsPolicy.PowerProbeCacheTtlMsMaximum);
+        Assert.Equal(MediaAccentEffectsPolicy.PowerProbeCacheTtlMsMinimum, MediaAccentEffectsPolicy.ClampPowerProbeCacheTtlMs(-100));
+        Assert.Equal(MediaAccentEffectsPolicy.PowerProbeCacheTtlMsMaximum, MediaAccentEffectsPolicy.ClampPowerProbeCacheTtlMs(1_000_000));
+        Assert.Equal(2_500, MediaAccentEffectsPolicy.ClampPowerProbeCacheTtlMs(2_500));
+    }
+
+    [Fact]
+    public async Task BatteryRuleDisabledRunsZeroPowerProbesWhileHighContrastBlocksImmediatelyOnUiThread()
+    {
+        ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
+        ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
+        ResourceDictionary target = new();
+        ThemeRuntimeHost host = new(target, dark, light);
+        host.Apply(ThemeTokenTheme.Dark, null);
+        host.Apply(ThemeTokenTheme.Light, null);
+
+        using TempDirectory temp = new();
+        GalleryEntry blueEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "blue.webm", payload: [21, 1, 2, 3]);
+        byte[] bluePoster = EncodeSolidPng(64, 48, new SKColor(30, 120, 240));
+        MediaAccentCache cache = new(Config.MediaAccentCacheEntriesMinimum);
+
+        bool highContrast = false;
+        int highContrastReads = 0;
+        int powerProbes = 0;
+
+        using MediaAccentController controller = new(
+            getBaseOverrides: _ => new Dictionary<string, Color>(StringComparer.Ordinal),
+            cache: cache,
+            isMotionReduced: () => true,
+            getBasePalette: host.BaseOf,
+            getBaseApplied: host.BaseApplied,
+            getCurrentPalette: host.Current,
+            readVideoPosterAsync: (_, _, _) => Task.FromResult<byte[]?>(bluePoster),
+            applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
+            commitFinal: palette => host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette),
+            dispatchToUi: action => { action(); return Task.CompletedTask; },
+            enableTransitionTimer: false,
+            readHighContrast: () => { highContrastReads++; return highContrast; },
+            readPowerAndRemoteAsync: _ => { powerProbes++; return Task.FromResult(MediaAccentPowerEnvironment.Normal); });
+
+        controller.Configure(AccentColorMode.Media, disableOnBatteryOrRdp: false, 200, 256, ThemeVariant.Dark);
+        controller.OnMediaVideoShown(blueEntry); // Cold accent cache miss.
+        await controller.PendingWork;
+        Assert.True(controller.HasDynamicAccent);
+
+        controller.OnMediaVideoShown(blueEntry); // Warm accent cache hit.
+        Assert.True(controller.HasDynamicAccent);
+
+        // High Contrast is still evaluated synchronously on the UI thread even with battery/RDP rule off.
+        highContrast = true;
+        controller.OnEnvironmentOrThemeChanged(ThemeVariant.Dark, refreshPower: false);
+        Assert.False(controller.HasDynamicAccent);
+        Assert.Equal(dark.Colors["Workspace.Accent"], Brush(target, "Workspace.Accent", ThemeVariant.Dark));
+
+        highContrast = false;
+        controller.OnEnvironmentOrThemeChanged(ThemeVariant.Dark, refreshPower: false);
+        Assert.True(controller.HasDynamicAccent);
+
+        Assert.Equal(0, powerProbes);
+        Assert.Equal(0, controller.PowerProbeCount);
+        Assert.True(highContrastReads > 0);
+    }
+
+    [Fact]
+    public async Task SlowPowerProbeCoalescesRapidMediaChangesReusesTtlCacheAndAppliesOnlyLatestMedium()
+    {
+        ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
+        ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
+        ResourceDictionary target = new();
+        ThemeRuntimeHost host = new(target, dark, light);
+        host.Apply(ThemeTokenTheme.Dark, null);
+        host.Apply(ThemeTokenTheme.Light, null);
+
+        using TempDirectory temp = new();
+        GalleryEntry blueEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "blue.webm", payload: [31, 1, 2, 3]);
+        GalleryEntry greenEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "green.webm", payload: [32, 1, 2, 3]);
+        GalleryEntry cachedRedEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "red.webm", payload: [33, 1, 2, 3]);
+
+        byte[] bluePoster = EncodeSolidPng(64, 48, new SKColor(30, 120, 240));
+        byte[] greenPoster = EncodeSolidPng(64, 48, new SKColor(35, 195, 110));
+
+        MediaAccentCache cache = new(Config.MediaAccentCacheEntriesMinimum);
+        cache.Set(cachedRedEntry.Asset.Sha256, Color.FromRgb(220, 45, 45));
+
+        long ticksPerMs = Stopwatch.Frequency / 1000;
+        long now = 10_000 * ticksPerMs;
+        int posterReads = 0;
+
+        TaskCompletionSource<MediaAccentPowerEnvironment> probe1 = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<MediaAccentPowerEnvironment> probe2 = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int probeIndex = 0;
+
+        using MediaAccentController controller = new(
+            getBaseOverrides: _ => new Dictionary<string, Color>(StringComparer.Ordinal),
+            cache: cache,
+            isMotionReduced: () => true,
+            getBasePalette: host.BaseOf,
+            getBaseApplied: host.BaseApplied,
+            getCurrentPalette: host.Current,
+            readVideoPosterAsync: (entry, _, _) =>
+            {
+                Interlocked.Increment(ref posterReads);
+                return Task.FromResult<byte[]?>(entry.Asset.Sha256 == blueEntry.Asset.Sha256 ? bluePoster : greenPoster);
+            },
+            applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
+            commitFinal: palette => host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette),
+            timestamp: () => Volatile.Read(ref now),
+            dispatchToUi: action => { action(); return Task.CompletedTask; },
+            enableTransitionTimer: false,
+            readHighContrast: () => false,
+            readPowerAndRemoteAsync: token =>
+            {
+                int current = Interlocked.Increment(ref probeIndex);
+                Task<MediaAccentPowerEnvironment> pending = current == 1 ? probe1.Task : probe2.Task;
+                return pending.WaitAsync(token);
+            },
+            powerCacheTtlMs: MediaAccentEffectsPolicy.PowerProbeCacheTtlMsDefault);
+
+        controller.Configure(AccentColorMode.Media, disableOnBatteryOrRdp: true, 200, 256, ThemeVariant.Dark);
+        Assert.Equal(0, controller.PowerProbeCount);
+
+        // Six rapid media switches (cold + warm cache) while the slow probe is still pending must never block
+        // and must coalesce onto a single in-flight OS power probe.
+        controller.OnMediaVideoShown(blueEntry);
+        controller.OnMediaVideoShown(cachedRedEntry);
+        controller.OnMediaVideoShown(greenEntry);
+        controller.OnMediaVideoShown(blueEntry);
+        controller.OnMediaVideoShown(cachedRedEntry);
+        controller.OnMediaVideoShown(greenEntry);
+
+        Assert.Equal(1, controller.PowerProbeCount);
+        Assert.Equal(0, Volatile.Read(ref posterReads));
+        Assert.False(controller.HasDynamicAccent);
+
+        probe1.SetResult(MediaAccentPowerEnvironment.Normal);
+        await controller.PendingWork;
+
+        Assert.Equal(1, controller.PowerProbeCount);
+        Assert.Equal(1, Volatile.Read(ref posterReads));
+        Assert.True(controller.HasDynamicAccent);
+        Color greenAccent = Brush(target, "Workspace.Accent", ThemeVariant.Dark);
+        Assert.True(greenAccent.G > greenAccent.R && greenAccent.G > greenAccent.B,
+            $"Expected final green accent, got {ThemePalette.Hex(greenAccent)}.");
+
+        // Subsequent switches within TTL reuse the cached power snapshot with zero additional OS probes.
+        for (int i = 0; i < 10; i++)
+        {
+            Volatile.Write(ref now, Volatile.Read(ref now) + 200 * ticksPerMs);
+            controller.OnMediaVideoShown(i % 2 == 0 ? cachedRedEntry : greenEntry);
+        }
+        Assert.Equal(1, controller.PowerProbeCount);
+
+        // Advancing past TTL triggers one non-blocking refresh on the next warm cache hit.
+        Volatile.Write(ref now, Volatile.Read(ref now) + 6_000 * ticksPerMs);
+        controller.OnMediaVideoShown(cachedRedEntry);
+        Assert.Equal(2, controller.PowerProbeCount);
+
+        probe2.SetResult(MediaAccentPowerEnvironment.Normal);
+        await controller.PendingWork;
+        Color redAccent = Brush(target, "Workspace.Accent", ThemeVariant.Dark);
+        Assert.True(redAccent.R > redAccent.G && redAccent.R > redAccent.B,
+            $"Expected red accent after TTL refresh, got {ThemePalette.Hex(redAccent)}.");
+    }
+
+    [Fact]
+    public async Task BatterySwitchHighContrastMediaReturnRuleToggleAndDisposeDiscardStaleResults()
+    {
+        ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
+        ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
+        ResourceDictionary target = new();
+        ThemeRuntimeHost host = new(target, dark, light);
+        host.Apply(ThemeTokenTheme.Dark, null);
+        host.Apply(ThemeTokenTheme.Light, null);
+
+        using TempDirectory temp = new();
+        GalleryEntry blueEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "blue.webm", payload: [41, 1, 2, 3]);
+        GalleryEntry redEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "red.webm", payload: [42, 1, 2, 3]);
+        GalleryEntry greenEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "green.webm", payload: [43, 1, 2, 3]);
+        GalleryEntry yellowEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "yellow.webm", payload: [44, 1, 2, 3]);
+
+        byte[] bluePoster = EncodeSolidPng(64, 48, new SKColor(30, 120, 240));
+        byte[] redPoster = EncodeSolidPng(64, 48, new SKColor(225, 45, 45));
+        byte[] greenPoster = EncodeSolidPng(64, 48, new SKColor(35, 195, 110));
+        byte[] yellowPoster = EncodeSolidPng(64, 48, new SKColor(235, 195, 30));
+
+        MediaAccentCache cache = new(Config.MediaAccentCacheEntriesMinimum);
+        bool highContrast = false;
+        int commits = 0;
+
+        TaskCompletionSource<MediaAccentPowerEnvironment>? pendingPowerTcs = null;
+        MediaAccentPowerEnvironment immediatePower = MediaAccentPowerEnvironment.Normal;
+
+        TaskCompletionSource<byte[]?> redPosterGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<byte[]?> greenPosterGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<byte[]?> yellowPosterGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource redAppliedLatch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using MediaAccentController controller = new(
+            getBaseOverrides: _ => new Dictionary<string, Color>(StringComparer.Ordinal),
+            cache: cache,
+            isMotionReduced: () => true,
+            getBasePalette: host.BaseOf,
+            getBaseApplied: host.BaseApplied,
+            getCurrentPalette: host.Current,
+            readVideoPosterAsync: (entry, _, token) =>
+            {
+                if (entry.Asset.Sha256 == blueEntry.Asset.Sha256) return Task.FromResult<byte[]?>(bluePoster);
+                if (entry.Asset.Sha256 == redEntry.Asset.Sha256) return redPosterGate.Task.WaitAsync(token);
+                if (entry.Asset.Sha256 == greenEntry.Asset.Sha256) return greenPosterGate.Task.WaitAsync(token);
+                return yellowPosterGate.Task.WaitAsync(token);
+            },
+            applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
+            commitFinal: palette => { commits++; host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette); },
+            dispatchToUi: action =>
+            {
+                action();
+                if (cache.TryGet(redEntry.Asset.Sha256, out _))
+                    redAppliedLatch.TrySetResult();
+                return Task.CompletedTask;
+            },
+            enableTransitionTimer: false,
+            readHighContrast: () => highContrast,
+            readPowerAndRemoteAsync: token => pendingPowerTcs is { } tcs
+                ? tcs.Task.WaitAsync(token)
+                : Task.FromResult(immediatePower));
+
+        // Seed warm blue accent on AC power.
+        controller.Configure(AccentColorMode.Media, disableOnBatteryOrRdp: true, 200, 256, ThemeVariant.Dark);
+        controller.OnMediaVideoShown(blueEntry);
+        await controller.PendingWork;
+        Color blueAccent = Brush(target, "Workspace.Accent", ThemeVariant.Dark);
+        Assert.True(controller.HasDynamicAccent && blueAccent.B > blueAccent.R);
+
+        // 1. Battery switch during extraction: extraction finishes while battery probe is still in flight,
+        //    must not apply the new red accent before battery status resolves, and battery restores base palette.
+        controller.OnMediaVideoShown(redEntry);
+        TaskCompletionSource<MediaAccentPowerEnvironment> batteryProbeTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pendingPowerTcs = batteryProbeTcs;
+        controller.OnEnvironmentOrThemeChanged(ThemeVariant.Dark, refreshPower: true);
+
+        redPosterGate.SetResult(redPoster);
+        await redAppliedLatch.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(blueAccent, Brush(target, "Workspace.Accent", ThemeVariant.Dark));
+
+        batteryProbeTcs.SetResult(new MediaAccentPowerEnvironment(OnBattery: true, PowerSaver: false, RemoteDesktop: false));
+        pendingPowerTcs = null;
+        await controller.PendingWork;
+        Assert.False(controller.HasDynamicAccent);
+        Assert.Equal(dark.Colors["Workspace.Accent"], Brush(target, "Workspace.Accent", ThemeVariant.Dark));
+
+        // 2. High Contrast enabled during extraction blocks immediately on UI thread and discards extraction result.
+        immediatePower = MediaAccentPowerEnvironment.Normal;
+        controller.OnEnvironmentOrThemeChanged(ThemeVariant.Dark, refreshPower: true);
+        await controller.PendingWork;
+        Assert.True(controller.HasDynamicAccent);
+
+        controller.OnMediaVideoShown(greenEntry);
+        highContrast = true;
+        controller.OnEnvironmentOrThemeChanged(ThemeVariant.Dark, refreshPower: false);
+        Assert.False(controller.HasDynamicAccent);
+        greenPosterGate.SetResult(greenPoster);
+        await controller.PendingWork;
+        Assert.False(controller.HasDynamicAccent);
+
+        // 3. Switching back to the previous cached image while a cold extraction is in flight restores blue immediately
+        //    and discards the stale yellow extraction when it finishes.
+        highContrast = false;
+        controller.OnEnvironmentOrThemeChanged(ThemeVariant.Dark, refreshPower: false);
+        controller.OnMediaVideoShown(blueEntry);
+        Assert.Equal(blueAccent, Brush(target, "Workspace.Accent", ThemeVariant.Dark));
+
+        controller.OnMediaVideoShown(yellowEntry);
+        controller.OnMediaVideoShown(blueEntry);
+        Assert.Equal(blueAccent, Brush(target, "Workspace.Accent", ThemeVariant.Dark));
+        yellowPosterGate.SetResult(yellowPoster);
+        await controller.PendingWork;
+        Assert.True(controller.HasDynamicAccent);
+        Assert.Equal(blueAccent, Brush(target, "Workspace.Accent", ThemeVariant.Dark));
+
+        // 4. Disabling battery/RDP rule discards an in-flight OnBattery response.
+        TaskCompletionSource<MediaAccentPowerEnvironment> staleRuleProbe = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pendingPowerTcs = staleRuleProbe;
+        controller.OnEnvironmentOrThemeChanged(ThemeVariant.Dark, refreshPower: true);
+        controller.Configure(AccentColorMode.Media, disableOnBatteryOrRdp: false, 200, 256, ThemeVariant.Dark);
+        staleRuleProbe.SetResult(new MediaAccentPowerEnvironment(OnBattery: true, PowerSaver: false, RemoteDesktop: false));
+        pendingPowerTcs = null;
+        await controller.PendingWork;
+        Assert.True(controller.HasDynamicAccent);
+        Assert.Equal(blueAccent, Brush(target, "Workspace.Accent", ThemeVariant.Dark));
+
+        // 5. Disposing the controller discards a late slow power probe with zero post-dispose commits.
+        TaskCompletionSource<MediaAccentPowerEnvironment> disposeProbe = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pendingPowerTcs = disposeProbe;
+        controller.Configure(AccentColorMode.Media, disableOnBatteryOrRdp: true, 200, 256, ThemeVariant.Dark);
+        int commitsBeforeDispose = commits;
+        controller.Dispose();
+        disposeProbe.SetResult(MediaAccentPowerEnvironment.Normal);
+        await controller.PendingWork;
+        Assert.Equal(commitsBeforeDispose, commits);
+    }
+
+    [Fact]
+    public async Task DefaultPowerProbeRunsOnBackgroundThreadWithoutBlockingCaller()
+    {
+        ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
+        ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
+        ResourceDictionary target = new();
+        ThemeRuntimeHost host = new(target, dark, light);
+        host.Apply(ThemeTokenTheme.Dark, null);
+        host.Apply(ThemeTokenTheme.Light, null);
+
+        using TempDirectory temp = new();
+        GalleryEntry blueEntry = await CreateVideoEntryWithManifestAsync(temp.Path, "bg-probe.webm", payload: [51, 1, 2, 3]);
+        byte[] bluePoster = EncodeSolidPng(64, 48, new SKColor(30, 120, 240));
+        MediaAccentCache cache = new(Config.MediaAccentCacheEntriesMinimum);
+
+        using MediaAccentController controller = new(
+            getBaseOverrides: _ => new Dictionary<string, Color>(StringComparer.Ordinal),
+            cache: cache,
+            isMotionReduced: () => true,
+            getBasePalette: host.BaseOf,
+            getBaseApplied: host.BaseApplied,
+            getCurrentPalette: host.Current,
+            readVideoPosterAsync: (_, _, _) => Task.FromResult<byte[]?>(bluePoster),
+            applyFrame: (theme, colors) => host.UpdateBrushesInPlace(theme, colors),
+            commitFinal: palette => host.UpdateBrushesInPlace(palette.Theme, palette.Colors, palette),
+            dispatchToUi: action => { action(); return Task.CompletedTask; },
+            enableTransitionTimer: false,
+            readHighContrast: () => false);
+
+        controller.Configure(AccentColorMode.Media, disableOnBatteryOrRdp: true, 200, 256, ThemeVariant.Dark);
+        controller.OnMediaVideoShown(blueEntry);
+        await controller.PendingWork;
+        Assert.Equal(1, controller.PowerProbeCount);
+    }
+
     private static byte[] SolidBgra(int width, int height, byte r, byte g, byte b, byte a = 255)
     {
         byte[] bytes = new byte[width * height * 4];
