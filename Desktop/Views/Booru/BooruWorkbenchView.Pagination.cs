@@ -447,7 +447,7 @@ internal sealed partial class BooruWorkbenchView
         _pageStepper.IsVisible = _canPage;
         _refresh.IsEnabled = CanRefreshSearch(view);
         string refresh = CommandCatalog.Label(RefreshSearchCommand);
-        ToolTip.SetTip(_refresh, CommandBindings.Tooltip(RefreshSearchCommand, keyContext: "booru"));
+        ToolTip.SetTip(_refresh, refresh);
         ToolTip.SetShowOnDisabled(_refresh, true);
         AutomationProperties.SetName(_refresh, refresh);
         AutomationProperties.SetAcceleratorKey(_refresh, CommandCatalog.ShortcutTooltipDisplay(RefreshSearchCommand, "booru") ?? string.Empty);
