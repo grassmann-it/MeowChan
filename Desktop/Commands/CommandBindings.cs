@@ -266,6 +266,7 @@ public static class CommandBindings
     {
         return id switch
         {
+            "input.focus-download-search" => MeowChan.Desktop.Localization.Texts.T("downloads.search"),
             "archive.post-link" => MeowChan.Desktop.Localization.Texts.T("archive.header.postLink"),
             "archive.refresh" => MeowChan.Desktop.Localization.Texts.T("archive.refresh"),
             "archive.back-to-list" => MeowChan.Desktop.Localization.Texts.T("gallery.list"),

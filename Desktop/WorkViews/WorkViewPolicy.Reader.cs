@@ -33,6 +33,19 @@ public static partial class WorkViewPolicy
         ShowAfterLabel: [("reader.toolbar.copy-post-link", "archive.header.post-link")],
         CoreIcons: ["reader.toolbar.read", "reader.toolbar.gallery", "reader.toolbar.find", "archive.header.post-link"]);
 
+    internal static ToolbarLabelPlan ReaderMediaToolLabels { get; } = new("ReaderMediaTools",
+        Core: ["reader.media.sort", "reader.media.version-scope"],
+        Secondary: ["reader.media.favorites-filter", "reader.media.rating-filter", "reader.media.columns"],
+        Never: ["reader.media.layout-tiles", "reader.media.layout-table"],
+        CoreIcons: ["reader.media.favorites-filter", "reader.media.rating-filter", "reader.media.columns",
+            "reader.media.layout-tiles", "reader.media.layout-table"]);
+
+    internal static ToolbarLabelPlan ReaderMediaActionLabels { get; } = new("ReaderMediaActions",
+        Core: ["reader.media.selection.tag"], Secondary: [], Never: [],
+        Always: ["reader.media.selection.gallery", "reader.media.edit-rating", "reader.media.selection.queue",
+            "reader.media.selection.stamp", "reader.media.selection.similar", "reader.media.selection.export"],
+        CompactRequiredLabels: true);
+
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisibleOrder, id) + 1);
 
     private static WorkViewEntry ReaderTool(string id, Presence barebones, Presence simple, Presence advanced, string? commandId) =>

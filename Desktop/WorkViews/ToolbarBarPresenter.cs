@@ -112,7 +112,6 @@ internal static class ToolbarBarPresenter
             if (item is not Button || item.Classes.Contains("icon-only")) continue; // already an icon-only square (ToggleButton is a Button)
             ToolbarItemLabel label = layout.LabelFor(WorkViewElement.GetId(item));
             bool icons = label == ToolbarItemLabel.Icon && IsLabelled(item);
-            if (label == ToolbarItemLabel.Text) ActionToolBar.ClearCompactLabel(item);
             if (item.Classes.Contains(IconsOnlyClass) != icons)
             {
                 item.Classes.Set(IconsOnlyClass, icons);

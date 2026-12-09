@@ -262,9 +262,9 @@ internal static class ActionToolBarPresentationChecks
         {
             if (button.Name == "DownloadSearchButton")
             {
-                Require(button.Content is Control && Label(button) == string.Empty
+                Require(button.Content is IconLabel && Label(button) == Texts.T("downloads.search")
                     && AutomationProperties.GetName(button) == CommandCatalog.Label("input.focus-download-search")
-                    && ToolTip.GetTip(button) is string { Length: > 0 }, "The Downloads search icon lost its name or tooltip.");
+                    && ToolTip.GetTip(button) is string { Length: > 0 }, "The Downloads search action lost its localized label, name or tooltip.");
                 continue;
             }
             string? id = button.Name switch

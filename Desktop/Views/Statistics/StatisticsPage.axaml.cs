@@ -18,6 +18,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
@@ -49,6 +50,7 @@ public partial class StatisticsPage : UserControl, IDisposable
         // Keep defaults active here when a saved binding only displaces them in another context.
         _pageKeyContext = KeyContextHost.Install(this, _ => "statistics");
         InitializeComponent();
+        StatisticsActions.UseLabelPlan(WorkViewPolicy.StatisticsLabels);
         NetworkRatesIcon.Content = CommandBindings.IconFromKey("globe", deferMask: true);
         DiskRatesIcon.Content = CommandBindings.IconFromKey("hard-drive", deferMask: true);
         RequestRateIcon.Content = CommandBindings.IconFromKey("activity", deferMask: true);

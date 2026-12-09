@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Localization;
@@ -29,7 +30,8 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         {
             WindowClipGuardTests.Layout(window, stage);
             Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
-            output.WriteLine($"{stage} | LabelDecisionWidth={bar.LabelDecisionWidth:F2} | SpaceStep={bar.SpaceStep}");
+            output.WriteLine($"{stage} | LabelDecisionWidth={bar.LabelDecisionWidth:F2} | LabelBudget={bar.LabelBudget:F2}"
+                + $" | SpaceStep={bar.SpaceStep} | UnusedWidth={bar.UnusedWidth:F2}");
             var widths = bar.GetActionWidths(window.RenderScaling);
             output.WriteLine($"Base need: {bar.StepNeeds[0]:F2}");
             foreach (var (step, index) in bar.Steps.Select((step, index) => (step, index)))
@@ -88,6 +90,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
             Button forward = Find<Button>(archive, "ArchiveHistoryForward");
             Button unread = Find<Button>(archive, "ReaderUnreadReturn");
             Button skip = Find<Button>(archive, "ReaderSkipUnavailableGroupMember");
+            CommandBindings.Apply(skip, "reader.skip-unavailable-group-member");
             back.IsVisible = forward.IsVisible = unread.IsVisible = skip.IsVisible = true;
             WindowClipGuardTests.Layout(window);
             CheckProjection(window, bar);
@@ -132,7 +135,6 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         string[] main = ["reader.toolbar.read", "reader.toolbar.gallery"];
         string[] returns = ["reader.toolbar.unread-return", "reader.toolbar.skip-unavailable", "reader.toolbar.gallery-return", "reader.toolbar.media-return"];
         string[] history = ["reader.toolbar.history-back", "reader.toolbar.history-forward"];
-        var policy = WorkViewPolicy.ReaderToolbarLabels;
         Assert.All(shown.Where(item => main.Contains(WorkViewElement.GetId(item))),
             item => Assert.True(HasLabel(item), item.Name));
         if (shown.Any(item => history.Contains(WorkViewElement.GetId(item))))
@@ -150,19 +152,14 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         Control copy = Assert.Single(bar.GeneratedItems, item => item.Name == "ReaderCopyPostLink");
         if (shown.Contains(copy)) Assert.Contains(postLink, faces);
 
-        if (bar.SpaceStep == bar.Steps.Count || bar.Steps[bar.SpaceStep].Operation != ToolbarSpaceOperation.Label) return;
-        // Only labels in the current phase are eligible to use its remaining room.
         var widths = bar.GetActionWidths(window.RenderScaling);
-        var next = bar.Steps[bar.SpaceStep];
-        var nextClass = policy.RankOf(WorkViewElement.GetId(bar.GeneratedItems[next.Item])).Class;
-        foreach (var step in bar.Steps.Skip(bar.SpaceStep).Where(step => step.Operation == ToolbarSpaceOperation.Label))
+        // Only labels in the current phase are eligible to use its remaining room.
+        for (int i = bar.SpaceStep; bar.CanBackfillStep(i); i++)
         {
+            var step = bar.Steps[i];
+            if (step.Operation != ToolbarSpaceOperation.Label) continue;
             Control item = bar.GeneratedItems[step.Item];
-            var labelClass = policy.RankOf(WorkViewElement.GetId(item)).Class;
-            bool samePhase = labelClass == nextClass
-                || ((labelClass is ToolbarLabelClass.Secondary or ToolbarLabelClass.Symbol)
-                    && (nextClass is ToolbarLabelClass.Secondary or ToolbarLabelClass.Symbol));
-            if (!samePhase || !shown.Contains(item) || HasLabel(item)) continue;
+            if (!shown.Contains(item) || HasLabel(item)) continue;
             double cost = widths[step.Item].Text - widths[step.Item].Icon;
             Assert.True(bar.UnusedWidth < cost + ToolbarLabelTiers.LabelReturnRoom + ActionToolBarPanel.SlotTolerance,
                 $"{item.Name}: {bar.UnusedWidth:F2} DIP left, label costs {cost:F2} DIP");
@@ -211,7 +208,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
                 Texts.Initialize();
                 Texts.SetLanguage(previousLanguage);
             }
-        });
+        }, timeout: TimeSpan.FromSeconds(45));
 
     private static T Find<T>(Control owner, string name) where T : Control =>
         Assert.IsAssignableFrom<T>(owner.FindControl<Control>(name));

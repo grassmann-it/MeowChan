@@ -109,10 +109,11 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Theory]
-    [InlineData(ToolbarLabelClass.Core)]
-    [InlineData(ToolbarLabelClass.Secondary)]
-    public void CheaperLabelsFillTheSamePhaseAndOnlyYieldOnceOnTheWayUp(ToolbarLabelClass labelClass)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CheaperLabelsFillTheSamePhaseAndOnlyYieldOnceOnTheWayUp(bool preferred)
     {
+        ToolbarLabelClass labelClass = preferred ? ToolbarLabelClass.Core : ToolbarLabelClass.Secondary;
         ToolbarSpacePlan plan = Build(
             new(32, 128, 0, false, ToolbarSpaceMode.Required, 0, labelClass, 0),
             new(32, 60, 0, false, ToolbarSpaceMode.Required, 10, labelClass, 1));
@@ -156,6 +157,28 @@ public sealed class ToolbarSpacePlanTests
                 Assert.Equal(shown[1], labelled[1]);
             }
         }
+    }
+
+    [Fact]
+    public void TheSelectionRowMovesOptionalPairsBeforeCompactingRequiredLabels()
+    {
+        ToolbarSpaceItem[] items = [
+            new(32, 90, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Always, 0),
+            new(32, 84, 0, false, ToolbarSpaceMode.Required, 1, ToolbarLabelClass.Always, 1),
+            new(32, 96, 0, false, ToolbarSpaceMode.Optional, 2, ToolbarLabelClass.Always, 2)
+        ];
+        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, 40, 8, 16, compactRequiredLabels: true);
+        Assert.Equal([
+            new(0, ToolbarSpaceOperation.Label), new(1, ToolbarSpaceOperation.Label),
+            new(2, ToolbarSpaceOperation.ShowAndLabel)
+        ], plan.Steps);
+        bool[] shown = new bool[3], labelled = new bool[3];
+        plan.Project(plan.Resolve(plan.Needs[2], 3), plan.Needs[2], shown, labelled);
+        Assert.Equal([true, true, false], shown);
+        Assert.Equal([true, true, false], labelled);
+        plan.Project(plan.Resolve(plan.Needs[0], 2), plan.Needs[0], shown, labelled);
+        Assert.Equal([true, true, false], shown);
+        Assert.Equal([false, false, false], labelled);
     }
 
     [Theory]

@@ -245,7 +245,7 @@ public sealed class ToolbarVisualIconAuditTests
             Control toolbar = Bar(page, "ReaderToolbar");
             Audit(toolbar, "RefreshArchiveButton", "ArchivePostLinkOpen", "ArchiveOpenGallery", "ReaderFindOpen");
             AssertRenderedMask(Bar(toolbar, "RefreshArchiveButton"), "refresh-cw");
-            AssertRenderedMask(Bar(toolbar, "ArchivePostLinkOpen"), "external-link");
+            AssertRenderedMask(Bar(toolbar, "ArchivePostLinkOpen"), "crosshair");
             var menu = page.BuildArchivePageMenu()!;
             foreach (var (command, key) in new[] { ("archive.transfer-preview", "package"),
                 ("archive.transfer-export", "upload"), ("archive.cleanup", "trash-2") })

@@ -50,8 +50,11 @@ internal sealed class ToolbarSpacePlan
     internal double FixedWidth { get; }
     internal double WidthOf(bool[] shown, bool[] labelled) => _measure(shown, labelled);
 
+    internal bool CanBackfillStep(int prefix, int index) => prefix < _phases.Length && index >= prefix
+        && index < _phases.Length && _phases[prefix] != Phase.Always && _phases[prefix] == _phases[index];
+
     internal static ToolbarSpacePlan Build(IReadOnlyList<ToolbarSpaceItem> items, double moreWidth, double itemGap, double groupGap,
-        IReadOnlyDictionary<int, int>? showAfterLabel = null)
+        IReadOnlyDictionary<int, int>? showAfterLabel = null, bool compactRequiredLabels = false)
     {
         showAfterLabel ??= new Dictionary<int, int>();
         int[] offered = Enumerable.Range(0, items.Count).Where(i => items[i].Mode != ToolbarSpaceMode.Unavailable).ToArray();
@@ -65,7 +68,8 @@ internal sealed class ToolbarSpacePlan
         foreach (int i in offered)
         {
             baseShown[i] = items[i].Fixed || items[i].Mode == ToolbarSpaceMode.Required;
-            baseLabelled[i] = baseShown[i] && !items[i].Fixed && AlwaysLabel(items[i]);
+            baseLabelled[i] = baseShown[i] && !items[i].Fixed && AlwaysLabel(items[i])
+                && (!compactRequiredLabels || items[i].Label == ToolbarItemLabel.Text);
         }
 
         var shown = (bool[])baseShown.Clone();
@@ -76,6 +80,8 @@ internal sealed class ToolbarSpacePlan
         Phase phase = Phase.Always;
         foreach (int i in candidates.Where(i => items[i].Pinned && !showAfterLabel.ContainsKey(i)))
             Add(i, AlwaysLabel(items[i]) ? ToolbarSpaceOperation.ShowAndLabel : ToolbarSpaceOperation.Show);
+        foreach (int i in byLabelRank.Where(i => baseShown[i] && AlwaysLabel(items[i])))
+            Add(i, ToolbarSpaceOperation.Label);
         foreach (int i in byLabelRank.Where(i => IsCore(items[i]) && IsAlways(items[i]) && !showAfterLabel.ContainsKey(i)))
         {
             Add(i, ToolbarSpaceOperation.Show);
@@ -191,20 +197,20 @@ internal sealed class ToolbarSpacePlan
     {
         Project(step, shown, labelled);
         if (step < _steps.Length && _phases[step] == Phase.Always
-            && _steps[step].Operation == ToolbarSpaceOperation.Label)
+            && _steps[step].Operation == ToolbarSpaceOperation.Label && !_baseShown[_steps[step].Item])
         {
             // The prefix can reach the icon threshold before the label threshold.
             // Keep the action under More until its complete face fits.
             shown[_steps[step].Item] = false;
         }
-        if (step < _steps.Length && _phases[step] != Phase.Always)
+        if (CanBackfillStep(step, step))
         {
             // A wide step can block the prefix. Reuse the remaining space within that phase.
             bool added;
             do
             {
                 added = false;
-                for (int i = step; i < _steps.Length && _phases[i] == _phases[step]; i++)
+                for (int i = step; CanBackfillStep(step, i); i++)
                     added |= TryAdd(_steps[i]);
             } while (added);
         }

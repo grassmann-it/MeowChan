@@ -97,7 +97,7 @@ public sealed class ToolbarWidthRegressionTests
         });
 
     [Fact]
-    public void TheReaderFitsRankedStepsAndArchiveSelectionKeepsEveryFittingActionAtWorkspaceWidths() =>
+    public void TheReaderFitsRankedStepsAndSelectionActionsKeepTheirLabelsOrMoveToMore() =>
         SavedMediaReaderTests.Run((page, window) =>
         {
             page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
@@ -125,6 +125,18 @@ public sealed class ToolbarWidthRegressionTests
                 Assert.Contains(selection.DirectHost!.Children, item => item.Name == "ArchiveMediaSelectionGallery");
                 Assert.Contains(selection.GeneratedItems, item => item.IsVisible && item.Name == "ArchiveMediaSelectionQueue");
                 CheckFit(selection);
+                Control[] paired = selection.GeneratedItems.Where(item => item.IsVisible
+                    && WorkViewPolicy.ReaderMediaActionLabels.Always!.Contains(WorkViewElement.GetId(item))
+                    && ToolBar.GetOverflowMode(item) != OverflowMode.Never).ToArray();
+                Assert.Contains(paired, item => item.Name == "ArchiveMediaSelectionQueue");
+                Assert.Contains(paired, item => item.Name == "ArchiveMediaSelectionSimilar");
+                Assert.All(paired, item =>
+                {
+                    if (selection.DirectHost.Children.Contains(item))
+                        Assert.True(ReaderToolbarProgressiveLabelsTests.HasLabel(item), item.Name);
+                });
+                if (width == 1920) Assert.All(paired, item => Assert.Contains(item, selection.DirectHost.Children));
+                if (width == 800) Assert.Contains(paired, selection.IsInOverflow);
             }
         });
 
@@ -223,23 +235,42 @@ public sealed class ToolbarWidthRegressionTests
 
         if (bar.UsesLabelPlan)
         {
-            Assert.True(bar.StepNeeds[bar.SpaceStep] <= host.Bounds.Width + 0.5);
+            Assert.True(bar.StepNeeds[bar.SpaceStep] <= bar.LabelBudget + 0.5);
+            Assert.InRange(bar.UnusedWidth, -ActionToolBarPanel.SlotTolerance, double.PositiveInfinity);
+            double clearance = Math.Max(bar.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
             for (int step = bar.SpaceStep + 1; step <= bar.Steps.Count; step++)
-                Assert.True(bar.StepNeeds[step] + ToolbarLabelTiers.LabelReturnRoom > host.Bounds.Width - 0.5);
+            {
+                if (bar.Steps[step - 1].Operation != ToolbarSpaceOperation.Show)
+                    clearance = Math.Max(clearance, ToolbarLabelTiers.LabelReturnRoom);
+                Assert.True(bar.StepNeeds[step] + clearance > bar.LabelBudget - 0.5);
+            }
         }
 
         foreach (Control candidate in actions.Where(item => bar.IsInOverflow(item)
             && (ToolBar.GetOverflowMode(item) == OverflowMode.AsNeeded || item.GetValue(ActionToolBar.PreferOverflowProperty))))
         {
-            double? iconWidth = bar.UsesLabelPlan
-                ? bar.GetActionWidths(TopLevel.GetTopLevel(bar)!.RenderScaling)[Array.IndexOf(bar.GeneratedItems, candidate)].Icon
-                : null;
+            double? candidateWidth = null;
+            double returnRoom = 0;
+            if (bar.UsesLabelPlan)
+            {
+                int itemIndex = Array.IndexOf(bar.GeneratedItems, candidate);
+                int showStep = bar.Steps.ToList().FindIndex(step => step.Item == itemIndex && step.Operation != ToolbarSpaceOperation.Label);
+                if (showStep < 0 || !bar.CanBackfillStep(showStep)) continue;
+                if (WorkViewElement.GetId(candidate) == "reader.toolbar.copy-post-link"
+                    && !actions.Any(other => WorkViewElement.GetId(other) == "archive.header.post-link"
+                        && host.Children.Contains(other) && ReaderToolbarProgressiveLabelsTests.HasLabel(other))) continue;
+                var widths = bar.GetActionWidths(TopLevel.GetTopLevel(bar)!.RenderScaling)[itemIndex];
+                bool paired = bar.Steps[showStep].Operation == ToolbarSpaceOperation.ShowAndLabel;
+                candidateWidth = paired ? widths.Text : widths.Icon;
+                returnRoom = Math.Max(bar.OverflowHysteresis,
+                    paired ? ToolbarLabelTiers.LabelReturnRoom : ToolbarLabelTiers.OverflowReturnRoom);
+            }
             double width = 0;
             Control? previous = null;
             foreach (Control item in actions.Where(item => host.Children.Contains(item) || item == candidate))
             {
                 double itemWidth;
-                if (iconWidth.HasValue) itemWidth = item == candidate ? iconWidth.Value : item.DesiredSize.Width;
+                if (candidateWidth.HasValue) itemWidth = item == candidate ? candidateWidth.Value : item.DesiredSize.Width;
                 else
                 {
                     if (item == candidate) ActionToolBarPanel.MarkReduced(item, false);
@@ -257,8 +288,8 @@ public sealed class ToolbarWidthRegressionTests
                 previous = item;
             }
             if (parked.Length > 1) width += bar.MoreWidth();
-            Assert.True(width > host.Bounds.Width - 0.5,
-                $"{bar.Name}: {candidate.Name} needs a {width} DIP row in a {host.Bounds.Width} DIP slot.");
+            Assert.True(width + returnRoom > host.Bounds.Width - 0.5,
+                $"{bar.Name}: {candidate.Name} needs a {width} DIP row and {returnRoom} DIP return room in a {host.Bounds.Width} DIP slot.");
         }
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(parked, menu.Children.Where(item => item.IsVisible));
