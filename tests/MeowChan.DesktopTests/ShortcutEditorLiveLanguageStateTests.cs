@@ -42,9 +42,11 @@ public sealed class ShortcutEditorLiveLanguageStateTests : IDisposable
         var input = (search.Text, search.CaretIndex, search.SelectionStart, search.SelectionEnd);
         var draft = editor.Draft;
         string raw = draft.Raw.GetRawText();
-        object selection = actions.SelectedItem!;
+        var selection = Assert.IsType<ListBoxItem>(actions.SelectedItem);
         object items = actions.ItemsSource!;
-        Control[] tree = Controls(editor).ToArray();
+        StackPanel notes = Get<StackPanel>(editor, "_notes");
+        Control[] tree = Controls(editor, leaf: notes).ToArray();
+        Control[] row = Controls(selection).ToArray();
         int selectionChanges = 0;
         actions.SelectionChanged += (_, _) => selectionChanges++;
         long revision = ShortcutService.Revision;
@@ -62,7 +64,9 @@ public sealed class ShortcutEditorLiveLanguageStateTests : IDisposable
             Assert.Single(actions.Items.OfType<ListBoxItem>(), item => item.Tag is string); // plus its group header
             Assert.Equal(ActionId, Get<string>(editor, "_selected"));
             Assert.Equal(0, selectionChanges);
-            AssertSameControls(tree, Controls(editor).ToArray());
+            AssertSameControls(tree, Controls(editor, leaf: notes).ToArray());
+            AssertSameControls(row, Controls(selection).ToArray());
+            AssertLocalizedNotes(notes);
             AssertFrame(editor, dirty);
             Assert.False(ShortcutService.IsCapturing);
             Assert.Equal(revision, ShortcutService.Revision);
@@ -123,8 +127,10 @@ public sealed class ShortcutEditorLiveLanguageStateTests : IDisposable
         var draft = editor.Draft;
         string raw = draft.Raw.GetRawText();
         ListBox actions = Get<ListBox>(editor, "_actions");
-        object selection = actions.SelectedItem!;
-        Control[] tree = Controls(editor).ToArray();
+        var selection = Assert.IsType<ListBoxItem>(actions.SelectedItem);
+        StackPanel notes = Get<StackPanel>(editor, "_notes");
+        Control[] tree = Controls(editor, leaf: notes).ToArray();
+        Control[] row = Controls(selection).ToArray();
         long revision = ShortcutService.Revision;
         var live = ShortcutService.Current;
 
@@ -144,7 +150,9 @@ public sealed class ShortcutEditorLiveLanguageStateTests : IDisposable
             Assert.Same(draft, editor.Draft);
             Assert.Equal(raw, editor.Draft.Raw.GetRawText());
             Assert.True(editor.IsDirty);
-            AssertSameControls(tree, Controls(editor).ToArray());
+            AssertSameControls(tree, Controls(editor, leaf: notes).ToArray());
+            AssertSameControls(row, Controls(selection).ToArray());
+            AssertLocalizedNotes(notes);
             AssertFrame(editor, customUnbound: true);
         }
 
@@ -460,9 +468,21 @@ public sealed class ShortcutEditorLiveLanguageStateTests : IDisposable
         Assert.Equal(expected.Length, actual.Length);
         for (int i = 0; i < expected.Length; i++) Assert.Same(expected[i], actual[i]);
     }
-    private static IEnumerable<Control> Controls(Control control)
+
+    private static void AssertLocalizedNotes(StackPanel notes)
+    {
+        // The editor regenerates its help text while keeping the editing controls in place.
+        ShortcutPlatform platform = EffectiveShortcutBindings.CurrentPlatform;
+        string DefaultKey(string id) => EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id), platform)[0].Display(platform);
+        string expected = Texts.T("shortcuts.window.booruDefaults",
+            DefaultKey(CommandCatalog.BooruSelectResult), DefaultKey(CommandCatalog.BooruRevealPreview));
+        Assert.Single(Controls(notes).OfType<TextBlock>(), text => text.Text == expected);
+    }
+
+    private static IEnumerable<Control> Controls(Control control, Control? leaf = null)
     {
         yield return control;
+        if (ReferenceEquals(control, leaf)) yield break;
         IEnumerable<Control> children = control switch
         {
             Panel panel => panel.Children,
@@ -471,7 +491,7 @@ public sealed class ShortcutEditorLiveLanguageStateTests : IDisposable
             _ => Array.Empty<Control>()
         };
         foreach (Control child in children)
-            foreach (Control descendant in Controls(child)) yield return descendant;
+            foreach (Control descendant in Controls(child, leaf)) yield return descendant;
     }
     private static void Select(ShortcutBindingsEditor editor, string id)
     {

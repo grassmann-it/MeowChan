@@ -420,7 +420,7 @@ public sealed class SettingsExportUiTests
     }
 
     [Fact]
-    public void EditorExportsConfirmedSettingsWithoutSavingTheDraft() => BooruComponentDispatcher.Run(() =>
+    public void EditorExportsConfirmedSettingsWithoutSavingTheDraft() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
         Config saved = new() { RecheckTimer = 75 };
         int commits = 0;
@@ -453,7 +453,7 @@ public sealed class SettingsExportUiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void EditorExportFailureShowsALocalizedPathFreeBanner(bool providerThrows) => BooruComponentDispatcher.Run(() =>
+    public void EditorExportFailureShowsALocalizedPathFreeBanner(bool providerThrows) => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
         Config saved = new();
         using SettingsEditor editor = new(saved);
@@ -482,7 +482,7 @@ public sealed class SettingsExportUiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DisposingTheEditorClosesALateFileOrDrainsAnOpenWrite(bool writeStarted) => BooruComponentDispatcher.Run(() =>
+    public void DisposingTheEditorClosesALateFileOrDrainsAnOpenWrite(bool writeStarted) => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
         using SettingsEditor editor = new(new Config());
         TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -517,7 +517,7 @@ public sealed class SettingsExportUiTests
     public void DisposedEditorCanBeCollectedWithoutEverAttaching()
     {
         WeakReference<SettingsEditor>? reference = null;
-        BooruComponentDispatcher.Run(() =>
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
         {
             using SettingsEditor editor = new(new Config());
             reference = new(editor);

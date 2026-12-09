@@ -23,7 +23,7 @@ public sealed class SettingsTransferImportTests : IDisposable
     }
 
     [Fact]
-    public void ExportedSettingsImportIntoDraftOnlyAndDiscardRestoresSavedConfig() => BooruComponentDispatcher.Run(() =>
+    public void ExportedSettingsImportIntoDraftOnlyAndDiscardRestoresSavedConfig() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
         FooterLayout importedFooter = FooterLayout.Default
             .Move("navigation.sources", -2)
@@ -118,7 +118,7 @@ public sealed class SettingsTransferImportTests : IDisposable
     });
 
     [Fact]
-    public void ForeignSchemasInvalidJsonTooLargeAndOutOfRangeValuesAreRejectedCleanly() => BooruComponentDispatcher.Run(() =>
+    public void ForeignSchemasInvalidJsonTooLargeAndOutOfRangeValuesAreRejectedCleanly() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
         byte[] tooLargePayload = new byte[SettingsTransfer.MaxImportBytes + 1];
         Array.Fill(tooLargePayload, (byte)' ');

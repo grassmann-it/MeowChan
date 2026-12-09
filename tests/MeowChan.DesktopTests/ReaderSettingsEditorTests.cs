@@ -39,6 +39,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         (nameof(Config.ReaderFocusedMediaScalePercent), "settings.reader.focusedScale", nameof(SettingsEditor.ReaderFocusedMediaScalePercentMinimum), nameof(SettingsEditor.ReaderFocusedMediaScalePercentMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ReaderHoverEnlargeSize), "settings.reader.hoverSize", nameof(SettingsEditor.ReaderHoverEnlargeSizeMinimum), nameof(SettingsEditor.ReaderHoverEnlargeSizeMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ReaderHoverEnlargeDelayMs), "settings.reader.hoverDelay", nameof(SettingsEditor.ReaderHoverEnlargeDelayMsMinimum), nameof(SettingsEditor.ReaderHoverEnlargeDelayMsMaximum), "SettingsReadingMediaPage"),
+        (nameof(Config.ReaderHoverVideoDelayMs), "settings.reader.hoverVideo.delay", nameof(SettingsEditor.ReaderHoverVideoDelayMsMinimum), nameof(SettingsEditor.ReaderHoverVideoDelayMsMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ReaderMediaSidebarWidth), "settings.reader.mediaSidebarWidth", nameof(SettingsEditor.ReaderMediaSidebarWidthMinimum), nameof(SettingsEditor.ReaderMediaSidebarWidthMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ReaderMediaSidebarMinimumWidth), "settings.reader.mediaSidebarMinimumWidth", nameof(SettingsEditor.ReaderMediaSidebarMinimumWidthMinimum), nameof(SettingsEditor.ReaderMediaSidebarMinimumWidthMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ReaderContentMinimumWidth), "settings.reader.contentMinimumWidth", nameof(SettingsEditor.ReaderContentMinimumWidthMinimum), nameof(SettingsEditor.ReaderContentMinimumWidthMaximum), "SettingsReadingMediaPage"),
@@ -85,14 +86,14 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         "Открывает ответы под выбранным сообщением и сворачивает их при переходе к другому сообщению. Ответы, которые вы открыли или закрыли вручную, сохраняют своё состояние, пока открыт тред.")]
     [InlineData("zh-Hans", "选中帖子时展开回复",
         "展开选中帖子下的回复，切换到其他帖子时收起。手动展开或收起的回复会在主题打开期间保持该状态。")]
-    public void ReplyExpansionSettingDescribesSelectionAndManualChoices(string language, string label, string hint)
+    public void ReplyExpansionSettingDescribesSelectionAndManualChoices(string language, string label, string hint) => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateEditor();
+        using SettingsEditor editor = new();
         Texts.SetLanguage(language);
         Assert.Equal(language, Texts.Language);
         Assert.Equal(label, editor.ReaderExpandRepliesLabel);
         Assert.Equal(hint, editor.ReaderExpandRepliesHint);
-    }
+    });
 
     [Fact]
     public void EveryNumericReaderFieldUsesComponentBoundRangesAndHasAccessibleMarkup()
@@ -113,30 +114,41 @@ public sealed class ReaderSettingsEditorTests : IDisposable
     }
 
     [Fact]
-    public void DefaultsAndComponentBoundsAreExposedWithoutASecondLimitTable()
+    public void DefaultsAndComponentBoundsAreExposedWithoutASecondLimitTable() => RunWithSettingsResources(() =>
     {
         Config defaults = new();
-        SettingsEditor editor = CreateEditor();
+        using SettingsEditor editor = new();
         foreach ((string property, _, string minimumName, string maximumName, _) in Numbers)
         {
             PropertyInfo configProperty = typeof(Config).GetProperty(property)!;
             PropertyInfo minimum = typeof(SettingsEditor).GetProperty(minimumName)!;
             PropertyInfo maximum = typeof(SettingsEditor).GetProperty(maximumName)!;
-            FieldInfo configMinimum = typeof(Config).GetField(property + "Minimum", BindingFlags.NonPublic | BindingFlags.Static)!;
-            FieldInfo configMaximum = typeof(Config).GetField(property + "Maximum", BindingFlags.NonPublic | BindingFlags.Static)!;
-            Assert.InRange((int)configProperty.GetValue(defaults)!, (int)minimum.GetValue(editor)!, (int)maximum.GetValue(editor)!);
-            Assert.Equal(configMinimum.GetRawConstantValue(), minimum.GetValue(editor));
-            Assert.Equal(configMaximum.GetRawConstantValue(), maximum.GetValue(editor));
+            int min = (int)minimum.GetValue(editor)!;
+            int max = (int)maximum.GetValue(editor)!;
+            Assert.InRange((int)configProperty.GetValue(defaults)!, min, max);
+            if (property == nameof(Config.ReaderContentMinimumWidth))
+            {
+                Assert.Equal(ReaderDisplayPreferences.ContentWidthMinimum, min);
+                Assert.Equal(ReaderDisplayPreferences.ContentWidthMaximum, max);
+                continue;
+            }
+
+            const BindingFlags constants = BindingFlags.NonPublic | BindingFlags.Static;
+            Assert.Equal(typeof(Config).GetField(property + "Minimum", constants)!.GetRawConstantValue(), min);
+            Assert.Equal(typeof(Config).GetField(property + "Maximum", constants)!.GetRawConstantValue(), max);
         }
         Assert.Equal(GalleryFitPreferences.MaxUpscalePercentMinimum, typeof(SettingsEditor).GetProperty(nameof(SettingsEditor.GalleryFitMaxUpscalePercentMinimum))!.GetValue(editor));
         Assert.Equal(GalleryFitPreferences.MaxUpscalePercentMaximum, typeof(SettingsEditor).GetProperty(nameof(SettingsEditor.GalleryFitMaxUpscalePercentMaximum))!.GetValue(editor));
-    }
+    });
 
     [Fact]
-    public void ReaderChoicesHaveStableSemanticValuesAndLanguageRefreshPreservesDrafts()
+    public void ReaderChoicesHaveStableSemanticValuesAndLanguageRefreshPreservesDrafts() => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateEditor();
-        Invoke(editor, "RefreshReaderChoices", "SinceOp", "Hover", "Limited", "Yotsuba B");
+        using SettingsEditor editor = new();
+        editor.SelectedReaderDateStyle = editor.ReaderDateStyleChoices.Single(choice => choice.Value == "SinceOp");
+        editor.SelectedReaderSpoilers = editor.ReaderSpoilersChoices.Single(choice => choice.Value == "Hover");
+        editor.SelectedGalleryFitUpscale = editor.GalleryFitUpscaleChoices.Single(choice => choice.Value == "Limited");
+        editor.SelectedReaderColorScheme = editor.ReaderColorSchemeChoices.Single(choice => choice.Value == "Yotsuba B");
         Assert.Equal(new[] { "System", "Long", "SinceOp", "RelativeToNow" }, editor.ReaderDateStyleChoices.Select(item => item.Value));
         Assert.Equal(new[] { "Hide", "Hover", "Always" }, editor.ReaderSpoilersChoices.Select(item => item.Value));
         Assert.Equal(new[] { "Unlimited", "Limited" }, editor.GalleryFitUpscaleChoices.Select(item => item.Value));
@@ -146,14 +158,14 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Equal("SinceOp", editor.SelectedReaderDateStyle!.Value);
         Assert.Equal("Hover", editor.SelectedReaderSpoilers!.Value);
         Assert.True(editor.IsGalleryFitLimited);
-        Invoke(editor, "RefreshMediaSidebarScopeChoices", Config.ReaderMediaSidebarScopeAlways);
+        editor.SelectedReaderMediaSidebarScope = editor.ReaderMediaSidebarScopeChoices
+            .Single(choice => choice.Value == Config.ReaderMediaSidebarScopeAlways);
         Assert.Equal(new[] { Config.ReaderMediaSidebarScopeLargeReader, Config.ReaderMediaSidebarScopeAlways },
             editor.ReaderMediaSidebarScopeChoices.Select(item => item.Value));
         Assert.Equal(new[] { "Reader only", "Reader and Archive view" },
             editor.ReaderMediaSidebarScopeChoices.Select(item => item.Label));
 
         Texts.SetLanguage("de");
-        Invoke(editor, "RefreshReaderChoiceLabels");
         Assert.Equal("SinceOp", editor.SelectedReaderDateStyle!.Value);
         Assert.Equal("Hover", editor.SelectedReaderSpoilers!.Value);
         Assert.Equal("Limited", editor.SelectedGalleryFitUpscale!.Value);
@@ -167,13 +179,13 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Equal(Config.ReaderMediaSidebarScopeAlways, editor.SelectedReaderMediaSidebarScope!.Value);
         Assert.Equal(new[] { "Nur im Reader", "Reader und Archivansicht" },
             editor.ReaderMediaSidebarScopeChoices.Select(item => item.Label));
-    }
+    });
 
     [Theory]
     [MemberData(nameof(ReaderSettingsPersistenceTests.Numbers), MemberType = typeof(ReaderSettingsPersistenceTests))]
-    public void ApplyReaderDraftUsesInclusiveBoundsAndRejectsUnavailableOrFractionalNumbers(string name, int fallback, int min, int max)
+    public void ApplyReaderDraftUsesInclusiveBoundsAndRejectsUnavailableOrFractionalNumbers(string name, int fallback, int min, int max) => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
+        using SettingsEditor editor = new(new Config { GalleryFitUpscaleLimited = true });
         var draft = NumberDraftProperty(name);
         var persisted = ReaderSettingsPersistenceTests.ConfigNumber(name);
         int scale = PixelsPerEditorUnit(name);
@@ -191,7 +203,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
             var error = Assert.Throws<TargetInvocationException>(() => Invoke(editor, "ApplyReaderDraft", new Config()));
             Assert.IsAssignableFrom<ArgumentException>(error.InnerException);
         }
-    }
+    });
 
     [Theory]
     [InlineData(nameof(Config.MediaTrashDays), 0, 365)]
@@ -245,9 +257,9 @@ public sealed class ReaderSettingsEditorTests : IDisposable
     [InlineData(99d, 200)]
     [InlineData(1601d, 200)]
     [InlineData(200.5, 200)]
-    public void UnlimitedGalleryPreservesValidHiddenCapAndIgnoresInvalidHiddenDraft(double? draft, int expected)
+    public void UnlimitedGalleryPreservesValidHiddenCapAndIgnoresInvalidHiddenDraft(double? draft, int expected) => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
+        using SettingsEditor editor = new(new Config { GalleryFitUpscaleLimited = true });
         editor.SelectedGalleryFitUpscale = editor.GalleryFitUpscaleChoices.Single(item => item.Value == "Unlimited");
         editor.GalleryFitMaxUpscalePercent = draft.HasValue ? (decimal)draft.Value : null;
         GetInput(editor, nameof(Config.GalleryFitMaxUpscalePercent)).Text =
@@ -257,16 +269,19 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.False(candidate.GalleryFitUpscaleLimited);
         Assert.Equal(expected, candidate.GalleryFitMaxUpscalePercent);
         candidate.Validate();
-    }
+    });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PassiveLanguageRefreshDoesNotInvalidatePendingWorkOrHideTheGalleryCap(bool simulateBindingClears)
+    public void PassiveLanguageRefreshDoesNotInvalidatePendingWorkOrHideTheGalleryCap(bool simulateBindingClears) => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
-        editor.ReaderThumbnailWidth = 370;
         using var wait = new CancellationTokenSource();
+        using SettingsEditor editor = new(new Config
+        {
+            GalleryFitUpscaleLimited = true, ReaderDateStyle = "SinceOp", ReaderSpoilers = "Hover"
+        });
+        editor.ReaderThumbnailWidth = 370;
         Set(editor, "_destinationWait", wait);
         Set(editor, "_draftRevision", 47L);
         List<bool> visibility = new();
@@ -283,9 +298,9 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         };
         foreach (string language in new[] { "de", "en", "en", "fr" })
         {
-            Texts.SetLanguage(language);
             visibility.Clear();
-            Invoke(editor, "RefreshChoiceLabels");
+            if (language == Texts.Language) Texts.Initialize();
+            else Texts.SetLanguage(language);
             Assert.Equal(new[] { true }, visibility);
             Assert.Equal(47L, Get<long>(editor, "_draftRevision"));
             Assert.False(wait.IsCancellationRequested);
@@ -298,7 +313,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         editor.SelectedReaderSpoilers = editor.ReaderSpoilersChoices.Single(item => item.Value == "Always");
         Assert.Equal(48L, Get<long>(editor, "_draftRevision"));
         Assert.True(wait.IsCancellationRequested);
-    }
+    });
 
     [Theory]
     [MemberData(nameof(ReaderSettingsPersistenceTests.Numbers), MemberType = typeof(ReaderSettingsPersistenceTests))]
@@ -329,34 +344,33 @@ public sealed class ReaderSettingsEditorTests : IDisposable
     [InlineData("99")]
     [InlineData("1601")]
     [InlineData("725.5")]
-    public void HidingARejectedGalleryEditPreservesTheSavedCapNotTheStaleAcceptedValue(string raw)
+    public void HidingARejectedGalleryEditPreservesTheSavedCapNotTheStaleAcceptedValue(string raw) => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
-        Get<Config>(editor, "_config").GalleryFitMaxUpscalePercent = 350;
+        Config saved = new() { GalleryFitUpscaleLimited = true, GalleryFitMaxUpscalePercent = 350 };
+        using SettingsEditor editor = new(saved);
         editor.GalleryFitMaxUpscalePercent = 725; // last accepted edit, not saved
         NumericUpDown input = GetInput(editor, nameof(Config.GalleryFitMaxUpscalePercent));
         input.Value = 725;
         input.Text = raw;
         editor.SelectedGalleryFitUpscale = editor.GalleryFitUpscaleChoices.Single(item => item.Value == "Unlimited");
         Texts.SetLanguage("de");
-        Invoke(editor, "RefreshChoiceLabels");
         Config candidate = new();
         Invoke(editor, "ApplyReaderDraft", candidate);
         Assert.False(candidate.GalleryFitUpscaleLimited);
         Assert.Equal(350, candidate.GalleryFitMaxUpscalePercent);
         Assert.Equal(725m, editor.GalleryFitMaxUpscalePercent); // capture does not mutate the draft
         Assert.Equal(raw, input.Text);
-        Assert.Equal(350, Get<Config>(editor, "_config").GalleryFitMaxUpscalePercent);
-        Invoke(editor, "LoadReaderDraft", Get<Config>(editor, "_config"));
+        Assert.Equal(350, saved.GalleryFitMaxUpscalePercent);
+        Invoke(editor, "LoadReaderDraft", saved);
         Assert.Equal(350m, editor.GalleryFitMaxUpscalePercent);
         Assert.Equal("350", input.Text);
-    }
+    });
 
     [Fact]
-    public void ReloadReaderDraftDiscardsAllRejectedTextAndChoicesUsingTheCurrentSavedConfig()
+    public void ReloadReaderDraftDiscardsAllRejectedTextAndChoicesUsingTheCurrentSavedConfig() => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
-        Config saved = Get<Config>(editor, "_config");
+        Config saved = new() { GalleryFitUpscaleLimited = true };
+        using SettingsEditor editor = new(saved);
         foreach (object[] row in ReaderSettingsPersistenceTests.Numbers())
         {
             string name = (string)row[0];
@@ -381,7 +395,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Equal("RelativeToNow", editor.SelectedReaderDateStyle!.Value);
         Assert.Equal("Always", editor.SelectedReaderSpoilers!.Value);
         Assert.False(editor.IsGalleryFitLimited);
-    }
+    });
 
     // The volume and "Repeat video" are the gallery's settings (the page edits them with its playback draft, not with the reader draft):
     // their confirmation has its own test below.
@@ -390,14 +404,10 @@ public sealed class ReaderSettingsEditorTests : IDisposable
             .Select(field => new object[] { field.Id });
 
     [Fact]
-    public void ConfirmedVolumeAndRepeatMoveTheDraftAndItsBaselineSoALaterSaveDoesNotWriteTheOldValueBack()
+    public void ConfirmedVolumeAndRepeatMoveTheDraftAndItsBaselineSoALaterSaveDoesNotWriteTheOldValueBack() => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateEditor();
-        Set(editor, "_initialGalleryPlayback", new GalleryPlaybackPreferences());
-        Set(editor, "VideoVolumeInput", new AccessibleNumberInput { Minimum = 0, Maximum = 100, Value = 70 });
-        Config saved = Get<Config>(editor, "_config");
-        editor.VideoVolume = 70;
-        Set(editor, "_initialVideoVolume", 70);
+        Config saved = new() { VideoVolume = 70 };
+        using SettingsEditor editor = new(saved);
         editor.ReaderReplyStep = 17; // an unrelated draft stays
         saved.VideoVolume = 25;
         saved.GalleryVideoRepeat = true;
@@ -410,15 +420,14 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.True(editor.GalleryVideoRepeat);
         Assert.True(Get<GalleryPlaybackPreferences>(editor, "_initialGalleryPlayback").VideoRepeat);
         Assert.Equal(17m, editor.ReaderReplyStep);
-    }
+    });
 
     [Theory]
     [MemberData(nameof(QuickReaderSettingIds))]
-    public void ConfirmedQuickSettingRefreshesOnlyItsOwnEditorAndKeepsUnrelatedDrafts(string id)
+    public void ConfirmedQuickSettingRefreshesOnlyItsOwnEditorAndKeepsUnrelatedDrafts(string id) => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
-        Invoke(editor, "RefreshChoiceLabels");
-        Config saved = Get<Config>(editor, "_config");
+        Config saved = new() { GalleryFitUpscaleLimited = true };
+        using SettingsEditor editor = new(saved);
         QuickSettingField field = ReaderQuickSettings.Fields.Single(item => item.Id == id);
         string value = field switch
         {
@@ -462,13 +471,13 @@ public sealed class ReaderSettingsEditorTests : IDisposable
             Assert.Equal(value, Get<string>(editor, "_initialReadingFontSize"));
         if (id == SettingsFieldId.ReaderColorScheme)
             Assert.Equal(value, Get<string>(editor, "_initialReaderColorScheme"));
-    }
+    });
 
     [Fact]
-    public void ConfirmedReaderBatchRefreshesAllNamedFieldsWithoutReloadingTheDraft()
+    public void ConfirmedReaderBatchRefreshesAllNamedFieldsWithoutReloadingTheDraft() => RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
-        Config saved = Get<Config>(editor, "_config");
+        Config saved = new() { GalleryFitUpscaleLimited = true };
+        using SettingsEditor editor = new(saved);
         saved.ReaderMediaSidebar = true;
         saved.ReaderMediaSidebarSide = Config.ReaderMediaSidebarSideRight;
         saved.ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways;
@@ -494,7 +503,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Equal(123m, editor.ReaderPreviewDelayMs);
         Assert.Null(editor.ReaderFoldLines);
         Assert.Equal("unfinished draft", GetInput(editor, nameof(Config.ReaderFoldLines)).Text);
-    }
+    });
 
     [Fact]
     public void RetiredMinimumFreeHeightIsAbsentFromSettingsAndReaderQuickOptions() => BooruComponentDispatcher.Run(() =>
@@ -530,8 +539,8 @@ public sealed class ReaderSettingsEditorTests : IDisposable
     [Fact]
     public void SavingTheSplitterWidthKeepsUncommittedInfoSettings() => ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
     {
-        SettingsEditor editor = CreateValidDraft();
-        Config saved = Get<Config>(editor, "_config");
+        Config saved = new() { GalleryFitUpscaleLimited = true };
+        using SettingsEditor editor = new(saved);
         saved.ReaderMediaSidebar = true;
         saved.ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways;
         saved.ReaderMediaSidebarMinimumWidth = Config.ReaderMediaSidebarMinimumWidthMinimum;
@@ -575,48 +584,28 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         };
     }
 
-    // CLR-only entry into the same reader capture used by Save. Host tests use
-    // this to verify editor -> candidate -> disk, not just Config -> Config.
+    // Capture the edited reader and storage fields using the same loaders and
+    // candidate setters that the settings editor uses for discard and Save.
     internal static Config CaptureDraft(Config saved, Config desired)
     {
-        SettingsEditor editor = CreateValidDraft();
-        Set(editor, "_config", saved);
-        foreach (object[] row in ReaderSettingsPersistenceTests.Numbers())
-        {
-            string name = (string)row[0];
-            int value = (int)ReaderSettingsPersistenceTests.ConfigNumber(name).GetValue(desired)! / PixelsPerEditorUnit(name);
-            NumberDraftProperty(name).SetValue(editor, (decimal?)value);
-            GetInput(editor, name).Value = value;
-            GetInput(editor, name).Text = value.ToString(CultureInfo.InvariantCulture);
-        }
-        Invoke(editor, "RefreshReaderChoices", desired.ReaderDateStyle, desired.ReaderSpoilers,
-            desired.GalleryFitUpscaleLimited ? "Limited" : "Unlimited", desired.ReaderColorScheme);
-        Set(editor, "_initialReaderColorScheme", saved.ReaderColorScheme);
         Config candidate = saved.Clone();
-        Invoke(editor, "ApplyReaderDraft", candidate);
+        RunWithSettingsResources(() =>
+        {
+            using SettingsEditor editor = new(saved);
+            Invoke(editor, "LoadReaderDraft", desired);
+            Invoke(editor, "LoadLimitsDraft", desired);
+            Invoke(editor, "ApplyReaderDraft", candidate);
+            Invoke(editor, "ApplyLimitsDraft", candidate);
+        });
         return candidate;
     }
 
-    private static SettingsEditor CreateValidDraft()
+    internal static void RunWithSettingsResources(Action test, [CallerMemberName] string caller = "",
+        [CallerFilePath] string file = "") => BooruComponentDispatcher.Run(() =>
     {
-        SettingsEditor editor = CreateEditor();
-        Config defaults = new();
-        foreach (object[] row in ReaderSettingsPersistenceTests.Numbers())
-        {
-            string name = (string)row[0];
-            int scale = PixelsPerEditorUnit(name);
-            int value = (int)ReaderSettingsPersistenceTests.ConfigNumber(name).GetValue(defaults)! / scale;
-            NumberDraftProperty(name).SetValue(editor, (decimal?)value);
-            Set(editor, name + "Input", new SettingsNumberInput
-            {
-                Name = name + "Input", Minimum = (int)row[2] / scale, Maximum = (int)row[3] / scale,
-                NumberFormat = CultureInfo.InvariantCulture.NumberFormat, Value = value,
-                Text = value.ToString(CultureInfo.InvariantCulture)
-            });
-        }
-        Invoke(editor, "RefreshReaderChoices", "SinceOp", "Hover", "Limited", defaults.ReaderColorScheme);
-        return editor;
-    }
+        TokenApplication.Bind();
+        test();
+    }, caller: caller, file: file);
 
     private static int PixelsPerEditorUnit(string name) =>
         name == nameof(Config.SidebarPreviewMaximumPixels) ? 1_000_000 : 1;
@@ -671,19 +660,6 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Contains(page.Descendants(), node => (string?)node.Attribute("Text") == "{Binding " + property + "Hint}");
         Named(markup, name.Replace("Input", "InputError", StringComparison.Ordinal));
         Assert.NotEqual(key, Texts.T(key));
-    }
-
-    private static SettingsEditor CreateEditor()
-    {
-        var editor = (SettingsEditor)RuntimeHelpers.GetUninitializedObject(typeof(SettingsEditor));
-        Set(editor, "_config", new Config());
-        Set(editor, "_selectedTheme", new SettingsChoice("Dark", "old theme label"));
-        Set(editor, "_selectedWorkspaceMode", new SettingsChoice("Advanced", "old mode label"));
-        Set(editor, "_selectedReadingFontSize", new SettingsChoice("Large", "old font label"));
-        Set(editor, "_selectedReaderPostWidth", new SettingsChoice("Full", "old width label"));
-        Set(editor, "_selectedGalleryPlaybackMode", new SettingsChoice("Slideshow", "old gallery label"));
-        Set(editor, "_selectedLanguage", new LanguageInfo("en", "old language label"));
-        return editor;
     }
 
     private static XElement Named(XDocument markup, string name) =>

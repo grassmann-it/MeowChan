@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using MeowChan.Desktop;
@@ -114,19 +113,21 @@ public sealed class ReaderPostWidthTests : IDisposable
     [Theory]
     [InlineData("en", "Fit to content", "Full width", "Centered column")]
     [InlineData("de", "An Inhalt anpassen", "Volle Breite", "Zentrierte Spalte")]
-    public void ChoicesAndLabelsAreLocalizedAndKeepTheSelectionWhenTheLanguageChanges(string language, string fit, string full, string column)
+    public void ChoicesAndLabelsAreLocalizedAndKeepTheSelectionWhenTheLanguageChanges(string language, string fit, string full, string column) =>
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = CreateEditor();
-        Texts.SetLanguage(language);
-        typeof(SettingsEditor).GetMethod("RefreshChoiceLabels", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(editor, null);
+        using SettingsEditor editor = new(new Config());
+        editor.SelectedReaderPostWidth = editor.ReaderPostWidthChoices.Single(choice => choice.Value == "Full");
+        if (language == Texts.Language) Texts.Initialize();
+        else Texts.SetLanguage(language);
         Assert.Equal(new[] { "Fit", "Full", "Column" }, editor.ReaderPostWidthChoices.Select(choice => choice.Value));
         Assert.Equal(new[] { fit, full, column }, editor.ReaderPostWidthChoices.Select(choice => choice.Label));
-        // The semantic draft value survives the label refresh (the editor was opened on "Full").
+        // The unsaved draft selection survives the label refresh.
         Assert.Equal("Full", editor.SelectedReaderPostWidth!.Value);
         Assert.Equal(full, editor.SelectedReaderPostWidth.Label);
         Assert.Equal(Texts.T("reader.postWidth"), editor.ReaderPostWidthLabel);
         Assert.Equal(Texts.T("reader.postWidth.hint"), editor.ReaderPostWidthHint);
-    }
+    });
 
     [Fact]
     public void EveryLanguageHasTheFourTextsAndTheKeysAreUnique()
@@ -149,23 +150,6 @@ public sealed class ReaderPostWidthTests : IDisposable
                 Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(text, "\"" + System.Text.RegularExpressions.Regex.Escape(key) + "\":").Count);
         }
     }
-
-    private static SettingsEditor CreateEditor()
-    {
-        // CLR-only, as the other Settings tests: no InitializeComponent, dispatcher or profile IO.
-        var editor = (SettingsEditor)RuntimeHelpers.GetUninitializedObject(typeof(SettingsEditor));
-        Set(editor, "_config", new Config());
-        Set(editor, "_selectedTheme", new SettingsChoice("Dark", "old theme label"));
-        Set(editor, "_selectedWorkspaceMode", new SettingsChoice("Advanced", "old mode label"));
-        Set(editor, "_selectedReadingFontSize", new SettingsChoice("Large", "old font label"));
-        Set(editor, "_selectedReaderPostWidth", new SettingsChoice("Full", "old width label"));
-        Set(editor, "_selectedGalleryPlaybackMode", new SettingsChoice("Slideshow", "old gallery label"));
-        Set(editor, "_selectedLanguage", new LanguageInfo("en", "old language label"));
-        return editor;
-    }
-
-    private static void Set(SettingsEditor editor, string fieldName, object? value) =>
-        typeof(SettingsEditor).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(editor, value);
 
     private static XElement Source(string relative, [CallerFilePath] string sourcePath = "") =>
         XDocument.Load(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative))).Root!;

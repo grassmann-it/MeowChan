@@ -32,7 +32,9 @@ public sealed class SettingsOverviewIntegrationTests
         Assert.Contains("GetWorkViewOverview().EnsureLoaded()", integration);
         Assert.DoesNotContain("EnsureWorkViewOverview();", editor);
         Assert.DoesNotContain("GetWorkViewOverview()", search);
-        Assert.Contains("if (id == \"settings.workviews\") continue;", search);
+        Assert.Contains("ScanCategoryPage(id, page, result);", search);
+        Assert.Contains("ScanCategoryPage(id, page, collected);", search);
+        Assert.Matches(@"private void ScanCategoryPage\([^\r\n]*\)\s*\{\s*(?://[^\r\n]*\s*)?if \(id == ""settings\.workviews""\) return;", search);
         Assert.Contains("_workViewOverview?.SetActiveView(view);", Read("WorkViews.cs"));
     }
 

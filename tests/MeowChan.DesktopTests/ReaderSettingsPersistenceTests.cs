@@ -32,6 +32,7 @@ public sealed class ReaderSettingsPersistenceTests
         yield return new object[] { nameof(Config.ReaderFocusedPostTopPaddingPercent), 8, 0, 25 };
         yield return new object[] { nameof(Config.ReaderHoverEnlargeSize), 640, 240, 1600 };
         yield return new object[] { nameof(Config.ReaderHoverEnlargeDelayMs), 350, 100, 2000 };
+        yield return new object[] { nameof(Config.ReaderHoverVideoDelayMs), 250, 100, 2000 };
         yield return new object[] { nameof(Config.ReaderMediaSidebarWidth), 480, 240, 1200 };
         yield return new object[] { nameof(Config.ReaderMediaSidebarMinimumWidth), 1280, 800, 3840 };
         yield return new object[] { nameof(Config.ReaderContentMinimumWidth), 480, 480, 1200 };
@@ -179,7 +180,11 @@ public sealed class ReaderSettingsPersistenceTests
         draft.ReaderDateStyle = "Long";
         draft.ReaderSpoilers = "Always";
         draft.GalleryFitUpscaleLimited = true;
-        draft = ReaderSettingsEditorTests.CaptureDraft(host.Config, draft);
+        Config candidate = ReaderSettingsEditorTests.CaptureDraft(host.Config, draft);
+        // The deletion-mark limits are profile settings without a SettingsEditor row.
+        candidate.DeletionMarkLimit = draft.DeletionMarkLimit;
+        candidate.DeletionMarkFileLimitMiB = draft.DeletionMarkFileLimitMiB;
+        draft = candidate;
         string path = Path.Combine(directory.Path, "settings.json");
         byte[] saved = File.ReadAllBytes(path);
         File.Delete(path);
