@@ -72,7 +72,7 @@ internal sealed class ProfileCopyWindow : Window
         Random? random = null, DateOnly? today = null, string? version = null, string? mascotMode = null)
     {
         _isSplash = !modal;
-        _openLink = openLink ?? ExternalLauncher.OpenAsync;
+        _openLink = openLink ?? ExternalLauncher.OpenBrowserAsync;
         _random = random ?? Random.Shared;
         _today = today ?? DateOnly.FromDateTime(DateTime.Today);
         _version = string.IsNullOrWhiteSpace(version) ? StartupSplashPresentation.AppVersion() : version.Trim();
@@ -207,12 +207,6 @@ internal sealed class ProfileCopyWindow : Window
 
             _supportLink = BuildSplashLink("SplashSupportLink", AboutWindow.DonationUrl);
             _reportBugLink = BuildSplashLink("SplashReportBugLink", AboutWindow.ReportIssueUrl);
-            WrapPanel links = new()
-            {
-                ItemSpacing = WorkspaceMetrics.Space16,
-                Children = { _supportLink, _reportBugLink }
-            };
-
             StackPanel splashBody = new()
             {
                 Spacing = WorkspaceMetrics.Space12,
@@ -220,7 +214,8 @@ internal sealed class ProfileCopyWindow : Window
             };
 
             AutomationProperties.SetAutomationId(_linkError, "SplashLinkError");
-            Grid dialogFrame = DialogFrame.Build(null, DialogFrame.Body(splashBody), DialogFooter.Build(_cancel, status: links),
+            Grid dialogFrame = DialogFrame.Build(null, DialogFrame.Body(splashBody),
+                DialogFooter.Build(_cancel, leading: [_supportLink, _reportBugLink]),
                 errorStrip: DialogFrame.ErrorStrip(_linkError, maxHeight: null));
             framedContent = new Border
             {
@@ -441,6 +436,7 @@ internal sealed class ProfileCopyWindow : Window
             Name = name,
             Classes = { "link" },
             Tag = url,
+            Background = Brushes.Transparent,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(0, 2),

@@ -14,20 +14,51 @@ internal static class ExternalLauncher
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
         if (OperatingSystem.IsLinux() && Uri.TryCreate(target, UriKind.Absolute, out Uri? uri)
-            && uri.Scheme is "http" or "https")
-        {
-            string? browser = await TryGetDefaultBrowserAsync().ConfigureAwait(false);
-            string? executable = BrowserExecutable(browser);
-            if (executable != null && TryFindExecutable(executable) is { } path)
-            {
-                ProcessStartInfo browserInfo = NewLinuxStartInfo(path);
-                browserInfo.ArgumentList.Add("--new-window");
-                browserInfo.ArgumentList.Add(target);
-                await StartBrowserAsync(browserInfo).ConfigureAwait(false);
-                return;
-            }
-        }
+            && (uri.Scheme is "http" or "https")
+            && await TryOpenSelectedBrowserAsync(target).ConfigureAwait(false))
+            return;
         await StartAsync(CreateStartInfo(target)).ConfigureAwait(false);
+    }
+
+    internal static async Task OpenBrowserAsync(string target)
+    {
+        // Use the system's URL association first. The desktop opener can report failure after Process.Start succeeds.
+        ProcessStartInfo info = CreateStartInfo(target);
+        if (OperatingSystem.IsMacOS())
+        {
+            info = new ProcessStartInfo { FileName = "open", UseShellExecute = false, CreateNoWindow = true };
+            info.ArgumentList.Add(target);
+        }
+
+        try { await StartAsync(info).ConfigureAwait(false); }
+        catch (Exception desktopError) when (OperatingSystem.IsLinux() && IsLaunchFailure(desktopError))
+        {
+            try
+            {
+                if (await TryOpenSelectedBrowserAsync(target).ConfigureAwait(false)) return;
+            }
+            catch (Exception browserError) when (IsLaunchFailure(browserError))
+            {
+                throw new AggregateException("The desktop launcher and selected browser failed to open the link.", desktopError, browserError);
+            }
+            throw;
+        }
+    }
+
+    private static bool IsLaunchFailure(Exception error) =>
+        error is Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException;
+
+    private static async Task<bool> TryOpenSelectedBrowserAsync(string target)
+    {
+        string? browser = await TryGetDefaultBrowserAsync().ConfigureAwait(false);
+        string? executable = BrowserExecutable(browser);
+        if (executable == null || TryFindExecutable(executable) is not { } path) return false;
+
+        ProcessStartInfo info = NewLinuxStartInfo(path);
+        info.ArgumentList.Add("--new-window");
+        info.ArgumentList.Add(target);
+        await StartBrowserAsync(info).ConfigureAwait(false);
+        return true;
     }
 
     internal static ProcessStartInfo CreateStartInfo(string target)
@@ -156,7 +187,7 @@ internal static class ExternalLauncher
         if (process is null)
             throw new InvalidOperationException("The desktop launcher could not be started.");
 
-        // Starting xdg-open is not proof of successful handoff. In particular, a missing
+        // Starting a desktop opener is not proof of successful handoff. In particular, a missing
         // default application is reported by its exit code, not by Process.Start.
         // Await asynchronously and never terminate the user's browser/file manager.
         await process.WaitForExitAsync().ConfigureAwait(false);

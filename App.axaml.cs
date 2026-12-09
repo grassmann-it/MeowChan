@@ -245,6 +245,9 @@ public partial class App : Application
 #pragma warning disable CA2000 // SetMainWindow transfers ownership to the desktop lifetime.
         using (startup.Measure("shell-build")) main = new MainWindow(host);
 #pragma warning restore CA2000
+        // The splash still owns input here. Dispatch clicks queued during the synchronous shell build before showing the shell.
+        if (ReferenceEquals(desktop.MainWindow, progress))
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         SetMainWindow(desktop, main);
         EnableProfileActivation(desktop, main);
         if (allowStartInTray) main.PrepareStartInTray();
