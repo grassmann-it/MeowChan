@@ -1,7 +1,9 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Avalonia;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -403,8 +405,61 @@ public sealed class GalleryFilmstripFlagsTests : IDisposable
         Assert.Contains("candidate.GalleryFilmstripFlagFavorite = GalleryFilmstripFlagFavorite;", viewer);
         Assert.Contains("candidate.GalleryFilmstripFlagRating = GalleryFilmstripFlagRating;", viewer);
         Assert.Contains("candidate.GalleryFilmstripFlagUntagged = SelectedGalleryFilmstripFlagUntagged?.Value ?? _config.GalleryFilmstripFlagUntagged;", viewer);
-        Assert.Contains("nameof(SelectedGalleryFilmstripFlagUntagged)", Source("Desktop/Views/Settings/SettingsEditor.axaml.cs")); // a language refresh keeps the choice
+        Assert.Contains("public SettingsChoice? SelectedGalleryFilmstripFlagUntagged", viewer, StringComparison.Ordinal);
+        Assert.Contains("RefreshGalleryFilmstripFlagUntaggedChoices(SelectedGalleryFilmstripFlagUntagged?.Value ?? _config.GalleryFilmstripFlagUntagged);", viewer, StringComparison.Ordinal);
+        string editor = Source("Desktop/Views/Settings/SettingsEditor.axaml.cs");
+        Assert.Contains("bool rebindingChoice = _refreshingLanguageLabels &&", editor, StringComparison.Ordinal);
+        Assert.Contains("(typeof(T) == typeof(SettingsChoice) || typeof(T) == typeof(LanguageInfo));", editor, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void LanguageSwitchKeepsUntaggedChoiceAndCleanDraftState() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Config config = new() { GalleryFilmstripFlagUntagged = Config.GalleryFilmstripUntaggedAlways };
+        using SettingsEditor editor = new(config);
+        Dispatcher.UIThread.RunJobs();
+        FieldInfo draftRevisionField = typeof(SettingsEditor).GetField("_draftRevision", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        long initialRevision = (long)draftRevisionField.GetValue(editor)!;
+
+        string englishAlwaysLabel = Texts.T("settings.galleryFilmstripFlagUntagged.always");
+        string englishOffLabel = Texts.T("settings.galleryFilmstripFlagUntagged.off");
+        Assert.False(editor.HasUnsavedChanges);
+        Assert.Null(editor.BusyStatusMessage);
+        Assert.Equal(Config.GalleryFilmstripUntaggedAlways, editor.SelectedGalleryFilmstripFlagUntagged?.Value);
+        Assert.Equal(englishAlwaysLabel, editor.SelectedGalleryFilmstripFlagUntagged?.Label);
+
+        Texts.SetLanguage("de");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.NotEqual(englishAlwaysLabel, Texts.T("settings.galleryFilmstripFlagUntagged.always"));
+        Assert.Equal(Config.GalleryFilmstripUntaggedAlways, editor.SelectedGalleryFilmstripFlagUntagged?.Value);
+        Assert.Equal(Texts.T("settings.galleryFilmstripFlagUntagged.always"), editor.SelectedGalleryFilmstripFlagUntagged?.Label);
+        Assert.Equal(initialRevision, (long)draftRevisionField.GetValue(editor)!);
+        Assert.False(editor.HasUnsavedChanges);
+        Assert.Null(editor.BusyStatusMessage);
+        Assert.Equal(0, Assert.Single(editor.GroupStates(), group => group.Id == "settings.group.reading-media").Changed);
+
+        // A genuine edit after the language switch marks the draft dirty and survives another language change.
+        editor.SelectedGalleryFilmstripFlagUntagged = editor.GalleryFilmstripFlagUntaggedChoices
+            .Single(item => item.Value == Config.GalleryFilmstripUntaggedOff);
+        Dispatcher.UIThread.RunJobs();
+        long editedRevision = (long)draftRevisionField.GetValue(editor)!;
+        Assert.True(editedRevision > initialRevision);
+        Assert.True(editor.HasUnsavedChanges);
+        Assert.Equal(Texts.T("settings.unsaved"), editor.BusyStatusMessage);
+        Assert.Equal(1, Assert.Single(editor.GroupStates(), group => group.Id == "settings.group.reading-media").Changed);
+
+        Texts.SetLanguage("en");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(Config.GalleryFilmstripUntaggedOff, editor.SelectedGalleryFilmstripFlagUntagged?.Value);
+        Assert.Equal(englishOffLabel, editor.SelectedGalleryFilmstripFlagUntagged?.Label);
+        Assert.Equal(editedRevision, (long)draftRevisionField.GetValue(editor)!);
+        Assert.True(editor.HasUnsavedChanges);
+        Assert.Equal(Texts.T("settings.unsaved"), editor.BusyStatusMessage);
+        Assert.Equal(1, Assert.Single(editor.GroupStates(), group => group.Id == "settings.group.reading-media").Changed);
+    });
 
     [Fact]
     public void EveryTextOfTheThreeSettingsExistsInEnglishAndGermanAndTheChoicesDiffer()

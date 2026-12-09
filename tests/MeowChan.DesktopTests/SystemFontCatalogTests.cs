@@ -1,12 +1,16 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
 // TS-23b: installed-font catalog, "System font" resolution per platform (macOS Helvetica trap), only-the-primary-head rule,
 // lazy catalog loading and the texts of the three pickers in every language pack. Rendering is smoke/hardware evidence.
+[Collection("Localization")]
 public sealed class SystemFontCatalogTests
 {
     private static readonly string[] FontKeys =
@@ -211,9 +215,78 @@ public sealed class SystemFontCatalogTests
         string aliases = File.ReadAllText(Path("Desktop/Views/Settings/SettingsSearchAliases.cs"));
         foreach (string key in new[] { "UiFont", "ReadingFont", "MonoFont" })
             Assert.Contains($"[\"{key}\"]", aliases);
-        Assert.Contains("nameof(SelectedUiFont) or nameof(SelectedReadingFont) or nameof(SelectedMonoFont)",
-            File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.axaml.cs")));
+        string editor = File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.axaml.cs"));
+        Assert.Contains("bool rebindingChoice = _refreshingLanguageLabels &&", editor, StringComparison.Ordinal);
+        Assert.Contains("(typeof(T) == typeof(SettingsChoice) || typeof(T) == typeof(LanguageInfo));", editor, StringComparison.Ordinal);
+        string typography = File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.Typography.cs"));
+        Assert.Contains("public SettingsChoice? SelectedUiFont", typography, StringComparison.Ordinal);
+        Assert.Contains("public SettingsChoice? SelectedReadingFont", typography, StringComparison.Ordinal);
+        Assert.Contains("public SettingsChoice? SelectedMonoFont", typography, StringComparison.Ordinal);
+        Assert.Contains("_refreshingLanguageLabels = true;", typography, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void LanguageSwitchKeepsFontChoicesAndCleanDraftState() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Config config = new()
+        {
+            PersonalAppearance = new PersonalAppearance
+            {
+                UiFontFamily = SystemFontCatalog.SystemChoice,
+                ReadingFontFamily = "Draft Reading",
+                MonoFontFamily = null
+            }
+        };
+        using SettingsEditor editor = new(config);
+        Dispatcher.UIThread.RunJobs();
+        FieldInfo draftRevisionField = typeof(SettingsEditor).GetField("_draftRevision", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        long initialRevision = (long)draftRevisionField.GetValue(editor)!;
+
+        string englishSystemLabel = Texts.T("settings.font.system");
+        string englishDefaultLabel = Texts.T("settings.font.default");
+        Assert.False(editor.HasUnsavedChanges);
+        Assert.Null(editor.BusyStatusMessage);
+        Assert.Equal(SystemFontCatalog.SystemChoice, editor.SelectedUiFont?.Value);
+        Assert.Equal(englishSystemLabel, editor.SelectedUiFont?.Label);
+        Assert.Equal("Draft Reading", editor.SelectedReadingFont?.Value);
+        Assert.Equal(string.Empty, editor.SelectedMonoFont?.Value);
+        Assert.Equal(englishDefaultLabel, editor.SelectedMonoFont?.Label);
+
+        Texts.SetLanguage("de");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.NotEqual(englishSystemLabel, Texts.T("settings.font.system"));
+        Assert.NotEqual(englishDefaultLabel, Texts.T("settings.font.default"));
+        Assert.Equal(SystemFontCatalog.SystemChoice, editor.SelectedUiFont?.Value);
+        Assert.Equal(Texts.T("settings.font.system"), editor.SelectedUiFont?.Label);
+        Assert.Equal("Draft Reading", editor.SelectedReadingFont?.Value);
+        Assert.Equal(string.Empty, editor.SelectedMonoFont?.Value);
+        Assert.Equal(Texts.T("settings.font.default"), editor.SelectedMonoFont?.Label);
+        Assert.Equal(initialRevision, (long)draftRevisionField.GetValue(editor)!);
+        Assert.False(editor.HasUnsavedChanges);
+        Assert.Null(editor.BusyStatusMessage);
+        Assert.Equal(0, Assert.Single(editor.GroupStates(), group => group.Id == "settings.group.interface-more").Changed);
+
+        // A genuine edit after the language switch marks the draft dirty and survives another language change.
+        editor.SelectedMonoFont = editor.MonoFontChoices.Single(item => item.Value == SystemFontCatalog.SystemChoice);
+        Dispatcher.UIThread.RunJobs();
+        long editedRevision = (long)draftRevisionField.GetValue(editor)!;
+        Assert.True(editedRevision > initialRevision);
+        Assert.True(editor.HasUnsavedChanges);
+        Assert.Equal(Texts.T("settings.unsaved"), editor.BusyStatusMessage);
+
+        Texts.SetLanguage("en");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(SystemFontCatalog.SystemChoice, editor.SelectedUiFont?.Value);
+        Assert.Equal("Draft Reading", editor.SelectedReadingFont?.Value);
+        Assert.Equal(SystemFontCatalog.SystemChoice, editor.SelectedMonoFont?.Value);
+        Assert.Equal(englishSystemLabel, editor.SelectedMonoFont?.Label);
+        Assert.Equal(editedRevision, (long)draftRevisionField.GetValue(editor)!);
+        Assert.True(editor.HasUnsavedChanges);
+        Assert.Equal(Texts.T("settings.unsaved"), editor.BusyStatusMessage);
+    });
 
     [Fact]
     public void EveryPickerTextExistsInEnglishGermanAndAllTenPacks()
