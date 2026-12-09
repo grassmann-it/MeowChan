@@ -110,6 +110,11 @@ public sealed class DownloadsLayoutPolishTests
         Assert.Equal("Disabled", (string?)scroll.Attribute("HorizontalScrollBarVisibility"));
         Assert.Equal("Auto", (string?)scroll.Attribute("VerticalScrollBarVisibility"));
 
+        XElement layoutChoice = Assert.Single(scroll.Descendants(A + "ComboBox"),
+            e => (string?)e.Attribute(X + "Name") == "InspectorMediaLayoutChoice");
+        Assert.Equal("{Binding ElementName=InspectorMediaLayoutLabel}", (string?)layoutChoice.Attribute("AutomationProperties.LabeledBy"));
+        Assert.Equal("detail.mediaLayout", (string?)Named(scroll, "InspectorMediaLayoutLabel").Attribute("Tag"));
+
         string[] expectedInputs =
         [
             "InspectorPostCount", "InspectorTileCount", "InspectorTileSize", "InspectorTileMinimumEdge", "InspectorTileMaximumEdge",

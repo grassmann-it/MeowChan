@@ -56,28 +56,14 @@ public partial class MainWindow
             if (_inspectorVideoHoverTarget is { } target && ReferenceEquals(frame, target.Frame))
                 EndInspectorVideoHover();
         };
-        InspectorMediaLayoutToggle.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorTabs(); };
         InspectorStageRightHeight.Minimum = Config.InspectorStageRightHeightMinimum;
         InspectorStageRightHeight.Maximum = Config.InspectorStageRightHeightMaximum;
         InspectorStageBottomHeight.Minimum = Config.InspectorStageBottomHeightMinimum;
         InspectorStageBottomHeight.Maximum = Config.InspectorStageBottomHeightMaximum;
     }
 
-    private void OnInspectorMediaLayoutClick(object? sender, RoutedEventArgs e)
-    {
-        if (!InspectorMediaLayoutToggle.IsEffectivelyVisible || !InspectorMediaLayoutToggle.IsEnabled) return;
-        bool bottom = _downloadsDetailsAtBottom;
-        bool grid = InspectorUsesStage(_config, bottom, InspectorPreviewSlot.Bounds.Height);
-        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.SetInspectorGridPreference(bottom, grid)),
-            "inspector.media-layout");
-        _config.SetInspectorGridPreference(bottom, grid);
-        UpdateInspectorMediaLayout();
-    }
-
     private void LocalizeInspectorMediaStage()
     {
-        PresentInspectorMediaLayoutToggle(InspectorMediaLayoutToggle.IsChecked == true,
-            InspectorMediaLayoutToggle.IsEnabled);
         if (InspectorMediaStage is { } stage)
         {
             CommandBindings.Apply(stage.Open, "gallery.open", iconOnly: true);
@@ -87,41 +73,23 @@ public partial class MainWindow
         PresentInspectorMediaPosition();
     }
 
-    private void PresentInspectorMediaLayoutToggle(bool stage, bool fits)
-    {
-        InspectorMediaLayoutToggle.IsChecked = stage;
-        InspectorMediaLayoutToggle.IsEnabled = fits;
-        InspectorMediaLayoutIcon.Role = stage ? "image" : "grid";
-        InspectorMediaLayoutLabel.Text = Texts.T(stage ? "detail.stage" : "detail.grid");
-        string help = fits ? Texts.T(stage ? "detail.switchToGrid" : "detail.switchToStage")
-            : Texts.T("detail.stageNeedsHeight", _config.InspectorStageMinimumHeight(_downloadsDetailsAtBottom));
-        ToolTip.SetShowOnDisabled(InspectorMediaLayoutToggle, true);
-        ToolTip.SetTip(InspectorMediaLayoutToggle, help);
-        AutomationProperties.SetName(InspectorMediaLayoutToggle, Texts.T("detail.stage"));
-        AutomationProperties.SetHelpText(InspectorMediaLayoutToggle, help);
-        AutomationProperties.SetHelpText(InspectorMediaTab, !fits && InspectorMediaLayoutToggle.IsVisible ? help : null);
-    }
+    private string InspectorStageHeightHint =>
+        Texts.T("detail.stageNeedsHeight", _config.InspectorStageMinimumHeight(_downloadsDetailsAtBottom));
 
     private void UpdateInspectorMediaLayout()
     {
+        bool previewVisible = InspectorPreviewSlot.IsEffectivelyVisible && CanShowInspectorPreviews();
         bool tabVisible = ActiveInspectorTab == InspectorDetailTab.Media
-            && InspectorMediaBody.IsEffectivelyVisible && CanShowInspectorPreviews();
-        if (!tabVisible && !InspectorMediaLayoutToggle.IsVisible) return;
+            && InspectorMediaBody.IsEffectivelyVisible && previewVisible;
         bool bottom = _downloadsDetailsAtBottom;
         double height = InspectorPreviewSlot.Bounds.Height;
-        bool fits = tabVisible && InspectorStageFits(_config, bottom, height);
+        bool needsHeight = previewVisible && !_config.InspectorPrefersGrid(bottom) && !InspectorStageFits(_config, bottom, height);
+        AutomationProperties.SetHelpText(InspectorMediaTab, needsHeight ? InspectorStageHeightHint : null);
+        if (InspectorMediaSettings.Flyout?.IsOpen == true) RefreshInspectorMediaLayoutHint();
+        if (!tabVisible && !InspectorMediaStageHost.IsVisible && !InspectorMediaGrid.SelectOnTap) return;
         bool stage = tabVisible && InspectorUsesStage(_config, bottom, height);
         bool showStage = stage && InspectorMediaGrid.IsVisible && InspectorMediaGrid.ItemCount > 0;
         bool returnFocus = !showStage && InspectorMediaStageHost.IsKeyboardFocusWithin;
-        if (InspectorMediaLayoutToggle.IsFocused && !fits) FocusInspectorPreviewTabs();
-        if (InspectorMediaLayoutToggle.IsVisible != tabVisible)
-        {
-            InspectorMediaLayoutToggle.IsVisible = tabVisible;
-            InspectorMediaTab.Padding = tabVisible ? new Thickness(4, 3, 4, 1) : new Thickness(8, 3, 8, 1);
-            RefreshInspectorPreviewHeading();
-            ArrangeInspectorTabs();
-        }
-        PresentInspectorMediaLayoutToggle(stage, fits);
 
         double stripHeight = _config.InspectorTileSize + 24;
         var columns = InspectorMediaContent.ColumnDefinitions;

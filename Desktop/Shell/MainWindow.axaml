@@ -808,7 +808,7 @@
                         <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0"
                                 Background="{DynamicResource Workspace.Raised}"
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
-                            <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto,Auto" MinHeight="{DynamicResource Workspace.Size.Control}">
+                            <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto" MinHeight="{DynamicResource Workspace.Size.Control}">
                                 <!-- Equal segments: every visible tab gets the same share of the row. -->
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
                                             HorizontalAlignment="Stretch" SelectedIndex="0">
@@ -846,26 +846,12 @@
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorPostTabLabel" TextAlignment="Center" /></TabItem.Header>
                                     </TabItem>
                                     <TabItem x:Name="InspectorMediaTab">
-                                        <TabItem.Header>
-                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="2">
-                                                <controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" TextAlignment="Center" VerticalAlignment="Center" />
-                                                <TextBlock x:Name="InspectorMediaTabCount" Grid.Column="1" Classes="tnum" IsVisible="False"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
-                                            </Grid>
-                                        </TabItem.Header>
+                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" TextAlignment="Center" IsHitTestVisible="False" /></TabItem.Header>
                                     </TabItem>
                                 </TabControl>
                                 <Panel x:Name="InspectorTabStatistics" Grid.Column="1" Margin="8,0" />
                                 <Panel x:Name="InspectorTabProblemActions" Grid.Column="2" />
-                                <ToggleButton x:Name="InspectorMediaLayoutToggle" Grid.Column="3" Classes="subtle"
-                                              Padding="4,0" Margin="2,0" IsVisible="False"
-                                              AutomationProperties.AutomationId="InspectorMediaLayoutToggle" Click="OnInspectorMediaLayoutClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                        <controls:IconGlyph x:Name="InspectorMediaLayoutIcon" SlotSize="14" AutomationProperties.AccessibilityView="Raw" />
-                                        <TextBlock x:Name="InspectorMediaLayoutLabel" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <Button x:Name="InspectorMediaSettings" Grid.Column="4" Classes="ghost icon-square" VerticalAlignment="Top"
+                                <Button x:Name="InspectorMediaSettings" Grid.Column="3" Classes="ghost icon-square" VerticalAlignment="Top"
                                         Width="{DynamicResource Workspace.Size.IconFlyout}" Margin="2,0,4,0">
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
@@ -902,6 +888,10 @@
                                                         <desktop:SettingsNumberInput x:Name="InspectorPostCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostCountLabel}" />
                                                         <TextBlock x:Name="InspectorTileCountLabel" Classes="localized workspace-meta" Tag="detail.tileCount" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorTileCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileCountLabel}" />
+                                                        <TextBlock x:Name="InspectorMediaLayoutLabel" Classes="localized workspace-meta" Tag="detail.mediaLayout" TextWrapping="Wrap" />
+                                                        <ComboBox x:Name="InspectorMediaLayoutChoice" HorizontalAlignment="Stretch"
+                                                                  AutomationProperties.LabeledBy="{Binding ElementName=InspectorMediaLayoutLabel}" />
+                                                        <TextBlock x:Name="InspectorMediaLayoutHint" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
                                                         <TextBlock x:Name="InspectorStageRightHeightLabel" Classes="localized workspace-meta" Tag="detail.stageRightHeight" TextWrapping="Wrap" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorStageRightHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorStageRightHeightLabel}" />
                                                         <TextBlock x:Name="InspectorStageBottomHeightLabel" Classes="localized workspace-meta" Tag="detail.stageBottomHeight" TextWrapping="Wrap" />

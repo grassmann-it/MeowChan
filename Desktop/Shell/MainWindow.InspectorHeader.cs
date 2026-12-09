@@ -138,10 +138,8 @@ public partial class MainWindow
                 + InspectorTabStatistics.Margin.Left + InspectorTabStatistics.Margin.Right : 0;
             double retryWidth = InspectorTabProblemActions.IsVisible ? InspectorTabProblemActions.Bounds.Width : 0;
             double settingsWidth = InspectorMediaSettings.Bounds.Width + InspectorMediaSettings.Margin.Left + InspectorMediaSettings.Margin.Right;
-            double layoutWidth = InspectorMediaLayoutToggle.IsVisible
-                ? InspectorMediaLayoutToggle.Bounds.Width + InspectorMediaLayoutToggle.Margin.Left + InspectorMediaLayoutToggle.Margin.Right : 0;
             double room = width - InspectorPreviewHeader.Margin.Left - InspectorPreviewHeader.Margin.Right
-                - statsWidth - retryWidth - settingsWidth - layoutWidth;
+                - statsWidth - retryWidth - settingsWidth;
             segments = new GridLength(Math.Min(Math.Min(tabs * InspectorTabSegmentWidth, Math.Max(80, width / 2)), Math.Max(0, room)));
         }
         if (InspectorTabsLayout.ColumnDefinitions[0].Width != segments) InspectorTabsLayout.ColumnDefinitions[0].Width = segments;

@@ -861,15 +861,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         downloads.SelectInspectorTab("InspectorMediaTab");
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
         TextBlock notice = downloads.Find<TextBlock>("InspectorMediaNotice");
-        ToggleButton toggle = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
         TabItem tab = downloads.Find<TabItem>("InspectorMediaTab");
         await UntilAsync(downloads, () => media.ItemCount == 7 && window.InspectorMediaStage?.IsEffectivelyVisible == true,
             "all seven saved attachments in the stage strip");
         Assert.Equal(Texts.T("detail.mediaCount", "7"), AutomationProperties.GetName(tab));
         Assert.False(notice.IsEffectivelyVisible);
 
-        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await UntilAsync(downloads, () => toggle.IsChecked == false && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
+        await window.SessionHost.SaveViewPreferencesAsync(config => config.SetInspectorGridPreference(bottom: false, grid: true));
+        downloads.CallWindow("RefreshWorkspaceInspector");
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == false
+            && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
             "the full media grid");
         Assert.Equal(7, media.ItemCount);
         Assert.Equal(Texts.T("detail.mediaCount", "7"), AutomationProperties.GetName(tab));
@@ -883,6 +884,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         config.InspectorTileCount = 6;
+        config.SetInspectorGridPreference(bottom: false, grid: false);
     });
 
     [Theory]
@@ -893,9 +895,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
-        ToggleButton toggle = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
         TabItem problems = downloads.Find<TabItem>("InspectorProblemsTab");
-        await UntilAsync(downloads, () => toggle.IsEnabled && toggle.IsChecked == false && media.ItemCount == 6,
+        Grid slot = downloads.Find<Grid>("InspectorPreviewSlot");
+        Config config = downloads.WindowField<Config>("_config");
+        await UntilAsync(downloads, () => MainWindow.InspectorStageFits(config, bottom, slot.Bounds.Height)
+            && !media.SelectOnTap && media.ItemCount == 6 && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
             "the six images in the grid before the first stage layout");
         Assert.Null(window.InspectorMediaStage);
         media.SelectedIndex = -1;
@@ -904,7 +908,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
         DesktopThreadEntry entry = Assert.Single(window.SessionHost.Projection.View.Threads, item => item.WatchId == row.WatchId);
         row.UpdateSnapshot(entry with { Snapshot = entry.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") } });
-        downloads.WindowField<Config>("_config").SetInspectorGridPreference(bottom, grid: false);
+        config.SetInspectorGridPreference(bottom, grid: false);
         downloads.CallWindow("RefreshWorkspaceInspector");
 
         ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
@@ -928,10 +932,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => stage.IsEffectivelyVisible && stage.Shown != null, "the picture after returning from Problems");
         Assert.Equal(selectedKey, stage.DescribedMediumKey);
 
-        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        config.SetInspectorGridPreference(bottom, grid: true);
+        downloads.CallWindow("RefreshWorkspaceInspector");
         await UntilAsync(downloads, () => !stage.IsEffectivelyVisible && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
             "the grid after leaving the stage");
-        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        config.SetInspectorGridPreference(bottom, grid: false);
+        downloads.CallWindow("RefreshWorkspaceInspector");
         await UntilAsync(downloads, () => stage.IsEffectivelyVisible && stage.Shown != null
             && media.GetVisualDescendants().OfType<VirtualizingStackPanel>().Any(panel => panel.Orientation == Orientation.Horizontal),
             "the picture and filmstrip after returning to the stage");
@@ -953,36 +959,75 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task MediaLayoutTogglePersistsSeparatelyForRightAndBottom() => RunAsync(async (window, downloads, _) =>
+    public Task MediaLayoutFlyoutSavesBothPlacementsAndRestoresTheChoiceOnReopen() => RunAsync(async (window, downloads, _) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
-        ToggleButton toggle = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
-        await UntilAsync(downloads, () => toggle.IsChecked == true && toggle.IsEnabled, "default stage on the right");
-        Assert.True(toggle.Focus());
-        Press(window, Key.Space);
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        Button settings = downloads.Find<Button>("InspectorMediaSettings");
+        Flyout flyout = Assert.IsType<Flyout>(settings.Flyout);
+        ComboBox choice = downloads.Find<ComboBox>("InspectorMediaLayoutChoice");
+        Button apply = downloads.Find<Button>("InspectorMediaApply");
+        TextBlock hint = downloads.Find<TextBlock>("InspectorMediaLayoutHint");
         string profile = window.SessionHost.ProfileDirectory;
-        await UntilAsync(downloads, () => toggle.IsChecked == false && Config.LoadConfig(profile).InspectorPreferGridRight,
-            "the persisted right-side grid");
-        Assert.False(Config.LoadConfig(profile).InspectorPreferGridBottom);
+        await UntilAsync(downloads, () => media.ItemCount == 6 && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
+            "the grid on the right");
+        Assert.Null(window.InspectorMediaStage);
 
-        await window.SessionHost.SaveViewPreferencesAsync(config =>
+        void OpenSettings(int expectedSelection)
         {
-            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
-            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
-        });
+            flyout.ShowAt(settings);
+            downloads.Layout();
+            PopupContentAssertions.Rendered(flyout.Popup, "Downloads inspector settings");
+            Assert.Equal(new[] { Texts.T("detail.grid"), Texts.T("detail.stage") }, choice.Items.OfType<string>());
+            Assert.Equal(expectedSelection, choice.SelectedIndex);
+            TextBlock label = downloads.Find<TextBlock>("InspectorMediaLayoutLabel");
+            Assert.Same(label, AutomationProperties.GetLabeledBy(choice));
+            Assert.Equal(Texts.T("detail.mediaLayout"), label.Text);
+            Assert.False(hint.IsVisible);
+        }
+
+        void AssertSaved(bool grid)
+        {
+            Config saved = Config.LoadConfig(profile);
+            Assert.Equal(grid, saved.InspectorPreferGridRight);
+            Assert.Equal(grid, saved.InspectorPreferGridBottom);
+        }
+
+        OpenSettings(expectedSelection: 0);
+        Assert.True(choice.Focus(NavigationMethod.Tab));
+        choice.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+        Assert.Equal(1, choice.SelectedIndex);
+        Assert.Null(window.InspectorMediaStage);
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(downloads, () => !flyout.IsOpen && settings.IsFocused
+            && window.InspectorMediaStage?.IsEffectivelyVisible == true, "the saved stage and focus on settings");
+        AssertSaved(grid: false);
+
+        await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom);
         downloads.CallWindow("UpdateWorkspaceLayout");
-        await UntilAsync(downloads, () => toggle.IsChecked == true && toggle.IsEnabled
-            && window.InspectorMediaStage?.IsEffectivelyVisible == true, "the default stage in the bottom dock");
-        Assert.True(toggle.Focus());
-        Press(window, Key.Space);
-        await UntilAsync(downloads, () => toggle.IsChecked == false && Config.LoadConfig(profile).InspectorPreferGridBottom,
-            "the persisted grid in the bottom dock");
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true && Grid.GetColumn(media) == 1,
+            "the same stage preference in the bottom dock");
+        OpenSettings(expectedSelection: 1);
+        choice.SelectedIndex = 0;
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(downloads, () => !flyout.IsOpen && settings.IsFocused && window.InspectorMediaStage?.IsEffectivelyVisible == false
+            && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(), "the saved grid and focus on settings");
+        AssertSaved(grid: true);
+
         await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
         downloads.CallWindow("UpdateWorkspaceLayout");
-        await UntilAsync(downloads, () => toggle.IsEffectivelyVisible && toggle.IsEnabled && toggle.IsChecked == false,
-            "the remembered grid on the right");
-    }, configure: config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+        await UntilAsync(downloads, () => settings.IsEffectivelyVisible && media.IsEffectivelyVisible
+            && downloads.Find<Grid>("WorkspaceContentGrid").IsVisualAncestorOf(media) && !media.SelectOnTap,
+            "the same grid preference back on the right");
+        OpenSettings(expectedSelection: 0);
+        flyout.Hide();
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.SetInspectorGridPreference(bottom: false, grid: true);
+    });
 
     [Fact]
     public Task MediaStageClickSelectsAndArrowsAndEnterOpenTheSameGalleryPosition() => RunAsync(async (window, downloads, _) =>
@@ -1028,7 +1073,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         window.MouseUp(picture, MouseButton.Left);
         await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == doubleClicked.EntryKey,
             "the gallery at the clicked stage picture");
-    }, configure: config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.SetInspectorGridPreference(bottom: false, grid: false);
+    });
 
     [Fact]
     public Task MediaStageAutoplaysTheSavedVideoMutedWithoutTransport() => RunAsync(async (window, downloads, _) =>
@@ -1052,6 +1101,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }, videoOnNewestPost: true, configure: config =>
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.SetInspectorGridPreference(bottom: false, grid: false);
         config.VideoStartMuted = false;
         config.ReaderSidebarVideoStartMuted = false;
     });
@@ -1109,15 +1159,29 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
             await UntilAsync(downloads, () => media.ItemCount == 7 && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
                 "all seven tiles in the compact grid");
-            ToggleButton layout = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
-            Assert.True(layout.IsEffectivelyVisible);
-            Assert.False(layout.IsEnabled);
-            Assert.NotNull(ToolTip.GetTip(layout));
+            string heightHint = Texts.T("detail.stageNeedsHeight", Config.InspectorStageBottomHeightDefault);
+            TabItem tab = downloads.Find<TabItem>("InspectorMediaTab");
+            Assert.Equal(heightHint, AutomationProperties.GetHelpText(tab));
+            Assert.Null(window.InspectorMediaStage);
             Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetHorizontalScrollBarVisibility(media));
             Assert.False(downloads.Find<TextBlock>("InspectorMediaNotice").IsEffectivelyVisible);
             Button settings = downloads.Find<Button>("InspectorMediaSettings");
             Assert.True(settings.IsEffectivelyVisible);
             Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(settings));
+            Flyout flyout = Assert.IsType<Flyout>(settings.Flyout);
+            flyout.ShowAt(settings);
+            downloads.Layout();
+            ComboBox choice = downloads.Find<ComboBox>("InspectorMediaLayoutChoice");
+            TextBlock hint = downloads.Find<TextBlock>("InspectorMediaLayoutHint");
+            Assert.Equal(1, choice.SelectedIndex);
+            Assert.True(hint.IsVisible);
+            Assert.Equal(heightHint, hint.Text);
+            choice.SelectedIndex = 0;
+            Assert.False(hint.IsVisible);
+            Assert.Equal(heightHint, AutomationProperties.GetHelpText(tab));
+            choice.SelectedIndex = 1;
+            Assert.True(hint.IsVisible);
+            flyout.Hide();
             media.SelectedIndex = 6;
             Button collapse = downloads.Find<Button>("DownloadsDetailsCollapse");
             collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1130,6 +1194,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
             config.DownloadsDetailsDockSize = DetailsDockSize.Compact;
             config.InspectorTileCount = 6;
+            config.SetInspectorGridPreference(bottom: true, grid: false);
         });
 
     [Theory]

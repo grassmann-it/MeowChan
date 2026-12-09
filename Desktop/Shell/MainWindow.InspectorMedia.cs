@@ -66,7 +66,8 @@ public partial class MainWindow
         InitializeInspectorProblems();
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
-        InspectorMediaTab.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorMediaTabLabel(); };
+        InspectorMediaTab.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorPreviewHeading(); };
+        InspectorMediaLayoutChoice.SelectionChanged += (_, _) => RefreshInspectorMediaLayoutHint();
         ThumbnailViewport.TrackWindow(WorkspaceBody, visible =>
         {
             if (_inspectorPreviewVisible == visible) return;
@@ -191,25 +192,11 @@ public partial class MainWindow
         string? count = mediaCount is int total ? FormatInspectorCount(total) : null;
         string tabName = count == null ? mediaLabel
             : Texts.T(watcher ? "downloads.watcher.findingsCount" : "detail.mediaCount", count);
-        bool separateCount = !watcher && InspectorMediaLayoutToggle.IsVisible && count != null;
-        InspectorMediaTabLabel.Text = separateCount ? mediaLabel : tabName;
-        InspectorMediaTabCount.IsVisible = separateCount;
-        InspectorMediaTabCount.Text = count;
-        ArrangeInspectorMediaTabLabel();
+        double width = InspectorMediaTab.Bounds.Width - InspectorMediaTab.Padding.Left - InspectorMediaTab.Padding.Right;
+        InspectorMediaTabLabel.Text = !watcher && count != null && width > 0
+            && MeasureInspectorHeaderText(tabName, InspectorMediaTabLabel) > width ? mediaLabel : tabName;
         AutomationProperties.SetName(InspectorMediaTab, tabName);
         ToolTip.SetTip(InspectorMediaTab, tabName);
-    }
-
-    private void ArrangeInspectorMediaTabLabel()
-    {
-        double width = InspectorMediaTab.Bounds.Width - InspectorMediaTab.Padding.Left - InspectorMediaTab.Padding.Right;
-        bool stack = InspectorMediaTabCount.IsVisible && width > 0
-            && MeasureInspectorHeaderText(InspectorMediaTabLabel.Text ?? string.Empty, InspectorMediaTabLabel)
-                + MeasureInspectorHeaderText(InspectorMediaTabCount.Text ?? string.Empty, InspectorMediaTabCount) + 2 > width;
-        Grid.SetRow(InspectorMediaTabCount, stack ? 1 : 0);
-        Grid.SetColumn(InspectorMediaTabCount, stack ? 0 : 1);
-        Grid.SetColumnSpan(InspectorMediaTabLabel, stack ? 2 : 1);
-        Grid.SetColumnSpan(InspectorMediaTabCount, stack ? 2 : 1);
     }
 
     private InspectorDetailTab? _inspectorSessionTab;
@@ -452,6 +439,10 @@ public partial class MainWindow
         InspectorPostCountLabel.Text = Texts.T("detail.postLimit");
         InspectorPostCount.Value = _config.InspectorPostLimit;
         InspectorTileCountLabel.Text = Texts.T("detail.tileCount");
+        InspectorMediaLayoutLabel.Text = Texts.T("detail.mediaLayout");
+        InspectorMediaLayoutChoice.ItemsSource = new[] { Texts.T("detail.grid"), Texts.T("detail.stage") };
+        InspectorMediaLayoutChoice.SelectedIndex = _config.InspectorPrefersGrid(_downloadsDetailsAtBottom) ? 0 : 1;
+        RefreshInspectorMediaLayoutHint();
         InspectorStageRightHeightLabel.Text = Texts.T("detail.stageRightHeight");
         InspectorStageRightHeight.Value = _config.InspectorStageRightHeight;
         InspectorStageBottomHeightLabel.Text = Texts.T("detail.stageBottomHeight");
@@ -476,6 +467,14 @@ public partial class MainWindow
         InspectorReplyRefs.Value = _config.InspectorReplyRefs;
     }
 
+    private void RefreshInspectorMediaLayoutHint()
+    {
+        bool needsHeight = InspectorMediaLayoutChoice.SelectedIndex == 1
+            && !InspectorStageFits(_config, _downloadsDetailsAtBottom, InspectorPreviewSlot.Bounds.Height);
+        InspectorMediaLayoutHint.IsVisible = needsHeight;
+        InspectorMediaLayoutHint.Text = needsHeight ? InspectorStageHeightHint : string.Empty;
+    }
+
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() =>
         {
@@ -496,6 +495,7 @@ public partial class MainWindow
     {
         if (InspectorStartupTabChoice.SelectedIndex is < 0 or > 3 || InspectorPreviewPlacementChoice.SelectedIndex is < 0 or > 2
             || InspectorSplitModeChoice.SelectedIndex is < 0 or > 2 || InspectorSplitShare.Value is not decimal splitShare
+            || InspectorMediaLayoutChoice.SelectedIndex is < 0 or > 1
             || splitShare != decimal.Truncate(splitShare) || InspectorExcerptLinesInput.Value is not decimal excerptLines
             || excerptLines != decimal.Truncate(excerptLines) || InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
             || InspectorStageRightHeight.Value is not decimal stageRight || stageRight != decimal.Truncate(stageRight)
@@ -519,6 +519,7 @@ public partial class MainWindow
         DetailsDockSize dockSize = (DetailsDockSize)InspectorDockSizeChoice.SelectedIndex;
         bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
+        bool grid = InspectorMediaLayoutChoice.SelectedIndex == 0;
         ThreadPreviewPlacement oldPlacement = _config.ThreadPreviewPlacement;
         ThreadPreviewPlacement placement = (ThreadPreviewPlacement)InspectorPreviewPlacementChoice.SelectedIndex;
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
@@ -551,6 +552,7 @@ public partial class MainWindow
                 config.InspectorExcerptLines = (int)excerptLines;
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
+                config.InspectorPreferGridRight = config.InspectorPreferGridBottom = grid;
                 config.InspectorStageRightHeight = (int)stageRight;
                 config.InspectorStageBottomHeight = (int)stageBottom;
                 config.InspectorTileSize = (int)size;
