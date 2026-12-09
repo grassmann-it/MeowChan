@@ -106,7 +106,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 };
             }
 
-            BooruComponentDispatcher.RecordPhase("creating legacy Booru results fixture");
+            BooruComponentDispatcher.Checkpoint("creating legacy Booru results fixture");
             using (Fixture fallback = new(grid: false))
             {
                 foreach (BooruPostView post in posts.Take(40)) fallback.Queue.States[post.PostId] = BooruLocalState.Loaded;
@@ -124,7 +124,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 Assert.True(Item(menu, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
             }
 
-            BooruComponentDispatcher.RecordPhase("creating production Booru results fixture");
+            BooruComponentDispatcher.Checkpoint("creating production Booru results fixture");
             using Fixture production = new(grid: false, queue: port, content: content);
             SetHosts(production);
             production.RestoreResults(posts);
@@ -173,7 +173,11 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             Assert.Empty(production.LocallyOpened);
             Assert.Equal(0, similarityInvocations);
         }
-        finally { BooruComponentDispatcher.Wait(downloads.DisposeAsync().AsTask()); }
+        finally
+        {
+            BooruComponentDispatcher.RecordPhase("disposing Booru result download queue");
+            BooruComponentDispatcher.Wait(downloads.DisposeAsync().AsTask());
+        }
     }, timeout: TimeSpan.FromMinutes(2));
 
     private static long Reads(BooruCatalogStore catalog)
@@ -185,31 +189,38 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     private void MeasureWatcherCommits(Fixture fixture, BooruCatalogStore catalog, DateTimeOffset now, int firstId, string label)
     {
         double[] gaps = new double[20];
+        CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
         for (int index = 0; index < gaps.Length; index++)
         {
+            string sample = $"watcher sample {index + 1}/{gaps.Length} ({label})";
+            BooruComponentDispatcher.Checkpoint($"staging {sample}");
             BooruCatalogPageBatch batch = catalog.BeginPageBatch();
             catalog.RecordObservation(BooruClaimMapper.Map(BooruUiFixtures.Post((firstId + index).ToString()).Post),
                 now, BooruFindingKind.Watcher, "watcher", "cat", batch: batch);
-            using ManualResetEventSlim committing = new();
+            TaskCompletionSource committing = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using ManualResetEventSlim renderStarted = new();
             catalog.BeforeAdmittedMutationForTests = _ =>
             {
-                committing.Set();
-                Assert.True(renderStarted.Wait(TimeSpan.FromSeconds(5)));
+                committing.SetResult();
+                Assert.True(renderStarted.Wait(TimeSpan.FromSeconds(5), cancellation));
             };
-            Task<bool> commit = Task.Run(() => catalog.CommitPageBatch(batch, admission: null));
+            Task<bool> commit = Task.Run(() => catalog.CommitPageBatch(batch, admission: null, cancellationToken: cancellation), cancellation);
             BooruComponentDispatcher.RunWithCleanup(() =>
             {
-                Assert.True(committing.Wait(TimeSpan.FromSeconds(5), BooruComponentDispatcher.Cancellation));
+                BooruComponentDispatcher.Checkpoint($"waiting for the catalog writer for {sample}");
+                BooruComponentDispatcher.Wait(committing.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation), "catalog writer admission");
+                BooruComponentDispatcher.Checkpoint($"changing tile size for {sample}");
                 long started = Stopwatch.GetTimestamp();
                 renderStarted.Set();
                 Assert.True(fixture.View.ChooseTileSize(index % 2 == 0 ? MediaTileSize.Large : MediaTileSize.Small));
-                fixture.Settle();
+                fixture.Settle(sample);
                 gaps[index] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             }, () =>
             {
+                BooruComponentDispatcher.RecordPhase($"joining the catalog writer for {sample}");
                 renderStarted.Set();
                 try { Assert.True(BooruComponentDispatcher.Wait(commit)); }
+                catch (OperationCanceledException) when (commit.IsCanceled && cancellation.IsCancellationRequested) { }
                 finally { catalog.BeforeAdmittedMutationForTests = null; }
             });
         }
@@ -655,22 +666,12 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     private static void Run(Action test, TimeSpan? timeout = null) => BooruComponentDispatcher.Run(() =>
     {
         IDisposable platform = BooruReviewTestPlatform.Enter();
-        Exception? failure = null;
-        try { test(); }
-        catch (Exception error)
-        {
-            failure = error;
-            throw;
-        }
-        finally
-        {
-            try { platform.Dispose(); }
-            catch (Exception cleanupError) when (failure != null) { throw new AggregateException(failure, cleanupError); }
-        }
+        BooruComponentDispatcher.RunWithCleanup(test, platform.Dispose);
     }, timeout: timeout);
 
     private sealed class Fixture : IDisposable
     {
+        private static readonly Size WindowSize = new(780, 620);
         private readonly BooruPage? _page;
         internal BooruUiHarness Harness { get; } = new();
         internal QueuePort Queue { get; } = new();
@@ -681,33 +682,41 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         internal Fixture(bool separate = false, int perPage = 3, bool grid = true,
             IBooruQueuePort? queue = null, BooruWorkspaceContent? content = null)
         {
+            BooruComponentDispatcher.Checkpoint("constructing Booru result controls");
             Harness.Serve(pages: 1, perPage: perPage);
             BooruWorkbenchServices services = new(Harness.Search, queue ?? Queue, Harness.Watchers, Harness.Previews,
                 Harness.Clock, Harness.Links.Actions) { Content = content };
-            if (separate)
+            Window = separate ? new BooruWorkbenchWindow(services) : new Window { Width = WindowSize.Width, Height = WindowSize.Height };
+            try
             {
-                BooruWorkbenchWindow workbench = new(services);
-                Window = workbench;
+                if (!separate)
+                {
+                    _page = new BooruPage(services);
+                    Window.Content = _page;
+                }
+                Window.RequestedThemeVariant = ThemeVariant.Dark;
+                Window.LayoutUpdated += CheckLayoutDeadline;
+                BooruComponentDispatcher.Checkpoint("showing the Booru result window");
                 Window.Show();
-                View = Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
+                View = _page?.View ?? Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
+                BooruComponentDispatcher.Checkpoint("activating and sizing the Booru result window");
+                Window.Activate();
+                Window.PlatformImpl!.Resize(WindowSize, WindowResizeReason.User);
+                if (grid) View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large);
+                Settle("initial Booru result window");
             }
-            else
+            catch (Exception setupError)
             {
-                _page = new BooruPage(services);
-                View = _page.View;
-                Window = new Window { Content = _page };
-                Window.Show();
+                try { Dispose(); }
+                catch (Exception cleanupError) { throw new AggregateException(setupError, cleanupError); }
+                throw;
             }
-            Window.RequestedThemeVariant = ThemeVariant.Dark;
-            Window.Activate();
-            Window.PlatformImpl!.Resize(new Size(780, 620), Avalonia.Controls.WindowResizeReason.User);
-            if (grid) View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large);
-            Settle();
         }
 
         internal void RestoreResults(BooruPostView[] posts)
         {
             // Exercise 100 card renders in one sample while leaving the provider page limit in force.
+            BooruComponentDispatcher.Checkpoint("restoring Booru result cards");
             BooruSearchModel search = View.Model.Search;
             search.Restore(search.View with
             {
@@ -744,18 +753,32 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             Settle();
         }
 
-        internal void Settle()
+        internal void Settle(string operation = "Booru results")
         {
+            BooruComponentDispatcher.Checkpoint($"draining input and render jobs for {operation}");
             BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
+            BooruComponentDispatcher.Checkpoint($"laying out {operation}");
             Window.UpdateLayout();
+            BooruComponentDispatcher.Checkpoint($"draining follow-up jobs for {operation}");
             BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
+            BooruComponentDispatcher.Checkpoint($"laying out follow-up changes for {operation}");
             Window.UpdateLayout();
+            BooruComponentDispatcher.Checkpoint($"finished laying out {operation}");
         }
+
+        // A render job can perform several layout passes before RunJobs checks its token again.
+        private static void CheckLayoutDeadline(object? sender, EventArgs e) => BooruComponentDispatcher.CheckDeadline();
 
         public void Dispose()
         {
+            Window.LayoutUpdated -= CheckLayoutDeadline;
+            BooruComponentDispatcher.RecordPhase("disposing the Booru result page");
             try { _page?.Dispose(); }
-            finally { if (Window.PlatformImpl != null) Window.Close(); }
+            finally
+            {
+                BooruComponentDispatcher.RecordPhase("closing the Booru result window");
+                if (Window.PlatformImpl != null) Window.Close();
+            }
         }
     }
 

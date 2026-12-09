@@ -51,6 +51,15 @@ internal static class BooruComponentDispatcher
 
     internal static void RecordPhase(string phase) => _current?.Record(phase);
 
+    internal static void CheckDeadline() => Current.CheckDeadline();
+
+    internal static void Checkpoint(string phase)
+    {
+        Owner owner = Current;
+        owner.Record(phase);
+        owner.CheckDeadline(phase);
+    }
+
     // Keep an assertion visible in the TRX even when ownership cleanup also fails.
     internal static void RunWithCleanup(Action run, Action cleanup)
     {
@@ -115,7 +124,8 @@ internal static class BooruComponentDispatcher
         Owner fixture = Current;
         DispatcherFrame frame = new();
         using CancellationTokenRegistration stop = fixture.CleanupDeadline.Register(() => frame.Continue = false);
-        task.ConfigureAwait(false).GetAwaiter().OnCompleted(() => frame.Continue = false);
+        _ = task.ContinueWith(_ => { frame.Continue = false; }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         fixture.Pump(owner, frame, task, work);
     }
 
