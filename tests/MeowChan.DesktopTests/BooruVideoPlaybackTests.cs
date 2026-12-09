@@ -395,6 +395,35 @@ public sealed class BooruVideoPlaybackTests
     }
 
     [Fact]
+    public async Task PopoutReturnsFocusToThePictureAndSpacePausesPlaybackWhenPrivacyIsDisabled()
+    {
+        using DanbooruStub stub = new();
+        DanbooruStubPost gif = stub.Add(new(1003, OriginalVideo: Fixture("booru-finite-loop.gif"), VideoExtension: "gif"));
+        stub.Publish("cat", gif.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(false);
+            BooruWorkspaceContent content = view.Model.Search.PreviewContent!;
+            content.SetPreviewPrivacy(true);
+            await Search(view);
+            var (popup, picture) = OpenPopout(view, window, gif.PostId);
+            var preview = Assert.Single(popup.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.True(preview.Focus(NavigationMethod.Tab));
+            Assert.Same(preview, popup.FocusManager?.GetFocusedElement());
+
+            content.SetPreviewPrivacy(false);
+            Assert.False(preview.Focusable);
+            Assert.Same(picture, popup.FocusManager?.GetFocusedElement());
+            await BooruTestSupport.WaitAsync(() => picture.IsBooruPlaybackReady, "playback after disabling privacy");
+            Assert.True(picture.GifEvidence is { UserPaused: false });
+
+            popup.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            popup.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            await BooruTestSupport.WaitAsync(() => picture.GifEvidence is { UserPaused: true }, "Space to pause the focused picture");
+        });
+    }
+
+    [Fact]
     public async Task SafeOnlyDoesNotStartAnExplicitVideo()
     {
         byte[] webm = Fixture("gallery-playback-vp8.webm");

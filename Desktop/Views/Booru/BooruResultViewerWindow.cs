@@ -453,8 +453,10 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             return;
         }
         if (_ended) return;
+        bool returnFocus = _presentation.IsFocused;
         _presentation.SetTreatment(_presentation.Treatment, resetReveal: true);
         Refresh();
+        if (returnFocus && !_presentation.Focusable) _viewer.Focus(NavigationMethod.Tab);
     }
 
     private void WithdrawPicture(bool afterPlayback = false)
