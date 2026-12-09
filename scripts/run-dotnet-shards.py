@@ -32,13 +32,15 @@ SPEC = importlib.util.spec_from_file_location("offline_diagnostics", Path(__file
 diagnostics = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(diagnostics)
 
+PLUGIN_RUNTIME_PROJECT = "tests/MeowChan.PluginRuntime.Tests/MeowChan.PluginRuntime.Tests.csproj"
+
 # Keep every solution test project in exactly one group.  The two largest
 # process-heavy assemblies remain alone; the smaller assemblies share workers
 # but are still executed sequentially within their shard.
 SHARDS: Mapping[str, tuple[str, ...]] = {
     "shard-01": ("tests/MeowChan.Tests/MeowChan.Tests.csproj",),
     "shard-02": ("tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj",),
-    "shard-03": ("tests/MeowChan.PluginRuntime.Tests/MeowChan.PluginRuntime.Tests.csproj",),
+    "shard-03": (PLUGIN_RUNTIME_PROJECT,),
     "shard-04": ("tests/MeowChan.PluginFilters.Tests/MeowChan.PluginFilters.Tests.csproj",),
     "shard-05": ("tests/MeowChan.SourceAdapter.Tests/MeowChan.SourceAdapter.Tests.csproj",),
     "shard-06": (
@@ -475,6 +477,38 @@ def _error_project(
     )
 
 
+def _run_prebuilt_project(project: str, *, repo_root: Path, **options) -> ProjectResult:
+    if project == PLUGIN_RUNTIME_PROJECT:
+        # Match the portable Release layout and worker/fixture SDK copies used by BuiltTestBinaries.
+        sdk_output = Path("bin/Release/net10.0/MeowChan.PluginSdk.dll")
+        test_sdk = repo_root / Path(project).parent / sdk_output
+        repair = f"Rebuild '{project}' and its dependencies together in portable Release."
+        sdk_paths = [test_sdk] + [repo_root / directory / sdk_output for directory in (
+            "MeowChan.PluginWorker",
+            "plugins/Official/Danbooru",
+            "plugins/Official/FourChan",
+            "tests/MeowChan.PluginRuntime.Fixture",
+            "tests/PluginReauthorizationProbe",
+            "tests/PluginReauthorizationFixture",
+        )]
+        expected = None
+        for sdk in sdk_paths:
+            try:
+                if not sdk.is_file():
+                    raise RuntimeError(f"Expected a portable Release SDK file at '{sdk}'. {repair}")
+                contents = sdk.read_bytes()
+            except OSError as exc:
+                raise RuntimeError(f"Cannot read required portable Release SDK: {exc}. {repair}") from exc
+            if expected is None:
+                expected = contents
+            elif contents != expected:
+                raise RuntimeError(
+                    f"Stale or mixed portable Release SDK: '{test_sdk}' differs from '{sdk}'. {repair}"
+                )
+
+    return run_project(project, repo_root=repo_root, **options)
+
+
 def run_shard(
     shard: str,
     projects: Iterable[str],
@@ -485,7 +519,7 @@ def run_shard(
     shard_timeout_seconds: float,
     project_timeout_seconds: float,
     cleanup_grace_seconds: float,
-    project_runner: Callable[..., ProjectResult] = run_project,
+    project_runner: Callable[..., ProjectResult] = _run_prebuilt_project,
     is_windows: bool | None = None,
 ) -> ShardResult:
     """Run projects sequentially, bounded by both project and shard deadlines."""
