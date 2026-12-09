@@ -92,7 +92,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private string? _previewKind;
     private Control? _openPlaybackIcon;
     private readonly StackPanel _videoTransport = new();
-    private readonly DockPanel _previewFrame = new();
+    private readonly DockPanel _previewFrame = new() { Background = Brushes.Transparent };
     private BooruInlinePlayback? _playback;
     private bool _playbackSuspended;
     private readonly TextBlock _placeholder = new()
@@ -310,7 +310,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _playbackPicture.Children.Add(_image);
         _presentation = new(_playbackPicture, () => _target is { } target && AllowsMedia?.Invoke(target.Post) != false
             && Treatment?.Invoke(target.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge,
-            pointerHost: _previewInteraction);
+            pointerHost: _previewFrame);
         _gif = new(_image, () => _presentation.IsPictureExposed && !_playbackSuspended);
         _presentation.PictureExposureChanged += RefreshPlayback;
         _openGallerySurface.IsVisible = false;

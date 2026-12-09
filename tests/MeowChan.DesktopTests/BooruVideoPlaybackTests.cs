@@ -99,6 +99,48 @@ public sealed class BooruVideoPlaybackTests
     }
 
     [Fact]
+    public async Task PrivateDetailsVideoStaysRevealedWhenThePointerMovesOntoItsTransport()
+    {
+        byte[] webm = Fixture("gallery-playback-vp8.webm");
+        using DanbooruStub stub = new();
+        DanbooruStubPost video = stub.Add(new(1003, OriginalVideo: webm, SampleVideo: webm));
+        stub.Publish("cat", video.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(true);
+            view.SetResultView(BooruResultView.Grid, save: false);
+            view.Model.Search.PreviewContent!.SetPreviewPrivacy(true);
+            var started = Started(Details(view));
+            await Search(view);
+            ContextGestures.Settle(window);
+            var preview = Assert.Single(view.MediaSidebarForTests.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.False(preview.IsPictureExposed);
+            Point center = CenterInWindow(preview);
+            window.MouseMove(center);
+            window.MouseMove(center + new Point(1, 0));
+            var (player, _) = await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            ContextGestures.Settle(window);
+
+            Point transport = CenterInWindow(player.TransportControl);
+            Assert.True(transport.Y > CenterInWindow(preview).Y + preview.Bounds.Height / 2);
+            window.MouseMove(transport);
+            ContextGestures.Settle(window);
+            Assert.True(preview.IsPictureExposed);
+            Assert.True(player.TransportControl.IsEffectivelyVisible);
+
+            window.MouseMove(new Point(-1, -1));
+            Assert.False(preview.IsPictureExposed);
+            Assert.False(player.TransportControl.IsVisible);
+
+            Point CenterInWindow(Control control)
+            {
+                Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0);
+                return Assert.IsType<Point>(control.TranslatePoint(new Rect(control.Bounds.Size).Center, window));
+            }
+        });
+    }
+
+    [Fact]
     public async Task AnOversizeOriginalWaitsForThePlayButtonAndThenUsesItsRealClaim()
     {
         byte[] mp4 = Fixture("playback-h264-audio.mp4");
