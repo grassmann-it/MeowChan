@@ -536,9 +536,27 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             if (DataContext is not { } row || _lease == null) return false;
             // A re-realized tile can finish decoding before its first effective viewport arrives.
             if (!InViewport) UpdateLayout();
-            return _owner._largePreview.ShowKeyboard(this, () => _lease, () =>
+            if (!_owner._largePreview.ShowKeyboard(this, () => _lease, () =>
                 origin.IsFocused && origin.IsVisualAncestorOf(this) && ReferenceEquals(_owner.SelectedItem, row)
-                && ReferenceEquals(DataContext, row) && CanPreview());
+                && ReferenceEquals(DataContext, row) && CanPreview())) return false;
+
+            // P borrows the tile bitmap and keeps the tile as the input surface.
+            Canvas? overlay = OverlayLayer.GetOverlayLayer(this)?.Children.OfType<Canvas>().LastOrDefault(canvas =>
+                canvas.Name == "TileHoverPreviewOverlay" && canvas.GetVisualDescendants().OfType<Image>()
+                    .Any(image => ReferenceEquals(image.Source, _lease)));
+            if (overlay is { IsHitTestVisible: true })
+            {
+                overlay.IsHitTestVisible = false;
+                overlay.DetachedFromVisualTree += RestorePointerPreviewHitTesting;
+            }
+            return true;
+        }
+
+        private static void RestorePointerPreviewHitTesting(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            if (sender is not Canvas overlay) return;
+            overlay.DetachedFromVisualTree -= RestorePointerPreviewHitTesting;
+            overlay.IsHitTestVisible = true;
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)

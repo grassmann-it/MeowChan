@@ -107,10 +107,12 @@ public partial class MainWindow
         AddHandler(KeyDownEvent, OnShellKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnShellKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnShellPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        Activated += OnFullscreenActivated;
         Deactivated += OnShellDeactivated;
         PositionChanged += OnShellPositionChanged;
         Resized += OnFullscreenRestoreResized;
         PropertyChanged += OnFullscreenStateChanged;
+        WorkspaceTitleBarFrame.PropertyChanged += OnFullscreenHeaderVisibilityChanged;
         Screens.Changed += OnShellScreensChanged;
         FullscreenButton.Click += (_, _) => ToggleFullscreen();
         ShellHelpClose.Click += (_, _) => DismissShellHelp();
@@ -128,10 +130,12 @@ public partial class MainWindow
         RemoveHandler(KeyDownEvent, OnShellKeyDown);
         RemoveHandler(KeyUpEvent, OnShellKeyUp);
         RemoveHandler(PointerPressedEvent, OnShellPointerPressed);
+        Activated -= OnFullscreenActivated;
         Deactivated -= OnShellDeactivated;
         PositionChanged -= OnShellPositionChanged;
         Resized -= OnFullscreenRestoreResized;
         PropertyChanged -= OnFullscreenStateChanged;
+        WorkspaceTitleBarFrame.PropertyChanged -= OnFullscreenHeaderVisibilityChanged;
         Screens.Changed -= OnShellScreensChanged;
         _linuxFullscreenNormalRestore = null;
         ClearFullscreenExitIntent();
@@ -404,7 +408,9 @@ public partial class MainWindow
             if (e.OldValue is WindowState before && e.NewValue is WindowState after
                 && FullscreenPresentationChanged(before, after))
             {
-                ApplyShellChromePresentation(enteringFullscreen: after == WindowState.FullScreen);
+                bool enteringFullscreen = after == WindowState.FullScreen;
+                ApplyShellChromePresentation(enteringFullscreen);
+                if (enteringFullscreen) QueueFullscreenContentFocus();
                 RefreshFullscreenButton();
             }
             ContinueLinuxFullscreenNormalRestore();
@@ -818,6 +824,27 @@ public partial class MainWindow
     }
 
     private Key _titleBarAltKey;
+
+    private void OnFullscreenActivated(object? sender, EventArgs e) => QueueFullscreenContentFocus();
+
+    private void OnFullscreenHeaderVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty && !WorkspaceTitleBarFrame.IsVisible) QueueFullscreenContentFocus();
+    }
+
+    private void QueueFullscreenContentFocus()
+    {
+        if (WindowState != WindowState.FullScreen) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || !IsActive || WindowState != WindowState.FullScreen || WorkspaceTitleBarFrame.IsVisible
+                || HasVisibleShellDialog() || CommandRouter.HasOpenPopup(this)
+                || FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) return;
+            FocusWorkspaceContent();
+            if (FocusManager?.GetFocusedElement() is not Control { IsEffectivelyVisible: true })
+                WorkspacePages.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
 
     private void OnShellDeactivated(object? sender, EventArgs e) => _titleBarAltKey = Key.None;
 

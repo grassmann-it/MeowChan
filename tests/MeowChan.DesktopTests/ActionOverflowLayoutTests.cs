@@ -352,7 +352,9 @@ public sealed class ActionOverflowLayoutTests
         int start = source.IndexOf("protected override Size ArrangeOverride", StringComparison.Ordinal);
         string arrange = source[start..source.IndexOf("UpdateGroupSeparators();", start, StringComparison.Ordinal)];
         Assert.Contains("x += LeadingGap(previous, child);", arrange);
-        Assert.Contains("child.Arrange(new Rect(x, 0, width, finalSize.Height));", arrange);
+        Assert.Contains("Rect slot = new(x, 0, width, finalSize.Height);", arrange);
+        Assert.Contains("child.Arrange(slot);", arrange);
+        Assert.Contains("_arrangedActions.Add((child, slot));", arrange);
         Assert.Contains("More.Margin = MoreMargin(More.Margin);", source);
     }
 

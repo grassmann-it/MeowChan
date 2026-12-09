@@ -65,7 +65,15 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             PopupContentAssertions.Opened<Control>(window, bar.More);
             Assert.Same(columns, window.FocusManager.GetFocusedElement());
             Localize("en");
-            Layout(german - 1);
+            double wider = german + ToolbarLabelTiers.LabelReturnRoom;
+            Layout(wider);
+            Assert.True(bar.More.IsChecked);
+            Assert.Same(columns, Assert.Single(bar.OverflowHost.Children));
+            Assert.Equal(new Control[] { pin, peer }, bar.DirectHost.Children);
+            Assert.Same(columns, window.FocusManager.GetFocusedElement());
+
+            ContextGestures.KeyStroke(columns, Key.Escape, PhysicalKey.Escape);
+            Layout(wider);
             Assert.Empty(bar.OverflowHost.Children);
             Assert.False(bar.More.IsVisible);
             Assert.NotEqual(true, bar.More.IsChecked);
@@ -175,11 +183,18 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Assert.True(bar.More.IsChecked);
             Assert.Same(info, window.FocusManager!.GetFocusedElement());
 
-            Layout(partialWidth);
+            double wider = partialWidth + ToolbarLabelTiers.LabelReturnRoom;
+            Layout(wider);
+            Assert.True(bar.More.IsChecked);
+            Assert.Equal(new Control[] { date, info, fixedAction, fixedPeer }, bar.OverflowHost.Children);
+            Assert.Same(info, window.FocusManager.GetFocusedElement());
+
+            ContextGestures.KeyStroke(info, Key.Escape, PhysicalKey.Escape);
+            Layout(wider);
             Assert.Contains(info, bar.DirectHost!.Children);
             Assert.Equal(new Control[] { date, fixedAction, fixedPeer }, bar.OverflowHost.Children);
             Assert.True(bar.More.IsVisible);
-            Assert.Same(info, window.FocusManager.GetFocusedElement());
+            Assert.Same(bar.More, window.FocusManager.GetFocusedElement());
 
             fixedAction.IsVisible = false;
             fixedPeer.IsVisible = false;
@@ -284,6 +299,14 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Dispatcher.UIThread.RunJobs();
             Assert.False(header.IsStacked);
             Assert.True(bar.HeaderActionWidth > 600);
+            Assert.True(bar.More.IsChecked);
+            Assert.Contains(first, bar.OverflowHost.Children);
+            Assert.Same(first, window.FocusManager.GetFocusedElement());
+
+            ContextGestures.KeyStroke(first, Key.Escape, PhysicalKey.Escape);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
             Assert.False(bar.More.IsVisible);
             Assert.Empty(bar.OverflowHost.Children);
             Assert.Equal(bar.Items.OfType<Button>(), bar.DirectHost!.Children.OfType<Button>());

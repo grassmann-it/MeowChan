@@ -69,6 +69,8 @@ public sealed partial class ActionToolBar
 
     private void ResumeActionFit()
     {
+        // A popup can close while its action is moving during an active fit.
+        if (MeasuringActions) return;
         DirectHost?.InvalidateMeasure();
         InvalidateMeasure();
     }

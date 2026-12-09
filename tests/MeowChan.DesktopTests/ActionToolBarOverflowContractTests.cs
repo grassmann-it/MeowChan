@@ -258,12 +258,26 @@ public sealed class ActionToolBarOverflowContractTests
 
             BooruReviewTestPlatform.Resize(window, 680);
             ContextGestures.Settle(window);
+            Assert.Equal(new[] { true }, transitions);
+            Assert.Equal(inline, host.Children);
+            Assert.Equal(overflow, menu.Children);
+            Assert.Same(returning, window.FocusManager.GetFocusedElement());
+
+            ContextGestures.KeyStroke(returning, Key.Escape, PhysicalKey.Escape);
+            ContextGestures.Settle(window);
             Assert.Equal(new[] { true, false }, transitions);
             Assert.False(popup.IsOpen);
             Assert.False(more.IsVisible);
             Assert.Empty(menu.Children);
             Assert.Equal(actions, host.Children.OfType<Button>());
             Assert.Same(returning, window.FocusManager.GetFocusedElement());
+
+            int settledFits = host.FitPassCount;
+            Rect[] settledSlots = actions.Select(action => action.Bounds).ToArray();
+            host.InvalidateMeasure();
+            ContextGestures.Settle(window);
+            Assert.Equal(settledFits, host.FitPassCount);
+            Assert.Equal(settledSlots, actions.Select(action => action.Bounds));
 
             BooruReviewTestPlatform.Resize(window, 320);
             ContextGestures.Settle(window);
