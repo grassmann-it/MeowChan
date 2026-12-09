@@ -242,7 +242,7 @@ public partial class MainWindow
             // persistent failure; automatic observations report it without unobserved timer faults.
             Log.Warning(error, "Could not save window preferences; retaining the draft for retry.");
             if (!_isClosing) ShowNotification(Texts.T("notification.error"),
-                Texts.T("preferences.failed", error.Message), NotificationType.Error, context: "window", operation: "preferences.window");
+                Texts.T("preferences.failed", UserFacingError.Describe(error)), NotificationType.Error, context: "window", operation: "preferences.window");
         }
     }
 

@@ -6,9 +6,10 @@ internal static class StartupSplashCatalog
     // The English texts are the titles of the featured entries in the bundled changelog.
     internal static readonly (string Key, string English, string German)[] Highlights =
     [
-        ("startup.splash.highlight.toolbars", "Customizable toolbars", "Anpassbare Werkzeugleisten"),
-        ("startup.splash.highlight.themes", "Theme Studio and theme packs", "Theme-Studio und Theme-Pakete"),
-        ("startup.splash.highlight.dragDrop", "Drag and drop across the app", "Drag-and-drop in der ganzen App")
+        ("startup.splash.highlight.miniReader", "Downloads mini reader", "Mini-Reader in Downloads"),
+        ("startup.splash.highlight.booru", "Booru sources and search watchers", "Booru-Quellen und Suchbeobachtungen"),
+        ("startup.splash.highlight.similarPhotos", "Offline photo similarity", "Ähnliche Fotos offline finden"),
+        ("startup.splash.highlight.performance", "Fewer checks of unchanged media", "Weniger Prüfungen unveränderter Medien")
     ];
 
     internal static readonly (string Key, string English, string German)[] Entries =

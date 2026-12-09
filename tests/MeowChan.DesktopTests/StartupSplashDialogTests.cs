@@ -84,7 +84,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                 StackPanel highlights = SidePanelDesignTests.ById<StackPanel>(window, "SplashReleaseHighlights");
                 await BooruTestSupport.WaitAsync(() => highlights.IsEffectivelyVisible, "bundled release highlights to appear");
                 TextBlock[] highlightTexts = highlights.Children.Cast<TextBlock>().ToArray();
-                Assert.Equal(4, highlightTexts.Length);
+                Assert.Equal(5, highlightTexts.Length);
                 Assert.Equal("New in 1.2.0", highlightTexts[0].Text);
                 string?[] changelogTitles = AboutReleaseNotes.ReadBundled("1.2.0")!
                     .SelectMany(section => section.Entries).Select(entry => entry.Title).ToArray();
@@ -93,8 +93,10 @@ public sealed class StartupSplashDialogTests : IDisposable
                     Assert.StartsWith("• ", text.Text);
                     return text.Text![2..];
                 }).ToArray();
-                Assert.Equal(3, titles.Distinct().Count());
-                Assert.All(titles, title => Assert.Contains(title, changelogTitles));
+                Assert.Equal(
+                    ["Downloads mini reader", "Booru sources and search watchers", "Offline photo similarity", "Fewer checks of unchanged media"],
+                    titles);
+                Assert.Equal(titles, changelogTitles.Take(titles.Length));
 
                 Button cancel = SidePanelDesignTests.ById<Button>(window, "ProfileCopyCancel");
                 Button support = SidePanelDesignTests.ById<Button>(window, "SplashSupportLink");
@@ -118,6 +120,44 @@ public sealed class StartupSplashDialogTests : IDisposable
                 reportBug.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => opened.Count == 2, "bug report link click to open the About issue URL");
                 Assert.Equal([AboutWindow.DonationUrl, AboutWindow.ReportIssueUrl], opened);
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData("SplashSupportLink", AboutWindow.DonationUrl)]
+    [InlineData("SplashReportBugLink", AboutWindow.ReportIssueUrl)]
+    public void SplashLinkFailureShowsALocalizedLiveErrorAndAllowsRetry(string linkId, string target) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            List<string> attempts = [];
+            ProfileCopyWindow window = new("MeowChan", modal: false, openLink: url =>
+            {
+                attempts.Add(url);
+                return attempts.Count == 1
+                    ? Task.FromException(new InvalidOperationException("Launcher failed in the system shell."))
+                    : Task.CompletedTask;
+            });
+            try
+            {
+                window.Show();
+                Button link = SidePanelDesignTests.ById<Button>(window, linkId);
+                TextBlock error = SidePanelDesignTests.ById<TextBlock>(window, "SplashLinkError");
+                Assert.False(error.IsEffectivelyVisible);
+                Assert.Equal(AutomationLiveSetting.Assertive, AutomationProperties.GetLiveSetting(error));
+
+                Texts.SetLanguage("de");
+                link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => error.IsEffectivelyVisible, "the failed browser launch message");
+                Assert.Equal(Texts.T("reader.link.failed"), error.Text);
+                Assert.Equal([target], attempts);
+
+                Texts.SetLanguage("en");
+                Assert.Equal(Texts.T("reader.link.failed"), error.Text);
+                link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal([target, target], attempts);
+                Assert.False(error.IsEffectivelyVisible);
             }
             finally { window.Close(); }
         });

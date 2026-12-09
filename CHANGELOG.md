@@ -2,6 +2,58 @@
 
 ## 1.2.0
 
+### Highlights
+
+- **Downloads mini reader**
+  Read posts beside large media, resize the preview or move it into the bottom
+  dock.
+
+  The Downloads mini reader in **Details** has a **Read + media** layout with
+  posts on the left and large media on the right. Resize or collapse the preview,
+  adjust the post-list share and set the excerpt length in **Preview settings**.
+  The details column ranges from 288 to 1200 px as space permits. Double-click
+  its edge to cycle through 320, 560 and 880 px. Automatic placement puts the
+  preview below Downloads under 1120 px of window width. Choose Right or Bottom
+  in **Preview settings**. The bottom dock remembers its height and has a
+  **Details** tab. The split plays saved videos inline and shows file details
+  and tags. Enter in the media grid jumps to the file’s post when the split fits.
+
+- **Booru sources and search watchers**
+  AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and
+  Gelbooru.com join Danbooru. Each search tab holds its source and instance.
+  A separate Experimental template can be configured for a private HTTPS
+  Szurubooru instance. Manage supported search watchers in Downloads.
+
+- **Offline photo similarity**
+  Find similar saved photos from Media or Gallery, with an optional local index.
+
+  Find visually similar photos offline with **Find similar…** from the context
+  menu of any locally saved original photo in **Media** or the
+  **Gallery** (excluding animations, preview-only entries, missing files
+  and multi-selections). The non-modal **Similar photos** window ranks verified
+  matches by 64-bit perceptual DCT Hamming distance, shows distance, similarity
+  percentage, grouped occurrence counts and live indexing progress, and opens
+  matches in the Gallery or their thread. The **Local photo similarity index**
+  starts off under **Settings → Storage and limits** alongside eight tuning
+  limits (bit distance 0–64 / default 8, max results 1–500 / default 100,
+  background CPU target 5–100% / default 50%, concurrent jobs 1–2 / default 1,
+  max file size 1–64 MiB / default 32 MiB, max resolution 1–40 MP / default
+  24 MP, decoder buffer budget 8–128 MiB / default 32 MiB, and disposable
+  `media-phash.db` cache limit 8–512 MiB / default 64 MiB). Indexing shares the
+  media-folder background read budget, respects the tray pause profile, yields
+  to user activity and foreground gallery decodes, and enforces Booru content
+  rules and preview privacy at every step (immediately cancelling and
+  withdrawing displayed results and titles when rules change).
+
+- **Fewer checks of unchanged media**
+  Saved files on ended or paused threads are checked fully when a change is
+  detected or the files are exported.
+
+  **Check saved media from ended threads only when changed** (on by default)
+  checks file metadata only occasionally for ended threads and paused,
+  unwatched or unreachable sources. A detected change or an export triggers a
+  full check. Turning it off restores the previous background check schedule.
+
 ### Added
 
 - **Customizable toolbars**
@@ -103,12 +155,6 @@
   Open the Thread section at the bottom of the gallery's Tags sidebar to add
   or remove thread tags.
 
-- **Bundled Booru sources**
-  AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and
-  Gelbooru.com join Danbooru. Each search tab holds its source and instance.
-  A separate Experimental template can be configured for a private HTTPS
-  Szurubooru instance.
-
 - **Source maturity in Plugins**
   Danbooru, AIBooru, e621 and e926 are Stable. Safebooru.org, Konachan, yande.re,
   Derpibooru and Gelbooru.com are Beta. Source details explain partial support
@@ -137,27 +183,6 @@
   from Magrathea as a separate experimental source. Supported older bundled
   Endchan declarations can migrate to the new build; this is not guaranteed for
   manually installed or differing builds.
-
-- **Offline photo similarity**
-  Find similar saved photos from Media or Gallery, with an optional local index.
-
-  Find visually similar photos offline with **Find similar…** from the context
-  menu of any locally saved original photo in **Media** or the
-  **Gallery** (excluding animations, preview-only entries, missing files
-  and multi-selections). The non-modal **Similar photos** window ranks verified
-  matches by 64-bit perceptual DCT Hamming distance, shows distance, similarity
-  percentage, grouped occurrence counts and live indexing progress, and opens
-  matches in the Gallery or their thread. The **Local photo similarity index**
-  starts off under **Settings → Storage and limits** alongside eight tuning
-  limits (bit distance 0–64 / default 8, max results 1–500 / default 100,
-  background CPU target 5–100% / default 50%, concurrent jobs 1–2 / default 1,
-  max file size 1–64 MiB / default 32 MiB, max resolution 1–40 MP / default
-  24 MP, decoder buffer budget 8–128 MiB / default 32 MiB, and disposable
-  `media-phash.db` cache limit 8–512 MiB / default 64 MiB). Indexing shares the
-  media-folder background read budget, respects the tray pause profile, yields
-  to user activity and foreground gallery decodes, and enforces Booru content
-  rules and preview privacy at every step (immediately cancelling and
-  withdrawing displayed results and titles when rules change).
 
 - **Process and app disk-read counters**
   Compare app reads against the operating-system total and track sustained
@@ -209,20 +234,6 @@
   pages, and platform-aware dialog button order (primary action left of
   Cancel on Windows and KDE, right elsewhere). **Use system accent color** and
   **Use system font** are opt-in.
-
-- **Downloads mini reader**
-  Read posts beside large media, resize the preview or move it into the bottom
-  dock.
-
-  The Downloads mini reader in **Details** has a **Read + media** layout with
-  posts on the left and large media on the right. Resize or collapse the preview,
-  adjust the post-list share and set the excerpt length in **Preview settings**.
-  The details column ranges from 288 to 1200 px as space permits. Double-click
-  its edge to cycle through 320, 560 and 880 px. Automatic placement puts the
-  preview below Downloads under 1120 px of window width. Choose Right or Bottom
-  in **Preview settings**. The bottom dock remembers its height and has a
-  **Details** tab. The split plays saved videos inline and shows file details
-  and tags. Enter in the media grid jumps to the file’s post when the split fits.
 
 - **Inline replies and post filmstrips**
   Details opens thread posts by default and keeps replies and quotes within
@@ -384,15 +395,6 @@
   whose size matches the manifest get a provisional receipt without being read;
   the full check follows spread over the receipt lifetime, within the read
   budget, and replaces it.
-
-- **Fewer checks of unchanged media**
-  Saved files on ended or paused threads are checked fully when a change is
-  detected or the files are exported.
-
-  **Check saved media from ended threads only when changed** (on by default)
-  checks file metadata only occasionally for ended threads and paused,
-  unwatched or unreachable sources. A detected change or an export triggers a
-  full check. Turning it off restores the previous background check schedule.
 
 - **Background disk-read budgets**
   Limit disk reads for background verification, folder hashing and similarity

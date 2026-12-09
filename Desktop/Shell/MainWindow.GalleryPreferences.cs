@@ -241,7 +241,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message), NotificationType.Error, context: "gallery", operation: "preferences.gallery");
+            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)), NotificationType.Error, context: "gallery", operation: "preferences.gallery");
             // The host retains the failed draft for explicit retry. Keep current live
             // volume/mode/layout intent too: presentation of a persistence failure must
             // never reconfigure a playing/paused medium from the last durable snapshot.

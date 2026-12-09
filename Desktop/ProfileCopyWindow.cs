@@ -38,6 +38,7 @@ internal sealed class ProfileCopyWindow : Window
     private readonly string _version;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-meta" } };
+    private readonly TextBlock _linkError = new();
     private readonly Button _cancel = new() { Content = Texts.T("action.cancel") };
     private readonly ProgressBar _progress = new()
     {
@@ -218,7 +219,9 @@ internal sealed class ProfileCopyWindow : Window
                 Children = { hero, progressCard, _releaseHighlights }
             };
 
-            Grid dialogFrame = DialogFrame.Build(null, DialogFrame.Body(splashBody), DialogFooter.Build(_cancel, status: links));
+            AutomationProperties.SetAutomationId(_linkError, "SplashLinkError");
+            Grid dialogFrame = DialogFrame.Build(null, DialogFrame.Body(splashBody), DialogFooter.Build(_cancel, status: links),
+                errorStrip: _linkError);
             framedContent = new Border
             {
                 Name = "SplashAccentFrame",
@@ -393,6 +396,7 @@ internal sealed class ProfileCopyWindow : Window
             _taglineText.IsVisible = !string.IsNullOrWhiteSpace(tagline);
         }
         RefreshReleaseHighlights();
+        if (!string.IsNullOrEmpty(_linkError.Text)) _linkError.Text = Texts.T("reader.link.failed");
         if (_supportLink != null) LocalizeSplashLink(_supportLink, "startup.splash.support");
         if (_reportBugLink != null) LocalizeSplashLink(_reportBugLink, "startup.splash.reportBug");
     }
@@ -423,7 +427,10 @@ internal sealed class ProfileCopyWindow : Window
         _releaseHighlights.Children.Clear();
         _releaseHighlights.Children.Add(heading);
         foreach (string key in _releaseHighlightKeys)
-            _releaseHighlights.Children.Add(new TextBlock { Text = "• " + Texts.T(key), Classes = { "workspace-meta" } });
+            _releaseHighlights.Children.Add(new TextBlock
+            {
+                Text = "• " + Texts.T(key), Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
+            });
         _releaseHighlights.IsVisible = true;
     }
 
@@ -448,8 +455,13 @@ internal sealed class ProfileCopyWindow : Window
         {
             if (_closed || opening) return;
             opening = true;
+            _linkError.Text = null;
             try { await _openLink(url); }
-            catch (Exception error) { Log.Warning(error, "Could not open startup link {Url}.", url); }
+            catch (Exception error)
+            {
+                Log.Warning(error, "Could not open startup link {Url}.", url);
+                if (!_closed) _linkError.Text = Texts.T("reader.link.failed");
+            }
             finally { opening = false; }
         };
         return link;

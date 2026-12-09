@@ -99,7 +99,7 @@ public sealed class AboutReleaseNotesTests
 
         IReadOnlyList<AboutReleaseNoteSection>? bundled = AboutReleaseNotes.ReadBundled(Config.CurrentInstalledVersion());
         Assert.NotNull(bundled);
-        Assert.Equal(["Added", "Improved", "Fixed", "Platforms"], bundled.Select(item => item.Heading));
+        Assert.Equal(["Highlights", "Added", "Improved", "Fixed", "Platforms"], bundled.Select(item => item.Heading));
         var entries = bundled.SelectMany(item => item.Entries).ToArray();
         Assert.All(entries, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Title)));
         var spans = entries.SelectMany(entry => entry.Summary.Concat(entry.Details.SelectMany(detail => detail))).ToArray();
@@ -146,7 +146,7 @@ public sealed class AboutReleaseNotesTests
             if (expected != null)
             {
                 Assert.False(fallback.IsVisible);
-                Assert.Equal(["New", "Improved", "Fixed", "Platforms"], navigation.Children.Cast<Button>().Select(button => button.Content as string));
+                Assert.Equal(["Highlights", "New", "Improved", "Fixed", "Platforms"], navigation.Children.Cast<Button>().Select(button => button.Content as string));
                 Assert.Equal(expected.Count, sections.Children.Count);
                 for (int i = 0; i < expected.Count; i++)
                 {
@@ -216,7 +216,8 @@ public sealed class AboutReleaseNotesTests
             Assert.Same(whatsNew, tabs.SelectedItem);
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
             Button improved = navigation.Children.Cast<Button>().Single(button => Equals(button.Content, "Improved"));
-            TextBlock improvedHeading = Assert.IsType<TextBlock>(((StackPanel)sections.Children[1]).Children[0]);
+            TextBlock improvedHeading = Assert.Single(sections.Children.Cast<StackPanel>()
+                .Select(section => Assert.IsType<TextBlock>(section.Children[0])), heading => heading.Text == "Improved");
             improved.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             double headingOffset = improvedHeading.TranslatePoint(default, Assert.IsAssignableFrom<Control>(scroll.Content))!.Value.Y;
             await BooruTestSupport.WaitAsync(() => Math.Abs(scroll.Offset.Y - headingOffset) < 1, "aligning the next section with the viewport top");
@@ -224,7 +225,8 @@ public sealed class AboutReleaseNotesTests
             platforms.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await BooruTestSupport.WaitAsync(() => scroll.Offset.Y > headingOffset + scroll.Viewport.Height, "jumping to Platforms");
 
-            StackPanel added = Assert.IsType<StackPanel>(sections.Children[0]);
+            StackPanel added = Assert.Single(sections.Children.Cast<StackPanel>(),
+                section => Assert.IsType<TextBlock>(section.Children[0]).Text == "New");
             StackPanel themes = added.Children.OfType<StackPanel>()
                 .Single(entry => Equals((entry.Children[0] as SelectableTextBlock)?.Text, "Theme Studio and theme packs"));
             Expander detail = Assert.Single(themes.Children.OfType<Expander>());
@@ -244,6 +246,8 @@ public sealed class AboutReleaseNotesTests
             await BooruTestSupport.WaitAsync(() => languageNote.IsVisible
                 && languageNote.Text == Texts.T("about.whatsNewEnglishOnly"), "the German English-only release notes hint");
 
+            Assert.Equal("Das Wichtigste", Assert.IsType<Button>(navigation.Children[0]).Content);
+            Assert.Equal("Das Wichtigste", Assert.IsType<TextBlock>(((StackPanel)sections.Children[0]).Children[0]).Text);
             Assert.True(detail.IsExpanded);
             Assert.Equal(Texts.T("action.details"), detail.Header);
 

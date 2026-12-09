@@ -114,6 +114,29 @@ public sealed class ShellGuardSweepTests
         }, useBoardArchive: true);
 
     [Fact]
+    public void AFailedThemeSaveShowsALocalizedCauseWithoutTheProfilePath() =>
+        WithShell(async (window, session, profile) =>
+        {
+            string settingsPath = Path.Combine(profile, "settings.json");
+            string previousTheme = session.Config.Theme;
+            TextBlock banner = window.FindControl<TextBlock>("ShellActionError")!;
+            Assert.Equal("de", Texts.Language);
+
+            session.Config.BeforeAdmittedSaveMutationForTests = _ =>
+                throw new UnauthorizedAccessException($"Access denied: {settingsPath}");
+            try
+            {
+                Click(window.FindControl<Button>("ThemeToggleButton")!);
+                await BooruTestSupport.WaitAsync(() => session.PreferenceWriteCounts.Failed > 0 && banner.IsEffectivelyVisible,
+                    "the theme save error banner");
+                Assert.Equal(Texts.T("preferences.failed", Texts.T("error.cause.access")), banner.Text);
+                Assert.DoesNotContain(profile, banner.Text!, StringComparison.Ordinal);
+                Assert.Equal(previousTheme, session.Config.Theme);
+            }
+            finally { session.Config.BeforeAdmittedSaveMutationForTests = null; }
+        }, configure: config => config.Language = "de");
+
+    [Fact]
     public void TheShellAllowsAnotherSettingsApplyAfterPersistenceFails() =>
         WithShell(async (window, session, profile) =>
         {
