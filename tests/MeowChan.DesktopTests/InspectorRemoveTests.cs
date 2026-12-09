@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -19,14 +20,17 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorRemoveTests
 {
+    private static readonly PropertyInfo CanRemove = typeof(MainWindow).GetProperty("CanRemoveFromInspector",
+        BindingFlags.Instance | BindingFlags.NonPublic)!;
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void InspectorNamesAndStopsBothSelectedWatches(bool boards) => BooruComponentDispatcher.Run(() =>
+    public void InspectorNamesAndStopsBothSelectedWatches(bool boards) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
-        BooruComponentDispatcher.Wait(ExerciseAsync());
+        await ExerciseAsync();
 
         async Task ExerciseAsync()
         {
@@ -36,14 +40,39 @@ public sealed class InspectorRemoveTests
                 DownloadPath = Path.Combine(profile.Path, "Downloads"), DownloadsPaused = true,
                 FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", Language = "en"
             }.SaveConfig(profile.Path);
-            await using DesktopSessionHost session = new(profile.Path, [new FourChanImageBoard()],
+            BooruComponentDispatcher.RecordPhase("creating the inspector session");
+            DesktopSessionHost session = new(profile.Path, [new FourChanImageBoard()],
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
-            await using MainWindow window = new(session) { Width = 1440, Height = 800, Classes = { MotionPolicy.OffClass } };
-            window.Show();
-            window.PlatformImpl!.Activated?.Invoke();
-            await window.StartupTimingRestoreTask;
-            Assert.True(session.IsPaused);
+            MainWindow? window = null;
+            Exception? failure = null;
+            try
+            {
+                BooruComponentDispatcher.RecordPhase("creating the inspector window");
+                window = new(session) { Width = 1440, Height = 800, Classes = { MotionPolicy.OffClass } };
+                BooruComponentDispatcher.RecordPhase("restoring the inspector session");
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask;
+                await ExerciseWindowAsync(window, session);
+            }
+            catch (Exception error)
+            {
+                failure = error;
+                throw;
+            }
+            finally
+            {
+                try { await DisposeFixtureAsync(window, session); }
+                catch (Exception cleanupError) when (failure != null && !ReferenceEquals(failure, cleanupError))
+                {
+                    throw new AggregateException(failure, cleanupError);
+                }
+            }
+        }
 
+        async Task ExerciseWindowAsync(MainWindow window, DesktopSessionHost session)
+        {
+            Assert.True(session.IsPaused);
             string[] paths = boards ? ["g/", "a/", "v/"] : ["g/thread/101", "g/thread/102", "g/thread/103"];
             List<long> ids = [];
             foreach (string path in paths)
@@ -65,7 +94,7 @@ public sealed class InspectorRemoveTests
 
             grid.SelectedItems.Add(rows[ids[1]]);
             Assert.False(menu.IsOpen);
-            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Assert.Empty(window.OwnedWindows.Where(child => child.IsVisible));
             Assert.Equal(3, RemainingIds().Length);
 
@@ -81,14 +110,14 @@ public sealed class InspectorRemoveTests
                 menu.Hide();
                 foreach ((long id, string action) in new[] { (ids[0], "priority.menuHigh"), (ids[1], "priority.menuNormal") })
                 {
-                    grid.SelectedItem = rows[id];
+                    SelectOnly(id);
                     OpenMenu(keyboard: true);
                     MenuItem direct = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.IsVisible && Equals(item.Tag, action));
                     Assert.Empty(direct.Items);
                     Assert.False(priority.IsVisible);
                     if (id == ids[0])
                     {
-                        grid.SelectedItem = rows[ids[1]];
+                        SelectOnly(ids[1]);
                         Assert.False(menu.IsOpen);
                         Assert.False(direct.Command!.CanExecute(direct.CommandParameter));
                     }
@@ -96,36 +125,56 @@ public sealed class InspectorRemoveTests
                     {
                         Assert.True(direct.Focus(NavigationMethod.Tab));
                         Press(TopLevel.GetTopLevel(direct)!, Key.Enter, PhysicalKey.Enter);
-                        await BooruTestSupport.WaitAsync(() => !window.SessionRowsApplying && !((ThreadRow)rows[id]).IsHighPriority,
+                        await BooruTestSupport.WaitAsync(() => CanRemoveFromInspector()
+                            && !window.SessionRowsApplying && !((ThreadRow)rows[id]).IsHighPriority,
                             "Enter to change the frozen thread to normal priority");
                     }
                 }
-                grid.SelectedItem = rows[ids[0]];
+                SelectOnly(ids[0]);
                 grid.SelectedItems.Add(rows[ids[1]]);
             }
 
             Control removeSelection = OpenRemoveAction(keyboard: true);
             Assert.True(removeSelection.Focus(NavigationMethod.Tab));
             Press(TopLevel.GetTopLevel(removeSelection)!, Key.Enter, PhysicalKey.Enter);
-            Window confirmation = Assert.Single(window.OwnedWindows, child => child.IsVisible);
-            Assert.Equal("InspectorRemoveConfirm", AutomationProperties.GetAutomationId(confirmation));
+            Window confirmation = await WaitForConfirmationAsync();
             Assert.Equal(3, RemainingIds().Length);
             Press(confirmation, Key.Escape, PhysicalKey.Escape);
-            await BooruTestSupport.WaitAsync(() => !confirmation.IsVisible, "closing the confirmation");
+            await BooruTestSupport.WaitAsync(() => confirmation.PlatformImpl == null && CanRemoveFromInspector(), "closing the confirmation");
             Assert.Equal(3, RemainingIds().Length);
 
             Click(OpenRemoveAction(keyboard: false));
-            grid.SelectedItem = rows[ids[2]];
+            confirmation = await WaitForConfirmationAsync();
+            SelectOnly(ids[2]);
             ConfirmStopWatching(window);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await BooruTestSupport.WaitAsync(() => confirmation.PlatformImpl == null && CanRemoveFromInspector(), "closing the stale confirmation");
             Assert.Equal(3, RemainingIds().Length);
-            grid.SelectedItem = rows[ids[0]];
+            SelectOnly(ids[0]);
             grid.SelectedItems.Add(rows[ids[1]]);
 
             Click(OpenRemoveAction(keyboard: false));
+            await WaitForConfirmationAsync();
             ConfirmStopWatching(window);
-            await BooruTestSupport.WaitAsync(() => RemainingIds().Length == 1, "the inspector to stop the selected watches");
+            await BooruTestSupport.WaitAsync(() => RemainingIds().Length == 1 && CanRemoveFromInspector(),
+                "the inspector to stop the selected watches");
             Assert.Equal(new[] { ids[2] }, RemainingIds());
+
+            bool CanRemoveFromInspector() => (bool)CanRemove.GetValue(window)!;
+
+            void SelectOnly(long id)
+            {
+                grid.SelectedItems.Clear();
+                grid.SelectedItem = rows[id];
+                Assert.Same(rows[id], Assert.Single(grid.SelectedItems.Cast<object>()));
+            }
+
+            async Task<Window> WaitForConfirmationAsync()
+            {
+                await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(IsConfirmation), "the stop-watching confirmation");
+                Window prompt = Assert.Single(window.OwnedWindows, child => child.IsVisible);
+                Assert.Equal("InspectorRemoveConfirm", AutomationProperties.GetAutomationId(prompt));
+                return prompt;
+            }
 
             Control OpenRemoveAction(bool keyboard)
             {
@@ -134,7 +183,7 @@ public sealed class InspectorRemoveTests
                     OpenMenu(keyboard);
                     return AssertRemoveLabel("Stop watching (2)");
                 }
-                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
                 window.UpdateLayout();
                 Assert.False(more.IsEffectivelyVisible);
                 Button action = window.FindControl<Button>("InspectorRemoveAction")!;
@@ -154,7 +203,7 @@ public sealed class InspectorRemoveTests
 
             void OpenMenu(bool keyboard)
             {
-                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
                 window.UpdateLayout();
                 if (keyboard)
                 {
@@ -162,7 +211,7 @@ public sealed class InspectorRemoveTests
                     Press(window, Key.Enter, PhysicalKey.Enter);
                 }
                 else Click(more);
-                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
                 window.UpdateLayout();
                 Assert.True(menu.IsOpen);
             }
@@ -171,6 +220,24 @@ public sealed class InspectorRemoveTests
                 : session.GetView().Threads.Select(row => row.WatchId).ToArray();
         }
     });
+
+    private static async Task DisposeFixtureAsync(MainWindow? window, DesktopSessionHost session)
+    {
+        try
+        {
+            if (window == null) return;
+            try
+            {
+                foreach (Window prompt in window.OwnedWindows.Where(IsConfirmation).ToArray()) prompt.Close();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            }
+            finally { await window.DisposeAsync(); }
+        }
+        finally { await session.DisposeAsync(); }
+    }
+
+    private static bool IsConfirmation(Window window) => window.IsVisible
+        && AutomationProperties.GetAutomationId(window) == "InspectorRemoveConfirm";
 
     internal static void ConfirmStopWatching(MainWindow window)
     {
@@ -183,7 +250,12 @@ public sealed class InspectorRemoveTests
 
     private static void Click(Control control)
     {
-        TopLevel top = TopLevel.GetTopLevel(control)!;
+        TopLevel top = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
+        if (control is MenuItem item)
+        {
+            ContextGestures.ClickMenuItem(item, top);
+            return;
+        }
         Point point = control.TranslatePoint(new Rect(control.Bounds.Size).Center, top)!.Value;
         top.MouseDown(point, MouseButton.Left);
         top.MouseUp(point, MouseButton.Left);
@@ -192,6 +264,6 @@ public sealed class InspectorRemoveTests
     private static void Press(TopLevel top, Key key, PhysicalKey physicalKey)
     {
         top.KeyPress(key, RawInputModifiers.None, physicalKey, null);
-        top.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
+        if (top.PlatformImpl != null) top.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
     }
 }

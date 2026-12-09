@@ -99,6 +99,8 @@ internal static class EarlySettingsStatusChecks
         string previousLanguage = Texts.Language;
         DesktopSessionHost? host = null;
         MainWindow? shell = null;
+        Task? startup = null;
+        Exception? failure = null;
         StartupPreviewBarrier readable = new();
         try
         {
@@ -115,13 +117,11 @@ internal static class EarlySettingsStatusChecks
             };
             seed.SaveConfig(profile);
 
-            await using DesktopSessionHost ownedHost = new(profile, Array.Empty<IImageBoard>());
-            host = ownedHost;
+            host = new(profile, Array.Empty<IImageBoard>());
             host.AfterCatalogReadableForTests = readable.HoldAsync;
-            await using MainWindow ownedShell = new(host);
-            shell = ownedShell;
+            shell = new(host);
             shell.Show(owner);
-            Task startup = host.StartAsync();
+            startup = host.StartAsync();
             await readable.Entered.Task.WaitAsync(Deadline);
 
             Button settingsButton = C<Button>(shell, "SettingsNavigationButton");
@@ -224,13 +224,20 @@ internal static class EarlySettingsStatusChecks
             await Program.WaitUntilAsync(() => !editor.IsBusy && Config.LoadConfig(profile).MaxParallelDownloads == 5,
                 () => "Saving the early Settings draft after Ready did not persist MaxParallelDownloads=5.");
         }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
         finally
         {
             readable.Release.TrySetResult();
-            Texts.SetLanguage(previousLanguage);
-            if (shell != null) { await CloseAsync(shell); await shell.DisposeAsync(); }
-            if (host != null) await host.DisposeAsync().AsTask().WaitAsync(Deadline);
-            owner.Activate();
+            try { await FinishFixtureAsync(shell, host, startup, failure); }
+            finally
+            {
+                Texts.SetLanguage(previousLanguage);
+                owner.Activate();
+            }
         }
     }
 
@@ -239,14 +246,15 @@ internal static class EarlySettingsStatusChecks
         string profile = TemporaryWorkspacePaths.CreateDirectory("early-recovery-diagnostics-");
         DesktopSessionHost? host = null;
         MainWindow? shell = null;
+        Task? startup = null;
+        Exception? failure = null;
         try
         {
-            await using DesktopSessionHost ownedHost = new(profile, Array.Empty<IImageBoard>(), (_, _) => new FailedStore());
-            host = ownedHost;
-            await using MainWindow ownedShell = new(host);
-            shell = ownedShell;
+            host = new(profile, Array.Empty<IImageBoard>(), (_, _) => new FailedStore());
+            shell = new(host);
             shell.Show(owner);
-            await host.StartAsync().WaitAsync(Deadline);
+            startup = host.StartAsync();
+            await startup.WaitAsync(Deadline);
             Require(host.State == DesktopSessionState.RecoveryFailed, "Expected RecoveryFailed state.");
 
             Button statusButton = C<Button>(shell, "StatusNavigationButton");
@@ -294,16 +302,15 @@ internal static class EarlySettingsStatusChecks
             Button copy = diagnostics.FindControl<Button>("CopyDiagnosticButton")!;
             Require(copy.IsEnabled, "CopyDiagnosticButton must be enabled on RecoveryFailed when StartupError is selected.");
         }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
         finally
         {
-            if (shell != null) { await CloseAsync(shell); await shell.DisposeAsync(); }
-            if (host != null)
-            {
-                try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-                catch (AggregateException expected) when (expected.InnerExceptions.All(inner => inner.GetType().Name == "FinalWriteUnavailableException"))
-                { }
-            }
-            owner.Activate();
+            try { await FinishFixtureAsync(shell, host, startup, failure, recoveryFailed: true); }
+            finally { owner.Activate(); }
         }
     }
 
@@ -314,6 +321,44 @@ internal static class EarlySettingsStatusChecks
         public Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
+    private static async Task FinishFixtureAsync(MainWindow? shell, DesktopSessionHost? host, Task? startup,
+        Exception? failure, bool recoveryFailed = false)
+    {
+        try
+        {
+            try
+            {
+                if (startup != null) await startup.WaitAsync(Deadline);
+                if (shell != null) await shell.StartupTimingRestoreTask.WaitAsync(Deadline);
+            }
+            catch (Exception error) when (ReferenceEquals(error, failure)) { }
+            finally
+            {
+                try
+                {
+                    if (shell != null)
+                    {
+                        await CloseAsync(shell);
+                        await shell.DisposeAsync().AsTask().WaitAsync(Deadline);
+                    }
+                }
+                finally
+                {
+                    if (host != null)
+                    {
+                        try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
+                        catch (AggregateException expected) when (recoveryFailed && host.IsProfileReleased
+                            && expected.InnerExceptions.All(inner => inner.GetType().Name == "FinalWriteUnavailableException")) { }
+                    }
+                }
+            }
+        }
+        catch (Exception cleanupError) when (failure != null)
+        {
+            throw new AggregateException(failure, cleanupError);
+        }
+    }
+
     private static async Task CloseAsync(MainWindow shell)
     {
         MethodInfo close = typeof(MainWindow).GetMethod("CloseApplicationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -322,12 +367,13 @@ internal static class EarlySettingsStatusChecks
         await Program.WaitUntilAsync(() => shell.SessionHost.State == DesktopSessionState.Stopped && shell.SessionHost.IsProfileReleased
             && !(bool)typeof(MainWindow).GetField("_shutdownRunning", nonPublic)!.GetValue(shell)!,
             () => "host " + shell.SessionHost.State + ", profile released " + shell.SessionHost.IsProfileReleased);
-        if (shell.IsVisible)
+        if (shell.PlatformImpl != null)
         {
             Require((bool)typeof(MainWindow).GetField("_allowClose", nonPublic)!.GetValue(shell)!, "The terminal shell cannot acknowledge its shutdown error.");
             shell.Close();
         }
-        await Program.WaitUntilAsync(() => !shell.IsVisible);
+        await Program.WaitUntilAsync(() => shell.PlatformImpl == null,
+            () => "The terminal shell has not closed its window.");
     }
 
     private static T C<T>(MainWindow window, string name) where T : Control =>

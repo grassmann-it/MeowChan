@@ -62,7 +62,8 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 
             Dictionary<BooruPostView, BooruResultMediaStatus> media = new(ReferenceEqualityComparer.Instance);
             long before = Reads(catalog);
-            var states = BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync(posts, default, media, content.Snapshot.Filter));
+            CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
+            var states = BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync(posts, cancellation, media, content.Snapshot.Filter));
             long workerReads = Reads(catalog) - before;
             Assert.Equal(1, workerReads);
             Assert.Equal(100, states.Count);
@@ -73,7 +74,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             Assert.False(media.ContainsKey(posts[60]));
             media.Clear();
             BooruPostView otherInstance = BooruPostView.From(posts[0].Post, "other");
-            BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync([otherInstance], default, media, content.Snapshot.Filter));
+            BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync([otherInstance], cancellation, media, content.Snapshot.Filter));
             Assert.Empty(media);
 
             int showReads = 0, similarityReads = 0, similarityInvocations = 0;
@@ -105,6 +106,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 };
             }
 
+            BooruComponentDispatcher.RecordPhase("creating legacy Booru results fixture");
             using (Fixture fallback = new(grid: false))
             {
                 foreach (BooruPostView post in posts.Take(40)) fallback.Queue.States[post.PostId] = BooruLocalState.Loaded;
@@ -122,6 +124,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 Assert.True(Item(menu, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
             }
 
+            BooruComponentDispatcher.RecordPhase("creating production Booru results fixture");
             using Fixture production = new(grid: false, queue: port, content: content);
             SetHosts(production);
             production.RestoreResults(posts);
@@ -195,21 +198,20 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 Assert.True(renderStarted.Wait(TimeSpan.FromSeconds(5)));
             };
             Task<bool> commit = Task.Run(() => catalog.CommitPageBatch(batch, admission: null));
-            try
+            BooruComponentDispatcher.RunWithCleanup(() =>
             {
-                Assert.True(committing.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(committing.Wait(TimeSpan.FromSeconds(5), BooruComponentDispatcher.Cancellation));
                 long started = Stopwatch.GetTimestamp();
                 renderStarted.Set();
                 Assert.True(fixture.View.ChooseTileSize(index % 2 == 0 ? MediaTileSize.Large : MediaTileSize.Small));
                 fixture.Settle();
                 gaps[index] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            }
-            finally
+            }, () =>
             {
                 renderStarted.Set();
-                catalog.BeforeAdmittedMutationForTests = null;
-                Assert.True(BooruComponentDispatcher.Wait(commit));
-            }
+                try { Assert.True(BooruComponentDispatcher.Wait(commit)); }
+                finally { catalog.BeforeAdmittedMutationForTests = null; }
+            });
         }
         Array.Sort(gaps);
         output.WriteLine($"UI gap during watcher commit ({label}, {gaps.Length} samples): p95 {gaps[18]:F2} ms, max {gaps[^1]:F2} ms");
@@ -609,7 +611,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     {
         Assert.True(hit.Focus());
         Key(window, PhysicalKey.F10, RawInputModifiers.Shift);
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
         Assert.True(menu.IsOpen);
         PopupContentAssertions.Rendered(menu, "Booru result context menu");
@@ -652,8 +654,19 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 
     private static void Run(Action test, TimeSpan? timeout = null) => BooruComponentDispatcher.Run(() =>
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        test();
+        IDisposable platform = BooruReviewTestPlatform.Enter();
+        Exception? failure = null;
+        try { test(); }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
+        finally
+        {
+            try { platform.Dispose(); }
+            catch (Exception cleanupError) when (failure != null) { throw new AggregateException(failure, cleanupError); }
+        }
     }, timeout: timeout);
 
     private sealed class Fixture : IDisposable
@@ -733,17 +746,16 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 
         internal void Settle()
         {
-            Dispatcher.UIThread.RunJobs();
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
             Window.UpdateLayout();
-            Dispatcher.UIThread.RunJobs();
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
             Window.UpdateLayout();
         }
 
         public void Dispose()
         {
-            Window.Close();
-            _page?.Dispose();
-            Settle();
+            try { _page?.Dispose(); }
+            finally { if (Window.PlatformImpl != null) Window.Close(); }
         }
     }
 

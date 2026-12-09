@@ -117,14 +117,14 @@ public sealed class MediaDiskReadMeteringTests
         {
             window.Show();
             ContextGestures.Settle(window);
-            TextBlock status = SidePanelDesignTests.ById<TextBlock>(viewer, "GalleryStatus");
             Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
             Config settings = new() { GalleryImageFileMiB = 128, GalleryAnimationFileMiB = 64 };
             Config.MediaDecoderOptions.Configure(settings.GetMediaDecoderOptions());
             await viewer.ShowAsync(entry, CancellationToken.None);
             Assert.Null(image.Source);
-            Assert.Equal(Texts.T("gallery.image.error.configuredFileLimit", 128), status.Text);
-            Assert.NotEqual(Texts.T("gallery.animation.fileLimit", 64), status.Text);
+            Assert.True(viewer.FileOnlyShown);
+            Assert.Equal(Texts.T("gallery.image.error.configuredFileLimit", 128), viewer.FileOnlyTextValue);
+            Assert.NotEqual(Texts.T("gallery.animation.fileLimit", 64), viewer.FileOnlyTextValue);
         }
         finally
         {
@@ -136,14 +136,15 @@ public sealed class MediaDiskReadMeteringTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task GalleryPreloadReadsAndBudgetsTheEncodedBytesOnceWithoutHoldingTheForegroundGate(bool sidebar)
+    public void GalleryPreloadReadsAndBudgetsTheEncodedBytesOnceWithoutHoldingTheForegroundGate(bool sidebar) =>
+        BooruComponentDispatcher.Run(async () =>
     {
-        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         using TempDirectory temp = new();
         byte[] png = EncodePng(40, 20);
         Assert.InRange(png.Length, 1, 64 * 1024);
-        GalleryEntry shown = await CreateImageEntryAsync(temp.Path, "shown", png);
-        GalleryEntry neighbor = await CreateImageEntryAsync(temp.Path, "neighbor", png);
+        CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
+        GalleryEntry shown = await CreateImageEntryAsync(temp.Path, "shown", png, cancellation);
+        GalleryEntry neighbor = await CreateImageEntryAsync(temp.Path, "neighbor", png, cancellation);
         GalleryImageCache<Bitmap> cache = new(bitmap => bitmap.PixelSize);
         GalleryPreloader<Bitmap> preloader = new(cache, GalleryImageDecoder.DecodeBackgroundAsync, TimeSpan.Zero);
         GalleryPreloadWindow window = GalleryPreloadWindow.Capture([shown, neighbor], 0, ahead: 1, behind: 0);
@@ -151,7 +152,8 @@ public sealed class MediaDiskReadMeteringTests
         CountingClock clock = new();
         BandwidthLimiter limiter = new(1, clock);
         Func<long>? counted = null;
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
         Task preload = sidebar
             ? Task.Run(async () =>
             {
@@ -168,9 +170,21 @@ public sealed class MediaDiskReadMeteringTests
             return scope;
         }
 
+        Task timer = clock.WaitForTimerCountAsync(1, timeout.Token);
         try
         {
-            await AssertBudgetPauseAsync(1, png.LongLength); // verification and decoder input share the same bytes
+            Task first = await Task.WhenAny(timer, preload);
+            if (first == preload) await preload;
+            Assert.Same(timer, first);
+            await timer;
+            Assert.NotNull(counted);
+            Assert.Equal(png.LongLength, counted!()); // verification and decoder input share the same bytes
+            Assert.Equal(0, preloader.Decoded);
+            (Bitmap image, _) = await GalleryImageDecoder.DecodeAsync(shown, fit, timeout.Token);
+            using (image) Assert.Equal(new PixelSize(40, 20), image.PixelSize);
+            Assert.False(preload.IsCompleted);
+            clock.Advance(TimeSpan.FromSeconds(png.Length + 1));
+
             await preload.WaitAsync(timeout.Token);
             Assert.Equal(sidebar ? 0 : 1, preloader.Decoded);
             Assert.Equal(png.LongLength, counted!());
@@ -178,32 +192,19 @@ public sealed class MediaDiskReadMeteringTests
         finally
         {
             preloader.Cancel();
-            await preload;
-            cache.Clear();
+            try { await CancelAndJoinAsync(timeout, Task.WhenAll(preload, timer)); }
+            finally { cache.Clear(); }
         }
-
-        async Task AssertBudgetPauseAsync(int timerCount, long expectedBytes)
-        {
-            Task timer = clock.WaitForTimerCountAsync(timerCount, timeout.Token);
-            Assert.Same(timer, await Task.WhenAny(timer, preload));
-            await timer;
-            Assert.NotNull(counted);
-            Assert.Equal(expectedBytes, counted!());
-            Assert.Equal(0, preloader.Decoded);
-            (Bitmap image, _) = await GalleryImageDecoder.DecodeAsync(shown, fit, timeout.Token);
-            using (image) Assert.Equal(new PixelSize(40, 20), image.PixelSize);
-            Assert.False(preload.IsCompleted);
-            clock.Advance(TimeSpan.FromSeconds(png.Length + 1));
-        }
-    }
+    });
 
     [Fact]
-    public async Task BudgetedSidebarReadsOneOriginalOnColdAndWarmVerificationAndRejectsSameLengthReplacement()
+    public void BudgetedSidebarReadsOneOriginalOnColdAndWarmVerificationAndRejectsSameLengthReplacement() =>
+        BooruComponentDispatcher.Run(async () =>
     {
-        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         using TempDirectory temp = new();
         byte[] png = EncodePng(40, 20);
-        GalleryEntry entry = await CreateImageEntryAsync(temp.Path, "sidebar", png);
+        CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
+        GalleryEntry entry = await CreateImageEntryAsync(temp.Path, "sidebar", png, cancellation);
         string path = entry.Asset.Path;
         bool supportsMemo;
         using (FileStream opened = RegularProfileFile.OpenRead(path))
@@ -211,7 +212,8 @@ public sealed class MediaDiskReadMeteringTests
                 ? RegularProfileFile.TryGetStableWindowsHandleIdentity(opened, deniesWriters: true) != null
                 : RegularProfileFile.TryGetIdentity(opened) != null;
 
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
         GalleryDecodeRequest.Fit fit = new(40, 20);
         Assert.Equal("verified", await DecodeAndMeasureAsync());
         Assert.Equal(supportsMemo ? "remembered" : "verified", await DecodeAndMeasureAsync());
@@ -236,16 +238,16 @@ public sealed class MediaDiskReadMeteringTests
             return Assert.Single(diagnostics.Snapshot().Events, item => item.Phase == "media.original.verify"
                 && item.Asset == entry.Asset.AssetId && item.Outcome is "verified" or "remembered").Outcome;
         }
-    }
+    });
 
     [Fact]
-    public async Task ThumbnailDiskCacheMissCountsOriginalReadsOnVerificationMemoHit()
+    public void ThumbnailDiskCacheMissCountsOriginalReadsOnVerificationMemoHit() => BooruComponentDispatcher.Run(async () =>
     {
-        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         using TempDirectory temp = new();
-        GalleryEntry entry = await CreateImageEntryAsync(temp.Path, "tile", EncodePng(40, 20));
+        CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
+        GalleryEntry entry = await CreateImageEntryAsync(temp.Path, "tile", EncodePng(40, 20), cancellation);
         VerifiedFileMemo memo = new();
-        await using (await entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, memo)) { }
+        await using (await entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, memo, cancellation)) { }
         // A Windows volume without a usable change journal never produces a memo hit.
         if (OperatingSystem.IsWindows() && memo.Count == 0) return;
         Assert.Equal(1, memo.Count);
@@ -263,7 +265,7 @@ public sealed class MediaDiskReadMeteringTests
             SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
             long before = Volatile.Read(ref local.DiskRead);
             using Bitmap? bitmap = await ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset),
-                CancellationToken.None, width, height, verifiedFiles: memo, persistTile: true);
+                cancellation, width, height, verifiedFiles: memo, persistTile: true);
             Assert.NotNull(bitmap);
             Assert.Equal(new PixelSize(40, 20), bitmap!.PixelSize);
             Assert.True(File.Exists(tilePath));
@@ -273,7 +275,7 @@ public sealed class MediaDiskReadMeteringTests
             Assert.True(Volatile.Read(ref local.DiskRead) - before > 0);
         }
         finally { ImageTileDiskCache.Configure(previousBudgetMiB); }
-    }
+    });
 
     [Fact]
     public async Task ReaderPreviewHeaderProbeAndOrientationFilterCountAndThrottleDiskReads()
@@ -329,24 +331,28 @@ public sealed class MediaDiskReadMeteringTests
         long beforeFilter = Volatile.Read(ref local.DiskRead);
         Task prefetch = Task.Run(() => filter.Prefetch([first, second], cancel.Token));
 
-        await clock.WaitForTimerCountAsync(1, cancel.Token);
-        Assert.Equal(1, Volatile.Read(ref opened));
-        Assert.NotNull(readScopeBytes);
-        long afterFirst = readScopeBytes!();
-        Assert.True(afterFirst > 0);
+        try
+        {
+            await clock.WaitForTimerCountAsync(1, cancel.Token);
+            Assert.Equal(1, Volatile.Read(ref opened));
+            Assert.NotNull(readScopeBytes);
+            long afterFirst = readScopeBytes!();
+            Assert.True(afterFirst > 0);
 
-        clock.Advance(TimeSpan.FromSeconds(afterFirst + 1));
-        await clock.WaitForTimerCountAsync(2, cancel.Token);
-        Assert.Equal(2, Volatile.Read(ref opened));
-        long afterSecond = readScopeBytes();
-        Assert.True(afterSecond > afterFirst);
+            clock.Advance(TimeSpan.FromSeconds(afterFirst + 1));
+            await clock.WaitForTimerCountAsync(2, cancel.Token);
+            Assert.Equal(2, Volatile.Read(ref opened));
+            long afterSecond = readScopeBytes();
+            Assert.True(afterSecond > afterFirst);
 
-        clock.Advance(TimeSpan.FromSeconds(afterSecond + 1));
-        await prefetch.WaitAsync(cancel.Token);
+            clock.Advance(TimeSpan.FromSeconds(afterSecond + 1));
+            await prefetch.WaitAsync(cancel.Token);
 
-        Assert.True(filter.Matches(first, cancel.Token));
-        Assert.False(filter.Matches(second, cancel.Token));
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeFilter >= afterSecond);
+            Assert.True(filter.Matches(first, cancel.Token));
+            Assert.False(filter.Matches(second, cancel.Token));
+            Assert.True(Volatile.Read(ref local.DiskRead) - beforeFilter >= afterSecond);
+        }
+        finally { await CancelAndJoinAsync(cancel, prefetch); }
     }
 
     [Fact]
@@ -369,20 +375,24 @@ public sealed class MediaDiskReadMeteringTests
 
         Task<byte[]> hashing = MediaPage.HashBatchMd5Async(file, cancel.Token);
 
-        await clock.WaitForTimerCountAsync(1, cancel.Token);
-        Assert.True(Volatile.Read(ref local.DiskRead) - before >= chunk);
-        Assert.False(hashing.IsCompleted);
+        try
+        {
+            await clock.WaitForTimerCountAsync(1, cancel.Token);
+            Assert.True(Volatile.Read(ref local.DiskRead) - before >= chunk);
+            Assert.False(hashing.IsCompleted);
 
-        clock.Advance(TimeSpan.FromSeconds(1));
-        await clock.WaitForTimerCountAsync(2, cancel.Token);
-        clock.Advance(TimeSpan.FromSeconds(1));
-        await clock.WaitForTimerCountAsync(3, cancel.Token);
-        clock.Advance(TimeSpan.FromSeconds(1));
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await clock.WaitForTimerCountAsync(2, cancel.Token);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await clock.WaitForTimerCountAsync(3, cancel.Token);
+            clock.Advance(TimeSpan.FromSeconds(1));
 
-        byte[] digest = await hashing.WaitAsync(cancel.Token);
-        Assert.Equal(MD5.HashData(payload), digest);
-        Assert.Equal(payload.Length, scope.Bytes);
-        Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
+            byte[] digest = await hashing.WaitAsync(cancel.Token);
+            Assert.Equal(MD5.HashData(payload), digest);
+            Assert.Equal(payload.Length, scope.Bytes);
+            Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
+        }
+        finally { await CancelAndJoinAsync(cancel, hashing); }
     }
 
     [Fact]
@@ -607,6 +617,16 @@ public sealed class MediaDiskReadMeteringTests
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeValidate >= payloadBytes);
     }
 
+    private static async Task CancelAndJoinAsync(CancellationTokenSource cancellation, Task work)
+    {
+        try { await cancellation.CancelAsync(); }
+        finally
+        {
+            try { await work; }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        }
+    }
+
     private static byte[] BuildGif(int frames)
     {
         using MemoryStream bytes = new();
@@ -618,21 +638,23 @@ public sealed class MediaDiskReadMeteringTests
         return bytes.ToArray();
     }
 
-    private static async Task<GalleryEntry> CreateImageEntryAsync(string profile, string name, byte[] png)
+    private static async Task<GalleryEntry> CreateImageEntryAsync(string profile, string name, byte[] png,
+        CancellationToken cancellationToken = default)
     {
         string directory = Directory.CreateDirectory(Path.Combine(profile, name)).FullName;
         string file = name + ".png";
-        await File.WriteAllBytesAsync(Path.Combine(directory, file), png);
-        return await RegisterImageEntryAsync(profile, directory, name, file);
+        await File.WriteAllBytesAsync(Path.Combine(directory, file), png, cancellationToken);
+        return await RegisterImageEntryAsync(profile, directory, name, file, cancellationToken);
     }
 
-    private static async Task<GalleryEntry> RegisterImageEntryAsync(string profile, string directory, string name, string file)
+    private static async Task<GalleryEntry> RegisterImageEntryAsync(string profile, string directory, string name, string file,
+        CancellationToken cancellationToken = default)
     {
         await using FileStream input = File.OpenRead(Path.Combine(directory, file));
         long length = input.Length;
-        string sha256 = Convert.ToHexString(await SHA256.HashDataAsync(input));
+        string sha256 = Convert.ToHexString(await SHA256.HashDataAsync(input, cancellationToken));
         input.Position = 0;
-        string md5 = Convert.ToBase64String(await MD5.HashDataAsync(input));
+        string md5 = Convert.ToBase64String(await MD5.HashDataAsync(input, cancellationToken));
         await File.WriteAllTextAsync(Path.Combine(directory, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
         {
             Version = 1,
@@ -648,8 +670,8 @@ public sealed class MediaDiskReadMeteringTests
                     Md5 = md5
                 }
             }
-        }));
-        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profile, CancellationToken.None);
+        }), cancellationToken);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profile, cancellationToken);
         MediaAssetReference asset = Assert.Single(manifest.GetPage());
         return new(new GalleryAssetKey(new ResourceId("s", "b", "1"), directory, asset.AssetId),
             manifest, asset, null, null, false, false);

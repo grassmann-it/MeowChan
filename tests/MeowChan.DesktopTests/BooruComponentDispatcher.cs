@@ -51,6 +51,19 @@ internal static class BooruComponentDispatcher
 
     internal static void RecordPhase(string phase) => _current?.Record(phase);
 
+    // Keep an assertion visible in the TRX even when ownership cleanup also fails.
+    internal static void RunWithCleanup(Action run, Action cleanup)
+    {
+        try { run(); }
+        catch (Exception failure)
+        {
+            try { cleanup(); }
+            catch (Exception cleanupFailure) { throw new AggregateException(failure, cleanupFailure); }
+            throw;
+        }
+        cleanup();
+    }
+
     internal static void DrainJobs(DispatcherPriority? priority = null)
     {
         Dispatcher owner = Dispatcher.UIThread;
@@ -246,7 +259,7 @@ internal static class BooruComponentDispatcher
             .Select(decoration => (Decoration: decoration, Previous: decoration.Dispatcher)).ToArray();
         using IDisposable scope = AvaloniaLocator.EnterScope();
         using ShortcutTestState shortcuts = new();
-        try
+        RunWithCleanup(() =>
         {
             // A fresh dispatcher is intentional: another test may have left a language-change
             // callback queued on the xunit worker's dispatcher. Running that stale callback here
@@ -268,8 +281,7 @@ internal static class BooruComponentDispatcher
                 RecordPhase("running component test body");
                 test();
             }, DispatcherPriority.Send);
-        }
-        finally
+        }, () =>
         {
             try
             {
@@ -308,7 +320,7 @@ internal static class BooruComponentDispatcher
                     foreach (var entry in decorations) decorationDispatcher.SetValue(entry.Decoration, entry.Previous);
                 }
             }
-        }
+        });
     }
 
     private static FieldInfo Field(Type type, string name) => type.GetField(name, StaticPrivate)

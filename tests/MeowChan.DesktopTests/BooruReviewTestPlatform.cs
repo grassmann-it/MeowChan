@@ -50,9 +50,10 @@ internal static class BooruReviewTestPlatform
             BooruComponentDispatcher.RecordPhase("headless rendering platform ready");
             return scope;
         }
-        catch
+        catch (Exception setupError)
         {
-            scope.Dispose();
+            try { scope.Dispose(); }
+            catch (Exception cleanupError) { throw new AggregateException(setupError, cleanupError); }
             throw;
         }
     }
@@ -69,7 +70,7 @@ internal static class BooruReviewTestPlatform
         BooruComponentDispatcher.RecordPhase($"resizing {window.GetType().Name} to {width} DIP ({Texts.Language})");
         window.PlatformImpl!.Resize(window.ClientSize.WithWidth(width), WindowResizeReason.User);
         BooruComponentDispatcher.RecordPhase($"running resize jobs at {width} DIP ({Texts.Language})");
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         BooruComponentDispatcher.RecordPhase($"laying out {window.GetType().Name} at {width} DIP ({Texts.Language})");
         window.UpdateLayout();
         BooruComponentDispatcher.RecordPhase($"window arranged at {width} DIP ({Texts.Language})");

@@ -32,6 +32,7 @@ namespace MeowChan.DesktopTests;
 /// r36-lightmode-booru: WCAG AA contrast, semantic resource binding, Theme Studio accent, density, font-scaling
 /// and High-Contrast verification for all changed Booru UI surfaces.
 /// </summary>
+[Collection("Avalonia global state")]
 public sealed class BooruLightModeThemingTests
 {
     private static readonly string[] ChangedBooruFiles =
