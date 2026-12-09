@@ -36,7 +36,7 @@ internal sealed class BooruPlaybackCoordinator
     {
         if (_owner is { } owner)
         {
-            if (owner.Priority >= slot.Priority) return null;
+            if (slot.Priority == BooruPlaybackPriority.Hover || owner.Priority > slot.Priority) return null;
             owner.Retire();
         }
         _owner = slot;
@@ -73,14 +73,16 @@ internal sealed class BooruPlaybackSlot : IDisposable
     private long? _length;
     private long _attemptedLimit;
     private BooruPlaybackStatus _status;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "The running operation releases its token source in RunAsync after the transfer and decoder retire.")]
     private Run? _run;
     private Task _cleanup = Task.CompletedTask;
 
-    private sealed class Run
+    private sealed class Run : IDisposable
     {
         internal readonly CancellationTokenSource Stop = new();
         internal Task Completion = Task.CompletedTask;
-        internal BooruPlaybackFile? File;
+        public void Dispose() => Stop.Dispose();
     }
 
     internal BooruPlaybackSlot(Control host, BooruPlaybackPriority priority,
@@ -105,7 +107,7 @@ internal sealed class BooruPlaybackSlot : IDisposable
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
             AutomationProperties.SetAutomationId(PlayButton, PlayButton.Name);
-            PlayButton.Click += (_, _) => Start(manual: true);
+            PlayButton.Click += (_, _) => TryPlayManually();
         }
         host.AttachedToVisualTree += OnAttached;
         host.DetachedFromVisualTree += OnDetached;
@@ -155,6 +157,13 @@ internal sealed class BooruPlaybackSlot : IDisposable
         UpdateButton();
     }
 
+    internal bool TryPlayManually()
+    {
+        if (PlayButton?.IsEffectivelyVisible != true) return false;
+        Start(manual: true);
+        return true;
+    }
+
     private void Start(bool manual)
     {
         if (_run is not null || !IsCurrent() || _coordinator.IsBlocked) return;
@@ -172,6 +181,7 @@ internal sealed class BooruPlaybackSlot : IDisposable
     {
         CancellationToken token = run.Stop.Token;
         CancellationTokenRegistration revoked = default;
+        BooruPlaybackFile? file = null;
         bool attemptedPlayer = false;
         try
         {
@@ -184,18 +194,18 @@ internal sealed class BooruPlaybackSlot : IDisposable
             if (!IsCurrent() || token.IsCancellationRequested || _coordinator.IsBlocked) return;
             long? confirmedLength = _length;
             BooruPlaybackDownload result = await Task.Run(() => _load(target, options.AutoplayBytes, manual, confirmedLength, token), token);
-            run.File = result.File;
+            file = result.File;
             if (!IsCurrent() || token.IsCancellationRequested || result.Access.IsCancellationRequested) return;
             _status = result.Status;
             _length = result.Length;
-            if (run.File is null) return;
+            if (file is null) return;
             revoked = result.Access.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (ReferenceEquals(_run, run)) Reset();
             }, DispatcherPriority.Send));
             if (result.Access.IsCancellationRequested) return;
             attemptedPlayer = true;
-            bool opened = await _open(BooruPlaybackEntry.Create(target.Post, run.File), token);
+            bool opened = await _open(BooruPlaybackEntry.Create(target.Post, file), token);
             if (!IsCurrent() || token.IsCancellationRequested || result.Access.IsCancellationRequested) return;
             if (opened)
             {
@@ -207,8 +217,8 @@ internal sealed class BooruPlaybackSlot : IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (GifRetirementException failure)
         {
-            _coordinator.RetainFailedCleanup(new object?[] { failure.Owner, run.File });
-            run.File = null;
+            _coordinator.RetainFailedCleanup(new object?[] { failure.Owner, file });
+            file = null;
             throw;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -226,11 +236,11 @@ internal sealed class BooruPlaybackSlot : IDisposable
                     _conceal();
                     await _release();
                 }
-                run.File?.Dispose();
+                file?.Dispose();
             }
             catch
             {
-                _coordinator.RetainFailedCleanup(new object?[] { this, run.File });
+                _coordinator.RetainFailedCleanup(new object?[] { this, file });
                 throw;
             }
             finally
@@ -241,7 +251,7 @@ internal sealed class BooruPlaybackSlot : IDisposable
                     _coordinator.Release(this, run.Completion);
                     UpdateButton();
                 }
-                run.Stop.Dispose();
+                run.Dispose();
             }
         }
     }

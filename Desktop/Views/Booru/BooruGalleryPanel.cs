@@ -27,7 +27,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed record BooruGalleryPageBoundary(string Title, string? Action);
 
 /// <summary>Which picture of the open post is on the stage.</summary>
-internal enum BooruGalleryPicture { None, Preview, Sample }
+internal enum BooruGalleryPicture { None, Preview, Sample, Playback }
 
 /// <summary>Where the larger (sample) version of the open post stands.</summary>
 internal enum BooruGallerySampleState { NotOffered, Deferred, Loading, Shown, Failed, PixelLimit, TimedOut }
@@ -45,6 +45,8 @@ internal static class BooruGalleryStatus
     internal static BooruGalleryShown Shown(BooruResultRowView row, BooruGalleryPicture picture, BooruGallerySampleState sample,
         BooruGallerySampleLimits limits, BooruPreviewState? preview = null)
     {
+        if (picture == BooruGalleryPicture.Playback && row.Post.Playback is { } media)
+            return new(Texts.T("booru.mediaRole." + media.Role), Failed: false, CanRetry: false);
         List<string> parts = new();
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.mediaRole.Preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.mediaRole.Sample"));
@@ -77,8 +79,10 @@ internal static class BooruGalleryStatus
         };
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.gallery.shown.preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.gallery.shown.sample"));
+        else if (picture == BooruGalleryPicture.Playback && row.Post.Playback is { } media)
+            parts.Add(Texts.T("booru.mediaRole." + media.Role));
         else parts.Add(BooruText.PreviewPlaceholder(preview ?? row.Preview));
-        switch (sample)
+        switch (picture == BooruGalleryPicture.Playback ? BooruGallerySampleState.Shown : sample)
         {
             case BooruGallerySampleState.Loading: parts.Add(Texts.T("booru.gallery.sample.loading")); break;
             case BooruGallerySampleState.NotOffered: parts.Add(Texts.T("booru.gallery.sample.none")); break;
@@ -327,7 +331,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     /// <summary>The post on the stage (null before the first <see cref="Show"/>).</summary>
     internal BooruPostKey? CurrentPost => _currentPost;
     internal string? CurrentPostId => _currentId;
-    internal BooruGalleryPicture Picture => _picture;
+    internal BooruGalleryPicture Picture => _playback?.IsPresenting == true ? BooruGalleryPicture.Playback : _picture;
     internal BooruPreviewState? PreviewDisplayState { get; private set; }
     internal bool HasDecodedPictureForTests => _previewBitmap != null || _sampleBitmap != null || _image.Source != null;
     internal BooruGallerySampleState SampleState => _sample.State;
@@ -422,8 +426,12 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void ConfigurePlayback(BooruSearchModel search, Func<BooruPlaybackOptions> options,
         Func<VideoDecodingSession?> decoding, Func<BooruResultTarget, bool> current)
     {
-        _playback = new(_stage, _playbackPicture, null, search, options, decoding, UpdatePlaybackPicture,
-            current: current, fullscreen: _toolbar.ToggleFullscreen);
+        _playback = new(_stage, _playbackPicture, null, search, options, decoding, playing =>
+        {
+            UpdatePlaybackPicture(playing);
+            if (CurrentRow is { } row) DescribeStage(row);
+            StageChanged?.Invoke();
+        }, current: current, fullscreen: _toolbar.ToggleFullscreen);
         _playbackPicture.Children.Add(_playback.Slot.PlayButton!);
         _presentation.PictureExposureChanged += RefreshPlayback;
     }
@@ -815,7 +823,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private void StartSampleIfVisible(BooruResultRowView row)
     {
         if (!_requestSample || !CanShowSample || AllowsMedia?.Invoke(row.Post) == false
-            || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return;
+            || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide || _playback?.IsPresenting == true) return;
         BooruPostKey identity = row.Post.Identity;
         _sample.Start(Samples?.Invoke(), row.Post, SampleSettings, SampleDelay, Decode, bitmap => ApplySample(identity, bitmap),
             () =>
@@ -863,15 +871,21 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         UpdateStageKindVisibility();
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));
         BooruGallerySampleLimits limits = _sample.Limits;
-        string line = BooruGalleryStatus.Line(row, _picture, _sample.State,
-            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds, PreviewDisplayState);
-        AutomationProperties.SetHelpText(_stage, line);
+        DescribeStage(row);
         Announce(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true, limits);
         PresentStageHints(row, IndexOf(id), limits);
         AutomationProperties.SetName(this, Texts.T("booru.gallery.listName"));
         // A button that became disabled (the first or last post) must not take the keyboard focus with it.
         if (focusedNavigation is { IsEnabled: false }) FocusStage(method);
         StageChanged?.Invoke();
+    }
+
+    private void DescribeStage(BooruResultRowView row)
+    {
+        BooruGallerySampleLimits limits = _sample.Limits;
+        string line = BooruGalleryStatus.Line(row, Picture, _sample.State,
+            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds, PreviewDisplayState);
+        AutomationProperties.SetHelpText(_stage, line);
     }
 
     /// <summary>The edge zones at the page's ends, the loading line and the failure mark of the larger version.</summary>
@@ -965,7 +979,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (_playback is { } playback)
         {
             _presentation.PictureExposureChanged -= RefreshPlayback;
-            playback.Slot.Dispose();
+            playback.Dispose();
         }
         BooruPreviewWork.Cancel(ref _previewDecode);
         _toolbarFocus?.Dispose();

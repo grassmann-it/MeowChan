@@ -16,8 +16,9 @@ internal sealed partial class BooruWorkbenchView
     private BooruPreviewPresentation? _hoverPresentation;
     private Control? _hoverAnchor;
     private ResultActions? _hoverResult;
+    private bool _playbackShuttingDown;
 
-    private bool CanPlayResults => !_bitmapsHidden && _resultViewer is null && IsCurrentSearchSurface()
+    private bool CanPlayResults => !_playbackShuttingDown && !_bitmapsHidden && _resultViewer is null && IsCurrentSearchSurface()
         && PlaybackGate?.GalleryOwnsPlayback != true;
 
     private BooruPlaybackOptions ReadPlaybackOptions() => BooruPlaybackOptions.From(PlaybackConfig?.Invoke() ?? _listProfile);
@@ -98,6 +99,12 @@ internal sealed partial class BooruWorkbenchView
         DismissResultViewer();
         return Task.WhenAll(_gallery.PlaybackCleanup, _mediaSidebar.PlaybackCleanup, HoverPlaybackCleanup,
             _resultViewer?.Cleanup ?? Task.CompletedTask);
+    }
+
+    internal Task ReleasePlaybackForShutdownAsync()
+    {
+        _playbackShuttingDown = true;
+        return ReleasePlaybackForGalleryAsync();
     }
 
     private Task HoverPlaybackCleanup => _hoverPlayback?.Slot.Cleanup ?? Task.CompletedTask;

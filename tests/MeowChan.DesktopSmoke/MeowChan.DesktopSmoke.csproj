@@ -16,6 +16,7 @@
     <!-- Release fixtures belong to the runner, never its referenced product assembly. -->
     <Compile Include="../Shared/Apphost/*.cs" Condition="'$(Configuration)' != 'Debug'" />
     <Compile Include="../../Shared/TemporaryWorkspacePaths.cs" Link="TestSupport/TemporaryWorkspacePaths.cs" />
+    <None Include="../Fixtures/release102/playback-h264-audio.mp4" Link="Fixtures/booru-playback-h264-audio.mp4" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Shared/BooruCompositionFixture.cs" Link="TestSupport/BooruCompositionFixture.cs" />
     <Compile Include="../Shared/MediaScaleFixture.cs" Link="TestSupport/MediaScaleFixture.cs" />
     <Compile Include="../Shared/MediaTileScrollScenario.cs" Link="TestSupport/MediaTileScrollScenario.cs" />

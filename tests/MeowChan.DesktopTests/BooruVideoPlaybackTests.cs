@@ -1,0 +1,259 @@
+using System.Buffers.Binary;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.PluginSdk;
+using MeowChan.Tests.Shared;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class BooruVideoPlaybackTests
+{
+    private const int MiB = 1024 * 1024;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARealDanbooruSampleReachesTheExistingPlayerInDetailsAndOnStage(bool stage)
+    {
+        byte[] webm = Fixture("gallery-playback-vp8.webm");
+        using DanbooruStub stub = new();
+        DanbooruStubPost video = stub.Add(new(1003, Rating: "e", OriginalVideo: webm, SampleVideo: webm));
+        stub.Publish("cat", video.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(!stage);
+            BooruInlinePlayback playback = stage ? Stage(view) : Details(view);
+            TaskCompletionSource<(GalleryVideoPlayer Player, GalleryEntry Entry)> started = Started(playback);
+            await Search(view);
+            if (stage) Assert.True(view.OpenGallery(video.PostId));
+            var (player, entry) = await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.True(player.IsEffectivelyVisible);
+            Assert.Equal(SavedMediaKind.Video, entry.Kind);
+            Assert.Equal(webm.Length, entry.Asset.Length);
+            Assert.True(File.Exists(entry.Asset.Path));
+            Assert.Equal(video.SampleUrl, Assert.Single(stub.Requests.Where(url => url.EndsWith(".webm", StringComparison.Ordinal))));
+            Assert.Equal(0, stub.OriginalRequests);
+            Assert.Empty(stub.Violations);
+
+            window.Close();
+            await playback.Slot.Cleanup;
+            Assert.False(File.Exists(entry.Asset.Path));
+        });
+    }
+
+    [Fact]
+    public async Task AnOversizeOriginalWaitsForThePlayButtonAndThenUsesItsRealClaim()
+    {
+        byte[] mp4 = Fixture("playback-h264-audio.mp4");
+        // An ISO-BMFF free box preserves the fixture's audio/video structure and puts it one byte over the limit.
+        int originalLength = mp4.Length;
+        Array.Resize(ref mp4, MiB + 1);
+        BinaryPrimitives.WriteInt32BigEndian(mp4.AsSpan(originalLength), mp4.Length - originalLength);
+        "free"u8.CopyTo(mp4.AsSpan(originalLength + 4));
+        using DanbooruStub stub = new();
+        DanbooruStubPost video = stub.Add(new(1003, OriginalVideo: mp4, VideoExtension: "mp4"));
+        stub.Publish("cat", video.Id);
+        await WithPage(stub, async (view, _) =>
+        {
+            view.PlaybackConfig = () => new Config { BooruVideoAutoplayMaxMiB = 1 };
+            view.RestoreMediaSidebar(false);
+            BooruInlinePlayback playback = Stage(view);
+            var started = Started(playback);
+            await Search(view);
+            Assert.True(view.OpenGallery(video.PostId));
+            Button button = playback.Slot.PlayButton!;
+            BooruComponentDispatcher.WaitUntil(() => button.IsEffectivelyVisible, "Booru size decision");
+            Assert.Equal(Texts.T("booru.playback.playSized", (mp4.Length / (double)MiB).ToString("0.#", Texts.Culture)), button.Content);
+            Assert.Equal(0, stub.OriginalRequests);
+            Assert.False(started.Task.IsCompleted);
+
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var (_, entry) = await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Equal(mp4.Length, entry.Asset.Length);
+            Assert.Equal(1, stub.OriginalRequests);
+            Assert.False(button.IsVisible);
+        });
+    }
+
+    [Fact]
+    public async Task BlurWithholdsTheVideoUntilVAndReleasingVRetiresIt()
+    {
+        byte[] webm = Fixture("gallery-playback-vp8.webm");
+        using DanbooruStub stub = new();
+        DanbooruStubPost video = stub.Add(new(1003, OriginalVideo: webm, SampleVideo: webm));
+        stub.Publish("cat", video.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(false);
+            view.Model.Search.PreviewContent!.SetPreviewPrivacy(true);
+            BooruInlinePlayback playback = Stage(view);
+            var started = Started(playback);
+            await Search(view);
+            Assert.True(view.OpenGallery(video.PostId));
+            ContextGestures.Settle(window);
+            Assert.False(view.Gallery.Presentation.IsPictureExposed);
+            Assert.False(started.Task.IsCompleted);
+            Assert.DoesNotContain(video.SampleUrl, stub.Requests);
+
+            Assert.True(view.Gallery.Stage.Focus());
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            var (player, entry) = await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.True(view.Gallery.Presentation.IsPictureExposed);
+            window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.False(view.Gallery.Presentation.IsPictureExposed);
+            Assert.False(player.IsVisible);
+            await playback.Slot.Cleanup;
+            Assert.False(File.Exists(entry.Asset.Path));
+        });
+    }
+
+    [Fact]
+    public async Task ChangingPostWaitsForRetirementAndClosingTheTabReleasesTheNextFile()
+    {
+        byte[] webm = Fixture("gallery-playback-vp8.webm");
+        using DanbooruStub stub = new();
+        DanbooruStubPost first = stub.Add(new(1003, OriginalVideo: webm, SampleVideo: webm));
+        DanbooruStubPost next = stub.Add(new(1002, OriginalVideo: webm, SampleVideo: webm));
+        stub.Publish("cat", first.Id, next.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(false);
+            BooruInlinePlayback playback = Stage(view);
+            var firstStart = Started(playback);
+            await Search(view);
+            Assert.True(view.OpenGallery(first.PostId));
+            var (player, entry) = await firstStart.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+            TaskCompletionSource releaseEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            playback.BeforeVideoReleaseForTests = retiring =>
+            {
+                if (!ReferenceEquals(retiring, player)) return Task.CompletedTask;
+                releaseEntered.TrySetResult();
+                return releaseFirst.Task;
+            };
+            var nextStart = Started(playback);
+            try
+            {
+                view.Gallery.Move(1);
+                await releaseEntered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.False(player.IsVisible);
+                Assert.True(File.Exists(entry.Asset.Path));
+                Assert.DoesNotContain(next.SampleUrl, stub.Requests);
+                Assert.False(nextStart.Task.IsCompleted);
+            }
+            finally { releaseFirst.TrySetResult(); }
+
+            var (_, nextEntry) = await nextStart.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.False(File.Exists(entry.Asset.Path));
+            Assert.True(File.Exists(nextEntry.Asset.Path));
+            Assert.True(view.CloseActiveTab());
+            ContextGestures.Settle(window);
+            await playback.Slot.Cleanup;
+            Assert.False(File.Exists(nextEntry.Asset.Path));
+        });
+    }
+
+    [Fact]
+    public async Task AFiniteGifUsesTheExistingDecoderAndRepeats()
+    {
+        using DanbooruStub stub = new();
+        DanbooruStubPost gif = stub.Add(new(1003, OriginalVideo: Fixture("booru-finite-loop.gif"), VideoExtension: "gif"));
+        stub.Publish("cat", gif.Id);
+        await WithPage(stub, async (view, _) =>
+        {
+            view.RestoreMediaSidebar(false);
+            await Search(view);
+            Assert.True(view.OpenGallery(gif.PostId));
+            BooruInlinePlayback playback = Stage(view);
+            BooruComponentDispatcher.WaitUntil(() => playback.GifForTests is { CompletedPasses: >= 2, IsRunning: true },
+                "the verified gallery GIF to continue looping");
+            Assert.Equal(gif.OriginalUrl, Assert.Single(stub.Requests.Where(url => url.EndsWith(".gif", StringComparison.Ordinal))));
+        });
+    }
+
+    [Fact]
+    public async Task SafeOnlyDoesNotStartAnExplicitVideo()
+    {
+        byte[] webm = Fixture("gallery-playback-vp8.webm");
+        using DanbooruStub stub = new();
+        DanbooruStubPost video = stub.Add(new(1003, Rating: "e", OriginalVideo: webm, SampleVideo: webm));
+        stub.Publish("cat", video.Id);
+        await WithPage(stub, async (view, _) =>
+        {
+            var started = Started(Stage(view));
+            await Search(view);
+            Assert.False(view.OpenGallery(video.PostId));
+            Assert.False(started.Task.IsCompleted);
+            Assert.DoesNotContain(video.SampleUrl, stub.Requests);
+        }, BooruPostClaimRating.General);
+    }
+
+    private static async Task WithPage(DanbooruStub stub, Func<BooruWorkbenchView, Window, Task> test,
+        BooruPostClaimRating rating = BooruPostClaimRating.Explicit)
+    {
+        using TempDirectory profile = new();
+        BooruCompositionHostTests.SaveTestConfig(profile.Path, paused: true);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+            new BooruContentProfileStore(lease).SaveAdmitted(new(rating, "", []), 0, writer);
+        }
+        using DanbooruTestBinding binding = new(stub);
+        await using DesktopSessionHost host = await BooruCompositionHostTests.StartAsync(profile.Path, stub, () => binding.Binding,
+            paused: true, writeConfig: false);
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using BooruPage page = new(host.BooruServices!);
+            Window window = new() { Content = page, Width = 1440, Height = 920 };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                await test(page.View, window);
+            }
+            finally
+            {
+                window.Close();
+                await page.View.DisposeAsync();
+            }
+        });
+    }
+
+    private static async Task Search(BooruWorkbenchView view)
+    {
+        view.ShowQuery("cat");
+        await view.Model.Search.SubmitAsync();
+    }
+
+    private static TaskCompletionSource<(GalleryVideoPlayer, GalleryEntry)> Started(BooruInlinePlayback surface)
+    {
+        TaskCompletionSource<(GalleryVideoPlayer, GalleryEntry)> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        surface.StartVideoForTests = (player, entry, _) =>
+        {
+            started.TrySetResult((player, entry));
+            return Task.FromResult(true);
+        };
+        return started;
+    }
+
+    private static BooruInlinePlayback Stage(BooruWorkbenchView view) =>
+        Assert.IsType<BooruInlinePlayback>(view.Gallery.PlaybackForTests);
+
+    private static BooruInlinePlayback Details(BooruWorkbenchView view) =>
+        Assert.IsType<BooruInlinePlayback>(view.MediaSidebarForTests.PlaybackForTests);
+
+    private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
+}

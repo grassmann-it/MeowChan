@@ -68,6 +68,33 @@ public sealed class BooruPlaybackHttpTests
             false, null, static () => { }, default);
     }
 
+    [Fact]
+    public async Task AccessRevocationCancelsAnInProgressMediaRequest()
+    {
+        using PendingHandler handler = new();
+        using HttpClient transport = new(handler);
+        using BooruPreviewHttp http = Create(transport);
+        Task<BooruPlaybackDownload> pending = http.LoadPlaybackAsync(Url, ".webm", null, null, 128 * 1024,
+            false, null, static () => { }, default);
+        await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        http.InvalidateAccess();
+        BooruPlaybackDownload result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(BooruPlaybackStatus.Unavailable, result.Status);
+        Assert.Null(result.File);
+    }
+
+    private sealed class PendingHandler : HttpMessageHandler
+    {
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("The request was expected to cancel.");
+        }
+    }
+
     private static BooruPreviewHttp Create(HttpClient transport) => new(transport,
         new SourceDescription("fixture", "Fixture", new("https://booru.example.test/"),
             SourceCapabilities.PostSearch, [], [new("cdn.example.test", HttpHostPurpose.PreviewMedia)], new("1", [])));
@@ -86,9 +113,10 @@ public sealed class BooruPlaybackHttpTests
             Assert.False(request.Headers.Contains("Cookie"));
             Assert.Contains("identity", request.Headers.AcceptEncoding.Select(value => value.Value));
             Assert.Contains("MeowChan", request.Headers.UserAgent.ToString());
+            if (Redirect is { } redirect) request.RequestUri = redirect;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                RequestMessage = Redirect is null ? request : new(HttpMethod.Get, Redirect),
+                RequestMessage = request,
                 Content = body()
             });
         }

@@ -1091,7 +1091,7 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
             || (media.Role == BooruMediaRole.Original && _playbackOriginals is null)) return default;
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
         if (operation is null) return default;
-        using MediaAuthorization authorization = new(this, post, operation.Token, AllowsPlayback);
+        using MediaAuthorization authorization = new(this, post, operation.Token, AllowsPlayback, observeMedia: true);
         BooruPreviewHttp http = _http();
         long revision = http.AccessRevision;
         try
@@ -1101,7 +1101,16 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
                 media.ExpectedSize ?? (manual ? confirmedLength : null), media.ExpectedMd5, autoplayBytes, manual,
                 media.Role == BooruMediaRole.Original ? _playbackOriginals : null, Authorize, authorization.Token)
                 .ConfigureAwait(false);
-            if (IsCurrent() && !result.Access.IsCancellationRequested) return result;
+            if (IsCurrent() && !result.Access.IsCancellationRequested)
+            {
+                if (result.File is null) return result;
+#pragma warning disable CA2000 // The file owns the presentation authorization from delivery through decoder retirement.
+                MediaAuthorization presentation = new(this, post, result.Access, AllowsPlayback, observeMedia: true);
+#pragma warning restore CA2000
+                result.File.OwnAuthorization(presentation);
+                if (IsCurrent() && !presentation.Token.IsCancellationRequested)
+                    return result with { Access = presentation.Token };
+            }
             result.File?.Dispose();
             return default;
         }
@@ -1117,7 +1126,7 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
 
     private bool AllowsPlayback(BooruPostView post)
     {
-        if (post.Playback is not { } media || post.IsDeleted || post.IsBanned) return false;
+        if (post.Playback is not { } media || post.IsDeleted || post.IsBanned || !_availability.IsAvailable) return false;
         try
         {
             BooruPostView? current = _resolveStored is null ? post : _resolveStored(post);
@@ -1126,7 +1135,8 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
                 && _catalog?.TryGetPost(post.Identity)?.OriginalWasWithdrawn != true
                 && _catalog?.ObservationsInProgress(post.Identity).Any(claim => claim.IsDeleted || claim.IsBanned
                     || claim.Fields.HasFlag(BooruPostClaimPresence.Media)
-                    && !claim.Media.Any(variant => variant.Role == BooruPostClaimMediaRole.Original && variant.Url is not null)) != true;
+                    && !claim.Media.Any(variant => variant.Role == BooruClaimMapper.MapMediaRole(media.Role)
+                        && Uri.TryCreate(variant.Url, UriKind.Absolute, out Uri? uri) && uri == media.Url)) != true;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or ObjectDisposedException or InvalidOperationException) { return false; }
@@ -1137,20 +1147,26 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
         private readonly BooruHostPreviewPort _port;
         private readonly BooruPostView _post;
         private readonly Func<BooruPostView, bool> _allows;
+        private readonly bool _observeMedia;
         private readonly CancellationTokenSource? _cancellation;
 
         // Both a stricter content profile and a catalog rating upgrade (or unconfirmed observation) end the transfer.
         internal MediaAuthorization(BooruHostPreviewPort port, BooruPostView post, CancellationToken token,
-            Func<BooruPostView, bool>? allows = null)
+            Func<BooruPostView, bool>? allows = null, bool observeMedia = false)
         {
             _port = port;
             _post = post;
             _allows = allows ?? port.Allows;
+            _observeMedia = observeMedia;
             if (port._content is not null || port._catalog is not null)
             {
                 _cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
                 if (port._content is not null) port._content.Changed += OnChanged;
-                if (port._catalog is not null) port._catalog.LocalRatingChanged += OnChanged;
+                if (port._catalog is { } catalog)
+                {
+                    catalog.LocalRatingChanged += OnChanged;
+                    if (observeMedia) catalog.ObservedPageStarted += OnChanged;
+                }
             }
             Token = _cancellation?.Token ?? token;
         }
@@ -1167,7 +1183,11 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
         public void Dispose()
         {
             if (_port._content is not null) _port._content.Changed -= OnChanged;
-            if (_port._catalog is not null) _port._catalog.LocalRatingChanged -= OnChanged;
+            if (_port._catalog is { } catalog)
+            {
+                catalog.LocalRatingChanged -= OnChanged;
+                if (_observeMedia) catalog.ObservedPageStarted -= OnChanged;
+            }
             _cancellation?.Dispose();
         }
     }

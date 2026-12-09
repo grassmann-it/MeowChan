@@ -626,6 +626,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
     /// </summary>
     public void Dispose()
     {
+        CancellationTokenSource? playback;
         lock (_cacheSync)
         {
             if (_disposed) return;
@@ -634,6 +635,10 @@ public sealed partial class BooruPreviewHttp : IDisposable
             ClearPreviews();
             _failedPreviews.Clear();
             ClearSamples();
+            playback = _playbackAccess;
+            _playbackAccess = null;
         }
+        try { playback?.Cancel(); }
+        finally { playback?.Dispose(); }
     }
 }

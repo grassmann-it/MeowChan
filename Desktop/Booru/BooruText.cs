@@ -163,7 +163,7 @@ internal static class BooruText
     internal static string? PreviewKind(BooruPostView post) => (post.Playback?.Extension ?? post.Original?.Extension)?.TrimStart('.').ToLowerInvariant() switch
     {
         "gif" => Texts.T("media.tile.kind.gif"),
-        "mp4" or "webm" or "zip" => Texts.T("media.tile.kind.video"),
+        "mp4" or "webm" or "zip" or "ugoira" => Texts.T("media.tile.kind.video"),
         _ => null
     };
 

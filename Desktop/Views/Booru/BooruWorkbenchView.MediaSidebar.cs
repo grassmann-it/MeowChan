@@ -132,8 +132,8 @@ internal sealed partial class BooruWorkbenchView
         // The gallery's stage reports its picture and sample through the same call.
         _mediaSidebar.AllowsMedia = _model.Search.IsMediaAllowed;
         _mediaSidebar.ConfigurePlayback(_model.Search, ReadPlaybackOptions, () => PlaybackGate?.VideoDecoding,
-            target => CanPlayResults && _resultView != BooruResultView.Gallery
-                && (_cursorPostId is null || _cursorPostId == target.Post.PostId));
+            target => CanPlayResults && _resultView != BooruResultView.Gallery && _sidebarContent is { } content
+                && content.Revision == target.Revision && ReferenceEquals(content.Row.Post, target.Post));
         _mediaSidebar.PreviewDecodeFailed = (target, bytes) =>
             _model.Search.ReportPreviewDecodeFailure(target.Revision, target.Post.Identity, bytes);
         ThumbnailViewport.TrackWindow(_mediaSidebar, shown =>

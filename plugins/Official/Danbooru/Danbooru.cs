@@ -499,10 +499,11 @@ internal static class DanbooruParser
         // Danbooru can repeat the original address in a display field.
         Uri? sample = CdnUri(instance, largeUrl);
         Uri? preview = CdnUri(instance, previewUrl);
+        string? originalExtension = dotted ?? (original is null ? null : Path.GetExtension(original.AbsolutePath));
         BooruMediaVariant? video = null;
         if (sample != original && sample is not null && IsVideoExtension(Path.GetExtension(sample.AbsolutePath)))
             video = new(BooruMediaRole.Sample, sample);
-        else if (dotted?.ToLowerInvariant() is ".zip" or ".webm" or ".mp4")
+        else if (originalExtension?.ToLowerInvariant() is ".zip" or ".ugoira" or ".webm" or ".mp4")
             video = FindVideoSample(instance, element, original);
 
         if (video is not null)

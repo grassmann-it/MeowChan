@@ -34,10 +34,13 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private BooruResultTarget _target;
     private readonly HashSet<string> _selected;
     private readonly Action _selectionChanged;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "DisposeViewerAsync disposes the gallery after the slot drains its playback.")]
     private readonly GalleryViewer _viewer;
     private readonly BooruPlaybackSlot _playback;
     private readonly Func<BooruPlaybackOptions> _playbackOptions;
     private GalleryEntry? _playingEntry;
+    private BooruResultTarget? _playingTarget;
     private readonly BooruPreviewPresentation _presentation;
     private readonly BooruGallerySampleLoader _sample = new();
     private readonly Func<BooruGallerySampleLimits>? _sampleSettings;
@@ -58,6 +61,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private bool _previewDecoded;
     private string? _shownId;
     private bool _ended;
+    private bool _playbackSuspended;
 
     internal (Size Size, PixelPoint Position)? NormalBounds { get; private set; }
     internal BooruPostKey CurrentPost => _target.Post.Identity;
@@ -219,13 +223,15 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private bool AllowsEntry(GalleryEntry entry)
     {
         if (Row is not { } row || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
-        if (ReferenceEquals(_playingEntry, entry)) return _playback.IsCurrent() && _presentation.IsPictureExposed;
+        if (ReferenceEquals(_playingEntry, entry))
+            return _playingTarget == _target && _playback.IsCurrent() && _presentation.IsPictureExposed;
         return ReferenceEquals(_shownEntry, entry) && _playingEntry is null;
     }
 
     private async Task<bool> PlayEntryAsync(GalleryEntry entry, CancellationToken token)
     {
         _playingEntry = entry;
+        _playingTarget = _target;
         _sample.Pause();
         ReaderInlineVideoOptions options = _playbackOptions().Video;
         _viewer.Configure(false, false, true, true, options.Volume);
@@ -233,7 +239,9 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _viewer.VideoSeekStepSeconds = options.SeekStepSeconds;
         _viewer.VideoVolumeWheelStep = options.VolumeWheelStep;
         await _viewer.ShowAsync(entry, token);
-        return !token.IsCancellationRequested && _viewer.IsBooruPlaybackReady;
+        bool ready = !token.IsCancellationRequested && _viewer.IsBooruPlaybackReady;
+        if (ready && Row is { } current) RenderCaption(current);
+        return ready;
     }
 
     private void ConcealPlayback()
@@ -245,13 +253,21 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     {
         await _viewer.ReleaseBooruPlaybackAsync();
         _playingEntry = null;
+        _playingTarget = null;
         _shownId = null;
         if (!_ended && Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide)
             ShowPreview(row);
     }
 
+    internal void SuspendPlayback(bool suspended)
+    {
+        _playbackSuspended = suspended;
+        if (!suspended && !_ended) Refresh();
+        else RefreshPlayback();
+    }
+
     internal void RefreshPlayback() =>
-        _playback.Present(Row is null ? null : _target, _presentation.IsPictureExposed);
+        _playback.Present(_playbackSuspended || Row is null ? null : _target, _presentation.IsPictureExposed);
 
     private void RenderTags(BooruPostView post)
     {
@@ -344,9 +360,9 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         // Handle the window commands before filtering keys for the image viewer.
         WindowChromeBar.RouteWindowShortcuts(this, WindowChromeKind.Window, e);
         if (e.Handled) return;
-        if (_playingEntry is not null && e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None
+        if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None
             && _viewer.IsKeyboardFocusWithin && !ItemActivation.IsOwnedByInteractivePart(e.Source, _viewer)
-            && _viewer.TryToggleBooruPlayback())
+            && (_viewer.TryToggleBooruPlayback() || _playback.TryPlayManually()))
         {
             e.Handled = true;
             return;
@@ -480,7 +496,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
     private void RenderCaption(BooruResultRowView row)
     {
-        BooruGalleryPicture picture = _sample.State == BooruGallerySampleState.Shown ? BooruGalleryPicture.Sample
+        BooruGalleryPicture picture = _playingEntry is not null && _viewer.IsBooruPlaybackReady ? BooruGalleryPicture.Playback
+            : _sample.State == BooruGallerySampleState.Shown ? BooruGalleryPicture.Sample
             : _previewDecoded ? BooruGalleryPicture.Preview : BooruGalleryPicture.None;
         BooruGallerySampleLimits limits = _sample.Limits;
         _caption.Text = BooruGalleryStatus.Line(row, picture, _sample.State,

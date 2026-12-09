@@ -90,6 +90,10 @@ internal sealed record BooruPostView
         BooruMediaVariant? preview = post.Media?.FirstOrDefault(media => media.Role == BooruMediaRole.Preview);
         BooruMediaVariant? sample = post.Media?.FirstOrDefault(media => media.Role == BooruMediaRole.Sample);
         bool withdrawn = post.IsDeleted || post.IsBanned;
+        BooruPlaybackMedia? playback = withdrawn || original is { Url: null } ? null
+            : BooruPlaybackMedia.From(DistinctVariant(sample, original?.Url))
+                ?? BooruPlaybackMedia.From(DistinctVariant(preview, original?.Url))
+                ?? BooruPlaybackMedia.From(original);
         BooruOriginalAccess access = withdrawn ? BooruOriginalAccess.Restricted
             : original is null ? BooruOriginalAccess.NotOffered
             : original.Url is null ? BooruOriginalAccess.Restricted
@@ -97,12 +101,9 @@ internal sealed record BooruPostView
         BooruPostView view = new(post, instanceId)
         {
             PostUrl = post.PostUrl,
-            PreviewUrl = DisplayUrl(preview, original?.Url),
-            SampleUrl = DisplayUrl(sample, original?.Url),
-            Playback = withdrawn || original is { Url: null } ? null
-                : BooruPlaybackMedia.From(DistinctVariant(sample, original?.Url))
-                    ?? BooruPlaybackMedia.From(DistinctVariant(preview, original?.Url))
-                    ?? BooruPlaybackMedia.From(original),
+            PreviewUrl = DisplayUrl(preview, original?.Url, playback?.Url),
+            SampleUrl = DisplayUrl(sample, original?.Url, playback?.Url),
+            Playback = playback,
             Rating = fields.HasFlag(BooruFieldPresence.Rating) ? post.Rating : BooruRating.Unknown,
             RawRating = fields.HasFlag(BooruFieldPresence.Rating) ? post.RawRating : null,
             Score = fields.HasFlag(BooruFieldPresence.Score) ? post.Score : null,
@@ -149,12 +150,12 @@ internal sealed record BooruPostView
     private static BooruMediaVariant? DistinctVariant(BooruMediaVariant? variant, Uri? original) =>
         variant?.Url is { IsAbsoluteUri: true } url && url != original ? variant : null;
 
-    private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original)
+    private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original, Uri? playback)
     {
-        if (DistinctVariant(variant, original)?.Url is not { } url) return null;
+        if (DistinctVariant(variant, original)?.Url is not { } url || url == playback) return null;
         string extension = System.IO.Path.GetExtension(url.AbsolutePath).ToLowerInvariant();
-        return extension is ".webm" or ".mp4" or ".zip"
-            || variant?.Extension?.ToLowerInvariant() is ".webm" or ".mp4" or ".zip" ? null : url;
+        return extension is ".webm" or ".mp4" or ".zip" or ".ugoira"
+            || variant?.Extension?.ToLowerInvariant() is ".webm" or ".mp4" or ".zip" or ".ugoira" ? null : url;
     }
 }
 

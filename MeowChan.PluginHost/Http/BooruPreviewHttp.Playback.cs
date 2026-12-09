@@ -14,11 +14,21 @@ internal readonly record struct BooruPlaybackDownload(BooruPlaybackStatus Status
 
 internal sealed class BooruPlaybackFile(string path, long length, string sha256) : IDisposable
 {
+    private IDisposable? _authorization;
     internal string Path { get; } = path;
     internal long Length { get; } = length;
     internal string Sha256 { get; } = sha256;
 
-    public void Dispose() => Directory.Delete(System.IO.Path.GetDirectoryName(Path)!, recursive: true);
+    internal void OwnAuthorization(IDisposable authorization) => _authorization = authorization;
+
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref _authorization, null)?.Dispose();
+        File.Delete(Path);
+        string directory = System.IO.Path.GetDirectoryName(Path)!;
+        if (Directory.Exists(directory)) Directory.Delete(directory);
+    }
+
 }
 
 public sealed partial class BooruPreviewHttp
@@ -142,7 +152,9 @@ public sealed partial class BooruPreviewHttp
             await output.DisposeAsync().ConfigureAwait(false);
             authorize();
             token.ThrowIfCancellationRequested();
+#pragma warning disable CA2000 // The returned result transfers ownership of the verified file to its caller.
             BooruPlaybackFile file = new(path, count, Convert.ToHexString(sha256.GetHashAndReset()));
+#pragma warning restore CA2000
             delivered = true;
             return new(BooruPlaybackStatus.Ready, file, count, access);
         }

@@ -354,7 +354,8 @@ public partial class MainWindow
                 _inspectorVideoController.CloseForShutdownAsync(),
                 _taggingPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask,
                 _archivePage?.ReleaseInlineVideosForShutdown() ?? Task.CompletedTask,
-                _mediaPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask);
+                _mediaPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask,
+                _booruPage?.View.ReleasePlaybackForShutdownAsync() ?? Task.CompletedTask);
         }
         catch (Exception error) { return Task.FromException(error); }
     }

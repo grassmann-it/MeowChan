@@ -13,7 +13,7 @@ using MeowChan.Gallery;
 namespace MeowChan.Desktop.Booru;
 
 /// <summary>Attaches the existing gallery video or GIF player to a Booru picture and its transport host.</summary>
-internal sealed class BooruInlinePlayback
+internal sealed class BooruInlinePlayback : IDisposable
 {
     private readonly Control _host;
     private readonly Panel _picture;
@@ -23,9 +23,17 @@ internal sealed class BooruInlinePlayback
     private readonly Action<bool> _presenting;
     private readonly Image _animation = new() { IsVisible = false };
     private readonly Button _gifToggle = new() { Name = "BooruGifPlayPause", IsVisible = false };
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "ReleaseAsync retires the decoder through the slot before its media file is released.")]
     private GalleryInlineVideoPlayer? _inline;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "ReleaseAsync retires the decoder through the slot before its media file is released.")]
     private GalleryVideoPlayer? _video;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "ReleaseAsync retires the decoder through the slot before its media file is released.")]
     private GalleryGifPlayback? _gif;
+    private Action? _videoFailed;
+    private Action<Exception>? _gifFailed;
     private bool _visible;
 
     internal BooruInlinePlayback(Control host, Panel picture, Panel? transport, BooruSearchModel search,
@@ -63,15 +71,17 @@ internal sealed class BooruInlinePlayback
     internal BooruPlaybackSlot Slot { get; }
     internal Action? Fullscreen { get; }
     internal bool IsPresenting => _visible;
+    internal GifPlaybackEvidence? GifForTests => _gif?.Evidence;
     internal Func<GalleryVideoPlayer, GalleryEntry, CancellationToken, Task<bool>>? StartVideoForTests { get; set; }
     internal Func<GalleryVideoPlayer, Task>? BeforeVideoReleaseForTests { get; set; }
 
     internal bool TryToggle(KeyEventArgs e)
     {
-        if (!_visible || e.Handled || ShortcutService.IsCapturing
+        if (e.Handled || ShortcutService.IsCapturing
             || e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None
             || ItemActivation.IsOwnedByInteractivePart(e.Source, _picture)) return false;
-        Toggle();
+        if (_visible) Toggle();
+        else if (!Slot.TryPlayManually()) return false;
         e.Handled = true;
         return true;
     }
@@ -102,7 +112,8 @@ internal sealed class BooruInlinePlayback
                     maximumGifPixels: hover ? (int)options.HoverPixels : null), loop: true);
             if (_gif is not { } gif || !Slot.IsCurrent() || token.IsCancellationRequested) return false;
             gif.StateChanged += UpdateGifButton;
-            gif.Failed += OnGifFailed;
+            _gifFailed = _ => { if (!token.IsCancellationRequested) Slot.Fail(); };
+            gif.Failed += _gifFailed;
             _animation.IsVisible = true;
             SetPresenting(true);
             gif.Adopt();
@@ -149,15 +160,14 @@ internal sealed class BooruInlinePlayback
 
         GalleryVideoPlayer player = _video;
         player.ReleaseInlineHost = Slot.Retire;
-        player.PlaybackFailed += Slot.Fail;
+        _videoFailed = () => { if (!token.IsCancellationRequested) Slot.Fail(); };
+        player.PlaybackFailed += _videoFailed;
         SetPresenting(true);
         if (StartVideoForTests is { } start) return await start(player, entry, token);
         if (_inline is { } inline) await inline.StartAsync();
         else await player.ShowAsync(entry, token);
         return player.InspectPlaybackLifecycle().PlaybackGeneration.HasValue && !token.IsCancellationRequested && Slot.IsCurrent();
     }
-
-    private void OnGifFailed(Exception error) => Slot.Fail();
 
     private void UpdateGifButton()
     {
@@ -194,14 +204,16 @@ internal sealed class BooruInlinePlayback
         if (_gif is { } gif)
         {
             gif.StateChanged -= UpdateGifButton;
-            gif.Failed -= OnGifFailed;
+            gif.Failed -= _gifFailed;
+            _gifFailed = null;
             await gif.DisposeAsync();
             _gif = null;
         }
         if (_video is { } player)
         {
             player.ReleaseInlineHost = null;
-            player.PlaybackFailed -= Slot.Fail;
+            player.PlaybackFailed -= _videoFailed;
+            _videoFailed = null;
             if (BeforeVideoReleaseForTests is { } before) await before(player);
             if (_inline is { } inline) await inline.DisposeAsync();
             else await InlineVideoDisposal.DisposeAsync(player.DisposeAsync, () => _picture.Children.Remove(player), Conceal);
@@ -209,4 +221,5 @@ internal sealed class BooruInlinePlayback
             _video = null;
         }
     }
+    public void Dispose() => Slot.Dispose();
 }

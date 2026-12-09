@@ -13,9 +13,8 @@ internal sealed partial class BooruSearchModel
     internal bool IsPlaybackCurrent(BooruResultTarget target)
     {
         lock (_gate)
-            return VisibleResultRow(target)?.Post.Playback is { } media
-                && BindingFor(_view)?.Previews is IBooruPlaybackPort
-                && AllowedPost(target.Post)?.Playback == media;
+            return BindingFor(_view)?.Previews is IBooruPlaybackPort
+                && VisibleResultRow(target)?.Post.Playback is not null;
     }
 
     internal async Task<BooruPlaybackDownload> LoadPlaybackAsync(BooruResultTarget target, long autoplayBytes,

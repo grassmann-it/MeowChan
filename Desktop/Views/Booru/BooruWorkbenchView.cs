@@ -1839,6 +1839,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (_closed || _bitmapsHidden) return;
         _bitmapsHidden = true;
+        _resultViewer?.SuspendPlayback(true);
         _visiblePreviewAttempts.Clear();
         _tileHoverPreview.Clear();
         foreach (ResultPreview preview in _resultPreviews.Values)
@@ -1863,6 +1864,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (_closed || !_bitmapsHidden) return;
         _bitmapsHidden = false;
+        _resultViewer?.SuspendPlayback(false);
         BooruSearchView view = _model.Search.View;
         if (_renderedResultRevision != view.ResultRevision)
         {
@@ -2281,7 +2283,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _gallery.Dispose();
         DisposeMediaSidebar();
         DismissTileHoverPreview();
-        _hoverPlayback?.Slot.Dispose();
+        _hoverPlayback?.Dispose();
         Interlocked.Increment(ref _linkActionRevision);
         _clock.Stop();
         _clock.Tick -= OnClockTick;

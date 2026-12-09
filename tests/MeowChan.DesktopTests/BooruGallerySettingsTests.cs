@@ -225,6 +225,7 @@ public sealed class BooruGallerySettingsTests
     [InlineData(nameof(Config.BooruGalleryMaximumPixels), 40_000_000, 1_000_000, 80_000_000)]
     [InlineData(nameof(Config.BooruGalleryMaximumWidth), 2048, 256, 4096)]
     [InlineData(nameof(Config.BooruGalleryTimeoutSeconds), 60, 1, 90)]
+    [InlineData(nameof(Config.BooruVideoAutoplayMaxMiB), 16, 1, 128)]
     public void NewLimitsValidateAndSurviveCopyAndSettingsTransfer(string name, int defaultValue, int min, int max)
     {
         var setting = typeof(Config).GetProperty(name)!;
@@ -255,6 +256,7 @@ public sealed class BooruGallerySettingsTests
     [Theory]
     [InlineData("BooruSearchTabs", 5, 9)]
     [InlineData("BooruGallerySampleMiB", 3, 8)]
+    [InlineData("BooruVideoAutoplayMaxMiB", 24, 16)]
     [InlineData("BooruGalleryCacheMiB", 16, 32)]
     [InlineData("BooruGalleryMaximumPixels", 20_000_000, 40_000_000)]
     [InlineData("BooruGalleryMaximumWidth", 1024, 2048)]

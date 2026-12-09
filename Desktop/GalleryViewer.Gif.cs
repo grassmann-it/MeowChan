@@ -120,7 +120,8 @@ internal sealed partial class GalleryViewer
             player.StateChanged += () => { if (ReferenceEquals(_gif, player)) RefreshGifTransport(); };
             player.Failed += error =>
             {
-                if (!ReferenceEquals(_gif, player) || request != _request || _viewerInteractionStopped) return;
+                if (!ReferenceEquals(_gif, player) || request != _request || _viewerInteractionStopped
+                    || _sessionCancellation.IsCancellationRequested) return;
                 if (_booruPlayback) OnExternalPlaybackFailed();
                 else _ = HandleGifFailureAsync(error, request, player);
             };

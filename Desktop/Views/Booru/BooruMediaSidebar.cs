@@ -132,7 +132,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal Action<BooruResultTarget, byte[]>? PreviewDecodeFailed { get; set; }
     internal Button OpenGallery { get; } = new()
     {
-        Name = "BooruMediaOpenGallery", Focusable = true, IsTabStop = true, Classes = { "ghost" },
+        Name = "BooruMediaOpenGallery", Focusable = true, IsTabStop = true, ZIndex = 2, Classes = { "ghost" },
         Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, ClipToBounds = true,
         HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Center
@@ -346,6 +346,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         OpenGallery.VerticalAlignment = canPlay ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         OpenGallery.Content = canPlay ? (_openPlaybackIcon ??= CommandBindings.IconFromKey("image", deferMask: true)) : null;
         OpenGallery.Padding = canPlay ? new Thickness(WorkspaceMetrics.Space8) : default;
+        _kind.HorizontalAlignment = canPlay ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        _kind.ZIndex = 2;
+        _kind.Margin = canPlay ? new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0, 0)
+            : new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
         Focusable = _presentation.Focusable = canPlay;
         RefreshPlayback();
         // In the gallery the stage shows the post: the panel decodes nothing of its own.
@@ -416,7 +420,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private void PresentFacts()
     {
         if (_row is not { } row) return;
-        BooruGalleryPicture picture = _picture;
+        BooruGalleryPicture picture = _playback?.IsPresenting == true ? BooruGalleryPicture.Playback : _picture;
         BooruGallerySampleState sampleState = _sample.State;
         BooruGallerySampleLimits limits = _sample.Limits;
         BooruPreviewState? preview = _previewDisplayState;
@@ -657,7 +661,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal void ConfigurePlayback(BooruSearchModel search, Func<BooruPlaybackOptions> options,
         Func<VideoDecodingSession?> decoding, Func<BooruResultTarget, bool> current)
     {
-        _playback = new(this, _playbackPicture, _videoTransport, search, options, decoding, UpdatePlaybackPicture, current: current);
+        _playback = new(this, _playbackPicture, _videoTransport, search, options, decoding, playing =>
+        {
+            UpdatePlaybackPicture(playing);
+            PresentFacts();
+        }, current: current);
         _playbackPicture.Children.Add(_playback.Slot.PlayButton!);
         _presentation.PictureExposureChanged += RefreshPlayback;
     }
@@ -684,7 +692,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal void RequestSample(IBooruSamplePort? port, BooruResultTarget target, Func<BooruGallerySampleLimits> limits,
         Func<bool> current, Action changed)
     {
-        if (_disposed || !_showPreview || _target != target || !this.IsAttachedToVisualTree() || !IsEffectivelyVisible) return;
+        if (_disposed || !_showPreview || _target != target || !this.IsAttachedToVisualTree() || !IsEffectivelyVisible
+            || _playback?.IsPresenting == true) return;
         if (TreatmentFor(target.Post) == BooruPreviewTreatment.Hide) return;
         SampleLoad = _sample.Start(port, target.Post, limits, BooruGallerySampleLoader.DefaultDelay,
             static (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels),
@@ -855,7 +864,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         if (_playback is { } playback)
         {
             _presentation.PictureExposureChanged -= RefreshPlayback;
-            playback.Slot.Dispose();
+            playback.Dispose();
         }
         StopObservingVisibility();
         Release();

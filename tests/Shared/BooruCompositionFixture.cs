@@ -21,14 +21,16 @@ namespace MeowChan.Tests.Shared;
 
 /// <summary>One invented Danbooru post with a real PNG original and a real PNG preview.</summary>
 internal sealed record DanbooruStubPost(long Id, string Rating = "g", string General = "cat_ears solo", bool Restricted = false,
-    uint Color = 0xFF4A90D9, bool MissingSize = false, bool MissingMd5 = false)
+    uint Color = 0xFF4A90D9, bool MissingSize = false, bool MissingMd5 = false,
+    byte[]? OriginalVideo = null, byte[]? SampleVideo = null, string VideoExtension = "webm")
 {
     internal string PostId => Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    internal byte[] Original { get; } = DanbooruStub.Png(64, 48, Color, Id);
+    internal byte[] Original { get; } = OriginalVideo ?? DanbooruStub.Png(64, 48, Color, Id);
     internal byte[] Preview { get; } = DanbooruStub.Png(150, 150, Color, Id + 1);
     internal string Md5Hex => Convert.ToHexString(MD5.HashData(Original)).ToLowerInvariant();
-    internal string OriginalUrl => $"https://cdn.donmai.us/original/{Md5Hex[..2]}/{Md5Hex[2..4]}/{Md5Hex}.png";
-    internal string SampleUrl => $"https://cdn.donmai.us/sample/{Md5Hex[..2]}/{Md5Hex[2..4]}/sample-{Md5Hex}.jpg";
+    private string OriginalExtension => OriginalVideo is null ? "png" : VideoExtension;
+    internal string OriginalUrl => $"https://cdn.donmai.us/original/{Md5Hex[..2]}/{Md5Hex[2..4]}/{Md5Hex}.{OriginalExtension}";
+    internal string SampleUrl => $"https://cdn.donmai.us/sample/{Md5Hex[..2]}/{Md5Hex[2..4]}/sample-{Md5Hex}{(SampleVideo is null ? "" : "-" + PostId)}.{(SampleVideo is null ? "jpg" : VideoExtension)}";
     internal string PreviewUrl => $"https://cdn.donmai.us/180x180/{Md5Hex[..2]}/{Md5Hex[2..4]}/{Md5Hex}.jpg";
 
     internal JsonObject ToJson()
@@ -37,7 +39,7 @@ internal sealed record DanbooruStubPost(long Id, string Rating = "g", string Gen
         {
             ["id"] = Id, ["created_at"] = "2026-11-01T10:00:00.000Z", ["score"] = 5, ["fav_count"] = 1,
             ["source"] = $"https://example.invalid/art/{Id}", ["rating"] = Rating, ["image_width"] = 64, ["image_height"] = 48,
-            ["file_ext"] = "png", ["is_deleted"] = false, ["is_banned"] = false,
+            ["file_ext"] = OriginalExtension, ["is_deleted"] = false, ["is_banned"] = false,
             ["tag_string_general"] = General, ["tag_string_character"] = "", ["tag_string_copyright"] = "original",
             ["tag_string_artist"] = "artist_stub", ["tag_string_meta"] = "",
             ["preview_file_url"] = PreviewUrl
@@ -82,7 +84,7 @@ internal sealed class DanbooruStub : HttpMessageHandler
             _posts[post.Id] = post;
             _cdn[post.OriginalUrl] = post.Original;
             _cdn[post.PreviewUrl] = post.Preview;
-            _cdn[post.SampleUrl] = post.Preview;
+            _cdn[post.SampleUrl] = post.SampleVideo ?? post.Preview;
         }
         return post;
     }
@@ -155,7 +157,13 @@ internal sealed class DanbooruStub : HttpMessageHandler
             if (hold != null) await hold.Task.WaitAsync(cancellationToken);
             if (body == null) return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
             ByteArrayContent content = new(body);
-            content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            content.Headers.ContentType = new MediaTypeHeaderValue(Path.GetExtension(url.AbsolutePath) switch
+            {
+                ".webm" => "video/webm",
+                ".mp4" => "video/mp4",
+                ".gif" => "image/gif",
+                _ => "image/png"
+            });
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content, RequestMessage = request };
         }
         TaskCompletionSource? metadataHold;

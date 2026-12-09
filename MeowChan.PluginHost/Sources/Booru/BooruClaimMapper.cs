@@ -156,7 +156,7 @@ internal static class BooruClaimMapper
         return Array.AsReadOnly(mapped);
     }
 
-    private static BooruPostClaimMediaRole MapMediaRole(BooruMediaRole value) => value switch
+    internal static BooruPostClaimMediaRole MapMediaRole(BooruMediaRole value) => value switch
     {
         BooruMediaRole.Original => BooruPostClaimMediaRole.Original,
         BooruMediaRole.Sample => BooruPostClaimMediaRole.Sample,
