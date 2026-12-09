@@ -183,10 +183,10 @@ public partial class MainWindow
         _storageProgressDelay = null;
         if (_isClosing || _storageCheck is not { IsCancellationRequested: false } check) return;
         FeedbackToastContent? content = null;
-        content = ShowTransientActionNotification(Texts.T("work.confirmLocation"), StorageCheckStatus ?? Texts.T("work.storageChecking"),
+        content = ShowTransientActionNotification(() => (Texts.T("work.confirmLocation"), StorageCheckStatus ?? Texts.T("work.storageChecking")),
             StorageProgressToastDuration,
             [
-                new FeedbackToastAction(Texts.T("action.cancel"),
+                new FeedbackToastAction(() => Texts.T("action.cancel"),
                     () => ReferenceEquals(_storageCheck, check) ? CancelStorageCheckAsync() : Task.CompletedTask, CancelStorageIcon)
             ], () =>
             {

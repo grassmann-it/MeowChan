@@ -4461,8 +4461,8 @@
                         Background="{DynamicResource Workspace.Divider}" />
             </Grid>
         </Grid>
-        <Border Grid.Row="2" Classes="workspace-dialog-footer">
-            <Grid x:Name="SettingsFooter" Classes="toast-bottom-bar" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" HorizontalAlignment="Center" MaxWidth="1088">
+        <Border Grid.Row="2" Classes="workspace-dialog-footer toast-bottom-bar">
+            <Grid x:Name="SettingsFooter" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" HorizontalAlignment="Center" MaxWidth="1088">
                 <!-- A DockPanel, not a horizontal StackPanel: the stack measured the busy line at infinite width, so a long status never wrapped
                      and ran under the footer's buttons or out of a narrow window. -->
                 <DockPanel x:Name="SettingsFooterStatus" VerticalAlignment="Center">

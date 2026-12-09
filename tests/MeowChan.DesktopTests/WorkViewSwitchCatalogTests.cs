@@ -64,11 +64,32 @@ public sealed class WorkViewSwitchCatalogTests
             string expected = string.Format(CultureInfo.GetCultureInfo(language), template,
                 WorkViewOverview.ViewLabel(diff.From), WorkViewOverview.ViewLabel(diff.To), diff.Counts.Total);
             Assert.Equal(expected, compact);
+            Assert.Contains(language == "de" ? "Änderungen an der Standardanzeige" : "Changes to what’s shown by default", compact);
             Assert.Contains(language == "de" ? "Minimal" : "Barebones", compact, StringComparison.Ordinal);
             Assert.Equal(1, Regex.Matches(compact, $"(?<!\\d){diff.Counts.Total}(?!\\d)").Count);
             Assert.DoesNotContain("active", compact, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("saved", compact, StringComparison.OrdinalIgnoreCase);
             Assert.True(compact.Length < WorkViewSwitchCatalog.Summary(diff).Length);
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
+    [Fact]
+    public void EveryBundledPackTranslatesTheCompactSummaryWithBothViewsAndTheCount()
+    {
+        string previous = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            var entry = WorkViewSwitchCatalog.Entries.Single(e => e.Key == "workview.switch.compactSummary");
+            foreach (string language in Texts.BundledPackCodes())
+            {
+                Texts.SetLanguage(language);
+                Assert.Equal(language, Texts.Language);
+                string template = Texts.T(entry.Key);
+                Assert.NotEqual(entry.English, template);
+                Assert.Equal(new[] { "0", "1", "2" }, PlaceholderIndexes(template).Order().ToArray());
+            }
         }
         finally { Texts.SetLanguage(previous); }
     }
