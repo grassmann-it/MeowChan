@@ -446,7 +446,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             catch (Exception error) when (error is not OutOfMemoryException) { Serilog.Log.Warning(error, "The native video snapshot failed."); return false; }
             finally { _operations.Release(); }
         }).ConfigureAwait(true);
-        if (saved || !UsesSoftwareVideo || _softwareVideo.Source is not Avalonia.Media.Imaging.Bitmap shown) return saved;
+        if (saved || !UsesSoftwareVideo || SoftwareVideoSurface.GetBitmap(_softwareVideo.Source) is not { } shown) return saved;
         // Copied here, encoded and written on a worker: a large frame never stalls the UI thread (logged on failure).
         return await GalleryFramePng.SaveAsync(shown, path).ConfigureAwait(true);
     }
@@ -459,6 +459,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         internal volatile bool Retired;
         internal VideoStartupWatch? Probe;
         internal bool HasUsableFrame;
+        internal bool ReadingPictureSize;
     }
 
     // Acceptance observes the real player under its normal native-operation lock.

@@ -47,6 +47,42 @@ internal sealed class SoftwareVideoSurface : IDisposable
     internal int CapturedFrames => Volatile.Read(ref _captured);
     internal bool HasNonBlackFrame => Volatile.Read(ref _blackProbe) == 2;
     internal void ResetBlackProbe() => Volatile.Write(ref _blackProbe, 1);
+    internal Size? DisplaySize { get; private set; }
+
+    // LibVLC's memory output can rescale the visible picture to an aligned buffer.
+    // Keep that buffer for painting and use the video track's dimensions for layout.
+    private sealed class VideoFrame(Bitmap bitmap, Size size) : IImage
+    {
+        internal Bitmap Bitmap { get; } = bitmap;
+        public Size Size { get; } = size;
+
+        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect)
+        {
+            double x = Bitmap.Size.Width / Size.Width, y = Bitmap.Size.Height / Size.Height;
+            context.DrawImage(Bitmap, new Rect(sourceRect.X * x, sourceRect.Y * y,
+                sourceRect.Width * x, sourceRect.Height * y), destRect);
+        }
+    }
+
+    internal static Bitmap? GetBitmap(IImage? image) => image is VideoFrame frame ? frame.Bitmap : image as Bitmap;
+
+    internal void SetDisplaySize(Size size)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DisplaySize = size;
+        PublishBitmap();
+    }
+
+    private void PublishBitmap()
+    {
+        if (_bitmap is not { } bitmap) return;
+        if (DisplaySize is { } size && size != bitmap.Size)
+        {
+            if (_image.Source is not VideoFrame frame || !ReferenceEquals(frame.Bitmap, bitmap) || frame.Size != size)
+                _image.Source = new VideoFrame(bitmap, size);
+        }
+        else _image.Source = bitmap;
+    }
 
     private SoftwareVideoSurface(Image image)
     {
@@ -240,7 +276,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
                         Marshal.Copy(bytes, row * pitch, IntPtr.Add(frame.Address, row * frame.RowBytes), width * 4);
             }
             _visibleBuffer = buffer;
-            _image.Source = _bitmap;
+            PublishBitmap();
             _image.InvalidateVisual();
             // Evidence counts only bytes actually copied into the visible Avalonia
             // surface, independently of VLC's native displayed-picture statistics.
@@ -266,7 +302,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
     private void DisposeBitmap()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (ReferenceEquals(_image.Source, _bitmap)) _image.Source = null;
+        if (_bitmap is not null && ReferenceEquals(GetBitmap(_image.Source), _bitmap)) _image.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;
         _visibleBuffer = null;

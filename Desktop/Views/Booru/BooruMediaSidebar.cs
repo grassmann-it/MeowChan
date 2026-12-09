@@ -700,7 +700,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         {
             UpdatePlaybackPicture(playing);
             PresentFacts();
-        }, current: current);
+        }, current: current, preview: _image);
         _playbackPicture.Children.Add(_playback.Slot.PlayButton!);
     }
 

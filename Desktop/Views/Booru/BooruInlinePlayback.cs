@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -21,7 +22,7 @@ internal sealed class BooruInlinePlayback : IDisposable
     private readonly Func<BooruPlaybackOptions> _options;
     private readonly Func<VideoDecodingSession?> _decoding;
     private readonly Action<bool> _presenting;
-    private readonly Image _animation = new() { IsVisible = false };
+    private readonly Image _animation;
     private readonly Button _gifToggle = new() { Name = "BooruGifPlayPause", IsVisible = false };
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
         Justification = "ReleaseAsync retires the decoder through the slot before its media file is released.")]
@@ -39,7 +40,7 @@ internal sealed class BooruInlinePlayback : IDisposable
     internal BooruInlinePlayback(Control host, Panel picture, Panel? transport, BooruSearchModel search,
         Func<BooruPlaybackOptions> options, Func<VideoDecodingSession?> decoding, Action<bool> presenting,
         BooruPlaybackPriority priority = BooruPlaybackPriority.Inline, Func<BooruResultTarget, bool>? current = null,
-        Action? fullscreen = null, Func<bool>? motionReduced = null)
+        Action? fullscreen = null, Func<bool>? motionReduced = null, Image? preview = null)
     {
         _host = host;
         _picture = picture;
@@ -48,6 +49,12 @@ internal sealed class BooruInlinePlayback : IDisposable
         _decoding = decoding;
         _presenting = presenting;
         Fullscreen = fullscreen;
+        _animation = new()
+        {
+            IsVisible = false,
+            Stretch = Stretch.Uniform,
+            StretchDirection = preview?.StretchDirection ?? StretchDirection.Both
+        };
         _picture.Children.Add(_animation);
         if (priority != BooruPlaybackPriority.Hover)
         {
@@ -126,7 +133,7 @@ internal sealed class BooruInlinePlayback : IDisposable
         {
             _inline = new GalleryInlineVideoPlayer(_picture, _animation, _transport, entry, options.Video, startMuted: true,
                 Texts.T("media.tile.kind.video"), viewer: true, shortcutContext: "booru",
-                videoDecoding: _decoding(), fixedFrame: true, forceSoftwareVideo: true);
+                videoDecoding: _decoding(), forceSoftwareVideo: true);
             _inline.Clicked += () =>
             {
                 _host.Focus(NavigationMethod.Pointer);
@@ -159,6 +166,7 @@ internal sealed class BooruInlinePlayback : IDisposable
         }
 
         GalleryVideoPlayer player = _video;
+        if (!hover) player.FitBooruPicture(_animation.StretchDirection);
         player.ReleaseInlineHost = Slot.Retire;
         _videoFailed = () => { if (!token.IsCancellationRequested) Slot.Fail(); };
         player.PlaybackFailed += _videoFailed;

@@ -27,8 +27,16 @@ internal sealed partial class GalleryViewer
     };
     private readonly ToggleButton _flipHorizontal = new();
     private string _galleryBackground = Config.GalleryBackgroundBlack;
+    private bool _viewportBackgroundProvided;
 
     internal event Action<string>? BackgroundChanged;
+
+    internal void SetViewportBackgroundResource(string key)
+    {
+        _viewportBackgroundProvided = true;
+        _viewport[!BackgroundProperty] = new DynamicResourceExtension(key);
+        UpdatePictureBackground();
+    }
 
     internal void ConfigureBackground(string? mode)
     {
@@ -73,7 +81,8 @@ internal sealed partial class GalleryViewer
     private int BackgroundIndex() => Config.GalleryBackgroundModes
         .TakeWhile(mode => mode != _galleryBackground).Count();
 
-    private bool CanChooseBackground => !_mediaFailed && _entry?.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown;
+    private bool CanChooseBackground => !_viewportBackgroundProvided && !_mediaFailed
+        && _entry?.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown;
 
     private void ChangeBackground(int index)
     {
@@ -88,6 +97,11 @@ internal sealed partial class GalleryViewer
     private void UpdatePictureBackground()
     {
         _backgroundPicker.IsEnabled = CanChooseBackground;
+        if (_viewportBackgroundProvided)
+        {
+            _themeBackdrop.IsVisible = false;
+            return;
+        }
         string visible = CanChooseBackground ? _galleryBackground : Config.GalleryBackgroundBlack;
         _themeBackdrop.IsVisible = visible == Config.GalleryBackgroundTheme;
         string? resourceKey = visible switch

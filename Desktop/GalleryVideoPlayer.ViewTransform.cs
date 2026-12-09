@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LibVLCSharp.Shared;
@@ -24,6 +23,7 @@ internal sealed partial class GalleryVideoPlayer
     private readonly Panel _softwareHost = new() { Name = "GallerySoftwareVideoHost", MinHeight = 100, ClipToBounds = true, Background = Brushes.Transparent };
     private readonly MatrixTransform _surfaceTransform = new();
     private (int Width, int Height)? _sourceSize;
+    private bool _fitBooruPicture;
     // Windows: the LibVLC transform types the view wants and the player has.
     private volatile string? _nativeTransform;
     private string? _nativeTransformApplied;
@@ -36,18 +36,43 @@ internal sealed partial class GalleryVideoPlayer
     /// <summary>The picture's source size became known or changed, or its area was resized.</summary>
     internal event Action? ViewSurfaceChanged;
 
-    /// <summary>The video's own size once known: the decoded frame on the software surface, the player's report on Windows.</summary>
+    /// <summary>The display size of the software image or the native player's size once known.</summary>
     internal (int Width, int Height)? SourceSize => _sourceSize;
-    // File facts use the visible video track. A software output frame may include decoder padding.
-    internal Task<(int Width, int Height)?> ReadTrackDimensionsAsync() =>
+    internal Task<(int Width, int Height)?> ReadTrackDimensionsAsync(bool displaySize = false) =>
         VideoPlaybackObservation.RunAsync<Playback, (int Width, int Height)?>(_operations.WaitAsync, _operations.Release,
-            _lifetime, _generation, () => _playback, static playback => playback.Generation, static playback =>
+            _lifetime, _generation, () => _playback, static playback => playback.Generation, playback =>
             {
-                MediaTrack track = playback.Media.Tracks.FirstOrDefault(track => track.TrackType == TrackType.Video);
+                MediaTrack[] tracks = playback.Media.Tracks;
+                int selected = displaySize ? playback.Player.VideoTrack : -1;
+                MediaTrack track = selected < 0 ? default
+                    : tracks.FirstOrDefault(track => track.TrackType == TrackType.Video && track.Id == selected);
+                if (track.TrackType != TrackType.Video)
+                    track = tracks.FirstOrDefault(track => track.TrackType == TrackType.Video);
                 var video = track.Data.Video;
-                return video.Width is > 0 and <= int.MaxValue && video.Height is > 0 and <= int.MaxValue
-                    ? ((int)video.Width, (int)video.Height) : null;
+                if (video.Width is 0 or > int.MaxValue || video.Height is 0 or > int.MaxValue) return null;
+                int width = (int)video.Width, height = (int)video.Height;
+                if (!displaySize) return (width, height);
+                if (video.SarNum > 0 && video.SarDen > 0)
+                    width = (int)Math.Clamp(Math.Round((double)width * video.SarNum / video.SarDen), 1, int.MaxValue);
+                return video.Orientation is VideoOrientation.LeftTop or VideoOrientation.LeftBottom
+                    or VideoOrientation.RightTop or VideoOrientation.RightBottom ? (height, width) : (width, height);
             }, static _ => null);
+
+    private async Task RefreshBooruPictureSizeAsync(Playback playback, SoftwareVideoSurface surface)
+    {
+        playback.ReadingPictureSize = true;
+        try
+        {
+            if (await ReadTrackDimensionsAsync(displaySize: true) is { } size
+                && IsCurrent(playback.Generation) && ReferenceEquals(_playback, playback))
+                surface.SetDisplaySize(new Size(size.Width, size.Height));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Serilog.Log.Debug(exception, "Could not read the Booru video's display dimensions.");
+        }
+        finally { playback.ReadingPictureSize = false; }
+    }
 
     /// <summary>The area the picture is placed in (the video surface's cell, in dip).</summary>
     internal Size SurfaceSize => SurfaceControl.Bounds.Size;
@@ -73,8 +98,10 @@ internal sealed partial class GalleryVideoPlayer
         _softwareVideo.RenderTransform = _surfaceTransform;
         _softwareVideo.PropertyChanged += (_, change) =>
         {
-            if (change.Property != Image.SourceProperty || change.NewValue is not Bitmap bitmap) return;
-            (int, int) size = (bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+            if (change.Property != Image.SourceProperty || change.NewValue is not IImage image) return;
+            if (_fitBooruPicture && _playback is { ReadingPictureSize: false, Surface: { DisplaySize: null } surface } playback)
+                OpenActions.Start(() => RefreshBooruPictureSizeAsync(playback, surface), "booru.video.picture-size");
+            (int, int) size = ((int)image.Size.Width, (int)image.Size.Height);
             if (size.Item1 <= 0 || size.Item2 <= 0 || _sourceSize == size) return;
             _sourceSize = size;
             ViewSurfaceChanged?.Invoke();

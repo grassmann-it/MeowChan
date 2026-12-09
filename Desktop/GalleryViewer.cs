@@ -749,8 +749,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshPlaybackControls();
     }
 
-    internal void SetViewportBackgroundResource(string key) => _viewport[!BackgroundProperty] = new DynamicResourceExtension(key);
-
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
@@ -1733,6 +1731,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _video = new GalleryVideoPlayer(0, forceSoftwareVideo: _booruPlayback) { VideoDecoding = VideoDecoding ?? new() };
                 if (_booruPlayback)
                 {
+                    _video.FitBooruPicture();
                     _video.ReleaseInlineHost = RetireExternalPlayback;
                     _video.PlaybackFailed += OnExternalPlaybackFailed;
                 }
