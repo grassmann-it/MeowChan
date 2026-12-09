@@ -81,6 +81,9 @@
     <EmbeddedResource Include="Fixtures/Themes/base24/*.yaml"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.Themes.base24.%(Filename)%(Extension)" />
+    <None Include="../Fixtures/gallery-playback-vp8.webm" Link="Fixtures/gallery-playback-vp8.webm" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Fixtures/release102/playback-h264-audio.mp4" Link="Fixtures/playback-h264-audio.mp4" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Fixtures/gif-playback/finite-loop.gif" Link="Fixtures/booru-finite-loop.gif" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../MeowChan.ExamplePlugins.Tests/Fixtures/dobrochan-thread.json"
           Link="Fixtures/dobrochan-thread.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />

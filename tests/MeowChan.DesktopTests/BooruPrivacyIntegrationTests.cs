@@ -37,6 +37,24 @@ public sealed class BooruPrivacyIntegrationTests
     private static readonly Guid NarrowProfile = Guid.Parse("64893b3f-4fb9-458a-8732-4cffdf17c0a3");
 
     [Fact]
+    public void PrivacyAndSourceTagsTogglesSaveViewPreferences() =>
+        WithWorkbench(async (window, page, session, _, _) =>
+        {
+            await SubmitSearchAsync(page, PublicQuery);
+            SetPrivacy(window, page, enabled: true);
+            var tags = ById<DisclosureButton>(page, "BooruMediaTagsHeader");
+            Assert.True(tags.IsEffectivelyVisible);
+            Assert.False(tags.IsChecked);
+            Assert.False(ById<Control>(page, "BooruMediaTags").IsVisible);
+            ContextGestures.Click(tags);
+            Assert.True(tags.IsChecked);
+            await session.SaveViewPreferencesAsync(_ => { });
+            Assert.True(session.Config.BooruPreviewPrivacy);
+            Assert.True(session.Config.BooruSourceTagsExpanded);
+            Assert.True(ById<Control>(page, "BooruMediaTags").IsVisible);
+        }, sourceTagsExpanded: false);
+
+    [Fact]
     public void PrivacyShowsItsStateWithoutHoverAndKeepsItThroughAProfileChange() =>
         WithWorkbench(async (window, page, _, content, _) =>
         {
@@ -235,7 +253,8 @@ public sealed class BooruPrivacyIntegrationTests
             Assert.Empty(ports.Queue.Loads);
         });
 
-    private static void WithWorkbench(Func<MainWindow, BooruPage, DesktopSessionHost, BooruWorkspaceContent, BooruUiHarness, Task> test) =>
+    private static void WithWorkbench(Func<MainWindow, BooruPage, DesktopSessionHost, BooruWorkspaceContent, BooruUiHarness, Task> test,
+        bool sourceTagsExpanded = true) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -244,7 +263,7 @@ public sealed class BooruPrivacyIntegrationTests
             {
                 DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, Language = "en",
                 WorkspaceMode = "Advanced", ShowBooruTools = true, AutomaticUpdateChecks = false,
-                BooruSearchTabs = 3, RestoreBooruSearchTabs = false, BooruPageView = "grid"
+                BooruSearchTabs = 3, RestoreBooruSearchTabs = false, BooruPageView = "grid", BooruSourceTagsExpanded = sourceTagsExpanded
             }.SaveConfig(profile.Path);
             using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
             using (ProfileAdmissionToken writer = lease.Admission.EnterStoreWriter())

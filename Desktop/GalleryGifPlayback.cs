@@ -76,11 +76,11 @@ internal sealed class GalleryGifPlayback : IAsyncDisposable
         _sequence.CompletedPasses, Running, _userPaused, _sequence.Ended, _disposed, _failure);
     private bool Running => _adopted && !_disposed && !_failed && _active && !_userPaused && !_sequence.Ended && _sequence.FrameCount > 1;
 
-    private GalleryGifPlayback(IGifFrameDecoder decoder, Image image, GifDecodedFrame first, TimeProvider time)
+    private GalleryGifPlayback(IGifFrameDecoder decoder, Image image, GifDecodedFrame first, TimeProvider time, bool loop)
     {
         Dispatcher.UIThread.VerifyAccess();
         _decoder = decoder; _image = image; _time = time;
-        _sequence = new(decoder.FrameCount, decoder.RepetitionCount);
+        _sequence = new(decoder.FrameCount, loop ? -1 : decoder.RepetitionCount);
         _remaining = TimeSpan.FromMilliseconds(decoder.DurationMs(0));
         _bitmap = new(new PixelSize(first.Width, first.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         try { CopyPixels(first); }
@@ -95,21 +95,21 @@ internal sealed class GalleryGifPlayback : IAsyncDisposable
 
     internal static async Task<GalleryGifPlayback?> OpenAsync(MeowChan.Gallery.GalleryEntry entry,
         Image target, CancellationToken cancellationToken,
-        Func<MeowChan.Gallery.GalleryEntry, CancellationToken, Task<IGifFrameDecoder?>>? decoderFactory = null)
+        Func<MeowChan.Gallery.GalleryEntry, CancellationToken, Task<IGifFrameDecoder?>>? decoderFactory = null, bool loop = false)
     {
         IGifFrameDecoder? decoder = decoderFactory == null
             ? await GifFrameDecoder.OpenAnimationAsync(entry, cancellationToken) : await decoderFactory(entry, cancellationToken);
-        return decoder == null ? null : await OpenAsync(decoder, target, cancellationToken);
+        return decoder == null ? null : await OpenAsync(decoder, target, cancellationToken, loop: loop);
     }
 
     internal static async Task<GalleryGifPlayback> OpenAsync(IGifFrameDecoder decoder, Image target,
-        CancellationToken cancellationToken, TimeProvider? time = null)
+        CancellationToken cancellationToken, TimeProvider? time = null, bool loop = false)
     {
         try
         {
             using GifDecodedFrame first = await decoder.DecodeAsync(0, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(decoder, target, first, time ?? TimeProvider.System); // The caller adopts only after validating its request.
+            return new(decoder, target, first, time ?? TimeProvider.System, loop); // The caller adopts only after validating its request.
         }
         catch (Exception openError)
         {

@@ -498,14 +498,70 @@ internal static class DanbooruParser
             variants.Add(new BooruMediaVariant(BooruMediaRole.Original, original, dotted, size, width, height, base64Md5));
         // Danbooru can repeat the original address in a display field.
         Uri? sample = CdnUri(instance, largeUrl);
-        if (!string.IsNullOrEmpty(largeUrl) && !string.Equals(largeUrl, fileUrl, StringComparison.Ordinal)
-            && (sample is null || sample != original))
-            variants.Add(new BooruMediaVariant(BooruMediaRole.Sample, sample));
         Uri? preview = CdnUri(instance, previewUrl);
-        if (!string.IsNullOrEmpty(previewUrl) && (preview is null || preview != original))
-            variants.Add(new BooruMediaVariant(BooruMediaRole.Preview, preview));
+        string? originalExtension = dotted ?? (original is null ? null : Path.GetExtension(original.AbsolutePath));
+        BooruMediaVariant? video = null;
+        if (sample != original && sample is not null && IsVideoExtension(Path.GetExtension(sample.AbsolutePath)))
+            video = new(BooruMediaRole.Sample, sample);
+        else if (originalExtension?.ToLowerInvariant() is ".zip" or ".ugoira" or ".webm" or ".mp4")
+            video = FindVideoSample(instance, element, original);
+
+        if (video is not null)
+        {
+            variants.Add(video);
+            if (preview is null && sample != original && sample is not null && sample != video.Url
+                && Path.GetExtension(sample.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp")
+                variants.Add(new(BooruMediaRole.Preview, sample));
+            else if (!string.IsNullOrEmpty(previewUrl) && (preview is null || preview != original))
+                variants.Add(new(BooruMediaRole.Preview, preview));
+        }
+        else
+        {
+            if (!string.IsNullOrEmpty(largeUrl) && !string.Equals(largeUrl, fileUrl, StringComparison.Ordinal)
+                && (sample is null || sample != original))
+                variants.Add(new(BooruMediaRole.Sample, sample));
+            if (!string.IsNullOrEmpty(previewUrl) && (preview is null || preview != original))
+                variants.Add(new(BooruMediaRole.Preview, preview));
+        }
         return variants;
     }
+
+    private static BooruMediaVariant? FindVideoSample(DanbooruPlugin.Instance instance, JsonElement post, Uri? original)
+    {
+        if (post.TryGetProperty("media_asset", out JsonElement asset) && asset.ValueKind == JsonValueKind.Object
+            && ReadVariants(asset) is { } nested) return nested;
+        return ReadVariants(post);
+
+        BooruMediaVariant? ReadVariants(JsonElement parent)
+        {
+            if (!parent.TryGetProperty("variants", out JsonElement array) || array.ValueKind != JsonValueKind.Array) return null;
+            foreach (JsonElement entry in array.EnumerateArray().Take(32))
+            {
+                if (entry.ValueKind != JsonValueKind.Object || OptionalText(entry, "type") is not { Length: > 0 } type
+                    || type.Equals("original", StringComparison.OrdinalIgnoreCase)
+                    || CdnUri(instance, OptionalText(entry, "url")) is not { } uri || uri == original) continue;
+                string pathExtension = Path.GetExtension(uri.AbsolutePath);
+                string extension = OptionalText(entry, "file_ext") is { } ext ? "." + ext : pathExtension;
+                if (!IsVideoExtension(extension)
+                    || (pathExtension.Length > 0 && !pathExtension.Equals(extension, StringComparison.OrdinalIgnoreCase))) continue;
+                return new(BooruMediaRole.Sample, uri, extension.ToLowerInvariant(),
+                    PositiveNumber(entry, "file_size"), PositiveDimension(entry, "width"), PositiveDimension(entry, "height"));
+            }
+            return null;
+        }
+    }
+
+    private static bool IsVideoExtension(string extension) => extension.ToLowerInvariant() is ".webm" or ".mp4";
+
+    private static string? OptionalText(JsonElement element, string key) =>
+        element.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static long? PositiveNumber(JsonElement element, string key) =>
+        element.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt64(out long number) && number > 0 ? number : null;
+
+    private static int? PositiveDimension(JsonElement element, string key) =>
+        PositiveNumber(element, key) is long size && size <= int.MaxValue ? (int)size : null;
 
     // Only an absolute default-port https address on the declared media host is used; anything else is dropped.
     private static Uri? CdnUri(DanbooruPlugin.Instance instance, string? text)

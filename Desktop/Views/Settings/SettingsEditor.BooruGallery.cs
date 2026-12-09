@@ -7,6 +7,19 @@ namespace MeowChan;
 
 public partial class SettingsEditor
 {
+    private decimal? _booruVideoAutoplayMaxMiB;
+    public decimal? BooruVideoAutoplayMaxMiB
+    {
+        get => _booruVideoAutoplayMaxMiB;
+        set => SetField(ref _booruVideoAutoplayMaxMiB, value, nameof(BooruVideoAutoplayMaxMiB));
+    }
+    public int BooruVideoAutoplayMaxMiBMinimum => Config.BooruVideoAutoplayMaxMiBMinimum;
+    public int BooruVideoAutoplayMaxMiBMaximum => Config.BooruVideoAutoplayMaxMiBMaximum;
+    public string BooruVideoAutoplayMaxMiBLabel => Texts.T("settings.limits.booruVideoAutoplayMaxMiB");
+    public string BooruVideoAutoplayMaxMiBHint => Texts.T("settings.limits.booruVideoAutoplayMaxMiB.hint") + " "
+        + Texts.T("settings.reader.range", BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum);
+    public string BooruVideoAutoplayMaxMiBHelp => FieldHelp(nameof(BooruVideoAutoplayMaxMiBInput), BooruVideoAutoplayMaxMiBHint);
+
     private decimal? _booruGalleryMaximumPixels;
     public decimal? BooruGalleryMaximumPixels { get => _booruGalleryMaximumPixels; set => SetField(ref _booruGalleryMaximumPixels, value, nameof(BooruGalleryMaximumPixels)); }
     public int BooruGalleryMaximumPixelsMinimum => Config.BooruGalleryMaximumPixelsMinimum;
@@ -73,6 +86,8 @@ public partial class SettingsEditor
 
     private void LoadBooruGalleryDraft(Config config)
     {
+        BooruVideoAutoplayMaxMiB = config.BooruVideoAutoplayMaxMiB;
+        ResetNumber(BooruVideoAutoplayMaxMiBInput, config.BooruVideoAutoplayMaxMiB);
         BooruGalleryDockHeight = config.BooruGalleryDockHeight;
         ResetNumber(BooruGalleryDockHeightInput, config.BooruGalleryDockHeight);
         BooruGalleryDockOpen = config.BooruGalleryDockOpen;
@@ -87,6 +102,8 @@ public partial class SettingsEditor
 
     private void ApplyBooruGalleryDraft(Config candidate)
     {
+        candidate.BooruVideoAutoplayMaxMiB = GetInteger(BooruVideoAutoplayMaxMiB, BooruVideoAutoplayMaxMiBLabel,
+            BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum);
         candidate.BooruGalleryDockHeight = GetInteger(BooruGalleryDockHeight, BooruGalleryDockHeightLabel, BooruGalleryDockHeightMinimum, BooruGalleryDockHeightMaximum);
         candidate.BooruGalleryDockOpen = BooruGalleryDockOpen;
         candidate.BooruGalleryDockView = BooruGalleryDockViewIndex == 1 ? BooruGalleryDockView.List : BooruGalleryDockView.Tiles;
@@ -97,6 +114,8 @@ public partial class SettingsEditor
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> BooruGalleryNumericFields()
     {
+        yield return (BooruVideoAutoplayMaxMiBInput, BooruVideoAutoplayMaxMiB, BooruVideoAutoplayMaxMiBLabel, string.Empty,
+            BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum, true);
         yield return (BooruGalleryDockHeightInput, BooruGalleryDockHeight, BooruGalleryDockHeightLabel, "DIP", BooruGalleryDockHeightMinimum, BooruGalleryDockHeightMaximum, true);
         yield return (BooruGalleryMaximumPixelsInput, BooruGalleryMaximumPixels, BooruGalleryMaximumPixelsLabel, string.Empty, BooruGalleryMaximumPixelsMinimum, BooruGalleryMaximumPixelsMaximum, true);
         yield return (BooruGalleryMaximumWidthInput, BooruGalleryMaximumWidth, BooruGalleryMaximumWidthLabel, string.Empty, BooruGalleryMaximumWidthMinimum, BooruGalleryMaximumWidthMaximum, true);
@@ -106,6 +125,7 @@ public partial class SettingsEditor
     private void RaiseBooruGalleryTextsChanged()
     {
         Raise([
+            nameof(BooruVideoAutoplayMaxMiBLabel), nameof(BooruVideoAutoplayMaxMiBHint),
             nameof(BooruGalleryDockHeightLabel), nameof(BooruGalleryDockHeightHint),
             nameof(BooruGalleryDockOpenLabel), nameof(BooruGalleryDockOpenHint),
             nameof(BooruGalleryDockViewLabel), nameof(BooruGalleryDockViewHint),
@@ -118,6 +138,7 @@ public partial class SettingsEditor
     }
 
     private void NotifyBooruGalleryHelpChanged() => Raise([
+        nameof(BooruVideoAutoplayMaxMiBHelp),
         nameof(BooruGalleryDockHeightHelp),
         nameof(BooruGalleryMaximumPixelsHelp),
         nameof(BooruGalleryMaximumWidthHelp),

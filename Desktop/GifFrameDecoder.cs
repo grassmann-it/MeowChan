@@ -179,13 +179,14 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     }
 
     internal static Task<GifFrameDecoder?> OpenAnimationAsync(GalleryEntry entry, CancellationToken cancellationToken,
-        bool allowStillFallback = false)
+        bool allowStillFallback = false, int? maximumGifPixels = null)
     {
         DecoderLimits limits = DecoderLimits.Current;
         return AnimationFormat(entry) switch
         {
             SKEncodedImageFormat.Webp => Task.Run(() => OpenWebpAnimationAsync(entry, limits, cancellationToken, allowStillFallback), cancellationToken),
-            SKEncodedImageFormat.Gif => OpenAsync(token => ReadVerifiedAsync(entry, limits, token), limits, limits.AnimationPixels,
+            SKEncodedImageFormat.Gif => OpenAsync(token => ReadVerifiedAsync(entry, limits, token), limits,
+                Math.Min(limits.AnimationPixels, maximumGifPixels ?? int.MaxValue),
                 viewport: null, cancellationToken, SKEncodedImageFormat.Gif, allowStillFallback),
             _ => Task.FromResult<GifFrameDecoder?>(null)
         };

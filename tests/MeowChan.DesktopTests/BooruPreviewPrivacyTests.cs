@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -14,6 +15,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -22,7 +24,7 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruPreviewPrivacyTests
 {
     [Fact]
-    public void PrivacyIsSessionOnlyAndLeavesTheHardFilterUnchanged()
+    public void PreviewPrivacyLeavesTheHardFilterUnchanged()
     {
         BooruContentSettings rules = new(BooruPostClaimRating.Sensitive, string.Empty, []);
         BooruContentProfileSnapshot snapshot = new(BooruContentProfileState.Ready, rules, new(3, rules));
@@ -46,6 +48,44 @@ public sealed class BooruPreviewPrivacyTests
         first.SetPreviewPrivacy(false);
         Assert.Equal(BooruPreviewTreatment.Hide, first.PreviewTreatmentForAllowed(sensitive: true));
         Assert.Equal(BooruPreviewTreatment.Show, first.PreviewTreatmentForAllowed(sensitive: false));
+    }
+
+    [Fact]
+    public async Task ProfileRestoresBothPreferencesAndAppliesPrivacyAtSessionCreation()
+    {
+        Config legacy = JsonSerializer.Deserialize("""{"SchemaVersion":1}""", ConfigJsonContext.Default.Config)!;
+        Assert.False(legacy.BooruPreviewPrivacy);
+        Assert.True(legacy.BooruSourceTagsExpanded);
+
+        using TempDirectory profile = new();
+        ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+        Config original = new() { DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1 };
+        original.SaveConfig(profile.Path);
+        try
+        {
+            await using (DesktopSessionHost host = Open())
+            {
+                Assert.False(host.LocalMediaContent.PreviewPrivacyEnabled);
+                await host.StartAsync();
+                await host.SaveViewPreferencesAsync(config =>
+                {
+                    config.BooruPreviewPrivacy = true;
+                    config.BooruSourceTagsExpanded = false;
+                });
+            }
+
+            await using DesktopSessionHost reopened = Open();
+            Assert.True(reopened.LocalMediaContent.PreviewPrivacyEnabled);
+            Assert.False(reopened.Config.BooruSourceTagsExpanded);
+            var imported = SettingsTransfer.TryImport(SettingsTransfer.Export(reopened.Config).ToJsonString());
+            Config portable = Assert.IsType<Config>(imported.Settings);
+            Assert.True(portable.BooruPreviewPrivacy);
+            Assert.False(portable.BooruSourceTagsExpanded);
+        }
+        finally { ShortcutService.Publish(previous); }
+
+        DesktopSessionHost Open() => new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
     }
 
     [Fact]
@@ -173,6 +213,14 @@ public sealed class BooruPreviewPrivacyTests
                 else page.View.SetResultView(resultView, save: false);
                 ContextGestures.Settle(window);
 
+                TextBlock hint = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Name == "BooruPreviewPrivacyHint");
+                Assert.True(hint.IsEffectivelyVisible);
+                string context = gallery ? CommandCatalog.BooruInlineGallery : "booru";
+                string? reveal = CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruRevealPreview, context);
+                Assert.Equal(reveal is null ? Texts.T("booru.previewPrivacy.activePointerHint")
+                    : Texts.T("booru.previewPrivacy.activeHint", reveal), hint.Text);
+
                 var status = SidePanelDesignTests.ById<Button>(page, "BooruSelectionBar");
                 Assert.False(status.IsEffectivelyVisible);
                 ContextGestures.KeyStroke(Hit(), Key.Space, PhysicalKey.Space);
@@ -194,6 +242,8 @@ public sealed class BooruPreviewPrivacyTests
                 Assert.False(status.IsEffectivelyVisible);
                 Assert.IsType<BlurEffect>(Assert.IsType<Border>((await PreviewAsync()).Children[0]).Effect);
                 Assert.Empty(harness.Queue.Loads);
+                page.Services.Content!.SetPreviewPrivacy(false);
+                Assert.False(hint.IsEffectivelyVisible);
 
                 Control Hit() => gallery ? page.View.Gallery.Stage
                     : Assert.Single(page.GetVisualDescendants().OfType<Border>(), card => card.Name == "BooruResult:101");

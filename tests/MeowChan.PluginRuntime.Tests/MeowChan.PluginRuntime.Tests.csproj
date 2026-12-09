@@ -14,6 +14,7 @@
     <Compile Include="../Shared/BuiltTestBinaries.cs" Link="BuiltTestBinaries.cs" />
     <Compile Include="../../plugins/Official/Szurubooru/Szurubooru.cs" Link="Szurubooru.cs" />
     <None Update="Fixtures/szurubooru/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Fixtures/gallery-playback-vp8.webm" Link="Fixtures/gallery-playback-vp8.webm" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -3019,6 +3019,18 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruVideoAutoplayMaxMiBFieldLabel" Text="{Binding BooruVideoAutoplayMaxMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruVideoAutoplayMaxMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruVideoAutoplayMaxMiBInput" Value="{Binding BooruVideoAutoplayMaxMiB, Mode=TwoWay}" Minimum="{Binding BooruVideoAutoplayMaxMiBMinimum}" Maximum="{Binding BooruVideoAutoplayMaxMiBMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruVideoAutoplayMaxMiBFieldLabel}" AutomationProperties.Name="{Binding BooruVideoAutoplayMaxMiBLabel}" AutomationProperties.HelpText="{Binding BooruVideoAutoplayMaxMiBHelp}" />
+                                <TextBlock x:Name="BooruVideoAutoplayMaxMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruGalleryCacheMiBFieldLabel" Text="{Binding BooruGalleryCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruGalleryCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

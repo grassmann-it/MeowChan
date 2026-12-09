@@ -1311,6 +1311,10 @@ namespace MeowChan
             get => _booruTileInfo;
             set => _booruTileInfo = Desktop.Booru.BooruTilePreferences.ParseInfo(value).ToString();
         }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool BooruPreviewPrivacy { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool BooruSourceTagsExpanded { get; set; } = true;
         // TG1: the tagging page shows its queue as a list or as a grid of thumbnails ("List" or "Grid"); a view preference of the profile.
         private string _taggingPageView = nameof(TaggingViewMode.List);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -1644,6 +1648,7 @@ namespace MeowChan
             SqliteWalCheckpointMiB = Math.Clamp(SqliteWalCheckpointMiB, SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             NormalizeBooruTabs();
+            BooruVideoAutoplayMaxMiB = Math.Clamp(BooruVideoAutoplayMaxMiB, BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
             ClampVideoStepLimits();
@@ -3165,6 +3170,7 @@ namespace MeowChan
                 BooruActiveTabPreviewKiB = BooruActiveTabPreviewKiB,
                 BooruOtherTabPreviewKiB = BooruOtherTabPreviewKiB,
                 BooruGallerySampleMiB = BooruGallerySampleMiB,
+                BooruVideoAutoplayMaxMiB = BooruVideoAutoplayMaxMiB,
                 BooruGalleryCacheMiB = BooruGalleryCacheMiB,
                 BooruPreviewCacheMiB = BooruPreviewCacheMiB,
                 BooruGalleryMaximumPixels = BooruGalleryMaximumPixels,
@@ -3414,6 +3420,8 @@ namespace MeowChan
                 BooruTileSize = BooruTileSize,
                 BooruTileFit = BooruTileFit,
                 BooruTileInfo = BooruTileInfo,
+                BooruPreviewPrivacy = BooruPreviewPrivacy,
+                BooruSourceTagsExpanded = BooruSourceTagsExpanded,
                 TaggingPreviewColumn = TaggingPreviewColumn,
                 TaggingPagePanel = TaggingPagePanel,
                 TaggingStampBlock = TaggingStampBlock,
@@ -3922,6 +3930,8 @@ namespace MeowChan
             BooruTileSize = source.BooruTileSize;
             BooruTileFit = source.BooruTileFit;
             BooruTileInfo = source.BooruTileInfo;
+            BooruPreviewPrivacy = source.BooruPreviewPrivacy;
+            BooruSourceTagsExpanded = source.BooruSourceTagsExpanded;
             TaggingPreviewColumn = source.TaggingPreviewColumn;
             TaggingPagePanel = source.TaggingPagePanel;
             TaggingStampBlock = source.TaggingStampBlock;

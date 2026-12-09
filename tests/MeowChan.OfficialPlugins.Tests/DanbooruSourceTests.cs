@@ -14,6 +14,43 @@ public sealed class DanbooruSourceTests
     private static readonly BooruPostId Seven = new("danbooru", "7");
     private const string SearchBase = "https://danbooru.donmai.us/posts.json?tags=";
 
+    [Theory]
+    [InlineData("cdn.donmai.us", true)]
+    [InlineData("other.example", false)]
+    public async Task UgoiraUsesOnlyAnOfferedNonOriginalVideoVariant(string host, bool playable)
+    {
+        BooruPost post = await PostFrom($$$"""
+            "file_ext":"zip","file_url":"https://cdn.donmai.us/original.zip",
+            "large_file_url":"https://cdn.donmai.us/poster.jpg",
+            "media_asset":{"variants":[
+                {"type":"original","file_ext":"webm","url":"https://cdn.donmai.us/original.webm"},
+                {"type":"720x720","file_ext":"webm","url":"https://{{{host}}}/sample.webm","width":720,"height":480}
+            ]}
+            """);
+        BooruMediaVariant sample = Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Sample);
+        Assert.Equal(playable ? "/sample.webm" : "/poster.jpg", sample.Url!.AbsolutePath);
+        Assert.Equal(playable ? 720 : null, sample.Width);
+        if (playable)
+            Assert.Equal("/poster.jpg", Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Preview).Url!.AbsolutePath);
+        Assert.Equal(".zip", Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Original).Extension);
+    }
+
+    [Theory]
+    [InlineData("cdn.aibooru.download", true)]
+    [InlineData("cdn.donmai.us", false)]
+    public async Task AIBooruChecksOfferedVideoVariantsAgainstItsOwnCdn(string host, bool playable)
+    {
+        var http = Returning(Json($$$"""
+            {"id":42,"file_ext":"zip","file_url":"//cdn.aibooru.download/original.zip",
+             "preview_file_url":"//cdn.aibooru.download/preview.jpg",
+             "media_asset":{"variants":[{"type":"720x720","file_ext":"mp4","url":"//{{{host}}}/sample.mp4"}]}}
+            """));
+        var result = Assert.IsType<BooruPostSnapshot>(
+            await Plugin.ReadPostAsync(new(new("aibooru", "42")), Context(http)));
+        BooruMediaVariant? sample = result.Post.Media!.SingleOrDefault(item => item.Role == BooruMediaRole.Sample);
+        Assert.Equal(playable ? new Uri("https://cdn.aibooru.download/sample.mp4") : null, sample?.Url);
+    }
+
     // ---- description -------------------------------------------------------------------------------
 
     [Fact]

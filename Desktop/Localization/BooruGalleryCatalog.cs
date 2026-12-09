@@ -8,6 +8,11 @@ internal static class BooruGalleryCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("booru.playback.play", "Play video", "Video abspielen"),
+        ("booru.playback.playSized", "Play video ({0} MiB)", "Video abspielen ({0} MiB)"),
+        ("booru.playback.failed", "Playback is unavailable. Play to try again.", "Wiedergabe nicht verfügbar. Zum erneuten Versuch abspielen."),
+        ("settings.limits.booruVideoAutoplayMaxMiB", "Booru autoplay limit (MiB)", "Booru-Limit für automatische Wiedergabe (MiB)"),
+        ("settings.limits.booruVideoAutoplayMaxMiB.hint", "Videos and GIFs above this size start only when you choose Play.", "Größere Videos und GIFs starten erst, wenn du Abspielen wählst."),
         ("booru.toolbar.postActions", "Actions for the current post", "Aktionen für den aktuellen Beitrag"),
         ("booru.toolbar.original", "Original", "Original"),
         ("booru.toolbar.showTags", "Show source tags", "Quell-Tags anzeigen"),

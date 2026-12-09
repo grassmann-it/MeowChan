@@ -557,13 +557,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
         BuildResultSlots();
-        // The notice band (booru-design-final 3, "Hinweisband"): one container at the bottom of the results, shown only while something in
-        // it needs a reaction (a running bulk download with Stop, a tab warning or error, a paused search). Confirmations go out as toasts;
-        // no footer line or summary takes room under the results any more.
+        // The notice band sits below the results and takes space while a notice, bulk progress or the privacy hint is visible.
         _pausedHost.Child = _pausedText;
         AutomationProperties.SetAutomationId(_pausedText, PausedNoticeName);
         AutomationProperties.SetLiveSetting(_pausedText, AutomationLiveSetting.Polite);
-        _noticeBand.Children.AddRange([_inputIssue, _noticeHost, _pausedHost, BuildBulkStatus()]);
+        _noticeBand.Children.AddRange([_inputIssue, _noticeHost, _pausedHost, BuildBulkStatus(), _previewPrivacyHint]);
         // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area as one
         // sentence with one action (booru-design-final 3.5); toolbar row 2 keeps its slots meanwhile.
         _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, BuildNewTabState()]);
@@ -1772,12 +1770,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     /// </summary>
     private static Control WithPreviewCorners(Control preview, BooruPostView post, double size, Panel? overlay = null)
     {
-        string? kind = post.Original?.Extension?.TrimStart('.').ToLowerInvariant() switch
-        {
-            "gif" => Texts.T("media.tile.kind.gif"),
-            "mp4" or "webm" or "zip" => Texts.T("media.tile.kind.video"),
-            _ => null
-        };
+        string? kind = BooruText.PreviewKind(post);
         string? withdrawn = post.IsDeleted ? Texts.T("booru.post.deleted") : post.IsBanned ? Texts.T("booru.post.banned") : null;
         if (kind == null && withdrawn == null) return preview;
         Panel corners = overlay ?? new() { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, Children = { preview } };
@@ -1847,6 +1840,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (_closed || _bitmapsHidden) return;
         _bitmapsHidden = true;
+        _resultViewer?.SuspendPlayback(true);
         _visiblePreviewAttempts.Clear();
         _tileHoverPreview.Clear();
         foreach (ResultPreview preview in _resultPreviews.Values)
@@ -1871,6 +1865,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (_closed || !_bitmapsHidden) return;
         _bitmapsHidden = false;
+        _resultViewer?.SuspendPlayback(false);
         BooruSearchView view = _model.Search.View;
         if (_renderedResultRevision != view.ResultRevision)
         {
@@ -2288,6 +2283,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DismissResultViewer();
         _gallery.Dispose();
         DisposeMediaSidebar();
+        DismissTileHoverPreview();
+        _hoverPlayback?.Dispose();
         Interlocked.Increment(ref _linkActionRevision);
         _clock.Stop();
         _clock.Tick -= OnClockTick;

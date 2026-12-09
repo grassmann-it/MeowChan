@@ -15,7 +15,7 @@ using MeowChan.Tests.Shared;
 namespace MeowChan.DesktopSmoke;
 
 // Part of booru-workbench: in-memory PNG fixtures and ports only, no live network or local originals.
-internal static class BooruResultViewerChecks
+internal static partial class BooruResultViewerChecks
 {
     internal static async Task RunAsync(Window owner)
     {

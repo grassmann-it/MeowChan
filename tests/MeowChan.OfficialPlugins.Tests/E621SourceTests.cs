@@ -13,6 +13,32 @@ public sealed class E621SourceTests
     private static SourceDescription SourceOf(string id) => Description.Sources.Single(source => source.SourceId == id);
     private const string Md5Hex = "000000000000000000000000008565e1";
 
+    [Theory]
+    [InlineData("e621", "static1.e621.net", true)]
+    [InlineData("e621", "static1.e621.net", false)]
+    [InlineData("e926", "static1.e926.net", true)]
+    [InlineData("e926", "static1.e926.net", false)]
+    public async Task LegacyAlternatesPreferTheSmallestAllowedVideo(string source, string cdn, bool sampleEnabled)
+    {
+        JsonNode fixture = JsonNode.Parse(Fixture("post-normal.json"))!;
+        JsonNode post = fixture["post"]!;
+        post["rating"] = "s";
+        post["file"]!["ext"] = "webm";
+        post["file"]!["url"] = $"https://{cdn}/original.webm";
+        post["sample"]!["has"] = sampleEnabled;
+        post["sample"]!["alternates"] = JsonNode.Parse($$$"""
+            {"original":{"urls":["https://{{{cdn}}}/ignored.webm"]},
+             "240p":{"urls":["https://other.example/240.webm"]},
+             "720p":{"urls":["https://{{{cdn}}}/720.webm"]},
+             "480p":{"urls":[null,"https://{{{cdn}}}/480.mp4"]}}
+            """);
+        BooruPost result = Assert.IsType<BooruPostSnapshot>(
+            (await Read(Json(fixture.ToJsonString()), new BooruPostId(source, "2001"))).Result).Post;
+        if (sampleEnabled)
+            Assert.Equal("/480.mp4", Assert.Single(result.Media!, item => item.Role == BooruMediaRole.Sample).Url!.AbsolutePath);
+        else Assert.DoesNotContain(result.Media!, item => item.Role == BooruMediaRole.Sample);
+    }
+
     // ---- description -------------------------------------------------------------------------------
 
     [Fact]

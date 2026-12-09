@@ -964,9 +964,10 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
 }
 
 /// <summary>Preview bytes only through <see cref="BooruPreviewHttp"/> (declared preview hosts, GET, no redirects, bounded).</summary>
-internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
+internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort, IBooruPlaybackPort
 {
     private readonly Func<BooruPreviewHttp> _http;
+    private readonly System.Net.Http.HttpClient? _playbackOriginals;
     private readonly string _sourceId;
     private readonly BooruPortAvailabilityGate _availability;
 
@@ -980,10 +981,12 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
     /// </param>
     internal BooruHostPreviewPort(BooruPreviewHttp http, string sourceId, BooruPortAvailabilityGate? availability = null,
         Func<BooruPreviewHttp>? currentHttp = null, BooruWorkspaceContent? content = null,
-        Func<BooruPostView, BooruPostView?>? resolveStored = null, BooruCatalogStore? catalog = null)
+        Func<BooruPostView, BooruPostView?>? resolveStored = null, BooruCatalogStore? catalog = null,
+        System.Net.Http.HttpClient? playbackOriginals = null)
     {
         ArgumentNullException.ThrowIfNull(http);
         _http = currentHttp ?? (() => http);
+        _playbackOriginals = playbackOriginals;
         _content = content;
         _resolveStored = resolveStored;
         _catalog = catalog;
@@ -1081,22 +1084,89 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
         { return default; }
     }
 
+    public async Task<BooruPlaybackDownload> LoadPlaybackAsync(BooruPostView post, long autoplayBytes, bool manual,
+        long? confirmedLength, CancellationToken cancellationToken)
+    {
+        if (post.Playback is not { } media || post.SourceId != _sourceId
+            || (media.Role == BooruMediaRole.Original && _playbackOriginals is null)) return default;
+        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
+        if (operation is null) return default;
+        using MediaAuthorization authorization = new(this, post, operation.Token, AllowsPlayback, observeMedia: true);
+        BooruPreviewHttp http = _http();
+        long revision = http.AccessRevision;
+        try
+        {
+            Authorize();
+            BooruPlaybackDownload result = await http.LoadPlaybackAsync(media.Url, media.Extension,
+                media.ExpectedSize ?? (manual ? confirmedLength : null), media.ExpectedMd5, autoplayBytes, manual,
+                media.Role == BooruMediaRole.Original ? _playbackOriginals : null, Authorize, authorization.Token)
+                .ConfigureAwait(false);
+            if (IsCurrent() && !result.Access.IsCancellationRequested)
+            {
+                if (result.File is null) return result;
+#pragma warning disable CA2000 // The file owns the presentation authorization from delivery through decoder retirement.
+                MediaAuthorization presentation = new(this, post, result.Access, AllowsPlayback, observeMedia: true);
+#pragma warning restore CA2000
+                result.File.OwnAuthorization(presentation);
+                if (IsCurrent() && !presentation.Token.IsCancellationRequested)
+                    return result with { Access = presentation.Token };
+            }
+            result.File?.Dispose();
+            return default;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return default; }
+
+        bool IsCurrent() => !authorization.Token.IsCancellationRequested && operation.IsCurrent
+            && ReferenceEquals(http, _http()) && http.IsCurrentAccess(revision) && AllowsPlayback(post);
+        void Authorize()
+        {
+            if (!IsCurrent()) throw new OperationCanceledException();
+        }
+    }
+
+    private bool AllowsPlayback(BooruPostView post)
+    {
+        if (post.Playback is not { } media || post.IsDeleted || post.IsBanned || !_availability.IsAvailable) return false;
+        try
+        {
+            BooruPostView? current = _resolveStored is null ? post : _resolveStored(post);
+            return current is not null && current.Identity == post.Identity && current.Playback == media
+                && !current.IsDeleted && !current.IsBanned && (_content?.Allows(current) ?? true)
+                && _catalog?.TryGetPost(post.Identity)?.OriginalWasWithdrawn != true
+                && _catalog?.ObservationsInProgress(post.Identity).Any(claim => claim.IsDeleted || claim.IsBanned
+                    || claim.Fields.HasFlag(BooruPostClaimPresence.Media)
+                    && !claim.Media.Any(variant => variant.Role == BooruClaimMapper.MapMediaRole(media.Role)
+                        && Uri.TryCreate(variant.Url, UriKind.Absolute, out Uri? uri) && uri == media.Url)) != true;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or ObjectDisposedException or InvalidOperationException) { return false; }
+    }
+
     private sealed class MediaAuthorization : IDisposable
     {
         private readonly BooruHostPreviewPort _port;
         private readonly BooruPostView _post;
+        private readonly Func<BooruPostView, bool> _allows;
+        private readonly bool _observeMedia;
         private readonly CancellationTokenSource? _cancellation;
 
         // Both a stricter content profile and a catalog rating upgrade (or unconfirmed observation) end the transfer.
-        internal MediaAuthorization(BooruHostPreviewPort port, BooruPostView post, CancellationToken token)
+        internal MediaAuthorization(BooruHostPreviewPort port, BooruPostView post, CancellationToken token,
+            Func<BooruPostView, bool>? allows = null, bool observeMedia = false)
         {
             _port = port;
             _post = post;
-            if (port._content is not null)
+            _allows = allows ?? port.Allows;
+            _observeMedia = observeMedia;
+            if (port._content is not null || port._catalog is not null)
             {
                 _cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-                port._content.Changed += OnChanged;
-                if (port._catalog is not null) port._catalog.LocalRatingChanged += OnChanged;
+                if (port._content is not null) port._content.Changed += OnChanged;
+                if (port._catalog is { } catalog)
+                {
+                    catalog.LocalRatingChanged += OnChanged;
+                    if (observeMedia) catalog.ObservedPageStarted += OnChanged;
+                }
             }
             Token = _cancellation?.Token ?? token;
         }
@@ -1105,7 +1175,7 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
 
         private void OnChanged()
         {
-            if (_cancellation is null || _cancellation.IsCancellationRequested || _port.Allows(_post)) return;
+            if (_cancellation is null || _cancellation.IsCancellationRequested || _allows(_post)) return;
             try { _cancellation.Cancel(); }
             catch (ObjectDisposedException) { }
         }
@@ -1113,7 +1183,11 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
         public void Dispose()
         {
             if (_port._content is not null) _port._content.Changed -= OnChanged;
-            if (_port._catalog is not null) _port._catalog.LocalRatingChanged -= OnChanged;
+            if (_port._catalog is { } catalog)
+            {
+                catalog.LocalRatingChanged -= OnChanged;
+                if (_observeMedia) catalog.ObservedPageStarted -= OnChanged;
+            }
             _cancellation?.Dispose();
         }
     }

@@ -75,6 +75,8 @@ internal sealed class BooruPreviewPresentation : Panel
 
     internal BooruPreviewTreatment Treatment { get; private set; }
     internal BooruPreviewHint Hint => _hint;
+    internal bool IsPictureExposed { get; private set; }
+    internal event Action? PictureExposureChanged;
 
     /// <summary>Full hint: why the preview is blurred ("Questionable" in the warning tone, or "Preview privacy"); null names no reason.</summary>
     internal Func<(string Text, bool Warning)?>? BlurReason { get; set; }
@@ -246,6 +248,12 @@ internal sealed class BooruPreviewPresentation : Panel
         AutomationProperties.SetName(this, name);
         // A tile's badge says nothing itself: the sentence is the tooltip (for a hidden tile too).
         ToolTip.SetTip(this, blurred || hidden && _hint == BooruPreviewHint.Badge ? name : null);
+        bool exposed = !hidden && !blurred;
+        if (IsPictureExposed != exposed)
+        {
+            IsPictureExposed = exposed;
+            PictureExposureChanged?.Invoke();
+        }
     }
 
     private void PresentPill(bool hidden, bool blurred, string? hint)

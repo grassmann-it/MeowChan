@@ -239,6 +239,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             ApplyArchivePersistenceLimits();
             _boardAdmission = OpenBoardAdmissionStore();
             _confirmedConfig = Config.Clone();
+            if (Config.BooruPreviewPrivacy) LocalMediaContent.SetPreviewPrivacy(true);
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "config-done");
             startup?.ReportPhase("profile.startup.preparingSession");

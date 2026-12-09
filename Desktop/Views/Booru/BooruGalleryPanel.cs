@@ -27,7 +27,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed record BooruGalleryPageBoundary(string Title, string? Action);
 
 /// <summary>Which picture of the open post is on the stage.</summary>
-internal enum BooruGalleryPicture { None, Preview, Sample }
+internal enum BooruGalleryPicture { None, Preview, Sample, Playback }
 
 /// <summary>Where the larger (sample) version of the open post stands.</summary>
 internal enum BooruGallerySampleState { NotOffered, Deferred, Loading, Shown, Failed, PixelLimit, TimedOut }
@@ -45,6 +45,8 @@ internal static class BooruGalleryStatus
     internal static BooruGalleryShown Shown(BooruResultRowView row, BooruGalleryPicture picture, BooruGallerySampleState sample,
         BooruGallerySampleLimits limits, BooruPreviewState? preview = null)
     {
+        if (picture == BooruGalleryPicture.Playback && row.Post.Playback is { } media)
+            return new(Texts.T("booru.mediaRole." + media.Role), Failed: false, CanRetry: false);
         List<string> parts = new();
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.mediaRole.Preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.mediaRole.Sample"));
@@ -77,8 +79,10 @@ internal static class BooruGalleryStatus
         };
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.gallery.shown.preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.gallery.shown.sample"));
+        else if (picture == BooruGalleryPicture.Playback && row.Post.Playback is { } media)
+            parts.Add(Texts.T("booru.mediaRole." + media.Role));
         else parts.Add(BooruText.PreviewPlaceholder(preview ?? row.Preview));
-        switch (sample)
+        switch (picture == BooruGalleryPicture.Playback ? BooruGallerySampleState.Shown : sample)
         {
             case BooruGallerySampleState.Loading: parts.Add(Texts.T("booru.gallery.sample.loading")); break;
             case BooruGallerySampleState.NotOffered: parts.Add(Texts.T("booru.gallery.sample.none")); break;
@@ -105,12 +109,15 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private readonly BooruGallerySampleLoader _sample = new();
     private readonly BooruPreviewPresentation _presentation;
+    private readonly Panel _playbackPicture = new();
+    private BooruInlinePlayback? _playback;
     internal Func<BooruPostView, BooruPreviewTreatment>? Treatment { get; set; }
     private BooruResultRowView? CurrentRow => _rows.FirstOrDefault(row => row.Post.Identity == _currentPost);
     internal Func<BooruPostView, bool>? AllowsMedia { get; set; }
     private readonly Image _image = new() { Name = ImageName, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
     private readonly TextBlock _placeholder = new() { Name = "BooruGalleryPlaceholder", Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center,
         TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _stageKind = WorkspaceChips.CreateCornerBadge("BooruGalleryStageKind", HorizontalAlignment.Left, VerticalAlignment.Top);
     private readonly Border _stage = new() { Name = "BooruGalleryStage", Focusable = true, IsTabStop = true, ClipToBounds = true, MinHeight = 320 };
     internal const string StageBackground = "Workspace.Elevation.E0";
     private readonly BooruGalleryToolbar _toolbar;
@@ -142,7 +149,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly Panel _stageSelectHost = new()
     {
         Name = "BooruGalleryStageSelect", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-        Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
+        Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8), IsVisible = false
     };
     private readonly Panel _endCard = new()
     {
@@ -225,7 +232,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Border focusRing = new() { Classes = { "booru-stage-focus" }, IsHitTestVisible = false, Child = focusRingInner };
         AutomationProperties.SetAccessibilityView(focusRing, AccessibilityView.Raw);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
-        _presentation = new(_image, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
+        _playbackPicture.Children.Add(_image);
+        _presentation = new(_playbackPicture, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
             && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide, shortcutContext: CommandCatalog.BooruInlineGallery,
             hint: inline ? BooruPreviewHint.Full : BooruPreviewHint.Pill)
         {
@@ -254,7 +262,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         {
             _toolbar.Select.Margin = new Thickness(WorkspaceMetrics.Space8, 0);
             _stageSelectHost.Children.AddRange([StageOverlaySurface(), _toolbar.Select]);
-            stageContent.Children.Add(_stageSelectHost);
+            _stageKind.Margin = new Thickness(WorkspaceMetrics.Space4);
+            _presentation.PictureExposureChanged += UpdateStageKindVisibility;
+            stageContent.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top, Children = { _stageSelectHost, _stageKind }
+            });
             _endCard.Children.AddRange([StageOverlaySurface(), new StackPanel
             {
                 Margin = new Thickness(WorkspaceMetrics.Space8), Spacing = WorkspaceMetrics.Space4,
@@ -317,7 +331,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     /// <summary>The post on the stage (null before the first <see cref="Show"/>).</summary>
     internal BooruPostKey? CurrentPost => _currentPost;
     internal string? CurrentPostId => _currentId;
-    internal BooruGalleryPicture Picture => _picture;
+    internal BooruGalleryPicture Picture => _playback?.IsPresenting == true ? BooruGalleryPicture.Playback : _picture;
     internal BooruPreviewState? PreviewDisplayState { get; private set; }
     internal bool HasDecodedPictureForTests => _previewBitmap != null || _sampleBitmap != null || _image.Source != null;
     internal BooruGallerySampleState SampleState => _sample.State;
@@ -408,6 +422,37 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Control SampleProgress => _sampleProgress;
     internal Control SampleWarning => _sampleWarning;
     internal BooruPreviewPresentation Presentation => _presentation;
+
+    internal void ConfigurePlayback(BooruSearchModel search, Func<BooruPlaybackOptions> options,
+        Func<VideoDecodingSession?> decoding, Func<BooruResultTarget, bool> current)
+    {
+        _playback = new(_stage, _playbackPicture, null, search, options, decoding, playing =>
+        {
+            UpdatePlaybackPicture(playing);
+            if (CurrentRow is { } row) DescribeStage(row);
+            StageChanged?.Invoke();
+        }, current: current, fullscreen: _toolbar.ToggleFullscreen);
+        _playbackPicture.Children.Add(_playback.Slot.PlayButton!);
+        _presentation.PictureExposureChanged += RefreshPlayback;
+    }
+
+    internal BooruInlinePlayback? PlaybackForTests => _playback;
+
+    internal System.Threading.Tasks.Task PlaybackCleanup => _playback?.Slot.Cleanup ?? System.Threading.Tasks.Task.CompletedTask;
+
+    internal void RefreshPlayback()
+    {
+        if (_playback is null) return;
+        _playback.Slot.Present(_disposed || _samplesSuspended || _currentId is null ? null : TargetFor(_currentId),
+            _presentation.IsPictureExposed);
+    }
+
+    private void UpdatePlaybackPicture(bool presenting)
+    {
+        _image.IsVisible = !presenting;
+        _placeholder.IsVisible = !presenting && _picture == BooruGalleryPicture.None
+            && _presentation.Treatment != BooruPreviewTreatment.Hide;
+    }
 
     /// <summary>An opaque E4 surface with a crisp border and the control radius, for small overlays over arbitrary artwork.</summary>
     internal static void ApplyOverlaySurface(Border border)
@@ -515,6 +560,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         }
         // The confirmation button handles Enter/Space through the native Button route.
         if (_endCardAction.IsKeyboardFocusWithin && e.Key is Key.Enter or Key.Space) return;
+        if (_stage.IsKeyboardFocusWithin && _playback?.TryToggle(e) == true) return;
         _toolbar.RouteKey(e, _stage, _presentation);
     }
 
@@ -585,8 +631,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         bool limitsChanged = _appliedLimits.DisplayLimits != limits.DisplayLimits;
         bool wasHidden = _presentation.Treatment == BooruPreviewTreatment.Hide;
         if (postChanged) ResetPost(row.Post.Identity);
+        else if (revisionChanged) _playback?.Slot.Present(null, false);
         _appliedLimits = limits;
-        ApplyPreviewTreatment(row, resetReveal: postChanged || limitsChanged);
+        ApplyPreviewTreatment(row, resetReveal: postChanged || limitsChanged || revisionChanged);
         if (postChanged || limitsChanged) _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
         if (_presentation.Treatment == BooruPreviewTreatment.Hide)
             ReleaseHiddenPictures();
@@ -621,6 +668,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void ReleaseHiddenPictures()
     {
         if (_disposed) return;
+        _playback?.Slot.Present(null, false);
         BooruPreviewWork.Cancel(ref _previewDecode);
         if (_sample.State == BooruGallerySampleState.Shown)
             _sample.Reset(Samples?.Invoke() != null && CurrentRow?.Post.SampleUrl is not null);
@@ -648,6 +696,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void ResetPost(BooruPostKey? post)
     {
+        _playback?.Slot.Present(null, false);
         DismissPageBoundary(returnFocus: false);
         BooruPreviewWork.Cancel(ref _previewDecode);
         _sample.Reset(offered: false);
@@ -664,6 +713,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         PreviewDisplayState = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
+        ((TextBlock)_stageKind.Child!).Text = null;
+        _stageKind.IsVisible = false;
         _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         ReleaseShown(_previewBitmap);
         _previewBitmap = null;
@@ -745,6 +796,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _samplesSuspended = suspended;
         if (suspended) _sample.Pause();
         else ResumeWhenVisible();
+        RefreshPlayback();
     }
 
     internal void RefreshPreviewTreatment()
@@ -765,10 +817,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _presentation.SetTreatment(AllowsMedia?.Invoke(row.Post) == false ? BooruPreviewTreatment.Hide
             : Treatment?.Invoke(row.Post) ?? BooruPreviewTreatment.Show, resetReveal);
 
+    private void UpdateStageKindVisibility() => _stageKind.IsVisible = _presentation.IsPictureExposed
+        && !string.IsNullOrEmpty(((TextBlock)_stageKind.Child!).Text);
+
     private void StartSampleIfVisible(BooruResultRowView row)
     {
         if (!_requestSample || !CanShowSample || AllowsMedia?.Invoke(row.Post) == false
-            || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return;
+            || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide || _playback?.IsPresenting == true) return;
         BooruPostKey identity = row.Post.Identity;
         _sample.Start(Samples?.Invoke(), row.Post, SampleSettings, SampleDelay, Decode, bitmap => ApplySample(identity, bitmap),
             () =>
@@ -809,19 +864,28 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focusedNavigation);
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
 
-        _placeholder.IsVisible = _picture == BooruGalleryPicture.None && _presentation.Treatment != BooruPreviewTreatment.Hide;
+        RefreshPlayback();
+        UpdatePlaybackPicture(_playback?.IsPresenting == true);
         _placeholder.Text = BooruText.PreviewPlaceholder(PreviewDisplayState ?? row.Preview);
+        ((TextBlock)_stageKind.Child!).Text = BooruText.PreviewKind(row.Post);
+        UpdateStageKindVisibility();
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));
         BooruGallerySampleLimits limits = _sample.Limits;
-        string line = BooruGalleryStatus.Line(row, _picture, _sample.State,
-            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds, PreviewDisplayState);
-        AutomationProperties.SetHelpText(_stage, line);
+        DescribeStage(row);
         Announce(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true, limits);
         PresentStageHints(row, IndexOf(id), limits);
         AutomationProperties.SetName(this, Texts.T("booru.gallery.listName"));
         // A button that became disabled (the first or last post) must not take the keyboard focus with it.
         if (focusedNavigation is { IsEnabled: false }) FocusStage(method);
         StageChanged?.Invoke();
+    }
+
+    private void DescribeStage(BooruResultRowView row)
+    {
+        BooruGallerySampleLimits limits = _sample.Limits;
+        string line = BooruGalleryStatus.Line(row, Picture, _sample.State,
+            limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds, PreviewDisplayState);
+        AutomationProperties.SetHelpText(_stage, line);
     }
 
     /// <summary>The edge zones at the page's ends, the loading line and the failure mark of the larger version.</summary>
@@ -912,6 +976,11 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (_playback is { } playback)
+        {
+            _presentation.PictureExposureChanged -= RefreshPlayback;
+            playback.Dispose();
+        }
         BooruPreviewWork.Cancel(ref _previewDecode);
         _toolbarFocus?.Dispose();
         _sample.Pause();

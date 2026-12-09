@@ -96,7 +96,7 @@ internal sealed partial class GalleryViewer
                 pending = await GalleryGifPlayback.OpenAsync(entry, _image, token,
                     OpenGifDecoderForTests ?? (async (media, cancellation) => apng
                         ? await GifFrameDecoder.OpenApngAsync(media, cancellation)
-                        : await GifFrameDecoder.OpenAnimationAsync(media, cancellation, allowStillFallback: true)));
+                        : await GifFrameDecoder.OpenAnimationAsync(media, cancellation, allowStillFallback: !_booruPlayback)), loop: _booruPlayback);
             }
             catch (ApngFrameDataException) when (apng && !token.IsCancellationRequested)
             {
@@ -120,8 +120,10 @@ internal sealed partial class GalleryViewer
             player.StateChanged += () => { if (ReferenceEquals(_gif, player)) RefreshGifTransport(); };
             player.Failed += error =>
             {
-                if (ReferenceEquals(_gif, player) && request == _request && !_viewerInteractionStopped)
-                    _ = HandleGifFailureAsync(error, request, player);
+                if (!ReferenceEquals(_gif, player) || request != _request || _viewerInteractionStopped
+                    || _sessionCancellation.IsCancellationRequested) return;
+                if (_booruPlayback) OnExternalPlaybackFailed();
+                else _ = HandleGifFailureAsync(error, request, player);
             };
             _info = player.Info;
             _mediaFailed = false;

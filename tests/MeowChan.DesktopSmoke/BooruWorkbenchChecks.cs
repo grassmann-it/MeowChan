@@ -82,6 +82,11 @@ internal static partial class BooruWorkbenchChecks
             // MEOWCHAN_BOORU_VIEWER_CHECKS=only. "skip" replays the older workbench checks
             // without the viewer fixture, so unrelated native-repair failures can be compared.
             string? viewerChecks = Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_VIEWER_CHECKS");
+            if (viewerChecks == "video")
+            {
+                await BooruResultViewerChecks.RunVideoAsync(owner);
+                return;
+            }
             if (viewerChecks != "skip") await BooruResultViewerChecks.RunAsync(owner);
             if (viewerChecks == "only") return;
             await CheckLocalLoadFilterAndFollowTagAsync(owner, shots);

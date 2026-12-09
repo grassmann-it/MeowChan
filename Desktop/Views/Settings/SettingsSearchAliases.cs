@@ -158,6 +158,7 @@ internal static class SettingsSearchAliases
         ["BooruSearchPages"] = "booru search page limit maximum pages seitenlimit maximale seiten suchseiten",
         ["BooruSearchPostsPerPage"] = "booru search results per page page size ergebnisse pro seite seitengröße treffer pro seite",
         ["BooruClosedTabsDepth"] = "booru danbooru closed tabs reopen undo history stack depth limit geschlossene tabs wieder öffnen wiederherstellen verlauf stapel tiefe",
+        ["BooruVideoAutoplayMaxMiB"] = "booru danbooru e621 video gif automatic playback size limit mib autoplay wiedergabe größe hover",
         ["BooruGallerySampleMiB"] = "booru danbooru gallery inline image sample larger largest size limit mib megabytes reduced booru-galerie bild größe größtes limit verkleinert",
         ["BooruPreviewCacheMiB"] = "booru danbooru search thumbnails previews memory cache keep paging back mib vorschau vorschaubilder suche speicher zwischenspeicher",
         ["BooruGalleryCacheMiB"] = "booru danbooru gallery inline image cache memory samples keep paging back mib booru-galerie bild speicher zwischenspeicher blättern zurück",

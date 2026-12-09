@@ -34,7 +34,13 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private BooruResultTarget _target;
     private readonly HashSet<string> _selected;
     private readonly Action _selectionChanged;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "DisposeViewerAsync disposes the gallery after the slot drains its playback.")]
     private readonly GalleryViewer _viewer;
+    private readonly BooruPlaybackSlot _playback;
+    private readonly Func<BooruPlaybackOptions> _playbackOptions;
+    private GalleryEntry? _playingEntry;
+    private BooruResultTarget? _playingTarget;
     private readonly BooruPreviewPresentation _presentation;
     private readonly BooruGallerySampleLoader _sample = new();
     private readonly Func<BooruGallerySampleLimits>? _sampleSettings;
@@ -55,6 +61,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private bool _previewDecoded;
     private string? _shownId;
     private bool _ended;
+    private bool _playbackSuspended;
 
     internal (Size Size, PixelPoint Position)? NormalBounds { get; private set; }
     internal BooruPostKey CurrentPost => _target.Post.Identity;
@@ -63,19 +70,21 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private BooruResultRowView? Row => _ended ? null : _search.ResultRow(_target);
 
     internal BooruResultViewerWindow(BooruSearchModel search, BooruResultTarget target, HashSet<string> selected, Action selectionChanged,
-        BooruPreviewDecoder? decoder = null, Action<string, BooruResultTarget>? openPost = null, Func<BooruGallerySampleLimits>? sampleSettings = null)
+        BooruPreviewDecoder? decoder = null, Action<string, BooruResultTarget>? openPost = null, Func<BooruGallerySampleLimits>? sampleSettings = null, Func<BooruPlaybackOptions>? playbackOptions = null,
+        VideoDecodingSession? videoDecoding = null)
     {
         _search = search;
         _sampleSettings = sampleSettings;
+        _playbackOptions = playbackOptions ?? (() => BooruPlaybackOptions.From(null));
         _target = target;
         _selected = selected;
         _selectionChanged = selectionChanged;
         Name = "BooruResultViewer";
         DialogWindow.Configure(this, DialogSize.XL, modal: false);
-        _viewer = new(externalChrome: true, shortcutContext: CommandCatalog.BooruViewer)
+        _viewer = new(externalChrome: true, shortcutContext: CommandCatalog.BooruViewer, booruPlayback: true)
         {
-            AllowsMedia = entry => ReferenceEquals(_shownEntry, entry) && Row is { } row
-                && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide
+            AllowsMedia = AllowsEntry,
+            VideoDecoding = videoDecoding
         };
         _viewer.Configure(false, false, false, true, 0);
         _viewer.SetViewportBackgroundResource(BooruGalleryPanel.StageBackground);
@@ -142,8 +151,15 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         };
         _toolbar.Close = Close;
 
-        _presentation = new(_viewer, () => Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide,
+        _playback = new(_viewer, BooruPlaybackPriority.Window, search.LoadPlaybackAsync,
+            target => !_ended && _target == target && search.IsPlaybackCurrent(target),
+            _playbackOptions, PlayEntryAsync, ConcealPlayback, ReleasePlaybackAsync);
+        _viewer.RetireExternalPlayback = _playback.Retire;
+        _viewer.ExternalPlaybackFailed += _playback.Fail;
+        Panel picture = new() { Children = { _viewer, _playback.PlayButton! } };
+        _presentation = new(picture, () => Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide,
             shortcutContext: CommandCatalog.BooruViewer);
+        _presentation.PictureExposureChanged += RefreshPlayback;
         _viewer.LostFocus += (_, _) => _presentation.EndKeyboardReveal();
         Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _presentation, _tags } };
         Grid.SetColumn(_tags, 1);
@@ -189,10 +205,69 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             if (_search.PreviewContent is { } content) content.PreviewPresentationChanged -= OnPreviewPrivacyChanged;
             Texts.Changed -= OnLanguageChanged;
             ShortcutService.Changed -= OnChanged;
-            Cleanup = _viewer.DisposeAsync().AsTask();
+            _presentation.PictureExposureChanged -= RefreshPlayback;
+            _playback.Dispose();
+            Cleanup = DisposeViewerAsync();
         }
         return new(Cleanup);
     }
+
+    private async Task DisposeViewerAsync()
+    {
+        await _playback.Cleanup;
+        _viewer.ExternalPlaybackFailed -= _playback.Fail;
+        _viewer.RetireExternalPlayback = null;
+        await _viewer.DisposeAsync();
+    }
+
+    private bool AllowsEntry(GalleryEntry entry)
+    {
+        if (Row is not { } row || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
+        if (ReferenceEquals(_playingEntry, entry))
+            return _playingTarget == _target && _playback.IsCurrent() && _presentation.IsPictureExposed;
+        return ReferenceEquals(_shownEntry, entry) && _playingEntry is null;
+    }
+
+    private async Task<bool> PlayEntryAsync(GalleryEntry entry, CancellationToken token)
+    {
+        _playingEntry = entry;
+        _playingTarget = _target;
+        _sample.Pause();
+        ReaderInlineVideoOptions options = _playbackOptions().Video;
+        _viewer.Configure(false, false, true, true, options.Volume);
+        _viewer.ConfigurePlayback(new GalleryPlaybackPreferences { VideoRepeat = true });
+        _viewer.VideoSeekStepSeconds = options.SeekStepSeconds;
+        _viewer.VideoVolumeWheelStep = options.VolumeWheelStep;
+        await _viewer.ShowAsync(entry, token);
+        bool ready = !token.IsCancellationRequested && _viewer.IsBooruPlaybackReady;
+        if (ready && Row is { } current) RenderCaption(current);
+        return ready;
+    }
+
+    private void ConcealPlayback()
+    {
+        if (_playingEntry is not null) _viewer.ConcealBooruPlayback();
+    }
+
+    private async Task ReleasePlaybackAsync()
+    {
+        await _viewer.ReleaseBooruPlaybackAsync();
+        _playingEntry = null;
+        _playingTarget = null;
+        _shownId = null;
+        if (!_ended && Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide)
+            ShowPreview(row);
+    }
+
+    internal void SuspendPlayback(bool suspended)
+    {
+        _playbackSuspended = suspended;
+        if (!suspended && !_ended) Refresh();
+        else RefreshPlayback();
+    }
+
+    internal void RefreshPlayback() =>
+        _playback.Present(_playbackSuspended || Row is null ? null : _target, _presentation.IsPictureExposed);
 
     private void RenderTags(BooruPostView post)
     {
@@ -285,6 +360,13 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         // Handle the window commands before filtering keys for the image viewer.
         WindowChromeBar.RouteWindowShortcuts(this, WindowChromeKind.Window, e);
         if (e.Handled) return;
+        if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None
+            && _viewer.IsKeyboardFocusWithin && !ItemActivation.IsOwnedByInteractivePart(e.Source, _viewer)
+            && (_viewer.TryToggleBooruPlayback() || _playback.TryPlayManually()))
+        {
+            e.Handled = true;
+            return;
+        }
         _toolbar.RouteKey(e, _viewer, _presentation);
         if (e.Handled || BooruGalleryToolbar.ChildOwnsKeys(e)
             || e.KeyModifiers == KeyModifiers.None && e.Key is Key.Space or Key.Enter) return;
@@ -304,6 +386,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         if (index < 0 || Row is not { } row)
         {
             _presentation.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
+            _playback.Present(null, false);
             WithdrawPicture();
             Close();
             return;
@@ -336,7 +419,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
         if (IsVisible && !hidden && (postChanged || wasHidden))
             _search.RequestVisiblePreview(view.ResultRevision, row.Post.Identity);
-        if (!hidden && IsVisible)
+        RefreshPlayback();
+        if (!hidden && IsVisible && _playingEntry is null)
             _sample.Start(_search.Samples, row.Post, _sampleSettings, BooruGallerySampleLoader.DefaultDelay,
                 (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels), image => ApplySample(row, image),
                 () => { if (!_ended && Row is { } current) RenderCaption(current); });
@@ -364,7 +448,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _previewDisplayState = null;
         _shownBytes = null;
         _shownEntry = null;
-        if (_shownId is null) return;
+        if (_shownId is null || _playingEntry is not null) return;
         _shownId = null;
         OpenActions.Start(() => _viewer.SetEmpty(Texts.T("booru.previewPrivacy.hidden"), false), "booru.viewer.empty");
     }
@@ -373,6 +457,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
     private void ShowPreview(BooruResultRowView row)
     {
+        if (_playingEntry is not null) return;
         _shownPreview = row.Preview;
         _previewDecoded = false;
         _previewDisplayState = null;
@@ -393,7 +478,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
     private bool ApplySample(BooruResultRowView requested, IImage image)
     {
-        if (_ended || !IsVisible || image is not Bitmap bitmap
+        if (_ended || _playingEntry is not null || !IsVisible || image is not Bitmap bitmap
             || Row is not { } row || !ReferenceEquals(requested.Post, row.Post)
             || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
         _presentation.SetTreatment(PreviewTreatment(row.Post));
@@ -411,7 +496,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
     private void RenderCaption(BooruResultRowView row)
     {
-        BooruGalleryPicture picture = _sample.State == BooruGallerySampleState.Shown ? BooruGalleryPicture.Sample
+        BooruGalleryPicture picture = _playingEntry is not null && _viewer.IsBooruPlaybackReady ? BooruGalleryPicture.Playback
+            : _sample.State == BooruGallerySampleState.Shown ? BooruGalleryPicture.Sample
             : _previewDecoded ? BooruGalleryPicture.Preview : BooruGalleryPicture.None;
         BooruGallerySampleLimits limits = _sample.Limits;
         _caption.Text = BooruGalleryStatus.Line(row, picture, _sample.State,

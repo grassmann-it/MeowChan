@@ -325,6 +325,12 @@ internal sealed partial class BooruWorkbenchView
     private bool CanRefreshSearch(BooruSearchView view) =>
         _model.Search.CanRefresh(view) && !BooruText.SearchShowsRepair(view, _repair);
 
+    private string RefreshSearchUnavailableReason(BooruSearchView view, string? pause) =>
+        BooruText.SearchShowsRepair(view, _repair) ? BooruText.RepairStatus(_repair, view.ProviderName)
+        : view.IsBusy || view.RequiresAccount ? BooruText.SearchStatus(view, paused: false)
+        : pause ?? (_model.Search.IsBound(view) && _model.Search.PreviewContent?.HasChoice == false
+            ? Texts.T("booru.content.prompt") : Texts.T("booru.ui.status.unavailable"));
+
     private Task RefreshSearchAsync()
     {
         BooruSearchView view = _model.Search.View;
@@ -486,11 +492,15 @@ internal sealed partial class BooruWorkbenchView
         _pageStepper.IsVisible = _canPage;
         _refresh.IsVisible = view.ExecutedQuery is not null || view.ExecutedPostId is not null;
         _refresh.IsEnabled = CanRefreshSearch(view);
+        string? pause = _model.Search.PauseEnd(view) is not null ? BooruText.SearchStatus(view, paused: true) : null;
         string refresh = CommandCatalog.Label(RefreshSearchCommand);
-        ToolTip.SetTip(_refresh, refresh);
+        string? refreshReason = _refresh.IsVisible && !_refresh.IsEnabled ? RefreshSearchUnavailableReason(view, pause) : null;
+        string refreshTip = CommandBindings.Tooltip(RefreshSearchCommand, unavailableReason: refreshReason, keyContext: "booru");
+        ToolTip.SetTip(_refresh, refreshTip);
         ToolTip.SetShowOnDisabled(_refresh, true);
         AutomationProperties.SetName(_refresh, refresh);
         AutomationProperties.SetAcceleratorKey(_refresh, CommandCatalog.ShortcutTooltipDisplay(RefreshSearchCommand, "booru") ?? string.Empty);
+        AutomationProperties.SetHelpText(_refresh, refreshTip);
 
         _pageStepper.Reserve("999/999");
         int? knownLast = KnownLastPage(view);
@@ -505,7 +515,6 @@ internal sealed partial class BooruWorkbenchView
         _pageStepper.Present(number, last, fieldName, _canPage ? Texts.T("booru.toolbar.pageNumberHint") : null, description);
         bool previous = CanGoToPage(view, -1), next = CanGoToPage(view, 1);
         string first = Texts.T("booru.toolbar.firstPage");
-        string? pause = _model.Search.IsPaused ? BooruText.SearchStatus(view, paused: true) : null;
         string? previousReason = previous ? null : pause ?? (view.Page == 1 ? first : null);
         string? nextReason = next ? null : view.PageLimitReached ? PageLimitText(view)
             : AtLastPage(view) ? Texts.T("booru.gallery.endCard.last") : pause;
