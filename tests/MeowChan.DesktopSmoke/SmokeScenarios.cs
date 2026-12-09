@@ -88,7 +88,7 @@ internal static partial class SmokeScenarios
         Alternative("reader-post-width", "MEOWCHAN_READER_POST_WIDTH_ONLY", "--reader-ux"),
         Alternative("typography", "MEOWCHAN_TYPOGRAPHY_ONLY", "--reader-ux") with { NightlyEnvironment = ["AVALONIA_GLOBAL_SCALE_FACTOR=1.5"] },
         Alternative("video-lifecycle", "MEOWCHAN_VIDEO_LIFECYCLE_ONLY", "--reader-ux"),
-        Alternative("dock-video-opening", "MEOWCHAN_DOCK_VIDEO_OPENING_ONLY", "--reader-ux") with { NightlyEnvironment = [Video, FunctionalAudio] },
+        Alternative("dock-video-opening", "MEOWCHAN_DOCK_VIDEO_OPENING_ONLY", "--reader-ux") with { NightlyEnvironment = [VideoWithAudio, FunctionalAudio] },
         Alternative("window-minimum", "MEOWCHAN_WINDOW_MINIMUM_ONLY", "--reader-ux"),
         Alternative("reader-owned-navigation", "MEOWCHAN_READER_OWNED_NAVIGATION_ONLY", "--reader-ux"),
         Alternative("reader-gallery-roundtrip", "MEOWCHAN_READER_GALLERY_ROUNDTRIP_ONLY", "--reader-ux"),
