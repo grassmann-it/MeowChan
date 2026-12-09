@@ -171,6 +171,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
     internal void InvalidateAccess()
     {
         Inflight[] retired;
+        CancellationTokenSource? playback;
         lock (_cacheSync)
         {
             Interlocked.Increment(ref _accessRevision);
@@ -180,8 +181,12 @@ public sealed partial class BooruPreviewHttp : IDisposable
             retired = [.. _inflight.Values];
             _inflight.Clear();
             _activePreviews.Clear();
+            playback = _playbackAccess;
+            _playbackAccess = null;
         }
         foreach (Inflight flight in retired) flight.Retire();
+        try { playback?.Cancel(); }
+        finally { playback?.Dispose(); }
     }
 
     /// <summary>True when <paramref name="url"/> may be requested at all.</summary>

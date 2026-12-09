@@ -8,7 +8,7 @@ namespace MeowChan.Booru;
 /// <summary>Carries the post's live authorization through redirects and transport retries.</summary>
 internal sealed class BooruOriginalRequestGuard(HttpClient transport, Action? authorize = null) : HttpMessageHandler
 {
-    private static readonly HttpRequestOptionsKey<Action> Authorization = new("MeowChan.Booru.OriginalAuthorization");
+    internal static readonly HttpRequestOptionsKey<Action> Authorization = new("MeowChan.Booru.OriginalAuthorization");
 
     internal static HttpClient CreateClient(HttpClient transport, Action? authorize = null)
     {
