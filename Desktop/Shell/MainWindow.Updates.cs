@@ -102,6 +102,7 @@ public partial class MainWindow
 
     private async void OnTrayUpdateClick(object? sender, EventArgs e)
     {
+        if (!CanRunTrayWindowAction) return;
         RestoreWindow();
         await ShowUpdatesAsync(false);
     }

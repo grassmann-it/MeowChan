@@ -986,6 +986,9 @@ public partial class MainWindow : Window
         }
     }
 
+    // The tray is registered while the splash still owns the desktop lifetime's main window.
+    private bool CanRunTrayWindowAction => _hasOpened && !_isClosing;
+
     private void ConfigureTrayIcon(TrayIcon trayIcon)
     {
         _trayPlatformSettings = Application.Current?.PlatformSettings;
@@ -996,7 +999,7 @@ public partial class MainWindow : Window
         _trayOpenItem = openItem;
         openItem.Click += (sender, e) =>
         {
-            RestoreWindow();
+            if (CanRunTrayWindowAction) RestoreWindow();
         };
         menu.Items.Add(openItem);
         AddTrayStatsItems(menu);
@@ -1005,7 +1008,10 @@ public partial class MainWindow : Window
         folderItem.Click += (sender, e) => OpenDirectory(_config.DownloadPath);
         menu.Items.Add(folderItem);
         _clipboardMenuItem = CreateTrayCommandItem("watch.import-clipboard");
-        _clipboardMenuItem.Click += async (sender, e) => await ImportClipboardFromTrayAsync();
+        _clipboardMenuItem.Click += async (sender, e) =>
+        {
+            if (CanRunTrayWindowAction) await ImportClipboardFromTrayAsync();
+        };
         menu.Items.Add(_clipboardMenuItem);
         // Pause stays reachable while the window lives in the tray; the entry names the action it will perform.
         _trayPauseItem = new NativeMenuItem();
@@ -1021,12 +1027,16 @@ public partial class MainWindow : Window
         AddTrayNavigationItems(menu); // statistics and settings, then a separator
         NativeMenuItem exitItem = CreateTrayCommandItem("app.quit");
         _trayExitItem = exitItem;
-        exitItem.Click += async (sender, e) => await CloseApplicationAsync();
+        exitItem.Click += async (sender, e) =>
+        {
+            if (CanRunTrayWindowAction) await CloseApplicationAsync();
+        };
         menu.Items.Add(exitItem);
         trayIcon.Menu = menu;
         RefreshTray();
         trayIcon.Clicked += (sender, e) =>
         {
+            if (!CanRunTrayWindowAction) return;
             if (IsVisible && WindowState != WindowState.Minimized)
                 MinimizeWindow(toTray: true);
             else
