@@ -26,6 +26,7 @@ public partial class ArchivePage
     private readonly Dictionary<ResourceId, string> _threadFavoriteErrors = new();
     private string? _threadFavoriteLoadError;
     private ArchiveThreadRow? _detailThreadFavoriteRow;
+    private ThreadFavoriteAction? _inspectorThreadFavorite;
     private CommandRouter? _threadFavoriteCommands;
 
     private void InitializeThreadFavoriteCommands()
@@ -133,17 +134,41 @@ public partial class ArchivePage
         if (_ended) return;
         ReloadThreadFavorites();
         foreach (ArchiveThreadRow row in ArchiveVisibleRows) UpdateThreadFavoriteRow(row);
-        ArchiveThreadFavoriteButton? button = this.FindControl<ArchiveThreadFavoriteButton>("ArchiveCurrentThreadFavorite");
-        if (button == null) return;
+        UpdateReaderThreadFavorite();
+        UpdateInspectorThreadFavorite();
+    }
+
+    internal void RefreshPublishedThreadFavorites()
+    {
+        if (_loadThreadFavorites != null && !ReferenceEquals(_loadThreadFavorites(), _lastThreadFavoriteLoad))
+            UpdateThreadFavoriteActions();
+    }
+
+    private void UpdateReaderThreadFavorite()
+    {
         ResourceId? id = _thread?.Summary.Id;
-        if (id == null) { _detailThreadFavoriteRow = null; button.DataContext = null; return; }
-        if (_detailThreadFavoriteRow?.Summary.Id != id)
+        ArchiveReaderTitleFavorite.IsVisible = _largeReader && id != null;
+        if (id == null) _detailThreadFavoriteRow = null;
+        else if (_detailThreadFavoriteRow?.Summary.Id != id)
         {
             _detailThreadFavoriteRow = new ArchiveThreadRow(_thread!.Summary)
             { ToggleThreadFavoriteAsync = () => ToggleThreadFavoriteAsync(id) };
-            button.DataContext = _detailThreadFavoriteRow;
         }
-        UpdateThreadFavoriteRow(_detailThreadFavoriteRow);
+        ArchiveCurrentThreadFavorite.DataContext = ArchiveReaderTitleFavorite.DataContext = _detailThreadFavoriteRow;
+        if (_detailThreadFavoriteRow != null) UpdateThreadFavoriteRow(_detailThreadFavoriteRow);
+    }
+
+    internal void BindInspectorThreadFavorite(ThreadFavoriteAction? action)
+    {
+        _inspectorThreadFavorite = action;
+        UpdateInspectorThreadFavorite();
+    }
+
+    private void UpdateInspectorThreadFavorite()
+    {
+        if (_inspectorThreadFavorite is not { } action) return;
+        action.SetState(_threadFavoriteSnapshot == null ? null : _threadFavoriteIds.Contains(action.Id),
+            CanToggleThreadFavorite(action.Id), _threadFavoriteErrors.GetValueOrDefault(action.Id) ?? _threadFavoriteLoadError);
     }
 
     private Task RequestReaderThreadFavoriteAsync(ResourceId id)
@@ -155,7 +180,7 @@ public partial class ArchivePage
         return Task.CompletedTask;
     }
 
-    private async Task ToggleThreadFavoriteAsync(ResourceId id)
+    internal async Task ToggleThreadFavoriteAsync(ResourceId id)
     {
         ReloadThreadFavorites();
         if (!CanToggleThreadFavorite(id)) return;

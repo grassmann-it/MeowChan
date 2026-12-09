@@ -92,6 +92,13 @@ public partial class MainWindow
     private void ArrangeInspectorSource()
     {
         TextBlock source = InspectorSource;
+        double favoriteWidth = InspectorThreadFavorite.IsVisible
+            ? InspectorThreadFavorite.Width + InspectorThreadFavorite.Margin.Right : 0;
+        double width = InspectorTitleRow.Bounds.Width;
+        // Even a long localized status must leave room for the heart in the title group.
+        InspectorStatusChip.MaxWidth = favoriteWidth > 0 && width > 0
+            ? Math.Max(0, width - favoriteWidth - InspectorStatusChip.Margin.Left)
+            : double.PositiveInfinity;
         if (_downloadsDetailsBar || string.IsNullOrEmpty(source.Text))
         {
             source.IsVisible = false;
@@ -101,7 +108,7 @@ public partial class MainWindow
         double statusWidth = InspectorStatusChip.IsVisible ? InspectorStatusWidth() : 0;
         double sourceWidth = Math.Min(source.MaxWidth, MeasureInspectorHeaderText(source.Text, source)) + source.Margin.Left;
         double titleWidth = Math.Min(InspectorTitleMinimumWidth, MeasureInspectorHeaderText(InspectorTitle.Text ?? string.Empty, InspectorTitle));
-        source.IsVisible = InspectorTitleRow.Bounds.Width >= statusWidth + sourceWidth + titleWidth;
+        source.IsVisible = width >= statusWidth + sourceWidth + titleWidth + favoriteWidth;
     }
 
     private double InspectorStatusWidth()

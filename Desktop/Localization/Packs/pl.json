@@ -4610,6 +4610,8 @@
     "archive.cleanup.status.canceling": "Anulowanie…",
     "archive.threadFavorite.remove": "Usuń wątek z ulubionych",
     "archive.threadFavorite.add": "Dodaj wątek do ulubionych",
+    "archive.threadFavorite.title.add": "Dodaj wątek do ulubionych",
+    "archive.threadFavorite.title.remove": "Usuń wątek z ulubionych",
     "archive.threadFavorite.hint": "Lokalne oznaczenie wątku w tym profilu; niezależne od ulubionych mediów.",
     "archive.threadFavorite.loadError": "Nie udało się wczytać ulubionych wątków. Odśwież archiwum, aby spróbować ponownie.\nSzczegóły: {0}",
     "archive.threadFavorite.saveError": "Nie udało się zapisać ulubionego wątku ({0} /{1}/ {2}).\nSzczegóły: {3}",

@@ -331,6 +331,7 @@ public partial class MainWindow
         else ConfigureGalleryScrubPreview();
         _archivePage.IsAvailable = WorkspaceEditorsAvailable;
         _archivePage.IsReadable = !_isClosing && _session.CatalogReadable;
+        _archivePage.BindInspectorThreadFavorite(_inspectorThreadFavorite);
         ForwardStartupCapabilitiesTo(_archivePage);
         AttachArchiveReadingResume();
         AttachArchivePostBookmarks();

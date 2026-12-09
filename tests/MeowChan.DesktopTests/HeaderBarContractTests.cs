@@ -303,7 +303,7 @@ public sealed class HeaderBarContractTests
     }
 
     // The ways back of the reader are the first controls of its header row (left to right: the state returns, the narrow list return, the large reader's
-    // "Back to {origin}"), followed by the title and the tabs. The toolbar below keeps no way out.
+    // "Back to {origin}"), followed by the favorite button, title, metadata and tabs. The toolbar below keeps no way out.
     [Fact]
     public void TheReaderHeaderStartsWithTheWaysBackAndTheToolbarKeepsNoWayOut()
     {
@@ -314,7 +314,8 @@ public sealed class HeaderBarContractTests
         XElement content = Assert.Single(header.Elements(), element => element.Name.LocalName == "PageHeader");
         XElement details = content.Elements().First();
         Assert.Equal("ReaderHeaderDetails", details.Name.LocalName);
-        Assert.Equal(["ArchiveReaderTitle", "ReaderHeaderMetadataLine"], details.Elements().Select(element => (string?)element.Attribute(X + "Name")));
+        Assert.Equal(["ArchiveReaderTitleFavorite", "ArchiveReaderTitle", "ReaderHeaderMetadataLine"],
+            details.Elements().Select(element => (string?)element.Attribute(X + "Name")));
         XElement tabs = Assert.Single(content.Elements().Skip(1));
         Assert.Equal("TabControl", tabs.Name.LocalName);
         Assert.Equal("ArchiveContentTabs", (string?)tabs.Attribute(X + "Name"));

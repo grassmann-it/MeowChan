@@ -4825,6 +4825,8 @@
     "archive.cleanup.status.canceling": "Annulation…",
     "archive.threadFavorite.remove": "Retirer le fil des favoris",
     "archive.threadFavorite.add": "Mettre le fil en favori",
+    "archive.threadFavorite.title.add": "Ajouter le fil aux favoris",
+    "archive.threadFavorite.title.remove": "Retirer le fil des favoris",
     "archive.threadFavorite.hint": "Marque locale du fil dans ce profil ; indépendante des médias favoris.",
     "archive.threadFavorite.loadError": "Les fils favoris n’ont pas pu être chargés. Actualisez l’archive pour réessayer.\nDétails : {0}",
     "archive.threadFavorite.saveError": "Le fil favori n’a pas pu être enregistré ({0} /{1}/ {2}).\nDétails : {3}",

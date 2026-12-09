@@ -4616,6 +4616,8 @@
     "archive.cleanup.status.canceling": "中止しています…",
     "archive.threadFavorite.remove": "スレッドのお気に入りを解除",
     "archive.threadFavorite.add": "スレッドをお気に入りに追加",
+    "archive.threadFavorite.title.add": "スレッドをお気に入りに追加",
+    "archive.threadFavorite.title.remove": "スレッドをお気に入りから削除",
     "archive.threadFavorite.hint": "このプロファイル内のローカルなスレッドのマークで、メディアのお気に入りとは独立しています。",
     "archive.threadFavorite.loadError": "スレッドのお気に入りを読み込めませんでした。再試行するにはアーカイブを更新してください。\n詳細: {0}",
     "archive.threadFavorite.saveError": "スレッドのお気に入り（{0} /{1}/ {2}）を保存できませんでした。\n詳細: {3}",

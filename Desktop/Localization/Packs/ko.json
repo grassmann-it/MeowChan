@@ -4616,6 +4616,8 @@
     "archive.cleanup.status.canceling": "취소하는 중…",
     "archive.threadFavorite.remove": "스레드 즐겨찾기 해제",
     "archive.threadFavorite.add": "스레드 즐겨찾기",
+    "archive.threadFavorite.title.add": "스레드를 즐겨찾기에 추가",
+    "archive.threadFavorite.title.remove": "스레드를 즐겨찾기에서 제거",
     "archive.threadFavorite.hint": "이 프로필의 로컬 스레드 표시이며 미디어 즐겨찾기와는 별개입니다.",
     "archive.threadFavorite.loadError": "스레드 즐겨찾기를 불러올 수 없습니다. 다시 시도하려면 보관함을 새로 고치세요.\n세부 정보: {0}",
     "archive.threadFavorite.saveError": "스레드 즐겨찾기({0} /{1}/ {2})를 저장할 수 없습니다.\n세부 정보: {3}",

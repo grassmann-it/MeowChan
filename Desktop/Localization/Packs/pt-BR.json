@@ -4580,6 +4580,8 @@
     "archive.cleanup.status.canceling": "Cancelando…",
     "archive.threadFavorite.remove": "Remover tópico dos favoritos",
     "archive.threadFavorite.add": "Favoritar tópico",
+    "archive.threadFavorite.title.add": "Adicionar o tópico aos favoritos",
+    "archive.threadFavorite.title.remove": "Remover o tópico dos favoritos",
     "archive.threadFavorite.hint": "Marcação local do tópico neste perfil; independente das mídias favoritas.",
     "archive.threadFavorite.loadError": "Não foi possível carregar os tópicos favoritos. Atualize o acervo para tentar de novo.\nDetalhes: {0}",
     "archive.threadFavorite.saveError": "Não foi possível salvar o tópico favorito ({0} /{1}/ {2}).\nDetalhes: {3}",

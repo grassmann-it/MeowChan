@@ -382,6 +382,9 @@
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized" IsVisible="False" Click="OnCloseReaderClick" />
                         <controls:PageHeader ToolbarContextMinWidth="160">
                             <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
+                                <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveReaderTitleFavorite"
+                                            AutomationProperties.AutomationId="ArchiveReaderTitleFavorite" UseTitlePresentation="True"
+                                            IsVisible="False" Margin="0,0,4,0" />
                                 <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center"
                                                            MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Subtitle.LineHeight}" />
                                 <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">

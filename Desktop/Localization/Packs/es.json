@@ -4825,6 +4825,8 @@
     "archive.cleanup.status.canceling": "Cancelando…",
     "archive.threadFavorite.remove": "Quitar el hilo de favoritos",
     "archive.threadFavorite.add": "Marcar el hilo como favorito",
+    "archive.threadFavorite.title.add": "Añadir el hilo a favoritos",
+    "archive.threadFavorite.title.remove": "Quitar el hilo de favoritos",
     "archive.threadFavorite.hint": "Marca local del hilo en este perfil; independiente de los medios favoritos.",
     "archive.threadFavorite.loadError": "No se pudieron cargar los hilos favoritos. Actualice el archivo para reintentarlo.\nDetalles: {0}",
     "archive.threadFavorite.saveError": "No se pudo guardar el hilo favorito ({0} /{1}/ {2}).\nDetalles: {3}",

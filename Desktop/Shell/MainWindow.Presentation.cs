@@ -501,6 +501,7 @@ public partial class MainWindow
         if (!_workspaceInitialized || _galleryCoversWorkspace) return;
         if (IsDownloadsWatcherTab)
         {
+            RefreshInspectorThreadFavorite(null);
             RefreshInspectorThreadInfo(null);
             SetWatcherInspectorMode(true);
             InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
@@ -518,6 +519,7 @@ public partial class MainWindow
         RefreshDownloadsDetailsNavigation();
         if (_selectedPage != WorkspacePage.Downloads)
         {
+            RefreshInspectorThreadFavorite(null);
             ShowInspectorProblems([]);
             ClearInspectorPreviews();
             return;
@@ -538,6 +540,7 @@ public partial class MainWindow
         ShowInspectorProblems(problems, problemThread?.ActionGuidance, problemThread?.CanRetryMedia == true);
         if (!DownloadsDetailsVisible)
         {
+            RefreshInspectorThreadFavorite(null);
             RefreshInspectorThreadInfo(null);
             RefreshInspectorPreviews(selected, single);
             return;
@@ -546,6 +549,7 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = selected == null;
         if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
+        RefreshInspectorThreadFavorite(problemThread is { IsHistorical: false } ? problemThread.Snapshot.Id : null);
         RefreshInspectorPreviews(selected, single);
         // Keep the loaded facts for the same selection when switching tabs or opening its original post.
         bool keepThreadFacts = single && selected is ThreadRow origin && _inspectorThreadInfoKey is { } info
