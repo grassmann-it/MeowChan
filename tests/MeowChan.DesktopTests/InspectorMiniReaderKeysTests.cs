@@ -960,7 +960,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task MediaLayoutFlyoutSavesBothPlacementsAndRestoresTheChoiceOnReopen() => RunAsync(async (window, downloads, _) =>
+    public Task MediaLayoutFlyoutKeepsTheTwoDockPreferencesIndependent() => RunAsync(async (window, downloads, _) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
@@ -988,11 +988,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.False(hint.IsVisible);
         }
 
-        void AssertSaved(bool grid)
+        void AssertSaved(bool gridRight, bool gridBottom)
         {
             Config saved = Config.LoadConfig(profile);
-            Assert.Equal(grid, saved.InspectorPreferGridRight);
-            Assert.Equal(grid, saved.InspectorPreferGridBottom);
+            Assert.Equal(gridRight, saved.InspectorPreferGridRight);
+            Assert.Equal(gridBottom, saved.InspectorPreferGridBottom);
         }
 
         OpenSettings(expectedSelection: 0);
@@ -1003,25 +1003,24 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await UntilAsync(downloads, () => !flyout.IsOpen && settings.IsFocused
             && window.InspectorMediaStage?.IsEffectivelyVisible == true, "the saved stage and focus on settings");
-        AssertSaved(grid: false);
+        AssertSaved(gridRight: false, gridBottom: true);
 
         await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom);
         downloads.CallWindow("UpdateWorkspaceLayout");
-        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true && Grid.GetColumn(media) == 1,
-            "the same stage preference in the bottom dock");
-        OpenSettings(expectedSelection: 1);
-        choice.SelectedIndex = 0;
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == false
+            && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(), "the bottom dock's grid preference");
+        OpenSettings(expectedSelection: 0);
         apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await UntilAsync(downloads, () => !flyout.IsOpen && settings.IsFocused && window.InspectorMediaStage?.IsEffectivelyVisible == false
             && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(), "the saved grid and focus on settings");
-        AssertSaved(grid: true);
+        AssertSaved(gridRight: false, gridBottom: true);
 
         await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
         downloads.CallWindow("UpdateWorkspaceLayout");
         await UntilAsync(downloads, () => settings.IsEffectivelyVisible && media.IsEffectivelyVisible
-            && downloads.Find<Grid>("WorkspaceContentGrid").IsVisualAncestorOf(media) && !media.SelectOnTap,
-            "the same grid preference back on the right");
-        OpenSettings(expectedSelection: 0);
+            && downloads.Find<Grid>("WorkspaceContentGrid").IsVisualAncestorOf(media) && window.InspectorMediaStage?.IsEffectivelyVisible == true,
+            "the unchanged stage preference back on the right");
+        OpenSettings(expectedSelection: 1);
         flyout.Hide();
     }, configure: config =>
     {

@@ -522,6 +522,7 @@ public partial class MainWindow
         bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
         bool grid = InspectorMediaLayoutChoice.SelectedIndex == 0;
+        bool gridPreferenceAtBottom = _downloadsDetailsAtBottom;
         ThreadPreviewPlacement oldPlacement = _config.ThreadPreviewPlacement;
         ThreadPreviewPlacement placement = (ThreadPreviewPlacement)InspectorPreviewPlacementChoice.SelectedIndex;
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
@@ -554,7 +555,7 @@ public partial class MainWindow
                 config.InspectorExcerptLines = (int)excerptLines;
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
-                config.InspectorPreferGridRight = config.InspectorPreferGridBottom = grid;
+                config.SetInspectorGridPreference(gridPreferenceAtBottom, grid);
                 config.InspectorStageRightHeight = (int)stageRight;
                 config.InspectorStageBottomHeight = (int)stageBottom;
                 config.InspectorTileSize = (int)size;
