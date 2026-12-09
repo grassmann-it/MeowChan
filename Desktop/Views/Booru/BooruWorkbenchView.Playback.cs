@@ -98,7 +98,7 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.RefreshPlayback();
         DismissResultViewer();
         return Task.WhenAll(_gallery.PlaybackCleanup, _mediaSidebar.PlaybackCleanup, HoverPlaybackCleanup,
-            _resultViewer?.Cleanup ?? Task.CompletedTask);
+            _resultViewer?.Cleanup ?? Task.CompletedTask, _retiredViewerCleanup);
     }
 
     internal Task ReleasePlaybackForShutdownAsync()

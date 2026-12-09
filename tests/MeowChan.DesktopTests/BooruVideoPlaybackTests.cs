@@ -358,6 +358,43 @@ public sealed class BooruVideoPlaybackTests
     }
 
     [Fact]
+    public async Task ReplacedPopoutCleanupIsAwaitedByGalleryShutdownAndDisposal()
+    {
+        using DanbooruStub stub = new();
+        DanbooruStubPost gif = stub.Add(new(1003, OriginalVideo: Fixture("booru-finite-loop.gif"), VideoExtension: "gif"));
+        DanbooruStubPost still = stub.Add(new(1002, MissingPreview: true));
+        stub.Publish("cat", gif.Id, still.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(false);
+            await Search(view);
+            var (previous, picture) = OpenPopout(view, window, gif.PostId);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task gallery, shutdown, dispose;
+            try
+            {
+                await HoldGifBeforeAdoption(picture, release);
+                var (current, _) = OpenPopout(view, window, still.PostId);
+                Assert.False(previous.IsVisible);
+                Assert.False(previous.Cleanup.IsCompleted);
+
+                gallery = view.ReleasePlaybackForGalleryAsync();
+                await current.Cleanup.WaitAsync(BooruComponentDispatcher.Cancellation);
+                shutdown = view.ReleasePlaybackForShutdownAsync();
+                dispose = view.DisposeAsync().AsTask();
+                ContextGestures.Settle(window);
+                Assert.False(gallery.IsCompleted);
+                Assert.False(shutdown.IsCompleted);
+                Assert.False(dispose.IsCompleted);
+            }
+            finally { release.TrySetResult(); }
+
+            await Task.WhenAll(gallery, shutdown, dispose).WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.True(previous.Cleanup.IsCompletedSuccessfully);
+        });
+    }
+
+    [Fact]
     public async Task SafeOnlyDoesNotStartAnExplicitVideo()
     {
         byte[] webm = Fixture("gallery-playback-vp8.webm");

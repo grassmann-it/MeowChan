@@ -18,11 +18,12 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
     {
         Task cleanup = _resultViewer?.DisposeAsync().AsTask() ?? Task.CompletedTask;
         Dispose();
-        await Task.WhenAll(cleanup, _gallery.PlaybackCleanup, _mediaSidebar.PlaybackCleanup, HoverPlaybackCleanup);
+        await Task.WhenAll(cleanup, _retiredViewerCleanup, _gallery.PlaybackCleanup, _mediaSidebar.PlaybackCleanup, HoverPlaybackCleanup);
     }
 
     private HashSet<string> _selectedResults = new(StringComparer.Ordinal);
     private BooruResultViewerWindow? _resultViewer;
+    private Task _retiredViewerCleanup = Task.CompletedTask;
     private (Size Size, PixelPoint Position)? _viewerBounds;
     internal (Size Size, PixelPoint Position)? OpenViewerBounds => _resultViewer?.NormalBounds;
     internal Func<(Size Size, PixelPoint Position)?>? RestoreViewerBounds { get; set; }
@@ -44,7 +45,13 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         if (!IsCurrentSearchSurface() || TopLevel.GetTopLevel(this) is not Window owner
             || _model.Search.ResultRow(target) is not { } row || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
         int? tab = SearchTabs.ActiveId;
-        _resultViewer?.Close();
+        if (_resultViewer is { } previous)
+        {
+            previous.Close();
+            Task cleanup = previous.Cleanup;
+            if (!cleanup.IsCompletedSuccessfully)
+                _retiredViewerCleanup = _retiredViewerCleanup.IsCompletedSuccessfully ? cleanup : Task.WhenAll(_retiredViewerCleanup, cleanup);
+        }
         BooruResultViewerWindow viewer = new(_model.Search, target, _selectedResults, () => Render(force: true),
             openPost: (url, shown) => OpenActions.Start(() => OpenLinkAsync(url, shown), "booru.viewer.openPost"),
             sampleSettings: ReadGallerySampleSettings, playbackOptions: ReadPlaybackOptions,
