@@ -144,7 +144,7 @@ public sealed class ThemePaletteTests
         {
             ThemePalette recolored = ThemePalette.Build(Base(theme), new Dictionary<string, Color> { ["Workspace.AccentSurface"] = Colors.White });
             ThemeVariationRule rule = ThemePalette.Rules(theme)[ThemeTokenVariation.ToolbarToggleSurface];
-            Assert.DoesNotContain(toolbar, recolored.Pinned);
+            Assert.DoesNotContain(recolored.Pinned, role => role == toolbar);
             Assert.Equal(rule.Derive(seed => recolored.Colors[seed]), recolored.Colors[toolbar]);
             Assert.True(ContrastRules.Contrast(ThemePalette.Hex(recolored.Colors["Workspace.ToolbarToggleForeground"]),
                 ThemePalette.Hex(recolored.Colors[toolbar])) >= 4.5);

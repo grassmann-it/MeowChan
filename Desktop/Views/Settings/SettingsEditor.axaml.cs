@@ -36,6 +36,18 @@ namespace MeowChan
                 values.Count == 2 && values[0] is string format && values[1] is string field
                     ? string.Format(CultureInfo.CurrentCulture, format, field) : string.Empty);
 
+        // Settings binds to LanguageChoices to refresh the hint whenever it rebuilds its localized labels.
+        public static IValueConverter AppearanceHelp { get; } = new AppearanceHelpConverter();
+
+        private sealed class AppearanceHelpConverter : IValueConverter
+        {
+            public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+                parameter is string key ? Texts.T(key) : AvaloniaProperty.UnsetValue;
+
+            public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+                throw new NotSupportedException();
+        }
+
         private readonly Config _config;
         private readonly Func<Config, Task>? _applySettings;
         private readonly bool _applySettingsPublishesConfig;

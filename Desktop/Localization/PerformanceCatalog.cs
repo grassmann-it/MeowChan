@@ -1,23 +1,7 @@
-using System;
-using System.Globalization;
-using Avalonia.Data.Converters;
-
 namespace MeowChan.Desktop.Localization;
 
 internal static class PerformanceCatalog
 {
-    // Settings binds to LanguageChoices to refresh the hint whenever it rebuilds its localized labels.
-    public static IValueConverter AppearanceHelp { get; } = new AppearanceHelpConverter();
-
-    private sealed class AppearanceHelpConverter : IValueConverter
-    {
-        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-            parameter is string key ? Texts.T(key) : Avalonia.AvaloniaProperty.UnsetValue;
-
-        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-            throw new NotSupportedException();
-    }
-
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("settings.icons.hint", "Choose the symbols used by the app. Follow the active theme, use Feather, or select an installed icon set.", "Wähle die Symbole der App. Folge dem aktiven Theme, verwende Feather oder wähle einen installierten Symbolsatz."),

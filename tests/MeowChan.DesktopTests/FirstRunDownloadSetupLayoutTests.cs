@@ -87,3 +87,24 @@ public sealed class FirstRunDownloadSetupLayoutTests
             }
             Assert.Empty(sourceTabStops);
             Press(Key.Tab, PhysicalKey.Tab);
+            Assert.True(details.IsKeyboardFocusWithin);
+            Press(Key.Space, PhysicalKey.Space);
+            Assert.True(details.IsExpanded);
+            Assert.Contains(preview, viewport.GetVisualDescendants().Where(control => control.IsEffectivelyVisible));
+            Assert.Equal(Texts.T("setup.folderPreview", folder.Path), preview.Text);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage("en");
+        }
+
+        void Press(Key key, PhysicalKey physicalKey)
+        {
+            window.KeyPress(key, RawInputModifiers.None, physicalKey, null);
+            window.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    });
+}

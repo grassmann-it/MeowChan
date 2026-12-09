@@ -216,7 +216,7 @@
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="IconPackFieldLabel" Classes="workspace-field-label"
                                            Text="{Binding IconPackLabel}" TextWrapping="Wrap" />
-                                <TextBlock x:Name="IconPackFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static localization:PerformanceCatalog.AppearanceHelp}, ConverterParameter=settings.icons.hint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="IconPackFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.icons.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                       AutomationProperties.LabeledBy="{Binding ElementName=IconPackFieldLabel}"
@@ -378,7 +378,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="WindowMaterialPauseDuringActivityFieldLabel" Text="{Binding WindowMaterialPauseDuringActivityLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock x:Name="WindowMaterialPauseDuringActivityFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static localization:PerformanceCatalog.AppearanceHelp}, ConverterParameter=settings.windowMaterial.pauseDuringActivity.hint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="WindowMaterialPauseDuringActivityFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.windowMaterial.pauseDuringActivity.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="WindowMaterialPauseDuringActivityInput" Grid.Column="1" HorizontalAlignment="Right"
                                           OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding WindowMaterialPauseDuringActivity, Mode=TwoWay}"
@@ -757,7 +757,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarGraphFieldLabel" Text="{Binding TitleBarGraphLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock x:Name="TitleBarGraphFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static localization:PerformanceCatalog.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.graph.hint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TitleBarGraphFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.graph.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowTitleBarGraphInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                           IsChecked="{Binding ShowTitleBarGraph, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
@@ -768,7 +768,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarNetworkFieldLabel" Text="{Binding TitleBarNetworkLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock x:Name="TitleBarNetworkFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static localization:PerformanceCatalog.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.network.hint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TitleBarNetworkFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.network.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowTitleBarNetworkInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                           IsChecked="{Binding ShowTitleBarNetwork, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
@@ -779,7 +779,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarDiskFieldLabel" Text="{Binding TitleBarDiskLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock x:Name="TitleBarDiskFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static localization:PerformanceCatalog.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.disk.hint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TitleBarDiskFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.disk.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowTitleBarDiskInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                           IsChecked="{Binding ShowTitleBarDisk, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
@@ -790,7 +790,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarDownloadsFieldLabel" Text="{Binding TitleBarDownloadsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock x:Name="TitleBarDownloadsFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static localization:PerformanceCatalog.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.downloads.hint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TitleBarDownloadsFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.downloads.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowTitleBarDownloadsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                           IsChecked="{Binding ShowTitleBarDownloads, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
@@ -801,7 +801,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarProblemsFieldLabel" Text="{Binding TitleBarProblemsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock x:Name="TitleBarProblemsFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static localization:PerformanceCatalog.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.problems.hint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TitleBarProblemsFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.problems.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShowTitleBarProblemsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                           IsChecked="{Binding ShowTitleBarProblems, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
