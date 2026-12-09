@@ -64,14 +64,10 @@
   the header and tray. Limits sit under **Settings → Storage and limits**.
   Theme sharing through the marketplace comes later.
 
-- **Review files marked for deletion**
-  Flag originals from Gallery or Media for review and find them with **Marked
-  only**.
-
-  **Mark for deletion** flags a saved original for later review from the
-  context menu in the Gallery and the media library. Nothing is deleted. Review
-  the flagged files with **Marked only**; a badge marks them in the library and
-  the filmstrip.
+- **Recoverable trash for Gallery and Media**
+  Review eligible originals before moving them to a private trash folder on
+  the same volume. Undo the move or restore the files from Trash when the
+  original path is free. Protected and multiply referenced files stay in place.
 
 - **Drag and drop across the app**
   Import files and links, copy originals out, and organize albums, tags or the
@@ -107,8 +103,20 @@
   Open the Thread section at the bottom of the gallery's Tags sidebar to add
   or remove thread tags.
 
-- **AIBooru searches**
-  Search AIBooru from the Booru source picker. AIBooru has its own source switch.
+- **Bundled Booru sources**
+  AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and
+  Gelbooru.com join Danbooru. Each search tab holds its source and instance.
+  A separate Experimental template can be configured for a private HTTPS
+  Szurubooru instance.
+
+- **Source maturity in Plugins**
+  Danbooru, AIBooru, e621 and e926 are Stable. Safebooru.org, Konachan, yande.re,
+  Derpibooru and Gelbooru.com are Beta. Source details explain partial support
+  and account requirements. Upgrades keep saved enable and permission choices.
+  See [source maturity tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental).
+
+- **Header taglines**
+  New localized taglines rotate in the header according to your preferences.
 
 - **Gelbooru.com searches and posts**
   Approve account access to search Gelbooru.com and open individual posts.
@@ -180,6 +188,17 @@
 
 ### Improved
 
+- **First-frame navigation and Downloads warm start**
+  Open any main page from the first main-window frame. Downloads can show
+  cached rows while the profile is verified and live state is restored.
+  Controls that need verified profile data become available as it is ready.
+  The title bar shows when verification is in progress.
+
+- **Redesigned startup dialog**
+  A theme-aware mascot sits beside the app name, version and tagline. The
+  dialog follows the startup phases, shows highlights from this changelog
+  and includes links to report a problem or support development.
+
 - **Calmer workspace layout**
   A clearer hierarchy for surfaces, type and bars leaves more room for content.
 
@@ -204,6 +223,25 @@
   in **Preview settings**. The bottom dock remembers its height and has a
   **Details** tab. The split plays saved videos inline and shows file details
   and tags. Enter in the media grid jumps to the file’s post when the split fits.
+
+- **Inline replies and post filmstrips**
+  Details opens thread posts by default and keeps replies and quotes within
+  the post. Posts with multiple attachments show a large preview above a
+  scrollable filmstrip. Choose a tile to show that attachment in the large
+  view. The Reader sidebar and the post context in Gallery use the same
+  filmstrip controls. The Downloads Media tab has a responsive grid.
+
+- **Video hover in the Reader**
+  Hover over a saved video in the full or mini reader to play a muted loop
+  when motion, access and playback settings allow it. Larger clips or
+  disabled autoplay can use a sequence of stills when available. Explicit
+  playback has priority over hover previews.
+
+- **Booru image and page navigation**
+  Step between results or change pages independently in the shared Booru
+  toolbar. Enter a page number to jump directly to it. In Gallery, the
+  resizable **Posts** dock under **Details** can show the current page as a
+  grid or a list. Choosing an item moves the large view to that post.
 
 - **Reader search and navigation**
   Filter posts, refine and revisit searches, and jump to a day or open the
@@ -280,6 +318,11 @@
   black, and fields are lighter than the page in Light. The earlier look stays
   available as **Classic (dark)** and **Classic (light)** under **Settings →
   Interface → Theme**.
+
+- **Theme-aware Gallery and media controls**
+  The Gallery, filmstrip, video controls and media overlays follow Light,
+  Dark and custom themes, including high-contrast settings. Classic Light
+  keeps status text readable on hover.
 
 - **Quieter borders**
   Icon buttons and surrounding surfaces use fewer outlines.
@@ -492,6 +535,10 @@
   range 2–10; applies after restart). The Plugins page distinguishes live
   isolation from pending isolation for the next start.
 
+- **Missing media retries**
+  Automatic HTTP 404 and 410 retries have a limit even for active watches.
+  A manual retry requests each selected missing file once.
+
 - **Rate limits and browser checks**
   Downloads honor cooldowns across repeated HTTP 429 responses and validate
   saved media.
@@ -576,6 +623,12 @@
   The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Local
   plugin installation and existing plugins are unchanged; saved marketplace
   settings are kept.
+
+- **Upgrade from 1.1.x**
+  Close all writers and back up your profile and media folders before opening
+  1.2.0. Migration creates a working profile and a verified snapshot next to
+  the old profile. Downloaded files remain in place. To return to 1.1.3, use
+  a pre-upgrade copy.
 
 - **Upgrade notes and downloads**
   See the [1.2.0 release notes](docs/releases/v1.2.0.md) for upgrade details
