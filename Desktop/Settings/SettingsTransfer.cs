@@ -711,6 +711,7 @@ public static class SettingsTransfer
             TaggingPageView = source.TaggingPageView,
             BooruPageView = source.BooruPageView,
             BooruMediaSidebar = source.BooruMediaSidebar,
+            BooruMediaInfoExpanded = source.BooruMediaInfoExpanded,
             BooruTileSize = source.BooruTileSize,
             BooruTileFit = source.BooruTileFit,
             BooruTileInfo = source.BooruTileInfo,

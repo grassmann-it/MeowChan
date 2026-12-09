@@ -1288,6 +1288,8 @@ namespace MeowChan
         }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool BooruMediaSidebar { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool BooruMediaInfoExpanded { get; set; }
         private string _booruTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string BooruTileSize
@@ -3407,6 +3409,7 @@ namespace MeowChan
                 TaggingPageView = TaggingPageView,
                 BooruPageView = BooruPageView,
                 BooruMediaSidebar = BooruMediaSidebar,
+                BooruMediaInfoExpanded = BooruMediaInfoExpanded,
                 BooruTileSize = BooruTileSize,
                 BooruTileFit = BooruTileFit,
                 BooruTileInfo = BooruTileInfo,
@@ -3914,6 +3917,7 @@ namespace MeowChan
             TaggingPageView = source.TaggingPageView;
             BooruPageView = source.BooruPageView;
             BooruMediaSidebar = source.BooruMediaSidebar;
+            BooruMediaInfoExpanded = source.BooruMediaInfoExpanded;
             BooruTileSize = source.BooruTileSize;
             BooruTileFit = source.BooruTileFit;
             BooruTileInfo = source.BooruTileInfo;

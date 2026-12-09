@@ -430,20 +430,22 @@ public sealed class BooruGalleryInlineTests
             host.PlatformImpl!.Activated?.Invoke();
             view.RestoreMediaSidebar(true);
             ContextGestures.Settle(host);
-            ScrollViewer sidebarTags = SidePanelDesignTests.ById<ScrollViewer>(view, "BooruMediaTags");
-            Button[] chips = sidebarTags.GetVisualDescendants().OfType<Button>()
+            ScrollViewer sidebarContent = SidePanelDesignTests.ById<ScrollViewer>(view, "BooruMediaContentScroll");
+            Button[] chips = sidebarContent.GetVisualDescendants().OfType<Button>()
                 .Where(chip => chip.Name?.StartsWith("BooruPanelTag:", StringComparison.Ordinal) == true).ToArray();
             Assert.Equal(tags.Length, chips.Length);
-            Assert.True(sidebarTags.Extent.Height > sidebarTags.Viewport.Height);
+            Assert.True(sidebarContent.Extent.Height > sidebarContent.Viewport.Height);
             Assert.True(chips[0].Focus(NavigationMethod.Tab));
-            double before = sidebarTags.Offset.Y;
-            for (int step = 0; step < chips.Length - 1 && sidebarTags.Offset.Y <= before; step++)
+            double before = sidebarContent.Offset.Y;
+            double dockTop = BooruMediaSidebarTests.In(view.MediaSidebarForTests.Info, view).Top;
+            for (int step = 0; step < chips.Length - 1 && sidebarContent.Offset.Y <= before; step++)
             {
                 ContextGestures.KeyStroke(chips[step], Key.Tab, PhysicalKey.Tab);
                 Assert.Same(chips[step + 1], host.FocusManager!.GetFocusedElement());
                 Assert.Equal("101", view.Gallery.CurrentPostId);
             }
-            Assert.True(sidebarTags.Offset.Y > before, "Tab navigation must scroll the tags into view.");
+            Assert.True(sidebarContent.Offset.Y > before, "Tab navigation must scroll the tags into view.");
+            Assert.Equal(dockTop, BooruMediaSidebarTests.In(view.MediaSidebarForTests.Info, view).Top);
             view.RestoreMediaSidebar(false);
 
             TextBox input = new() { Text = "Editable text" };
