@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -127,6 +129,49 @@ public sealed class StartupSplashDialogTests : IDisposable
     [Theory]
     [InlineData("SplashSupportLink", AboutWindow.DonationUrl)]
     [InlineData("SplashReportBugLink", AboutWindow.ReportIssueUrl)]
+    public void SplashLinkReceivesPointerClicksThroughStartupAndShellHandoff(string linkId, string target) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            List<string> opened = [];
+            ProfileCopyWindow window = new("MeowChan", modal: false,
+                openLink: url => { opened.Add(url); return Task.CompletedTask; },
+                random: new Random(42), today: new DateOnly(2026, 12, 8), mascotMode: Config.MascotModeBuiltin);
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Button link = SidePanelDesignTests.ById<Button>(window, linkId);
+                StackPanel highlights = SidePanelDesignTests.ById<StackPanel>(window, "SplashReleaseHighlights");
+
+                AssertLinkClick();
+                await BooruTestSupport.WaitAsync(() => highlights.IsEffectivelyVisible, "bundled release highlights to appear");
+                window.SetCopyTitle("MeowChan", Texts.T("profile.backup.startupStatus"));
+                AssertLinkClick();
+                window.SetStartupPhase("profile.startup.loadingSettings");
+                AssertLinkClick();
+                window.SetStartupPhase("profile.startup.preparingSession", 0.5);
+                AssertLinkClick();
+                window.BeginShellHandoff();
+                Assert.False(SidePanelDesignTests.ById<Button>(window, "ProfileCopyCancel").IsEnabled);
+                AssertLinkClick();
+                window.SetStartupPhase("profile.startup.rendering");
+                AssertLinkClick();
+
+                void AssertLinkClick()
+                {
+                    int previousAttempts = opened.Count;
+                    ClickSplashLink(window, link);
+                    Assert.Equal(previousAttempts + 1, opened.Count);
+                    Assert.Equal(target, opened[^1]);
+                }
+            }
+            finally { window.FinishStartup(); }
+        });
+
+    [Theory]
+    [InlineData("SplashSupportLink", AboutWindow.DonationUrl)]
+    [InlineData("SplashReportBugLink", AboutWindow.ReportIssueUrl)]
     public void SplashLinkFailureShowsALocalizedLiveErrorAndAllowsRetry(string linkId, string target) =>
         BooruComponentDispatcher.Run(async () =>
         {
@@ -142,20 +187,21 @@ public sealed class StartupSplashDialogTests : IDisposable
             try
             {
                 window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
                 Button link = SidePanelDesignTests.ById<Button>(window, linkId);
                 TextBlock error = SidePanelDesignTests.ById<TextBlock>(window, "SplashLinkError");
                 Assert.False(error.IsEffectivelyVisible);
                 Assert.Equal(AutomationLiveSetting.Assertive, AutomationProperties.GetLiveSetting(error));
 
                 Texts.SetLanguage("de");
-                link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ClickSplashLink(window, link);
                 await BooruTestSupport.WaitAsync(() => error.IsEffectivelyVisible, "the failed browser launch message");
                 Assert.Equal(Texts.T("reader.link.failed"), error.Text);
                 Assert.Equal([target], attempts);
 
                 Texts.SetLanguage("en");
                 Assert.Equal(Texts.T("reader.link.failed"), error.Text);
-                link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ClickSplashLink(window, link);
                 Assert.Equal([target, target], attempts);
                 Assert.False(error.IsEffectivelyVisible);
             }
@@ -334,6 +380,7 @@ public sealed class StartupSplashDialogTests : IDisposable
             [
                 "profile.startup.loadingSettings",
                 "profile.startup.preparingSession",
+                "reader.link.failed",
                 .. StartupSplashCatalog.Entries.Select(entry => entry.Key)
             ];
 
@@ -450,6 +497,18 @@ public sealed class StartupSplashDialogTests : IDisposable
             }
             finally { modal.Close(); }
         });
+
+    private static void ClickSplashLink(ProfileCopyWindow window, Button link)
+    {
+        ContextGestures.Settle(window);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        BooruComponentDispatcher.DrainJobs();
+        Point point = BoundsIn(link, window).Center;
+        Assert.True(new Rect(window.ClientSize).Contains(point));
+        Assert.Contains(link, Assert.IsAssignableFrom<Visual>(window.InputHitTest(point)).GetSelfAndVisualAncestors());
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
 
     private static IEnumerable<Image> VisibleSplashImages(ProfileCopyWindow window) =>
         window.GetVisualDescendants().OfType<Image>().Where(image => image.IsEffectivelyVisible && image.Source != null);

@@ -91,6 +91,38 @@ public sealed class ExternalLauncherTests
         Assert.Contains("code 5", error.Message);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task BrowserLinkUsesTheDesktopAssociationAndRetriesAFailedHandoff(int desktopExitCode)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using LauncherFixture fixture = new("firefox.desktop", "firefox", fallbackExitCode: desktopExitCode);
+        const string url = "https://example.invalid/?one=1&two=2";
+
+        await ExternalLauncher.OpenBrowserAsync(url).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(url, File.ReadAllLines(fixture.FallbackCapture)[1]);
+        if (desktopExitCode == 0)
+            Assert.False(File.Exists(fixture.BrowserCapture));
+        else
+            Assert.Equal(url, File.ReadAllLines(fixture.BrowserCapture)[2]);
+    }
+
+    [Fact]
+    public async Task BrowserLinkReportsBothFailedHandoffs()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using LauncherFixture fixture = new("firefox.desktop", "firefox", browserExitCode: 4, fallbackExitCode: 5);
+
+        AggregateException error = await Assert.ThrowsAsync<AggregateException>(
+            () => ExternalLauncher.OpenBrowserAsync("https://example.invalid/").WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Collection(error.InnerExceptions,
+            desktop => Assert.Contains("code 5", desktop.Message),
+            browser => Assert.Contains("code 4", browser.Message));
+    }
+
     [Fact]
     public async Task LinuxHandoffPreservesTheWholeUrlAndUsesSystemRuntimePaths()
     {
