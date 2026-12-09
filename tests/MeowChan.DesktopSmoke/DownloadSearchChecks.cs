@@ -194,7 +194,7 @@ internal static class DownloadSearchChecks
                         }
                         finally
                         {
-                            Console.WriteLine($"SMOKE download header resize: mode={mode}, width={width}, requested={window.Width}x{window.Height}, client={window.Bounds.Size}, frame={window.FrameSize}, minimum={window.MinWidth}x{window.MinHeight}, scale={window.RenderScaling}, screen={window.Screens.ScreenFromWindow(window)?.WorkingArea}.");
+                            Console.WriteLine($"SMOKE download header resize: mode={mode}, language={language}, theme={theme.Key}, width={width}, requested={window.Width}x{window.Height}, client={window.Bounds.Size}, frame={window.FrameSize}, minimum={window.MinWidth}x{window.MinHeight}, scale={window.RenderScaling}, screen={window.Screens.ScreenFromWindow(window)?.WorkingArea}.");
                         }
                         window.UpdateLayout();
                         Button columns = window.FindControl<Button>("DownloadsColumnsButton")!;
@@ -202,12 +202,17 @@ internal static class DownloadSearchChecks
                         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
                         Button intake = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
                         MenuFlyout menu = (MenuFlyout)intake.Flyout!;
+                        ActionToolBarPanel direct = toolbar.DirectHost!;
                         bool overflow = toolbar.OverflowHost!.Children.Contains(copy);
-                        Require(toolbar.DirectHost!.Children.Contains(columns) && toolbar.DirectHost.Children.Contains(details)
-                            && columns.Bounds.Right <= details.Bounds.Left,
-                            "The Downloads list must keep Columns and Details in order on the bar.");
+                        Require(direct.Children.Contains(columns) && columns.IsEffectivelyVisible,
+                            "Columns must stay visible on the Downloads toolbar.");
+                        Require(details.Parent is SidebarToggleGroup group && direct.Children.Contains(group) && details.IsEffectivelyVisible,
+                            "Details must stay visible in its Downloads toolbar group.");
+                        Point? detailsLeft = details.TranslatePoint(default, direct);
+                        Require(detailsLeft is { } left && columns.Bounds.Right <= left.X,
+                            $"Columns must precede Details on the Downloads toolbar (Columns right={columns.Bounds.Right}, Details left={detailsLeft?.X}).");
                         Require(!menu.Items.OfType<MenuItem>().Any(item => CommandBindings.ActionId(item) == "watch.copy-all-links")
-                            && toolbar.DirectHost.Children.Contains(copy) != overflow && toolbar.More!.IsVisible == overflow,
+                            && direct.Children.Contains(copy) != overflow && toolbar.More!.IsVisible == overflow,
                             "Copy list URLs must have exactly one placement in the list toolbar.");
                         Require(width != 1380 || !overflow, "The wide Downloads toolbar overflowed Copy list URLs.");
                         if (!overflow) Require(copy.Bounds.Right <= columns.Bounds.Left, "Copy list URLs must precede Columns.");
@@ -400,7 +405,9 @@ internal static class DownloadSearchChecks
         TabItem firstTab = tabs.Items.OfType<TabItem>().First();
         Border header = window.FindControl<Border>("DownloadsListHeader")!;
         var controls = tabs.Items.OfType<TabItem>().Where(tab => tab.IsEffectivelyVisible).Cast<Control>()
-            .Concat(toolbar.DirectHost!.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible))
+            .Concat(toolbar.DirectHost!.Children
+                .SelectMany(item => item is SidebarToggleGroup group ? group.Children.AsEnumerable() : new[] { item })
+                .OfType<Button>().Where(button => button.IsEffectivelyVisible))
             .Concat(toolbar.More is { IsEffectivelyVisible: true } more ? [more] : Array.Empty<Control>());
         foreach (Control control in controls)
         {
