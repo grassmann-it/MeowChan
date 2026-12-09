@@ -744,14 +744,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         { Avalonia.Threading.Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e)); return; }
         SetRating(_ratingValue, _ratingError, _ratingAvailable, _ratingPending);
-        if (!ReferenceEquals(sender, this)) RefreshMediaDetails();
         if (IsFavoriteConfirmOpen) UpdateFavoriteConfirmText();
         UpdateTagsButton();
         PresentToolbarControls();
         PresentLayoutButton();
         RefreshFileOnlyText();
         UpdateHelpButtonTooltip();
-        UpdateContext(); UpdateQuality(); UpdateHelp();
+        UpdateContext(refreshMediaDetails: !ReferenceEquals(sender, this));
+        UpdateQuality(); UpdateHelp();
         RefreshPlaybackControls();
         RefreshOverflowItems();
         RefreshGifTransport();
@@ -1894,9 +1894,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     /// <summary>Number of times the context panel's controls were actually built (diagnostics and tests).</summary>
     internal long ContextBuildCount => Interlocked.Read(ref _contextBuilds);
 
-    private void UpdateContext()
+    private void UpdateContext(bool refreshMediaDetails = false)
     {
         ++_contextGeneration; // Invalidate callbacks retained by controls from an older entry/revision/language.
+        // The localized metadata publication updates the context, even if the read finishes inline.
+        if (refreshMediaDetails && RefreshMediaDetails()) return;
         if (_detailsPending) { _contextDirty = true; return; }
         _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding, _entry?.Asset);
         _provenance.IsVisible = !_mediaFocus && !string.IsNullOrEmpty(_provenance.Text);
