@@ -63,13 +63,18 @@ public sealed class GhostButtonStyleTests
     }
 
     [Fact]
-    public void TheDownloadsInspectorKeepsCheckNowOutlinedAndQuietensTheNavigationActions()
+    public void TheDownloadsInspectorUsesGhostButtonsAcrossTheDetailsRow()
     {
         XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
         XElement[] buttons = window.Descendants(A + "Button").ToArray();
         string[] Classes(string name) => ((string?)buttons.Single(button => (string?)button.Attribute(X + "Name") == name).Attribute("Classes") ?? "").Split(' ');
-        Assert.Contains("ghost", Classes("InspectorReadPosts"));
-        Assert.Contains("subtle", Classes("InspectorCheckButton"));
+        XElement actions = Assert.Single(window.Descendants(), element => (string?)element.Attribute(X + "Name") == "InspectorActionRow");
+        Assert.All(actions.Elements(A + "Button"), button =>
+        {
+            string name = (string)button.Attribute(X + "Name")!;
+            Assert.Contains("ghost", Classes(name));
+            Assert.DoesNotContain("subtle", Classes(name));
+        });
         // The details row shows icon and label while it has room (ActionLabelRow), so its actions are detail-action, not the fixed icon-square.
         foreach (string name in new[] { "InspectorReadPosts", "InspectorCheckButton", "InspectorRetryAction" })
         {

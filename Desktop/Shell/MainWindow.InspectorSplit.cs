@@ -32,7 +32,7 @@ public partial class MainWindow
     internal ReaderMediaSidebar InspectorSplitMedia { get; private set; } = null!;
     internal ReaderInlineVideoSlot InspectorSplitVideo { get; private set; } = null!;
     internal ThumbnailDecodeGate InspectorSplitPreviewGate => InspectorRecentList.PreviewGate;
-    private readonly ReaderInlineVideoController _inspectorVideoController = new();
+    private readonly ReaderInlineVideoController _inspectorVideoController = new() { WaitForPlayerDisposal = true };
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The field tracks the active picture request; its async operation disposes the source in finally.")]
     private CancellationTokenSource? _inspectorSplitLoad;
     private (string Key, double Width, double Height)? _inspectorSplitAttempt;
@@ -197,6 +197,7 @@ public partial class MainWindow
         columns[2].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
         InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
+        if (split) InspectorSplitMedia.SetDockPictureHeight(InspectorPostBody.Bounds.Height, _config.InspectorMediaHeightPercent);
         if (!split)
         {
             SetInspectorSplitPaused(true);
@@ -431,44 +432,52 @@ public partial class MainWindow
         {
             try
             {
-                ReaderMediaSidebarImageLoad load = new(InspectorSplitMedia, key, ticket, _inspectorSplitFit, Current, token);
-                await load.RunAsync(ReadAsync, picture =>
-                {
-                    if (entry.Kind == SavedMediaKind.Video) InspectorSplitMedia.SetImageVerification(true, entry);
-                    InspectorSplitMedia.SetDetail(picture.Source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty);
-                }, authorizePicture: _ => Task.FromResult(Current()));
-
-                async Task<ReaderMediaSidebarContent> ReadAsync(CancellationToken ct)
-                {
-                    if (!Current()) return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
-                    if (entry.Kind == SavedMediaKind.Image)
-                    {
-                        if (InspectorRecentList.TakePreloaded(entry, box, scale) is { } preload)
-                        {
-                            if (preload.Info.Pixels > _inspectorSplitFit.PreviewMaximumPixels)
-                            {
-                                GalleryImageCache.Shared.Release(preload.Bitmap);
-                                throw new GalleryPreviewTooLargeException();
-                            }
-                            InspectorSplitMedia.SetImageVerification(true, entry);
-                            bool gif = string.Equals(preload.Info.Format, "GIF", StringComparison.OrdinalIgnoreCase);
-                            return new ReaderMediaSidebarContent.Picture(preload.Bitmap, GalleryImageCache.Shared.Release,
-                                preload.Info.StillFrame && !gif, new PixelSize(preload.Info.Width, preload.Info.Height), gif ? entry : null);
-                        }
-                        return await load.ReadImageAsync(entry, new(target.Width, target.Height), ct, gate: InspectorSplitPreviewGate);
-                    }
-                    InspectorVideoPoster poster = await InspectorRecentList.VideoPosters.LoadAsync(entry,
-                        InspectorVideoPosters.Target(box, scale), ThumbnailDecodePriority.Image, ct);
-                    return poster.Bitmap is { } bitmap
-                        ? new ReaderMediaSidebarContent.Picture(bitmap, InspectorVideoPosters.Release, Playable: true)
-                        : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", InspectorVideoPoster.PlaceholderText(entry, poster.Duration));
-                }
+                await LoadInspectorPictureAsync(InspectorSplitMedia, entry, key, box, scale, ticket, _inspectorSplitFit,
+                    Current, token, usePostPreload: true);
             }
             finally
             {
                 if (ReferenceEquals(_inspectorSplitLoad, request)) _inspectorSplitLoad = null;
                 request.Dispose();
             }
+        }
+    }
+
+    private Task LoadInspectorPictureAsync(ReaderMediaSidebar view, GalleryEntry entry, string key, Size box, double scale,
+        ReaderMediaLoadTicket ticket, GalleryFitPreferences fit, Func<bool> current, CancellationToken token, bool usePostPreload = false)
+    {
+        ReaderMediaSidebarImageLoad load = new(view, key, ticket, fit, current, token);
+        return load.RunAsync(ReadAsync, picture =>
+        {
+            if (entry.Kind == SavedMediaKind.Video) view.SetImageVerification(true, entry);
+            view.SetDetail(picture.Source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty);
+        }, authorizePicture: _ => Task.FromResult(current()));
+
+        async Task<ReaderMediaSidebarContent> ReadAsync(CancellationToken ct)
+        {
+            if (!current()) return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
+            if (entry.Kind == SavedMediaKind.Image)
+            {
+                if (usePostPreload && InspectorRecentList.TakePreloaded(entry, box, scale) is { } preload)
+                {
+                    if (preload.Info.Pixels > fit.PreviewMaximumPixels)
+                    {
+                        GalleryImageCache.Shared.Release(preload.Bitmap);
+                        throw new GalleryPreviewTooLargeException();
+                    }
+                    view.SetImageVerification(true, entry);
+                    bool gif = string.Equals(preload.Info.Format, "GIF", StringComparison.OrdinalIgnoreCase);
+                    return new ReaderMediaSidebarContent.Picture(preload.Bitmap, GalleryImageCache.Shared.Release,
+                        preload.Info.StillFrame && !gif, new PixelSize(preload.Info.Width, preload.Info.Height), gif ? entry : null);
+                }
+                var target = ReaderMediaSidebarRules.PhysicalTarget(box, scale);
+                return await load.ReadImageAsync(entry, new(target.Width, target.Height), ct, gate: InspectorSplitPreviewGate);
+            }
+            InspectorVideoPoster poster = await InspectorRecentList.VideoPosters.LoadAsync(entry,
+                InspectorVideoPosters.Target(box, scale), ThumbnailDecodePriority.Image, ct);
+            return poster.Bitmap is { } bitmap
+                ? new ReaderMediaSidebarContent.Picture(bitmap, InspectorVideoPosters.Release, Playable: true)
+                : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", InspectorVideoPoster.PlaceholderText(entry, poster.Duration));
         }
     }
 
@@ -607,8 +616,12 @@ public partial class MainWindow
         return true;
     }
 
-    private Task ReleaseInspectorVideosAsync() => Task.WhenAll(
-        InspectorSplitVideo?.RetireForHostAsync() ?? Task.CompletedTask, _inspectorVideoController.ReleaseAllAsync());
+    private Task ReleaseInspectorVideosAsync()
+    {
+        EndInspectorVideoHover(resumeStage: false);
+        return Task.WhenAll(InspectorSplitVideo?.RetireForHostAsync() ?? Task.CompletedTask,
+            InspectorMediaStageVideo?.RetireForHostAsync() ?? Task.CompletedTask, _inspectorVideoController.ReleaseAllAsync());
+    }
 
     private GalleryEntry? InspectorSplitEntryFor(ReaderMediaSidebar.StripTarget target) =>
         (uint)target.Index < (uint)_shownInspectorSplitEntries.Count

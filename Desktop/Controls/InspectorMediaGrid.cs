@@ -52,6 +52,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     internal event Action<InspectorPreviewAction, GalleryEntry, ListBoxItem>? ActionRequested;
     internal Func<string, bool>? CanCopyPostLink { get; set; }
     internal Func<GalleryEntry, bool>? InspectPostRequested { get; set; }
+    internal bool SelectOnTap { get; set; }
+    internal Action<Panel, GalleryEntry>? VideoHovered { get; set; }
+    internal Action<Panel>? VideoHoverEnded { get; set; }
 
     public InspectorMediaGrid()
     {
@@ -193,6 +196,15 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     }
 
     internal void SetFilmstripTileSize(int size) => _stripMaximumCellSize = size + WorkspaceMetrics.Space4;
+
+    internal bool SelectAndReveal(int index)
+    {
+        if ((uint)index >= (uint)_entries.Count || SelectedIndex == index) return false;
+        SelectedIndex = index;
+        if (_singleRow) ScrollIntoView(index);
+        else _panel.RequestCellInView(index);
+        return true;
+    }
 
     internal void SetEntries(IReadOnlyList<GalleryEntry> entries, int count)
     {
@@ -361,7 +373,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             || ItemActivation.ContainerAt(e.Source, this) is not ListBoxItem origin
             || RowAt(IndexFromContainer(origin)) is not GalleryEntry entry) return;
         e.Handled = true;
-        OpenTile(entry, origin);
+        if (SelectOnTap) SelectedItem = entry;
+        else OpenTile(entry, origin);
     }
 
     private void OnTileDoubleTapped(object? sender, TappedEventArgs e)
@@ -375,6 +388,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 break;
             case GalleryEntry entry:
                 e.Handled = true;
+                if (SelectOnTap) SelectedItem = entry;
                 OpenTile(entry, origin);
                 break;
         }
@@ -485,6 +499,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _newBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
             _newBadge.Child = _new;
             _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, (Control?)_protectedPreview ?? _image } };
+            if (owner.SelectOnTap) _frame.Background = Brushes.Transparent;
             if (!owner.UseKeyedItems)
                 _frame.SizeChanged += (_, e) =>
                 {
@@ -507,7 +522,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 _owner._menuTarget.SetPointerTarget(this);
                 _owner._tileMenu.Show();
             };
-            _more.PointerEntered += (_, _) => _owner._largePreview.Clear(this);
+            _more.PointerEntered += (_, _) =>
+            {
+                _owner._largePreview.Clear(this);
+                _owner.VideoHoverEnded?.Invoke(_frame);
+            };
             PointerEntered += (_, _) => _more.IsVisible = true;
             PointerExited += (_, _) => _more.IsVisible = false;
             _placeholder.HorizontalAlignment = HorizontalAlignment.Center;
@@ -517,10 +536,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             {
                 _viewport = e.EffectiveViewport;
                 if (!InViewport) _owner._largePreview.Clear(this);
+                if (!VideoInViewport) _owner.VideoHoverEnded?.Invoke(_frame);
             };
         }
 
         private bool InViewport => new Rect(Bounds.Size).Intersects(_viewport);
+        private bool VideoInViewport => InViewport && (!ReaderInlineVideoRules.NativeSurface || _viewport.Contains(new Rect(Bounds.Size)));
 
         private bool CanPreview() => !_owner._paused && _lease != null && InViewport && IsEffectivelyVisible
             && _previewEntry is { Kind: SavedMediaKind.Image }
@@ -562,8 +583,20 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             base.OnPointerMoved(e);
-            if (e.Pointer.Type == PointerType.Mouse && CanHover())
-                _owner._largePreview.Track(this, e, () => _lease, CanHover);
+            if (e.Pointer.Type != PointerType.Mouse) return;
+            if (CanHover()) _owner._largePreview.Track(this, e, () => _lease, CanHover);
+            if (!_owner._paused && _owner._singleRow && VideoInViewport && _frame.IsPointerOver && !_more.IsPointerOver
+                && _owner._tileMenu.OpenMenu == null
+                && _previewEntry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false } entry
+                && _owner.PreviewAllowed?.Invoke(entry) != false)
+                _owner.VideoHovered?.Invoke(_frame, entry);
+            else _owner.VideoHoverEnded?.Invoke(_frame);
+        }
+
+        protected override void OnPointerExited(PointerEventArgs e)
+        {
+            base.OnPointerExited(e);
+            _owner.VideoHoverEnded?.Invoke(_frame);
         }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -732,6 +765,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
         private void Release()
         {
+            _owner.VideoHoverEnded?.Invoke(_frame);
             _owner._largePreview.Clear(this);
             _pending?.Cancel();
             _pending?.Dispose();

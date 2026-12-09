@@ -145,10 +145,9 @@ public sealed class GalleryDockTransportTests
         Assert.DoesNotContain("_warnings.IsVisible", chrome);
     }
 
-    // GL5b (UX spec S1/S3): the dock's rows are 40 / 44 / 20 dip: the video bar 32 + 4 + 4, the tools 32 with the dock's 8/6 inside, the
-    // info one line with 8/2; the play button is 32 like every control of the bar.
+    // The video bar is 32 + 4 + 4 dip. The tools use 6 dip of vertical padding, and the info line has extra room below the text.
     [Fact]
-    public void TheDockRowsAreFortyFortyFourAndTwentyDipWithAThirtyTwoPlayButton()
+    public void TheDockKeepsItsToolbarGeometryAndAddsBottomPaddingToTheInfoLine()
     {
         string viewer = Source("Desktop/GalleryViewer.cs"), player = Source("Desktop/GalleryVideoPlayer.cs");
         Assert.Contains("[!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.MediaTools\"), HorizontalAlignment = HorizontalAlignment.Stretch };", viewer);
@@ -159,7 +158,7 @@ public sealed class GalleryDockTransportTests
         Assert.Equal(new Thickness(8, 6), padding);
         Assert.Equal(44d, 32 + padding.Top + padding.Bottom);
         XElement infoInset = Assert.Single(styles.Descendants(), element => (string?)element.Attribute(x + "Key") == "Workspace.Inset.GalleryInfo");
-        Assert.Equal(new Thickness(9, 2), Thickness.Parse(infoInset.Value.Trim()));
+        Assert.Equal(new Thickness(9, 2, 9, 5), Thickness.Parse(infoInset.Value.Trim()));
         Assert.Contains("[!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.GalleryInfo\"), HorizontalAlignment = HorizontalAlignment.Stretch,", viewer);
         Assert.Contains("BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b", viewer);
         Assert.Contains("Name = \"GalleryVideoPlayPause\", Classes = { \"media-control\", \"media-play\" }, Width = 32, Height = 32, CornerRadius = new CornerRadius(16)", player);

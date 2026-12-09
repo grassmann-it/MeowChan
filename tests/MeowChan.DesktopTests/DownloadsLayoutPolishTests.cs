@@ -113,7 +113,8 @@ public sealed class DownloadsLayoutPolishTests
         string[] expectedInputs =
         [
             "InspectorPostCount", "InspectorTileCount", "InspectorTileSize", "InspectorTileMinimumEdge", "InspectorTileMaximumEdge",
-            "InspectorMediaHeight", "InspectorMediaStrip", "InspectorQuoteLines", "InspectorReplyRefs"
+            "InspectorMediaHeight", "InspectorMediaStrip", "InspectorQuoteLines", "InspectorReplyRefs",
+            "InspectorStageRightHeight", "InspectorStageBottomHeight"
         ];
         foreach (string inputName in expectedInputs)
         {

@@ -294,6 +294,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     // The media canvas (E0): the letterbox around a picture is the canvas, not the page behind it.
     private readonly Grid _frame = new() { ClipToBounds = true };
     private readonly VideoFrame? _videoFrame;
+    private readonly bool _frameOnly;
     private readonly Image _image = new() { Stretch = Stretch.Uniform, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly SidebarGifPlayback _gif;
     private readonly Border _placeholder = new() { IsHitTestVisible = false };
@@ -522,8 +523,9 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
 
-    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false)
+    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false)
     {
+        _frameOnly = frameOnly;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale);
         Name = "ReaderMediaSidebar";
@@ -560,7 +562,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.PointerReleased += (_, e) =>
         {
             if (e.InitialPressMouseButton != MouseButton.Left || IsOverlaySource(e.Source)
-                || _emptyState.IsVisible || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
+                || _emptyState.IsVisible || !IsCurrentFramePress(e.Pointer)
+                || (_bitmap != null ? PictureIsStale : !_status.IsVisible && !_frameOnly)) return;
             e.Handled = true;
             PictureActivated?.Invoke(this, EventArgs.Empty);
         };
@@ -574,6 +577,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
         _frame.Children.CollectionChanged += (_, change) =>
         {
+            if (_frameOnly) return;
             if (_factPlayer != null && change.OldItems?.Contains(_factPlayer) == true)
             {
                 _factPlayer.ViewSurfaceChanged -= RefreshVideoSize;
@@ -670,7 +674,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         Grid.SetRowSpan(_emptyState, _layout.RowDefinitions.Count);
         _layout.Children.Add(_emptyState);
         Child = _layout;
-        InitializeInfo();
+        if (!_frameOnly) InitializeInfo();
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Continue);
         AutomationProperties.SetLiveSetting(_live, AutomationLiveSetting.Polite);
         AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; Localize(); };
@@ -689,6 +693,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         _emptyState.HostHorizontalInset = Padding.Left + Padding.Right + BorderThickness.Left + BorderThickness.Right;
         _emptyState.InvalidateMeasure();
     }
+
+    internal void SetDockPictureHeight(double availableHeight, int heightPercent) =>
+        ((Control?)_videoFrame ?? _frame).MaxHeight = availableHeight > 0
+            ? availableHeight * heightPercent / 100
+            : double.PositiveInfinity;
 
     internal void SetVideoFrameAspect(double? aspect, double reservedTransportHeight = 0)
     {
@@ -738,6 +747,11 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         string title = Texts.T(TitleKey);
         AutomationProperties.SetName(this, title);
+        if (_frameOnly)
+        {
+            LocalizeEmptyState();
+            return;
+        }
         RefreshFacts();
         RefreshSavedVersion();
         LocalizeInfo();
@@ -796,7 +810,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     /// <summary>Whether the frame advertises an available activation (tests read it); only Media opts into the double-click affordance.</summary>
-    internal bool FrameClickable => (SingleClickActs || UseGalleryCursor) && Open.IsEnabled && (_bitmap != null || _status.IsVisible);
+    internal bool FrameClickable => (SingleClickActs || UseGalleryCursor) && Open.IsEnabled
+        && (_bitmap != null || _status.IsVisible || _frameOnly);
 
     /// <summary>
     /// Updates the media header, staging it with the other facts when a metadata read is pending.

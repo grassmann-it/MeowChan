@@ -410,7 +410,8 @@ internal sealed partial class GalleryViewer
         _actualRow.IsVisible = plan.More && plan.Tools && !plan.ActualSize;
         Show(_contextToggle, plan.PanelToggle);
         Show(_favorite, plan.Favorite);
-        Show(_mediaTools, plan.More);
+        Show(_mediaTools, plan.More && (plan.Favorite || HasGalleryDestinations));
+        Show(_overflowButton, plan.More);
         Show(_moveToTrash, plan.MoveToTrash);
         _moveToTrash.IsEnabled = !_movingToTrash;
         UpdateAlbumDragControls();

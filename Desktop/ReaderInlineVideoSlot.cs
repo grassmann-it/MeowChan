@@ -31,6 +31,8 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
 {
     private readonly Panel _area;
     private readonly GalleryEntry _entry;
+    private readonly bool _silentPreview;
+    private readonly PixelDecodeAdmission.Lease? _hoverPixels;
     private readonly CancellationTokenSource _show = new();
     private bool _failed, _disposed;
 
@@ -44,24 +46,30 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
 
     internal GalleryInlineVideoPlayer(Panel area, Control below, Panel transportHost, GalleryEntry entry, ReaderInlineVideoOptions options, bool startMuted,
         string name, Action? openGallery = null, bool viewer = false, VideoScrubPreviewCache? scrubCache = null, string shortcutContext = "reader",
-        VideoDecodingSession? videoDecoding = null, bool fixedFrame = false, bool forceSoftwareVideo = false)
+        VideoDecodingSession? videoDecoding = null, bool fixedFrame = false, bool silentPreview = false,
+        ReaderHoverVideoInfo? hover = null, PixelDecodeAdmission.Lease? hoverPixels = null, bool forceSoftwareVideo = false)
     {
-        Player = new GalleryVideoPlayer(0, forceSoftwareVideo)
-        { Name = "ReaderInlineVideoPlayer", VideoDecoding = videoDecoding ?? new() };
+        Player = new GalleryVideoPlayer(hover?.SourcePixels ?? 0, forceSoftwareVideo)
+        {
+            Name = "ReaderInlineVideoPlayer", VideoDecoding = videoDecoding ?? new()
+        };
+        _hoverPixels = hoverPixels;
+        _silentPreview = silentPreview;
+        if (silentPreview) Player.Focusable = false;
         Player.ShortcutContext = shortcutContext;
-        if (fixedFrame) Player.FitInlineFrame();
+        if (fixedFrame) Player.FitInlineFrame(crop: !silentPreview);
         _area = area;
         _entry = entry;
         AutomationProperties.SetName(Player, name);
         // An inline player is created to play: the activation is the user's Play (or the opted-in muted autoplay).
-        Player.Configure(autoplay: true, startMuted, options.Volume);
+        Player.Configure(autoplay: true, silentPreview || startMuted, hover != null ? 0 : options.Volume);
         Player.ConfigureSeekStep(options.SeekStepSeconds);
         Player.ConfigureVolumeWheelStep(options.VolumeWheelStep);
         // The timeline's hover preview is the gallery's (its component, cache and budget); the bar's timeline is the very slider it listens to.
         Player.ConfigureScrubPreview(scrubCache);
         // The loop switch of its place (the gallery's "Repeat video" for a video in a post, the sidebar's own for the viewer): a silent
         // preference, not a user toggle; the video loops from its first play on.
-        Player.SetLoopEnabled(viewer ? options.SidebarLoop : options.Repeat);
+        Player.SetLoopEnabled(hover != null || (viewer ? options.SidebarLoop : options.Repeat));
         Player.MuteChosen += muted => MuteChosen?.Invoke(muted);
         Player.PlaybackFailed += () => { _failed = true; Failed?.Invoke(Texts.T("reader.video.failed", Texts.T("gallery.mediaUnavailable"))); };
         Player.DiagnosticNotice += message => { if (!string.IsNullOrWhiteSpace(message)) Failed?.Invoke(Texts.T("reader.video.failed", message)); };
@@ -99,10 +107,10 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
     public void ApplyLive(int? volume, bool? repeat, bool? muted = null)
     {
         if (_disposed) return;
-        if (volume.HasValue) Player.ConfigureVolume(volume.Value);
-        if (repeat.HasValue) Player.SetLoopEnabled(repeat.Value);
+        if (_hoverPixels == null && volume.HasValue) Player.ConfigureVolume(volume.Value);
+        if (_hoverPixels == null && repeat.HasValue) Player.SetLoopEnabled(repeat.Value);
         // "Start muted" changed: the video shown now mutes or unmutes (the speaker is the player's own; this is not the person's session choice).
-        if (muted.HasValue && Player.Muted != muted.Value) _ = Player.ToggleMuteAsync();
+        if (!_silentPreview && muted.HasValue && Player.Muted != muted.Value) _ = Player.ToggleMuteAsync();
     }
 
     /// <summary>True when the player's native cleanup failed: it stays in the frame, hidden and disabled, still owning its drawable.</summary>
@@ -123,7 +131,12 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
                 Player.IsEnabled = false;
             });
         }
-        finally { _show.Dispose(); }
+        finally
+        {
+            if (CleanupPending) _hoverPixels?.RetainCharge();
+            _hoverPixels?.Dispose();
+            _show.Dispose();
+        }
     }
 }
 
@@ -162,6 +175,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private readonly Panel _area;
     private readonly bool _activatorWhenIdle;
     private readonly bool _trackViewport;
+    private readonly bool _silentPreview;
     private Rect? _viewport;
     // "in-dock": the bar's own strip style of the gallery's dock (no side inset, 4 dip above and below its 32 dip controls).
     private readonly Panel _transportHost = new() { Name = "ReaderInlineVideoTransport", Classes = { "in-dock" } };
@@ -197,11 +211,12 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         attachment.ExpectedMd5 ?? string.Empty);
 
     internal ReaderInlineVideoSlot(Panel area, bool activatorWhenIdle, bool trackViewport = false, bool showPlayMark = false,
-        Rect? initialViewport = null)
+        Rect? initialViewport = null, bool silentPreview = false)
     {
         _area = area;
         _activatorWhenIdle = activatorWhenIdle;
         _trackViewport = trackViewport;
+        _silentPreview = silentPreview;
         _viewport = initialViewport;
         Activator = CreateActivator();
         if (showPlayMark) AddPlayMark(area, Activator);
@@ -277,6 +292,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         });
         // Keys on the video's own surface (not its buttons, which handle Enter and Space themselves): Enter and Space play or pause, the
         // reader's video keys act on it (bubble). The reader's navigation keys come first (tunnel): the timeline never keeps the arrows.
+        if (silentPreview) return;
         foreach (Control target in new Control[] { area, Row })
         {
             target.AddHandler(InputElement.KeyDownEvent, (_, e) => OnKeyDown(e), RoutingStrategies.Bubble);
@@ -338,12 +354,15 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal bool IsOffered => !_startsBlocked && _key != null && _controller?.Options.Enabled == true;
     internal bool CanAutoplay => IsOffered && CanPlayHere() && _key != _autoplaySuppressedKey;
     internal bool IsPlaying => _player?.IsPlaying == true;
+    internal bool IsSilentPreview => _silentPreview;
     internal string LiveText => _live.Text ?? string.Empty;
     internal string ErrorText => _error.IsVisible ? _error.Text ?? string.Empty : string.Empty;
     internal GalleryVideoPlayer? Player => _player?.Player;
     internal Task ActivationTask { get; private set; } = Task.CompletedTask;
     internal Action? HostHidden { get; set; }
     internal Action? PresentationChanged { get; set; }
+    internal Action? PreviewActivated { get; set; }
+    internal ReaderHoverVideoInfo? HoverPreviewInfo { get; set; }
 
     private bool InViewport()
     {
@@ -486,17 +505,18 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             {
                 // The controller yields before creating a player, so a release may have cancelled this activation.
                 activation.Token.ThrowIfCancellationRequested();
-                GalleryInlineVideoPlayer player = new(_area, Activator, _transportHost, entry, options,
-                    _activatorWhenIdle ? ReaderInlineVideoRules.StartMutedViewer(options, controller.SessionMuted)
-                        : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
-                    _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery, viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache,
-                    shortcutContext: ShortcutContext, videoDecoding: controller.PlaybackGate?.VideoDecoding, fixedFrame: _trackViewport);
+                GalleryInlineVideoPlayer player = CreatePlayer(entry, options, controller, muted);
                 player.Player.ReleaseInlineHost = () => ReferenceEquals(_player, player) ? RetireForHostAsync() : Task.CompletedTask;
                 player.MuteChosen += muted => controller.SessionMuted = muted;
                 player.Failed += message => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_player, player)) ShowError(message); });
                 player.UserPlayback += playing => { if (ReferenceEquals(_player, player)) controller.OnUserPlayback(this, playing); };
                 player.ShortcutFocusRequested += () => { if (ReferenceEquals(_player, player)) ReturnFocusToOwner(); };
-                player.Clicked += () => { if (ReferenceEquals(_player, player)) OpenActions.Start(() => controller.ToggleAsync(this), "reader.video.toggle"); };
+                player.Clicked += () =>
+                {
+                    if (!ReferenceEquals(_player, player)) return;
+                    if (_silentPreview) PreviewActivated?.Invoke();
+                    else OpenActions.Start(() => controller.ToggleAsync(this), "reader.video.toggle");
+                };
                 _player = player;
                 _playerKey = key;
                 UpdatePresentation();
@@ -522,6 +542,30 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         {
             if (ReferenceEquals(_activation, activation)) _activation = null;
             activation.Dispose();
+        }
+    }
+
+    private GalleryInlineVideoPlayer CreatePlayer(GalleryEntry entry, ReaderInlineVideoOptions options,
+        ReaderInlineVideoController controller, bool muted)
+    {
+        ReaderHoverVideoInfo? hover = HoverPreviewInfo;
+        PixelDecodeAdmission.Lease? pixels = hover is { } info
+            ? PixelDecodeAdmission.Shared.TryAcquireWithinBudget(info.PlaybackBytes) ?? throw new OperationCanceledException()
+            : null;
+        try
+        {
+            return new(_area, Activator, _transportHost, entry, options,
+                _activatorWhenIdle ? ReaderInlineVideoRules.StartMutedViewer(options, controller.SessionMuted)
+                    : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
+                _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery,
+                viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache, shortcutContext: ShortcutContext,
+                videoDecoding: controller.PlaybackGate?.VideoDecoding, fixedFrame: _trackViewport || _silentPreview,
+                silentPreview: _silentPreview, hover: hover, hoverPixels: pixels);
+        }
+        catch
+        {
+            pixels?.Dispose();
+            throw;
         }
     }
 
@@ -637,7 +681,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     /// <summary>One of the reader's video keys on this video. Without a live player only play or pause (which creates it) does anything.</summary>
     internal Task ExecuteAsync(ReaderVideoAction action)
     {
-        if (!IsOffered) return Task.CompletedTask;
+        if (_silentPreview || !IsOffered) return Task.CompletedTask;
         if (action == ReaderVideoAction.PlayPause) return ToggleAsync();
         if (_player?.Player is not { } player) return Task.CompletedTask;
         switch (action)
@@ -671,9 +715,9 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private void UpdatePresentation()
     {
         bool live = _player != null;
-        _transportHost.IsVisible = live && _current;
-        Activator.IsVisible = IsOffered && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
-        Row.IsVisible = _transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text);
+        _transportHost.IsVisible = !_silentPreview && live && _current;
+        Activator.IsVisible = !_silentPreview && IsOffered && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
+        Row.IsVisible = !_silentPreview && (_transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text));
         PresentationChanged?.Invoke();
     }
 

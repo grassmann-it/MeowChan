@@ -255,7 +255,7 @@ internal static class DownloadsInspectorChecks
             window.FindControl<SettingsNumberInput>("InspectorTileMinimumEdge")!.Value = 144;
             window.FindControl<SettingsNumberInput>("InspectorTileMaximumEdge")!.Value = 240;
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorMediaApply")!);
-            await Program.WaitUntilAsync(() => !sizing.Flyout.IsOpen && tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
+            await Program.WaitUntilAsync(() => !sizing.Flyout.IsOpen && tiles.ItemCount == 8 && Loaded(tiles), Details);
             Require(window.SessionHost.Config.InspectorTileSize == 88, "Changing tile size did not save the preference.");
             Require(window.SessionHost.Config.InspectorTileMinimumEdge == 144
                 && window.SessionHost.Config.InspectorTileMaximumEdge == 240,
@@ -307,7 +307,7 @@ internal static class DownloadsInspectorChecks
                 && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Name == "GalleryImage" && image.Source is Bitmap));
             var viewer = (GalleryViewer)gallery.Content!;
             Require(viewer.CurrentEntry?.EntryKey == entry.EntryKey, "Enter opened the gallery at the wrong occurrence.");
-            Require(viewer.Filmstrip.Count == 8, "The preview tile limit truncated the gallery sequence.");
+            Require(viewer.Filmstrip.Count == 8, "The gallery did not retain the eight media occurrences.");
             Require(!Loaded(tiles) && Overlay(tiles) == null, "Covered inspector retained a bitmap or large preview.");
             CloseGallery(viewer);
             await Program.WaitUntilAsync(() => !gallery.IsVisible && tile.IsFocused && Loaded(tiles), Details);
@@ -327,7 +327,7 @@ internal static class DownloadsInspectorChecks
             threads.SelectedItem = synthetic.Threads[0];
             await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum + 1, Details);
             previews.SelectedItem = window.FindControl<TabItem>("InspectorMediaTab");
-            await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
+            await Program.WaitUntilAsync(() => tiles.ItemCount == 8 && Loaded(tiles), Details);
 
             splitter.Focus();
             Press(splitter, initialDockWidth <= 404 ? Key.Left : Key.Right);
