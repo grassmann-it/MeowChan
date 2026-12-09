@@ -38,14 +38,12 @@ internal partial class FirstRunSetupWindow
         {
             CheckBox toggle = new()
             {
-                Content = source.DisplayName,
                 IsChecked = source.IsEnabledNow,
                 MinWidth = 156,
                 Tag = source
             };
             toggle.IsCheckedChanged += OnSourceToggleChanged;
             AutomationProperties.SetAutomationId(toggle, "SetupSourceToggle:" + source.SourceId);
-            AutomationProperties.SetName(toggle, source.DisplayName);
             _sourceToggles.Add((source, toggle));
             if (source.Kind == BundledSourceKind.Booru)
                 SetupBooruSourcesList.Children.Add(toggle);
@@ -61,6 +59,8 @@ internal partial class FirstRunSetupWindow
         SetupSourcesGroups.Columns = hasChanSources && hasBooruSources ? 2 : 1;
         SetupSourcesSection.IsVisible = true;
         SetupSourcesSettingsLink.IsVisible = _openContentSettings != null;
+        SetupGelbooruAccountHint.IsVisible = bundledSources.Any(source =>
+            source.Kind == BundledSourceKind.Booru && source.RequiresAccount && source.SourceId == "gelbooru");
         RefreshSourcesAllButtonState();
     }
 
@@ -68,12 +68,13 @@ internal partial class FirstRunSetupWindow
     {
         if (!HasSourceStep) return;
         SetupSourcesHeading.Text = Texts.T("setup.sources.heading");
-        SetActionLabel(SetupSourcesAllButton, "setup.sources.enableAll");
+        SetActionLabel(SetupSourcesAllButton, "setup.sources.enableRegular");
         string sourceActionIcon = _sourcesSkipped ? "list" : "skip-forward";
         if (IconButtons.KeyOf(SetupSourcesSkipButton) != sourceActionIcon)
             CommandBindings.ShowIconBeforeText(SetupSourcesSkipButton, sourceActionIcon, wrapLabel: true);
         SetActionLabel(SetupSourcesSkipButton, _sourcesSkipped ? "setup.sources.customize" : "setup.sources.skip");
         SetupSourcesContentWarning.Text = Texts.T("setup.sources.explicitWarning");
+        SetupGelbooruAccountHint.Text = Texts.T("setup.sources.gelbooruAccount");
         SetActionLabel(SetupSourcesSettingsLink, "setup.sources.openContentSettings");
         SetupChanSourcesLabel.Text = Texts.T("setup.sources.chanGroup");
         SetupBooruSourcesLabel.Text = Texts.T("setup.sources.booruGroup");
@@ -83,7 +84,13 @@ internal partial class FirstRunSetupWindow
         RefreshSourcesAllButtonState();
         AutomationProperties.SetName(SetupSourcesHeading, SetupSourcesHeading.Text);
         foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles)
+        {
+            string label = source.RequiresAccount ? Texts.T("booru.accounts.required", source.DisplayName) : source.DisplayName;
+            if (source.IsExperimental) label += " · " + Texts.T("sources.maturity.experimental");
+            toggle.Content = label;
+            AutomationProperties.SetName(toggle, label);
             AutomationProperties.SetHelpText(toggle, Texts.T("setup.sources.toggleHint", source.DisplayName));
+        }
     }
 
     private IReadOnlyList<FirstRunSourceChoice>? CaptureSourceChoices()
@@ -101,16 +108,17 @@ internal partial class FirstRunSetupWindow
     }
 
     private void RefreshSourcesAllButtonState() =>
-        SetupSourcesAllButton.IsEnabled = _sourceToggles.Any(item => item.Toggle.IsChecked != true);
+        SetupSourcesAllButton.IsEnabled = _sourceToggles.Any(item => item.Source.CanEnableInBulk && item.Toggle.IsChecked != true);
 
     private void OnSetupSourcesAllClick(object? sender, RoutedEventArgs e)
     {
         if (_busy || _closed) return;
         _sourcesSkipped = false;
         bool hadFocus = SetupSourcesAllButton.IsFocused;
-        foreach ((_, CheckBox toggle) in _sourceToggles) toggle.IsChecked = true;
+        foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles)
+            if (source.CanEnableInBulk) toggle.IsChecked = true;
         RefreshSourceStepLabels();
-        // The button disables itself once everything is checked; hand the keyboard focus on instead of dropping it.
+        // Move focus when the bulk action disables itself.
         if (hadFocus && !SetupSourcesAllButton.IsEnabled)
         {
             Control? next = SetupSourcesSkipButton.IsEffectivelyVisible && SetupSourcesSkipButton.IsEffectivelyEnabled

@@ -2313,8 +2313,8 @@
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="BandwidthInput" AutomationProperties.LabeledBy="{Binding ElementName=BandwidthFieldLabel}" AutomationProperties.Name="{Binding BandwidthLabel}" AutomationProperties.HelpText="{Binding BandwidthInputHelp}" Value="{Binding BandwidthLimiterMB, Mode=TwoWay}" Minimum="0" Maximum="100000" Increment="0.1" />
-                                <TextBlock x:Name="BandwidthUnlimitedStatus" Text="{Binding BandwidthUnlimitedLabel}" IsVisible="{Binding IsBandwidthUnlimited}"
-                                           Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="BandwidthUnlimitedStatus" Text="{Binding BandwidthUnlimitedLabel}"
+                                           Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock x:Name="BandwidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>
                         </Grid>

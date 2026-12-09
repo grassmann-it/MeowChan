@@ -37,6 +37,7 @@ public sealed class FirstRunDownloadSetupLayoutTests
             Assert.False(window.CanMaximize);
             Expander details = window.FindControl<Expander>("SetupDetails")!;
             TextBlock preview = window.FindControl<TextBlock>("SetupNormalizedPath")!;
+            TextBlock unlimited = window.FindControl<TextBlock>("SetupBandwidthUnlimited")!;
             ScrollViewer body = window.FindControl<ScrollViewer>("DialogFrameBody")!;
             var viewport = body.GetVisualDescendants().OfType<ScrollContentPresenter>()
                 .Single(presenter => presenter.TemplatedParent == body);
@@ -54,10 +55,11 @@ public sealed class FirstRunDownloadSetupLayoutTests
                 Texts.SetLanguage(language.Code);
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
+                Assert.Equal(Texts.T("settings.bandwidthUnlimited"), unlimited.Text);
                 Assert.False(details.IsExpanded);
                 Assert.DoesNotContain(preview, viewport.GetVisualDescendants().Where(control => control.IsEffectivelyVisible));
                 Assert.Equal(0, body.Offset.Y);
-                foreach (Control choice in choices)
+                foreach (Control choice in choices.Append(unlimited))
                 {
                     Assert.True(choice.IsEffectivelyVisible);
                     Point origin = choice.TranslatePoint(default, viewport)!.Value;

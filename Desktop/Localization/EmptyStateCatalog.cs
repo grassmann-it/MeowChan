@@ -20,7 +20,7 @@ internal static class EmptyStateCatalog
         ("emptyState.media.selectFirst", "Select first image", "Erstes Bild auswählen"),
         ("emptyState.welcome.title", "Welcome to MeowChan", "Willkommen bei MeowChan"),
         ("emptyState.welcome.description", "Choose a download folder to get started.", "Wähle zum Start einen Download-Ordner."),
-        ("emptyState.welcome.action", "Enter folder path", "Ordnpfad eingeben"),
+        ("emptyState.welcome.action", "Enter folder path", "Ordnerpfad eingeben"),
         ("emptyState.readerSidebar.title", "No post selected", "Kein Post ausgewählt"),
         ("emptyState.tags.title", "No tag selected", "Kein Tag ausgewählt"),
         ("emptyState.tags.description", "Select a tag to view or edit its details.", "Wähle einen Tag, um seine Details anzuzeigen oder zu bearbeiten."),

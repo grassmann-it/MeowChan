@@ -163,9 +163,6 @@ internal partial class FirstRunSetupWindow : Window
         DownloadDestinationResult syntax = DownloadDestinationValidator.Normalize(_draft.Current.Folder, _baseline.DownloadPathBaseDirectory);
         SetupNormalizedPath.Text = syntax.NormalizedPath == null ? Texts.T("setup.folderPreviewInvalid")
             : Texts.T("setup.folderPreview", syntax.NormalizedPath);
-        SetupBandwidthUnlimited.Text = Texts.T("settings.bandwidthUnlimited");
-        SetupBandwidthUnlimited.IsVisible = FirstRunSetupCoordinator.TryParseBandwidth(_draft.Current.Bandwidth,
-            _inputCulture, out long bandwidth) && bandwidth == 0;
         RefreshParallelLimitPreview();
         // A-FR: the compact welcome band is the empty state of the path draft. It yields as
         // soon as a path text exists, so the empty path keeps exactly one focusable entry to
@@ -199,6 +196,7 @@ internal partial class FirstRunSetupWindow : Window
         SetupEmptyState.RefreshAutomation();
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
+        SetupBandwidthUnlimited.Text = Texts.T("settings.bandwidthUnlimited");
         SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint");
         SetupDetails.Header = Texts.T("action.details");
         SetupParallelLabel.Text = Texts.T("setup.parallelRequested");
@@ -220,7 +218,7 @@ internal partial class FirstRunSetupWindow : Window
         AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text + " (MiB/s)");
         AutomationProperties.SetName(SetupParallelInput, SetupParallelLabel.Text);
         AutomationProperties.SetHelpText(SetupFolderInput, SetupProbePolicy.Text);
-        AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthHint.Text + " " + Texts.T("setup.positiveLimits"));
+        AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthUnlimited.Text + ". " + SetupBandwidthHint.Text);
         RefreshSourceStepLabels();
         RefreshCleanupWarning();
     }

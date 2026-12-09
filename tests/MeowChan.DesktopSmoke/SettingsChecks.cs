@@ -499,6 +499,11 @@ internal static class SettingsChecks
             Require(File.ReadAllText(Path.Combine(profile, "settings.json")) == original, "The dialog saved settings before its apply callback committed.");
             await AssertErrorInViewportAsync(window);
 
+            TextBlock unlimited = window.Editor.FindControl<TextBlock>("BandwidthUnlimitedStatus")!;
+            await WaitUntilAsync(() => unlimited.IsVisible);
+            Require(unlimited.Text == Texts.T("settings.bandwidthUnlimited"),
+                "Settings did not explain zero while the bandwidth limit was positive.");
+
             (string Field, Action Edit)[] invalidEdits =
             {
                 ("RecheckTimerInput", () => window.Editor.RecheckTimer = null),
@@ -530,7 +535,6 @@ internal static class SettingsChecks
             window.Editor.RecheckTimer = 120;
             window.Editor.MaxParallelDownloads = 3;
             window.Editor.BandwidthLimiterMB = 0;
-            TextBlock unlimited = window.Editor.FindControl<TextBlock>("BandwidthUnlimitedStatus")!;
             await WaitUntilAsync(() => unlimited.IsVisible);
             Require(unlimited.IsVisible && unlimited.Text == Texts.T("settings.bandwidthUnlimited"),
                 "Settings did not label zero as unlimited.");

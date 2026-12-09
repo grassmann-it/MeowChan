@@ -87,7 +87,9 @@ public sealed class SourceOnboardingTests : IDisposable
             await host.StartAsync();
             Assert.True(host.Config.FirstRunSetupPending);
             var sources = host.GetBundledSources();
-            Assert.Contains(sources, source => source.SourceId == "kohlchan");
+            BundledSourceInfo kohlchan = Assert.Single(sources, source => source.SourceId == "kohlchan");
+            Assert.True(kohlchan.IsExperimental);
+            Assert.False(kohlchan.CanEnableInBulk);
             Assert.Contains(sources, source => source.SourceId == "zzzchan");
             Assert.Contains(sources, source => source.SourceId == "konachan");
             BundledSourceInfo dobrochan = Assert.Single(sources, source => source.SourceId == "dobrochan");
@@ -96,6 +98,7 @@ public sealed class SourceOnboardingTests : IDisposable
             PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
             BundledSourceInfo aibooru = Assert.Single(sources, source => source.SourceId == "aibooru");
             Assert.Equal(("meowchan.official.danbooru", "AIBooru", true), (aibooru.PluginId, aibooru.DisplayName, aibooru.HasSiteSwitch));
+            Assert.False(aibooru.RequiresAccount);
             var aiAccount = Assert.Single(plugins.GetBooruAccounts(), entry => entry.Source.SourceId == aibooru.SourceId);
             Assert.Equal("https://aibooru.online", aiAccount.Scope.Origin);
             Assert.Equal(BooruAccountScheme.Basic, aiAccount.Descriptor.Scheme);
@@ -107,7 +110,10 @@ public sealed class SourceOnboardingTests : IDisposable
             var philomenaAccount = Assert.Single(plugins.GetBooruAccounts(), entry => entry.Source.SourceId == derpibooru.SourceId);
             Assert.Equal("https://derpibooru.org", philomenaAccount.Scope.Origin);
             Assert.Equal(BooruAccountAccess.Optional, philomenaAccount.Descriptor.Access);
-            Assert.False(Assert.Single(sources, source => source.SourceId == "gelbooru").IsEnabledNow);
+            BundledSourceInfo gelbooru = Assert.Single(sources, source => source.SourceId == "gelbooru");
+            Assert.False(gelbooru.IsEnabledNow);
+            Assert.True(gelbooru.RequiresAccount);
+            Assert.False(gelbooru.CanEnableInBulk);
             Assert.All(sources.Where(source => source.SourceId != "gelbooru"), source => Assert.True(source.IsEnabledNow, source.SourceId));
             await BooruTestSupport.WaitAsync(() => host.BooruContent is not null, "content rules available during setup");
             var rules = await host.ReadBooruContentForEditAsync();
@@ -293,13 +299,17 @@ public sealed class SourceOnboardingTests : IDisposable
             Assert.True(window.HasSourceStep);
             Border section = window.FindControl<Border>("SetupSourcesSection")!;
             Assert.True(section.IsVisible);
-            Assert.Equal(Texts.T("setup.sources.explicitWarning"), window.FindControl<TextBlock>("SetupSourcesContentWarning")!.Text);
+            StackPanel booruGroup = window.FindControl<StackPanel>("SetupBooruSourcesGroup")!;
+            TextBlock warning = window.FindControl<TextBlock>("SetupSourcesContentWarning")!;
+            Assert.Contains(warning, booruGroup.Children);
+            Assert.Equal(Texts.T("setup.sources.explicitWarning"), warning.Text);
 
             CheckBox[] toggles = section.GetVisualDescendants().OfType<CheckBox>().ToArray();
             Assert.Equal(4, toggles.Length);
             Assert.All(toggles, toggle => Assert.True(toggle.IsChecked == true));
 
             Button settingsLink = window.FindControl<Button>("SetupSourcesSettingsLink")!;
+            Assert.Contains(settingsLink, booruGroup.Children);
             Assert.True(settingsLink.IsVisible);
             Click(settingsLink);
             await BooruTestSupport.WaitAsync(() => settingsLinkOpened, "content settings link callback");
@@ -318,6 +328,8 @@ public sealed class SourceOnboardingTests : IDisposable
             Click(skip);
             Assert.True(window.SourcesSkipped);
             Assert.False(window.FindControl<Panel>("SetupSourcesGroups")!.IsVisible);
+            Assert.False(warning.IsEffectivelyVisible);
+            Assert.False(settingsLink.IsEffectivelyVisible);
             // Toggle customize back on and uncheck konachan again before accepting.
             Click(skip);
             Assert.False(window.SourcesSkipped);
@@ -329,6 +341,65 @@ public sealed class SourceOnboardingTests : IDisposable
             FirstRunSourceChoice choice = Assert.Single(accepted.SourceChoices!);
             Assert.Equal("konachan", choice.SourceId);
             Assert.False(choice.Enabled);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public void FirstRunBulkActionKeepsAccountAndExperimentalChoicesManual() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        DownloadDestinationValidator validator = new(1, (path, _) => new(DownloadDestinationStatus.Ready, path));
+        BundledSourceInfo[] sources =
+        [
+            new("chan", "4chan", "4chan", BundledSourceKind.Chan, false, false),
+            new("chan", "kohlchan", "Kohlchan", BundledSourceKind.Chan, false, false, IsExperimental: true),
+            new("booru", "gelbooru", "Gelbooru.com", BundledSourceKind.Booru, false, true, RequiresAccount: true)
+        ];
+        FirstRunSetupValues? accepted = null;
+        FirstRunSetupWindow window = new(
+            new Config { DownloadPath = directory.Path },
+            values => { accepted = values; return Task.FromResult(new FirstRunSetupCommitResult(true)); },
+            validator, bundledSources: sources);
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Button bulk = window.FindControl<Button>("SetupSourcesAllButton")!;
+            CheckBox[] toggles = window.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            CheckBox FindToggle(string id) =>
+                Assert.Single(toggles, toggle => AutomationProperties.GetAutomationId(toggle) == "SetupSourceToggle:" + id);
+            CheckBox regular = FindToggle("4chan");
+            CheckBox experimental = FindToggle("kohlchan");
+            CheckBox account = FindToggle("gelbooru");
+            TextBlock credentials = window.FindControl<TextBlock>("SetupGelbooruAccountHint")!;
+
+            Assert.True(bulk.IsEnabled);
+            Click(bulk);
+            Assert.True(regular.IsChecked);
+            Assert.False(experimental.IsChecked);
+            Assert.False(account.IsChecked);
+            Assert.False(bulk.IsEnabled);
+
+            Texts.SetLanguage("de");
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            Assert.Equal(Texts.T("setup.sources.enableRegular"), bulk.Content);
+            Assert.Contains(Texts.T("sources.maturity.experimental"), AutomationProperties.GetName(experimental));
+            Assert.Equal(Texts.T("booru.accounts.required", "Gelbooru.com"), account.Content);
+            Assert.True(credentials.IsEffectivelyVisible);
+            Assert.Equal("Gelbooru.com benötigt einen API-Schlüssel und eine numerische Benutzer-ID.", credentials.Text);
+
+            account.IsChecked = true;
+            regular.IsChecked = false;
+            Click(bulk);
+            Assert.True(account.IsChecked);
+            Assert.False(experimental.IsChecked);
+
+            Click(window.FindControl<Button>("SetupAcceptButton")!);
+            await BooruTestSupport.WaitAsync(() => accepted is not null, "first-run source choices");
+            Assert.Equal(new[] { "4chan", "gelbooru" },
+                accepted!.SourceChoices!.Where(choice => choice.Enabled).Select(choice => choice.SourceId));
         }
         finally { if (window.IsVisible) window.Close(); }
     });

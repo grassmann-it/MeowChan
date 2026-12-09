@@ -57,7 +57,13 @@ public sealed class DownloadLimitSettingsTests
     {
         using TempDirectory directory = new();
         string path = Path.Combine(directory.Path, "settings.json");
+        File.WriteAllText(Path.Combine(directory.Path, "saved_urls.json"), "{}");
+        Assert.Equal(1_048_576L, Config.LoadConfig(directory.Path).BandwidthLimiter);
+
         File.WriteAllText(path, "{}");
+        Assert.Equal(1_048_576L, Config.LoadConfig(directory.Path).BandwidthLimiter);
+
+        File.WriteAllText(path, "{\"BandwidthLimiter\":1048576}");
         Assert.Equal(1_048_576L, Config.LoadConfig(directory.Path).BandwidthLimiter);
 
         File.WriteAllText(path, "{\"BandwidthLimiter\":2621441}");
@@ -137,8 +143,9 @@ public sealed class DownloadLimitSettingsTests
                 Assert.Contains("100000", bandwidthRange);
                 Assert.DoesNotMatch("[0-9]{7,}", bandwidthRange);
                 Assert.Contains("100000", Texts.T("settings.bandwidthHint"));
-                Assert.Contains("1 MiB/s", Texts.T("settings.bandwidthHint"));
+                Assert.Contains("5 MiB/s", Texts.T("settings.bandwidthHint"));
                 Assert.Matches("0[–～~]100000", Texts.T("settings.bandwidthHint"));
+                Assert.StartsWith("0 = ", Texts.T("settings.bandwidthUnlimited"));
                 Assert.Contains("256", Texts.T("settings.parallelHint"));
                 Assert.Contains("65536", Texts.T("budgets.reserveHint"));
                 Assert.Contains("256", Texts.T("setup.positiveLimits"));
@@ -177,6 +184,10 @@ public sealed class DownloadLimitSettingsTests
         XElement Field(string name) => Assert.Single(markup.Descendants(), e => (string?)e.Attribute(x + "Name") == name);
         Assert.Equal(Config.BandwidthLimiterMaximumMiB.ToString(), (string?)Field("BandwidthInput").Attribute("Maximum"));
         Assert.Equal(Config.BandwidthLimiterMinimumMiB.ToString(), (string?)Field("BandwidthInput").Attribute("Minimum"));
+        XElement unlimited = Field("BandwidthUnlimitedStatus");
+        Assert.Equal("{Binding BandwidthUnlimitedLabel}", (string?)unlimited.Attribute("Text"));
+        Assert.Equal("workspace-field-label", (string?)unlimited.Attribute("Classes"));
+        Assert.Null(unlimited.Attribute("IsVisible"));
         Assert.Equal(Config.MaxParallelDownloadsMaximum.ToString(), (string?)Field("ParallelDownloadsInput").Attribute("Maximum"));
         Assert.Equal(Config.MaxParallelDownloadsMinimum.ToString(), (string?)Field("ParallelDownloadsInput").Attribute("Minimum"));
         Assert.Equal(Config.MinimumFreeSpaceGiBMaximum.ToString(), (string?)Field("ReserveInput").Attribute("Maximum"));

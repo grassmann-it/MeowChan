@@ -290,7 +290,8 @@ public sealed class FirstRunSetupUxPackage4Tests : IDisposable
         FirstRunSetupWindow chanWindow = new(
             new Config { DownloadPath = directory.Path },
             _ => Task.FromResult(new FirstRunSetupCommitResult(true)),
-            bundledSources: chanOnly);
+            bundledSources: chanOnly,
+            openContentSettings: _ => Task.CompletedTask);
         try
         {
             chanWindow.Show();
@@ -299,6 +300,8 @@ public sealed class FirstRunSetupUxPackage4Tests : IDisposable
             Button enableAll = chanWindow.FindControl<Button>("SetupSourcesAllButton")!;
             Assert.True(chanWindow.FindControl<StackPanel>("SetupChanSourcesGroup")!.IsVisible);
             Assert.False(chanWindow.FindControl<StackPanel>("SetupBooruSourcesGroup")!.IsVisible);
+            Assert.False(chanWindow.FindControl<TextBlock>("SetupSourcesContentWarning")!.IsEffectivelyVisible);
+            Assert.False(chanWindow.FindControl<Button>("SetupSourcesSettingsLink")!.IsEffectivelyVisible);
             Assert.Equal(1, chanWindow.FindControl<UniformGrid>("SetupSourcesGroups")!.Columns);
             Assert.True(enableAll.IsEnabled);
 

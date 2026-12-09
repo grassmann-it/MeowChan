@@ -225,8 +225,8 @@ internal static class FirstRunSetupChecks
         try
         {
             await Program.WaitUntilAsync(() => window.IsVisible);
-            Require(window.FindControl<TextBox>("SetupBandwidthInput")!.Text == 1m.ToString(System.Globalization.CultureInfo.CurrentCulture)
-                && window.FindControl<TextBox>("SetupParallelInput")!.Text == "5", "Setup changed the existing 1 MiB/s / 5 defaults.");
+            Require(window.FindControl<TextBox>("SetupBandwidthInput")!.Text == 5m.ToString(System.Globalization.CultureInfo.CurrentCulture)
+                && window.FindControl<TextBox>("SetupParallelInput")!.Text == "5", "Setup did not show the 5 MiB/s / 5 defaults.");
             Require(window.FindControl<Button>("SetupAcceptButton")!.Content?.ToString() == Texts.T("setup.accept"), "Explicit acceptance action is not localized.");
             if (closeWithX) window.Close(); // managed Window-X path, not native input
             else Click(window.FindControl<Button>("SetupLaterButton")!);
