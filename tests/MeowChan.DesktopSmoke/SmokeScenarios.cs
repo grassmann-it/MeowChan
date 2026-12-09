@@ -357,7 +357,7 @@ internal static partial class SmokeScenarios
         Root("download-search", "MEOWCHAN_DOWNLOAD_SEARCH_ONLY"),
         Root("downloads-inspector", "MEOWCHAN_DOWNLOADS_INSPECTOR_ONLY", "Downloads inspector: local preview tiles, exact gallery entry, focus return and retry during progress projections"),
         Root("downloads-inspector-scale", "MEOWCHAN_DOWNLOADS_INSPECTOR_SCALE_ONLY",
-            "Downloads Details: cold first image and rendered scroll intervals with 1,000 posts and 3,000 saved media, virtualized stage strips on the right and bottom in DE/EN/RU/KO and both themes"),
+            "Downloads Details: cold first image and rendered scroll intervals with 1,000 posts and 3,000 saved media, virtualized grid plus on-selection stage on the right and bottom in DE/EN/RU/KO and both themes"),
         Root("downloads-bottom-dock-scale", "MEOWCHAN_DOWNLOADS_BOTTOM_DOCK_SCALE_ONLY",
             "Downloads bottom dock at 800, 1280 and 1920 DIP: placement, resize and height persistence, navigation, and rendered frames with 1,000 posts and 3,000 saved media"),
         Root("details-action-row", "MEOWCHAN_DETAILS_ACTION_ROW_ONLY", "details action row: ActionLabelRow monotonic labels at 520/288 dip, optional Retry/Export without More duplication, multi-selection promotion and labeled board row in EN/DE; passive synthetic snapshots, no network or Windows/macOS acceptance"),

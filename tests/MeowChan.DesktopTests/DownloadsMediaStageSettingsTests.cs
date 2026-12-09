@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using MeowChan.Desktop;
 
@@ -6,51 +7,74 @@ namespace MeowChan.DesktopTests;
 public sealed class DownloadsMediaStageSettingsTests
 {
     [Theory]
-    [InlineData(false, 420)]
-    [InlineData(true, 240)]
-    public void GridIsTheDefaultAndAnOptInStageStartsAtThePlacementThreshold(bool bottom, int threshold)
+    [InlineData(false, 288, 420)]
+    [InlineData(true, 368, 240)]
+    public void StageFitsOnlyWhenPlacementMeetsMinimumRoomForStageAndGrid(bool bottom, double minWidth, double minHeight)
     {
-        Config config = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
-        Assert.True(config.InspectorPrefersGrid(bottom));
-        Assert.False(MainWindow.InspectorUsesStage(config, bottom, threshold));
-        config.SetInspectorGridPreference(bottom, false);
-        Assert.False(MainWindow.InspectorUsesStage(config, bottom, threshold - 0.1));
-        Assert.True(MainWindow.InspectorUsesStage(config, bottom, threshold));
-        Assert.False(MainWindow.InspectorUsesStage(config, !bottom, 420));
-        config.SetInspectorGridPreference(bottom, true);
-        Assert.False(MainWindow.InspectorUsesStage(config, bottom, threshold));
-    }
-
-    [Theory]
-    [InlineData("""{"InspectorPreferGridRight":false}""", false)]
-    [InlineData("""{"InspectorPreferGridBottom":false}""", true)]
-    public void StoredStageChoiceSurvivesWhileAnOmittedPreferenceDefaultsToGrid(string json, bool bottom)
-    {
-        Config config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
-        Assert.False(config.InspectorPrefersGrid(bottom));
-        Assert.True(config.InspectorPrefersGrid(!bottom));
-        Assert.True(MainWindow.InspectorUsesStage(config, bottom, config.InspectorStageMinimumHeight(bottom)));
+        Assert.False(MainWindow.InspectorStageFits(bottom, minWidth, minHeight - 0.1));
+        Assert.True(MainWindow.InspectorStageFits(bottom, minWidth, minHeight));
+        if (bottom)
+            Assert.False(MainWindow.InspectorStageFits(bottom: true, minWidth - 0.1, minHeight));
     }
 
     [Fact]
-    public void ThresholdsClampAndRoundTripWhileLayoutChoiceStaysInTheProfile()
+    public void StageSharesClampAndRoundTripPerPlacementWhileExcludedFromPortableExports()
     {
-        Config config = new() { InspectorStageRightHeight = 1, InspectorStageBottomHeight = int.MaxValue };
-        Assert.Equal(Config.InspectorStageRightHeightMinimum, config.InspectorStageRightHeight);
-        Assert.Equal(Config.InspectorStageBottomHeightMaximum, config.InspectorStageBottomHeight);
-        config.SetInspectorGridPreference(bottom: true, grid: true);
-        config.SetInspectorGridPreference(bottom: false, grid: false);
+        Config defaults = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        Assert.Equal(Config.InspectorStageRightPercentDefault, defaults.InspectorStagePercent(bottom: false));
+        Assert.Equal(Config.InspectorStageBottomPercentDefault, defaults.InspectorStagePercent(bottom: true));
 
+        Config config = new()
+        {
+            InspectorStageRightPercent = 1,
+            InspectorStageBottomPercent = int.MaxValue
+        };
+        Assert.Equal(Config.InspectorStagePercentMinimum, config.InspectorStageRightPercent);
+        Assert.Equal(Config.InspectorStagePercentMaximum, config.InspectorStageBottomPercent);
+
+        config.SetInspectorStagePercent(bottom: false, 62);
+        config.SetInspectorStagePercent(bottom: true, 34);
         Config clone = config.Clone();
-        Config restored = JsonSerializer.Deserialize(JsonSerializer.Serialize(clone, ConfigJsonContext.Default.Config),
+        Config copied = new();
+        copied.CopyFrom(clone);
+        Assert.Equal(62, copied.InspectorStageRightPercent);
+        Assert.Equal(34, copied.InspectorStageBottomPercent);
+
+        Config restored = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(clone, ConfigJsonContext.Default.Config),
             ConfigJsonContext.Default.Config)!;
-        Assert.True(restored.InspectorPreferGridBottom);
-        Assert.False(restored.InspectorPreferGridRight);
+        Assert.Equal(62, restored.InspectorStageRightPercent);
+        Assert.Equal(34, restored.InspectorStageBottomPercent);
+
         var portable = SettingsTransfer.Export(clone, "1.2.0");
-        Assert.Null(portable[nameof(Config.InspectorPreferGridBottom)]);
-        Assert.Null(portable[nameof(Config.InspectorPreferGridRight)]);
-        Config imported = portable.Deserialize(ConfigJsonContext.Default.Config)!;
-        Assert.Equal(config.InspectorStageRightHeight, imported.InspectorStageRightHeight);
-        Assert.Equal(config.InspectorStageBottomHeight, imported.InspectorStageBottomHeight);
+        Assert.Null(portable[nameof(Config.InspectorStageRightPercent)]);
+        Assert.Null(portable[nameof(Config.InspectorStageBottomPercent)]);
+    }
+
+    [Fact]
+    public void LegacyStageModeAndHeightKeysAreTolerantlyIgnoredOnLoadAndImport()
+    {
+        const string legacyJson = """
+            {
+                "SchemaVersion": 1,
+                "DownloadsInspectorDockWidth": 460,
+                "InspectorPreferGridRight": false,
+                "InspectorPreferGridBottom": false,
+                "InspectorStageRightHeight": 500,
+                "InspectorStageBottomHeight": 300
+            }
+            """;
+
+        using TempDirectory profile = new();
+        File.WriteAllText(Path.Combine(profile.Path, "settings.json"), legacyJson);
+        Config loaded = Config.LoadConfig(profile.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal(460, loaded.DownloadsInspectorDockWidth);
+        Assert.Equal(Config.InspectorStageRightPercentDefault, loaded.InspectorStageRightPercent);
+        Assert.Equal(Config.InspectorStageBottomPercentDefault, loaded.InspectorStageBottomPercent);
+
+        SettingsImportResult imported = SettingsTransfer.TryImport(legacyJson);
+        Assert.True(imported.IsSuccess);
+        Assert.Equal(460, Assert.IsType<Config>(imported.Settings).DownloadsInspectorDockWidth);
     }
 }

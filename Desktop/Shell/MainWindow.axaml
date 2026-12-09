@@ -890,14 +890,6 @@
                                                         <desktop:SettingsNumberInput x:Name="InspectorPostCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostCountLabel}" />
                                                         <TextBlock x:Name="InspectorTileCountLabel" Classes="localized workspace-meta" Tag="detail.tileCount" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorTileCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileCountLabel}" />
-                                                        <TextBlock x:Name="InspectorMediaLayoutLabel" Classes="localized workspace-meta" Tag="detail.mediaLayout" TextWrapping="Wrap" />
-                                                        <ComboBox x:Name="InspectorMediaLayoutChoice" HorizontalAlignment="Stretch"
-                                                                  AutomationProperties.LabeledBy="{Binding ElementName=InspectorMediaLayoutLabel}" />
-                                                        <TextBlock x:Name="InspectorMediaLayoutHint" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
-                                                        <TextBlock x:Name="InspectorStageRightHeightLabel" Classes="localized workspace-meta" Tag="detail.stageRightHeight" TextWrapping="Wrap" />
-                                                        <desktop:SettingsNumberInput x:Name="InspectorStageRightHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorStageRightHeightLabel}" />
-                                                        <TextBlock x:Name="InspectorStageBottomHeightLabel" Classes="localized workspace-meta" Tag="detail.stageBottomHeight" TextWrapping="Wrap" />
-                                                        <desktop:SettingsNumberInput x:Name="InspectorStageBottomHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorStageBottomHeightLabel}" />
                                                         <TextBlock x:Name="InspectorTileMinimumEdgeLabel" Classes="localized workspace-meta" Tag="detail.tileMinimumEdge" TextWrapping="Wrap" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorTileMinimumEdge" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileMinimumEdgeLabel}" />
                                                         <TextBlock x:Name="InspectorTileMaximumEdgeLabel" Classes="localized workspace-meta" Tag="detail.tileMaximumEdge" TextWrapping="Wrap" />
@@ -1082,8 +1074,10 @@
                                 <Grid x:Name="InspectorMediaBody" RowDefinitions="Auto,*" Margin="12,4,12,8" IsVisible="False">
                                     <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                    <Grid x:Name="InspectorMediaContent" Grid.Row="1" ColumnDefinitions="*,0" RowDefinitions="*,0">
+                                    <Grid x:Name="InspectorMediaContent" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0">
                                         <Grid x:Name="InspectorMediaStageHost" IsVisible="False" ClipToBounds="True" />
+                                        <docking:PanelResizeGrip x:Name="InspectorMediaStageGrip" IsVisible="False"
+                                                                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                                         <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
                                                  KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                  ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" IsVisible="False" />

@@ -82,6 +82,8 @@ public sealed class DownloadsLayoutPolishTests
         XElement panel = Named(window, "WorkspaceInspector");
         Assert.Contains(Named(window, "InspectorPreviewTabs"), panel.Descendants());
         Assert.Contains(Named(window, "InspectorRecentList"), panel.Descendants());
+        Assert.Contains(Named(window, "InspectorMediaStageHost"), panel.Descendants());
+        Assert.Contains(Named(window, "InspectorMediaStageGrip"), panel.Descendants());
         Assert.Contains(Named(window, "InspectorMediaGrid"), panel.Descendants());
         Assert.DoesNotContain(panel.Descendants(), element => (string?)element.Attribute(X + "Name")
             is "InspectorOpeningPost" or "InspectorDockLink");
@@ -110,16 +112,15 @@ public sealed class DownloadsLayoutPolishTests
         Assert.Equal("Disabled", (string?)scroll.Attribute("HorizontalScrollBarVisibility"));
         Assert.Equal("Auto", (string?)scroll.Attribute("VerticalScrollBarVisibility"));
 
-        XElement layoutChoice = Assert.Single(scroll.Descendants(A + "ComboBox"),
-            e => (string?)e.Attribute(X + "Name") == "InspectorMediaLayoutChoice");
-        Assert.Equal("{Binding ElementName=InspectorMediaLayoutLabel}", (string?)layoutChoice.Attribute("AutomationProperties.LabeledBy"));
-        Assert.Equal("detail.mediaLayout", (string?)Named(scroll, "InspectorMediaLayoutLabel").Attribute("Tag"));
+        Assert.DoesNotContain(scroll.Descendants(), element => (string?)element.Attribute(X + "Name")
+            is "InspectorMediaLayoutLabel" or "InspectorMediaLayoutChoice" or "InspectorMediaLayoutHint"
+                or "InspectorStageRightHeightLabel" or "InspectorStageRightHeight"
+                or "InspectorStageBottomHeightLabel" or "InspectorStageBottomHeight");
 
         string[] expectedInputs =
         [
             "InspectorPostCount", "InspectorTileCount", "InspectorTileSize", "InspectorTileMinimumEdge", "InspectorTileMaximumEdge",
-            "InspectorMediaHeight", "InspectorMediaStrip", "InspectorQuoteLines", "InspectorReplyRefs",
-            "InspectorStageRightHeight", "InspectorStageBottomHeight"
+            "InspectorMediaHeight", "InspectorMediaStrip", "InspectorQuoteLines", "InspectorReplyRefs"
         ];
         foreach (string inputName in expectedInputs)
         {

@@ -77,7 +77,7 @@ public sealed class SettingsTransferTests
         nameof(Config.BooruMd5BatchEnabled),
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
         nameof(Config.LastInspectorTab), nameof(Config.LastWatcherInspectorTab),
-        nameof(Config.InspectorPreferGridRight), nameof(Config.InspectorPreferGridBottom),
+        nameof(Config.InspectorStageRightPercent), nameof(Config.InspectorStageBottomPercent),
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),

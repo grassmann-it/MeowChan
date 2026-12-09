@@ -16,8 +16,10 @@ public enum DetailsDockSize { Bar, Compact, Half, Large, Custom }
 public partial class Config
 {
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
-    internal const int InspectorStageRightHeightDefault = 420, InspectorStageRightHeightMinimum = 300, InspectorStageRightHeightMaximum = 1200;
-    internal const int InspectorStageBottomHeightDefault = 240, InspectorStageBottomHeightMinimum = 180, InspectorStageBottomHeightMaximum = 1200;
+    internal const double InspectorStageRightMinimumHeight = 420, InspectorStageBottomMinimumHeight = 240;
+    internal const double InspectorStageMinimumPaneHeight = 140, InspectorStageMinimumPaneWidth = 180;
+    internal const int InspectorStageRightPercentDefault = 55, InspectorStageBottomPercentDefault = 40;
+    internal const int InspectorStagePercentMinimum = 25, InspectorStagePercentMaximum = 75;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorTileMinimumEdgeDefault = 140, InspectorTileMaximumEdgeDefault = 260;
     internal const int InspectorTileEdgeMinimum = 56, InspectorTileEdgeMaximum = 480;
@@ -43,8 +45,8 @@ public partial class Config
     private int _inspectorQuoteLines = InspectorQuoteLinesDefault;
     private int _inspectorReplyRefs = InspectorReplyRefsDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;
-    private int _inspectorStageRightHeight = InspectorStageRightHeightDefault;
-    private int _inspectorStageBottomHeight = InspectorStageBottomHeightDefault;
+    private int _inspectorStageRightPercent = InspectorStageRightPercentDefault;
+    private int _inspectorStageBottomPercent = InspectorStageBottomPercentDefault;
     private int _inspectorTileSize = InspectorTileSizeDefault;
     private int _inspectorTileMinimumEdge = InspectorTileMinimumEdgeDefault;
     private int _inspectorTileMaximumEdge = InspectorTileMaximumEdgeDefault;
@@ -153,29 +155,28 @@ public partial class Config
         set => _inspectorTileCount = Math.Clamp(value, InspectorTileCountMinimum, InspectorTileCountMaximum);
     }
 
-    public bool InspectorPreferGridRight { get; set; } = true;
-    public bool InspectorPreferGridBottom { get; set; } = true;
-
-    public int InspectorStageRightHeight
+    public int InspectorStageRightPercent
     {
-        get => _inspectorStageRightHeight;
-        set => _inspectorStageRightHeight = Math.Clamp(value, InspectorStageRightHeightMinimum, InspectorStageRightHeightMaximum);
+        get => _inspectorStageRightPercent;
+        set => _inspectorStageRightPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
     }
 
-    public int InspectorStageBottomHeight
+    public int InspectorStageBottomPercent
     {
-        get => _inspectorStageBottomHeight;
-        set => _inspectorStageBottomHeight = Math.Clamp(value, InspectorStageBottomHeightMinimum, InspectorStageBottomHeightMaximum);
+        get => _inspectorStageBottomPercent;
+        set => _inspectorStageBottomPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
     }
 
-    internal int InspectorStageMinimumHeight(bool bottom) => bottom ? InspectorStageBottomHeight : InspectorStageRightHeight;
+    internal static int InspectorStagePercentDefault(bool bottom) =>
+        bottom ? InspectorStageBottomPercentDefault : InspectorStageRightPercentDefault;
 
-    internal bool InspectorPrefersGrid(bool bottom) => bottom ? InspectorPreferGridBottom : InspectorPreferGridRight;
+    internal int InspectorStagePercent(bool bottom) =>
+        bottom ? InspectorStageBottomPercent : InspectorStageRightPercent;
 
-    internal void SetInspectorGridPreference(bool bottom, bool grid)
+    internal void SetInspectorStagePercent(bool bottom, int percent)
     {
-        if (bottom) InspectorPreferGridBottom = grid;
-        else InspectorPreferGridRight = grid;
+        if (bottom) InspectorStageBottomPercent = percent;
+        else InspectorStageRightPercent = percent;
     }
 
     public int InspectorTileSize
