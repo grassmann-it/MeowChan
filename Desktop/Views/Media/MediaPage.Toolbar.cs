@@ -278,7 +278,7 @@ public sealed partial class MediaPage
             foreach (Button tool in PageHeaderTools())
                 if (tool.IsVisible) placed += ToolbarActionWidths(tool).Compact + ToolbarGap;
             bool Fits() => placed + (view.IsVisible ? NaturalWidth(view) : 0)
-                <= HeaderActionsRoom(HeaderRoom(stacked: false), HeaderOverflow().Count > 0);
+                <= HeaderActionsRoom(HeaderRoom(stacked: false), HasHeaderOverflow);
             if (!Fits()) ApplySortPrefix(false, _toolbarLevel);
             if (!Fits()) SetLayoutLabelVisible(false);
             if (!Fits()) _sort.MaxWidth = _sort.MinWidth;
@@ -323,7 +323,7 @@ public sealed partial class MediaPage
             ToolbarActionWidths(tools[i]);
             offered |= 1 << i;
         }
-        bool needsMenu = HeaderOverflow().Count > 0;
+        bool needsMenu = HasHeaderOverflow;
         double context = NaturalWidth(_mediaHeaderContext);
         // Layout keeps its place at the end of the slot before a placed page action gets one.
         double view = _toolbarView is { IsVisible: true } viewTools ? NaturalWidth(viewTools) : 0;

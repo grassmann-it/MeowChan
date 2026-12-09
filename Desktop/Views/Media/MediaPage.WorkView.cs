@@ -277,10 +277,14 @@ public sealed partial class MediaPage
     private List<Control> HeaderOverflow() => CustomizableHeaderTools().Where(WorkViewGate.HiddenByView)
         .OrderBy(HeaderMoreGroup).ThenBy(control => ToolbarCustomization.OrderOf(WorkViewElement.GetId(control)!)).ToList();
 
+    private bool HasHeaderOverflow => HasLocalPreviewSessionItem || HeaderOverflow().Count > 0;
+
     private void UpdateMore(Button more, List<Control> items)
     {
-        more.IsVisible = items.Count > 0;
-        if (items is [Button single] && WorkViewElement.GetId(single) is { } id
+        bool privacy = ReferenceEquals(more, _more) && HasLocalPreviewSessionItem;
+        int count = items.Count + (privacy ? 1 : 0);
+        more.IsVisible = count > 0;
+        if (!privacy && items is [Button single] && WorkViewElement.GetId(single) is { } id
             && !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id)
             && (ReferenceEquals(more, _selMore) || WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, _workView))))
         {
@@ -295,7 +299,7 @@ public sealed partial class MediaPage
             }
         }
         string label = more == _selMore ? Texts.T("media.selection.menu") : Texts.T("workview.pageActions", _mediaTitleBar.PageName);
-        string name = items.Count > 0 ? label + " · " + Texts.Count("workview.moreCount", items.Count) : label;
+        string name = count > 0 ? label + " · " + Texts.Count("workview.moreCount", count) : label;
         WorkViewMoreSurface.Apply(more, name);
         ToolTip.SetTip(more, label);
         AutomationProperties.SetHelpText(more, more == _more && _selectionShown && _stampScope.Text is { Length: > 0 } scope
@@ -326,6 +330,11 @@ public sealed partial class MediaPage
     {
         flyout.Items.Clear();
         bool groupHeader = ReferenceEquals(flyout, _more.Flyout);
+        if (groupHeader && CreateLocalPreviewSessionItem() is { } privacy)
+        {
+            flyout.Items.Add(privacy);
+            if (items.Count > 0) flyout.Items.Add(new Separator());
+        }
         Dictionary<MenuItem, Control> sources = groupHeader ? _headerMenuSources : _selectionMenuSources;
         sources.Clear();
         void AddItem(MenuItem item, Control source)

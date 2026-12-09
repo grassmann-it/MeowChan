@@ -112,14 +112,17 @@ public sealed partial class TaggingPage
     // The saved file for the player: the manifest of its directory and the asset the queue entry names (the player verifies the bytes itself).
     private async Task<GalleryEntry?> ResolvePanelVideoAsync(MediaLibraryEntry entry, CancellationToken token)
     {
-        if (entry.Directory == null || TaggingPreviewTreatment(entry) != BooruPreviewTreatment.Show) return null;
+        if (entry.Directory == null || !CanExposePanelVideo(entry)) return null;
         var open = OpenPanelVideoManifestAsync ?? OpenPanelManifestAsync;
         string directory = entry.Directory;
         MediaAssetSnapshot manifest = await Task.Run(() => open(directory, token), token);
         MediaAssetReference? asset = MediaTileThumbnails.Matching(manifest, entry);
-        return asset == null || TaggingPreviewTreatment(entry) != BooruPreviewTreatment.Show ? null : new GalleryEntry(new GalleryAssetKey(entry.Thread, manifest.Directory, asset.AssetId), manifest, asset, null, null,
+        return asset == null || !CanExposePanelVideo(entry) ? null : new GalleryEntry(new GalleryAssetKey(entry.Thread, manifest.Directory, asset.AssetId), manifest, asset, null, null,
             !asset.IsCurrent, entry.Unassigned);
     }
+
+    private bool CanExposePanelVideo(MediaLibraryEntry entry) => _taggingPanel?.IsLocalPictureExposed != false
+        && TaggingPreviewTreatment(entry) == BooruPreviewTreatment.Show;
 
     // Like the reader's sidebar and the Media page's panel: once the cursor rested (the shared autoplay delay), and only for a medium not started this way before.
     private void SchedulePanelVideoAutoplay(string? key)
