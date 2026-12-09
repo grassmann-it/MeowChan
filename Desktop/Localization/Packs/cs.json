@@ -1594,6 +1594,8 @@
     "detail.postsError": "Příspěvky se nepodařilo načíst.",
     "detail.media": "Média",
     "detail.mediaCount": "Média ({0})",
+    "detail.mediaShowAll": "Zobrazit vše v galerii",
+    "detail.mediaShown": "Zobrazuje se prvních {0} z {1}.",
     "detail.previewSettings": "Nastavení panelu podrobností",
     "detail.split": "Čtení + média",
     "detail.splitMode": "Rozložení čtení",

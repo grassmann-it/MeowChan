@@ -749,19 +749,19 @@
                                                      AutomationProperties.AutomationId="InspectorActionRow" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
                                 <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
                                         Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorReadPosts" />
-                                <Button x:Name="InspectorPauseButton" Classes="subtle detail-action"
+                                <Button x:Name="InspectorPauseButton" Classes="ghost detail-action"
                                         controls:ActionLabelRow.Optional="True" Click="OnPauseClick" />
                                 <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"
-                                        Classes="subtle detail-action" controls:ActionLabelRow.Optional="True" Click="OnCheckSelectionClick" />
+                                        Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnCheckSelectionClick" />
                                 <Button x:Name="InspectorFolderAction" wv:WorkViewElement.Id="downloads.inspector.folder"
                                         Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorLocationClick" />
                                 <Button x:Name="InspectorBrowserAction" wv:WorkViewElement.Id="downloads.inspector.browser"
                                         Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorLocationClick" />
-                                <Button x:Name="InspectorRetryAction" Classes="subtle detail-action"
+                                <Button x:Name="InspectorRetryAction" Classes="ghost detail-action"
                                         controls:ActionLabelRow.Optional="True" Click="OnInspectorRetryActionClick" />
                                 <Button x:Name="InspectorRemoveAction" Classes="ghost detail-action" IsVisible="False"
                                         Click="OnInspectorRemoveActionClick" />
-                                <Button x:Name="DownloadsWatcherCheck" Classes="subtle detail-action" IsVisible="False" />
+                                <Button x:Name="DownloadsWatcherCheck" Classes="ghost detail-action" IsVisible="False" />
                                 <Button x:Name="DownloadsWatcherPause" Classes="ghost detail-action" IsVisible="False" />
                                 <Button x:Name="DownloadsWatcherOpenBooru" Classes="ghost detail-action" IsVisible="False" />
                                 <Button x:Name="DownloadsWatcherOpenLatestLocal" Classes="ghost detail-action" IsVisible="False" />
@@ -1065,10 +1065,14 @@
                                     </Grid>
                                 </Grid>
                                 <Grid x:Name="InspectorMediaBody" RowDefinitions="Auto,*" Margin="12,4,12,8" IsVisible="False">
-                                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,8,0" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                        <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4"
-                                                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-                                    </Grid>
+                                    <WrapPanel Margin="0,0,8,0" ItemSpacing="{StaticResource Workspace.Space.8}">
+                                        <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4" IsVisible="False"
+                                                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                        <Button x:Name="InspectorMediaOpenGallery" Classes="link" IsVisible="False" Padding="0,4" MinHeight="0"
+                                                VerticalAlignment="Center" Click="OnInspectorMediaOpenGallery">
+                                            <TextBlock x:Name="InspectorMediaOpenGalleryLabel" TextWrapping="Wrap" />
+                                        </Button>
+                                    </WrapPanel>
                                     <!-- Keep the gutter stable when a reflow changes the number of rows. -->
                                     <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
                                              KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"

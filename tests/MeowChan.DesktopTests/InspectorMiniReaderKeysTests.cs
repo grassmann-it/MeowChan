@@ -854,6 +854,45 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
+    public Task TruncatedMediaGridOffersTheFullGalleryAndFollowsTheTileLimit() => RunAsync(async (window, downloads, _) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        TextBlock notice = downloads.Find<TextBlock>("InspectorMediaNotice");
+        Button open = downloads.Find<Button>("InspectorMediaOpenGallery");
+        Config config = downloads.WindowField<Config>("_config");
+        await UntilAsync(downloads, () => media.ItemCount == 7, "the seven media tiles");
+        Assert.False(notice.IsEffectivelyVisible);
+        Assert.False(open.IsEffectivelyVisible);
+
+        config.InspectorTileCount = 6;
+        downloads.CallWindow("RefreshWorkspaceInspector");
+        await UntilAsync(downloads, () => media.ItemCount == 6 && open.IsEffectivelyVisible, "the truncated grid and gallery link");
+        Assert.True(notice.IsEffectivelyVisible);
+        Assert.Equal("Showing the first 6 of 7.", notice.Text);
+        Assert.Equal("See all in the gallery", AutomationProperties.GetName(open));
+
+        Assert.True(open.Focus());
+        Press(window, Key.Enter);
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: not null },
+            "the gallery opened from the notice");
+        Assert.Equal(7, downloads.WindowField<List<GalleryEntry>>("_galleryEntries").Count);
+
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible, "the closed gallery");
+        downloads.Select(window.VisibleThreads.Single(row => row.Snapshot.Id.Thread == "44").WatchId);
+        await UntilAsync(downloads, () => notice.IsEffectivelyVisible && notice.Text == "No saved media to preview.",
+            "the empty media notice on the second thread");
+        Assert.False(open.IsEffectivelyVisible);
+    }, extraMedia: true, twoThreads: true, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.InspectorTileCount = 7;
+    });
+
+    [Fact]
     public void TheMiniReaderPictureMenuAndDoubleClickOpenTheSameAttachment() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
@@ -909,14 +948,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(Avalonia.Layout.Orientation.Horizontal, filmstrip.Orientation);
             Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(media));
             Assert.All(media.GetRealizedContainers(), item => Assert.Equal(0, item.Bounds.Y, 1));
-            Assert.Null(window.FindControl<Button>("InspectorMediaShowAll"));
+            Assert.False(downloads.Find<TextBlock>("InspectorMediaNotice").IsEffectivelyVisible);
+            Assert.False(downloads.Find<Button>("InspectorMediaOpenGallery").IsEffectivelyVisible);
             Button settings = downloads.Find<Button>("InspectorMediaSettings");
             Assert.True(settings.IsEffectivelyVisible);
             Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(settings));
-        }, configure: config =>
+        }, extraMedia: true, configure: config =>
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
             config.DownloadsDetailsDockSize = DetailsDockSize.Compact;
+            config.InspectorTileCount = 6;
         });
 
     [Theory]
@@ -1072,7 +1113,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
-        bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false)
+        bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -1095,24 +1136,25 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Directory.CreateDirectory(media);
             try
             {
-                // Six images in one media directory; every attachment matches its asset by id and URL (a legacy capture).
-                (CapturedAttachment a, CapturedAttachment b, CapturedAttachment c, CapturedAttachment d, CapturedAttachment e, CapturedAttachment f)
-                    = await MediaAsync(media, videoOnNewestPost, mixedPost);
+                // Every attachment matches its asset by id and URL (a legacy capture).
+                CapturedAttachment[] attachments = await MediaAsync(media, videoOnNewestPost, mixedPost, extraMedia);
+                CapturedAttachment[] finalAttachments = attachments[5..];
                 DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
                 CapturedPost[] posts =
                 [
-                    new("43", 43, PostFieldPresence.All, posted, Html: "Opening post", Attachments: openingHasMedia ? [f] : null),
+                    new("43", 43, PostFieldPresence.All, posted, Html: "Opening post", Attachments: openingHasMedia ? finalAttachments : null),
                     .. (extraQuoteCases ? new[] { new CapturedPost("100", 100, PostFieldPresence.All, posted, Html: "Earlier reply") } : []),
                     new("101", 101, PostFieldPresence.All, posted.AddMinutes(1), Html: "Second reply"),
                     new("102", 102, PostFieldPresence.All, posted.AddMinutes(2), Author: "Quote author",
-                        Html: extraQuoteCases ? "Two images<br>second line<br>third line<br>fourth line" : "Two images", Attachments: [a, b]),
+                        Html: extraQuoteCases ? "Two images<br>second line<br>third line<br>fourth line" : "Two images", Attachments: attachments[..2]),
                     // MR-05: the third reply quotes the second image post (102), so 102 has one answer.
                     new("103", 103, PostFieldPresence.All, posted.AddMinutes(3),
                         Html: "Third reply <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>"
                             + (extraQuoteCases ? " and <a href=\"#p999\" class=\"quotelink\">&gt;&gt;999</a> and "
                                 + "<a href=\"#p100\" class=\"quotelink\">&gt;&gt;100</a>" : "")),
-                    new("104", 104, PostFieldPresence.All, posted.AddMinutes(4), Html: "Three images", Attachments: [c, d, e]),
-                    new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: "One image", Attachments: openingHasMedia ? null : [f])
+                    new("104", 104, PostFieldPresence.All, posted.AddMinutes(4), Html: "Three images", Attachments: attachments[2..5]),
+                    new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: extraMedia ? "Two images" : "One image",
+                        Attachments: openingHasMedia ? null : finalAttachments)
                 ];
                 using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
                 {
@@ -1161,17 +1203,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         return Task.CompletedTask;
     }
 
-    private static async Task<(CapturedAttachment A, CapturedAttachment B, CapturedAttachment C, CapturedAttachment D, CapturedAttachment E,
-        CapturedAttachment F)> MediaAsync(string directory, bool videoOnNewestPost, bool mixedPost)
+    private static async Task<CapturedAttachment[]> MediaAsync(string directory, bool videoOnNewestPost, bool mixedPost, bool extraMedia)
     {
         Dictionary<string, object> entries = new();
         List<CapturedAttachment> attachments = new();
-        string[] names = ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"];
-        // The place of the image in its post: 102 has a and b, 104 has c, d and e, 105 has f.
-        int[] positions = [1, 2, 1, 2, 3, 1];
-        for (int i = 0; i < names.Length; i++)
+        List<string> names = ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"];
+        if (extraMedia) names.Add("g.png");
+        // The images are grouped by post, with an optional second image in the last group.
+        int[] positions = [1, 2, 1, 2, 3, 1, 2];
+        for (int i = 0; i < names.Count; i++)
         {
-            bool video = videoOnNewestPost && i == names.Length - 1 || mixedPost && i == 4;
+            bool video = videoOnNewestPost && i == 5 || mixedPost && i == 4;
             string name = video ? Path.ChangeExtension(names[i], ".webm") : names[i];
             byte[] bytes = video ? await File.ReadAllBytesAsync(VideoFixturePath()) : BooruUiFixtures.Png(i + 1);
             await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
@@ -1187,7 +1229,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }
         await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
             JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
-        return (attachments[0], attachments[1], attachments[2], attachments[3], attachments[4], attachments[5]);
+        return attachments.ToArray();
     }
 
     private static string VideoFixturePath([System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "") =>

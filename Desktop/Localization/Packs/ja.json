@@ -1830,6 +1830,8 @@
     "detail.postsError": "投稿を読み込めませんでした。",
     "detail.media": "メディア",
     "detail.mediaCount": "メディア（{0} 件）",
+    "detail.mediaShowAll": "すべてギャラリーで見る",
+    "detail.mediaShown": "全{1}件のうち先頭の{0}件を表示しています。",
     "detail.previewSettings": "詳細パネルの設定",
     "detail.split": "読む＋メディア",
     "detail.splitMode": "閲覧レイアウト",

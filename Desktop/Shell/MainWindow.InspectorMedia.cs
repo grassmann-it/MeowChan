@@ -169,7 +169,9 @@ public partial class MainWindow
         }
         AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
         AutomationProperties.SetName(InspectorMediaGrid, Texts.T("detail.media"));
-        InspectorMediaNotice.Text = _inspectorMediaNoticeKey == null ? string.Empty : Texts.T(_inspectorMediaNoticeKey);
+        InspectorMediaOpenGalleryLabel.Text = Texts.T("detail.mediaShowAll");
+        AutomationProperties.SetName(InspectorMediaOpenGallery, InspectorMediaOpenGalleryLabel.Text);
+        RefreshInspectorMediaNotice();
         InspectorMediaGrid.RefreshTileNames();
         LocalizeInspectorSplit();
         LocalizeInspectorPosts();
@@ -366,6 +368,7 @@ public partial class MainWindow
         bool compact = InspectorCompactContent;
         InspectorMediaBody.Margin = compact ? new Thickness(12, 2, 12, 2) : new Thickness(12, 4, 12, 8);
         InspectorMediaGrid.SetFilmstrip(compact, InspectorPreviewSlot.Bounds.Height);
+        RefreshInspectorMediaNotice();
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorProblemsBody.Classes.Set("compact-contents", compact);
         Panel retryHost = compact ? InspectorTabProblemActions : InspectorProblemBodyActions;
@@ -737,8 +740,25 @@ public partial class MainWindow
         bool loading = key == "detail.previewLoading";
         InspectorMediaSkeleton.IsVisible = loading;
         InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, ComputeInspectorMediaSkeletonCount()).ToArray() : null;
-        InspectorMediaNotice.IsVisible = key != null;
-        InspectorMediaNotice.Text = key == null ? string.Empty : Texts.T(key);
+        RefreshInspectorMediaNotice();
+    }
+
+    private void RefreshInspectorMediaNotice()
+    {
+        int total = _inspectorMediaEntries.Length;
+        bool truncated = _inspectorMediaNoticeKey == null && !InspectorCompactContent
+            && _inspectorAppliedTileCount > 0 && _inspectorAppliedTileCount < total;
+        InspectorMediaNotice.IsVisible = truncated || _inspectorMediaNoticeKey != null;
+        InspectorMediaNotice.Text = truncated
+            ? Texts.T("detail.mediaShown", FormatInspectorCount(_inspectorAppliedTileCount), FormatInspectorCount(total))
+            : _inspectorMediaNoticeKey is { } key ? Texts.T(key) : string.Empty;
+        InspectorMediaOpenGallery.IsVisible = truncated;
+    }
+
+    private void OnInspectorMediaOpenGallery(object? sender, RoutedEventArgs e)
+    {
+        if (InspectorMediaOpenGallery.IsEffectivelyVisible && _inspectorMediaEntries is [var first, ..])
+            OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Gallery, first, InspectorMediaOpenGallery), "inspector.media-gallery");
     }
 
     internal int ComputeInspectorMediaSkeletonCount() =>

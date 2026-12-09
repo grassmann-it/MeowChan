@@ -359,6 +359,8 @@ internal static class BuiltInCatalog
         ("detail.postsError", "Could not load posts.", "Die Posts konnten nicht geladen werden."),
         ("detail.media", "Media", "Medien"),
         ("detail.mediaCount", "Media ({0})", "Medien ({0})"),
+        ("detail.mediaShowAll", "See all in the gallery", "Alle in der Galerie ansehen"),
+        ("detail.mediaShown", "Showing the first {0} of {1}.", "Die ersten {0} von {1}."),
         ("detail.previewSettings", "Detail panel settings", "Detailpanel-Einstellungen"),
         ("detail.split", "Read + media", "Lesen + Medien"),
         ("detail.splitMode", "Reading layout", "Leseaufbau"),

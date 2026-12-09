@@ -1572,6 +1572,8 @@
     "detail.postsError": "Não foi possível carregar as publicações.",
     "detail.media": "Mídia",
     "detail.mediaCount": "Mídia ({0})",
+    "detail.mediaShowAll": "Ver todos na galeria",
+    "detail.mediaShown": "Mostrando os primeiros {0} de {1}.",
     "detail.previewSettings": "Configurações do painel de detalhes",
     "detail.split": "Leitura + mídia",
     "detail.splitMode": "Layout de leitura",

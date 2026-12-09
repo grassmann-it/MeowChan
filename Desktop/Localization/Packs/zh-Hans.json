@@ -1830,6 +1830,8 @@
     "detail.postsError": "无法加载帖子。",
     "detail.media": "媒体",
     "detail.mediaCount": "媒体（{0}）",
+    "detail.mediaShowAll": "在图库中查看全部",
+    "detail.mediaShown": "共 {1} 项，当前显示前 {0} 项。",
     "detail.previewSettings": "详情面板设置",
     "detail.split": "阅读 + 媒体",
     "detail.splitMode": "阅读布局",

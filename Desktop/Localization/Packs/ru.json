@@ -1878,6 +1878,8 @@
     "detail.postsError": "Не удалось загрузить публикации.",
     "detail.media": "Медиафайлы",
     "detail.mediaCount": "Медиафайлы ({0})",
+    "detail.mediaShowAll": "Посмотреть всё в галерее",
+    "detail.mediaShown": "Показаны первые {0} из {1}.",
     "detail.previewSettings": "Настройки панели сведений",
     "detail.split": "Чтение + медиа",
     "detail.splitMode": "Вид чтения",
