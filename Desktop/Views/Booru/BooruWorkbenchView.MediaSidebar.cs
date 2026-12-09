@@ -173,8 +173,7 @@ internal sealed partial class BooruWorkbenchView
             {
                 try
                 {
-                    await host.SaveAsync(config => config.SetSidebarFacts(visible));
-                    host.Applied?.Invoke([SettingsFieldId.MediaSidebarInfo]);
+                    await host.SaveAsync(config => config.BooruMediaInfoExpanded = visible);
                 }
                 finally
                 {
@@ -275,8 +274,8 @@ internal sealed partial class BooruWorkbenchView
 
     private void RefreshSidebarFacts()
     {
-        if (!_closed && _savingSidebarFacts == 0 && (MediaSidebarSettings?.CurrentConfig() ?? _listProfile) is { } config)
-            _mediaSidebar.ShowFacts(config.SidebarFactsVisible);
+        if (!_closed && _savingSidebarFacts == 0 && MediaSidebarSettings?.CurrentConfig() is { } config)
+            _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
     }
 
     private void OnMediaSidebarKeyDown(object? sender, KeyEventArgs e)
@@ -431,6 +430,9 @@ internal sealed partial class BooruWorkbenchView
             _sidebarPreviewTarget = null;
         }
         _mediaSidebar.ShowPreview = !gallery;
+        bool showSourceTags = _resultView != BooruResultView.List;
+        bool restoringSourceTags = showSourceTags && !_mediaSidebar.ShowSourceTags;
+        _mediaSidebar.ShowSourceTags = showSourceTags;
         if (visible && !wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
         else if (!visible && wasVisible)
@@ -453,9 +455,8 @@ internal sealed partial class BooruWorkbenchView
         int index = Math.Max(cursor, 0);
         BooruResultRowView row = view.Rows[index];
         if (!gallery) RequestSidebarPreview(view.ResultRevision, row);
-        // Paging through the gallery quickly: one pending update, the last post wins (no timer). A selection change on the same
-        // post only sets the check box.
-        if (gallery && !_sidebarRefreshing && (_sidebarContent is not { } shownContent
+        // Show the tags on the first render after leaving List. In Gallery, coalesce subsequent post changes.
+        if (gallery && !restoringSourceTags && !_sidebarRefreshing && (_sidebarContent is not { } shownContent
             || shownContent.Revision != view.ResultRevision || !ReferenceEquals(shownContent.Row.Post, row.Post)))
         {
             QueueSidebarRefresh();
@@ -478,8 +479,8 @@ internal sealed partial class BooruWorkbenchView
             BuildSidebarActions(row, result);
         }
         if (gallery) RefreshSidebarStage();
-        // The tag tree is built only while its section is open and the panel is shown.
-        if (!_mediaSidebar.TagsOpen)
+        // Build chips only for a visible, open source tags section.
+        if (!_mediaSidebar.Tags.IsVisible)
         {
             if (_sidebarTagContent is not null || _sidebarTagMenus.Count > 0)
             {
@@ -491,8 +492,7 @@ internal sealed partial class BooruWorkbenchView
         {
             ReleaseSidebarTags();
             _sidebarTagContent = (target, Texts.Language);
-            bool hasTags = row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
-            _mediaSidebar.Tags.Content = hasTags ? BuildSidebarTags(row, result) : null;
+            _mediaSidebar.Tags.Content = BuildSidebarTags(row, result);
         }
         RenderSidebarTagDraft(view);
         if (requestSample && cursor >= 0 && !gallery)

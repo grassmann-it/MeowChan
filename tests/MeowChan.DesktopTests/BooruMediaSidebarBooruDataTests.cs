@@ -31,9 +31,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101", rating: BooruRating.Questionable, score: 12,
                 tags: ["cat", "blue_eyes", "sky", "ice_bear"]))));
+        view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
+        ExpandInfo(sidebar, window);
         SelectableTextBlock rating = ById<SelectableTextBlock>(sidebar, "BooruMediaRating");
         Assert.Equal(BooruText.Rating(BooruRating.Questionable), rating.Text);
         AssertDescription(rating, Texts.T("booru.rating.badge", rating.Text));
@@ -52,8 +54,8 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.Equal(string.Join(" · ", rating.Text, Texts.T("booru.ui.result.short.score", "12"),
             MediaFactGrid.FormatDimensions(1920, 1080)), summary.Text);
         Assert.Equal(SizeText.Format(1_234_567), size.Text);
-        Assert.True(In(sidebar.Actions, sidebar).Bottom < In(sidebar.Info, sidebar).Top);
-        Assert.True(In(sidebar.Info, sidebar).Bottom < In(sidebar.TagsHeader, sidebar).Top);
+        Assert.True(In(sidebar.Actions, sidebar).Bottom < In(sidebar.TagsHeader, sidebar).Top);
+        Assert.True(In(sidebar.TagsHeader, sidebar).Bottom < In(sidebar.Info, sidebar).Top);
         Assert.InRange(In(summary, sidebar).Right, 1, sidebar.Bounds.Width);
         AssertNoLocalEditing(sidebar);
     });
@@ -79,6 +81,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 BooruUiFixtures.Page(query, page, true, post)));
             Search(model, view);
             Settle(window);
+            ExpandInfo(Sidebar(view), window);
             SelectableTextBlock file = ById<SelectableTextBlock>(Sidebar(view), "BooruMediaFile");
             Assert.Equal(displayedName, file.Text);
             AssertDescription(file, fileName);
@@ -102,9 +105,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         });
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, row)));
+        view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
+        ExpandInfo(sidebar, window);
         Assert.Equal(rated, HasFact("BooruMediaRating"));
         Assert.Equal(scored, HasFact("BooruMediaScore"));
         Assert.Equal(tagged, sidebar.TagsHeader.IsEffectivelyVisible);
@@ -130,7 +135,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
     public void FactsAndSummaryTakeTurnsShowingEachProviderValue(BooruRating rating, string? raw = null) =>
         InWindow((harness, model, view, window) =>
         {
-            Config config = new() { MediaSidebarInfo = "Always", MediaSidebarFacts = true };
+            Config config = new() { BooruMediaInfoExpanded = true };
             List<bool> savedFacts = [];
             view.MediaSidebarSettings = new QuickSettingsHost
             {
@@ -138,7 +143,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 SaveAsync = update =>
                 {
                     update(config);
-                    savedFacts.Add(config.SidebarFactsVisible);
+                    savedFacts.Add(config.BooruMediaInfoExpanded);
                     return Task.CompletedTask;
                 }
             };
@@ -256,11 +261,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101"),
                     EmptyOrMissing(empty, BooruFieldPresence.Tags),
                     EmptyOrMissing(BooruUiFixtures.Post("103").Post, BooruFieldPresence.None))));
+            view.SetResultView(BooruResultView.Grid, save: false);
             Search(model, view);
             BooruMediaSidebar sidebar = Sidebar(view);
             ToggleButton info = ById<ToggleButton>(sidebar, "BooruMediaInfo");
-            ContextGestures.Click(info);
-            ScrollViewer tags = ById<ScrollViewer>(sidebar, "BooruMediaTags");
+            ContentControl tags = ById<ContentControl>(sidebar, "BooruMediaTags");
             Control heading = sidebar.TagsHeader;
             TextBlock count = ById<TextBlock>(heading, "BooruMediaTagsCount");
             TextBlock summary = ById<TextBlock>(sidebar, "BooruMediaInfoSummary");
@@ -294,9 +299,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         });
 
     [Fact]
-    public void AShortPanelFoldsFactsWithoutSavingAndTheShortcutSavesTheUsersChoice() => InWindow((harness, model, view, window) =>
+    public void AShortPanelKeepsTheSavedInfoOpenAndScrollsTheFacts() => InWindow((harness, model, view, window) =>
     {
-        Config config = new() { MediaSidebarInfo = "On", MediaSidebarFacts = true };
+        Config config = new() { BooruMediaInfoExpanded = true };
         int saves = 0;
         view.MediaSidebarSettings = new QuickSettingsHost
         {
@@ -309,24 +314,31 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Assert.True(sidebar.FactsFoldedForHeight);
-        Assert.False(sidebar.Info.IsChecked);
-        Assert.True(config.SidebarFactsVisible);
+        ScrollViewer facts = ById<ScrollViewer>(sidebar, "BooruMediaFacts");
+        Assert.True(sidebar.Info.IsChecked);
+        Assert.True(config.BooruMediaInfoExpanded);
         Assert.Equal(0, saves);
-        Assert.True(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
+        Assert.False(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
+        Assert.True(facts.Extent.Height > facts.Viewport.Height);
+        Assert.InRange(sidebar.Bounds.Height - In(facts, sidebar).Top, 1, sidebar.Bounds.Height * 0.4 + 1);
+        double dockTop = In(sidebar.Info, sidebar).Top;
+        facts.Offset = new Vector(0, facts.Extent.Height - facts.Viewport.Height);
+        Settle(window);
+        Assert.True(facts.Offset.Y > 0);
+        Assert.Equal(dockTop, In(sidebar.Info, sidebar).Top);
 
         Assert.True(sidebar.Info.Focus(NavigationMethod.Tab));
         window.KeyPress(Key.I, RawInputModifiers.Shift, PhysicalKey.I, null);
         Settle(window);
-        Assert.True(sidebar.Info.IsChecked);
+        Assert.False(sidebar.Info.IsChecked);
         Assert.Equal(1, saves);
-        Assert.True(config.MediaSidebarFacts);
-        Assert.False(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
+        Assert.False(config.BooruMediaInfoExpanded);
+        Assert.True(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
         window.KeyPress(Key.I, RawInputModifiers.Shift, PhysicalKey.I, null);
         Settle(window);
-        Assert.False(sidebar.Info.IsChecked);
+        Assert.True(sidebar.Info.IsChecked);
         Assert.Equal(2, saves);
-        Assert.False(config.MediaSidebarFacts);
+        Assert.True(config.BooruMediaInfoExpanded);
     });
 
     [Theory]
@@ -337,6 +349,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         window.RequestedThemeVariant = theme;
         harness.Serve(pages: 1, perPage: 1);
+        view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
         Settle(window);
         Assert.Equal(theme, window.ActualThemeVariant);
@@ -390,6 +403,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         view.SetResultView(BooruResultView.Gallery, save: false);
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
+        ExpandInfo(sidebar, window);
         int[] initial = Measure(560);
         Measure(400);
         Assert.Equal(initial, Measure(560));
@@ -559,6 +573,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Settle(window);
 
         BooruMediaSidebar sidebar = Sidebar(view);
+        ExpandInfo(sidebar, window);
         Button load = WaitFor(BooruWorkbenchView.LoadPrefix);
         double initial = Neighbor();
         string similarId = "BooruPanel" + BooruWorkbenchView.FindSimilarPrefix + "101";
@@ -608,6 +623,8 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
     [InlineData("de", true)]
     [InlineData("ru", false)]
     [InlineData("ru", true)]
+    [InlineData("ko", false)]
+    [InlineData("ko", true)]
     public void ActionsFitOneLineAndReturnToTheSamePresentation(string language, bool dark) => InWindow((harness, model, view, window) =>
     {
         Texts.SetLanguage(language);

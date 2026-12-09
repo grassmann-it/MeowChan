@@ -101,6 +101,7 @@ public sealed class BooruWorkbenchViewContractTests
             Assert.True(page.View.TryShowQueryInNewTab("cat", other));
             BooruMediaSidebarTests.Search(page.Model, page.View);
             BooruMediaSidebarTests.Settle(window);
+            BooruMediaSidebarTests.ExpandInfo(sidebar, window);
             Control source = BooruMediaSidebarTests.ById<Control>(sidebar, "BooruMediaSource");
             Assert.Contains(other.ProviderName, AutomationProperties.GetName(source));
 
