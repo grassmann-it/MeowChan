@@ -179,6 +179,8 @@ public sealed class EffectiveShortcutBindings
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         [TagKeyScope.Skip] = 45, [QuickTagCommands.FocusField] = 45,
+        // The Reader Groups redesign added these after revision 43, in the member list's own modal context.
+        ["reader-groups.move-up"] = 44, ["reader-groups.move-down"] = 44,
         ["details.size.larger"] = 44, ["details.size.smaller"] = 44, ["details.size.full"] = 44,
         [CommandCatalog.BooruSelectResult] = 43, [CommandCatalog.BooruRevealPreview] = 43,
         ["post-bookmarks.open-manager"] = 42,

@@ -328,7 +328,7 @@ public static class CommandCatalog
         new("admission.reset-choice", "command.admission.reset-choice", "Use rules again", "Wieder Regeln verwenden", "rotate-ccw", null, CommandScope.Application, new[] { "board-admission-thread-row" }),
         new("admission.remove-rule", "command.admission.remove-rule", "Remove rule", "Regel entfernen", "x", null, CommandScope.Application, new[] { "board-admission-rule-row" }),
         new("export.open-urltext-dialog", "urltext.export.open", "Export link list", "Linkliste exportieren", "upload", null, CommandScope.Archive, new[] { "archive-card-menu", "archive-table-menu" }),
-        new("export.open-html-dialog", "command.export.open-html-dialog", "Export", "Exportieren", "upload", "Primary+E", CommandScope.Archive | CommandScope.Reader | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar" }),
+        new("export.open-html-dialog", "command.export.open-html-dialog", "Export", "Exportieren", "upload", "Primary+E", CommandScope.Archive | CommandScope.Reader | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "reader-thread-menu" }),
         new("export.open-previous", "command.export.open-previous", "Open previous export", "Früheren Export öffnen", "folder", null, CommandScope.Dialog, new[] { "html-export-dialog" }),
         new("export.associate", "command.export.associate", "Associate export folder…", "Exportordner zuordnen…", "link", null, CommandScope.Dialog, new[] { "html-export-dialog" }),
         new("export.find-legacy", "command.export.find-legacy", "Find older exports", "Ältere Exporte suchen", "search", null, CommandScope.Dialog, new[] { "html-export-legacy-section" }),
@@ -375,7 +375,7 @@ public static class CommandCatalog
         // The reader's settings popover (R7, the toolbar's gear since RL1); a user shortcut opens it too.
         new("reader.thread-menu", "reader.thread.menu", "Thread", "Thread", "file-text", "Primary+Shift+J", CommandScope.Reader, new[] { "reader-toolbar" }),
         // R15: the thread overview popover (counts, period, media and links of the open thread). No default gesture: a user can give it one.
-        new("reader.thread-info", "command.reader.thread-info", "Thread overview", "Thread-Übersicht", "info", null, CommandScope.Reader, new[] { "reader-toolbar" }),
+        new("reader.thread-info", "command.reader.thread-info", "Thread overview", "Thread-Übersicht", "info", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
         // R15: the day calendar of the thread-info popover ("Jump to day"). No default gesture, so no platform conflict; a user can give it one.
         new("reader.jump-to-day", "command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…", "calendar", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
         new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "settings", null, CommandScope.Reader, new[] { "reader-settings" }),
@@ -392,8 +392,8 @@ public static class CommandCatalog
         // Revision 19: H hides the selected post (ArchivePage.OnPostFilterKeyDown; a text field keeps its letters).
         new("post.hide", "command.post.hide", "Hide post", "Post ausblenden", "eye-off", "H", CommandScope.Reader, new[] { "reader-post-menu" }),
         new("post.unhide", "command.post.unhide", "Show post again", "Post wieder anzeigen", "eye", null, CommandScope.Reader, new[] { "reader-post-menu" }),
-        new("thread.favorite-toggle", "command.thread.favorite-toggle", "Favorite / unfavorite thread", "Threadfavorit markieren / entfernen", "heart", "Primary+D", CommandScope.Archive | CommandScope.Reader, new[] { "archive-card", "archive-table", "archive-thread-menu", "reader-toolbar" }),
-        new("thread.tags", "command.thread.tags", "Thread tags…", "Thread-Tags…", "tag", "Primary+T", CommandScope.Archive | CommandScope.Reader, new[] { "archive-thread-menu" }, new[] { "archive", "reader" }),
+        new("thread.favorite-toggle", "command.thread.favorite-toggle", "Favorite / unfavorite thread", "Threadfavorit markieren / entfernen", "heart", "Primary+D", CommandScope.Archive | CommandScope.Reader, new[] { "archive-card", "archive-table", "archive-thread-menu", "reader-toolbar", "reader-thread-menu" }),
+        new("thread.tags", "command.thread.tags", "Thread tags…", "Thread-Tags…", "tag", "Primary+T", CommandScope.Archive | CommandScope.Reader, new[] { "archive-thread-menu", "reader-thread-menu" }, new[] { "archive", "reader" }),
         new("thread.tag-media", "command.thread.tag-media", "Tag all media…", "Alle Medien taggen…", "tag", null, CommandScope.Archive | CommandScope.Media | CommandScope.Gallery, new[] { "archive-thread-menu", "archive-media-tiles", "media-tiles", "gallery-tag-panel" }, new[] { "archive", "reader", "media", "gallery" }),
         new("thread.stamp-media", "command.thread.stamp-media", "Stamp all media", "Stempel auf alle Medien", "check-square", null, CommandScope.Archive | CommandScope.Media | CommandScope.Gallery, new[] { "archive-thread-menu", "archive-media-tiles", "media-tiles", "gallery-tag-panel" }, new[] { "archive", "reader", "media", "gallery" }),
         // Quick tagging (tag panel in the gallery, tag popover elsewhere). Registered ahead of the handlers: QuickTagCommands.AwaitingHandler keeps them inactive and unlisted until
