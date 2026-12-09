@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
 using MeowChan.Diagnostics;
@@ -117,7 +118,8 @@ internal sealed class ReaderHoverEnlarge
         row.DisplayEntry?.Kind == SavedMediaKind.Video || ReaderInlineVideoRules.IsVideo(row.Shown.OriginalFileName ?? row.Shown.MediaId);
 
     private bool AllowsPreview(ArchiveAttachmentView view, ArchiveAttachmentRow row) =>
-        _allowsPreview() && !ArchiveAttachmentView.GetLoadingSuspended(view) && row.AllowsHoverPreview?.Invoke() != false
+        LocalPreviewPolicy.Get(view)?.IsActive != true
+        && _allowsPreview() && !ArchiveAttachmentView.GetLoadingSuspended(view) && row.AllowsHoverPreview?.Invoke() != false
         && ReferenceEquals(view.DataContext, row) && !row.Attachment.IsDeleted;
 
     internal void RecheckPrivacy()
@@ -202,7 +204,7 @@ internal sealed class ReaderHoverEnlarge
         _loading = loading;
         CancellationToken token = loading.Token;
         bool Current() => request == _request && !token.IsCancellationRequested && ReferenceEquals(_target, target)
-            && HoverLease?.IsCurrent == true;
+            && target != null && LocalPreviewPolicy.Get(target)?.IsActive != true && HoverLease?.IsCurrent == true;
         Task<Bitmap?>? pending = null;
         try
         {

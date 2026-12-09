@@ -758,7 +758,10 @@ public partial class ArchivePage : UserControl
                             for (int offset = 0; offset < manifest.Count; offset += 500)
                             {
                                 cancellationToken.ThrowIfCancellationRequested();
-                                assets.AddRange(manifest.GetPage(offset, 500).Select(asset => new ArchiveAssetRow(manifest, asset) { Ratings = ratings }));
+                                assets.AddRange(manifest.GetPage(offset, 500).Select(asset => new ArchiveAssetRow(manifest, asset)
+                                {
+                                    Ratings = ratings, Thread = thread.Summary.Id
+                                }));
                             }
                         }
                         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -1853,6 +1856,9 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        _archivePreviewRoot?.Dispose();
+        _readerPreviewRoot?.Dispose();
+        ReleaseLargeReaderPreviewRoot();
         _sourceTagSuggestions.End();
         DismissReaderThreadInfo();
         _readerChangesDialog?.Close();

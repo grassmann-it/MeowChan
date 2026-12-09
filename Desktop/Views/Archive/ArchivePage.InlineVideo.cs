@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 
 namespace MeowChan;
@@ -262,7 +263,19 @@ public partial class ArchivePage
         bool offered = _mediaSidebarShown && post != null && row?.IsPreviewOnly != true
             && ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, row);
         string? key = offered ? SidebarMediumKey(post!, row!) : null;
-        OfferSidebarVideo(key, row?.ResolveEntry, row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+        OfferSidebarVideo(key, row?.ResolveEntry is null ? null : ResolveShownVideoAsync,
+            row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+
+        async Task<GalleryEntry?> ResolveShownVideoAsync(CancellationToken token)
+        {
+            if (row?.ResolveEntry is not { } read) return null;
+            GalleryEntry? shown = row.DisplayEntry;
+            GalleryEntry? entry = await read(token);
+            if (_mediaSidebar is { } sidebar && LocalPreviewPolicy.Get(sidebar) != null
+                && (!sidebar.IsLocalPictureExposed || shown is null
+                    || LocalPreviewIdentity.FromEntry(shown) != LocalPreviewIdentity.FromEntry(entry))) return null;
+            return entry;
+        }
     }
 
     private void OfferSidebarVideo(string? key, Func<CancellationToken, Task<GalleryEntry?>>? resolve, string name, Action? open)
