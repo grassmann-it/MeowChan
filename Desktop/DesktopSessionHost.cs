@@ -949,6 +949,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     CommitDownloadsSettings(candidate, admission);
                     PublishConfig(candidate);
                 }, admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
+            if (settings.ImportedBooruViewPreferences.PreviewPrivacy is not null)
+                LocalMediaContent.SetPreviewPrivacy(Config.BooruPreviewPrivacy);
             _registry.SetCompletionScanSpacing(candidate.CompletionScanVisibleMilliseconds, candidate.CompletionScanTrayMilliseconds);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
             _downloadQueue.CheckInactiveMediaOnlyOnChange = candidate.CheckInactiveMediaOnlyOnChange;

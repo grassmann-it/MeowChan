@@ -28,6 +28,21 @@ public sealed record SettingsImportResult(Config? Settings, SettingsImportError 
     public bool IsSuccess => Error == SettingsImportError.None && Settings != null;
 }
 
+internal readonly record struct BooruViewPreferenceImport(bool? PreviewPrivacy, bool? MediaInfoExpanded, bool? SourceTagsExpanded)
+{
+    internal bool DiffersFrom(Config config) =>
+        (PreviewPrivacy is { } privacy && privacy != config.BooruPreviewPrivacy)
+        || (MediaInfoExpanded is { } info && info != config.BooruMediaInfoExpanded)
+        || (SourceTagsExpanded is { } tags && tags != config.BooruSourceTagsExpanded);
+
+    internal void ApplyTo(Config config)
+    {
+        if (PreviewPrivacy is { } privacy) config.BooruPreviewPrivacy = privacy;
+        if (MediaInfoExpanded is { } info) config.BooruMediaInfoExpanded = info;
+        if (SourceTagsExpanded is { } tags) config.BooruSourceTagsExpanded = tags;
+    }
+}
+
 /// <summary>Builds and validates portable, non-destructive settings exports and imports. File I/O belongs to the UI caller.</summary>
 public static class SettingsTransfer
 {
@@ -240,7 +255,12 @@ public static class SettingsTransfer
                 return new(null, SettingsImportError.UnsupportedSchema);
             }
 
-            return new(CreatePortableSnapshot(candidate), SettingsImportError.None);
+            Config snapshot = CreatePortableSnapshot(candidate);
+            snapshot.ImportedBooruViewPreferences = new(
+                cleaned.ContainsKey(nameof(Config.BooruPreviewPrivacy)) ? candidate.BooruPreviewPrivacy : null,
+                cleaned.ContainsKey(nameof(Config.BooruMediaInfoExpanded)) ? candidate.BooruMediaInfoExpanded : null,
+                cleaned.ContainsKey(nameof(Config.BooruSourceTagsExpanded)) ? candidate.BooruSourceTagsExpanded : null);
+            return new(snapshot, SettingsImportError.None);
         }
     }
 

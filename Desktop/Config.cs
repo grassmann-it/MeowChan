@@ -1315,6 +1315,7 @@ namespace MeowChan
         public bool BooruPreviewPrivacy { get; set; }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool BooruSourceTagsExpanded { get; set; } = true;
+        [JsonIgnore] internal BooruViewPreferenceImport ImportedBooruViewPreferences { get; set; }
         // TG1: the tagging page shows its queue as a list or as a grid of thumbnails ("List" or "Grid"); a view preference of the profile.
         private string _taggingPageView = nameof(TaggingViewMode.List);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -3426,6 +3427,7 @@ namespace MeowChan
                 BooruTileInfo = BooruTileInfo,
                 BooruPreviewPrivacy = BooruPreviewPrivacy,
                 BooruSourceTagsExpanded = BooruSourceTagsExpanded,
+                ImportedBooruViewPreferences = ImportedBooruViewPreferences,
                 TaggingPreviewColumn = TaggingPreviewColumn,
                 TaggingPagePanel = TaggingPagePanel,
                 TaggingStampBlock = TaggingStampBlock,
@@ -4032,6 +4034,7 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(source);
             source.Validate();
+            source.ImportedBooruViewPreferences.ApplyTo(this);
             if (source.PendingDownloadRootBinding != null || source.SettingsBaselineDownloadPath is not { } downloadPathBaseline ||
                 !ProfileSnapshot.PathComparer.Equals(source.NormalizeDownloadPath(downloadPathBaseline), source.CanonicalDownloadPath))
                 DownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);

@@ -2,11 +2,68 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class SettingsBooruImportTests
+{
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void ImportedBooruPreferencesApplyOnlyAfterSaveAndOnlyForPresentKeys(bool enabled, bool legacy) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory downloads = new();
+            Config live = new()
+            {
+                DownloadPath = downloads.Path, BooruPreviewPrivacy = !enabled,
+                BooruMediaInfoExpanded = !enabled, BooruSourceTagsExpanded = enabled
+            };
+            Config source = live.Clone();
+            source.BooruPreviewPrivacy = source.BooruMediaInfoExpanded = enabled;
+            source.BooruSourceTagsExpanded = !enabled;
+            JsonObject portable = SettingsTransfer.Export(source);
+            if (legacy)
+            {
+                portable.Remove(nameof(Config.BooruPreviewPrivacy));
+                portable.Remove(nameof(Config.BooruSourceTagsExpanded));
+            }
+            Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(portable.ToJsonString()).Settings);
+            using SettingsEditor editor = new(live, candidate =>
+            {
+                // Session admission freezes a clone of the draft before copying it into the live profile.
+                live.CopySettingsFieldsFrom(candidate.Clone());
+                return Task.CompletedTask;
+            }) { IsAvailable = true };
+            editor.LoadPortableSettingsIntoDraft(imported);
+            Assert.True(editor.HasUnsavedChanges);
+            Assert.Equal((!enabled, !enabled, enabled), ReadPreferences(live));
+
+            int saves = 0;
+            editor.Saved += (_, _) => saves++;
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruComponentDispatcher.WaitUntil(() => saves == 1 && !editor.IsBusy, "imported Booru preferences saved");
+            Assert.Equal(legacy ? (!enabled, enabled, enabled) : (enabled, enabled, !enabled), ReadPreferences(live));
+
+            live.BooruPreviewPrivacy = !live.BooruPreviewPrivacy;
+            var changedInBooru = ReadPreferences(live);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruComponentDispatcher.WaitUntil(() => saves == 2 && !editor.IsBusy, "subsequent settings save");
+            Assert.Equal(changedInBooru, ReadPreferences(live));
+        });
+
+    private static (bool, bool, bool) ReadPreferences(Config config) =>
+        (config.BooruPreviewPrivacy, config.BooruMediaInfoExpanded, config.BooruSourceTagsExpanded);
+}
 
 public sealed class SettingsTransferTests
 {

@@ -201,6 +201,7 @@ public partial class SettingsEditor
         if (_isClosed) return;
         using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
         _personalAppearanceDraft = imported.PersonalAppearance;
+        _importedBooruViewPreferences = imported.ImportedBooruViewPreferences;
         _importedReadingFontSize = imported.ReadingFontSize;
         _readingFontSizeEdited = false;
         ResetInterfaceDraft(imported);
