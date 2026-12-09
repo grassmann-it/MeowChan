@@ -469,6 +469,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         StackPanel media = _mediaTools = ToolGroup("GalleryMediaTools", rightSide);
         StackPanel view = _viewTools = ToolGroup("GalleryViewTools", rightSide);
         view.Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0);
+        rightSide.Children.Add(_overflowButton);
         rightSide.Children.Add(_panelSlot);
         StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", view);
         // The tools a work view brings onto the bar (rating, tags, slideshow numbers, mode, help): a group of its own, away from
@@ -502,7 +503,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeTagInputButton();
         _favorite = (ToggleButton)Command(media, "GalleryFavorite", Texts.T("viewer.favorite.add"), ToggleFavorite);
         InitializeAlbumDragControls(media);
-        media.Children.Add(_overflowButton);
         _readPosts = Command(view, "GalleryReadPosts", Texts.T("gallery.read"), () => { PauseSlideshow(); ReadPostsRequested?.Invoke(); });
         _readPosts.IsVisible = false;
         _zoomIn = Command(_overflowPanel, "GalleryPlus", "+", () => Zoom(1.1), overflow: true, keepOpen: true);
@@ -539,7 +539,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         StackPanel toggleGroup = ToolGroup("GalleryToolsToggleGroup", view);
         _toolsToggle = (ToggleButton)Command(toggleGroup, "GalleryToolsToggle", string.Empty, () => SetMediaFocus(!_mediaFocus));
         toggleGroup.Bind(IsVisibleProperty, _toolsToggle.GetObservable(IsVisibleProperty));
-        view.Children.Add(_layoutButton); // Layout is the last view action before the side panel.
+        view.Children.Add(_layoutButton); // Layout is the last view action before More.
         InitializeCompactTools();
         InitializePlaybackControls(toolbar, _focusTools);
         InitializeGifControls(_focusTools);

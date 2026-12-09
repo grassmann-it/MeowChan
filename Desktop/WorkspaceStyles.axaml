@@ -1398,7 +1398,7 @@
         <Thickness x:Key="Workspace.Inset.Chip">8,4</Thickness>
         <Thickness x:Key="Workspace.Inset.MediaTools">8,6</Thickness>
         <Thickness x:Key="Workspace.Inset.MediaCard">8</Thickness>
-        <Thickness x:Key="Workspace.Inset.GalleryInfo">9,2</Thickness>
+        <Thickness x:Key="Workspace.Inset.GalleryInfo">9,2,9,5</Thickness>
         <Thickness x:Key="Workspace.Inset.MediaDecisionError">8,4,8,8</Thickness>
         <Thickness x:Key="Workspace.Inset.MediaTab">8</Thickness>
         <Thickness x:Key="Workspace.Inset.ChipCompact">6,1</Thickness>

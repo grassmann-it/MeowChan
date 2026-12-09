@@ -425,11 +425,11 @@ public sealed class GalleryLayoutMenuTests : IDisposable
     }
 
     [Fact]
-    public void TheViewerWiresTheButtonBesideMoreTheContextRequestsAndTheCommands()
+    public void TheViewerWiresTheLayoutButtonBeforeMoreAndThePanelToggle()
     {
         string viewer = Source("Desktop/GalleryViewer.cs"), menu = Source("Desktop/GalleryViewer.LayoutMenu.cs"), ids = Source("Desktop/GalleryViewer.WorkView.cs");
         Assert.Contains("ToolGroup(\"GalleryMediaTools\", rightSide);\n        StackPanel view = _viewTools = ToolGroup(\"GalleryViewTools\", rightSide);", viewer.Replace("\r\n", "\n"));
-        Assert.Contains("media.Children.Add(_overflowButton);", viewer);
+        Assert.Contains("rightSide.Children.Add(_overflowButton);\n        rightSide.Children.Add(_panelSlot);", viewer.Replace("\r\n", "\n"));
         Assert.Contains("view.Children.Add(_layoutButton);", viewer);
         Assert.Contains("InitializeLayoutMenu();", viewer);
         Assert.Contains("HandleLayoutKey(e)", viewer);
