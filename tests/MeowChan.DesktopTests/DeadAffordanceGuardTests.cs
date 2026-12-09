@@ -1,10 +1,17 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -92,6 +99,75 @@ public sealed class DeadAffordanceGuardTests
             Assert.Same(Avalonia.Media.Brushes.Cyan, card.Background);
         }
         finally { page.EndLifetime(); }
+    });
+
+    [Fact]
+    public void QuoteMediaReceivesInputEvenWhereItsChildrenDoNotDraw() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: false);
+        const string fileName = "quote.png";
+        MediaAssetReference asset = new("quote", "quote", "original", fileName, fileName, 1, "", "", fileName, true);
+        MediaAssetSnapshot manifest = new("fixture", MediaManifestStatus.Available, 1, "fixture", [asset]);
+        GalleryEntry entry = new(new(new("fixture", "b", "42"), manifest.Directory, asset.AssetId),
+            manifest, asset, null, null, false, false);
+        // Hold the decode so the reserved frame is visible with only its loading text drawn.
+        TaskCompletionSource<Bitmap?> decode = new();
+        ArchiveAttachmentRow row = new(new CapturedAttachment(0, "quote", OriginalFileName: fileName))
+        {
+            LoadSized = (_, _, _) => decode.Task
+        };
+        row.SetDisplayEntry(entry);
+        List<(GalleryEntry Entry, Control Origin)> opened = [];
+        QuotePreviewMedia preview = new()
+        {
+            OpenGalleryAsync = (target, origin) =>
+            {
+                opened.Add((target, origin));
+                return Task.CompletedTask;
+            }
+        };
+        SelectableTextBlock quote = new() { Text = "Quoted post", Focusable = true };
+        Border card = new() { Background = Brushes.Transparent, Child = new StackPanel { Children = { preview.View, quote } } };
+        Window window = new() { Width = 320, Height = 240, Content = card };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            preview.Show(row, 1, new Size(224, 168), 1, ReaderInlineVideoOptions.Default);
+            ContextGestures.Settle(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            BooruComponentDispatcher.DrainJobs();
+
+            Point blank = new(12, 132);
+            Point position = Assert.IsType<Point>(preview.Frame.TranslatePoint(blank, window));
+            Assert.Same(preview.Frame, window.InputHitTest(position));
+            ContextGestures.DoubleClick(preview.Frame, blank);
+            Assert.Same(preview.Frame, window.FocusManager?.GetFocusedElement());
+            var pointerOpen = Assert.Single(opened);
+            Assert.Same(entry, pointerOpen.Entry);
+            Assert.Same(preview.Frame, pointerOpen.Origin);
+
+            ContextGestures.KeyStroke(preview.Frame, Key.Enter, PhysicalKey.Enter);
+            Assert.Equal(2, opened.Count);
+            Assert.Same(entry, opened[1].Entry);
+            Assert.Same(preview.Frame, opened[1].Origin);
+
+            ContextGestures.KeyStroke(quote, Key.A, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.Equal("Quoted post", quote.SelectedText);
+            Assert.Equal(2, opened.Count);
+
+            preview.ShowNote("Unavailable");
+            ContextGestures.Settle(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            BooruComponentDispatcher.DrainJobs();
+            Assert.False(preview.Frame.IsEffectivelyVisible);
+            Assert.Same(card, window.InputHitTest(position));
+        }
+        finally
+        {
+            decode.TrySetResult(null);
+            BooruComponentDispatcher.RunWithCleanup(() => BooruComponentDispatcher.Wait(preview.CloseForShutdownAsync()), window.Close);
+        }
     });
 
     // ---- the guard itself: what it accepts and what it reports ----

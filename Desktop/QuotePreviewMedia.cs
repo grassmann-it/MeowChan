@@ -238,7 +238,11 @@ internal sealed class QuotePreviewHoverState
 /// </summary>
 internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
 {
-    private readonly Grid _frame = new() { Name = "QuotePreviewMediaFrame", ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
+    private readonly Grid _frame = new()
+    {
+        Name = "QuotePreviewMediaFrame", Background = Brushes.Transparent, ClipToBounds = true,
+        HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false
+    };
     private readonly Image _picture = new() { Name = "QuotePreviewMediaPicture", Stretch = Stretch.Uniform };
     private readonly TextBlock _status = new()
     {
