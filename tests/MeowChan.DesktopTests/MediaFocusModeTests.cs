@@ -1,15 +1,16 @@
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
-// M4: the focus mode of the media page. The page needs Avalonia's platform (icons), which this test host does not start, so the
-// behaviour of the real controls (hidden rows, the focus row, the exit button, Escape on the grid, the announcement) is driven in the
-// media-page smoke (FocusModeAsync). Here: the pure rules (Escape levels, the sentences), the command and its shortcut, the texts of
-// every bundled language, and the source contracts that pin what the mode may hide (the grid and the selection bar stay) and that it is
-// never saved.
+// M4: Media focus mode's Escape route, rules, shortcut, bundled texts and header visibility.
 [Collection("Localization")]
 public sealed class MediaFocusModeTests : IDisposable
 {
@@ -53,13 +54,67 @@ public sealed class MediaFocusModeTests : IDisposable
     public void ThePageAsksTheRuleForItsEscapeKeyAndAlsoEndsTheModeFromAnywhereOnThePage()
     {
         string selection = Source("Desktop/Views/Media/MediaPage.Selection.cs"), focus = Source(Focus);
+        string page = Source("Desktop/Views/Media/MediaPage.cs");
         Assert.Contains("MediaFocusMode.Escape(_focusMode, panelFocused: false, _exportAllAsk.IsVisible, selectionCount)", selection);
         Assert.Contains("case MediaEscapeStep.ExitFocus: SetFocusMode(false); break;", selection);
-        // The page-level handler: Escape on the exit button (or any other control of the page) that nothing handled ends the mode.
-        Assert.Contains("AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);", selection);
+        Assert.Contains("AddHandler(KeyDownEvent, OnPageEscape, RoutingStrategies.Bubble);", page);
         Assert.Contains("DismissQueueOnEscape(e) || OnFocusEscape(e)", selection);
         Assert.Contains("e.KeyModifiers != KeyModifiers.None", focus);
     }
+
+    [Fact]
+    public void EscapeFromTheFocusExitBubblesBeforeTheClosedHeaderSectionsAreMounted() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The fixture provides the media index."), deferSetup: true);
+        try
+        {
+            page.IsAvailable = true;
+            page.TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null);
+            page.CompleteInitialSetup();
+            Window window = new() { Content = page, Width = 1440, Height = 900 };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot([MediaTagCountsTests.Entry(1)], [], [], complete: true));
+            await page.PresentTask;
+            window.UpdateLayout();
+
+            Assert.Single(page.Tiles);
+            Border filters = Assert.Single(page.GetVisualDescendants().OfType<Border>(), control => control.Name == "MediaFilterSurface");
+            Button more = Assert.Single(page.GetVisualDescendants().OfType<Button>(), control => control.Name == "MediaMore");
+            AssertHeaderSectionsAreClosed();
+
+            page.SetFocusMode(true);
+            Assert.True(page.IsFocusMode);
+            Button exit = page.FocusExitButton;
+            Assert.True(exit.Focus(NavigationMethod.Tab));
+            Assert.Same(exit, window.FocusManager!.GetFocusedElement());
+
+            List<bool> handledAt = [];
+            exit.AddHandler(InputElement.KeyDownEvent, (_, e) => handledAt.Add(e.Handled), RoutingStrategies.Bubble, handledEventsToo: true);
+            page.AddHandler(InputElement.KeyDownEvent, (_, e) => handledAt.Add(e.Handled), RoutingStrategies.Bubble, handledEventsToo: true);
+            KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+            exit.RaiseEvent(escape);
+
+            Assert.Equal(new[] { false, true }, handledAt);
+            Assert.True(escape.Handled);
+            Assert.False(page.IsFocusMode);
+            Assert.False(exit.IsEffectivelyVisible);
+            Assert.Same(more, window.FocusManager!.GetFocusedElement());
+            AssertHeaderSectionsAreClosed();
+
+            void AssertHeaderSectionsAreClosed()
+            {
+                Assert.False(page.IsFilterSurfaceOpen);
+                Assert.False(filters.IsEffectivelyVisible);
+                Assert.Null(filters.Child);
+                Assert.Empty(page.SelectedTiles);
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(),
+                    control => control.Name is "MediaSelectionRow" or "MediaExportAllConfirm");
+            }
+        }
+        finally { page.EndLifetime(); }
+    });
 
     // ---- sentences ----
 

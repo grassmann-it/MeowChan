@@ -1,4 +1,7 @@
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -182,11 +185,80 @@ public sealed class MediaPanelKeysTests : IDisposable
     [Fact]
     public void ThePageHandlesThePanelsEscapeThroughTheLadder()
     {
+        string page = Source("Desktop/Views/Media/MediaPage.cs");
         string selection = Source("Desktop/Views/Media/MediaPage.Selection.cs");
-        Assert.Contains("AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);", selection);
+        Assert.Contains("AddHandler(KeyDownEvent, OnPageEscape, RoutingStrategies.Bubble);", page);
         Assert.Contains("OnFocusEscape(e) || OnPanelEscape(e)", selection);
         Assert.Contains("MediaFocusMode.Escape(_focusMode, panelFocused: true, _exportAllAsk.IsVisible, _grid.Selection.Count) != MediaEscapeStep.ReturnToGrid", selection);
     }
+
+    [Fact]
+    public void ThePageHandlesPanelEscapeBeforeTheGridDismissesTheQuestionAndSelection() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        {
+            await page.PresentTask;
+            var selected = Assert.Single(page.SelectedTiles);
+            page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
+            Assert.True(page.IsPanelShown);
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            await page.PanelTask;
+
+            page.ExportAllConfirmAbove = (0, 0);
+            int exports = 0;
+            page.ExportOriginals = (_, _, _) =>
+            {
+                exports++;
+                return Task.CompletedTask;
+            };
+            await page.ExportAllAsync();
+            Assert.True(page.ExportAllAsking);
+            Button cancel = Assert.Single(page.GetVisualDescendants().OfType<Button>(), control => control.Name == "MediaExportAllConfirmNo");
+            await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "the export confirmation to receive focus");
+
+            Control frame = panel.Frame;
+            Assert.True(frame.Focus(NavigationMethod.Tab));
+            page.SetFocusMode(true);
+            Assert.True(page.IsFocusMode);
+            var route = new List<(Control Owner, bool Handled)>();
+            Watch(panel);
+            Watch(page.Grid);
+            Watch(page);
+
+            Escape(frame, panel, handledBeforePage: false);
+            Assert.False(page.IsFocusMode);
+            Assert.Same(frame, window.FocusManager!.GetFocusedElement());
+            Assert.True(page.ExportAllAsking);
+            Assert.Same(selected, Assert.Single(page.SelectedTiles));
+
+            Escape(frame, panel, handledBeforePage: false);
+            Control tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
+            await BooruTestSupport.WaitAsync(() => tile.IsFocused, "the selected media tile to regain focus from the panel");
+            Assert.True(page.ExportAllAsking);
+            Assert.Same(selected, Assert.Single(page.SelectedTiles));
+
+            Escape(tile, page.Grid, handledBeforePage: true);
+            Assert.False(page.ExportAllAsking);
+            Assert.Same(tile, window.FocusManager!.GetFocusedElement());
+            Assert.Same(selected, Assert.Single(page.SelectedTiles));
+
+            Escape(tile, page.Grid, handledBeforePage: true);
+            Assert.Empty(page.SelectedTiles);
+            Assert.Same(tile, window.FocusManager!.GetFocusedElement());
+            Assert.Equal(0, exports);
+
+            void Watch(Control control) => control.AddHandler(InputElement.KeyDownEvent, (_, e) => route.Add((control, e.Handled)),
+                RoutingStrategies.Bubble, handledEventsToo: true);
+
+            void Escape(Control source, Control beforePage, bool handledBeforePage)
+            {
+                Assert.Same(source, window.FocusManager!.GetFocusedElement());
+                route.Clear();
+                KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                source.RaiseEvent(escape);
+                Assert.True(escape.Handled);
+                Assert.Equal(new[] { (beforePage, handledBeforePage), ((Control)page, true) }, route);
+            }
+        });
 
     private static string Source(string relative, [System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative)));
