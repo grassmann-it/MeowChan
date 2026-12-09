@@ -234,6 +234,7 @@ public sealed class BooruTagDraftTests
         BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
         {
             harness.Serve(pages: 1, perPage: 1);
+            view.SetResultView(BooruResultView.Grid, save: false);
             BooruMediaSidebarTests.Search(model, view);
             BooruMediaSidebarTests.Settle(window);
             Button chip = SidePanelDesignTests.ById<Button>(view, "BooruPanelTag:blue_eyes");

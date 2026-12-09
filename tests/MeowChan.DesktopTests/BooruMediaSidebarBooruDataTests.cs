@@ -31,6 +31,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101", rating: BooruRating.Questionable, score: 12,
                 tags: ["cat", "blue_eyes", "sky", "ice_bear"]))));
+        view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
@@ -104,6 +105,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         });
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, row)));
+        view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
@@ -259,6 +261,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101"),
                     EmptyOrMissing(empty, BooruFieldPresence.Tags),
                     EmptyOrMissing(BooruUiFixtures.Post("103").Post, BooruFieldPresence.None))));
+            view.SetResultView(BooruResultView.Grid, save: false);
             Search(model, view);
             BooruMediaSidebar sidebar = Sidebar(view);
             ToggleButton info = ById<ToggleButton>(sidebar, "BooruMediaInfo");
@@ -346,6 +349,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         window.RequestedThemeVariant = theme;
         harness.Serve(pages: 1, perPage: 1);
+        view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
         Settle(window);
         Assert.Equal(theme, window.ActualThemeVariant);

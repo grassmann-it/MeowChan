@@ -366,6 +366,7 @@ public sealed class BooruTagBlacklistTests
 
             BooruPage page = await OpenWorkbenchAsync(window);
             page.View.RestoreMediaSidebar(open: true);
+            page.View.SetResultView(BooruResultView.Grid, save: false);
             await BooruTestSupport.SearchAsync(page.Model.Search, "sky");
             ContextGestures.Settle(window);
 

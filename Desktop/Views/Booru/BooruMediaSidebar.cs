@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -101,6 +102,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private BooruResultRowView? _row;
     private bool _saved;
     private bool _showPreview = true;
+    private bool _showSourceTags = true;
     private (BooruGalleryPicture Picture, BooruGallerySampleState Sample, BooruGallerySampleLimits Limits, BooruPreviewState? Preview)? _stage;
     private (BooruResultRowView Row, BooruGalleryPicture Picture, BooruGallerySampleState Sample, BooruPreviewState? Preview, bool Saved, string Language)? _factsKey;
     private readonly BooruAttribution _attribution = new();
@@ -166,6 +168,20 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     /// <summary>The person asked for the larger version again after it failed (the "Shown" fact).</summary>
     internal Action? RetrySampleRequested { get; set; }
     internal Action<string>? OpenOriginalSource { get => _attribution.OpenSource; set => _attribution.OpenSource = value; }
+
+    internal bool ShowSourceTags
+    {
+        get => _showSourceTags;
+        set
+        {
+            if (_showSourceTags == value) return;
+            if (!value && (TagsHeader.IsKeyboardFocusWithin || Tags.IsKeyboardFocusWithin))
+                Info.Focus(NavigationMethod.Tab);
+            _showSourceTags = value;
+            UpdateTagsVisibility();
+            InvalidateMeasure();
+        }
+    }
 
     /// <summary>
     /// True in the list and the grid: the panel shows its own preview (a click opens the gallery). False in the gallery, where the stage
@@ -240,10 +256,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             Children = { _tagsChevron, _tagsHeading }
         };
         TagsHeader.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        TagsHeader.IsVisible = false;
+        UpdateTagsVisibility();
         TagsHeader.Click += (_, _) =>
         {
-            Tags.IsVisible = TagsOpen && TagsHeader.IsVisible;
+            UpdateTagsVisibility();
             DescribeTagsHeader();
             TagsToggled?.Invoke();
         };
@@ -352,8 +368,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetName(this, Texts.T("action.details"));
         AutomationProperties.SetName(Tags, Texts.T("booru.tags.sourceLabel"));
         _tagsHeading.Text = Texts.T("booru.tags.sourceCount", post.Tags.Length);
-        TagsHeader.IsVisible = post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
-        Tags.IsVisible = TagsOpen && TagsHeader.IsVisible;
+        UpdateTagsVisibility();
         DescribeTagsHeader();
         AutomationProperties.SetName(OpenGallery, CommandCatalog.Label("gallery.open") + " · " + _postTitle);
         ToolTip.SetTip(OpenGallery, AutomationProperties.GetName(OpenGallery));
@@ -555,6 +570,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         RetrySampleRequested?.Invoke();
     }
 
+    private void UpdateTagsVisibility()
+    {
+        TagsHeader.IsVisible = _showSourceTags && _row is { } row && row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
+        Tags.IsVisible = TagsOpen && TagsHeader.IsVisible;
+    }
+
     private void DescribeTagsHeader()
     {
         string tip = Texts.T(TagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags");
@@ -730,8 +751,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             double previewWidth = Math.Max(0, width - OpenGallery.Margin.Left - OpenGallery.Margin.Right);
             double contentHeight = availableSize.Height - _header.DesiredSize.Height - infoHeight;
             if (_facts.IsVisible && double.IsFinite(_facts.Height)) contentHeight -= _facts.Height;
-            double previewHeight = contentHeight - Actions.DesiredSize.Height - OpenGallery.Margin.Top - TagRoom;
-            // Fit every post into the same preview frame so the actions and tags stay in place.
+            double tagRoom = _showSourceTags ? TagRoom : 0;
+            double previewHeight = contentHeight - Actions.DesiredSize.Height - OpenGallery.Margin.Top - tagRoom;
+            // Fit every post into the same preview frame for the current view.
             OpenGallery.Height = Math.Min(previewWidth * PreviewHeightRatio, Math.Max(0, previewHeight));
         }
         return base.MeasureOverride(availableSize);

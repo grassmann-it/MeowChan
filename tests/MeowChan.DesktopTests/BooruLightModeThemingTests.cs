@@ -375,6 +375,7 @@ public sealed class BooruLightModeUiThemingTests
     {
         window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         harness.Serve(pages: 1, perPage: 1);
+        view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
         Settle(window);
 
