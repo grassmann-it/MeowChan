@@ -17,6 +17,68 @@ namespace MeowChan.DesktopTests;
 public sealed class ActionToolBarFitTests(ITestOutputHelper output)
 {
     [Fact]
+    public void ClosingMoreLetsEndActionsFollowSmallResizesAndRechecksSelectionWidths() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ActionToolBar bar = new() { FillAvailableWidth = true };
+        bar.UseLabelPlan(WorkViewPolicy.ReaderMediaToolLabels);
+        ComboBox sort = new() { ItemsSource = new[] { "Name", "Attachment or capture date" }, SelectedIndex = 0 };
+        Button end = new() { Content = "End", Width = 48 };
+        Button menu = new() { Content = "Menu", Width = 48 };
+        ToolBar.SetOverflowMode(sort, OverflowMode.Never);
+        ToolBar.SetOverflowMode(end, OverflowMode.Never);
+        ToolBar.SetOverflowMode(menu, OverflowMode.Always);
+        menu.SetValue(ActionToolBar.KeepInOverflowProperty, true);
+        ActionToolBar.SetEnd(end, true);
+        foreach (Control item in new Control[] { sort, end, menu }) bar.Items.Add(item);
+        Window window = new() { Width = 600, Height = 220, Content = bar };
+        try
+        {
+            bar.Width = 360;
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Layout(360);
+            ActionToolBarPanel inline = bar.DirectHost!;
+            var more = bar.More!;
+            AssertEndAligned();
+            more.IsChecked = true;
+            Layout(364);
+            Assert.True(bar.HoldsActionProjection);
+            more.IsChecked = false;
+            Layout(364);
+            Assert.False(bar.HoldsActionProjection);
+            AssertEndAligned();
+            int fits = inline.FitPassCount;
+            Layout(356);
+            AssertEndAligned();
+            Assert.True(inline.FitPassCount > fits);
+
+            more.IsChecked = true;
+            Layout(356);
+            Assert.True(bar.HoldsActionProjection);
+            long inputs = bar.ActionInputsRevision;
+            sort.SelectedIndex = 1;
+            Assert.True(bar.ActionInputsRevision > inputs);
+            fits = inline.FitPassCount;
+            more.IsChecked = false;
+            Layout(356);
+            Assert.True(inline.FitPassCount > fits);
+            AssertEndAligned();
+
+            void AssertEndAligned() => Assert.InRange(end.Bounds.Right - inline.Bounds.Width, -0.5, 0.5);
+        }
+        finally { window.Close(); }
+
+        void Layout(double width)
+        {
+            bar.Width = width;
+            window.UpdateLayout();
+            BooruComponentDispatcher.DrainJobs();
+            window.UpdateLayout();
+        }
+    });
+
+    [Fact]
     public void TheFullLocalizedRowNeedsNoMoreAndResizingPreservesItsKeyboardAction() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
