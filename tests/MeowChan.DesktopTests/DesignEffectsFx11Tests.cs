@@ -75,10 +75,19 @@ public sealed class DesignEffectsFx11Tests : IDisposable
             .ToArray();
 
         Assert.NotEmpty(boxShadowStyles);
-        foreach (XElement style in boxShadowStyles)
+        XElement modalStyle = Assert.Single(boxShadowStyles,
+            style => (string?)style.Attribute("Selector") == "Border.workspace-modal-card");
+        XElement modalShadow = Assert.Single(modalStyle.Elements(A + "Setter"),
+            setter => (string?)setter.Attribute("Property") == "BoxShadow");
+        Assert.Equal("{DynamicResource Workspace.Shadow.Overlay}", (string?)modalShadow.Attribute("Value"));
+
+        string prefix = ":is(TopLevel)." + DesignEffectsPolicy.ActiveClass + " ";
+        XElement[] effectStyles = boxShadowStyles.Where(style => style != modalStyle).ToArray();
+        Assert.NotEmpty(effectStyles);
+        foreach (XElement style in effectStyles)
         {
-            string selector = (string)style.Attribute("Selector")!;
-            Assert.StartsWith(":is(TopLevel)." + DesignEffectsPolicy.ActiveClass + " ", selector, StringComparison.Ordinal);
+            foreach (string selector in ((string)style.Attribute("Selector")!).Split(", "))
+                Assert.StartsWith(prefix, selector, StringComparison.Ordinal);
         }
 
         // Gallery items, cards, tiles, and in-window overlays never get non-empty BoxShadows.
@@ -88,12 +97,12 @@ public sealed class DesignEffectsFx11Tests : IDisposable
             "ToggleButton.tile-favorite", "ListBox.workspace-selection-bar", "ListBox.inspector-media-grid"
         })
         {
-            Assert.DoesNotContain(boxShadowStyles, style =>
+            Assert.DoesNotContain(effectStyles, style =>
             {
                 string selector = (string)style.Attribute("Selector")!;
                 if (!selector.Contains(forbidden, StringComparison.Ordinal)) return false;
                 XElement setter = style.Elements(A + "Setter").First(s => (string?)s.Attribute("Property") == "BoxShadow");
-                return setter.Attribute("Value") != null;
+                return (string?)setter.Attribute("Value") != "none";
             });
         }
 
@@ -107,11 +116,10 @@ public sealed class DesignEffectsFx11Tests : IDisposable
         ];
         foreach (string target in cleared)
         {
-            XElement style = Assert.Single(boxShadowStyles,
+            XElement style = Assert.Single(effectStyles,
                 s => ((string)s.Attribute("Selector")!).Contains(target, StringComparison.Ordinal));
             XElement setter = Assert.Single(style.Elements(A + "Setter"), s => (string?)s.Attribute("Property") == "BoxShadow");
-            Assert.Null(setter.Attribute("Value"));
-            Assert.NotNull(setter.Element(A + "BoxShadows"));
+            Assert.Equal("none", (string?)setter.Attribute("Value"));
         }
 
         // Thumbnail grids use the inset viewport focus adorner (without workspace-focus-ring glow).
@@ -214,13 +222,19 @@ public sealed class DesignEffectsFx11Tests : IDisposable
     [Fact]
     public void DisabledEffectDoesNotObserveSystemSignals() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Assert.NotNull(Application.Current!.PlatformSettings);
         DesignEffectsPolicy.Install();
-        DesignEffectsPolicy.SetSettings(false, true);
-        Assert.False(DesignEffectsPolicy.IsObservingSystemSignals);
-        DesignEffectsPolicy.SetSettings(true, true);
-        Assert.True(DesignEffectsPolicy.IsObservingSystemSignals);
-        DesignEffectsPolicy.SetSettings(false, true);
-        Assert.False(DesignEffectsPolicy.IsObservingSystemSignals);
+        try
+        {
+            DesignEffectsPolicy.SetSettings(false, true);
+            Assert.False(DesignEffectsPolicy.IsObservingSystemSignals);
+            DesignEffectsPolicy.SetSettings(true, true);
+            Assert.True(DesignEffectsPolicy.IsObservingSystemSignals);
+            DesignEffectsPolicy.SetSettings(false, true);
+            Assert.False(DesignEffectsPolicy.IsObservingSystemSignals);
+        }
+        finally { DesignEffectsPolicy.ResetForTests(); }
     });
 
     [Fact]
@@ -312,9 +326,9 @@ public sealed class DesignEffectsFx11HostTests
         {
             Environment.SetEnvironmentVariable("MEOWCHAN_EFFECTS", null);
             DesignEffectsPolicy.ResetForTests();
+            int beforeSubs = DesignEffectsPolicy.Subscribers;
             window.Show();
             Dispatcher.UIThread.RunJobs();
-            int beforeSubs = DesignEffectsPolicy.Subscribers;
             DesignEffectsPolicy.Attach(window);
             Assert.Equal(beforeSubs + 1, DesignEffectsPolicy.Subscribers);
             Assert.DoesNotContain(DesignEffectsPolicy.ActiveClass, window.Classes);

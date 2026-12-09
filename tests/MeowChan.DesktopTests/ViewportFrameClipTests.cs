@@ -17,6 +17,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.PluginSdk;
@@ -89,12 +90,16 @@ public sealed class ViewportFrameClipTests
     }
 
     [Theory]
-    [InlineData(false, 1, 280)]
-    [InlineData(false, 2, 1920)]
-    [InlineData(true, 1, 1920)]
-    [InlineData(true, 2, 280)]
-    public void BooruTileFocusStaysInsideTheViewportWhileScrolling(bool bottom, double scale, double viewportWidth) =>
-        InBooruPlatform(() => CheckBooru(BooruResultView.Grid, bottom ? BooruDecoration.FocusBottom : BooruDecoration.FocusTop, scale, viewportWidth));
+    [InlineData(false, 1, 280, false, false)]
+    [InlineData(false, 2, 1920, false, false)]
+    [InlineData(true, 1, 1920, false, false)]
+    [InlineData(true, 2, 280, false, false)]
+    [InlineData(false, 1, 280, true, false)]
+    [InlineData(true, 2, 280, true, true)]
+    [InlineData(false, 1, 280, false, true)]
+    public void BooruTileFocusStaysInsideTheViewportWhileScrolling(bool bottom, double scale, double viewportWidth, bool light, bool highContrast) =>
+        InBooruPlatform(() => CheckBooru(BooruResultView.Grid, bottom ? BooruDecoration.FocusBottom : BooruDecoration.FocusTop,
+            scale, viewportWidth, light, highContrast));
 
     [Theory]
     [InlineData(1, 1920)]
@@ -113,7 +118,7 @@ public sealed class ViewportFrameClipTests
     });
 
     private static void CheckBooru(BooruResultView mode, BooruDecoration decoration = BooruDecoration.Frame,
-        double scale = 1, double? viewportWidth = null)
+        double scale = 1, double? viewportWidth = null, bool light = false, bool highContrast = false)
     {
         BooruUiHarness ports = new();
         BooruPostView[] posts = Enumerable.Range(1, BooruPagerLimits.Default.PostsPerPage)
@@ -189,7 +194,7 @@ public sealed class ViewportFrameClipTests
                 CheckRatingTipTooTall(window, scroll, viewport, Target());
             else
                 CheckFrame(window, viewport, Target, offset => scroll.Offset = new Vector(0, offset), Select, edge);
-        }, scale, viewportWidth is { } requested ? Math.Max(400, requested + 96) : 1040);
+        }, scale, viewportWidth is { } requested ? Math.Max(400, requested + 96) : 1040, light, highContrast);
     }
 
     private static void CheckMedia(string directory, double scale)
@@ -457,8 +462,9 @@ public sealed class ViewportFrameClipTests
 
     private static void CheckInsetFocusEdges(Window window, SKBitmap before, SKBitmap after, Rect item, Rect viewport, Edge? clipped = Edge.Top)
     {
-        Application app = Application.Current!;
-        Assert.True(app.TryFindResource("Workspace.Accent", window.ActualThemeVariant, out object? accent), "The theme must supply the accent brush.");
+        bool highContrast = window.Classes.Contains(ThemeRuntime.HighContrastClass);
+        string focusToken = highContrast ? WorkspaceTokens.FocusRing : "Workspace.Accent";
+        Assert.True(window.TryFindResource(focusToken, window.ActualThemeVariant, out object? accent), focusToken);
         SKColor stroke = BrushColor(accent);
         double scale = window.RenderScaling;
         foreach (Edge edge in new[] { Edge.Top, Edge.Bottom, Edge.Left, Edge.Right })
@@ -504,6 +510,10 @@ public sealed class ViewportFrameClipTests
         window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
         Assert.Same(second, window.FocusManager!.GetFocusedElement());
         using SKBitmap full = Render(window);
+        WorkspaceFocusRing ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>(),
+            adorner => adorner.Classes.Contains("workspace-inset-focus-ring") && adorner.IsEffectivelyVisible);
+        Assert.Equal(1d, ring.Opacity);
+        Assert.Equal(new Thickness(window.Classes.Contains(ThemeRuntime.HighContrastClass) ? 2 : 1), ring.BorderThickness);
         Rect start = Bounds(second, window);
         Assert.True(area.Contains(start), $"The tile {start} must begin inside {area}.");
         CheckInsetFocusEdges(window, idle, full, start, area, clipped: null);
@@ -626,17 +636,26 @@ public sealed class ViewportFrameClipTests
         return SKBitmap.Decode(png);
     }
 
-    private static void InWindow(Control content, Action<Window> exercise, double scale = 1, double width = 1040)
+    private static void InWindow(Control content, Action<Window> exercise, double scale = 1, double width = 1040,
+        bool light = false, bool highContrast = false)
     {
         Border toolbar = new() { Height = 32, Classes = { "workspace-section" } };
         Border navigation = new() { Height = 48, Classes = { "workspace-section" } };
         Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { toolbar, content, navigation } };
         Grid.SetRow(content, 1);
         Grid.SetRow(navigation, 2);
-        Window window = new() { Content = layout, Width = width, Height = 650, RequestedThemeVariant = ThemeVariant.Dark,
+        Window window = new() { Content = layout, Width = width, Height = 650, RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark,
             Classes = { MotionPolicy.OffClass } };
         try
         {
+            if (highContrast)
+            {
+                var host = new ThemeRuntimeHost(window.Resources,
+                    ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+                Assert.True(host.TryApplyConfiguration(null, ThemeColorOverrides.Empty, PersonalDesignOverrides.Empty,
+                    new SystemDesignSignals(HighContrast: true), out _));
+                window.Classes.Add(ThemeRuntime.HighContrastClass);
+            }
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             window.SetRenderScaling(scale);

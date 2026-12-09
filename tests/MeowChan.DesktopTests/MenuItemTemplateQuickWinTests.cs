@@ -3,7 +3,9 @@ using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -69,6 +71,7 @@ public sealed class MenuItemTemplateQuickWinTests
         try
         {
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             Settle(window);
 
             // Top-level menu item ("⋯") carries Body size, shared focus adorner, and disabled dimming + cursor reset.
@@ -104,13 +107,17 @@ public sealed class MenuItemTemplateQuickWinTests
             Assert.True(enabledChevron.IsEffectivelyVisible);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Muted"), ColorOf(enabledChevron.Foreground));
 
-            menu.SelectedItem = enabledSub;
-            Settle(enabledSub);
+            Assert.True(menu.Focus());
+            window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+            Settle(menu);
             Assert.Same(enabledSub, menu.SelectedItem);
+            Assert.True(enabledSub.IsSelected);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Text"), ColorOf(enabledChevron.Foreground));
 
             menu.SelectedItem = null;
             Settle(enabledSub);
+            Assert.False(enabledSub.IsSelected);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Muted"), ColorOf(enabledChevron.Foreground));
 
             // Disabled menu items dim icon/check, header, shortcut, and chevron symmetrically and reset cursor to Arrow.

@@ -5,6 +5,7 @@ using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class ThemePresetContrastTests
 {
     [Theory]
@@ -101,7 +102,7 @@ public sealed class ThemePresetContrastTests
     }
 
     [Fact]
-    public void TheLegacyOledPreferenceUsesEditableDarkAndSepiaKeepsItsOwnColors()
+    public void TheLegacyOledPreferenceUsesEditableDarkAndSepiaKeepsItsOwnColors() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         var host = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
@@ -131,7 +132,7 @@ public sealed class ThemePresetContrastTests
         Assert.Equal(Color.Parse("#F283A8"), Lookup("Reader.Favorite", migrated));
         Assert.Equal(sepia, Lookup("Reader.Link", ThemePreference.SepiaVariant));
         Assert.NotEqual(Lookup("Workspace.Card", ThemeVariant.Light), Lookup("Workspace.Card", ThemePreference.SepiaVariant));
-    }
+    });
 
     // Klassisch is the look from before the UIX-01 surface ladder, kept as two fixed themes: every colour of the former Dark and Light
     // dictionaries comes back, including the derived states, and only the one reviewed pinned scroll-thumb hover differs from its rule.
@@ -163,7 +164,7 @@ public sealed class ThemePresetContrastTests
     }
 
     [Fact]
-    public void TheKlassischThemesAreBuiltInVariantsOfTheirBaseAndNeverEditable()
+    public void TheKlassischThemesAreBuiltInVariantsOfTheirBaseAndNeverEditable() => BooruComponentDispatcher.Run(() =>
     {
         Assert.Equal(ThemeTokenTheme.Dark, ThemeRuntime.Base(ThemePreference.Variant(ThemePreference.ClassicDark)));
         Assert.Equal(ThemeTokenTheme.Light, ThemeRuntime.Base(ThemePreference.Variant(ThemePreference.ClassicLight)));
@@ -192,7 +193,7 @@ public sealed class ThemePresetContrastTests
         Assert.Equal(Color.Parse("#82B3FF"), Lookup("Workspace.Accent", ThemePreference.ClassicDarkVariant));
         Assert.Same(host.Current(ThemePreference.ClassicDarkVariant), host.Current(ThemePreference.ClassicDarkVariant));
         Assert.NotSame(host.Current(ThemeVariant.Dark), host.Current(ThemePreference.ClassicDarkVariant));
-    }
+    });
 
     private static void Check(IReadOnlyDictionary<string, string> colors, string foreground, string background, double minimum, string? scheme = null)
     {

@@ -28,13 +28,14 @@ public sealed class SeparatorHairlineQuickWinTests
             Assert.Equal(width, DesignTokenContract.PhysicalHairlineDip(scale));
 
             Control mark = GroupMark(panel);
-            Assert.Equal(ActionToolBarPanel.GroupSeparatorThickness, Assert.Single(panel.GroupSeparators).Width);
+            Rect slot = Assert.Single(panel.GroupSeparators);
+            Assert.Equal(ActionToolBarPanel.GroupSeparatorThickness, slot.Width);
             Rect toolbarLine = DrawnLine(mark).Geometry!.Bounds;
-            AssertLine(toolbarLine, (mark.Bounds.Width - width) / 2, width, mark.Bounds.Height, scale);
+            AssertLine(toolbarLine, slot.X + (slot.Width - width) / 2, slot.Y, width, slot.Height, scale);
 
             Rect headerLine = DrawnLine(header).Geometry!.Bounds;
             double headerX = header.SeparatorX!.Value + (HeaderBar.SeparatorThickness - width) / 2;
-            AssertLine(headerLine, headerX, width, header.SeparatorHeight, scale);
+            AssertLine(headerLine, headerX, 0, width, header.SeparatorHeight, scale);
         }
     });
 
@@ -114,10 +115,10 @@ public sealed class SeparatorHairlineQuickWinTests
 
     private static Color LineColor(Control control) => Assert.IsAssignableFrom<ISolidColorBrush>(DrawnLine(control).Brush).Color;
 
-    private static void AssertLine(Rect line, double x, double width, double height, double scale)
+    private static void AssertLine(Rect line, double x, double y, double width, double height, double scale)
     {
         Assert.Equal(x, line.X, 5);
-        Assert.Equal(0, line.Y, 5);
+        Assert.Equal(y, line.Y, 5);
         Assert.Equal(width, line.Width, 5);
         Assert.Equal(height, line.Height, 5);
         Assert.Equal(1, line.Width * scale, 5);

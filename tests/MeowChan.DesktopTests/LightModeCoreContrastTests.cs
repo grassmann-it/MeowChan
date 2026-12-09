@@ -9,7 +9,7 @@ namespace MeowChan.DesktopTests;
 /// <summary>
 /// r36-lightmode-core: WCAG AA/AAA contrast and general theming verification across Light, Dark,
 /// fixed presets (Sepia, ClassicDark, ClassicLight), all six Theme Studio accent presets, and OS High Contrast.
-/// Pure data & plain ResourceDictionaries — no Avalonia Application required.
+/// Palette checks use plain ResourceDictionaries on an owned dispatcher where transitions are published.
 /// </summary>
 [Collection("Avalonia global state")]
 public sealed class LightModeCoreContrastTests
@@ -134,7 +134,7 @@ public sealed class LightModeCoreContrastTests
     }
 
     [Fact]
-    public void HighContrastModePublishesWcagAaaPalettesFlattensShadowsAndForcesOpaqueMaterial()
+    public void HighContrastModePublishesWcagAaaPalettesFlattensShadowsAndForcesOpaqueMaterial() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         ThemeRuntimeHost host = NewHost(resources);
@@ -191,10 +191,10 @@ public sealed class LightModeCoreContrastTests
         Assert.False(host.IsHighContrast);
         Assert.Equal(ElevationProfile.Standard, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.Profile);
         Assert.True(Assert.IsType<BoxShadows>(ThemeDictionary(resources, ThemeVariant.Dark)[WorkspaceTokens.ShadowPopup]).Count > 0);
-    }
+    });
 
     [Fact]
-    public void CustomAccentAndPresetPalettesSyncSemanticBrushesElevationTokensAndGlows()
+    public void CustomAccentAndPresetPalettesSyncSemanticBrushesElevationTokensAndGlows() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         ThemeRuntimeHost host = NewHost(resources);
@@ -242,10 +242,10 @@ public sealed class LightModeCoreContrastTests
             Assert.True(ContrastRules.Contrast(ThemePalette.Hex(tertiary), ThemePalette.Hex(panel)) >= 4.5,
                 $"{presetVariant}: synchronized TextRole.Tertiary must stay >= 4.5:1 on Panel.");
         }
-    }
+    });
 
     [Fact]
-    public void HeaderTitleTypographyScalesWithPersonalTextScale()
+    public void HeaderTitleTypographyScalesWithPersonalTextScale() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         ThemeRuntimeHost host = NewHost(resources);
@@ -261,7 +261,7 @@ public sealed class LightModeCoreContrastTests
         Assert.Equal(titleSize, headerTitleSize);
         Assert.Equal(titleLineHeight, headerLineHeight);
         Assert.True(headerTitleSize > 18.0, $"Scaled HeaderTitle should exceed 18 DIP, got {headerTitleSize}.");
-    }
+    });
 
     [Fact]
     public void ClassicDarkVariantIsRecognizedAsDarkForWindowMaterial()

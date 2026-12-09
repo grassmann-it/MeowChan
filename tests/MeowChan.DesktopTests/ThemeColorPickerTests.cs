@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -433,6 +434,8 @@ public sealed class ThemeColorPickerUiTests
                 Control statusSlot = status.GetVisualParent<Control>()!;
                 Button apply = editor.AccentColorApplyButton!;
                 Button cancel = presenter.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AccentColorPickerCancel");
+                ContentPresenter applyFace = Assert.Single(apply.GetVisualDescendants().OfType<ContentPresenter>(),
+                    part => part.Name == "PART_ContentPresenter");
                 ScrollViewer scroll = picker.FindAncestorOfType<ScrollViewer>()!;
 
                 Rect popupBounds = BoundsInWindow(presenter);
@@ -480,6 +483,7 @@ public sealed class ThemeColorPickerUiTests
                     Assert.Equal(hex, picker.HexText.Text);
                     Assert.Equal(blocked, status.IsVisible);
                     Assert.Equal(!blocked, apply.IsEnabled);
+                    Assert.Equal(new Thickness(1), applyFace.BorderThickness);
                     Assert.Equal(hexSize, picker.HexText.DesiredSize);
                     Assert.Equal(componentsSize, picker.ComponentsText.DesiredSize);
                     if (blocked)

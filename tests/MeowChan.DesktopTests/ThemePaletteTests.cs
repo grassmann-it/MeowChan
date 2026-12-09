@@ -50,17 +50,25 @@ public sealed class ThemePaletteTests
     }
 
     [Fact]
-    public void OnlyTheLightScrollThumbHoverHasAPinnedValue()
+    public void BaseToolbarFillsAndTheLightScrollThumbHoverHaveReviewedPinnedValues()
     {
-        Assert.Empty(ThemePalette.Build(Base(ThemeTokenTheme.Dark)).Pinned);
+        const string toolbar = "Workspace.ToolbarToggleSurface";
+        const string scrollHover = "ScrollBarThumbPointeroverForeground";
+        ThemePalette dark = ThemePalette.Build(Base(ThemeTokenTheme.Dark));
+        Assert.Equal(toolbar, Assert.Single(dark.Pinned));
+        Assert.Equal("#2D3549", ThemePalette.Hex(dark.Colors[toolbar]));
 
         ThemePaletteBase light = Base(ThemeTokenTheme.Light);
         ThemePalette palette = ThemePalette.Build(light);
-        string key = Assert.Single(palette.Pinned);
-        Assert.Equal("ScrollBarThumbPointeroverForeground", key);
+        Assert.Equal(new[] { scrollHover, toolbar }, palette.Pinned.OrderBy(key => key, StringComparer.Ordinal));
+        Assert.Equal("#7D7367", ThemePalette.Hex(palette.Colors[toolbar]));
         ThemeVariationRule rule = ThemePalette.Rules(ThemeTokenTheme.Light)[ThemeTokenVariation.ScrollBarHover];
         Assert.Equal("#5B5346", ThemePalette.Hex(rule.Derive(seed => light.Colors[seed])));
-        Assert.Equal(light.Colors[key], palette.Colors[key]);
+        Assert.Equal(light.Colors[scrollHover], palette.Colors[scrollHover]);
+
+        foreach (ThemePalette basePalette in new[] { dark, palette })
+            Assert.True(ContrastRules.Contrast(ThemePalette.Hex(basePalette.Colors["Workspace.ToolbarToggleForeground"]),
+                ThemePalette.Hex(basePalette.Colors[toolbar])) >= 4.5);
     }
 
     [Theory, InlineData("Dark"), InlineData("Light")]
@@ -118,18 +126,29 @@ public sealed class ThemePaletteTests
     {
         Color outline = Color.Parse("#8090A0");
         ThemePalette dark = ThemePalette.Build(Base(ThemeTokenTheme.Dark), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
-        Assert.Empty(dark.Pinned);
+        Assert.Equal("Workspace.ToolbarToggleSurface", Assert.Single(dark.Pinned));
         // The disabled outline rounds the midpoint between #8090A0 and #212125 away from zero.
         Assert.Equal("#515963", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
         Assert.Equal(outline, dark.Colors["TextBoxDefaultBorderBrush"]);
 
         ThemePalette light = ThemePalette.Build(Base(ThemeTokenTheme.Light), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
-        Assert.Empty(light.Pinned);
+        Assert.Equal("Workspace.ToolbarToggleSurface", Assert.Single(light.Pinned));
         Assert.Equal("#667380", ThemePalette.Hex(light.Colors["ScrollBarThumbPointeroverForeground"]));
         Assert.Equal(outline, light.Colors["ScrollBarThumbForeground"]);
         // The pinned value never depended on Muted: overriding Muted alone keeps it.
         ThemePalette muted = ThemePalette.Build(Base(ThemeTokenTheme.Light), new Dictionary<string, Color> { ["Workspace.Muted"] = outline });
         Assert.Equal(Base(ThemeTokenTheme.Light).Colors["ScrollBarThumbPointeroverForeground"], muted.Colors["ScrollBarThumbPointeroverForeground"]);
+
+        const string toolbar = "Workspace.ToolbarToggleSurface";
+        foreach (ThemeTokenTheme theme in new[] { ThemeTokenTheme.Dark, ThemeTokenTheme.Light })
+        {
+            ThemePalette recolored = ThemePalette.Build(Base(theme), new Dictionary<string, Color> { ["Workspace.AccentSurface"] = Colors.White });
+            ThemeVariationRule rule = ThemePalette.Rules(theme)[ThemeTokenVariation.ToolbarToggleSurface];
+            Assert.DoesNotContain(toolbar, recolored.Pinned);
+            Assert.Equal(rule.Derive(seed => recolored.Colors[seed]), recolored.Colors[toolbar]);
+            Assert.True(ContrastRules.Contrast(ThemePalette.Hex(recolored.Colors["Workspace.ToolbarToggleForeground"]),
+                ThemePalette.Hex(recolored.Colors[toolbar])) >= 4.5);
+        }
     }
 
     [Theory, InlineData("Dark"), InlineData("Light")]
