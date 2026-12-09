@@ -4616,6 +4616,8 @@
     "archive.cleanup.status.canceling": "正在取消…",
     "archive.threadFavorite.remove": "移除串收藏",
     "archive.threadFavorite.add": "收藏串",
+    "archive.threadFavorite.title.add": "将串加入收藏",
+    "archive.threadFavorite.title.remove": "从收藏中移除串",
     "archive.threadFavorite.hint": "此配置文件中的本地串标记；与媒体收藏无关。",
     "archive.threadFavorite.loadError": "无法加载串收藏。请刷新归档以重试。\n详情：{0}",
     "archive.threadFavorite.saveError": "无法保存串收藏（{0} /{1}/ {2}）。\n详情：{3}",

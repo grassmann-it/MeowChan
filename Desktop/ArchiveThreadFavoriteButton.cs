@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -17,7 +16,7 @@ public sealed class ArchiveThreadFavoriteButton : Button
     protected override Type StyleKeyOverride => typeof(Button);
     private FavoriteStar.MountedMark? _mountedHeart;
     private IconLabel? _toolbarLabel;
-    private ArchiveThreadRow? _row;
+    private ThreadFavoriteAction? _action;
     private bool _attached;
     private readonly Action _shortcutRefresh;
 
@@ -32,42 +31,53 @@ public sealed class ArchiveThreadFavoriteButton : Button
         Padding = new Thickness(4);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
-        DataContextChanged += (_, _) => SetRow();
+        DataContextChanged += (_, _) => BindAction();
         AttachedToVisualTree += (_, _) =>
         {
             _attached = true;
             if (this.FindAncestorOfType<MountedListBox>() != null)
                 Content = (_mountedHeart ??= new()).View;
-            SetRow();
+            BindAction();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             _attached = false;
-            if (_row != null) _row.PropertyChanged -= OnRowChanged;
+            if (_action != null) _action.Changed -= Refresh;
         };
         Click += async (_, e) =>
         {
             e.Handled = true;
-            ArchiveThreadRow? row = _row;
-            if (row?.CanToggleThreadFavorite != true || row.ToggleThreadFavoriteAsync == null) return;
+            ThreadFavoriteAction? action = _action;
+            if (action?.Available != true || action.ToggleAsync is not { } toggle) return;
             bool restoreFocus = IsFocused;
-            await row.ToggleThreadFavoriteAsync();
-            if (restoreFocus && _attached && IsEffectivelyVisible && IsEnabled && ReferenceEquals(DataContext, row)) Focus();
+            await toggle();
+            if (restoreFocus && _attached && IsEffectivelyVisible && IsEnabled && ReferenceEquals(_action, action)) Focus();
         };
         Refresh();
     }
 
-    private void SetRow()
+    private void BindAction()
     {
-        if (_row != null) _row.PropertyChanged -= OnRowChanged;
-        _row = DataContext as ArchiveThreadRow;
-        if (_attached && _row != null) _row.PropertyChanged += OnRowChanged;
+        if (_action != null) _action.Changed -= Refresh;
+        _action = (DataContext as ArchiveThreadRow)?.FavoriteAction ?? DataContext as ThreadFavoriteAction;
+        if (_attached && _action != null) _action.Changed += Refresh;
         Refresh();
     }
 
-    private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
+    public bool UseTitlePresentation
     {
-        if (e.PropertyName is null or "" or nameof(ArchiveThreadRow.ThreadFavorite)) Refresh();
+        get;
+        set
+        {
+            field = value;
+            if (value)
+            {
+                Width = MinWidth = Height = MinHeight = 24;
+                Padding = new Thickness(0);
+                Focusable = IsTabStop = true;
+            }
+            Refresh();
+        }
     }
 
     private void RefreshForShortcuts()
@@ -88,26 +98,27 @@ public sealed class ArchiveThreadFavoriteButton : Button
 
     private void Refresh()
     {
-        bool marked = _row?.ThreadFavorite == true;
-        IsEnabled = _row?.CanToggleThreadFavorite == true;
+        bool marked = _action?.Marked == true;
+        IsEnabled = _action?.Available == true;
         // Dim the outline heart while its state is loading.
-        bool loading = _row?.ThreadFavorite == null;
+        bool loading = _action?.Marked == null;
         if (_mountedHeart is { } mounted) mounted.Show(marked, loading);
         else
         {
             if (FavoriteStar.MarkOf(Content) != marked) Content = FavoriteStar.Create(marked);
             if (Content is Border heart) heart.Opacity = loading ? 0.5 : 1;
         }
-        string label = ThreadFavoriteText.Action(marked);
+        string label = UseTitlePresentation ? ThreadFavoriteText.TitleAction(marked) : ThreadFavoriteText.Action(marked);
         if (_toolbarLabel != null) _toolbarLabel.Text = label;
-        string description = loading && _row?.ThreadFavoriteError == null && _row != null
-            ? Texts.T("archive.threadFavorite.loading") : ThreadFavoriteText.Hint(marked);
+        string description = loading && _action is { Error: null }
+            ? Texts.T("archive.threadFavorite.loading")
+            : UseTitlePresentation ? label : ThreadFavoriteText.Hint(marked);
         ToolTip.SetShowOnDisabled(this, true);
-        if (CommandCatalog.ShortcutTooltipDisplay("thread.favorite-toggle") is string shortcut)
+        if (!UseTitlePresentation && CommandCatalog.ShortcutTooltipDisplay("thread.favorite-toggle") is string shortcut)
             description += " · " + shortcut;
-        if (_row?.ThreadFavoriteError is string error) description += "\n" + error;
+        if (_action?.Error is string error) description += "\n" + error;
         ToolTip.SetTip(this, description);
-        AutomationProperties.SetName(this, label + (_row?.ThreadFavoriteError is string problem ? ": " + problem : ""));
+        AutomationProperties.SetName(this, label + (_action?.Error is string problem ? ": " + problem : ""));
         AutomationProperties.SetHelpText(this, description);
     }
 }

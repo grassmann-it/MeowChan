@@ -4610,6 +4610,8 @@
     "archive.cleanup.status.canceling": "Ruší se…",
     "archive.threadFavorite.remove": "Odebrat vlákno z oblíbených",
     "archive.threadFavorite.add": "Přidat vlákno do oblíbených",
+    "archive.threadFavorite.title.add": "Přidat vlákno do oblíbených",
+    "archive.threadFavorite.title.remove": "Odebrat vlákno z oblíbených",
     "archive.threadFavorite.hint": "Místní označení vlákna v tomto profilu; nezávislé na oblíbených médiích.",
     "archive.threadFavorite.loadError": "Oblíbená vlákna se nepodařilo načíst. Pro nový pokus obnovte archiv.\nPodrobnosti: {0}",
     "archive.threadFavorite.saveError": "Oblíbené vlákno se nepodařilo uložit ({0} /{1}/ {2}).\nPodrobnosti: {3}",

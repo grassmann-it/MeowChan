@@ -847,6 +847,7 @@ public partial class ArchivePage : UserControl
         UpdateArchiveSelectHint();
         ArchiveContentTabs.IsVisible = _thread != null;
         ArchiveReaderTitle.Text = _thread?.DisplayTitle ?? string.Empty;
+        UpdateReaderThreadFavorite();
         DateTimeOffset now = DateTimeOffset.Now;
         ReaderPostProjection? projection = _thread != null ? ResolveProjection(out _) : null;
         ValidateReaderReference();

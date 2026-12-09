@@ -96,6 +96,8 @@ internal static class InlineTextCatalog
         ("archive.cleanup.status.canceling", "Canceling…", "Wird abgebrochen…"),
         ("archive.threadFavorite.remove", "Remove thread favorite", "Threadfavorit entfernen"),
         ("archive.threadFavorite.add", "Favorite thread", "Thread als Favorit markieren"),
+        ("archive.threadFavorite.title.add", "Add thread to favorites", "Thread zu Favoriten hinzufügen"),
+        ("archive.threadFavorite.title.remove", "Remove thread from favorites", "Thread aus Favoriten entfernen"),
         ("archive.threadFavorite.hint", "Local thread mark in this profile; independent of media favorites.", "Lokale Threadmarkierung in diesem Profil; unabhängig von Medienfavoriten."),
         ("archive.threadFavorite.loadError", "Thread favorites could not be loaded. Refresh the archive to retry.\nDetails: {0}", "Threadfavoriten konnten nicht geladen werden. Zum Wiederholen das Archiv aktualisieren.\nDetails: {0}"),
         ("archive.threadFavorite.saveError", "Could not save the thread favorite ({0} /{1}/ {2}).\nDetails: {3}", "Threadfavorit konnte nicht gespeichert werden ({0} /{1}/ {2}).\nDetails: {3}"),

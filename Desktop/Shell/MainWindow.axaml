@@ -734,9 +734,14 @@
                                                    MaxWidth="112" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                    Height="{DynamicResource Workspace.LineHeight.Small}" VerticalAlignment="Center"
                                                    AutomationProperties.HelpText="{Binding #InspectorInfoBoard.Text}" />
-                                        <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="NoWrap" MaxLines="1"
-                                                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                             LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
+                                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
+                                            <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="NoWrap" MaxLines="1"
+                                                                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                                 LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
+                                            <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite" Grid.Column="1"
+                                                        AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
+                                                        IsVisible="False" Margin="4,0,0,0" />
+                                        </Grid>
                                     </DockPanel>
                                     <TextBlock x:Name="InspectorInfoBoard" Classes="localized" Tag="detail.infoBoardSource" IsVisible="False" />
                                     <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />

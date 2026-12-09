@@ -384,6 +384,9 @@
                             <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
                                 <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center"
                                                            MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Subtitle.LineHeight}" />
+                                <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveReaderTitleFavorite"
+                                            AutomationProperties.AutomationId="ArchiveReaderTitleFavorite" UseTitlePresentation="True"
+                                            IsVisible="False" Margin="4,0,0,0" />
                                 <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
                                     <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
                                                Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"

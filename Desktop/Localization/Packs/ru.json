@@ -4851,6 +4851,8 @@
     "archive.cleanup.status.canceling": "Отмена…",
     "archive.threadFavorite.remove": "Убрать тред из избранного",
     "archive.threadFavorite.add": "Добавить тред в избранное",
+    "archive.threadFavorite.title.add": "Добавить тред в избранное",
+    "archive.threadFavorite.title.remove": "Убрать тред из избранного",
     "archive.threadFavorite.hint": "Локальная отметка треда в этом профиле; не связана с избранными медиафайлами.",
     "archive.threadFavorite.loadError": "Не удалось загрузить избранные треды. Обновите архив, чтобы повторить попытку.\nПодробности: {0}",
     "archive.threadFavorite.saveError": "Не удалось сохранить избранный тред ({0} /{1}/ {2}).\nПодробности: {3}",
