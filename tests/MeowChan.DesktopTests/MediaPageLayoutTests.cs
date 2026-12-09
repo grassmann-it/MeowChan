@@ -91,8 +91,10 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Equal(333, (MediaPageLayout.Standard with { TagListWidth = 333 }).Normalized().TagListWidth);
         MediaPageLayout broken = MediaPageLayout.Standard with { TagListSide = (MediaTagListSide)9, TileSize = (MediaTileSize)7, Caption = (MediaTileCaption)255, TileGap = 999 };
         MediaPageLayout fixedUp = broken.Normalized();
-        Assert.Equal((MediaTagListSide.Left, MediaTileSize.Medium, MediaTileCaption.Default, Config.MediaTileGapMaximum),
+        Assert.Equal((MediaTagListSide.Left, MediaTileSize.Medium, MediaTileCaption.All, Config.MediaTileGapMaximum),
             (fixedUp.TagListSide, fixedUp.TileSize, fixedUp.Caption, fixedUp.TileGap));
+        Assert.Equal(MediaTileCaption.Name,
+            (MediaPageLayout.Standard with { Caption = (MediaTileCaption)128 | MediaTileCaption.Name }).Normalized().Caption);
         Assert.Equal(Config.MediaTileGapMinimum, (MediaPageLayout.Standard with { TileGap = -1 }).Normalized().TileGap);
     }
 
@@ -165,7 +167,10 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Equal(MediaTileCaption.All, MediaPageLayout.Parse("caption=name,tags,queue,source,details", false).Caption);
         // Later entries of a key win; keys and values ignore case.
         Assert.Equal(MediaTileSize.Small, MediaPageLayout.Parse("SIZE=l;size=S", false).TileSize);
-        Assert.Equal(Config.MediaTileGapMinimum, MediaPageLayout.Parse("gap=-4", false).TileGap);
+        Assert.Equal(Config.MediaTileGapMinimum, MediaPageLayout.Parse("gap=0", false).TileGap);
+        MediaPageLayout negativeGap = MediaPageLayout.Parse("gap=-4;size=l", false);
+        Assert.Equal(Config.MediaTileGapDefault, negativeGap.TileGap);
+        Assert.Equal(MediaTileSize.Large, negativeGap.TileSize);
         Assert.Equal(Config.MediaTileGapMaximum, MediaPageLayout.Parse("gap=999", false).TileGap);
         Assert.Equal(12, MediaPageLayout.Parse("gap=12", false).TileGap);
     }
@@ -528,7 +533,8 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Contains("ItemsSource = LayoutMenuItems()", layout);
         // The flyout keeps the keyboard behaviour of a menu: Escape closes (handled), the arrows move, the focus returns to the button.
         Assert.Contains("if (_layoutPanel.HandleMenuKey(e)) e.Handled = true;", layout);
-        Assert.Contains("_layoutButton.Focus(_layoutMenuKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer);", layout);
+        Assert.Contains("_layoutMenuKeyboard = WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.ForTransfer(_layoutButton));", layout);
+        Assert.Contains("_layoutButton.Focus(_layoutMenuKeyboard && WorkspaceFocusInput.Current != NavigationMethod.Pointer\n                ? NavigationMethod.Tab : NavigationMethod.Pointer);", layout);
         Assert.Contains("_layoutPanel.CloseRequested += () => _layoutFlyout.Hide();", layout);
         Assert.DoesNotContain("BuildItems", layout + page + view + Read("Desktop/Views/Media/MediaLayoutMenu.cs"));
         Assert.DoesNotContain("Compose(", Read("Desktop/Views/Media/MediaLayoutMenu.cs"));

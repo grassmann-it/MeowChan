@@ -333,9 +333,11 @@ public sealed class InteractionAuditTests
     public void OpenActionsOfClicksDoubleClicksKeysAndMenusNeverFireAndForgetAnUnobservedTask()
     {
         string archive = Read("Desktop/Views/Archive/ArchivePage.axaml.cs");
-        // The crash: OpenPreview is an Action, an async lambda there was an async void without a catch.
+        // The crash: OpenPreview and OpenListPreview are Actions; an async lambda there was an async void without a catch.
         Assert.DoesNotContain("OpenPreview = async", archive);
-        Assert.Equal(2, Count(archive, "OpenPreview = () => OpenActions.Start("));
+        Assert.DoesNotContain("OpenListPreview = async", archive);
+        Assert.Equal(1, Count(archive, "OpenPreview = () => OpenActions.Start("));
+        Assert.Equal(1, Count(archive, "OpenListPreview = origin => OpenActions.Start("));
         string gallery = Read("Desktop/Views/Archive/ArchivePage.Gallery.cs");
         Assert.DoesNotContain("        await LoadThreadAsync(row.Summary.Id);", gallery);
         Assert.Equal(2, Count(gallery, "await OpenActions.RunAsync(() => OpenAssetGalleryAsync(row, e.Source as Control), \"archive.media.open\");"));

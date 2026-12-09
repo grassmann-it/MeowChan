@@ -259,8 +259,12 @@ public sealed class ReaderEntryTests
     {
         BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         Type entry = typeof(ArchivePage).GetNestedType("ReaderHistoryEntry", BindingFlags.NonPublic)!;
+        Type anchor = typeof(ArchivePage).GetNestedType("ReaderAnchor", BindingFlags.NonPublic)!;
+        Type repliesType = typeof(ArchivePage).GetNestedType("InlineRepliesSnapshot", BindingFlags.NonPublic)!;
         object replies = typeof(ArchivePage).GetMethod("CaptureInlineReplyState", flags)!.Invoke(page, null)!;
-        object created = Activator.CreateInstance(entry, view, null, replies)!;
+        ConstructorInfo ctor = entry.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+            [typeof(ResourceId), anchor, typeof(ArchivedThreadView), repliesType, typeof(long)], null)!;
+        object created = ctor.Invoke([view.Summary.Id, null, view, replies, 0L]);
         object history = typeof(ArchivePage).GetField("_history", flags)!.GetValue(page)!;
         history.GetType().GetMethod("AddLast", [entry])!.Invoke(history, [created]);
     }

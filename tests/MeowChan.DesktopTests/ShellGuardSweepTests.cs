@@ -55,14 +55,18 @@ public sealed class ShellGuardSweepTests
             timer.Interval = TimeSpan.FromMinutes(1);
             Assert.True(await page.InlineVideo.PlayAsync(owner, () => player));
             Assert.True(player.IsPlaying);
+            Assert.Equal(1, page.InlineVideo.LiveCount);
 
             Click(window.FindControl<Button>("DownloadsNavigationButton")!);
+            await page.InlineVideo.WhenReleasedAsync();
 
             Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
             Assert.False(timer.IsEnabled);
-            Assert.Equal(1, player.Pauses);
+            Assert.False(sidebar.CanAutoplay);
+            Assert.Equal(1, player.Disposals);
             Assert.False(player.IsPlaying);
-            Assert.Equal(1, page.InlineVideo.LiveCount);
+            Assert.Equal(0, page.InlineVideo.LiveCount);
+            Assert.Equal(1L, page.InlineVideo.Released);
         });
 
     // ---- F7: an abandoned row frame asks for the next one ----
@@ -279,11 +283,11 @@ public sealed class ShellGuardSweepTests
     private sealed class RecordingPlayer : IReaderInlineVideoPlayer
     {
         public bool IsPlaying { get; private set; }
-        internal int Pauses { get; private set; }
+        internal int Disposals { get; private set; }
         public Task StartAsync() => PlayAsync();
         public Task PlayAsync() { IsPlaying = true; return Task.CompletedTask; }
-        public Task PauseAsync() { Pauses++; IsPlaying = false; return Task.CompletedTask; }
-        public ValueTask DisposeAsync() { IsPlaying = false; return ValueTask.CompletedTask; }
+        public Task PauseAsync() { IsPlaying = false; return Task.CompletedTask; }
+        public ValueTask DisposeAsync() { Disposals++; IsPlaying = false; return ValueTask.CompletedTask; }
     }
 
     // ---- F9: stale plugin worker workspaces ----
@@ -350,7 +354,7 @@ public sealed class ShellGuardSweepTests
     public void TheSweepRunsOnceBeforeTheFirstWorkerOfTheSession()
     {
         string session = Source("Desktop/PluginSession.cs");
-        string probe = session[session.IndexOf("private async Task<StartupProbe> ProbeAsync(CancellationToken token)", StringComparison.Ordinal)..];
+        string probe = session[session.IndexOf("private async Task<StartupProbe> ProbeAsync(CancellationToken token, DesktopStartup? startup = null)", StringComparison.Ordinal)..];
         probe = probe[..probe.IndexOf("private async Task<StartupProbe> ProbeCoreAsync", StringComparison.Ordinal)];
         int sweep = probe.IndexOf("PluginWorkerWorkspaceSweep.Sweep(_workerWorkspaceRoot", StringComparison.Ordinal);
         Assert.True(sweep >= 0);
