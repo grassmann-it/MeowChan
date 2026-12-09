@@ -62,6 +62,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
     private BooruGalleryDockView _view;
     private int _current = -1;
     private string? _focusedPost;
+    private (HitCell Cell, Key Key)? _heldReveal;
     private bool _expanded;
     private bool _disposed;
     private int _pendingReveal = -1, _decodeEdge;
@@ -72,6 +73,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
 
     internal Func<BooruPostView, BooruPreviewTreatment>? Treatment { get; set; }
     internal Func<BooruPostView, bool>? AllowsMedia { get; set; }
+    internal BooruPreviewRevealScope? RevealScope { get; set; }
     internal Func<string, bool>? IsSelected { get; set; }
     internal Action<string>? ActivatePost { get; set; }
     internal Action<string>? ToggleSelection { get; set; }
@@ -141,8 +143,18 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         _tiles.Click += (_, _) => ChooseView(BooruGalleryDockView.Tiles);
         _list.Click += (_, _) => ChooseView(BooruGalleryDockView.List);
         _panel.KeyDown += OnHitsKeyDown;
+        _panel.KeyUp += (_, e) =>
+        {
+            if (_heldReveal is not { } held || held.Key != e.Key) return;
+            EndKeyboardReveal();
+            e.Handled = true;
+        };
         _panel.GotFocus += (_, _) => UpdateHighlights();
-        _panel.LostFocus += (_, _) => UpdateHighlights();
+        _panel.LostFocus += (_, _) =>
+        {
+            EndKeyboardReveal();
+            UpdateHighlights();
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || ShortcutService.IsCapturing) return;
@@ -279,7 +291,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             foreach (var (index, cell) in _realized)
             {
                 if (index >= _rows.Length || cell.PostId != _rows[index].Post.PostId) continue;
-                Bind(cell, index);
+                Bind(cell, index, view.ResultRevision);
             }
             UpdateHighlights();
             if (changedPreview) _panel.InvalidateMeasure();
@@ -323,6 +335,12 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         _panel.InvalidateMeasure();
     }
 
+    internal void ResetPreviewReveal()
+    {
+        foreach (HitCell cell in _realized.Values)
+            cell.Preview.SetTreatment(cell.Preview.Treatment, resetReveal: true);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -358,9 +376,25 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
 
     private HitCell? FocusedCell() => _realized.GetValueOrDefault(Math.Max(0, IndexOf(_focusedPost)));
 
+    private void EndKeyboardReveal()
+    {
+        _heldReveal?.Cell.Preview.EndKeyboardReveal();
+        _heldReveal = null;
+    }
+
     private void OnHitsKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || _rows.IsEmpty || !ReferenceEquals(e.Source, _panel)) return;
+        if (_heldReveal?.Key == e.Key)
+        {
+            e.Handled = true;
+            return;
+        }
+        if (_heldReveal is null && FocusedCell() is { } cell && cell.Preview.TryRevealKeyDown(e))
+        {
+            _heldReveal = (cell, e.Key);
+            return;
+        }
         int index = Math.Max(0, IndexOf(_focusedPost));
         if (ShortcutService.Current.Matches(e, CommandCatalog.BooruSelectResult, "booru"))
         {
@@ -401,6 +435,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
 
     private void UpdateHighlights()
     {
+        if (_heldReveal is { } held && held.Cell != FocusedCell()) held.Cell.Preview.EndKeyboardReveal();
         foreach (var (index, cell) in _realized)
             cell.Highlight(index == _current, _panel.IsFocused && cell.PostId == _focusedPost);
     }
@@ -431,7 +466,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
 
     private void Realize(BooruGalleryHitsDockPlan plan, double offset, double viewport)
     {
-        if (!_expanded || !SurfaceAvailable || _scaleOwner == null) return;
+        if (!_expanded || !SurfaceAvailable || _scaleOwner == null || _revision is not { } revision) return;
         double scale = _scaleOwner?.RenderScaling ?? 1;
         double picture = _view == BooruGalleryDockView.List ? BooruGalleryHitsDockPlan.ListPicture : plan.CellWidth;
         int edge = Math.Clamp((int)Math.Ceiling(picture * scale), 1, BooruGalleryHitsDockPlan.MaximumDecodeEdge);
@@ -462,7 +497,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             if (!_realized.TryGetValue(index, out HitCell? cell))
             {
                 cell = _pool.TryPop(out HitCell? reused) ? reused : new HitCell(this, _view);
-                Bind(cell, index);
+                Bind(cell, index, revision);
                 _realized.Add(index, cell);
                 _panel.Children.Add(cell);
             }
@@ -473,11 +508,11 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         QueueReveal();
     }
 
-    private void Bind(HitCell cell, int index)
+    private void Bind(HitCell cell, int index, BooruResultRevision revision)
     {
         BooruPostView post = _rows[index].Post;
         BooruPreviewTreatment treatment = PreviewTreatment(post);
-        cell.Bind(post, treatment, IsSelected?.Invoke(post.PostId) == true);
+        cell.Bind(revision, post, treatment, IsSelected?.Invoke(post.PostId) == true);
         AutomationProperties.SetPositionInSet(cell, index + 1);
         AutomationProperties.SetSizeOfSet(cell, _rows.Length);
         cell.Highlight(index == _current, _panel.IsFocused && post.PostId == _focusedPost);
@@ -597,23 +632,27 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             ClipToBounds = true;
             Classes.Add("booru-hit-cell");
             AutomationProperties.SetControlTypeOverride(this, AutomationControlType.ListItem);
-            _preview = new(_image, canReveal: () => false, hint: BooruPreviewHint.Badge) { IsHitTestVisible = false };
             Border picture = new()
             {
                 ClipToBounds = true,
-                [!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder"),
-                Child = new Panel
+                [!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder")
+            };
+            _preview = new(_image, () => _post is { } post && owner.PreviewTreatment(post) != BooruPreviewTreatment.Hide,
+                shortcutContext: CommandCatalog.BooruInlineGallery, hint: BooruPreviewHint.Badge, pointerHost: picture)
+            {
+                IsHitTestVisible = false, RevealScope = owner.RevealScope
+            };
+            picture.Child = new Panel
+            {
+                Children =
                 {
-                    Children =
+                    new Border
                     {
-                        new Border
-                        {
-                            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                            [!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon"),
-                            Child = CommandBindings.IconFromKey("image", 18, deferMask: true)
-                        },
-                        _preview
-                    }
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                        [!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon"),
+                        Child = CommandBindings.IconFromKey("image", 18, deferMask: true)
+                    },
+                    _preview
                 }
             };
             _current = new() { IsHitTestVisible = false, Opacity = 0 };
@@ -698,15 +737,16 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         private string? _language, _title;
         private bool _isCurrent, _isFocused;
         internal BooruPreviewTreatment Treatment => _preview.Treatment;
+        internal BooruPreviewPresentation Preview => _preview;
 
-        internal void Bind(BooruPostView post, BooruPreviewTreatment treatment, bool selected)
+        internal void Bind(BooruResultRevision revision, BooruPostView post, BooruPreviewTreatment treatment, bool selected)
         {
-            _preview.SetTreatment(treatment);
-            _preview.Focusable = _preview.IsTabStop = false;
+            bool postChanged = !ReferenceEquals(post, _post);
+            _post = post;
+            _preview.SetResultTreatment(revision, post.Identity, treatment, resetReveal: postChanged);
             _selected.Opacity = selected ? 1 : 0;
             AutomationProperties.SetHelpText(this, selected ? Texts.T("media.tile.selected") : _preview.HintText);
-            if (ReferenceEquals(post, _post) && _language == Texts.Language) return;
-            _post = post;
+            if (!postChanged && _language == Texts.Language) return;
             _language = Texts.Language;
             PostId = post.PostId;
             AutomationProperties.SetAutomationId(this, "BooruGalleryHit:" + PostId);

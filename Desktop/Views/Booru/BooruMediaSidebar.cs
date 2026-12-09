@@ -173,6 +173,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };
     internal Control PreviewContextAnchor => _previewInteraction;
+    internal BooruPreviewRevealScope? RevealScope { set => _presentation.RevealScope = value; }
     internal bool TagsOpen => TagsHeader.IsChecked == true;
     private int _infoMaximumShare = Config.MediaSidebarInfoMaximumShareDefault;
 
@@ -388,7 +389,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _row = row;
         _provider = provider;
         _saved = saved;
-        _presentation.SetTreatment(TreatmentFor(row.Post));
+        _presentation.SetResultTreatment(target.Revision, row.Post.Identity, TreatmentFor(row.Post));
         bool canPlay = _playback is not null && row.Post.Playback is not null;
         OpenGallery.HorizontalAlignment = canPlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         OpenGallery.VerticalAlignment = canPlay ? VerticalAlignment.Top : VerticalAlignment.Stretch;
@@ -878,6 +879,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal void ReleaseHiddenPicture()
     {
         if (_disposed || _target is null) return;
+        _presentation.SetTreatment(_presentation.Treatment, resetReveal: true);
         _playback?.Slot.Present(null, false);
         BooruPreviewWork.Cancel(ref _previewDecode);
         PreviewReady = Task.CompletedTask;

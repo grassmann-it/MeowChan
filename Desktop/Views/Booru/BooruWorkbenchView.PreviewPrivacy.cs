@@ -16,6 +16,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed partial class BooruWorkbenchView
 {
     private const string PreviewPrivacyCommand = "booru.preview-privacy";
+    private readonly BooruPreviewRevealScope _previewReveals = new();
     private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat", "toolbar-toggle", "booru-preview-privacy" } };
     private readonly TextBlock _previewPrivacyHint = new()
     {
@@ -26,6 +27,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void InitializePreviewPrivacy()
     {
+        _gallery.Presentation.RevealScope = _previewReveals;
         _previewContent = _model.Services.Content;
         if (_previewContent is { } content)
         {
@@ -129,6 +131,7 @@ internal sealed partial class BooruWorkbenchView
             preview.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
             WithdrawResultPreview(preview);
         }
+        _galleryHitsDock.ResetPreviewReveal();
         _gallery.RefreshPreviewTreatment();
         _mediaSidebar.RefreshPreviewTreatment();
         _galleryPreviewTarget = _sidebarPreviewTarget = null;

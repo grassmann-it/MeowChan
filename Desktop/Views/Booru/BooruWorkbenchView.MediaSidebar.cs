@@ -107,6 +107,7 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.Margin = default;
         Grid.SetRow(_galleryHitsDock, 2);
         _mediaSidebarColumn.Children.AddRange([_mediaSidebar, _galleryHitsDock]);
+        _mediaSidebar.RevealScope = _galleryHitsDock.RevealScope = _previewReveals;
         DeferredLayoutUpdate fitDock = new(() =>
         {
             if (!_closed && _mediaSidebarColumn.IsAttachedToVisualTree()) FitGalleryDock();

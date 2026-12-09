@@ -1548,7 +1548,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         finally { _applying = false; }
     }
 
-    private Border CreatePreview(BooruResultRowView row, double size, int decodeEdge, Stretch? tileStretch = null)
+    private Border CreatePreview(BooruResultRevision revision, BooruResultRowView row, double size, int decodeEdge,
+        Stretch? tileStretch = null)
     {
         Border frame = new()
         {
@@ -1577,12 +1578,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // booru-design-final 3.4: a masked tile or row shows only the eye badge; its sentence is the tooltip and the name.
         BooruPreviewPresentation presentation = new(image, () =>
             _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current.Row is { } bound
-            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge);
+            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge)
+        {
+            RevealScope = _previewReveals
+        };
         TileLoadingSkeleton skeleton = new();
         Panel placeholderHost = new() { Children = { skeleton, placeholder } };
         ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder,
             new ThumbnailTarget(decodeEdge, tileStretch == Stretch.UniformToFill));
-        preview.SetTreatment(PreviewTreatment(row.Post));
+        presentation.SetResultTreatment(revision, row.Post.Identity, PreviewTreatment(row.Post));
         _resultPreviews.Add(row.Post.Identity, preview);
         ThumbnailViewport.Track(frame, visible =>
         {

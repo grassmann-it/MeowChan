@@ -668,6 +668,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void ReleaseHiddenPictures()
     {
         if (_disposed) return;
+        _presentation.SetTreatment(_presentation.Treatment, resetReveal: true);
         _playback?.Slot.Present(null, false);
         BooruPreviewWork.Cancel(ref _previewDecode);
         if (_sample.State == BooruGallerySampleState.Shown)
@@ -813,9 +814,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Render(row);
     }
 
-    private void ApplyPreviewTreatment(BooruResultRowView row, bool resetReveal = false) =>
-        _presentation.SetTreatment(AllowsMedia?.Invoke(row.Post) == false ? BooruPreviewTreatment.Hide
-            : Treatment?.Invoke(row.Post) ?? BooruPreviewTreatment.Show, resetReveal);
+    private void ApplyPreviewTreatment(BooruResultRowView row, bool resetReveal = false)
+    {
+        if (_resultView is not { } view) return;
+        _presentation.SetResultTreatment(view.ResultRevision, row.Post.Identity,
+            AllowsMedia?.Invoke(row.Post) == false ? BooruPreviewTreatment.Hide
+                : Treatment?.Invoke(row.Post) ?? BooruPreviewTreatment.Show, resetReveal);
+    }
 
     private void UpdateStageKindVisibility() => _stageKind.IsVisible = _presentation.IsPictureExposed
         && !string.IsNullOrEmpty(((TextBlock)_stageKind.Child!).Text);

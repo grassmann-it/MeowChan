@@ -73,7 +73,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
     internal BooruResultViewerWindow(BooruSearchModel search, BooruResultTarget target, HashSet<string> selected, Action selectionChanged,
         BooruPreviewDecoder? decoder = null, Action<string, BooruResultTarget>? openPost = null, Func<BooruGallerySampleLimits>? sampleSettings = null, Func<BooruPlaybackOptions>? playbackOptions = null,
-        VideoDecodingSession? videoDecoding = null)
+        VideoDecodingSession? videoDecoding = null, BooruPreviewRevealScope? revealScope = null)
     {
         _search = search;
         _sampleSettings = sampleSettings;
@@ -160,7 +160,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _viewer.ExternalPlaybackFailed += _playback.Fail;
         Panel picture = new() { Children = { _viewer, _playback.PlayButton! } };
         _presentation = new(picture, () => Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide,
-            shortcutContext: CommandCatalog.BooruViewer);
+            shortcutContext: CommandCatalog.BooruViewer) { RevealScope = revealScope };
         _presentation.PictureExposureChanged += RefreshPlayback;
         _viewer.LostFocus += (_, _) => _presentation.EndKeyboardReveal();
         Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _presentation, _tags } };
@@ -407,7 +407,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         bool limitsChanged = _appliedLimits.DisplayLimits != limits.DisplayLimits;
         bool wasHidden = _presentation.Treatment == BooruPreviewTreatment.Hide;
         _appliedLimits = limits;
-        _presentation.SetTreatment(PreviewTreatment(row.Post), resetReveal: postChanged || limitsChanged);
+        _presentation.SetResultTreatment(_target.Revision, row.Post.Identity, PreviewTreatment(row.Post),
+            resetReveal: postChanged || limitsChanged);
         bool hidden = _presentation.Treatment == BooruPreviewTreatment.Hide;
         if (hidden) WithdrawPicture();
         else if (postChanged || limitsChanged || wasHidden)
