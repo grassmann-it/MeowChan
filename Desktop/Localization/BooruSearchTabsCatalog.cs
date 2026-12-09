@@ -99,7 +99,7 @@ internal static class BooruSearchTabsCatalog
         ("settings.booru.previewRetries", "Booru preview retries", "Wiederholungen für Booru-Vorschauen"),
         ("settings.booru.previewRetries.hint", "Maximum automatic retries per preview after a temporary failure. Set to 0 to turn off automatic retries.", "Höchstzahl automatischer Wiederholungen je Vorschau nach einem vorübergehenden Fehler. 0 schaltet automatische Wiederholungen aus."),
         ("settings.booru.previewBackoffSeconds", "Booru preview retry delay (seconds)", "Wartezeit vor Booru-Vorschau-Wiederholungen (Sekunden)"),
-        ("settings.booru.previewBackoffSeconds.hint", "Wait before the first retry. After each further temporary failure the delay doubles, up to {0} seconds.", "Wartezeit vor der ersten Wiederholung. Nach jedem weiteren vorübergehenden Fehler verdoppelt sie sich bis auf {0} Sekunden."),
+        ("settings.booru.previewBackoffSeconds.hint", "Wait before the first retry. Each further temporary failure doubles the delay. Maximum delay (seconds): {0}.", "Wartezeit vor der ersten Wiederholung. Jeder weitere vorübergehende Fehler verdoppelt sie. Höchstdauer in Sekunden: {0}."),
         ("settings.limits.booruSavedTabs", "Booru saved search tabs", "Gespeicherte Booru-Such-Tabs"),
         ("settings.limits.booruSavedTabs.hint", "Maximum number of search tabs to save for the next session.", "Höchstzahl der Such-Tabs, die für die nächste Sitzung gespeichert werden."),
         ("settings.limits.booruSavedResultsPerTab", "Booru saved results per tab", "Gespeicherte Booru-Ergebnisse je Tab"),

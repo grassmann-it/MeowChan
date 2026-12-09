@@ -169,28 +169,24 @@ public static class CommandBindings
     /// Otherwise Icon borrows an immutable application-owned bitmap; callers must not dispose it.</summary>
     public static void Apply(NativeMenuItem item, string id, Func<string>? label = null, Func<string?>? shortcut = null, bool applyIcon = true)
     {
-        Observe(item, () => Apply(item, id, label, shortcut, applyIcon));
         var definition = CommandCatalog.Get(id);
+        Observe(item, () => Apply(item, id, label, shortcut, applyIcon));
         string? display = shortcut != null ? shortcut() : CommandCatalog.ShortcutDisplay(id);
         item.Header = (label?.Invoke() ?? CommandCatalog.Label(id)) + (string.IsNullOrEmpty(display) ? "" : "  " + display);
         // Clipboard import is a Downloads shortcut. The native tray action remains
         // explicit and must not register an application-wide paste accelerator.
         item.Gesture = null; // Routed context checks own execution; native accelerators cannot enforce them.
-        if (applyIcon)
-        {
-            FollowNativeIcon(item, id);
-        }
+        if (applyIcon) IconRuntime.FollowNative(item, definition.Icon, IsDarkNativeMenu, commandIcon: true);
+        else IconRuntime.StopFollowingCommandIcon(item);
     }
 
     /// <summary>Applies a shared catalog native menu icon (re-applied on theme/binding refreshes) without replacing the caller's label.</summary>
     internal static void ApplyNativeIcon(NativeMenuItem item, string id)
     {
+        string role = CommandCatalog.Get(id).Icon;
         Observe(item, () => ApplyNativeIcon(item, id));
-        FollowNativeIcon(item, id);
+        IconRuntime.FollowNative(item, role, IsDarkNativeMenu, commandIcon: true);
     }
-
-    private static void FollowNativeIcon(NativeMenuItem item, string id) =>
-        IconRuntime.FollowNative(item, CommandCatalog.Get(id).Icon, IsDarkNativeMenu);
 
     public static void Apply(Button button, string id, Func<string?>? unavailableReason = null,
         bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false, string? keyContext = null, bool opensMenu = false)

@@ -52,6 +52,7 @@ public sealed class WorkspaceToolTipTests
             Button title = fixture.Find<Button>("BrandAboutButton");
             CheckHover(window, footer, tip => Assert.True(tip.Bottom <= Bounds(footer, window).Top - 6));
             CheckHover(window, title, tip => Assert.True(tip.Top >= Bounds(title, window).Bottom + 6));
+            fixture.ShowThreads([DownloadWindowFixture.Thread(1)]);
             CheckHover(window, fixture.Find<Button>("DownloadFilterButton"));
             return Task.CompletedTask;
         }, preparePlatform: TransientPopupPolicy.Install);

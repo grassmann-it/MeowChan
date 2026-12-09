@@ -26,7 +26,7 @@ internal static class MediaTrashCatalog
         ("mediaTrash.keepOriginal", "Keep original", "Original behalten"),
         ("mediaTrash.migrationReadFailed", "Previous trash entries could not be read.", "Frühere Papierkorbeinträge konnten nicht gelesen werden."),
         ("mediaTrash.days", "Permanently delete from trash after (days)", "Aus dem Papierkorb endgültig löschen nach (Tagen)"),
-        ("mediaTrash.daysHint", "Available on Windows. Set 0 to turn off automatic deletion. Default {0}, range {1}–{2} days.", "Unter Windows verfügbar. Mit 0 wird das automatische Löschen ausgeschaltet. Standard {0}, Bereich {1}–{2} Tage."),
+        ("mediaTrash.daysHint", "Available on Windows. Set 0 to turn off automatic deletion. Retention in days: default {0}, range {1}–{2}.", "Unter Windows verfügbar. Mit 0 wird das automatische Löschen ausgeschaltet. Aufbewahrung in Tagen: Standard {0}, Bereich {1}–{2}."),
         ("mediaTrash.gib", "Maximum trash size (GiB)", "Maximale Papierkorbgröße (GiB)"),
         ("mediaTrash.gibHint", "Further moves stop at this limit. Default {0}, range {1}–{2} GiB.", "An dieser Grenze stoppt das Verschieben weiterer Dateien. Standard {0}, Bereich {1}–{2} GiB."),
         ("mediaTrash.threshold", "Trash size warning (%)", "Warnschwelle für Papierkorbgröße (%)"),

@@ -25,7 +25,7 @@ internal static class IconRuntime
     internal const string NativeInkResource = "Workspace.Icon.NativeInk";
     private static readonly object CacheLock = new();
     private static readonly Dictionary<(string Role, uint Tint, int Size), Bitmap> Bitmaps = new();
-    private static readonly ConditionalWeakTable<AvaloniaObject, Action> Presentations = new();
+    private static readonly ConditionalWeakTable<AvaloniaObject, Presentation> Presentations = new();
     private static readonly HashSet<string> BadgeRoles = new(MediaBadgeIcons.Masks, StringComparer.Ordinal);
     private static readonly Dictionary<string, (Color Tint, Bitmap Image)> BadgeBitmaps = new(StringComparer.Ordinal);
     private static Selection? s_selection;
@@ -33,6 +33,7 @@ internal static class IconRuntime
     private static Bitmap? s_empty;
 
     private sealed record Selection(string Profile, Guid Id, string Reference, ThemePackageLimits Limits);
+    private sealed record Presentation(Action Refresh, bool CommandIcon);
 
     internal static IconPack? ActivePack => s_pack;
 
@@ -105,7 +106,7 @@ internal static class IconRuntime
         try
         {
             foreach (var presenter in Presentations.ToArray())
-                presenter.Value();
+                presenter.Value.Refresh();
         }
         finally
         {
@@ -113,21 +114,27 @@ internal static class IconRuntime
         }
     }
 
-    internal static void Follow(AvaloniaObject owner, Action refresh)
+    internal static void Follow(AvaloniaObject owner, Action refresh, bool commandIcon = false)
     {
         Presentations.Remove(owner);
-        Presentations.Add(owner, refresh);
+        Presentations.Add(owner, new Presentation(refresh, commandIcon));
     }
 
-    internal static void FollowNative(NativeMenuItem item, string role, Func<bool> dark)
+    internal static void FollowNative(NativeMenuItem item, string role, Func<bool> dark, bool commandIcon = false)
     {
         void Refresh()
         {
             Bitmap bitmap = Native(role, dark());
             if (!ReferenceEquals(item.Icon, bitmap)) item.Icon = bitmap;
         }
-        Follow(item, Refresh);
+        Follow(item, Refresh, commandIcon);
         Refresh();
+    }
+
+    internal static void StopFollowingCommandIcon(NativeMenuItem item)
+    {
+        if (Presentations.TryGetValue(item, out Presentation? presentation) && presentation.CommandIcon)
+            Presentations.Remove(item);
     }
 
     internal static Bitmap Mask(string key) => GetBitmap(key, default, IconPack.MaskSize);

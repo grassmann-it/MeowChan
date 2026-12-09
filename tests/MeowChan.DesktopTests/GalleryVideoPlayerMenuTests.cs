@@ -246,9 +246,15 @@ public sealed class GalleryVideoPlayerMenuTests
     {
         var chip = Assert.Single(row.GetVisualDescendants().OfType<MenuStateChip>());
         var header = Assert.Single(row.GetVisualDescendants().OfType<ContentPresenter>(), part => part.Name == "PART_HeaderPresenter");
-        Assert.InRange(chip.Bounds.Width, 23, 25);
-        Assert.InRange(chip.TranslatePoint(default, row)!.Value.X, 15, 17);
-        Assert.InRange(header.TranslatePoint(default, row)!.Value.X, 47, 49);
+        var root = Assert.Single(row.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_LayoutRoot");
+        double pixel = 1 / TopLevel.GetTopLevel(row)!.RenderScaling;
+        double left = root.TranslatePoint(default, row)!.Value.X + root.BorderThickness.Left + row.Padding.Left;
+        double chipLeft = chip.TranslatePoint(default, row)!.Value.X;
+        double headerLeft = header.TranslatePoint(default, row)!.Value.X;
+        Assert.Equal(15, row.Padding.Left);
+        Assert.InRange(Math.Abs(chip.Bounds.Width - MenuLayout.ChipColumn), 0, pixel);
+        Assert.InRange(Math.Abs(chipLeft - left), 0, pixel);
+        Assert.InRange(Math.Abs(headerLeft - (chipLeft + chip.Bounds.Width + MenuLayout.ColumnGap)), 0, pixel);
         return chip;
     }
 

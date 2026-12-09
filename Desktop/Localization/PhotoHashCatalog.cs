@@ -20,7 +20,7 @@ internal static class PhotoHashCatalog
         ("phash.status.sourceUnavailable", "This medium is currently unavailable for similarity search.", "Dieses Medium ist für die Ähnlichkeitssuche derzeit nicht verfügbar."),
         ("phash.status.noPoster", "No poster image", "Kein Posterbild"),
         ("phash.status.videoPostersDisabled", "Video poster indexing is turned off in Settings.", "Die Indizierung von Video-Posterbildern ist in den Einstellungen ausgeschaltet."),
-        ("phash.status.videoCoverage", "{0} of {1} videos with a poster image indexed · no poster image: {2}", "{0} von {1} Videos mit Posterbild indiziert · kein Posterbild: {2}"),
+        ("phash.status.videoCoverage", "Videos with a poster image — indexed: {0}/{1} · without a poster image: {2}", "Videos mit Posterbild — indiziert: {0}/{1} · ohne Posterbild: {2}"),
         ("phash.status.indexUnavailable", "The photo similarity index is currently unavailable.", "Der Foto-Ähnlichkeitsindex ist derzeit nicht verfügbar."),
         ("phash.status.withdrawn", "Content rules changed. Displayed results were withdrawn; choose Refresh to search again.", "Inhaltsregeln wurden geändert. Angezeigte Ergebnisse wurden zurückgezogen; „Aktualisieren“ sucht erneut."),
         ("phash.status.failed", "Similarity search could not be completed.", "Die Ähnlichkeitssuche konnte nicht abgeschlossen werden."),

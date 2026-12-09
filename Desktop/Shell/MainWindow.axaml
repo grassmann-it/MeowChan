@@ -80,7 +80,7 @@
                          (MainWindow.Tagline.cs); the text block carries no localization tag because the form is set from code. -->
                     <Panel x:Name="WorkspaceTaglineHost" Grid.Column="1" ClipToBounds="True">
                         <!-- The column clips at its own edge. -->
-                        <TextBlock x:Name="WorkspaceSubtitle" Classes="muted" FontSize="{DynamicResource Workspace.Text.Meta}"
+                        <TextBlock x:Name="WorkspaceSubtitle" Classes="muted" FontSize="{DynamicResource Workspace.Text.Caption}"
                                     HorizontalAlignment="Left" VerticalAlignment="Center" TextAlignment="Left"
                                    TextWrapping="NoWrap" TextTrimming="None" ClipToBounds="False" IsVisible="False" />
                     </Panel>
@@ -823,7 +823,7 @@
                                     <TabControl.Styles>
                                         <Style Selector="TabItem">
                                             <!-- Balance the shared TabItem theme's 2 DIP bottom border. -->
-                                            <Setter Property="Padding" Value="8,3,8,1" />
+                                            <Setter Property="Padding" Value="8,2,8,0" />
                                             <Setter Property="Focusable" Value="True" />
                                             <Setter Property="HorizontalContentAlignment" Value="Center" />
                                             <Setter Property="VerticalContentAlignment" Value="Center" />
