@@ -257,8 +257,16 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _playingEntry = null;
         _playingTarget = null;
         _shownId = null;
-        if (!_ended && Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide)
+        if (Row is not { } row) return;
+        if (PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) WithdrawPicture(afterPlayback: true);
+        else
+        {
+            // Playback replaced the displayed sample along with the preview.
+            if (_sample.State == BooruGallerySampleState.Shown) _sample.Reset(offered: true);
             ShowPreview(row);
+            StartSample(row);
+        }
+        RenderCaption(row);
     }
 
     internal void SuspendPlayback(bool suspended)
@@ -423,11 +431,16 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         if (IsVisible && !hidden && (postChanged || wasHidden))
             _search.RequestVisiblePreview(view.ResultRevision, row.Post.Identity);
         RefreshPlayback();
-        if (!hidden && IsVisible && _playingEntry is null)
-            _sample.Start(_search.Samples, row.Post, _sampleSettings, BooruGallerySampleLoader.DefaultDelay,
-                (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels), image => ApplySample(row, image),
-                () => { if (!_ended && Row is { } current) RenderCaption(current); });
+        if (!hidden) StartSample(row);
         RenderCaption(row);
+    }
+
+    private void StartSample(BooruResultRowView row)
+    {
+        if (!IsVisible || _playingEntry is not null) return;
+        _sample.Start(_search.Samples, row.Post, _sampleSettings, BooruGallerySampleLoader.DefaultDelay,
+            (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels), image => ApplySample(row, image),
+            () => { if (Row is { } current) RenderCaption(current); });
     }
 
     private BooruPreviewTreatment PreviewTreatment(BooruPostView post) => _search.PreviewTreatment(post);
@@ -444,14 +457,14 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         Refresh();
     }
 
-    private void WithdrawPicture()
+    private void WithdrawPicture(bool afterPlayback = false)
     {
         _sample.Reset(offered: false);
         _previewDecoded = false;
         _previewDisplayState = null;
         _shownBytes = null;
         _shownEntry = null;
-        if (_shownId is null || _playingEntry is not null) return;
+        if (_playingEntry is not null || _shownId is null && !afterPlayback) return;
         _shownId = null;
         OpenActions.Start(() => _viewer.SetEmpty(Texts.T("booru.previewPrivacy.hidden"), false), "booru.viewer.empty");
     }

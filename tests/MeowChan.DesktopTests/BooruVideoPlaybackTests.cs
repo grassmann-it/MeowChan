@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -286,6 +287,77 @@ public sealed class BooruVideoPlaybackTests
     }
 
     [Fact]
+    public async Task PopoutLoadsTheNextPostsSampleAfterPlaybackRetiresEvenWithoutAPreview()
+    {
+        using DanbooruStub stub = new();
+        DanbooruStubPost gif = stub.Add(new(1003, OriginalVideo: Fixture("booru-finite-loop.gif"), VideoExtension: "gif"));
+        DanbooruStubPost still = stub.Add(new(1002, MissingPreview: true));
+        stub.Publish("cat", gif.Id, still.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(false);
+            await Search(view);
+            BooruResultRowView row = Assert.Single(view.Model.Search.View.Rows.Where(row => row.Post.PostId == still.PostId));
+            Assert.Equal(BooruPreviewState.None, row.Preview);
+            Assert.NotNull(row.Post.SampleUrl);
+
+            var (popup, picture) = OpenPopout(view, window, gif.PostId);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                await HoldGifBeforeAdoption(picture, release);
+                Assert.True(picture.Focus());
+                popup.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+                Assert.Equal(still.PostId, popup.CurrentPostId);
+                Assert.DoesNotContain(still.SampleUrl, stub.Requests);
+            }
+            finally { release.TrySetResult(); }
+
+            TextBlock caption = popup.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "BooruViewerCaption");
+            await BooruTestSupport.WaitAsync(() => caption.Text?.Contains(Texts.T("booru.gallery.shown.sample"), StringComparison.Ordinal) == true,
+                "the sample caption after playback retirement");
+            Assert.Contains(Texts.T("booru.ui.post.title", still.PostId), caption.Text);
+            Assert.IsType<Bitmap>(picture.GetVisualDescendants().OfType<Image>().Single(image => image.Name == "GalleryImage").Source);
+            Assert.Single(stub.Requests.Where(url => url == still.SampleUrl));
+        });
+    }
+
+    [Fact]
+    public async Task PopoutClearsItsPictureWithTheHiddenReasonAfterPlaybackRetires()
+    {
+        using DanbooruStub stub = new();
+        DanbooruStubPost gif = stub.Add(new(1003, Rating: "s", OriginalVideo: Fixture("booru-finite-loop.gif"), VideoExtension: "gif"));
+        stub.Publish("cat", gif.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(false);
+            await Search(view);
+            var (popup, picture) = OpenPopout(view, window, gif.PostId);
+            List<GalleryDiagnosticNotice> notices = [];
+            picture.DiagnosticNotice += notices.Add;
+            string hidden = Texts.T("booru.previewPrivacy.hidden");
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                await HoldGifBeforeAdoption(picture, release);
+                BooruWorkspaceContent content = view.Model.Search.PreviewContent!;
+                BooruContentProfileSnapshot before = content.Snapshot;
+                BooruContentSettings settings = before.Settings with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
+                content.Publish(before with { Settings = settings, Filter = new(before.Revision + 1, settings) });
+                Assert.False(picture.IsEffectivelyVisible);
+                Assert.DoesNotContain(notices, notice => notice.Message == hidden);
+            }
+            finally { release.TrySetResult(); }
+
+            await BooruTestSupport.WaitAsync(() => notices.Any(notice => notice.MediaUnavailable && notice.Message == hidden),
+                "the hidden reason after playback retirement");
+            Assert.True(popup.IsVisible);
+            Assert.Null(picture.CurrentEntry);
+            Assert.Contains(popup.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == hidden);
+        });
+    }
+
+    [Fact]
     public async Task SafeOnlyDoesNotStartAnExplicitVideo()
     {
         byte[] webm = Fixture("gallery-playback-vp8.webm");
@@ -339,6 +411,25 @@ public sealed class BooruVideoPlaybackTests
     {
         view.ShowQuery("cat");
         await view.Model.Search.SubmitAsync();
+    }
+
+    private static (BooruResultViewerWindow Popup, GalleryViewer Picture) OpenPopout(BooruWorkbenchView view, Window window, string postId)
+    {
+        Assert.True(view.OpenResultViewer(postId));
+        var popup = Assert.Single(window.OwnedWindows.OfType<BooruResultViewerWindow>());
+        popup.PlatformImpl!.Activated?.Invoke();
+        return (popup, Assert.Single(popup.GetVisualDescendants().OfType<GalleryViewer>()));
+    }
+
+    private static Task HoldGifBeforeAdoption(GalleryViewer picture, TaskCompletionSource release)
+    {
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        picture.BeforeGifAdoptionForTests = _ =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        };
+        return entered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
     }
 
     private static TaskCompletionSource<(GalleryVideoPlayer, GalleryEntry)> Started(BooruInlinePlayback surface)
