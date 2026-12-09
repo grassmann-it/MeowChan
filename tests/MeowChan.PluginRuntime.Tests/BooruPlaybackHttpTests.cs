@@ -35,6 +35,10 @@ public sealed class BooruPlaybackHttpTests
         Assert.Equal(0, http.CachedPreviewBytes);
         http.InvalidateAccess();
         Assert.True(result.Access.IsCancellationRequested);
+        file.Dispose();
+        file.Dispose();
+        Assert.False(File.Exists(file.Path));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(file.Path)));
     }
 
     [Fact]

@@ -45,7 +45,6 @@ public partial class MainWindow
 
     private void InitializeInspectorMediaStage()
     {
-        InspectorMediaGrid.SelectOnTap = true;
         InspectorMediaGrid.SelectionChanged += (_, _) =>
         {
             EndInspectorVideoHover(resumeStage: false);
@@ -136,6 +135,7 @@ public partial class MainWindow
             : showStage ? new Thickness(0, WorkspaceMetrics.Space4, 0, 0) : default;
         InspectorMediaGrid.Height = beside ? stripHeight : double.NaN;
         InspectorMediaGrid.VerticalAlignment = beside ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+        InspectorMediaGrid.SelectOnTap = showStage;
         InspectorMediaGrid.SetFilmstrip(showStage, stripHeight - WorkspaceMetrics.Space8);
 
         if (showStage)
@@ -167,6 +167,8 @@ public partial class MainWindow
             Name = "InspectorMediaStage", TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
             Focusable = true, SingleClickActs = true
         };
+        view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
+        view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
         AutomationProperties.SetAutomationId(view, view.Name);
         AutomationProperties.SetHelpText(view, Texts.T("detail.stageKeys"));
         view.PictureActivated += (_, _) => OpenInspectorStageGallery(view);
@@ -338,9 +340,21 @@ public partial class MainWindow
         }, "inspector.stage-picture");
     }
 
+    private void OnInspectorStageMotionChanged(object? sender, EventArgs e)
+    {
+        if (MotionPolicy.Reduced || ReaderMotion.Reduced)
+        {
+            EndInspectorVideoHover(resumeStage: false);
+            if (InspectorMediaStageVideo is { } stage)
+                OpenActions.Start(stage.RetireForHostAsync, "inspector.stage-motion");
+        }
+        else QueueInspectorStageUpdate();
+    }
+
     private void PlayInspectorStageVideo()
     {
-        if (_inspectorVideoHover != null || _inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)
+        if (MotionPolicy.Reduced || ReaderMotion.Reduced || VideoPosterDecoder.NativeReleaseFailed
+            || _inspectorVideoHover != null || _inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)
             || InspectorMediaStage is not { Frame.Bounds: { Width: > 0, Height: > 0 } }
             || InspectorMediaStageVideo is not { IsOffered: true, IsLive: false } video) return;
         OpenActions.Start(() => video.PlayAsync(muted: true), "inspector.stage-video");

@@ -1237,7 +1237,9 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Assert.Equal(Texts.T("booru.ui.post.title", "102"), title.Text);
         Assert.Equal("0", ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
-        Assert.Equal(factsPosition, In(facts, sidebar));
+        Rect nextFactsPosition = In(facts, sidebar);
+        Assert.True(nextFactsPosition.Bottom <= infoPosition.Top);
+        Assert.InRange(infoPosition.Bottom - nextFactsPosition.Top, 1, sidebar.Bounds.Height * 0.4 + 1);
         Assert.Equal(infoPosition, In(info, sidebar));
         Assert.Equal(actionsPosition, In(actions, sidebar));
         PressPointer(window, info);

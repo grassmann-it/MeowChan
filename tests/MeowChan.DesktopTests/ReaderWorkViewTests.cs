@@ -52,7 +52,9 @@ public sealed class ReaderWorkViewTests
                 string id = Id(item) ?? throw new Xunit.Sdk.XunitException(label + " has no wv:WorkViewElement.Id.");
                 Assert.Equal(id.StartsWith("archive.header.", StringComparison.Ordinal) ? WorkViewPage.Archive : WorkViewPage.Reader,
                     WorkViewPolicy.Get(id).Page);
-                Assert.DoesNotContain(item.Attributes(), attribute => attribute.Name.LocalName == "ToolBar.OverflowMode");
+                XAttribute? overflow = item.Attributes().SingleOrDefault(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode");
+                if (id == "reader.toolbar.fullscreen") Assert.Equal("Never", overflow?.Value);
+                else Assert.Null(overflow);
             }
         }
         XElement readerToolbar = Bar("ReaderToolbar");
@@ -72,7 +74,7 @@ public sealed class ReaderWorkViewTests
     {
         // The containing group owns placement. It stays on the toolbar and gives up its labels before either switch.
         XElement group = Assert.Single(ReaderBars.SelectMany(name => Items(Bar(name)))
-            .Where(item => item.Attributes().Any(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode")));
+            .Where(item => item.Name.LocalName == "SidebarToggleGroup"));
         Assert.Equal("SidebarToggleGroup", group.Name.LocalName);
         Assert.Equal("Never", group.Attributes().Single(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode").Value);
         Assert.All(group.Elements(), segment => Assert.All(WorkViewSetting.All,
@@ -182,7 +184,7 @@ public sealed class ReaderWorkViewTests
     {
         string[] required =
         [
-            "reader.header.back", "reader.toolbar.close", "reader.toolbar.thread", "reader.toolbar.unread-return",
+            "reader.header.back", "reader.toolbar.close", "reader.toolbar.unread-return",
             "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.toolbar.skip-unavailable",
             "reader.status.capture", "reader.status.follow-live", "reader.status.new-posts", "reader.status.show-new-posts",
             "reader.status.group-availability", "reader.media.rating-error"
@@ -191,7 +193,7 @@ public sealed class ReaderWorkViewTests
             Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Required, WorkViewPolicy.Resolve(id, view)));
         foreach (string id in new[] { "reader.status.capture", "reader.status.follow-live", "reader.status.new-posts", "reader.media.rating-error" })
             Assert.True(WorkViewPolicy.Get(id).Safety, id);
-        foreach (string tab in new[] { "reader.tabs.posts", "reader.tabs.media", "reader.tabs.references" })
+        foreach (string tab in new[] { "reader.toolbar.thread", "reader.tabs.posts", "reader.tabs.media", "reader.tabs.references" })
             Assert.All(WorkViewSetting.All, view => Assert.True(WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(tab, view)), tab));
         // Reducing means moving (R1): no reader row leaves its surface, everything not on the bar sits under its "More".
         Assert.DoesNotContain(ReaderRows(), entry => WorkViewSetting.All.Any(view => entry.For(view) == Presence.Hidden));
@@ -256,7 +258,7 @@ public sealed class ReaderWorkViewTests
         Assert.Equal(order.Order(StringComparer.Ordinal), tools.Select(entry => entry.Id).Order(StringComparer.Ordinal));
         Assert.Equal(order, tools.OrderBy(entry => entry.OverflowOrder).Select(entry => entry.Id));
         Assert.All(tools, entry => Assert.True(entry.OverflowOrder > 0, entry.Id));
-        Assert.Equal(["reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.thread",
+        Assert.Equal(["reader.toolbar.copy-post-link", "reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.thread",
                 "reader.toolbar.find", "reader.toolbar.read", "reader.toolbar.gallery"],
             order.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct).Reverse());
         Assert.DoesNotContain("reader.toolbar.fullscreen", order);

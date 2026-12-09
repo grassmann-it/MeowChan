@@ -390,7 +390,7 @@ internal sealed partial class BooruWorkbenchView
         TopLevel? topLevel = TopLevel.GetTopLevel(this);
         IFocusManager? focus = topLevel?.FocusManager;
         IInputElement? origin = focus?.GetFocusedElement();
-        bool fromStage = ReferenceEquals(origin, _gallery.Stage);
+        bool fromStage = _gallery.Stage.IsKeyboardFocusWithin;
         bool focusMoved = false;
         topLevel?.AddHandler(GotFocusEvent, TrackFocus, handledEventsToo: true);
         var entry = (Revision: before.ResultRevision with { Generation = before.ResultRevision.Generation + 1 }, Page: page, FromEnd: delta < 0);

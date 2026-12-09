@@ -233,15 +233,18 @@ internal sealed class BooruPlaybackSlot : IDisposable
             {
                 if (attemptedPlayer)
                 {
-                    _conceal();
-                    await _release();
+                    try
+                    {
+                        _conceal();
+                        await _release();
+                    }
+                    catch
+                    {
+                        _coordinator.RetainFailedCleanup(new object?[] { this, file });
+                        throw;
+                    }
                 }
                 file?.Dispose();
-            }
-            catch
-            {
-                _coordinator.RetainFailedCleanup(new object?[] { this, file });
-                throw;
             }
             finally
             {
@@ -260,7 +263,7 @@ internal sealed class BooruPlaybackSlot : IDisposable
     {
         if (_run is not { } run) return _cleanup;
         _run = null;
-        _cleanup = run.Completion;
+        _cleanup = _cleanup.IsCompletedSuccessfully ? run.Completion : Task.WhenAll(_cleanup, run.Completion);
         _conceal();
         run.Stop.Cancel();
         _coordinator.Release(this, _cleanup);

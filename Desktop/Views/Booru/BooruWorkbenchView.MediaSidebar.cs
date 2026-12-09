@@ -217,21 +217,22 @@ internal sealed partial class BooruWorkbenchView
         bool OpenSidebarGallery() => CurrentSidebarResult() is { } result && CanOpenResultMedia(result) && OpenGallery(result.PostId);
         picture.Click += (_, _) => OpenSidebarGallery();
         picture.DoubleTapped += (_, e) => e.Handled = OpenSidebarGallery();
-        picture.AddHandler(ContextRequestedEvent, (_, e) =>
+        Control pictureContext = _mediaSidebar.PreviewContextAnchor;
+        pictureContext.AddHandler(ContextRequestedEvent, (_, e) =>
         {
-            if (e.TryGetPosition(picture, out Point _) && _sidebarContextPress.TryConsume()) e.Handled = true;
+            if (e.TryGetPosition(pictureContext, out Point _) && _sidebarContextPress.TryConsume()) e.Handled = true;
         }, RoutingStrategies.Tunnel);
-        picture.AddHandler(PointerPressedEvent, (_, e) =>
+        pictureContext.AddHandler(PointerPressedEvent, (_, e) =>
         {
             _sidebarContextPress.BeginPress();
-            if (e.Handled || !ContextClick.IsPress(e, picture)) return;
-            _sidebarContextPress.MenuOpenedByPress(ContextClick.Button(e, picture));
+            if (e.Handled || !ContextClick.IsPress(e, pictureContext)) return;
+            _sidebarContextPress.MenuOpenedByPress(ContextClick.Button(e, pictureContext));
             e.Handled = true;
             _sidebarPictureMenu?.Show(atPointer: true);
         }, RoutingStrategies.Tunnel);
-        picture.AddHandler(PointerReleasedEvent, (_, e) => _sidebarContextPress.Released(e.InitialPressMouseButton),
+        pictureContext.AddHandler(PointerReleasedEvent, (_, e) => _sidebarContextPress.Released(e.InitialPressMouseButton),
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        _sidebarPictureMenu = ContextMenuHost.ForMedia(picture, () =>
+        _sidebarPictureMenu = ContextMenuHost.ForMedia(pictureContext, () =>
         {
             if (_sidebarContent is not { } content) return null;
             ResultActions result = new(this, BooruResultTarget.From(_model.Search.View, content.Row));
@@ -283,7 +284,10 @@ internal sealed partial class BooruWorkbenchView
     private void RefreshSidebarFacts()
     {
         if (!_closed && _savingSidebarFacts == 0 && MediaSidebarSettings?.CurrentConfig() is { } config)
+        {
+            _mediaSidebar.InfoMaximumShare = config.MediaSidebarInfoMaximumShare;
             _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
+        }
     }
 
     private void OnMediaSidebarKeyDown(object? sender, KeyEventArgs e)

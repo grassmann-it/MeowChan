@@ -187,6 +187,13 @@ internal static class VideoGalleryChecks
             var origin = (ListBoxItem)grid.ContainerFromIndex(index)!;
             DownloadsInspectorChecks.Tap(origin);
             if (twice) DownloadsInspectorChecks.Tap(origin, twice: true);
+            else if (grid.SelectOnTap)
+            {
+                Require(Equals(grid.SelectedItem, selected) && !host.IsVisible,
+                    "The stage strip did not select the tapped video in place.");
+                Click(window.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Name == "ReaderMediaSidebarOpen" && button.IsEffectivelyVisible));
+            }
             await Program.WaitUntilAsync(() => host.IsVisible && host.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey
                 && viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any());
             var opened = (GalleryViewer)host.Content!;

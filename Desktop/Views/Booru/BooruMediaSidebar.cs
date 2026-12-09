@@ -30,7 +30,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private const double Inset = WorkspaceMetrics.Space8;
     internal const double HandleMargin = 2;
     private const double TagRoom = 96;
-    private const double InfoMaximumShare = 0.4;
+    private const double MinimumPreviewHeight = 96;
     private const double WideSectionWidth = 480;
     private const double PreviewHeightRatio = 3d / 4;
     private const int PreviewEdge = 512;
@@ -74,7 +74,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };
     private readonly Image _image = new() { Name = "BooruMediaPreview", Stretch = Stretch.Uniform };
+    private readonly SidebarGifPlayback _gif;
     private readonly Panel _playbackPicture = new();
+    private readonly Panel _previewInteraction = new();
+    private readonly Border _openGallerySurface = BooruGalleryPanel.StageOverlaySurface();
+    private bool _previewAnimated, _localAnimation;
+    private string? _previewKind;
     private Control? _openPlaybackIcon;
     private readonly StackPanel _videoTransport = new();
     private readonly DockPanel _previewFrame = new();
@@ -166,7 +171,20 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Name = "BooruMediaTagsCount", Classes = { "section-title", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };
+    internal Control PreviewContextAnchor => _previewInteraction;
     internal bool TagsOpen => TagsHeader.IsChecked == true;
+    private int _infoMaximumShare = Config.MediaSidebarInfoMaximumShareDefault;
+
+    internal int InfoMaximumShare
+    {
+        get => _infoMaximumShare;
+        set
+        {
+            if (_infoMaximumShare == value) return;
+            _infoMaximumShare = value;
+            InvalidateMeasure();
+        }
+    }
 
     internal void SetTagsOpen(bool open)
     {
@@ -277,15 +295,28 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         };
         _kind.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
-        _playbackPicture.Children.AddRange([_image, _placeholder, _kind, OpenGallery]);
+        _playbackPicture.Children.Add(_image);
         _presentation = new(_playbackPicture, () => _target is { } target && AllowsMedia?.Invoke(target.Post) != false
-            && Treatment?.Invoke(target.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge);
+            && Treatment?.Invoke(target.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge,
+            pointerHost: _previewInteraction);
+        _gif = new(_image, () => _presentation.IsPictureExposed && !_playbackSuspended);
+        _presentation.PictureExposureChanged += RefreshPlayback;
+        _openGallerySurface.IsVisible = false;
+        _openGallerySurface.ZIndex = OpenGallery.ZIndex - 1;
+        _openGallerySurface.HorizontalAlignment = HorizontalAlignment.Right;
+        _openGallerySurface.VerticalAlignment = VerticalAlignment.Top;
+        OpenGallery.SizeChanged += (_, e) =>
+        {
+            _openGallerySurface.Width = e.NewSize.Width;
+            _openGallerySurface.Height = e.NewSize.Height;
+        };
+        _previewInteraction.Children.AddRange([_presentation, _placeholder, _kind, _openGallerySurface, OpenGallery]);
         Border frame = new()
         {
             ClipToBounds = true,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro"),
-            Child = _presentation
+            Child = _previewInteraction
         };
         DockPanel.SetDock(_videoTransport, Dock.Bottom);
         _previewFrame.Children.AddRange([_videoTransport, frame]);
@@ -350,6 +381,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             Release();
             _target = target;
             _sample.Reset(_showPreview && row.Post.SampleUrl is not null);
+            _contentScroll.Offset = default;
             _facts.Offset = default;
         }
         _row = row;
@@ -365,7 +397,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _kind.ZIndex = 2;
         _kind.Margin = canPlay ? new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0, 0)
             : new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
-        Focusable = _presentation.Focusable = canPlay;
+        Focusable = canPlay;
+        _openGallerySurface.IsVisible = canPlay;
         RefreshPlayback();
         // In the gallery the stage shows the post: the panel decodes nothing of its own.
         if (_showPreview && _presentation.Treatment == BooruPreviewTreatment.Hide)
@@ -403,12 +436,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetName(OpenGallery, CommandCatalog.Label("gallery.open") + " · " + _postTitle);
         ToolTip.SetTip(OpenGallery, AutomationProperties.GetName(OpenGallery));
         Close.Localize(Texts.T("media.panel.close"));
-        _placeholder.Text = BooruText.PreviewPlaceholder(_previewDisplayState ?? row.Preview);
-
-        string? extension = post.Original?.Extension?.TrimStart('.');
-        string? kind = BooruText.PreviewKind(post);
-        _kind.IsVisible = kind is not null;
-        ((TextBlock)_kind.Child!).Text = kind;
+        _previewKind = BooruText.PreviewKind(post);
+        ((TextBlock)_kind.Child!).Text = _previewKind;
+        UpdatePlaybackPicture(_playback?.IsPresenting == true);
         _attribution.Present(post);
         _factsKey = null;
         PresentFacts();
@@ -661,12 +691,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             PresentFacts();
         }, current: current);
         _playbackPicture.Children.Add(_playback.Slot.PlayButton!);
-        _presentation.PictureExposureChanged += RefreshPlayback;
     }
 
     internal BooruInlinePlayback? PlaybackForTests => _playback;
 
-    internal Task PlaybackCleanup => _playback?.Slot.Cleanup ?? Task.CompletedTask;
+    internal Task PlaybackCleanup => Task.WhenAll(_playback?.Slot.Cleanup ?? Task.CompletedTask, _gif.Retirement);
 
     internal void SuspendPlayback(bool suspended)
     {
@@ -674,13 +703,22 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         RefreshPlayback();
     }
 
-    internal void RefreshPlayback() =>
-        _playback?.Slot.Present(!_disposed && _showPreview && !_playbackSuspended ? _target : null, _presentation.IsPictureExposed);
+    internal void RefreshPlayback()
+    {
+        _gif.Refresh();
+        _playback?.Slot.Present(!_disposed && _showPreview && !_playbackSuspended && !_localAnimation ? _target : null,
+            _presentation.IsPictureExposed);
+        UpdatePlaybackPicture(_playback?.IsPresenting == true);
+    }
 
     private void UpdatePlaybackPicture(bool presenting)
     {
         _image.IsVisible = !presenting;
-        _placeholder.IsVisible = !presenting && _image.Source is null && _presentation.Treatment != BooruPreviewTreatment.Hide;
+        bool hidden = _presentation.Treatment == BooruPreviewTreatment.Hide;
+        _placeholder.Text = hidden ? Texts.T("booru.previewPrivacy.hidden")
+            : _row is { } row ? BooruText.PreviewPlaceholder(_previewDisplayState ?? row.Preview) : null;
+        _placeholder.IsVisible = !presenting && (hidden || _image.Source is null);
+        _kind.IsVisible = _previewKind is not null && _presentation.IsPictureExposed;
     }
 
     internal void RequestSample(IBooruSamplePort? port, BooruResultTarget target, Func<BooruGallerySampleLimits> limits,
@@ -691,13 +729,19 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         if (TreatmentFor(target.Post) == BooruPreviewTreatment.Hide) return;
         SampleLoad = _sample.Start(port, target.Post, limits, BooruGallerySampleLoader.DefaultDelay,
             static (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels),
-            (image, _) =>
+            (image, bytes) =>
             {
                 if (_disposed || _target != target || !IsEffectivelyVisible || !current()) return false;
                 BooruPreviewTreatment treatment = TreatmentFor(target.Post);
                 if (treatment == BooruPreviewTreatment.Hide) return false;
+                bool gif = GifFrameDecoder.HasGifHeader(bytes);
+                if (!gif && _previewAnimated && _picture == BooruGalleryPicture.Preview)
+                {
+                    (image as IDisposable)?.Dispose();
+                    return true;
+                }
                 _presentation.SetTreatment(treatment);
-                ReplacePicture(image, BooruGalleryPicture.Sample);
+                ReplacePicture(image, BooruGalleryPicture.Sample, gif ? bytes : null, _sample.Limits.MaximumPixels);
                 return true;
             }, changed, SampleDelayAsync) ?? SampleLoad;
     }
@@ -712,18 +756,19 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
                     || _picture == BooruGalleryPicture.Sample) return false;
                 BooruPreviewTreatment treatment = TreatmentFor(post);
                 if (treatment == BooruPreviewTreatment.Hide) return false;
+                _previewAnimated = decoded.Animated;
                 _presentation.SetTreatment(treatment);
                 _previewDisplayState = decoded.PixelLimit ? BooruPreviewState.PixelLimit
                     : decoded.Bitmap is null ? BooruPreviewState.Unavailable : null;
-                ReplacePicture(decoded.Bitmap, decoded.Bitmap is null ? BooruGalleryPicture.None : BooruGalleryPicture.Preview);
-                if (_row is { } current) _placeholder.Text = BooruText.PreviewPlaceholder(_previewDisplayState ?? current.Preview);
+                ReplacePicture(decoded.Bitmap, decoded.Bitmap is null ? BooruGalleryPicture.None : BooruGalleryPicture.Preview,
+                    decoded.Animated ? bytes : null, maximumPixels);
                 PresentFacts();
                 if (decoded.Bitmap is null && !decoded.PixelLimit) PreviewDecodeFailed?.Invoke(target, bytes);
                 return true;
             }, decoded => decoded.Bitmap?.Dispose(), _previewDecode.Token), "booru.sidebar.preview");
     }
 
-    private static (Bitmap? Bitmap, bool PixelLimit) DecodePreview(byte[] bytes, int maximumPixels)
+    private static (Bitmap? Bitmap, bool Animated, bool PixelLimit) DecodePreview(byte[] bytes, int maximumPixels)
     {
         try
         {
@@ -731,25 +776,36 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             using SKManagedStream managed = new(stream, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managed);
             if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return default;
-            if ((long)codec.Info.Width * codec.Info.Height > maximumPixels) return (null, true);
+            if ((long)codec.Info.Width * codec.Info.Height > maximumPixels) return (null, false, true);
             PixelSize display = ImageOrientation.DisplaySize(codec);
             double scale = Math.Min(1, (double)PreviewEdge / Math.Max(display.Width, display.Height));
             PixelSize scaled = new(Math.Max(1, (int)Math.Floor(display.Width * scale)),
                 Math.Max(1, (int)Math.Floor(display.Height * scale)));
-            return (ImageOrientation.DecodeScaled(codec, scaled), false);
+            bool animated = codec.EncodedFormat == SKEncodedImageFormat.Gif
+                && (long)display.Width * display.Height <= GifFrameDecoder.MaximumPixels
+                && codec.FrameCount is > 1 and <= GifFrameDecoder.MaximumFrames;
+            return (ImageOrientation.DecodeScaled(codec, scaled), animated, false);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { return default; }
     }
 
-    private void ReplacePicture(IImage? image, BooruGalleryPicture picture)
+    private void ReplacePicture(IImage? image, BooruGalleryPicture picture, byte[]? gif = null, int maximumPixels = 0)
     {
+        _gif.Clear();
+        _localAnimation = image is Bitmap && gif is not null;
+        if (picture == BooruGalleryPicture.None) _previewAnimated = false;
         if (image is Bitmap shown) PreviewPixelBudget.Shared.TryShow(shown, PreviewOwner.BooruSidebar, primary: true, direct: true);
         _image.Source = image;
-        UpdatePlaybackPicture(_playback?.IsPresenting == true);
         if (_bitmap is Bitmap previous) PreviewPixelBudget.Shared.Withdraw(previous, PreviewOwner.BooruSidebar, primary: true);
         _bitmap?.Dispose();
         _bitmap = image as IDisposable;
         _picture = picture;
+        RefreshPlayback();
+        if (image is Bitmap poster && gif is not null)
+        {
+            PixelSize viewport = poster.PixelSize;
+            _gif.Show(poster, async token => await GifFrameDecoder.OpenPreviewAsync(gif, maximumPixels, viewport, token));
+        }
         PresentFacts();
     }
 
@@ -773,20 +829,20 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _header.Measure(row);
         Info.Measure(row);
         double infoHeight = Info.DesiredSize.Height;
-        // Keep the open dock's height independent of the current post's metadata.
-        _facts.Height = double.IsFinite(availableSize.Height)
-            ? Math.Max(0, availableSize.Height * InfoMaximumShare - infoHeight)
-            : double.NaN;
+        _facts.MaxHeight = double.IsFinite(availableSize.Height)
+            ? Math.Max(0, availableSize.Height * (_infoMaximumShare / 100d) - infoHeight)
+            : double.PositiveInfinity;
         if (_showPreview)
         {
             Actions.Measure(row);
             double previewWidth = Math.Max(0, width - _previewFrame.Margin.Left - _previewFrame.Margin.Right);
             double contentHeight = availableSize.Height - _header.DesiredSize.Height - infoHeight;
-            if (_facts.IsVisible && double.IsFinite(_facts.Height)) contentHeight -= _facts.Height;
+            if (_facts.IsVisible && double.IsFinite(_facts.MaxHeight)) contentHeight -= _facts.MaxHeight;
             double tagRoom = _showSourceTags ? TagRoom : 0;
             double previewHeight = contentHeight - Actions.DesiredSize.Height - _previewFrame.Margin.Top - tagRoom;
-            // Fit every post into the same preview frame for the current view.
-            _previewFrame.Height = Math.Min(previewWidth * PreviewHeightRatio, Math.Max(0, previewHeight));
+            // Posts share a frame size. In short windows the content can scroll to keep the picture usable.
+            double maximumPreview = previewWidth * (_showSourceTags ? PreviewHeightRatio : 1);
+            _previewFrame.Height = Math.Min(maximumPreview, Math.Max(MinimumPreviewHeight, previewHeight));
         }
         return base.MeasureOverride(availableSize);
     }
@@ -861,11 +917,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (_playback is { } playback)
-        {
-            _presentation.PictureExposureChanged -= RefreshPlayback;
-            playback.Dispose();
-        }
+        _presentation.PictureExposureChanged -= RefreshPlayback;
+        _playback?.Dispose();
         StopObservingVisibility();
         Release();
     }

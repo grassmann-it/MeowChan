@@ -60,6 +60,8 @@ internal sealed class SidebarGifPlayback
         _poster = null;
     }
 
+    internal Task Retirement => _retirement;
+
     internal void Refresh()
     {
         if (!CanPlay)

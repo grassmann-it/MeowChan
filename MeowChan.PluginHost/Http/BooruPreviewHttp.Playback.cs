@@ -15,6 +15,7 @@ internal readonly record struct BooruPlaybackDownload(BooruPlaybackStatus Status
 internal sealed class BooruPlaybackFile(string path, long length, string sha256) : IDisposable
 {
     private IDisposable? _authorization;
+    private int _disposed;
     internal string Path { get; } = path;
     internal long Length { get; } = length;
     internal string Sha256 { get; } = sha256;
@@ -23,12 +24,20 @@ internal sealed class BooruPlaybackFile(string path, long length, string sha256)
 
     public void Dispose()
     {
-        Interlocked.Exchange(ref _authorization, null)?.Dispose();
-        File.Delete(Path);
-        string directory = System.IO.Path.GetDirectoryName(Path)!;
-        if (Directory.Exists(directory)) Directory.Delete(directory);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try { Interlocked.Exchange(ref _authorization, null)?.Dispose(); }
+        finally { CleanDirectory(System.IO.Path.GetDirectoryName(Path)!); }
     }
 
+    internal static void CleanDirectory(string directory)
+    {
+        try { Directory.Delete(directory, recursive: true); }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Booru playback temporary directory cleanup failed ({0}).", error.GetType().Name);
+        }
+    }
 }
 
 public sealed partial class BooruPreviewHttp
@@ -161,7 +170,7 @@ public sealed partial class BooruPreviewHttp
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            if (!delivered) Directory.Delete(directory, recursive: true);
+            if (!delivered) BooruPlaybackFile.CleanDirectory(directory);
         }
     }
 

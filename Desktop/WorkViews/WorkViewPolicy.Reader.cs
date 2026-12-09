@@ -29,7 +29,8 @@ public static partial class WorkViewPolicy
             "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day",
             "reader.toolbar.export", "reader.toolbar.copy-post-link"],
         Never: ["archive.header.reader-menu", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar",
-            "archive.header.post-link"]);
+            "archive.header.post-link"],
+        ShowIconsBeforeLabels: true);
 
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisibleOrder, id) + 1);
 

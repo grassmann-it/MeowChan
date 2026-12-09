@@ -41,6 +41,7 @@ internal sealed class BooruPreviewPresentation : Panel
     private readonly Func<bool>? _canReveal;
     private readonly Func<Task<bool>>? _authorizeReveal;
     private readonly string _shortcutContext;
+    private readonly Control? _pointerHost;
     private long _revealRevision;
     private long _shortcutRevision;
     private bool? _revealApproved;
@@ -51,12 +52,18 @@ internal sealed class BooruPreviewPresentation : Panel
     private string? _language;
 
     internal BooruPreviewPresentation(Control preview, Func<bool>? canReveal = null, Func<Task<bool>>? authorizeReveal = null,
-        string shortcutContext = "booru", BooruPreviewHint hint = BooruPreviewHint.Pill)
+        string shortcutContext = "booru", BooruPreviewHint hint = BooruPreviewHint.Pill, Control? pointerHost = null)
     {
         _hint = hint;
         _canReveal = canReveal;
         _authorizeReveal = authorizeReveal;
         _shortcutContext = shortcutContext;
+        _pointerHost = pointerHost;
+        if (pointerHost is not null)
+        {
+            pointerHost.PointerMoved += (_, e) => TrackPointer(e);
+            pointerHost.PointerExited += (_, _) => EndPointerReveal();
+        }
         Classes.Add("booru-preview-blur");
         ClipToBounds = true;
         Background = Brushes.Transparent;
@@ -104,6 +111,11 @@ internal sealed class BooruPreviewPresentation : Panel
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (_pointerHost is null) TrackPointer(e);
+    }
+
+    private void TrackPointer(PointerEventArgs e)
+    {
         if (Treatment != BooruPreviewTreatment.Blur || e.Pointer.Type != PointerType.Mouse) return;
         Point position = e.GetPosition(this);
         if (_lastPointer is { } previous && previous != position && !_hover)
@@ -117,6 +129,11 @@ internal sealed class BooruPreviewPresentation : Panel
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        if (_pointerHost is null) EndPointerReveal();
+    }
+
+    private void EndPointerReveal()
+    {
         _lastPointer = null;
         if (_hover)
         {
@@ -224,7 +241,7 @@ internal sealed class BooruPreviewPresentation : Panel
         _picture.Effect = blurred ? (_blur ??= new BlurEffect { Radius = 22 }) : null;
         _picture.Opacity = hidden ? 0 : blurred ? .72 : 1;
         _picture.IsVisible = !hidden;
-        Focusable = Treatment == BooruPreviewTreatment.Blur;
+        Focusable = Treatment == BooruPreviewTreatment.Blur && IsHitTestVisible;
         IsTabStop = Focusable;
         _language = Texts.Language;
         _shortcutRevision = ShortcutService.Revision;

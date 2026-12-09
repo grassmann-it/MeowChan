@@ -13,7 +13,7 @@ public partial class MainWindow
         {
             _inspectorThreadFavorite = id == null ? null : new(id)
             {
-                ToggleAsync = () => ArchivePage.ToggleThreadFavoriteAsync(id)
+                ToggleAsync = () => _isClosing ? System.Threading.Tasks.Task.CompletedTask : ArchivePage.ToggleThreadFavoriteAsync(id)
             };
             InspectorThreadFavorite.DataContext = _inspectorThreadFavorite;
             InspectorThreadFavorite.IsVisible = id != null;

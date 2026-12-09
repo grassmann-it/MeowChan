@@ -105,6 +105,9 @@ internal sealed partial class BooruWorkbenchView
         if (focused is not null && _results.IsKeyboardFocusWithin)
             focusOwner = _gallery.Stage.IsKeyboardFocusWithin ? _gallery.Stage
                 : ResultCards.FirstOrDefault(card => card.IsVisualAncestorOf(focused));
+        if (focusOwner is null && _mediaSidebar.IsKeyboardFocusWithin)
+            focusOwner = _mediaSidebar.OpenGallery.IsEffectivelyVisible && _mediaSidebar.OpenGallery.IsEffectivelyEnabled
+                ? _mediaSidebar.OpenGallery : _mediaSidebar.Close;
         DismissActionMenus();
         DismissTileHoverPreview();
         RenderPreviewPrivacyButton();

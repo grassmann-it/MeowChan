@@ -452,7 +452,9 @@ public partial class MainWindow
         InspectorPostCountLabel.Text = Texts.T("detail.postLimit");
         InspectorPostCount.Value = _config.InspectorPostLimit;
         InspectorTileCountLabel.Text = Texts.T("detail.tileCount");
+        InspectorStageRightHeightLabel.Text = Texts.T("detail.stageRightHeight");
         InspectorStageRightHeight.Value = _config.InspectorStageRightHeight;
+        InspectorStageBottomHeightLabel.Text = Texts.T("detail.stageBottomHeight");
         InspectorStageBottomHeight.Value = _config.InspectorStageBottomHeight;
         InspectorTileSizeLabel.Text = Texts.T("detail.tileSize");
         InspectorTileMinimumEdgeLabel.Text = Texts.T("detail.tileMinimumEdge");

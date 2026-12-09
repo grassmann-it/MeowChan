@@ -30,7 +30,8 @@ internal sealed record BooruPlaybackMedia(BooruMediaRole Role, Uri Url, string E
     {
         if (variant?.Url is not { IsAbsoluteUri: true } url) return null;
         string pathExtension = System.IO.Path.GetExtension(url.AbsolutePath).ToLowerInvariant();
-        string extension = variant.Extension?.ToLowerInvariant() ?? pathExtension;
+        string? declaredExtension = variant.Extension?.Trim().TrimStart('.').ToLowerInvariant();
+        string extension = string.IsNullOrEmpty(declaredExtension) ? pathExtension : "." + declaredExtension;
         if (extension is not (".webm" or ".mp4" or ".gif")
             || (pathExtension.Length > 0 && pathExtension != extension)) return null;
         return new(variant.Role, url, extension, variant.ExpectedSize, variant.Width, variant.Height, variant.ExpectedMd5);

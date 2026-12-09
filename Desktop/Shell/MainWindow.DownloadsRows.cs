@@ -50,7 +50,8 @@ public partial class MainWindow
             _pendingSessionProjection = projection;
             return;
         }
-        _archivePage?.RefreshPublishedThreadFavorites();
+        if (_archivePage is { } archive) archive.RefreshPublishedThreadFavorites();
+        else if (_inspectorThreadFavorite is { } favorite) RefreshInspectorThreadFavorite(favorite.Id);
         if (_sessionRowsApplying)
         {
             if (_applyingSessionProjection!.Version != projection.Version || _applyingSessionProjection.Epoch != projection.Epoch

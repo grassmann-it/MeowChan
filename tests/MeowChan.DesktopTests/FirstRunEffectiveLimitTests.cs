@@ -168,7 +168,10 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         Assert.Equal("2", (string?)summary.Attribute("Grid.Row"));
         Assert.Equal("Polite", (string?)summary.Attribute("AutomationProperties.LiveSetting"));
         Assert.Contains(Named("SetupDetails"), Named("SetupParallelSafetyHint").Ancestors());
-        Assert.Same(fields, Named("SetupLimitsError").Parent);
+        XElement error = Named("SetupLimitsError");
+        Assert.Equal("Border", error.Parent?.Name.LocalName);
+        Assert.Contains(input.Parent!, error.Parent!.Parent!.Elements());
+        Assert.DoesNotContain(Named("SetupDetails"), error.Ancestors());
     }
 
     [Fact]

@@ -56,7 +56,13 @@ internal partial class FirstRunSetupWindow
         bool hasBooruSources = SetupBooruSourcesList.Children.Count > 0;
         SetupChanSourcesGroup.IsVisible = hasChanSources;
         SetupBooruSourcesGroup.IsVisible = hasBooruSources;
-        SetupSourcesGroups.Columns = hasChanSources && hasBooruSources ? 2 : 1;
+        const double TwoColumnContentWidth = 600;
+        bool hasBothGroups = hasChanSources && hasBooruSources;
+        SetupSourcesGroups.Columns = hasBothGroups ? 2 : 1;
+        SetupSourcesGroups.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) SetupSourcesGroups.Columns = hasBothGroups && e.NewSize.Width >= TwoColumnContentWidth ? 2 : 1;
+        };
         SetupSourcesSection.IsVisible = true;
         SetupSourcesSettingsLink.IsVisible = _openContentSettings != null;
         SetupGelbooruAccountHint.IsVisible = bundledSources.Any(source =>
