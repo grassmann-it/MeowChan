@@ -7,14 +7,14 @@ namespace MeowChan.DesktopTests;
 public sealed class DownloadsMediaStageSettingsTests
 {
     [Theory]
-    [InlineData(false, 288, 420)]
-    [InlineData(true, 368, 240)]
+    [InlineData(false, Config.InspectorStageRightMinimumWidth, Config.InspectorStageRightMinimumHeight)]
+    [InlineData(true, Config.InspectorStageBottomMinimumWidth, Config.InspectorStageBottomMinimumHeight)]
     public void StageFitsOnlyWhenPlacementMeetsMinimumRoomForStageAndGrid(bool bottom, double minWidth, double minHeight)
     {
         Assert.False(MainWindow.InspectorStageFits(bottom, minWidth, minHeight - 0.1));
+        Assert.False(MainWindow.InspectorStageFits(bottom, minWidth - 0.1, minHeight));
         Assert.True(MainWindow.InspectorStageFits(bottom, minWidth, minHeight));
-        if (bottom)
-            Assert.False(MainWindow.InspectorStageFits(bottom: true, minWidth - 0.1, minHeight));
+        Assert.True(MainWindow.InspectorStageFits(bottom: false, Config.DownloadsInspectorDockWidthMinimum, Config.InspectorStageRightMinimumHeight));
     }
 
     [Fact]

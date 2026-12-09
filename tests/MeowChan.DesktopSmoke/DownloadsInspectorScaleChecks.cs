@@ -206,6 +206,16 @@ internal static class DownloadsInspectorScaleChecks
                                 ? stageBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= gridBounds.Left + 1
                                 : stageBounds.Bottom <= gripBounds.Top + 1 && gripBounds.Bottom <= gridBounds.Top + 1,
                             "The stage, divider and grid overlap.");
+                        Control position = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaPosition");
+                        Control openGallery = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "ReaderMediaSidebarOpen");
+                        Control closeStage = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaStageClose");
+                        Require(Within(position, stageHost) && Within(openGallery, stageHost) && Within(closeStage, stageHost),
+                            $"The stage navigation controls overflowed the stage in {language}/{theme} (bottom={bottom}).");
+                        Rect positionBounds = BoundsIn(position, stageHost);
+                        Rect openBounds = BoundsIn(openGallery, stageHost);
+                        Rect closeBounds = BoundsIn(closeStage, stageHost);
+                        Require(positionBounds.Right <= openBounds.Left + 1 && openBounds.Right <= closeBounds.Left + 1,
+                            $"The stage navigation controls overlapped in {language}/{theme} (bottom={bottom}).");
                         if (language == "en")
                             Program.CaptureWindow(window, $"downloads-inspector-stage-{(bottom ? "bottom" : "right")}-{theme.ToLowerInvariant()}.png");
                     }

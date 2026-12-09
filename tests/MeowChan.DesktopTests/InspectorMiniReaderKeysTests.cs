@@ -10,6 +10,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -1312,6 +1313,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Press(window, Key.Escape);
             await UntilAsync(downloads, () => !gallery.IsVisible && media.IsEffectivelyVisible, "returning from gallery to the small grid");
 
+            await UntilAsync(downloads, () => media.ContainerFromIndex(2) is ListBoxItem, "the third tile in the small grid");
+            GalleryEntry doubleClicked = Assert.IsType<GalleryEntry>(media.Items[2]);
+            ListBoxItem thirdTile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(2));
+            thirdTile.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                new PointerEventArgs(InputElement.PointerReleasedEvent, thirdTile, pointer, thirdTile, default, 0,
+                    PointerPointProperties.None, KeyModifiers.None)));
+            await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+                && viewer.CurrentEntry?.EntryKey == doubleClicked.EntryKey,
+                "Double-click opening the gallery when the stage does not fit");
+            Press(window, Key.Escape);
+            await UntilAsync(downloads, () => !gallery.IsVisible && media.IsEffectivelyVisible, "returning from double-click gallery to the small grid");
+
             if (bottom)
             {
                 media.SelectedIndex = 6;
@@ -1327,6 +1340,321 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
             config.DownloadsDetailsDockSize = DetailsDockSize.Compact;
             config.InspectorTileCount = 6;
+        });
+
+    [Fact]
+    public Task MediaStageEscapeChainOrderDismissesPreviewThenStageThenFullHeightThenDetails() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
+            Border inspector = downloads.Find<Border>("WorkspaceInspector");
+            Grid workspace = downloads.Find<Grid>("WorkspaceContentGrid");
+            await UntilAsync(downloads, () => media.ItemCount == 6 && media.ContainerFromIndex(1) is ListBoxItem,
+                "the initial media grid for escape ordering");
+
+            media.SelectAndReveal(1);
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
+                && media.ContainerFromIndex(1) is ListBoxItem item
+                && item.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap),
+                "the open stage and decoded tile for keyboard preview");
+
+            ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(1));
+            Assert.True(tile.Focus());
+            Press(window, Key.P);
+            Canvas? PreviewOverlay() => OverlayLayer.GetOverlayLayer(tile)?.Children.OfType<Canvas>()
+                .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+            Assert.NotNull(PreviewOverlay());
+
+            // 1st Esc dismisses the P keyboard preview while keeping the stage open.
+            Press(window, Key.Escape);
+            downloads.Layout();
+            Assert.Null(PreviewOverlay());
+            Assert.True(stageHost.IsEffectivelyVisible);
+            Assert.Equal(1, media.SelectedIndex);
+            Assert.True(inspector.IsVisible);
+
+            // 2nd Esc closes the stage and keeps Details open with focus in the grid (unselected).
+            Press(window, Key.Escape);
+            downloads.Layout();
+            Assert.False(stageHost.IsEffectivelyVisible);
+            Assert.False(grip.IsEffectivelyVisible);
+            Assert.Equal(-1, media.SelectedIndex);
+            Assert.True(inspector.IsVisible);
+            Assert.True(media.IsKeyboardFocusWithin);
+
+            // Esc while focused on the divider grip closes the stage and returns focus to the grid.
+            media.SelectAndReveal(1);
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible,
+                "the reopened stage for grip escape");
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+            Press(window, Key.Escape);
+            downloads.Layout();
+            Assert.False(stageHost.IsEffectivelyVisible);
+            Assert.False(grip.IsEffectivelyVisible);
+            Assert.Equal(-1, media.SelectedIndex);
+            Assert.True(inspector.IsVisible);
+            Assert.True(media.IsKeyboardFocusWithin);
+
+            // Bottom full-height dock: Esc closes stage -> exits full-height -> closes Details.
+            await window.SessionHost.SaveViewPreferencesAsync(config =>
+            {
+                config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+                config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            });
+            downloads.CallWindow("UpdateWorkspaceLayout");
+            await UntilAsync(downloads, () => !workspace.IsVisualAncestorOf(media) && media.IsEffectivelyVisible,
+                "bottom dock layout before full-height escape chain");
+
+            Button fullHeight = downloads.Find<Button>("DownloadsDetailsFull");
+            fullHeight.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => !workspace.IsVisible && inspector.IsVisible, "full-height bottom dock");
+
+            media.SelectAndReveal(0);
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && window.InspectorMediaStage != null,
+                "stage opened in full-height bottom dock");
+            Assert.True(window.InspectorMediaStage!.Focus());
+
+            Press(window, Key.Escape);
+            downloads.Layout();
+            Assert.False(stageHost.IsEffectivelyVisible);
+            Assert.Equal(-1, media.SelectedIndex);
+            Assert.False(workspace.IsVisible);
+            Assert.True(inspector.IsVisible);
+            Assert.True(media.IsKeyboardFocusWithin);
+
+            Press(window, Key.Escape);
+            downloads.Layout();
+            Assert.True(workspace.IsVisible);
+            Assert.True(inspector.IsVisible);
+
+            Press(window, Key.Escape);
+            downloads.Layout();
+            Assert.False(inspector.IsVisible);
+        }, configure: config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+
+    [Fact]
+    public Task MediaStageLifecycleResizeThresholdDragAndRowZeroScrollRemainSafe() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            Grid mediaContent = downloads.Find<Grid>("InspectorMediaContent");
+            Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
+            Grid slot = downloads.Find<Grid>("InspectorPreviewSlot");
+            ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+            string profile = window.SessionHost.ProfileDirectory;
+            await UntilAsync(downloads, () => media.ItemCount == 7 && media.GetVisualDescendants().OfType<ScrollViewer>().Any(),
+                "scrollable grid before stage creation");
+
+            // Dismissing or closing before the stage has ever been instantiated must be a safe no-op.
+            Assert.Null(window.InspectorMediaStage);
+            Assert.False(window.TryDismissInspectorMediaStage());
+            window.CloseInspectorMediaStage();
+            Assert.Null(window.InspectorMediaStage);
+
+            // Partial scroll within row 0 must survive opening and closing the stage.
+            ScrollViewer viewer = media.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            await UntilAsync(downloads, () => viewer.Extent.Height > viewer.Viewport.Height + 200, "vertical extent for row-0 scroll");
+            viewer.Offset = new Vector(0, 80);
+            downloads.Layout();
+            Assert.InRange(viewer.Offset.Y, 70, 90);
+
+            media.SelectedIndex = 1;
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
+                && window.InspectorMediaStage?.Shown != null, "stage opened from row-0 partial scroll");
+            downloads.Layout();
+            Assert.True(viewer.Offset.Y >= 40, $"Opening the stage dropped row-0 scroll offset to {viewer.Offset.Y}.");
+
+            window.CloseInspectorMediaStage();
+            downloads.Layout();
+            Assert.False(stageHost.IsEffectivelyVisible);
+            Assert.True(viewer.Offset.Y >= 40, $"Closing the stage dropped row-0 scroll offset to {viewer.Offset.Y}.");
+
+            // Pointer drag and Home/End keys clamp and persist the divider share.
+            media.SelectedIndex = 1;
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
+                && window.InspectorMediaStage != null, "reopened stage for drag and threshold checks");
+            grip.ResizeStarted!();
+            grip.ResizeMoved!(10000);
+            grip.ResizeCompleted!();
+            Assert.Equal(Config.InspectorStagePercentMaximum, mediaContent.RowDefinitions[0].Height.Value, 0);
+            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageRightPercent == Config.InspectorStagePercentMaximum,
+                "clamped maximum right stage percent persisted after drag");
+
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
+            Assert.Equal(Config.InspectorStagePercentMinimum, mediaContent.RowDefinitions[0].Height.Value, 0);
+            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageRightPercent == Config.InspectorStagePercentMinimum,
+                "clamped minimum right stage percent persisted after Home");
+
+            // Stopping the stage directly must hide both host and divider grip.
+            downloads.CallWindow("StopInspectorMediaStage");
+            Assert.False(stageHost.IsVisible);
+            Assert.False(grip.IsVisible);
+            downloads.CallWindow("RefreshWorkspaceInspector");
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible,
+                "stage restored after direct stop");
+
+            // Shrinking the dock below the height threshold keeps the selection marked and returns focus to the grid.
+            Assert.True(window.InspectorMediaStage!.Focus());
+            window.PlatformImpl!.Resize(new Size(1440, 480), WindowResizeReason.User);
+            downloads.CallWindow("UpdateWorkspaceLayout");
+            await UntilAsync(downloads, () => !MainWindow.InspectorStageFits(false, slot.Bounds.Width, slot.Bounds.Height)
+                && !stageHost.IsEffectivelyVisible && !grip.IsEffectivelyVisible
+                && Grid.GetRow(media) == 0 && Grid.GetColumn(media) == 0,
+                "fallback to full grid when right dock shrinks below height threshold");
+            Assert.Equal(1, media.SelectedIndex);
+            Assert.True(media.IsKeyboardFocusWithin);
+
+            window.PlatformImpl!.Resize(new Size(1440, 920), WindowResizeReason.User);
+            downloads.CallWindow("UpdateWorkspaceLayout");
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
+                && Grid.GetRow(media) == 2, "stage returning when right dock grows above threshold");
+            Assert.Equal(1, media.SelectedIndex);
+
+            // A bottom dock that is tall enough but narrower than both minimum panes stays in the full grid.
+            await window.SessionHost.SaveViewPreferencesAsync(config =>
+            {
+                config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+                config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            });
+            window.PlatformImpl!.Resize(new Size(480, 900), WindowResizeReason.User);
+            downloads.CallWindow("UpdateWorkspaceLayout");
+            await UntilAsync(downloads, () => slot.Bounds.Height >= Config.InspectorStageBottomMinimumHeight
+                && slot.Bounds.Width < Config.InspectorStageBottomMinimumWidth
+                && !stageHost.IsEffectivelyVisible && !grip.IsEffectivelyVisible
+                && Grid.GetRow(media) == 0 && Grid.GetColumn(media) == 0,
+                "narrow bottom dock falling back to full grid despite sufficient height");
+            Assert.Equal(1, media.SelectedIndex);
+
+            await UntilAsync(downloads, () => media.ContainerFromIndex(1) is ListBoxItem, "second tile in narrow bottom dock");
+            GalleryEntry expected = Assert.IsType<GalleryEntry>(media.Items[1]);
+            using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(1));
+            tile.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                new PointerEventArgs(InputElement.PointerReleasedEvent, tile, pointer, tile, default, 0,
+                    PointerPointProperties.None, KeyModifiers.None)));
+            await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+                && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
+                "double-click opening gallery in narrow bottom dock");
+        }, extraMedia: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.InspectorTileMinimumEdge = 170;
+            config.InspectorTileMaximumEdge = 220;
+        });
+
+    [Fact]
+    public Task NarrowDockMediaStageFitsWithoutClippingAcrossThemesAndLanguages() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            ThemeVariant? originalAppTheme = Application.Current!.RequestedThemeVariant;
+            string originalLanguage = Texts.Language;
+            try
+            {
+                Grid workspace = downloads.Find<Grid>("WorkspaceContentGrid");
+                Border inspector = downloads.Find<Border>("WorkspaceInspector");
+                Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+                PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
+                InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+                workspace.ColumnDefinitions[2].Width = new GridLength(Config.DownloadsInspectorDockWidthMinimum);
+                downloads.CallWindow("OpenWorkspaceDetails");
+                downloads.SelectInspectorTab("InspectorMediaTab");
+                await UntilAsync(downloads, () => media.ItemCount == 7
+                    && Math.Abs(inspector.Bounds.Width - Config.DownloadsInspectorDockWidthMinimum) <= 1,
+                    "narrow right dock media grid");
+
+                media.SelectAndReveal(0);
+                await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true
+                    && stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible,
+                    "stage in narrow right dock");
+
+                static Rect BoundsIn(Control child, Control parent) =>
+                    new(child.TranslatePoint(default, parent)!.Value, child.Bounds.Size);
+
+                static bool Within(Control child, Control parent) =>
+                    child.Bounds.Width > 0 && child.Bounds.Height > 0
+                    && new Rect(parent.Bounds.Size).Inflate(1).Contains(BoundsIn(child, parent));
+
+                foreach (bool bottom in new[] { false, true })
+                {
+                    if (bottom)
+                    {
+                        await window.SessionHost.SaveViewPreferencesAsync(config =>
+                        {
+                            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+                            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+                        });
+                        window.PlatformImpl!.Resize(new Size(800, 800), WindowResizeReason.User);
+                        downloads.CallWindow("UpdateWorkspaceLayout");
+                        await UntilAsync(downloads, () => !workspace.IsVisualAncestorOf(media)
+                            && stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
+                            && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 2,
+                            "minimum-width bottom dock stage");
+                    }
+
+                    ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+                    Control position = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaPosition");
+                    Control openGallery = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "ReaderMediaSidebarOpen");
+                    Control closeStage = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaStageClose");
+
+                    foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+                    {
+                        Application.Current!.RequestedThemeVariant = variant;
+                        window.RequestedThemeVariant = variant;
+                        foreach (string language in new[] { "de", "en", "ru", "ko" })
+                        {
+                            Texts.SetLanguage(language);
+                            Dispatcher.UIThread.RunJobs();
+                            downloads.Layout();
+
+                            Assert.Equal(Texts.T("detail.stage"), AutomationProperties.GetName(stage));
+                            Assert.Equal(Texts.T("detail.stageClose"), AutomationProperties.GetName(closeStage));
+                            Assert.Equal(Texts.T("detail.stageResize"), AutomationProperties.GetName(grip));
+
+                            Assert.True(Within(stageHost, inspector), $"Stage overflowed dock in {language}/{variant} (bottom={bottom}).");
+                            Assert.True(Within(grip, inspector), $"Divider overflowed dock in {language}/{variant} (bottom={bottom}).");
+                            Assert.True(Within(media, inspector), $"Grid overflowed dock in {language}/{variant} (bottom={bottom}).");
+
+                            Rect stageBounds = BoundsIn(stageHost, inspector);
+                            Rect gripBounds = BoundsIn(grip, inspector);
+                            Rect gridBounds = BoundsIn(media, inspector);
+                            Assert.True(bottom
+                                    ? stageBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= gridBounds.Left + 1
+                                    : stageBounds.Bottom <= gripBounds.Top + 1 && gripBounds.Bottom <= gridBounds.Top + 1,
+                                $"Stage, divider and grid overlapped in {language}/{variant} (bottom={bottom}).");
+
+                            Assert.True(Within(position, stageHost), $"Position stepper clipped in {language}/{variant} (bottom={bottom}).");
+                            Assert.True(Within(openGallery, stageHost), $"Fullscreen button clipped in {language}/{variant} (bottom={bottom}).");
+                            Assert.True(Within(closeStage, stageHost), $"Close button clipped in {language}/{variant} (bottom={bottom}).");
+
+                            Rect posBounds = BoundsIn(position, stageHost);
+                            Rect openBounds = BoundsIn(openGallery, stageHost);
+                            Rect closeBounds = BoundsIn(closeStage, stageHost);
+                            Assert.True(posBounds.Right <= openBounds.Left + 1 && openBounds.Right <= closeBounds.Left + 1,
+                                $"Stage controls overlapped in {language}/{variant} (bottom={bottom}).");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Texts.SetLanguage(originalLanguage);
+                Application.Current!.RequestedThemeVariant = originalAppTheme;
+                window.RequestedThemeVariant = originalAppTheme;
+            }
+        }, extraMedia: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.InspectorStageBottomPercent = Config.InspectorStagePercentMinimum;
         });
 
     [Theory]
