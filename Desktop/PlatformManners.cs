@@ -95,7 +95,8 @@ internal static class PlatformManners
         TestOverride.Value is { } desktop ? For(desktop).DialogButtons : s_dialogOrder ?? Current.DialogButtons;
 
     internal static DialogButtonOrder ResolveDialogButtonOrder(bool isWindows, bool isMacOS, string? desktop) =>
-        For(DetectDesktop(isWindows, isMacOS, isLinux: !isWindows && !isMacOS, _ => desktop)).DialogButtons;
+        For(DetectDesktop(isWindows, isMacOS, isLinux: !isWindows && !isMacOS,
+            variable => variable == "XDG_CURRENT_DESKTOP" ? desktop : null)).DialogButtons;
 
     internal static void PinForTests(DialogButtonOrder order) => s_dialogOrder = order;
 

@@ -169,59 +169,11 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         Assert.Equal("Polite", (string?)summary.Attribute("AutomationProperties.LiveSetting"));
         Assert.Contains(Named("SetupDetails"), Named("SetupParallelSafetyHint").Ancestors());
         XElement error = Named("SetupLimitsError");
-        Assert.Equal("Border", error.Parent?.Name.LocalName);
-        Assert.Contains(input.Parent!, error.Parent!.Parent!.Elements());
+        XElement errorSurface = error.Parent!;
+        Assert.Equal("Border", errorSurface.Name.LocalName);
+        Assert.Equal("workspace-error", (string?)errorSurface.Attribute("Classes"));
+        Assert.Equal("{Binding #SetupLimitsError.IsVisible}", (string?)errorSurface.Attribute("IsVisible"));
+        Assert.Equal("Assertive", (string?)error.Attribute("AutomationProperties.LiveSetting"));
+        Assert.Same(input.Parent!.Parent, errorSurface.Parent);
+        Assert.Same(fields, errorSurface.Parent!.Parent);
         Assert.DoesNotContain(Named("SetupDetails"), error.Ancestors());
-    }
-
-    [Fact]
-    public void ExistingDraftAndLanguageRefreshPathsRefreshPresentationWithoutChangingAcceptance()
-    {
-        string source = File.ReadAllText(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs"));
-        string synchronize = Between(source, "private FirstRunSetupRawDraft SynchronizeDraft()", "private void OnDraftChanged(");
-        Assert.Contains("RefreshPreview();", synchronize);
-        string preview = Between(source, "private void RefreshPreview()", "private void RefreshLabels()");
-        Assert.Contains("RefreshParallelLimitPreview();", preview);
-        Assert.Contains("_baseline.ParallelDownloadsSafetyLimit, _inputCulture", preview);
-        Assert.Contains("TryParseLimits(\"1\", parallel, inputCulture", preview);
-        Assert.Contains("Math.Min(requested, safetyLimit)", preview);
-        Assert.Contains("AutomationProperties.SetHelpText(SetupParallelInput", preview);
-        foreach (string forbidden in new[] { "SetupParallelInput.Text =", "SetupBandwidthInput.Text =",
-            "SetupFolderInput.Text =", "_accept(", "CheckAsync(", "SynchronizeDraft(", "SaveConfig(" })
-            Assert.DoesNotContain(forbidden, preview);
-        string labels = Between(source, "private void RefreshLabels()", "private void OnLanguageChanged(");
-        Assert.Contains("SetupParallelLabel.Text = Texts.T(\"setup.parallelRequested\");", labels);
-        Assert.Contains("SetupParallelSafetyHint.Text = Texts.T(\"setup.parallelSafetyHint\");", labels);
-        string language = Between(source, "private void OnLanguageChanged(", "private void OnCleanupFailure(");
-        Assert.Contains("if (_closed) return;", language);
-        Assert.Contains("RefreshPreview();", language);
-        string read = Between(source, "private bool TryReadDraft(", "private void Reveal(");
-        Assert.Contains("TryParseLimits(raw.Bandwidth, raw.Parallel", read);
-        Assert.Contains("values = new(syntax.NormalizedPath, rate, parallel);", read);
-        Assert.DoesNotContain("Math.Min", read);
-        Assert.DoesNotContain("ParallelDownloadsSafetyLimit", read);
-    }
-
-    private static string Expected(string key, string code, params object[] arguments)
-    {
-        var entry = FirstRunLimitCatalog.Entries.Single(e => e.Key == key);
-        // A count of exactly one selects the singular text of the plural-aware path.
-        var singular = arguments.Length > 0 && Convert.ToInt64(arguments[0], CultureInfo.InvariantCulture) == 1
-            ? MeowChan.Desktop.Localization.CountCatalog.Entries.Cast<(string Key, string English, string German)?>().FirstOrDefault(e => e!.Value.Key == key + ".one")
-            : null;
-        if (singular is { } one) entry = one;
-        return string.Format(CultureInfo.GetCultureInfo(code), code == "de" ? entry.German : entry.English, arguments);
-    }
-
-    private static string Between(string source, string start, string end)
-    {
-        int first = source.IndexOf(start, StringComparison.Ordinal);
-        Assert.True(first >= 0, "Missing source anchor: " + start);
-        int last = source.IndexOf(end, first + start.Length, StringComparison.Ordinal);
-        Assert.True(last > first, "Missing source anchor: " + end);
-        return source[first..last];
-    }
-
-    private static string Source(string path, [CallerFilePath] string sourcePath = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", path));
-}

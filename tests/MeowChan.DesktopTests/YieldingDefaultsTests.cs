@@ -94,9 +94,20 @@ public sealed class YieldingDefaultsTests
                 foreach (var kept in bindings.For(id).Where(g => EffectiveShortcutBindings.Equivalent(g, gesture, platform)))
                     Assert.All(EffectiveShortcutBindings.ConflictContexts(id).Where(context => !context.StartsWith("dialog:", StringComparison.Ordinal)),
                         context => Assert.Contains(context, bindings.YieldedContexts(id, kept)));
-                Assert.Equal(1, bindings.For(owner).Count);
+                ShortcutGesture saved = Assert.Single(bindings.For(owner));
+                Assert.Equal(gesture.Key, saved.Key);
+                Assert.Equal(gesture.Modifiers.ToArray(), saved.Modifiers.ToArray());
+                Assert.Equal(gesture.Symbol, saved.Symbol);
                 Assert.DoesNotContain(bindings.Issues, issue => issue.BlocksSave);
-                Assert.Contains(bindings.Issues, issue => issue.CommandId == id && issue.OtherCommandId == owner && !issue.BlocksSave);
+                var yieldsToOwner = bindings.Issues.Where(issue => issue.CommandId == id && issue.OtherCommandId == owner
+                    && issue.Reason?.Code == "defaultYields" && !issue.BlocksSave);
+                if (EffectiveShortcutBindings.ContextsOverlap(id, owner))
+                    Assert.NotEmpty(yieldsToOwner);
+                else
+                {
+                    Assert.Empty(yieldsToOwner);
+                    Assert.Contains(bindings.For(id), kept => EffectiveShortcutBindings.Equivalent(kept, gesture, platform));
+                }
                 Assert.Equal(before, section.Raw.GetRawText());
             }
         }

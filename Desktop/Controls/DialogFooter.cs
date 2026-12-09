@@ -116,6 +116,11 @@ internal static class DialogFooter
             LastChildFill = true, HorizontalSpacing = ReferenceEquals(left, lead) ? WorkspaceMetrics.Space16 : 0
         };
         DockPanel.SetDock(actions, Dock.Right);
+        // DockPanel measures the right side first. Tab visits the left group first.
+        KeyboardNavigation.SetTabNavigation(left, KeyboardNavigationMode.Local);
+        KeyboardNavigation.SetTabNavigation(actions, KeyboardNavigationMode.Local);
+        left.TabIndex = 0;
+        actions.TabIndex = 1;
         row.Children.Add(actions);
         row.Children.Add(left);
         KeyboardNavigation.SetTabNavigation(row, KeyboardNavigationMode.Local);

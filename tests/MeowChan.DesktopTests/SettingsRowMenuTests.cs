@@ -158,17 +158,17 @@ public sealed class SettingsRowMenuTests : IDisposable
             Assert.Equal(fieldError.Text, editor.RecheckTimerHelp);
             Assert.True(editor.GroupStates().Single(state => state.Id == group).HasError);
 
-            Button downloadsReset = editor.FindControl<Button>("ResetDownloadsButton")!;
-            downloadsReset.BringIntoView();
+            Button downloadsReset = SidePanelDesignTests.ById<Button>(editor, "DownloadsSectionMenuButton");
+            ContextGestures.Click(downloadsReset);
+            Control sectionMenu = PopupContentAssertions.Opened<ContextMenu>(window, downloadsReset);
+            MenuItem resetDownloads = SidePanelDesignTests.ById<MenuItem>(sectionMenu, "settings.reset.downloads");
+            ContextGestures.ClickMenuItem(resetDownloads, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(sectionMenu)));
+            Control confirmation = PopupContentAssertions.Opened<FlyoutPresenter>(window, downloadsReset);
+            Button cancel = SidePanelDesignTests.ById<Button>(confirmation, "settings.reset.cancel");
+            ContextGestures.Click(cancel);
             ContextGestures.Settle(window);
-            downloadsReset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            ContextGestures.Settle(window);
-            PopupContentAssertions.Opened<FlyoutPresenter>(window, downloadsReset);
-            Button cancel = Assert.Single(window.OpenedPopups.SelectMany(popup => popup.Child?.GetVisualDescendants().OfType<Button>() ?? []),
-                button => AutomationProperties.GetAutomationId(button) == "settings.reset.cancel");
-            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            ContextGestures.Settle(window);
-            Assert.False(cancel.IsEffectivelyVisible);
+            Assert.DoesNotContain(window.OpenedPopups, popup => ReferenceEquals(popup.Child, confirmation));
+            Assert.False(cancel.IsAttachedToVisualTree() && cancel.IsEffectivelyVisible);
             Assert.Equal("abc", input.Text);
             Assert.Equal(60m, input.Value);
             Assert.True(fieldError.IsVisible);
@@ -178,7 +178,13 @@ public sealed class SettingsRowMenuTests : IDisposable
             ContextMenuEntry reset = ResetEntry(editor, input);
             Assert.True(reset.Available, reset.Reason);
             Assert.Null(reset.Reason);
-            reset.Invoke!();
+            input.BringIntoView();
+            TextBox draft = Assert.Single(input.GetVisualDescendants().OfType<TextBox>(), text => text.Name == "PART_TextBox");
+            ContextGestures.ShiftF10(draft);
+            var row = editor.FindSettingRow(draft)!.Value.Element;
+            Control rowMenu = PopupContentAssertions.Opened<ContextMenu>(window, row);
+            MenuItem resetRow = SidePanelDesignTests.ById<MenuItem>(rowMenu, SettingsRowMenu.Reset);
+            ContextGestures.ClickMenuItem(resetRow, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(rowMenu)));
             ContextGestures.Settle(window);
             Assert.Equal(defaultText, input.Text);
             Assert.Equal(60m, input.Value);

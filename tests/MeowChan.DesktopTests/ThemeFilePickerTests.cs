@@ -82,9 +82,10 @@ public sealed class ThemeFilePickerTests
              "meta":{"id":"example.paper","name":"Paper","version":"2.0.0","license":"CC0-1.0"},
              "variants":{
                "Dark":{"type":{"ui":{"source":"bundled","family":"Noto Sans",
-                   "asset":"pack:fonts/NotoSans-Regular.ttf","license":"OFL-1.1","fallback":["Inter"],"scale":1.1}}},
+                   "asset":"pack:fonts/NotoSans-Regular.ttf","license":"OFL-1.1","fallback":["Inter"],"scale":1.1,
+                   "faces":[{"asset":"pack:fonts/NotoSans-Bold.ttf","license":"fonts/OFL.txt"}]}}},
                "Light":{"shape":{"scale":0},"type":{"mono":{"source":"bundled","family":"Noto Sans",
-                   "asset":"pack:fonts/NotoSans-Bold.ttf","license":"OFL-1.1"}}}
+                   "asset":"pack:fonts/NotoSans-Bold.ttf","license":"fonts/OFL.txt"}}}
              },
              "assets":{"icons":"{{{{icons}}}}","mascot":"{{{{mascot}}}}"}}
             """;
@@ -118,8 +119,17 @@ public sealed class ThemeFilePickerTests
             Assert.DoesNotContain("pack:", settings.ToJsonString(), StringComparison.Ordinal);
         Assert.Equal(packageId, saved.ActiveUserTheme!.PackageId);
         Assert.Equal(3, saved.ActiveUserTheme.Document!.PackageAssetPaths().Count());
+        Assert.Equal("fonts/OFL.txt", Assert.Single(saved.ActiveUserTheme.Document.Variants[ThemeTokenTheme.Dark].Typography!.Ui!.Faces!).License);
 
-        await File.WriteAllTextAsync(Path.Combine(freshProfile.Path, "settings.json"), settings.ToJsonString());
+        string settingsJson = settings.ToJsonString();
+        SettingsImportResult import = SettingsTransfer.TryImport(settingsJson);
+        Assert.Equal(SettingsImportError.None, import.Error);
+        UserTheme imported = Assert.IsType<UserTheme>(import.Settings?.ActiveUserTheme);
+        Assert.Equal(theme.Id, imported.Id);
+        Assert.Null(imported.PackageId);
+        Assert.Empty(imported.Document!.PackageAssetPaths());
+
+        await File.WriteAllTextAsync(Path.Combine(freshProfile.Path, "settings.json"), settingsJson);
         Config transferred = Config.LoadConfig(freshProfile.Path);
         UserTheme active = Assert.IsType<UserTheme>(transferred.ActiveUserTheme);
         Assert.Equal(theme.Id, active.Id);
@@ -146,10 +156,14 @@ public sealed class ThemeFilePickerTests
         Assert.Equal("family", dark.Ui!.Source);
         Assert.Equal("Noto Sans", dark.Ui.Family);
         Assert.Equal(new[] { "Inter" }, dark.Ui.Fallback);
+        Assert.Null(dark.Ui.Asset);
+        Assert.Null(dark.Ui.License);
+        Assert.Null(dark.Ui.Faces);
         ThemeVariantLayer light = document.Variants[ThemeTokenTheme.Light];
         Assert.Equal(0d, light.Shape!.Scale);
         Assert.Equal("family", light.Typography!.Mono!.Source);
         Assert.Equal("Noto Sans", light.Typography.Mono.Family);
+        Assert.Null(light.Typography.Mono.License);
     }
 
     [Fact]
