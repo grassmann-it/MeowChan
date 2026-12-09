@@ -69,8 +69,10 @@ public sealed class SourcesPluginsDesktopContractTests
         Match compatibility = Regex.Match(shortcuts,
             @"if \(CommandBindings.Matches\(e, ""navigation\.plugins""\)\)\s*\{(?<body>[\s\S]*?)return;\s*\}");
         Assert.True(compatibility.Success, "The saved plugin-shortcut route is missing.");
-        Assert.Contains("NavigateWorkspace(WorkspacePage.Sources)", compatibility.Groups["body"].Value);
-        Assert.Contains("ActivateAsync(SourcesPluginsFilter.AllPlugins)", compatibility.Groups["body"].Value);
+        Assert.Contains("NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins)", compatibility.Groups["body"].Value);
+        string navigation = Read("Desktop/Shell/MainWindow.Navigation.cs");
+        Assert.Contains("OpenActions.Start(() => sourcesFilter is { } filter ? sources.ActivateAsync(filter) : sources.ActivateAsync(), \"sources.navigate\");", navigation);
+        Assert.Contains("OpenActions.Start(() => pendingFilter is { } filter ? sources.ActivateAsync(filter) : sources.ActivateAsync(), \"sources.promote\");", navigation);
         string source = Read("Desktop/Views/Sources/SourcesPage.axaml.cs");
         Assert.Contains("IsBusy || SourcePluginManagement.IsDiscardConfirmationOpen", source);
         Assert.Contains("SourcePluginManagement.SetFilter(SourcesPluginsFilter.Sources);", source);

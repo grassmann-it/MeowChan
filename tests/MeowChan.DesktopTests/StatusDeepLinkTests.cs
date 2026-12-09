@@ -47,8 +47,12 @@ public sealed class StatusDeepLinkTests : IDisposable
     public void TheTrayLinesOpenTheStatisticsSegment()
     {
         string tray = File.ReadAllText(Source("Desktop/Shell/MainWindow.StatisticsTray.cs"));
-        Assert.Contains("if (ShowStatistics())", tray);
-        Assert.Contains("OpenStatistics: () => { RestoreWindow(); ShowStatisticsFromTray(); }", File.ReadAllText(Source("Desktop/Shell/MainWindow.TrayStats.cs")));
+        int guard = tray.IndexOf("if (_isClosing || _shutdownRunning) return;", StringComparison.Ordinal);
+        int restore = tray.IndexOf("RestoreWindow();", StringComparison.Ordinal);
+        int show = tray.IndexOf("if (ShowStatistics())", StringComparison.Ordinal);
+        Assert.True(guard >= 0 && restore > guard && show > restore,
+            "ShowStatisticsFromTray must guard shutdown before restoring the window and opening Statistics.");
+        Assert.Contains("OpenStatistics: () => ShowStatisticsFromTray(),", File.ReadAllText(Source("Desktop/Shell/MainWindow.TrayStats.cs")));
     }
 
     [Theory]

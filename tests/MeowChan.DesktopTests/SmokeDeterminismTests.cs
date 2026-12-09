@@ -28,15 +28,19 @@ public sealed class SmokeDeterminismTests
     public void ToolbarReopenStillTestsProductionRepairRatherThanAssigningExpectedFocus()
     {
         string source = Source("tests/MeowChan.DesktopSmoke/ActionToolBarFocusChecks.cs");
-        Assert.Equal(1, Regex.Matches(source, @"Require\(gallery\.Focus\(").Count);
+        Assert.Equal(2, Regex.Matches(source, @"Require\(gallery\.Focus\(").Count);
+        int escapeStage = source.IndexOf("stage = \"overflow to direct after Escape\";", StringComparison.Ordinal);
         int reopen = source.IndexOf("stage = \"reopen overflow and Escape\";", StringComparison.Ordinal);
         int competing = source.IndexOf("stage = \"explicit competing focus wins\";", StringComparison.Ordinal);
-        Assert.True(reopen >= 0 && competing > reopen);
+        Assert.True(escapeStage >= 0 && reopen > escapeStage && competing > reopen);
+        string afterEscape = source[escapeStage..reopen];
+        Assert.Contains("ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), toolbar.More)", afterEscape);
+        Assert.Equal(1, Regex.Matches(afterEscape, @"Require\(gallery\.Focus\(").Count);
         string check = source[reopen..competing];
         Assert.Contains("PopupReady(gallery)", check);
         Assert.Contains("ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), gallery)", check);
         Assert.Contains("Key = Key.Escape", check);
-        Assert.DoesNotContain("gallery.Focus(", check);
+        Assert.DoesNotContain("gallery.Focus(", source[reopen..]);
         Assert.Contains("Require(executions == 1", check);
     }
 
@@ -122,7 +126,7 @@ public sealed class SmokeDeterminismTests
     {
         string source = Source("tests/MeowChan.DesktopSmoke/SelectionChecks.cs");
         Assert.Contains("RequireArchiveMenuOrder(table.ContextMenu, single: false);", source);
-        Assert.Contains("RequireArchiveMenuOrder(cardMenu, single: false);", source);
+        Assert.Contains("RequireArchiveMenuOrder(cardMenu!, single: false);", source);
         Assert.Contains("CheckKeyboardContextAsync(table, table.ContextMenu!, singleArchiveSelection: true)", source);
         Assert.Contains("CheckKeyboardContextAsync(table, table.ContextMenu, singleArchiveSelection: false)", source);
         Assert.Contains("expected.InsertRange(expected.IndexOf(\"thread.show-in-media\") + 1, [\"thread.tags\", \"thread.tag-media\", \"thread.stamp-media\"]);", source);

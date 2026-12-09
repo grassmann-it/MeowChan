@@ -321,9 +321,9 @@ public sealed class VideoDecodingTests
         Type type = typeof(VideoPosterDecoder).GetNestedType("DecodeSession", BindingFlags.NonPublic)!;
         var ctor = type.GetConstructor(privateInstance, null,
             [typeof(Stream), typeof(string), typeof(TimeSpan), typeof(int), typeof(int),
-                typeof(VideoPosterAttemptDiagnostics), typeof(VideoDecodeContext)], null)!;
+                typeof(VideoPosterAttemptDiagnostics), typeof(VideoDecodeContext), typeof(bool), typeof(long)], null)!;
         using MemoryStream stream = new();
-        await using var session = (IAsyncDisposable)ctor.Invoke([stream, null, TimeSpan.Zero, 960, 640, null, null]);
+        await using var session = (IAsyncDisposable)ctor.Invoke([stream, null, TimeSpan.Zero, 960, 640, null, null, false, 0L]);
         T Field<T>(string name) => (T)type.GetField(name, privateInstance)!.GetValue(session)!;
         var format = Field<MediaPlayer.LibVLCVideoFormatCb>("_format");
         var videoLock = Field<MediaPlayer.LibVLCVideoLockCb>("_lock");
