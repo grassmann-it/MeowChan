@@ -355,7 +355,7 @@ public sealed class MediaPageSelectionLayoutTests
             count.Text = MediaLibraryCatalog.SelectionCount(1);
             Layout();
             var fourDigitNotSavedPill = MeasurePill();
-            foreach (string status in new[]
+            foreach (string selectionText in new[]
             {
                 Texts.T("media.selection.oneNotSaved", 1.ToString("N0", Texts.Culture)),
                 Texts.T("media.selection.countNotSaved", 2.ToString("N0", Texts.Culture), 1.ToString("N0", Texts.Culture)),
@@ -364,7 +364,7 @@ public sealed class MediaPageSelectionLayoutTests
                 MediaLibraryCatalog.SelectionCount(1000)
             })
             {
-                count.Text = status;
+                count.Text = selectionText;
                 Layout();
                 Assert.Equal(fourDigitNotSavedPill, MeasurePill());
                 Assert.Equal(32, row.Bounds.Height);
