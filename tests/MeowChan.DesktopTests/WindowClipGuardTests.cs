@@ -68,6 +68,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         {
             await WithSeededShellAsync(1280, "en", async (window, thread, _) =>
             {
+                Button shellFullscreen = Find<Button>(window, "FullscreenButton");
+                Assert.True(shellFullscreen.IsEffectivelyVisible);
                 Click(Find<Button>(window, "ArchiveNavigationButton"));
                 Assert.Equal(WorkspacePage.Archive, window.SelectedPage);
                 ArchivePage archive = window.ArchivePage;
@@ -89,6 +91,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
                 ActionToolBar bar = Find<ActionToolBar>(archive, "ReaderToolbar");
                 StackPanel header = Find<StackPanel>(archive, "ReaderHeaderRows");
+                Button readerFullscreen = Find<Button>(archive, "ArchiveReaderFullscreen");
                 Button copy = Find<Button>(archive, "ReaderCopyPostLink");
                 Button postLink = Find<Button>(archive, "ArchivePostLinkOpen");
                 Button archiveMenu = Find<Button>(archive, "ArchiveReaderPageMenu");
@@ -108,6 +111,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Same(postsTab, tabs.SelectedItem);
                     Assert.True(archive.ReaderShowsPosts);
                     Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
+                    Assert.True(readerFullscreen.IsEffectivelyVisible);
+                    Assert.False(shellFullscreen.IsEffectivelyVisible);
                     Assert.True(copy.IsVisible);
                     ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
                     ToggleButton more = Assert.IsType<ToggleButton>(bar.More);
@@ -221,6 +226,11 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                         output.WriteLine($"| Archiv | {state} | {width} | en | ReaderToolbar | OK | 0 |");
                     }
                 }
+                Click(Find<Button>(window, "DownloadsNavigationButton"));
+                Layout(window, "return to Downloads");
+                Assert.Equal(WorkspacePage.Downloads, window.SelectedPage);
+                Assert.True(shellFullscreen.IsEffectivelyVisible);
+                Assert.False(readerFullscreen.IsEffectivelyVisible);
             }, withPostLinks: true);
         }
         finally
