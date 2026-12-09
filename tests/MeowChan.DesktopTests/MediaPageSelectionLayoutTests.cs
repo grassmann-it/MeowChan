@@ -293,8 +293,16 @@ public sealed class MediaPageSelectionLayoutTests
             double before = fixture.Grid.TranslatePoint(default, page)!.Value.Y;
             fixture.Grid.SelectedIndex = 0;
             Layout();
-            Assert.Equal(new[] { "MediaSelectionGallery", "MediaSelectionTrash", "MediaSelectionTag", "MediaSelectionQueue", "MediaSelectionFindSimilar", "MediaSelectionCompare", "MediaStampApply", "MediaSelectionAddToAlbum", "MediaSelectionExport", "MediaSelectionContactSheet", "MediaSelectionCopyTable", "MediaCheckCollection", "MediaSelectionInvert", "MediaSelectionMore" },
-                actions.Children.Select(child => child.Name));
+            string[] declared = ["MediaSelectionGallery", "MediaSelectionTrash", "MediaSelectionTag", "MediaSelectionQueue",
+                "MediaSelectionFindSimilar", "MediaSelectionCompare", "MediaStampApply", "MediaSelectionAddToAlbum",
+                "MediaSelectionExport", "MediaSelectionContactSheet", "MediaSelectionCopyTable", "MediaCheckCollection",
+                "MediaSelectionInvert", "MediaSelectionMore"];
+            Assert.Equal(declared.Order(StringComparer.Ordinal), actions.Children.Select(child => child.Name).Order(StringComparer.Ordinal));
+            string[] inline = width == 1440
+                ? ["MediaSelectionGallery", "MediaSelectionCopyTable", "MediaSelectionContactSheet", "MediaSelectionInvert"]
+                : ["MediaSelectionGallery", "MediaSelectionCopyTable"];
+            Assert.Equal(inline, actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
+                .Select(child => child.Name));
             Assert.Equal(32, row.Bounds.Height);
             Assert.Equal(before, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
             Assert.False(chipRow.IsEffectivelyVisible);

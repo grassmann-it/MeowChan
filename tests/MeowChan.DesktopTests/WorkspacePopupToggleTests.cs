@@ -39,7 +39,6 @@ namespace MeowChan.DesktopTests;
 public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData("RulesMoreButton")]
     [InlineData("SourcesMoreButton")]
     [InlineData("DiagnosticMoreButton")]
     [InlineData("SettingsMoreButton")]
@@ -84,7 +83,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             {
                 Assert.False(plugins.FindControl<Button>("PluginsRefresh")!.IsEffectivelyVisible);
                 Assert.False(plugins.FindControl<Button>("PluginsFolder")!.IsEffectivelyVisible);
-                string[] expected = ["plugins.list.filter", "plugins.list.selection", "plugins.refresh", "plugins.folder"];
+                string[] expected = ["plugins.list.filter", "plugins.list.selection", "plugins.refresh", "plugins.folder", "plugins.repair.review"];
                 Assert.Equal(expected, menu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetAutomationId(item)));
                 foreach (string command in expected)
                 {
@@ -109,12 +108,10 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             }
             else
             {
-                string action = id == "SourcesMoreButton" ? "rules.edit-scope" : "rules.templates";
-                MenuItem item = Find<MenuItem>(menu, action);
+                MenuItem item = Find<MenuItem>(menu, "rules.edit-scope");
                 Assert.True(item.Focus(NavigationMethod.Directional));
                 PressAtFocus(window, Key.Enter);
-                if (id == "SourcesMoreButton") Assert.Equal(sourceId, Assert.Single(openedSourceRules));
-                else Assert.True(rules.FindControl<Border>("RuleTemplatesCard")!.IsEffectivelyVisible);
+                Assert.Equal(sourceId, Assert.Single(openedSourceRules));
             }
             if (menu.IsOpen) PressAtFocus(window, Key.Escape);
             Assert.False(menu.IsOpen);
@@ -202,7 +199,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void RulesTemplatesKeepTheirCheckedMenuEntryAndCanBeHiddenAgain() => OnUi(async () =>
+    public void RulesTemplatesUseTheOnlyToolbarSlotWithPointerAndKeyboardAndCanBeHiddenAgain() => OnUi(async () =>
     {
         await using RulesPage page = new() { IsAvailable = true };
         page.ApplyWorkView(WorkView.Barebones, true);
@@ -211,15 +208,19 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, "RulesMoreButton");
-            foreach (bool wasOpen in new[] { false, true, false })
-            {
-                Click(window, opener);
-                ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
-                MenuItem templates = Assert.Single(menu.Items.OfType<MenuItem>(),
-                    item => AutomationProperties.GetAutomationId(item) == "rules.templates");
-                Assert.Equal(wasOpen, templates.IsChecked);
-                Click(Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(templates)), templates);
-            }
+            Border templates = Assert.IsType<Border>(page.FindControl<Border>("RuleTemplatesCard"));
+            Assert.False(templates.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("templates.title"), AutomationProperties.GetName(opener));
+            Assert.True(opener.Focusable && opener.IsTabStop);
+
+            Click(window, opener);
+            Assert.True(templates.IsEffectivelyVisible);
+            Assert.Null(MenuFor(window, opener));
+
+            Assert.True(opener.Focus(NavigationMethod.Tab));
+            PressAtFocus(window, Key.Space);
+            Assert.False(templates.IsEffectivelyVisible);
+            Assert.Null(MenuFor(window, opener));
         }
         finally { window.Close(); }
     });
@@ -372,7 +373,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Button more = page.SelectionMoreButton;
             Assert.False(groupOpener.IsEffectivelyVisible);
             Assert.True(page.IsQueueOverflowed(groupOpener));
-            VerifyPopup(window, more, () => page.OpenSelectionMenu?.IsOpen == true, logRoute: output.WriteLine);
+            VerifyPopup(window, more, () => page.OpenSelectionMenu?.IsOpen == true, logRoute: output.WriteLine, focusable: true);
             Click(window, more);
             ContextMenu overflow = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
             MenuItem cascade = Assert.Single(overflow.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.toolbar.groups"));
@@ -455,9 +456,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(layout.Focusable);
             if (layoutOnBar)
             {
-                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: viewer);
+                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: viewer, focusable: true);
             }
-            VerifyPopup(window, more, () => viewer.IsOverflowOpen, returnFocus: viewer);
+            VerifyPopup(window, more, () => viewer.IsOverflowOpen, returnFocus: viewer, focusable: true);
 
             Button layoutOpener = layoutOnBar ? layout : more;
             PressCommand(window, GalleryLayoutMenu.OpenCommandId);
@@ -776,6 +777,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Layout(window);
             Assert.False(viewer.IsTagPanelOpen);
             Assert.False(viewer.ThreadDockExpanded);
+            Assert.True(viewer.Focus());
             PressCommand(window, "tags.quick.thread-section");
             Layout(window);
             Assert.True(viewer.IsTagPanelOpen);

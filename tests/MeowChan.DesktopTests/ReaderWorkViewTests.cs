@@ -52,7 +52,9 @@ public sealed class ReaderWorkViewTests
                 string id = Id(item) ?? throw new Xunit.Sdk.XunitException(label + " has no wv:WorkViewElement.Id.");
                 Assert.Equal(id.StartsWith("archive.header.", StringComparison.Ordinal) ? WorkViewPage.Archive : WorkViewPage.Reader,
                     WorkViewPolicy.Get(id).Page);
-                Assert.DoesNotContain(item.Attributes(), attribute => attribute.Name.LocalName == "ToolBar.OverflowMode");
+                if (id == "reader.toolbar.fullscreen")
+                    Assert.Equal("Never", item.Attributes().Single(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode").Value);
+                else Assert.DoesNotContain(item.Attributes(), attribute => attribute.Name.LocalName == "ToolBar.OverflowMode");
             }
         }
         XElement readerToolbar = Bar("ReaderToolbar");
@@ -71,8 +73,7 @@ public sealed class ReaderWorkViewTests
     public void SidebarGroupStaysInlineAndTheArchiveMenuUsesReaderOverflow()
     {
         // The containing group owns placement. It stays on the toolbar and gives up its labels before either switch.
-        XElement group = Assert.Single(ReaderBars.SelectMany(name => Items(Bar(name)))
-            .Where(item => item.Attributes().Any(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode")));
+        XElement group = Assert.Single(Items(Bar("ReaderToolbar")), item => item.Name.LocalName == "SidebarToggleGroup");
         Assert.Equal("SidebarToggleGroup", group.Name.LocalName);
         Assert.Equal("Never", group.Attributes().Single(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode").Value);
         Assert.All(group.Elements(), segment => Assert.All(WorkViewSetting.All,
@@ -119,14 +120,19 @@ public sealed class ReaderWorkViewTests
             SidePanelDesignTests.AssertCompactHeader(sidebar);
             // W112-72, Fable variant A §§2.1–2.2: “Einzeilig, sobald es mit Icon-Knöpfen passt”; dimensions belong to the facts.
             Rect filename = BoundsIn(file, header), index = BoundsIn(position, header), gallery = BoundsIn(open, header);
-            Assert.Equal(singleRow ? 32 : ReaderMediaSidebar.HeaderLineHeight, header.Bounds.Height);
-            Assert.Equal(singleRow ? 8 : 32, filename.Top);
             if (singleRow)
             {
+                Assert.Equal(WorkspaceMetrics.InputHeight, header.Bounds.Height);
+                Assert.Equal(WorkspaceMetrics.Space8, filename.Top);
                 Assert.Equal(gallery.Center.Y, filename.Center.Y, 0.5);
                 Assert.True(BoundsIn(title, header).Right <= index.Left);
             }
-            else Assert.True(gallery.Bottom <= filename.Top);
+            else
+            {
+                Assert.Equal(WorkspaceMetrics.InputHeight, Math.Min(filename.Top, index.Top));
+                Assert.Equal(Math.Max(filename.Bottom, index.Bottom), header.Bounds.Height);
+                Assert.True(gallery.Bottom <= filename.Top);
+            }
             Assert.Equal(filename.Top, index.Top, 0.5);
             Assert.True(index.Right <= filename.Left);
             Assert.True(gallery.Right <= header.Bounds.Width);
@@ -182,7 +188,7 @@ public sealed class ReaderWorkViewTests
     {
         string[] required =
         [
-            "reader.header.back", "reader.toolbar.close", "reader.toolbar.thread", "reader.toolbar.unread-return",
+            "reader.header.back", "reader.toolbar.close", "reader.toolbar.fullscreen", "reader.toolbar.unread-return",
             "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.toolbar.skip-unavailable",
             "reader.status.capture", "reader.status.follow-live", "reader.status.new-posts", "reader.status.show-new-posts",
             "reader.status.group-availability", "reader.media.rating-error"
@@ -207,6 +213,7 @@ public sealed class ReaderWorkViewTests
             ("reader.toolbar.media-sidebar", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.thread-list", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.find", Presence.Direct, Presence.Direct, Presence.Direct),
+            ("reader.toolbar.copy-post-link", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.toolbar.tags", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-favorite", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-info", Presence.Overflow, Presence.Overflow, Presence.Overflow),
@@ -256,7 +263,7 @@ public sealed class ReaderWorkViewTests
         Assert.Equal(order.Order(StringComparer.Ordinal), tools.Select(entry => entry.Id).Order(StringComparer.Ordinal));
         Assert.Equal(order, tools.OrderBy(entry => entry.OverflowOrder).Select(entry => entry.Id));
         Assert.All(tools, entry => Assert.True(entry.OverflowOrder > 0, entry.Id));
-        Assert.Equal(["reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.thread",
+        Assert.Equal(["reader.toolbar.copy-post-link", "reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.thread",
                 "reader.toolbar.find", "reader.toolbar.read", "reader.toolbar.gallery"],
             order.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct).Reverse());
         Assert.DoesNotContain("reader.toolbar.fullscreen", order);

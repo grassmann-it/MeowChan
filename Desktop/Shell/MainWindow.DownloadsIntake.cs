@@ -42,6 +42,7 @@ public partial class MainWindow
     private void InitializeDownloadsIntake()
     {
         InitializeAdmissionFlyout();
+        ConstrainAdmissionFlyout();
         InitializeDownloadsDisabledSourceBar();
         UrlInput.SizeChanged += (_, e) => AdmissionStatusButton.MaxWidth = Math.Floor(e.NewSize.Width * 0.45);
         UrlInput.TextChanging += (_, _) =>
@@ -89,6 +90,21 @@ public partial class MainWindow
         _lastAdmissionItem.Click += (_, _) =>
             Dispatcher.UIThread.Post(() => ShowAdmissionFlyout(AdmissionStatusButton.IsVisible ? AdmissionStatusButton : DownloadsIntakeMenuButton),
                 DispatcherPriority.Input);
+    }
+
+    private void ConstrainAdmissionFlyout()
+    {
+        if (_admissionFlyout.Content is not StackPanel { Children: [Control header, ScrollViewer report] } frame) return;
+        frame.Children.Clear();
+        DockPanel.SetDock(header, Dock.Top);
+        var content = new DockPanel
+        {
+            MaxHeight = 240,
+            Children = { header, report }
+        };
+        header.Margin = new Avalonia.Thickness(0, 0, 0, WorkspaceMetrics.Space8);
+        _admissionFlyout.Content = content;
+        _admissionFlyout.Opening += (_, _) => SizeAdmissionFlyout(content);
     }
 
     private void LocalizeDownloadsIntake()

@@ -620,7 +620,17 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         // A split button's arrow opens its flyout menu from inside the overflow; keep the parent popup too.
         if (e.Source is Button { Flyout: null } button && button.ContextMenu?.IsOpen != true && More != null
             && !(button.TemplatedParent is SplitButton && button.Name == "PART_SecondaryButton"))
-            More.IsChecked = false;
+            CloseOverflowAfterActivation(button);
+    }
+
+    private void CloseOverflowAfterActivation(Control action)
+    {
+        if (More is not { IsChecked: true } more) return;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(action);
+        more.IsChecked = false;
+        IInputElement? focus = TopLevel.GetTopLevel(more)?.FocusManager?.GetFocusedElement();
+        if (more.IsEffectivelyVisible && (focus == null || focus is Visual visual && !visual.IsAttachedToVisualTree()))
+            more.Focus(method);
     }
 
     private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
@@ -902,7 +912,10 @@ public sealed class ActionToolBarPanel : StackPanel
             }
             if (_popupFit is { } fit)
             {
-                if (!owner.FitToArrangedWidth && PopupWidthChanged(owner, fit.Width)) width = _arrangedWidth;
+                // PageHeader supplies the finite budget. Its auto column can
+                // still be arranged to the old, menu-sized projection.
+                if (!owner.FitToArrangedWidth && !double.IsFinite(owner.HeaderActionWidth)
+                    && PopupWidthChanged(owner, fit.Width)) width = _arrangedWidth;
                 _popupFit = null;
             }
             Control[] items = owner.GeneratedItems;

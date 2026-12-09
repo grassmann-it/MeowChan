@@ -201,7 +201,7 @@ public sealed class InteractionAuditTests
         Assert.Contains("MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index)", openRow);
         Assert.Contains("if (start < 0) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }", openRow);
         Assert.Contains("await OpenGallery(window, start);", openRow);
-        Assert.Contains("if (_grid.Selection.Count > 1) await OpenSelectionGalleryAsync(); else await OpenSelectedAsync();", page);
+        Assert.Contains("OpenActions.Start(() => _grid.Selection.Count > 1 ? OpenSelectionGalleryAsync() : OpenSelectedAsync(), \"media.grid.key\");", page);
         // The old handler opened whatever was selected, also from the star or from empty space.
         Assert.DoesNotContain("_grid.DoubleTapped += (_, _) => _ = OpenSelectedAsync();", page);
         Assert.Contains("InstallTileEnter();", page);

@@ -5,9 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
@@ -43,13 +41,7 @@ public sealed partial class ActionToolBar
         menu.Row.AddHandler(MenuItem.ClickEvent, (_, e) =>
         {
             // Catalog commands handle Click themselves. Dismiss after they capture their target.
-            if (e.Source is MenuItem { HasSubMenu: false } && More is { } more)
-            {
-                more.IsChecked = false;
-                IInputElement? focus = TopLevel.GetTopLevel(more)?.FocusManager?.GetFocusedElement();
-                if (more.IsEffectivelyVisible && (focus == null || focus is Visual visual && !visual.IsAttachedToVisualTree()))
-                    more.Focus(WorkspaceFocusInput.ForTransfer(menu.Row));
-            }
+            if (e.Source is MenuItem { HasSubMenu: false }) CloseOverflowAfterActivation(menu.Row);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         return menu;
     }

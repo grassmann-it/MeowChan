@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -118,10 +119,12 @@ public sealed class A11ySollteTests : IDisposable
             Button clear = page.FindControl<Button>("ArchiveMediaSelectionClear")!;
             Assert.All(new[] { gallery, rate }, button =>
             {
-                Assert.Contains(ToolbarBarPresenter.IconsOnlyClass, button.Classes);
+                Assert.Contains("bar-label-compact", button.Classes);
                 Assert.True(button.Focusable && button.IsTabStop);
                 Assert.Equal(Assert.IsType<string>(button.Content), AutomationProperties.GetName(button));
             });
+            Assert.True(gallery.Focus(NavigationMethod.Tab));
+            Assert.Same(gallery, window.FocusManager!.GetFocusedElement());
             Assert.Equal(Texts.T("media.selection.clear"), AutomationProperties.GetName(clear));
             clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Empty(page.SelectedMediaRows());

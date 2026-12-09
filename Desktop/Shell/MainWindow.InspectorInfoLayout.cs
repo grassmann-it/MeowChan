@@ -12,7 +12,11 @@ public partial class MainWindow
 
     private void OnInspectorInfoSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (e.PreviousSize.Width == e.NewSize.Width) return;
+        if (!e.WidthChanged) return;
+        // The excerpt can measure wider than the viewport when the scroll
+        // presenter reuses a previous width during a dock placement change.
+        InspectorInfoExcerptSection.MaxWidth = System.Math.Max(0,
+            e.NewSize.Width - InspectorInfoContent.Margin.Left - InspectorInfoContent.Margin.Right);
         UpdateInspectorInfoMetricsLayout();
     }
 
@@ -43,13 +47,6 @@ public partial class MainWindow
     {
         bool medium = !wide;
         Control[] tiles = grid.Children.Where(child => child.IsVisible).ToArray();
-        // Avalonia retains cells for hidden children. Reset their placement before removing definitions.
-        foreach (Control hidden in grid.Children.Where(child => !child.IsVisible))
-        {
-            Grid.SetRow(hidden, 0);
-            Grid.SetColumn(hidden, 0);
-            Grid.SetColumnSpan(hidden, 1);
-        }
         int checks = tiles.Count(tile => tile.Classes.Contains("inspector-info-check"));
         int measures = tiles.Length - checks;
         // The two rows share columns so both can fill the width with equal tiles.
@@ -59,6 +56,7 @@ public partial class MainWindow
             columns = checks == 2 && measures % 2 == 1 ? measures * checks : System.Math.Max(measures, checks);
             rows = (measures > 0 ? 1 : 0) + (checks > 0 ? 1 : 0);
         }
+        // Avalonia retains cells for hidden children. Reset their placement before removing definitions.
         foreach (Control hidden in grid.Children.Where(child => !child.IsVisible))
         {
             Grid.SetRow(hidden, 0);

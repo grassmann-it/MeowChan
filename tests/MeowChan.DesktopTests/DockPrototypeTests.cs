@@ -77,8 +77,9 @@ public sealed class DockPrototypeTests
         Assert.Equal(DockMode.Pinned, host.Plan.Right.Mode);
         Assert.Equal(DockMode.Pinned, host.Plan.Top.Mode);
         Assert.Equal(DockMode.Pinned, host.Plan.Bottom.Mode);
-        Assert.Equal(72, host.Plan.Bottom.Extent);
+        Assert.Equal(280 - DockPlan.MinImageHeight - host.Plan.Top.Reserved, host.Plan.Bottom.Extent);
         Assert.Equal(DockPlan.MinImageHeight, image.Bounds.Height);
+        Assert.Equal(tallFilm, host.GetWish(DockEdge.Bottom));
         GridSplitter filmGrip = Find<GridSplitter>(host, "DockBottomGrip");
         Assert.True(filmGrip.Focus(NavigationMethod.Tab));
         Press(window, Key.Up, PhysicalKey.ArrowUp); // At the responsive limit: no preference write.

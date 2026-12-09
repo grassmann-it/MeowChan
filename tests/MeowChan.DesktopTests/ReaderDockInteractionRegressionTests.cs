@@ -170,13 +170,14 @@ public sealed class ReaderDockInteractionRegressionTests
         static void Drag(Button source, Button target)
         {
             Assert.True(source.IsEffectivelyVisible);
-            TopLevel root = TopLevel.GetTopLevel(source)!;
+            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(source));
             ContextGestures.Settle(root);
             Point from = source.TranslatePoint(new Rect(source.Bounds.Size).Center, root)!.Value;
             ContextGestures.Press(source, MouseButton.Left);
             root.MouseMove(from + new Vector(8, 0), RawInputModifiers.LeftMouseButton);
             ContextGestures.Settle(root);
             Assert.True(target.IsEffectivelyVisible);
+            Assert.Same(root, TopLevel.GetTopLevel(target));
             Point to = target.TranslatePoint(new Rect(target.Bounds.Size).Center, root)!.Value;
             Assert.True(new Rect(root.ClientSize).Contains(to));
             root.MouseMove(to, RawInputModifiers.LeftMouseButton);
