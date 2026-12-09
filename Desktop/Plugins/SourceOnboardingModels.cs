@@ -12,7 +12,12 @@ internal sealed record BundledSourceInfo(
     string DisplayName,
     BundledSourceKind Kind,
     bool IsEnabledNow,
-    bool HasSiteSwitch);
+    bool HasSiteSwitch,
+    bool IsExperimental = false,
+    bool RequiresAccount = false)
+{
+    internal bool CanEnableInBulk => !IsExperimental && !RequiresAccount;
+}
 
 /// <summary>The user's chosen on/off state for one bundled source during onboarding.</summary>
 internal sealed record FirstRunSourceChoice(string PluginId, string SourceId, bool Enabled);

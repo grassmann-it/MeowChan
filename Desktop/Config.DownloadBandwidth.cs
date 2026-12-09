@@ -5,7 +5,8 @@ namespace MeowChan;
 public partial class Config
 {
     internal const int BytesPerMiB = 1024 * 1024;
-    internal const int BandwidthLimiterDefaultMiB = 1;
+    internal const int BandwidthLimiterDefaultMiB = 5;
+    private const long PreviousBandwidthLimiterDefaultBytes = BytesPerMiB;
     internal const int BandwidthLimiterMinimumMiB = 0;
     internal const int BandwidthLimiterMaximumMiB = 100_000;
     internal const long BandwidthLimiterMinimumBytes = BandwidthLimiterMinimumMiB * (long)BytesPerMiB;

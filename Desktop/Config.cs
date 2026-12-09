@@ -2401,6 +2401,7 @@ namespace MeowChan
             // default stays Barebones: a stored file without a mode, damaged or unsupported settings and a profile
             // that has other files but no settings.json keep the view they have always had.
             if (origin == ProfileOrigin.ConfirmedNew) defaults.WorkspaceMode = "Simple";
+            if (origin != ProfileOrigin.ConfirmedNew) defaults.BandwidthLimiter = PreviousBandwidthLimiterDefaultBytes;
             if (IsLegacyProfileWithoutSettings(directory))
                 defaults.DownloadPath = GetDefaultDownloadPath("oChan");
             if (status != LoadStatus.Missing || backupStatus != LoadStatus.Missing)
@@ -4712,6 +4713,9 @@ namespace MeowChan
                     }
                     if (!document.RootElement.TryGetProperty(nameof(DownloadPath), out _))
                         config.DownloadPath = GetDefaultDownloadPath("oChan");
+                    // A stored profile without a bandwidth limit used the previous default.
+                    if (!document.RootElement.TryGetProperty(nameof(BandwidthLimiter), out _))
+                        config.BandwidthLimiter = PreviousBandwidthLimiterDefaultBytes;
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;

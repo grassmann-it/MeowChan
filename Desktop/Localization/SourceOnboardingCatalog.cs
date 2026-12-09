@@ -5,10 +5,11 @@ internal static class SourceOnboardingCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("setup.sources.heading", "Bundled sources", "Quellen"),
-        ("setup.sources.enableAll", "Enable all", "Alle aktivieren"),
+        ("setup.sources.enableRegular", "Enable regular sources", "Reguläre Quellen aktivieren"),
         ("setup.sources.skip", "Skip sources", "Quellen überspringen"),
         ("setup.sources.customize", "Choose sources", "Quellen auswählen"),
-        ("setup.sources.explicitWarning", "These sources may contain explicit content. You can change the content limit under Booru → Content rules.", "Diese Quellen können explizite Inhalte enthalten. Die Inhaltsgrenze kannst du unter Booru → Inhaltsregeln ändern."),
+        ("setup.sources.explicitWarning", "Booru sources may contain explicit content. You can change the content limit under Booru → Content rules.", "Booru-Quellen können explizite Inhalte enthalten. Die Inhaltsgrenze kannst du unter Booru → Inhaltsregeln ändern."),
+        ("setup.sources.gelbooruAccount", "Gelbooru.com requires an API key and a numeric user ID.", "Gelbooru.com benötigt einen API-Schlüssel und eine numerische Benutzer-ID."),
         ("setup.sources.openContentSettings", "Open content settings", "Inhaltseinstellungen öffnen"),
         ("setup.sources.chanGroup", "Imageboard sources", "Chan-Quellen"),
         ("setup.sources.booruGroup", "Booru sources", "Booru-Quellen"),

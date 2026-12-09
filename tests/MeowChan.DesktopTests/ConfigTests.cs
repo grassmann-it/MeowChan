@@ -107,7 +107,7 @@ public sealed class ConfigTests
         Assert.Equal("Simple", config.WorkspaceMode);
         Assert.Equal(60, config.RecheckTimer);
         Assert.Equal(5, config.MaxParallelDownloads);
-        Assert.Equal(1024 * 1024, config.BandwidthLimiter);
+        Assert.Equal(5_242_880L, config.BandwidthLimiter);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MeowChan"), config.DownloadPath);
         Assert.True(Path.IsPathFullyQualified(config.DownloadPath));
         config.Validate();

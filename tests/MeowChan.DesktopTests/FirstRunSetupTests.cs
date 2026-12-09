@@ -80,7 +80,7 @@ public sealed class FirstRunSetupTests
         Assert.Equal(1572864, bytes);
         Assert.Equal(5, count);
         Config defaults = new();
-        Assert.Equal(1048576, defaults.BandwidthLimiter);
+        Assert.Equal(5_242_880L, defaults.BandwidthLimiter);
         Assert.Equal(5, defaults.MaxParallelDownloads);
         Assert.False(defaults.FirstRunSetupPending);
         Assert.Equal(0, defaults.FirstRunSetupVersion);

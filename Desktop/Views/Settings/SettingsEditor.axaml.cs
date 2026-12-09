@@ -957,7 +957,6 @@ namespace MeowChan
         public string ParallelHint => Texts.T("settings.parallelHint");
         public string BandwidthHint => Texts.T("settings.bandwidthHint");
         public string BandwidthUnlimitedLabel => Texts.T("settings.bandwidthUnlimited");
-        public bool IsBandwidthUnlimited => BandwidthLimiterMB == Config.BandwidthLimiterMinimumMiB;
         // Live from the two drafts: the smaller value is what the queue applies. Empty while
         // either draft is not a valid whole number (the field errors already say why).
         public string ParallelEffectiveText =>
@@ -1153,13 +1152,7 @@ namespace MeowChan
         public decimal? BandwidthLimiterMB
         {
             get => _bandwidthLimiterMB;
-            set
-            {
-                if (_bandwidthLimiterMB == value) return;
-                SetField(ref _bandwidthLimiterMB, value, nameof(BandwidthLimiterMB));
-                if (!_isClosed)
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBandwidthUnlimited)));
-            }
+            set => SetField(ref _bandwidthLimiterMB, value, nameof(BandwidthLimiterMB));
         }
 
         public bool SaveUrlsOnExit

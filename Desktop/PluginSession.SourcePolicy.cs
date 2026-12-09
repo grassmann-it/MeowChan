@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Sources;
+using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginSdk;
@@ -206,19 +207,34 @@ internal sealed partial class PluginSession
                 if (!_sourceOwners.TryGetValue(source, out string? owner) || !_bundledPluginIds.Contains(owner)) continue;
                 bool hasSiteSwitch = ChanSourceFamilies.IsFamily(owner);
                 result.Add(new BundledSourceInfo(owner, source.Name, source.NiceName, BundledSourceKind.Chan,
-                    source.Enabled, hasSiteSwitch));
+                    source.Enabled, hasSiteSwitch, IsExperimental(owner, source.Description)));
             }
             foreach (MeowChan.Desktop.Booru.BooruProviderBinding binding in _booruSources.Values)
             {
                 if (!binding.SupportsWorkbench || binding.PluginId is not { } owner || !_bundledPluginIds.Contains(owner)) continue;
-                bool hasSiteSwitch = ChanSiteSwitches.HasBooruSwitch(binding.Source.SourceId);
-                result.Add(new BundledSourceInfo(owner, binding.Source.SourceId, binding.Source.Name, BundledSourceKind.Booru,
-                    binding.IsSourceEnabled, hasSiteSwitch));
+                SourceDescription source = binding.Source;
+                bool hasSiteSwitch = ChanSiteSwitches.HasBooruSwitch(source.SourceId);
+                bool requiresAccount = BooruEndpointPolicy.IsGelbooru(source)
+                    || source.Account?.Access == BooruAccountAccess.Required;
+                result.Add(new BundledSourceInfo(owner, source.SourceId, source.Name, BundledSourceKind.Booru,
+                    binding.IsSourceEnabled, hasSiteSwitch, IsExperimental(owner, source), requiresAccount));
             }
             return result
                 .OrderBy(item => item.Kind)
                 .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
+        }
+
+        bool IsExperimental(string owner, SourceDescription source)
+        {
+            if (_active.TryGetValue(owner, out PluginActivationSnapshot? activation)
+                && activation.Active is { } release
+                && release.Description.Sources.Any(description => ReferenceEquals(description, source))
+                && SourceWordingEvidence.DisplayClassifications(release.Description, release.ExecutionRevision)
+                    .FirstOrDefault(item => item.SourceId == source.SourceId) is { } classification)
+                return classification.Maturity == SourceWordingMaturity.Experimental;
+
+            return source.Maturity == SourceMaturity.Experimental;
         }
     }
 
