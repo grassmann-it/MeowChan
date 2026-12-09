@@ -17,6 +17,8 @@
   in **Preview settings**. The bottom dock remembers its height and has a
   **Details** tab. The split plays saved videos inline and shows file details
   and tags. Enter in the media grid jumps to the file’s post when the split fits.
+  In the Downloads dock’s ⚙ menu, choose **Media view → Stage** to browse one
+  saved file at a time with a filmstrip. The grid remains the default.
 
 - **Booru sources and search watchers**
   AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and
@@ -53,6 +55,15 @@
   checks file metadata only occasionally for ended threads and paused,
   unwatched or unreachable sources. A detected change or an export triggers a
   full check. Turning it off restores the previous background check schedule.
+
+- **Measured performance**
+  In an INT-R33 retest on a Linux development machine with 800 threads and
+  50,000 media entries, the first visible Media tile appeared 585 ms after
+  navigation. The window accepted keyboard input 65 ms after restore. After
+  restarting with a populated cache, the Archive list appeared after 719 ms
+  and the first Media tile after 736 ms. Linux measurements showed about 90%
+  lower idle CPU use than the earlier P52 build. In internal daily use, memory
+  use was about 1.3–1.8 GiB, down from 2.7–3.6 GiB. [Performance details](docs/releases/v1.2.0.md#performance)
 
 ### Added
 
@@ -254,6 +265,16 @@
   resizable **Posts** dock under **Details** can show the current page as a
   grid or a list. Choosing an item moves the large view to that post.
 
+- **Booru video and post info**
+  Use **Play video** to play supported clips in the preview when source access
+  and content rules allow it. Expand the **Info** dock in **Details** to see
+  the selected post’s facts.
+
+- **Booru preview privacy**
+  The profile remembers whether preview privacy is on. Hover over a blurred
+  preview or hold **V** to reveal it temporarily. The thumbnail and large
+  preview of the same result reveal together.
+
 - **Reader search and navigation**
   Filter posts, refine and revisit searches, and jump to a day or open the
   thread overview.
@@ -265,6 +286,10 @@
   and **Jump to day…** opens a calendar of the thread's posting days. Threads
   without a subject get a readable title from the opening post. The Reader
   settings popover has View & Text, Media and Videos tabs.
+
+- **Thread favorites in Reader and Downloads**
+  The heart before the thread title in the Reader and the Downloads dock
+  toggles the thread’s favorite state. Both views show the same state.
 
 - **Manage own tags in Reader**
   Apply frequent tags from the joined tag bar and filter the archive from a tag.
@@ -457,8 +482,9 @@
   captured posts even when the source did not provide a hyperlink.
 
 - **Predictable toolbar overflow**
-  Toolbars move actions that can change places into **More** in a fixed order as
-  space runs out. Some actions are always in the menu.
+  Adaptive toolbars hide labels in stages as space tightens. Higher-priority
+  actions keep their labels longer. Toolbars move eligible actions into
+  **More** in a fixed order, and some actions always stay in the menu.
 
 - **Labels in Downloads and Booru**
   Toolbar actions show labels while space permits. The next watch check keeps
@@ -496,6 +522,9 @@
   consistent Sparkline axes and disabled-button tooltips on **Performance** and
   across dialogs; safer destructive-button placement away from Close/Cancel; and
   platform- and locale-aware shortcut tooltips (`⎋` on macOS).
+
+- **Download bandwidth for new profiles**
+  New profiles start with a combined download bandwidth limit of 5 MiB/s.
 
 ### Fixed
 
@@ -596,6 +625,10 @@
   correction.
 
 ### Platforms
+
+- **Windows download read timeout and plugin restart delay**
+  The first stalled download read honors its timeout. Plugin workers honor
+  the restart delay after a failure.
 
 - **Avalonia 12.2**
   The Avalonia update brings loading shimmer and a clearer shortcut recorder.
