@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Input;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -55,7 +56,6 @@ public sealed class MacShortcutDefaultsTests
     [InlineData("window.fullscreen", "⌃⌘F / F11 (Fn)", "F11")]
     [InlineData("input.focus-download-search", "⌘F", "Ctrl+F")]
     [InlineData("watch.remove", "⌘⌫ / ⌦", "Delete")]
-    [InlineData("archive.delete-permanently", "⇧⌘⌫ / ⇧⌦", "Shift+Delete")]
     [InlineData("thread.details", "⌘I / ⌥↩", "Alt+Enter")]
     [InlineData("watch.check", "⌥⌘R / F5 (Fn)", "F5")]
     [InlineData("watch.retry-media", "⌥⇧⌘R / ⇧F5 (Fn)", "Shift+F5")]
@@ -71,6 +71,44 @@ public sealed class MacShortcutDefaultsTests
         Assert.Equal(mac, EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS).Display(id));
         Assert.Equal(other, EffectiveShortcutBindings.Build(platform: ShortcutPlatform.Linux).Display(id));
         Assert.Equal(other, EffectiveShortcutBindings.Build(platform: ShortcutPlatform.Windows).Display(id));
+    }
+
+    [Theory]
+    [InlineData(ShortcutPlatform.MacOS, Key.Back, KeyModifiers.Meta | KeyModifiers.Shift)]
+    [InlineData(ShortcutPlatform.MacOS, Key.Delete, KeyModifiers.Shift)]
+    [InlineData(ShortcutPlatform.Linux, Key.Delete, KeyModifiers.Shift)]
+    [InlineData(ShortcutPlatform.Windows, Key.Delete, KeyModifiers.Shift)]
+    public void RetiredArchiveDeleteHasNoDefaultAndItsFormerGesturesDoNotRoute(
+        ShortcutPlatform platform, Key key, KeyModifiers modifiers)
+    {
+        const string archiveDelete = "archive.delete-permanently";
+        var bindings = EffectiveShortcutBindings.Build(platform: platform);
+        var press = new KeyEventArgs { Key = key, KeyModifiers = modifiers };
+
+        Assert.False(bindings.RequestedGestures.ContainsKey(archiveDelete));
+        Assert.Null(bindings.Display(archiveDelete));
+        Assert.False(bindings.Matches(press, archiveDelete, context: null));
+        Assert.False(bindings.Matches(press, archiveDelete, "archive"));
+    }
+
+    [Theory]
+    [InlineData(ShortcutPlatform.MacOS, Key.Back, KeyModifiers.Meta)]
+    [InlineData(ShortcutPlatform.Linux, Key.Delete, KeyModifiers.None)]
+    [InlineData(ShortcutPlatform.Windows, Key.Delete, KeyModifiers.None)]
+    public void RemovalKeysFollowTheActiveContextAndRespectTextInput(
+        ShortcutPlatform platform, Key key, KeyModifiers modifiers)
+    {
+        var bindings = EffectiveShortcutBindings.Build(platform: platform);
+        var press = new KeyEventArgs { Key = key, KeyModifiers = modifiers };
+
+        Assert.True(bindings.Matches(press, "watch.remove", "archive"));
+        Assert.False(bindings.Matches(press, "watch.remove", "media"));
+        Assert.True(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "media"));
+        Assert.False(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "archive"));
+
+        press.Source = new TextBox();
+        Assert.False(bindings.Matches(press, "watch.remove", "archive"));
+        Assert.False(bindings.Matches(press, CommandCatalog.MoveMediaToTrash, "media"));
     }
 
     [Theory]
@@ -106,7 +144,6 @@ public sealed class MacShortcutDefaultsTests
         // A bare Backspace (deleting a character after leaving a text field) never removes watches by default.
         Assert.False(mac.Matches(new KeyEventArgs { Key = Key.Back }, "watch.remove"));
         Assert.DoesNotContain(mac.For("watch.remove"), gesture => gesture.Key == "Back" && gesture.Modifiers.Count == 0);
-        Assert.True(mac.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift }, "archive.delete-permanently"));
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Control }, "window.fullscreen"));
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.W, KeyModifiers = KeyModifiers.Meta }, "window.close"));
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control | KeyModifiers.Meta }, "menu.context-open"));
