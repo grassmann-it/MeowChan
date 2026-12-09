@@ -121,28 +121,33 @@ public sealed class SystemFontCatalogTests
     [Fact]
     public void LinuxPrefersGtkFourThenGtkThreeThenKdeAndNeverReadsOutsideTheConfigHome()
     {
+        string configHome = System.IO.Path.GetFullPath("font-config-fixture");
+        string configPrefix = configHome + System.IO.Path.DirectorySeparatorChar;
+        string gtkFour = System.IO.Path.Combine(configHome, "gtk-4.0", "settings.ini");
+        Dictionary<string, string> files = new()
+        {
+            [gtkFour] = "[Settings]\ngtk-font-name=Four 10",
+            [System.IO.Path.Combine(configHome, "gtk-3.0", "settings.ini")] = "[Settings]\ngtk-font-name=Three 10",
+            [System.IO.Path.Combine(configHome, "kdeglobals")] = "[General]\nfont=Kde,10\nfixed=KdeMono,10"
+        };
         List<string> read = [];
         string? Files(string path)
         {
             read.Add(path);
-            return path switch
-            {
-                "/cfg/gtk-4.0/settings.ini" => "[Settings]\ngtk-font-name=Four 10",
-                "/cfg/gtk-3.0/settings.ini" => "[Settings]\ngtk-font-name=Three 10",
-                "/cfg/kdeglobals" => "[General]\nfont=Kde,10\nfixed=KdeMono,10",
-                _ => null
-            };
+            return files.GetValueOrDefault(path);
         }
 
-        IEnumerable<string> Ui() => SystemFontCatalog.LinuxCandidates(FontSlot.Ui, 64, () => "Default", "/cfg", Files);
+        IEnumerable<string> Ui() => SystemFontCatalog.LinuxCandidates(FontSlot.Ui, 64, () => "Default", configHome, Files);
         Assert.Equal(["Four", "Three", "Kde", "Default"], Ui());
         Assert.Equal("Kde", SystemFontCatalog.FirstVerified(Ui(), name => name == "Kde" ? name : "Substitute"));
         Assert.Equal("Default", SystemFontCatalog.FirstVerified(Ui(), name => name == "Default" ? name : "Substitute"));
-        IEnumerable<string> mono = SystemFontCatalog.LinuxCandidates(FontSlot.Mono, 64, () => "Default", "/cfg", Files);
+        IEnumerable<string> mono = SystemFontCatalog.LinuxCandidates(FontSlot.Mono, 64, () => "Default", configHome, Files);
         Assert.Equal(ReaderFonts.MonoFamilies(ReaderFonts.FontPlatform.Linux).Prepend("KdeMono"), mono);
-        Assert.All(read, path => Assert.StartsWith("/cfg/", path));
-        Assert.Contains("/cfg/gtk-4.0/settings.ini", read);
-        Assert.Equal("Default", Assert.Single(SystemFontCatalog.LinuxCandidates(FontSlot.Reading, 64, () => "Default", "/empty", _ => null)));
+        Assert.Contains(gtkFour, read);
+
+        files.Clear();
+        Assert.Equal("Default", Assert.Single(SystemFontCatalog.LinuxCandidates(FontSlot.Reading, 64, () => "Default", configHome, Files)));
+        Assert.All(read, path => Assert.StartsWith(configPrefix, System.IO.Path.GetFullPath(path), StringComparison.Ordinal));
     }
 
     [Fact]
