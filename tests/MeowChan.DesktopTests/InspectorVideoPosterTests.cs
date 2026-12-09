@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -23,6 +24,50 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShellVideoShutdownJoinsTheFilmstripHoverBeforeItHasAPlayer(bool pointerAlreadyLeft) =>
+        DownloadWindowFixture.Run(async fixture =>
+        {
+            const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+            ReaderInlineVideoController controller = fixture.WindowField<ReaderInlineVideoController>("_inspectorVideoController");
+            await controller.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true });
+            Grid workspace = fixture.Find<Grid>("WorkspaceContentGrid");
+            Panel host = new();
+            Panel frame = new() { Children = { host } };
+            workspace.Children.Add(frame);
+            ReaderInlineVideoSlot slot = new(host, activatorWhenIdle: false, silentPreview: true);
+            TaskCompletionSource<GalleryEntry?> metadata = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken hoverToken = default;
+            slot.Offer(controller, "hover-clip", token => { hoverToken = token; return metadata.Task; }, "clip.webm");
+            Task playing = slot.PlayAsync(muted: true);
+            try
+            {
+                Assert.True(hoverToken.CanBeCanceled);
+                Assert.Equal(0, controller.Created);
+                typeof(MainWindow).GetField("_inspectorVideoHover", privateInstance)!.SetValue(fixture.Window, (frame, host, slot));
+                if (pointerAlreadyLeft)
+                    typeof(MainWindow).GetMethod("EndInspectorVideoHover", privateInstance)!.Invoke(fixture.Window, [true]);
+
+                Task shutdown = Assert.IsAssignableFrom<Task>(fixture.CallWindow("ReleaseShellVideosForShutdown"));
+                Assert.True(hoverToken.IsCancellationRequested);
+                BooruComponentDispatcher.DrainJobs();
+                Assert.False(shutdown.IsCompleted);
+
+                metadata.SetResult(null);
+                await shutdown;
+                await playing;
+                Assert.Equal(0, controller.Created);
+            }
+            finally
+            {
+                metadata.TrySetResult(null);
+                await playing;
+                workspace.Children.Remove(frame);
+            }
+        });
+
     [Theory]
     [InlineData(0, 0, 640, 360)]
     [InlineData(540, 960, 360, 640)]

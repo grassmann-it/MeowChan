@@ -271,7 +271,8 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         }
         else if (IsActionSizeProperty(e.Property))
         {
-            if (e.Priority == BindingPriority.LocalValue && e.Property != ToggleButton.IsCheckedProperty && !HoldsActionProjection)
+            if (e.Property == SelectingItemsControl.SelectedItemProperty
+                || e.Priority == BindingPriority.LocalValue && e.Property != ToggleButton.IsCheckedProperty && !HoldsActionProjection)
                 InvalidateLabelWidths();
             else InvalidateActionMetrics();
         }
@@ -283,6 +284,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     internal static bool IsActionSizeProperty(AvaloniaProperty property) =>
         property == IsVisibleProperty || property == ToggleButton.IsCheckedProperty
+        || property == SelectingItemsControl.SelectedItemProperty
         || property == ContentControl.ContentProperty || property == ContentControl.ContentTemplateProperty
         || property == WidthProperty || property == MinWidthProperty || property == MaxWidthProperty
         || property == HeightProperty || property == MinHeightProperty || property == MaxHeightProperty
@@ -869,10 +871,11 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool PopupWidthChanged(ActionToolBar owner, double previousWidth)
     {
         // Grid can probe a different width during dismissal. Use the actual arranged slot
-        // as the resize signal and keep the last rendered plan inside the dead band.
+        // and reserve extra room only when bringing actions or labels back.
         double margin = owner.UsesLabelPlan
             ? ToolbarLabelTiers.LabelReturnRoom : Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
-        return Math.Abs(_arrangedWidth - previousWidth) > Math.Max(SlotTolerance, margin);
+        return _arrangedWidth + SlotTolerance < previousWidth
+            || _arrangedWidth - previousWidth > Math.Max(SlotTolerance, margin);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -1091,9 +1094,11 @@ public sealed class ActionToolBarPanel : StackPanel
             QueueFitCorrection();
             return finalSize;
         }
-        if (hasArranged && (_popupFit != null || !owner.FitToArrangedWidth && _lastFit != null && owner.HoldsActionProjection))
+        if (hasArranged && NeedsPopupRefit(owner)) QueueFitCorrection();
+        // After dismissal the plan can still be held, but trailing items follow the current slot.
+        bool keepPositions = owner.FitToArrangedWidth ? _popupFit != null : _lastFit != null && owner.HoldsActionProjection;
+        if (hasArranged && keepPositions)
         {
-            if (NeedsPopupRefit(owner)) QueueFitCorrection();
             foreach ((Control item, Rect slot) in _arrangedActions)
                 if (item.IsVisible) item.Arrange(slot);
             _separatorLayer.Arrange(new Rect(finalSize));

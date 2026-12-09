@@ -179,12 +179,7 @@ public partial class MainWindow
         bool changedLabel = AutomationProperties.GetName(CopyListUrlsButton) != label;
         CommandBindings.ApplyLabeled(CopyListUrlsButton, "watch.copy-all-links", label,
             tip => tip + "\n" + scope + (reason is null ? string.Empty : "\n" + reason));
-        if (changedLabel && WorkspaceListActions.OverflowHost?.Children.Contains(CopyListUrlsButton) == true)
-        {
-            ActionToolBarPanel.ForgetBarWidth(CopyListUrlsButton);
-            WorkspaceListActions.DirectHost?.InvalidateMeasure();
-            WorkspaceListActions.InvalidateMeasure();
-        }
+        if (changedLabel) WorkspaceListActions.InvalidateLabelWidths();
     }
 
     private async Task CopyListUrlsAsync()
@@ -303,6 +298,7 @@ public partial class MainWindow
         DownloadFilterBadge.IsVisible = active;
         AutomationProperties.SetName(DownloadFilterButton, name);
         ToolTip.SetTip(DownloadFilterButton, name);
+        WorkspaceListActions.InvalidateLabelWidths();
     }
 
     private void ArrangeDownloadsInspectorInset()

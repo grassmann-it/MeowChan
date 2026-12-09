@@ -561,7 +561,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         {
             if (Current()) ShowError(Texts.T(error.Key));
         }
-        catch (Exception error) when (error is not OutOfMemoryException)
+        // Shutdown awaits ActivationTask to prove the resolver released its native decoder.
+        catch (Exception error) when (error is not (OutOfMemoryException or VideoPosterDecoder.NativeReleaseException))
         {
             if (Current())
             {

@@ -36,6 +36,7 @@ public partial class MainWindow
     private DispatcherTimer? _inspectorVideoHoverTimer;
     private (Panel Frame, GalleryEntry Entry)? _inspectorVideoHoverTarget;
     private (Panel Frame, Panel Host, ReaderInlineVideoSlot Slot)? _inspectorVideoHover;
+    private Task _inspectorVideoHoverRelease = Task.CompletedTask;
 
     internal static bool InspectorStageFits(Config config, bool bottom, double tabHeight) =>
         tabHeight >= config.InspectorStageMinimumHeight(bottom);
@@ -419,7 +420,7 @@ public partial class MainWindow
         }
     }
 
-    private bool CanHoverInspectorVideo(GalleryEntry entry) => _config.ReaderHoverVideoAutoplay && !MotionPolicy.Reduced
+    private bool CanHoverInspectorVideo(GalleryEntry entry) => !_isClosing && _config.ReaderHoverVideoAutoplay && !MotionPolicy.Reduced
         && !ReaderMotion.Reduced && !VideoPosterDecoder.NativeReleaseFailed && !_playbackGate.GalleryOwnsPlayback
         && !ReferenceEquals(entry, _inspectorStagedEntry) && CanPresentInspectorStage(entry);
 
@@ -429,13 +430,18 @@ public partial class MainWindow
         _inspectorVideoHoverTarget = null;
         if (_inspectorVideoHover is not { } hover) return;
         _inspectorVideoHover = null;
-        OpenActions.Start(async () =>
+        Task release = ReleaseAsync();
+        _inspectorVideoHoverRelease = _inspectorVideoHoverRelease.IsCompletedSuccessfully
+            ? release : Task.WhenAll(_inspectorVideoHoverRelease, release);
+        OpenActions.Start(() => release, "inspector.strip-video-release");
+
+        async Task ReleaseAsync()
         {
             await hover.Slot.CloseForShutdownAsync();
             // A failed native cleanup keeps the drawable with its hidden owner until shutdown.
             if (hover.Host.Children.Count == 1) hover.Frame.Children.Remove(hover.Host);
             else hover.Host.IsVisible = false;
-            if (resumeStage) PlayInspectorStageVideo();
-        }, "inspector.strip-video-release");
+            if (resumeStage && !_isClosing) PlayInspectorStageVideo();
+        }
     }
 }

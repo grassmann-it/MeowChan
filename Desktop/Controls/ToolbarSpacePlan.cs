@@ -28,11 +28,12 @@ internal sealed class ToolbarSpacePlan
     private readonly double[] _needs;
     private readonly Func<bool[], bool[], double> _measure;
     private readonly IReadOnlyList<ToolbarSpaceItem> _items;
+    private readonly int[][] _units;
     private readonly IReadOnlyDictionary<int, int> _showAfterLabel;
 
     private ToolbarSpacePlan(bool[] baseShown, bool[] baseLabelled, ToolbarSpaceStep[] steps, Phase[] phases,
         double[] needs, double fixedWidth, Func<bool[], bool[], double> measure, IReadOnlyList<ToolbarSpaceItem> items,
-        IReadOnlyDictionary<int, int> showAfterLabel)
+        int[][] units, IReadOnlyDictionary<int, int> showAfterLabel)
     {
         _baseShown = baseShown;
         _baseLabelled = baseLabelled;
@@ -42,6 +43,7 @@ internal sealed class ToolbarSpacePlan
         FixedWidth = fixedWidth;
         _measure = measure;
         _items = items;
+        _units = units;
         _showAfterLabel = showAfterLabel;
     }
 
@@ -58,6 +60,7 @@ internal sealed class ToolbarSpacePlan
     {
         showAfterLabel ??= new Dictionary<int, int>();
         int[] offered = Enumerable.Range(0, items.Count).Where(i => items[i].Mode != ToolbarSpaceMode.Unavailable).ToArray();
+        int[][] units = FindUnits(items, offered);
         int[] candidates = offered.Where(i => !items[i].Fixed && items[i].Mode != ToolbarSpaceMode.Menu)
             .OrderBy(i => items[i].Mode == ToolbarSpaceMode.Preferred).ThenBy(i => items[i].Priority).ToArray();
         int[] byLabelRank = candidates.OrderBy(i => items[i].LabelClass).ThenBy(i => items[i].LabelRank).ToArray();
@@ -108,7 +111,7 @@ internal sealed class ToolbarSpacePlan
             ShowDependents();
         }
         return new ToolbarSpacePlan(baseShown, baseLabelled, steps.ToArray(), phases.ToArray(), needs.ToArray(),
-            fixedWidth, Need, items, showAfterLabel);
+            fixedWidth, Need, items, units, showAfterLabel);
 
         void ShowDependents()
         {
@@ -120,8 +123,16 @@ internal sealed class ToolbarSpacePlan
         void Add(int i, ToolbarSpaceOperation operation)
         {
             if (operation == ToolbarSpaceOperation.Label ? (!shown[i] || labelled[i]) : shown[i]) return;
-            Apply(new(i, operation), shown, labelled);
-            steps.Add(new(i, operation));
+            int[] unit = units[i];
+            if (operation != ToolbarSpaceOperation.Label && unit.Length > 1)
+            {
+                if (unit.Any(member => !MeetsLabelDependency(showAfterLabel, member, labelled))) return;
+                operation = unit.Any(member => AlwaysLabel(items[member]))
+                    ? ToolbarSpaceOperation.ShowAndLabel : ToolbarSpaceOperation.Show;
+            }
+            ToolbarSpaceStep step = new(i, operation);
+            Apply(step, units, items, shown, labelled);
+            steps.Add(step);
             phases.Add(phase);
             needs.Add(Need(shown, labelled));
         }
@@ -153,6 +164,24 @@ internal sealed class ToolbarSpacePlan
             }
             return width;
         }
+    }
+
+    private static int[][] FindUnits(IReadOnlyList<ToolbarSpaceItem> items, int[] offered)
+    {
+        var units = new int[items.Count][];
+        for (int start = 0; start < offered.Length;)
+        {
+            ToolbarSpaceItem first = items[offered[start]];
+            int end = start + 1;
+            while (end < offered.Length && Joined(first, items[offered[end]])) end++;
+            int[] unit = offered[start..end];
+            foreach (int i in unit) units[i] = unit;
+            start = end;
+        }
+        return units;
+
+        static bool Joined(ToolbarSpaceItem first, ToolbarSpaceItem next) =>
+            first.Segment && next.Segment && first.Group == next.Group && first.Mode == next.Mode && first.Fixed == next.Fixed;
     }
 
     private static bool IsCore(ToolbarSpaceItem item) => item.Core || item.LabelClass == ToolbarLabelClass.Core;
@@ -189,7 +218,7 @@ internal sealed class ToolbarSpacePlan
     {
         _baseShown.CopyTo(shown, 0);
         _baseLabelled.CopyTo(labelled, 0);
-        for (int i = 0; i < step; i++) Apply(_steps[i], shown, labelled);
+        for (int i = 0; i < step; i++) Apply(_steps[i], _units, _items, shown, labelled);
     }
 
     internal void Project(int step, double width, bool[] shown, bool[] labelled, bool[]? returning = null,
@@ -231,24 +260,40 @@ internal sealed class ToolbarSpacePlan
             int i = action.Item;
             bool labelOnly = action.Operation == ToolbarSpaceOperation.Label;
             if (labelOnly ? (!shown[i] || labelled[i]) : shown[i]) return false;
-            if (_showAfterLabel.TryGetValue(i, out int prerequisite) && (prerequisite < 0 || !labelled[prerequisite]))
-                return false;
-
-            double clearance = returning?[i] == true && !labelOnly ? reentryMargin : 0;
-            if (action.Operation != ToolbarSpaceOperation.Show && previousLabels != null && !previousLabels[i])
-                clearance = Math.Max(clearance, ToolbarLabelTiers.LabelReturnRoom);
-            bool wasShown = shown[i], wasLabelled = labelled[i];
-            Apply(action, shown, labelled);
+            ReadOnlySpan<int> affected = labelOnly ? [i] : _units[i];
+            double clearance = 0;
+            foreach (int member in affected)
+            {
+                if (!MeetsLabelDependency(_showAfterLabel, member, labelled)) return false;
+                if (!labelOnly && returning?[member] == true) clearance = Math.Max(clearance, reentryMargin);
+                if (AddsLabel(action, _items[member]) && previousLabels?[member] == false)
+                    clearance = Math.Max(clearance, ToolbarLabelTiers.LabelReturnRoom);
+            }
+            Apply(action, _units, _items, shown, labelled);
             if (_measure(shown, labelled) + clearance <= width) return true;
-            shown[i] = wasShown;
-            labelled[i] = wasLabelled;
+            Apply(action, _units, _items, shown, labelled, value: false);
             return false;
         }
     }
 
-    private static void Apply(ToolbarSpaceStep action, bool[] shown, bool[] labelled)
+    private static bool MeetsLabelDependency(IReadOnlyDictionary<int, int> dependencies, int item, bool[] labelled) =>
+        !dependencies.TryGetValue(item, out int prerequisite) || prerequisite >= 0 && labelled[prerequisite];
+
+    private static bool AddsLabel(ToolbarSpaceStep action, ToolbarSpaceItem item) =>
+        action.Operation == ToolbarSpaceOperation.Label || action.Operation == ToolbarSpaceOperation.ShowAndLabel && AlwaysLabel(item);
+
+    private static void Apply(ToolbarSpaceStep action, int[][] units, IReadOnlyList<ToolbarSpaceItem> items,
+        bool[] shown, bool[] labelled, bool value = true)
     {
-        if (action.Operation != ToolbarSpaceOperation.Label) shown[action.Item] = true;
-        if (action.Operation != ToolbarSpaceOperation.Show) labelled[action.Item] = true;
+        if (action.Operation == ToolbarSpaceOperation.Label)
+        {
+            labelled[action.Item] = value;
+            return;
+        }
+        foreach (int i in units[action.Item])
+        {
+            shown[i] = value;
+            if (AddsLabel(action, items[i])) labelled[i] = value;
+        }
     }
 }

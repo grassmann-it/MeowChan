@@ -608,8 +608,10 @@ public sealed class ReaderInlineVideoTests : IDisposable
         Assert.True(controller.WhenReleasedAsync().IsCompleted);
     });
 
-    [Fact]
-    public void SlotAndControllerShutdownCancelsAndJoinsPendingManifestActivation() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlotAndControllerShutdownCancelsAndJoinsPendingManifestActivation(bool nativeReleaseFails) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = BooruReviewTestPlatform.Enter();
         ReaderInlineVideoController controller = new();
@@ -634,9 +636,21 @@ public sealed class ReaderInlineVideoTests : IDisposable
             Assert.False(slot.IsOffered);
             Assert.False(shutdown.IsCompleted);
 
-            resolve.SetCanceled(activationToken);
-            BooruComponentDispatcher.Wait(shutdown);
-            BooruComponentDispatcher.Wait(playing);
+            if (nativeReleaseFails)
+            {
+                var failure = new VideoPosterDecoder.NativeReleaseException(new InvalidOperationException());
+                resolve.SetException(failure);
+                Assert.Same(failure, BooruComponentDispatcher.Wait(
+                    Assert.ThrowsAsync<VideoPosterDecoder.NativeReleaseException>(() => shutdown)));
+                Assert.Same(failure, BooruComponentDispatcher.Wait(
+                    Assert.ThrowsAsync<VideoPosterDecoder.NativeReleaseException>(() => playing)));
+            }
+            else
+            {
+                resolve.SetCanceled(activationToken);
+                BooruComponentDispatcher.Wait(shutdown);
+                BooruComponentDispatcher.Wait(playing);
+            }
             Assert.Equal(0, controller.Created);
             Assert.Equal(0, controller.LiveCount);
 

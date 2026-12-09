@@ -29,6 +29,10 @@ internal static class VideoPosterDecoder
     internal const int EstimatedNativeBytesPerPixel = 16;
     internal sealed record Frame(byte[] Pixels, int Width, int Height, int Pitch, int CodedWidth = 0, int CodedHeight = 0);
 
+    internal sealed class NativeReleaseException(Exception cause)
+        : InvalidOperationException("The video poster decoder could not release its native session; ownership is retained.", cause)
+    { }
+
     /// <summary>The first-frame poster (unchanged contract): decoded from the start, at most 960×640.</summary>
     internal static Task<byte[]> DecodeAsync(Stream verifiedVideo, CancellationToken token) =>
         DecodeAsync(verifiedVideo, sourceName: null, diagnostics: null, token);
@@ -446,7 +450,7 @@ internal static class VideoPosterDecoder
                 Interlocked.Exchange(ref _nativeReleaseFailed, 1);
                 if (!_root.IsAllocated) _root = GCHandle.Alloc(this);
                 _cleanupWatch.Fail();
-                throw new InvalidOperationException("The video poster decoder could not release its native session; ownership is retained.", exception);
+                throw new NativeReleaseException(exception);
             }
             finally { _cleanupWatch.Dispose(); }
         }

@@ -286,6 +286,38 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Fact]
+    public void JoinedLayoutSegmentsFitOrOverflowTogetherDuringPrefixAndBackfill()
+    {
+        ToolbarSpacePlan plan = Build(
+            new(32, 32, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Never),
+            new(300, 300, 1, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Never, Core: true),
+            new(64, 64, 2, true, ToolbarSpaceMode.Optional, 40, ToolbarLabelClass.Never, Core: true),
+            new(32, 32, 2, false, ToolbarSpaceMode.Unavailable, 0),
+            new(64, 64, 2, true, ToolbarSpaceMode.Optional, 45, ToolbarLabelClass.Never, Core: true),
+            new(32, 32, 2, false, ToolbarSpaceMode.Menu, 50, ToolbarLabelClass.Never));
+        bool[] shown = new bool[6], labelled = new bool[6];
+        const double pairWidth = 32 + 16 + 64 + 64 + 40;
+        int step = plan.Steps.Count;
+        plan.Project(step, shown, labelled);
+        Assert.True(shown[2] && shown[4]);
+
+        for (int width = 32; width <= pairWidth; width++)
+        {
+            plan.Project(plan.Resolve(width, step), width, shown, labelled);
+            Assert.Equal(width >= pairWidth, shown[2]);
+            Assert.Equal(shown[2], shown[4]);
+        }
+        Assert.False(shown[1]);
+        Assert.Equal(pairWidth, plan.WidthOf(shown, labelled));
+
+        bool[] returning = [false, false, true, false, true, false];
+        plan.Project(0, pairWidth, shown, labelled, returning);
+        Assert.False(shown[2] || shown[4]);
+        plan.Project(0, pairWidth + ToolbarLabelTiers.OverflowReturnRoom, shown, labelled, returning);
+        Assert.True(shown[2] && shown[4]);
+    }
+
+    [Fact]
     public void PinsTakePrecedenceWhenTheyFitAndOtherwiseRemainInTheMenu()
     {
         ToolbarSpacePlan plan = Build(
