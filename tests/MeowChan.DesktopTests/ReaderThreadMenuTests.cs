@@ -158,11 +158,35 @@ public sealed class ReaderThreadMenuTests : IDisposable
     [Fact]
     public void TheShortcutToggleAndTheMenuEntryDoNotBothHandleTheKey()
     {
-        // The shell routes Ctrl+Shift+L itself (ToggleFollowLiveByShortcut); the view options' key handler must skip that entry,
-        // otherwise one key press would switch it on and off again.
+        // The shell routes Ctrl+Shift+L itself (ToggleFollowLiveByShortcut) once for the active reader;
+        // the view options' key handler skips that entry and the Thread menu does not handle it a second time.
         string live = Source("Desktop/Views/Archive/ArchivePage.Live.cs");
         Assert.Contains("shortcutViaRouter: true", live);
-        Assert.Contains("option.ShortcutViaRouter ||", Source("Desktop/Views/Archive/ArchivePage.ReaderView.cs"));
-        Assert.Contains("live.ToggleFollowLiveByShortcut", Source("Desktop/Shell/MainWindow.Shortcuts.cs"));
+        Assert.True(Regex.IsMatch(live, @"RegisterViewOption\(""watch\.follow-live""[^;]*shortcutViaRouter:\s*true\)"),
+            "watch.follow-live must declare shortcutViaRouter: true so OnReaderViewKeyDown skips it.");
+        string readerView = Source("Desktop/Views/Archive/ArchivePage.ReaderView.cs");
+        Assert.Contains("option.ShortcutViaRouter ||", readerView);
+        Assert.Contains("if (option.ShortcutViaRouter || !CommandBindings.Matches(e, option.CommandId)) continue;", readerView);
+        string threadMenu = Source("Desktop/Views/Archive/ArchivePage.ThreadMenu.cs");
+        Assert.DoesNotContain("watch.follow-live", threadMenu);
+        Assert.DoesNotContain("ToggleFollowLiveByShortcut", threadMenu);
+        string shortcuts = Source("Desktop/Shell/MainWindow.Shortcuts.cs");
+        Assert.Contains("if (_shortcutRouter == null || _archivePage is not { } archive || _archiveTagAndFilterCommandsRegistered) return;", shortcuts);
+        Assert.Contains("_archiveTagAndFilterCommandsRegistered = true;", shortcuts);
+        Assert.Contains("if (archive.FindControl<Control>(\"ArchiveReaderPane\") is { } readerPane)", shortcuts);
+        Assert.Contains("bool ReaderShown() => _gallery == null && !HasBlockingPageDecision()", shortcuts);
+        Assert.Contains("&& (_largeReaderOpen || _selectedPage == WorkspacePage.Archive);", shortcuts);
+        Assert.Contains("new CommandRegistration(\"watch.follow-live\", readerPane, ReaderShown,", shortcuts);
+        Assert.Contains("() => archive.CanToggleFollowLiveByShortcut, archive.ToggleFollowLiveByShortcut", shortcuts);
+        Assert.Equal(1, Regex.Matches(shortcuts, @"new CommandRegistration\(""watch\.follow-live""").Count);
+        Assert.Equal(1, Regex.Matches(shortcuts, @"\bToggleFollowLiveByShortcut\b").Count);
+        string navigation = Source("Desktop/Shell/MainWindow.Navigation.cs");
+        int ensureStart = navigation.IndexOf("private void EnsureArchivePage()", StringComparison.Ordinal);
+        Assert.True(ensureStart >= 0);
+        int ensureEnd = navigation.IndexOf("private void EnsureSettingsPage()", ensureStart, StringComparison.Ordinal);
+        Assert.True(ensureEnd > ensureStart);
+        string ensure = navigation[ensureStart..ensureEnd];
+        Assert.Contains("if (_isClosing || _archivePage != null) return;", ensure);
+        Assert.Equal(1, Regex.Matches(ensure, @"\bRegisterArchiveTagAndFilterCommands\(\);").Count);
     }
 }

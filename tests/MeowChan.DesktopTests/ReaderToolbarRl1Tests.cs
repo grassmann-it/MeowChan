@@ -190,8 +190,10 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         foreach (WorkView view in WorkViewSetting.All)
             Assert.Equal(OverflowMode.Never,
                 WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.fullscreen", view)));
+        // R38 (7d41f7c67): Copy post link is Direct at wide widths and keeps the last keep-visible rank so it yields first.
         Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.thread",
-                "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"],
+                "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
+                "reader.toolbar.copy-post-link"],
             WorkViewPolicy.ReaderToolbarKeepVisibleOrder.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct));
         // Every bar item of the XAML has its row (the id registry is checked against the page by the work-view tests).
         XElement[] items = ToolbarItems();
@@ -288,7 +290,18 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.Contains("CommandBindings.Matches(e, option.CommandId)", view);
         Assert.Contains("internal bool ToggleReaderViewOption(string commandId)", view);
         Assert.Contains("RegisterViewOption(\"reader.view.media-only\"", view);
-        Assert.Contains("live.ToggleFollowLiveByShortcut", File.ReadAllText(Root("Desktop/Shell/MainWindow.Shortcuts.cs")));
+        string shortcuts = File.ReadAllText(Root("Desktop/Shell/MainWindow.Shortcuts.cs"));
+        Assert.Contains("if (_shortcutRouter == null || _archivePage is not { } archive || _archiveTagAndFilterCommandsRegistered) return;", shortcuts);
+        Assert.Contains("_archiveTagAndFilterCommandsRegistered = true;", shortcuts);
+        Assert.Contains("if (archive.FindControl<Control>(\"ArchiveReaderPane\") is { } readerPane)", shortcuts);
+        Assert.Contains("new CommandRegistration(\"watch.follow-live\", readerPane, ReaderShown,", shortcuts);
+        Assert.Contains("() => archive.CanToggleFollowLiveByShortcut, archive.ToggleFollowLiveByShortcut", shortcuts);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(shortcuts, @"new CommandRegistration\(""watch\.follow-live""").Count);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(shortcuts, @"\bToggleFollowLiveByShortcut\b").Count);
+        string live = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.Live.cs"));
+        Assert.Contains("RegisterViewOption(\"watch.follow-live\"", live);
+        Assert.Contains("shortcutViaRouter: true", live);
+        Assert.Contains("option.ShortcutViaRouter ||", view);
         Assert.Equal("Primary+Shift+M", CommandCatalog.Get("reader.sidebar.toggle").Shortcut);
         // The popover is the gear's: it opens under it and falls back to More.
         string settings = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.QuickSettings.cs"));

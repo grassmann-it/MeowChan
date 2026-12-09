@@ -216,7 +216,22 @@ public sealed class ReaderThreadFindUiTests
             @"ReaderTagsOpen\.AddHandler\(KeyDownEvent").Count);
         Assert.Contains("OnThreadFindKeyDown, RoutingStrategies.Tunnel)", find);
         Assert.DoesNotContain("KeyDown=\"OnThreadFindKeyDown\"", Source("Desktop/Views/Archive/ArchivePage.axaml"));
-        Assert.Contains("InitializeComponent(); InitializeThreadFind();", Source("Desktop/Views/Archive/ArchivePage.axaml.cs"));
+        string page = Source("Desktop/Views/Archive/ArchivePage.axaml.cs");
+        int ctorStart = page.IndexOf("public ArchivePage()", StringComparison.Ordinal);
+        Assert.True(ctorStart >= 0);
+        int ctorEnd = page.IndexOf("internal ArchivePage(", ctorStart, StringComparison.Ordinal);
+        Assert.True(ctorEnd > ctorStart);
+        string ctor = page[ctorStart..ctorEnd];
+        int xamlInit = ctor.IndexOf("InitializeComponent();", StringComparison.Ordinal);
+        int findInit = ctor.IndexOf("InitializeThreadFind();", StringComparison.Ordinal);
+        Assert.True(xamlInit >= 0, "ArchivePage() must initialize XAML before wiring thread find.");
+        Assert.True(findInit > xamlInit, "InitializeThreadFind() must run after InitializeComponent().");
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(ctor, @"\bInitializeComponent\(\);").Count);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(ctor, @"\bInitializeThreadFind\(\);").Count);
+        int xamlMeasure = ctor.IndexOf("PerformanceDiagnostics.Measure(\"archive.page.ctor.xaml\")", StringComparison.Ordinal);
+        int readerMeasure = ctor.IndexOf("PerformanceDiagnostics.Measure(\"archive.page.ctor.reader\")", StringComparison.Ordinal);
+        Assert.True(xamlMeasure >= 0 && xamlMeasure < xamlInit && xamlInit < readerMeasure && readerMeasure < findInit,
+            "XAML initialization must complete in its own phase before thread find initialization begins.");
         string handler = find[find.IndexOf("private void OnThreadFindKeyDown", StringComparison.Ordinal)..];
         Assert.Contains("e.Handled || _ended || ShortcutService.IsCapturing || IsReaderDialogOpen", handler);
         Assert.Contains("!IsThreadFindSource(e.Source)", handler);
