@@ -41,6 +41,7 @@ import _helpers as h
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UPGRADE_FIXTURES_DIR = REPO_ROOT / "tests" / "MeowChan.DesktopTests" / "Fixtures" / "UpgradeProfiles"
 BOORU_TABS_FIXTURE = REPO_ROOT / "tests" / "MeowChan.DesktopTests" / "Fixtures" / "Booru112" / "full.json"
+BOORU_TABS_VERSION = 4  # Matches libmeowchan/Persistence/BooruTabDocument.cs (BooruTabDocument.Version)
 RU_PACK_FIXTURE = REPO_ROOT / "tests" / "MeowChan.DesktopTests" / "Fixtures" / "ru-v113.json.gz"
 
 THREAD_URL = "https://boards.4chan.org/g/thread/123"
@@ -2871,21 +2872,52 @@ def verify_gate_5_booru_catalog(
             gate.fail("v113-full: booru-search-tabs.json fehlt")
         else:
             tabs_doc = read_json_strict(tabs_path)
-            state = tabs_doc.get("state") if isinstance(tabs_doc, dict) and tabs_doc.get("version") == 3 else None
             source = read_json_strict(v113["sourceProfile"] / "booru-search-tabs.json")
 
-            def tab_contents(tabs: list[dict[str, object] | None]) -> list[tuple | None]:
+            def tab_contents(tabs: list[dict[str, object] | None]) -> list[tuple[object, object, object, int] | None]:
                 return [
                     None if tab is None else (tab.get("query"), tab.get("postId"), tab.get("mode"), len(tab.get("rows") or []))
                     for tab in tabs
                 ]
 
-            if (not isinstance(state, dict) or not isinstance(state.get("tabs"), list)
-                    or state.get("activeIndex") != source["activeIndex"]
-                    or tab_contents(state["tabs"]) != tab_contents(source["tabs"])):
-                gate.fail("v113-full: Booru-Tabs v3 weichen in Auswahl, Reihenfolge, Modus oder Zeilenanzahl von der Quelle ab")
+            if not isinstance(tabs_doc, dict):
+                gate.fail("v113-full: booru-search-tabs.json ist kein JSON-Objekt")
             else:
-                gate.ok(f"v113-full: {len(state['tabs'])} Booru-Tabs samt Auswahl, Reihenfolge, Modus und Zeilenanzahl erhalten")
+                version = tabs_doc.get("version")
+                if type(version) is not int or version != BOORU_TABS_VERSION:
+                    gate.fail(
+                        f"v113-full: booru-search-tabs.json hat unerwartete Version {version!r} "
+                        f"statt {BOORU_TABS_VERSION}"
+                    )
+                else:
+                    state = tabs_doc.get("state")
+                    tabs = state.get("tabs") if isinstance(state, dict) else None
+                    tabs_well_formed = isinstance(tabs, list) and all(
+                        tab is None
+                        or (
+                            isinstance(tab, dict)
+                            and type(tab.get("mode")) is not bool
+                            and (tab.get("rows") is None or isinstance(tab.get("rows"), list))
+                        )
+                        for tab in tabs
+                    )
+                    if (
+                        set(tabs_doc.keys()) != {"version", "state"}
+                        or not isinstance(state, dict)
+                        or not tabs_well_formed
+                        or type(state.get("activeIndex")) is not int
+                        or state.get("activeIndex") != source["activeIndex"]
+                        or tab_contents(tabs) != tab_contents(source["tabs"])
+                    ):
+                        gate.fail(
+                            f"v113-full: Booru-Tabs v{BOORU_TABS_VERSION} weichen in Auswahl, "
+                            "Reihenfolge, Query/Post-ID, Modus oder Zeilenanzahl von der Quelle ab"
+                        )
+                    else:
+                        gate.ok(
+                            f"v113-full: {len(tabs)} Booru-Tabs (v{BOORU_TABS_VERSION}) samt Auswahl, "
+                            "Reihenfolge, Query/Post-ID, Modus und Zeilenanzahl erhalten"
+                        )
 
     if early12 is not None:
         prof: Path = early12["profile"]  # type: ignore[assignment]

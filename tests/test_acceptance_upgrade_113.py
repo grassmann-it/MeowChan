@@ -337,6 +337,12 @@ class MaterializationAndGateTests(unittest.TestCase):
         )
         src: Path = v113["sourceProfile"]
         self.assertFalse((src / "profile.json").exists())
+        self.assertEqual((src / "booru-search-tabs.json").read_bytes(), runner.BOORU_TABS_FIXTURE.read_bytes())
+        src_tabs = runner.read_json_strict(src / "booru-search-tabs.json")
+        self.assertEqual(src_tabs["version"], 1)
+        self.assertEqual(src_tabs["providerId"], "danbooru")
+        self.assertEqual(src_tabs["activeIndex"], 17)
+        self.assertEqual(len(src_tabs["tabs"]), 33)
         self.assertEqual(runner.sha256_file(v113["mediaPath"]), runner.THREAD_MEDIA_SHA256)
         v1_ver, v1_snap = runner.decode_plugin_envelope(src / "plugin-state" / "state.json")
         self.assertEqual(v1_ver, 1)
@@ -396,7 +402,7 @@ class MaterializationAndGateTests(unittest.TestCase):
         (gen / "before-upgrade" / "snapshot.json").write_text('{"version":1}\n', encoding="utf-8")
         shutil.copytree(src, work)
 
-        # The checked-in legacy tabs are all closable Danbooru tag tabs.
+        # The checked-in legacy tabs are all closable Danbooru tag tabs (migrated v1 -> v4).
         tabs_path = work / "booru-search-tabs.json"
         legacy_tabs = runner.read_json_strict(tabs_path)
         for tab in legacy_tabs["tabs"]:
@@ -405,7 +411,7 @@ class MaterializationAndGateTests(unittest.TestCase):
             tab["sourceId"] = legacy_tabs["providerId"]
             tab["instanceId"] = "default"
         tabs_path.write_text(json.dumps({
-            "version": 3,
+            "version": 4,
             "state": {"activeIndex": legacy_tabs["activeIndex"], "tabs": legacy_tabs["tabs"]},
         }) + "\n", encoding="utf-8")
 
@@ -569,6 +575,7 @@ class MaterializationAndGateTests(unittest.TestCase):
         for gate in (g1, g2, g3, g4, g5, g6, g7):
             with self.subTest(gate=gate.gate_id):
                 self.assertTrue(gate.passed, gate.errors)
+        self.assertTrue(any("33 Booru-Tabs (v4)" in check for check in g5.checks), g5.checks)
 
         report = {
             "passed": True,
@@ -587,6 +594,7 @@ class MaterializationAndGateTests(unittest.TestCase):
         self.assertIn("BESTANDEN (PASS)", md)
         self.assertIn("Dateizählung vorher / nachher", md)
         self.assertIn("Endchan + magrathea", md)
+        self.assertIn("33 Booru-Tabs (v4)", md)
 
     def test_gates_fail_closed_on_regressions(self) -> None:
         v113, v113_runs, early12, early12_runs, start1_sha = self._simulate_successful_upgrade()
@@ -651,6 +659,108 @@ class MaterializationAndGateTests(unittest.TestCase):
         g7, _ = runner.verify_gate_7_no_data_loss(v113, early12)
         self.assertFalse(g7.passed)
         v113["mediaPath"].write_bytes(media_backup)
+
+    def test_gate_5_enforces_booru_tabs_v4_envelope_and_tab_contents(self) -> None:
+        v113, _, early12, _, _ = self._simulate_successful_upgrade()
+        src_tabs_path = v113["sourceProfile"] / "booru-search-tabs.json"
+        work_tabs_path = v113["workingProfile"] / "booru-search-tabs.json"
+        orig_work_text = work_tabs_path.read_text(encoding="utf-8")
+        base_doc = json.loads(orig_work_text)
+
+        # Input remains the original 1.1.3 v1 fixture.
+        self.assertEqual(src_tabs_path.read_bytes(), runner.BOORU_TABS_FIXTURE.read_bytes())
+        self.assertEqual(json.loads(src_tabs_path.read_text(encoding="utf-8"))["version"], 1)
+
+        # Key-only redaction of unverified legacy rows preserves the v4 envelope and row count.
+        redacted_doc = copy.deepcopy(base_doc)
+        redacted_doc["state"]["tabs"][17]["rows"] = [
+            {"post": {"id": {"sourceId": "danbooru", "postId": row["post"]["id"]["postId"]}, "fields": 0}, "preview": None}
+            for row in redacted_doc["state"]["tabs"][17]["rows"]
+        ]
+        work_tabs_path.write_text(json.dumps(redacted_doc) + "\n", encoding="utf-8")
+        redacted_gate = runner.verify_gate_5_booru_catalog(v113, early12)
+        self.assertTrue(redacted_gate.passed, redacted_gate.errors)
+
+        # Wrong output versions (including stale v3 and unmigrated v1) must fail with a version error.
+        for label, bad_doc in (
+            ("stale-v3", {**copy.deepcopy(base_doc), "version": 3}),
+            ("unmigrated-v1", json.loads(src_tabs_path.read_text(encoding="utf-8"))),
+            ("old-v2", {**copy.deepcopy(base_doc), "version": 2}),
+            ("future-v5", {**copy.deepcopy(base_doc), "version": 5}),
+            ("string-version", {**copy.deepcopy(base_doc), "version": "4"}),
+            ("float-version", {**copy.deepcopy(base_doc), "version": 4.0}),
+            ("missing-version", {"state": copy.deepcopy(base_doc["state"])}),
+        ):
+            with self.subTest(case=label):
+                work_tabs_path.write_text(json.dumps(bad_doc) + "\n", encoding="utf-8")
+                gate = runner.verify_gate_5_booru_catalog(v113, early12)
+                self.assertFalse(gate.passed)
+                self.assertTrue(
+                    any("unerwartete Version" in err and "statt 4" in err for err in gate.errors),
+                    gate.errors,
+                )
+
+        # Extra top-level keys on a v4 envelope or non-object payloads must fail closed.
+        for label, bad_payload in (
+            ("extra-envelope-key", {**copy.deepcopy(base_doc), "providerId": "danbooru"}),
+            ("non-object-json", []),
+        ):
+            with self.subTest(case=label):
+                work_tabs_path.write_text(json.dumps(bad_payload) + "\n", encoding="utf-8")
+                gate = runner.verify_gate_5_booru_catalog(v113, early12)
+                self.assertFalse(gate.passed)
+
+        # Valid v4 envelope with any content drift must fail closed.
+        def _mutate_selection(doc: dict[str, object]) -> None:
+            doc["state"]["activeIndex"] = 0  # type: ignore[index]
+
+        def _mutate_order(doc: dict[str, object]) -> None:
+            tabs = doc["state"]["tabs"]  # type: ignore[index]
+            tabs[16], tabs[17] = tabs[17], tabs[16]
+
+        def _mutate_query(doc: dict[str, object]) -> None:
+            doc["state"]["tabs"][17]["query"] = "different_query"  # type: ignore[index]
+
+        def _mutate_post_id(doc: dict[str, object]) -> None:
+            doc["state"]["tabs"][17]["postId"] = "101"  # type: ignore[index]
+
+        def _mutate_mode(doc: dict[str, object]) -> None:
+            doc["state"]["tabs"][17]["mode"] = 1  # type: ignore[index]
+
+        def _mutate_bool_mode(doc: dict[str, object]) -> None:
+            doc["state"]["tabs"][17]["mode"] = False  # type: ignore[index]
+
+        def _mutate_row_count(doc: dict[str, object]) -> None:
+            doc["state"]["tabs"][17]["rows"] = doc["state"]["tabs"][17]["rows"][:1]  # type: ignore[index]
+
+        def _mutate_empty_rows(doc: dict[str, object]) -> None:
+            doc["state"]["tabs"][17]["rows"] = []  # type: ignore[index]
+
+        for label, mutate in (
+            ("active-selection", _mutate_selection),
+            ("tab-order", _mutate_order),
+            ("query", _mutate_query),
+            ("post-id", _mutate_post_id),
+            ("mode", _mutate_mode),
+            ("bool-mode", _mutate_bool_mode),
+            ("row-count", _mutate_row_count),
+            ("empty-rows", _mutate_empty_rows),
+        ):
+            with self.subTest(case=label):
+                mutated = copy.deepcopy(base_doc)
+                mutate(mutated)
+                work_tabs_path.write_text(json.dumps(mutated) + "\n", encoding="utf-8")
+                gate = runner.verify_gate_5_booru_catalog(v113, early12)
+                self.assertFalse(gate.passed)
+                self.assertTrue(
+                    any("Booru-Tabs v4 weichen" in err for err in gate.errors),
+                    gate.errors,
+                )
+
+        # Restoring valid v4 output makes Gate 5 pass again.
+        work_tabs_path.write_text(orig_work_text, encoding="utf-8")
+        restored_gate = runner.verify_gate_5_booru_catalog(v113, early12)
+        self.assertTrue(restored_gate.passed, restored_gate.errors)
 
 
 class ShellEntrypointCliTests(unittest.TestCase):
