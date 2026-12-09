@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -13,7 +15,7 @@ using MeowChan.Desktop.Views.Shortcuts;
 namespace MeowChan.DesktopTests;
 
 // Mouse and keyboard quick wins (audit V4, V5, V6, V7, V13, V15, V16). The decisions are plain objects (steps, type-ahead, the middle-click press, the strip's
-// notch, the footer move, the table menu's composition); the wiring on the pages is a GUI control, so its source is the contract, as in the other page tests.
+// notch, the footer move, the table menu's composition). The shared post filmstrip is also exercised through its wheel handler.
 [Collection("Localization")]
 public sealed class MouseKeyboardQuickWinsTests : IDisposable
 {
@@ -189,21 +191,87 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
         // Wheel down (negative) scrolls forward by two tiles of 68; wheel up goes back.
         Assert.Equal(100 + 2 * 68, StripWheel.NextOffset(100, new Vector(0, -1), 68));
         Assert.Equal(100 - 2 * 68, StripWheel.NextOffset(100, new Vector(0, 1), 68));
-        Assert.Equal(StripWheel.NotchTiles, 2);
+        Assert.Equal(2, StripWheel.NotchTiles);
     }
 
     [Fact]
     public void TheSidebarStripAndTheFilmstripShareTheNotch()
     {
-        Assert.Contains("StripWheel.Attach(_strip, ReaderMediaMultiRules.ThumbnailWidth + ReaderMediaMultiRules.ThumbnailSpacing);", Read("Desktop/Views/Archive/ReaderMediaSidebar.cs"));
+        string sidebar = Read("Desktop/Views/Archive/ReaderMediaSidebar.cs");
+        Assert.Contains("private readonly PostMediaFilmstrip _strip = new()", sidebar);
+        Assert.Contains("_strip.Show(count, current, nameOf, samePost,", sidebar);
         string filmstrip = Read("Desktop/Controls/GalleryFilmstrip.cs");
         Assert.Contains("StripWheel.NextOffset(_offset, e.Delta, GalleryFilmstripPlan.Pitch(_tile, _gap))", filmstrip);
         Assert.DoesNotContain("ScrollNotchTiles", filmstrip);
-        // A strip with nothing to scroll leaves the wheel to the posts behind it; Ctrl+wheel is not a scroll.
-        string wheel = Read("Desktop/Controls/StripWheel.cs");
-        Assert.Contains("e.KeyModifiers != KeyModifiers.None", wheel);
-        Assert.Contains("viewer.Extent.Width <= viewer.Viewport.Width + 0.5", wheel);
     }
+
+    [Theory]
+    [InlineData(48, 72)]
+    [InlineData(72, 104)]
+    public void ThePostFilmstripScrollsByTwoCurrentTilePitchesAndLeavesUnusedWheelEventsToItsParent(
+        double tileHeight, double tilePitch) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        PostMediaFilmstrip strip = new() { TileHeight = tileHeight, Width = 260 };
+        strip.Show(10, 0, index => $"{index}.png", samePost: false);
+        Window window = new() { Width = 300, Height = 200, Content = strip };
+        try
+        {
+            window.Show();
+            Layout();
+            ScrollViewer viewer = Assert.Single(strip.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.Equal(tilePitch, strip.TilePitch);
+            double maximum = viewer.Extent.Width - viewer.Viewport.Width;
+            Assert.True(maximum > 2 * tilePitch);
+            Assert.Equal(default, viewer.Offset);
+
+            using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            Vector? bubbledDelta = null;
+            window.PointerWheelChanged += (_, e) => bubbledDelta = e.Delta;
+
+            Control thumbnail = Assert.IsType<ListBoxItem>(strip.ItemAt(0));
+            Assert.True(Wheel(new Vector(0, -1), target: thumbnail));
+            Assert.Equal(new Vector(2 * tilePitch, 0), viewer.Offset);
+            Assert.Null(bubbledDelta);
+            Assert.False(Wheel(new Vector(0, -1), KeyModifiers.Control));
+            Assert.False(Wheel(new Vector(0, -1), KeyModifiers.Shift));
+            Assert.Equal(new Vector(2 * tilePitch, 0), viewer.Offset);
+            Assert.True(Wheel(new Vector(0, 1)));
+            Assert.Equal(default, viewer.Offset);
+
+            Assert.True(Wheel(new Vector(-1, 0)));
+            Assert.Equal(new Vector(2 * tilePitch, 0), viewer.Offset);
+            Assert.True(Wheel(new Vector(0, -20)));
+            Assert.Equal(new Vector(maximum, 0), viewer.Offset);
+            Assert.True(Wheel(new Vector(0, 20)));
+            Assert.Equal(default, viewer.Offset);
+
+            strip.Show(2, 0, index => $"{index}.png", samePost: false);
+            Layout();
+            Assert.True(viewer.Extent.Width <= viewer.Viewport.Width);
+            bubbledDelta = null;
+            Vector down = new(0, -1);
+            Assert.False(Wheel(down));
+            Assert.Equal<Vector?>(down, bubbledDelta);
+            Assert.Equal(default, viewer.Offset);
+
+            void Layout()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            bool Wheel(Vector delta, KeyModifiers modifiers = KeyModifiers.None, Control? target = null)
+            {
+                Control source = target ?? strip;
+                PointerWheelEventArgs wheel = new(source, pointer, window, default, 0, PointerPointProperties.None, modifiers, delta);
+                source.RaiseEvent(wheel);
+                return wheel.Handled;
+            }
+        }
+        finally { window.Close(); }
+    });
 
     // ---- V7: type-ahead -----------------------------------------------------------------------------------------------------------
 
