@@ -81,6 +81,26 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
     }
 
     [Fact]
+    public void TheReaderFitsTheCoreLabelsBeforeSecondaryIcons()
+    {
+        ToolbarLabelPlan labels = WorkViewPolicy.ReaderToolbarLabels;
+        var (labelClass, rank) = labels.RankOf("reader.toolbar.thread");
+        ToolbarSpaceItem[] items =
+        [
+            new(32, 90, 1, false, ToolbarSpaceMode.Optional, 1, labelClass, rank),
+            new(32, 130, 2, false, ToolbarSpaceMode.Optional, 2)
+        ];
+        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth: 40, itemGap: 4, groupGap: 12,
+            showIconsBeforeLabels: labels.ShowIconsBeforeLabels);
+        bool[] shown = new bool[items.Length], labelled = new bool[items.Length];
+        const double available = 130; // Thread with its label and More, or both icons.
+        plan.Project(plan.Resolve(available, plan.Steps.Count), available, shown, labelled);
+
+        Assert.Equal([true, false], shown);
+        Assert.Equal([true, false], labelled);
+    }
+
+    [Fact]
     public void TheSeparatorRuleDrawsALineOnlyBetweenShownItemsOfDifferentGroups()
     {
         int[] groups = [0, 0, 1, 1, 1, 2, 2, 3, 4];

@@ -2360,7 +2360,7 @@
     "nav.archive": "보관함",
     "archive.description": "원본 스레드 없이도 볼 수 있는 캡처된 게시물과 저장된 미디어입니다.",
     "archive.header.actions": "보관함 작업",
-    "archive.header.postLink": "게시물 링크",
+    "archive.header.postLink": "게시물 링크 열기",
     "archive.refresh": "새로 고침",
     "transfer.preview.open": "전송 패키지 검사…",
     "transfer.preview.title": "전송 패키지 검사",

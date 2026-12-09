@@ -2085,7 +2085,7 @@
     "nav.archive": "Acervo",
     "archive.description": "Postagens capturadas e mídias salvas, disponíveis sem o tópico original.",
     "archive.header.actions": "Ações do acervo",
-    "archive.header.postLink": "Link da postagem",
+    "archive.header.postLink": "Abrir link da postagem",
     "archive.refresh": "Atualizar",
     "archive.noResults": "Nenhum resultado para esta pesquisa e estes filtros.",
     "archive.resetFilters": "Redefinir pesquisa e filtros",

@@ -95,6 +95,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Button bookmarks = archive.PostBookmarksButton;
                 Button display = Find<Button>(archive, "ReaderSettingsOpen");
                 Button threadMenu = Find<Button>(archive, "ReaderThreadOpen");
+                Button find = Find<Button>(archive, "ReaderFindOpen");
                 Assert.Equal("post.copy-link", CommandBindings.ActionId(copy));
                 Assert.Equal("archive.post-link", CommandBindings.ActionId(postLink));
                 output.WriteLine(TableHeader);
@@ -125,11 +126,21 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     if (width is 1280 or 1600 or 1920)
                     {
                         Assert.True(Find<Grid>(archive, "ArchiveListPane").IsEffectivelyVisible);
-                        Assert.Contains(display, direct);
-                        Assert.Contains(threadMenu, direct);
+                        foreach (Button action in new[] { display, threadMenu, find, postLink })
+                        {
+                            Assert.Contains(action, direct);
+                            Assert.Contains(action.GetVisualDescendants().OfType<TextBlock>(),
+                                label => label.IsEffectivelyVisible && label.Bounds.Width > 0 && !string.IsNullOrWhiteSpace(label.Text));
+                        }
                         Assert.Contains(copy, direct);
                         Assert.Same(bookmarks, Assert.Single(entries));
                     }
+                    if (direct.Contains(postLink))
+                        Assert.Contains(postLink.GetVisualDescendants().OfType<TextBlock>(),
+                            label => label.IsEffectivelyVisible && label.Text == Texts.T("archive.header.postLink"));
+                    if (width == 1920)
+                        Assert.Contains(copy.GetVisualDescendants().OfType<TextBlock>(),
+                            label => label.IsEffectivelyVisible && label.Text == CommandCatalog.Label("post.copy-link"));
                     string[] commands = direct.Concat(entries).Select(CommandBindings.ActionId).OfType<string>().ToArray();
                     Assert.Single(commands, id => id == "post.copy-link");
                     Assert.Single(commands, id => id == "archive.post-link");

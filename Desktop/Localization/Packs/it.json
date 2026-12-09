@@ -2085,7 +2085,7 @@
     "nav.archive": "Archivio",
     "archive.description": "Post acquisiti e media salvati, disponibili anche senza il thread originale.",
     "archive.header.actions": "Azioni dell’archivio",
-    "archive.header.postLink": "Link al post",
+    "archive.header.postLink": "Apri link al post",
     "archive.refresh": "Aggiorna",
     "archive.noResults": "Nessun risultato per questa ricerca e questi filtri.",
     "archive.resetFilters": "Reimposta ricerca e filtri",

@@ -2360,7 +2360,7 @@
     "nav.archive": "归档",
     "archive.description": "已抓取的帖子和已保存的媒体，无需原始串即可访问。",
     "archive.header.actions": "归档操作",
-    "archive.header.postLink": "帖子链接",
+    "archive.header.postLink": "打开帖子链接",
     "archive.refresh": "刷新",
     "transfer.preview.open": "检查传输包…",
     "transfer.preview.title": "检查传输包",

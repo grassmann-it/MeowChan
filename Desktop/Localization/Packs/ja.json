@@ -2360,7 +2360,7 @@
     "nav.archive": "アーカイブ",
     "archive.description": "取得した投稿と保存済みメディア。元のスレッドがなくても利用できます。",
     "archive.header.actions": "アーカイブの操作",
-    "archive.header.postLink": "投稿リンク",
+    "archive.header.postLink": "投稿リンクを開く",
     "archive.refresh": "更新",
     "transfer.preview.open": "転送パッケージを検査…",
     "transfer.preview.title": "転送パッケージを検査",
