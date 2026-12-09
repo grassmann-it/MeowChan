@@ -157,10 +157,6 @@ public sealed class PhotoHashSessionTests
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
         CancellationToken token = deadline.Token;
         await host.StartAsync().WaitAsync(token);
-        ProfileLease lease = host.ProfileLeaseForTests;
-        BooruContentProfileStore content = new(lease);
-        using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter(token))
-            host.LocalMediaContent.Publish(content.SaveAdmitted(new(BooruPostClaimRating.General, string.Empty, []), content.Load().Revision, writer));
         MediaLibraryEntry video = await SeedBooruMediaAsync(host, "101", "clip.webm", "Verified video bytes"u8.ToArray(), token);
         string poster = PosterPath(profile.Path, video);
         Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
@@ -190,7 +186,7 @@ public sealed class PhotoHashSessionTests
         using TempDirectory profile = new();
         using SemaphoreSlim finished = new(0, 1);
         using SemaphoreSlim next = new(0, 1);
-        await using DesktopSessionHost host = OpenVideoProfile(profile.Path);
+        await using DesktopSessionHost host = OpenVideoProfile(profile.Path, startupSeconds: 0);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
         CancellationToken token = deadline.Token;
         await host.StartAsync().WaitAsync(token);
@@ -262,13 +258,16 @@ public sealed class PhotoHashSessionTests
         }
     }
 
-    private static DesktopSessionHost OpenVideoProfile(string profile, bool videoPosters = true)
+    private static DesktopSessionHost OpenVideoProfile(string profile, bool videoPosters = true,
+        int startupSeconds = Config.PhotoHashStartupDefault)
     {
         new Config
         {
             DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
-            PhotoHashVideoPostersEnabled = videoPosters, PhotoHashDistance = 64, BackgroundProfileEnabled = true
+            PhotoHashVideoPostersEnabled = videoPosters, PhotoHashDistance = 64, BackgroundProfileEnabled = true,
+            PhotoHashStartupSeconds = startupSeconds
         }.SaveConfig(profile);
+        SeedGeneralContentProfile(profile);
         DesktopSessionHost host = Open(profile);
         host.SetWindowHiddenInTray(true);
         return host;
@@ -276,6 +275,15 @@ public sealed class PhotoHashSessionTests
 
     private static string PosterPath(string profile, MediaLibraryEntry video) =>
         Path.Combine(profile, "cache", VideoPosterCache.DirectoryName, video.Sha256 + ".png");
+
+    private static void SeedGeneralContentProfile(string profile)
+    {
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        lease.Admission.CompleteStartup();
+        BooruContentProfileStore store = new(lease);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        store.SaveAdmitted(new(BooruPostClaimRating.General, string.Empty, []), store.Load().Revision, writer);
+    }
 
     [Fact]
     public void PosterProbeRejectsLinkedFilesAndCacheDirectories()
@@ -300,14 +308,20 @@ public sealed class PhotoHashSessionTests
 
     private static async Task<MediaLibraryEntry> SeedBooruMediaAsync(DesktopSessionHost host, string id, string name, byte[] bytes, CancellationToken token)
     {
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        string sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
         using MemoryStream input = new(bytes);
         MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(Path.Combine(host.Config.DownloadPath, id), name,
-            BooruMediaIdentity.MediaIdentifier(id), name, input, Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes.Length, token);
+            BooruMediaIdentity.MediaIdentifier(id), name, input, sha, bytes.Length, token);
         BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
         catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"), DateTimeOffset.UtcNow, token);
         catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path, token);
         var (entries, _) = await BooruMediaProjection.EntriesAsync(host.ReadBooruCatalog()!, host.OpenMediaManifestAsync, token);
-        return Assert.Single(entries, entry => entry.BooruPostId == id);
+        MediaLibraryEntry entry = Assert.Single(entries, entry => entry.BooruPostId == id);
+        Assert.Equal(result.AssetId, entry.AssetId);
+        Assert.Equal(sha, entry.Sha256);
+        Assert.True(host.ReadLocalMediaBoundary().Allows(entry));
+        return entry;
     }
 
     [Fact]
@@ -449,31 +463,26 @@ public sealed class PhotoHashSessionTests
             DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true,
             PhotoHashStartupSeconds = 0
         }.SaveConfig(profile.Path);
+        SeedGeneralContentProfile(profile.Path);
         await using DesktopSessionHost host = Open(profile.Path);
         host.SetWindowHiddenInTray(true);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
         await host.StartAsync().WaitAsync(deadline.Token);
         Assert.Equal(DesktopSessionState.Ready, host.State);
-        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
-        using MemoryStream image = new(Png);
-        MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(Path.Combine(downloads, "101"), "original.png",
-            BooruMediaIdentity.MediaIdentifier("101"), "original.png", image, Convert.ToHexStringLower(SHA256.HashData(Png)),
-            Png.Length, deadline.Token);
-        catalog.UpsertPost(new("danbooru", "101", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"),
-            DateTimeOffset.UtcNow);
-        catalog.LinkLocalAsset("danbooru", "101", result.AssetId!, result.Path);
+        MediaLibraryEntry source = await SeedBooruMediaAsync(host, "101", "original.png", Png, deadline.Token);
 
-        TaskCompletionSource<CancellationToken> admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<(MediaLibraryEntry Entry, CancellationToken Token)> admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.AfterBackgroundPhotoPixelAdmissionForTests = (_, token) =>
+        host.AfterBackgroundPhotoPixelAdmissionForTests = (entry, token) =>
         {
-            admitted.TrySetResult(token);
+            admitted.TrySetResult((entry, token));
             return release.Task.WaitAsync(token);
         };
         host.SetWindowHiddenInTray(false);
         try
         {
-            CancellationToken background = await admitted.Task.WaitAsync(deadline.Token);
+            var (entry, background) = await admitted.Task.WaitAsync(deadline.Token);
+            Assert.Equal(source.AssetId, entry.AssetId);
             PixelDecodeAdmission pixels = PixelDecodeAdmission.Shared;
             Task<IDisposable> thumbnail = pixels.AcquireAsync(pixels.BudgetBytes, deadline.Token);
             bool waited = !thumbnail.IsCompleted;
@@ -694,7 +703,8 @@ public sealed class PhotoHashSessionTests
     {
         using TempDirectory profile = new();
         using TempDirectory source = new();
-        ConfigureImportProfile(profile.Path, maxResults: 100, startupSeconds: 0);
+        ConfigureImportProfile(profile.Path, maxResults: 100, startupSeconds: 0,
+            passIntervalSeconds: Config.PhotoHashPassIntervalSecondsMinimum);
         await using DesktopSessionHost host = Open(profile.Path);
         host.SetWindowHiddenInTray(true);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
@@ -879,10 +889,12 @@ public sealed class PhotoHashSessionTests
         Assert.Empty(result.Matches);
     }
 
-    private static void ConfigureImportProfile(string profile, int maxResults, int startupSeconds = Config.PhotoHashStartupDefault) => new Config
+    private static void ConfigureImportProfile(string profile, int maxResults, int startupSeconds = Config.PhotoHashStartupDefault,
+        int passIntervalSeconds = Config.PhotoHashPassIntervalSecondsDefault) => new Config
     {
         DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
-        BackgroundProfileEnabled = true, PhotoHashMaxResults = maxResults, PhotoHashDistance = 64, PhotoHashStartupSeconds = startupSeconds
+        BackgroundProfileEnabled = true, PhotoHashMaxResults = maxResults, PhotoHashDistance = 64, PhotoHashStartupSeconds = startupSeconds,
+        PhotoHashPassIntervalSeconds = passIntervalSeconds
     }.SaveConfig(profile);
 
     internal static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token, int side = 32)

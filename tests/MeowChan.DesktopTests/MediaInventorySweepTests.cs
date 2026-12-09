@@ -254,9 +254,10 @@ public sealed class MediaInventorySweepTests
         Task<bool> pass = ObserveAsync(Now + Period);
         try
         {
-            await clock.FirstWait.Task.WaitAsync(ct);
+            TimeSpan firstWait = await clock.FirstWait.Task.WaitAsync(ct);
+            Assert.InRange<decimal>(limiter.OutstandingBytes, block, block + manifestLength);
             SetCeiling(BooruPostClaimRating.General);
-            clock.Advance(TimeSpan.FromSeconds(1));
+            clock.Advance(firstWait);
 
             // A second throttle would mean a second block was already read under the revoked rules.
             Assert.Same(pass, await Task.WhenAny(pass, clock.SecondWait.Task).WaitAsync(ct));
@@ -281,7 +282,7 @@ public sealed class MediaInventorySweepTests
     private sealed class BudgetWaitClock : TimeProvider
     {
         private readonly FakeTimeProvider _clock = new();
-        internal TaskCompletionSource FirstWait { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<TimeSpan> FirstWait { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource SecondWait { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override long TimestampFrequency => _clock.TimestampFrequency;
@@ -291,7 +292,7 @@ public sealed class MediaInventorySweepTests
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             ITimer timer = _clock.CreateTimer(callback, state, dueTime, period);
-            if (!FirstWait.TrySetResult()) SecondWait.TrySetResult();
+            if (!FirstWait.TrySetResult(dueTime)) SecondWait.TrySetResult();
             return timer;
         }
     }
