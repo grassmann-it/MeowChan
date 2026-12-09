@@ -362,6 +362,7 @@ public sealed class BundledPluginAutoAcceptTests
         prior = await store.SetGrantAsync(filterPlugin, filterKey, new PluginGrantScope("4chan"),
             FilterDataAccess.CandidateMetadata, prior.Revision);
         Assert.Contains(prior.Grants, grant => grant.PluginId == filterPlugin && grant.Access == FilterDataAccess.CandidateMetadata);
+        Assert.Null(Plugin(prior, OrphanPlugin).Pinned);
 
         CapturingSink sink = new();
         using Logger logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
@@ -371,13 +372,20 @@ public sealed class BundledPluginAutoAcceptTests
             Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
         }
 
-        string[] messages = sink.Messages.ToArray();
-        Assert.Contains(messages, line => line.Contains(RepairPlugin, StringComparison.Ordinal)
-            && line.Contains("media-integrity-exceptions(kohlchan)", StringComparison.Ordinal));
-        Assert.Contains(messages, line => line.Contains(filterPlugin, StringComparison.Ordinal)
-            && line.Contains($"filter-data-grants({filterKey}:{FilterDataAccess.CandidateMetadata})", StringComparison.Ordinal));
-        Assert.Contains(messages, line => line.Contains(OrphanPlugin, StringComparison.Ordinal)
-            && line.Contains("rollback pin cleared: false", StringComparison.Ordinal));
+        const string repairTemplate = "--accept-bundled-plugins accepted bundled repair for {PluginId} "
+            + "(build {ExecutionRevision}; reauthorized existing rights: {ReauthorizedRights}).";
+        LogEvent sourceRepair = AssertBundledAcceptance(sink, RepairPlugin, repairTemplate,
+            Plugin(referenceState, RepairPlugin).Active!.ExecutionRevision);
+        Assert.Equal("media-integrity-exceptions(kohlchan)", StringProperty(sourceRepair, "ReauthorizedRights"));
+        LogEvent filterRepair = AssertBundledAcceptance(sink, filterPlugin, repairTemplate,
+            Plugin(referenceState, filterPlugin).Active!.ExecutionRevision);
+        Assert.Equal($"filter-data-grants({filterKey}:{FilterDataAccess.CandidateMetadata})",
+            StringProperty(filterRepair, "ReauthorizedRights"));
+        LogEvent unpinnedReplacement = AssertBundledAcceptance(sink, OrphanPlugin,
+            "--accept-bundled-plugins accepted bundled replacement for {PluginId} "
+            + "(build {ExecutionRevision}; rollback pin cleared: false).",
+            Plugin(referenceState, OrphanPlugin).Active!.ExecutionRevision);
+        Assert.DoesNotContain("PinnedExecutionRevision", unpinnedReplacement.Properties.Keys);
 
         // Verify rollback-pin clearing on a same-bundle replacement and its audit log entry.
         string pinProfile = Directory.CreateDirectory(Path.Combine(root.Path, "pin-profile")).FullName;
@@ -395,8 +403,10 @@ public sealed class BundledPluginAutoAcceptTests
         var buildB = await SeedCandidateAsync(pinBundle, RepairPlugin, changedBuild: false);
         DeliveredCandidateProvenance proofB = await PluginInstallationInventory.RecordDeliveredAsync(pinBundle,
             buildB.Candidate, buildB.Observation.Artifact!, buildB.Observation.Description!);
+        string replacementRevision = proofB.ExecutionRevision;
+        Assert.NotEqual(pinnedRevision, replacementRevision);
         pinState = await pinStore.ApplyBundledStartupAsync([buildB.Observation], [proofB], [], pinState.Revision);
-        Assert.Equal(buildB.Observation.Artifact!.ExecutionRevision, Plugin(pinState, RepairPlugin).Active!.ExecutionRevision);
+        Assert.Equal(replacementRevision, Plugin(pinState, RepairPlugin).Active!.ExecutionRevision);
         Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).LastGood!.ExecutionRevision);
         pinState = await pinStore.SelectRollbackAsync(RepairPlugin, pinState.Revision);
         Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).Pinned!.ExecutionRevision);
@@ -406,6 +416,7 @@ public sealed class BundledPluginAutoAcceptTests
         PluginProfileStore staleStartup = new(pinProfile, static _ => true, () => Array.Empty<string>());
         pinState = await staleStartup.ApplyBundledStartupAsync([buildB.Observation], [proofB], [], pinState.Revision);
         Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).Active!.ExecutionRevision);
+        Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).Pinned!.ExecutionRevision);
         var reselection = Assert.Single((await pinStore.PreviewBundledReselectionsAsync()).Rows, row => row.PluginId == RepairPlugin);
         Assert.True(reselection.CanConfirm, reselection.BlockedReason);
 
@@ -422,18 +433,21 @@ public sealed class BundledPluginAutoAcceptTests
                 [buildB.Observation], [proofB], pinState, default);
             var afterAccept = Plugin(accepted, RepairPlugin);
             Assert.Null(afterAccept.Pinned);
-            Assert.Equal(buildB.Observation.Artifact!.ExecutionRevision, afterAccept.Active!.ExecutionRevision);
+            Assert.Equal(replacementRevision, afterAccept.Active!.ExecutionRevision);
 
             // Subsequent ordinary start without --accept-bundled-plugins retains the cleared pin and new build.
             PluginProfileSnapshot nextStart = await pinStore.ApplyBundledStartupAsync(
                 [buildB.Observation], [proofB], [], accepted.Revision);
             Assert.Null(Plugin(nextStart, RepairPlugin).Pinned);
-            Assert.Equal(buildB.Observation.Artifact!.ExecutionRevision, Plugin(nextStart, RepairPlugin).Active!.ExecutionRevision);
+            Assert.Equal(replacementRevision, Plugin(nextStart, RepairPlugin).Active!.ExecutionRevision);
         }
         finally { await queue.StopAllAsync(); }
 
-        Assert.Contains(pinSink.Messages, line => line.Contains(RepairPlugin, StringComparison.Ordinal)
-            && line.Contains($"rollback pin cleared from {pinnedRevision}", StringComparison.Ordinal));
+        LogEvent pinnedReplacement = AssertBundledAcceptance(pinSink, RepairPlugin,
+            "--accept-bundled-plugins accepted bundled replacement for {PluginId} "
+            + "(build {ExecutionRevision}; rollback pin cleared from {PinnedExecutionRevision}).",
+            replacementRevision);
+        Assert.Equal(pinnedRevision, StringProperty(pinnedReplacement, "PinnedExecutionRevision"));
 
         async Task<(PluginInstallationCandidate Candidate, PluginCandidateObservation Observation)> SeedCandidateAsync(
             string destination, string pluginId, bool changedBuild)
@@ -449,6 +463,21 @@ public sealed class BundledPluginAutoAcceptTests
         }
     }
 
+    private static LogEvent AssertBundledAcceptance(CapturingSink sink, string pluginId, string messageTemplate, string executionRevision)
+    {
+        LogEvent entry = Assert.Single(sink.Events, item =>
+            item.MessageTemplate.Text.StartsWith("--accept-bundled-plugins accepted bundled ", StringComparison.Ordinal)
+            && item.Properties.TryGetValue("PluginId", out var id) && id is ScalarValue { Value: string loggedPluginId }
+            && loggedPluginId == pluginId);
+        Assert.Equal(messageTemplate, entry.MessageTemplate.Text);
+        Assert.Equal(LogEventLevel.Warning, entry.Level);
+        Assert.Equal(executionRevision, StringProperty(entry, "ExecutionRevision"));
+        return entry;
+    }
+
+    private static string StringProperty(LogEvent entry, string name) =>
+        Assert.IsType<string>(Assert.IsType<ScalarValue>(entry.Properties[name]).Value);
+
     private static DesktopSessionHost CreateHost(string profile, DesktopPluginFixtures offline, bool acceptBundledPlugins,
         ILogger? logger = null) =>
         new(profile, logger: logger,
@@ -460,8 +489,8 @@ public sealed class BundledPluginAutoAcceptTests
 
     private sealed class CapturingSink : ILogEventSink
     {
-        internal ConcurrentQueue<string> Messages { get; } = new();
-        public void Emit(LogEvent logEvent) => Messages.Enqueue(logEvent.RenderMessage());
+        internal ConcurrentQueue<LogEvent> Events { get; } = new();
+        public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
     }
 
     private static Config Configure(string profile)
