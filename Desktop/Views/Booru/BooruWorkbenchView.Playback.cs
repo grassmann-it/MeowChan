@@ -67,15 +67,16 @@ internal sealed partial class BooruWorkbenchView
         RefreshTilePlayback();
     }
 
-    private BooruPlaybackOptions HoverPlaybackOptions()
+    internal BooruPlaybackOptions HoverPlaybackOptions()
     {
-        Config config = PlaybackConfig!.Invoke();
+        Config? config = PlaybackConfig?.Invoke() ?? _listProfile;
         BooruPlaybackOptions options = BooruPlaybackOptions.From(config);
+        ReaderHoverVideoOptions hover = config is null ? ReaderHoverVideoOptions.Default : ReaderHoverVideoOptions.From(config);
         return options with
         {
-            AutoplayBytes = Math.Min(options.AutoplayBytes, (long)config.ReaderHoverVideoMaxFileMiB * 1024 * 1024),
-            HoverPixels = (long)config.ReaderHoverVideoMaxMegapixels * 1_000_000,
-            Dwell = TimeSpan.FromMilliseconds(Math.Max(0, config.ReaderHoverVideoDelayMs - _tileHoverPreview.ConfiguredDelayMilliseconds))
+            AutoplayBytes = Math.Min(options.AutoplayBytes, (long)hover.MaxFileMiB * 1024 * 1024),
+            HoverPixels = (long)hover.MaxMegapixels * 1_000_000,
+            Dwell = TimeSpan.FromMilliseconds(Math.Max(0, hover.DelayMs - _tileHoverPreview.ConfiguredDelayMilliseconds))
         };
     }
 
