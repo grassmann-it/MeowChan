@@ -141,7 +141,7 @@ public sealed class GalleryTagSidebarHierarchyTests
                         Assert.InRange(rows[index].Height, MediaStampBar.RowHeight - 0.5, maximum + 0.5);
                         Assert.IsType<string>(action.Content);
                         Assert.True(ToolTip.GetShowOnDisabled(actions[index]));
-                        if (index > 0) Assert.Equal(index == 2 ? 8 : 4, rows[index].Top - rows[index - 1].Bottom, 0.5);
+                        if (index > 0) Assert.Equal(MediaStampBar.RowGap, rows[index].Top - rows[index - 1].Bottom, 0.5);
                     }
 
                     flow.Offset = new Vector(0, 100);

@@ -50,8 +50,9 @@ public sealed class GlobalChromeStyleQuickWinTests
             ScrollBar horizontal = Assert.Single(viewer.GetVisualDescendants().OfType<ScrollBar>(),
                 bar => bar.Orientation == Orientation.Horizontal);
 
-            Assert.Equal(10d, vertical.Bounds.Width, 0.5);
-            Assert.Equal(10d, horizontal.Bounds.Height, 0.5);
+            // Semi arranges an eight-DIP track inside the scroll surface.
+            Assert.Equal(8d, vertical.Bounds.Width, 0.5);
+            Assert.Equal(8d, horizontal.Bounds.Height, 0.5);
 
             Color rest = ResourceColor(window, "Workspace.ControlBorder");
             Color hover = ResourceColor(window, "Workspace.Muted");
@@ -252,12 +253,17 @@ public sealed class GlobalChromeStyleQuickWinTests
             Assert.True(Math.Abs(activeGlyph.Bounds.Width - slot) <= 0.5 && Math.Abs(activeGlyph.Bounds.Height - slot) <= 0.5,
                 $"{window.ActualThemeVariant}/{activeGlyph.Role}: glyph {activeGlyph.Bounds}, header {activeHeader.Bounds}, clip {activeHeader.ClipToBounds}");
 
-            ((IPseudoClasses)active.Classes).Set(":pointerover", true);
             ((IPseudoClasses)activeHeader.Classes).Set(":pointerover", true);
             Settle(window);
-            Assert.Equal(text, ColorOf(activeChevron.Foreground));
-            Assert.Equal(text, ColorOf(activeGlyph.Foreground));
             Assert.Equal(hover, ColorOf(activeHeader.Background));
+            Assert.Equal(text, ColorOf(activeHeader.Foreground));
+            Assert.Equal(muted, ColorOf(activeChevron.Foreground));
+            Assert.Equal(muted, ColorOf(activeGlyph.Foreground));
+
+            ContextGestures.Click(activeHeader);
+            Assert.True(active.IsExpanded);
+            Assert.Equal("chevron-down", activeGlyph.Role);
+            Assert.True(Assert.IsType<TextBlock>(active.Content).IsEffectivelyVisible);
 
             Assert.Equal(0.75, disabled.Opacity, 0.001);
             Assert.Equal(muted, ColorOf(disabled.Foreground));

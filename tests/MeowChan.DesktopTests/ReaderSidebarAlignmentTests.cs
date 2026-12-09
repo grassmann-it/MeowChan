@@ -69,7 +69,9 @@ public sealed class ReaderSidebarAlignmentTests
             double frameHeight = sidebar.Frame.Bounds.Height;
             Control details = sidebar.Details;
             double occupied = frameHeight + details.Bounds.Height;
-            Assert.Equal(48, headerHeight);
+            var header = Assert.IsType<MediaCompactHeader>(sidebar.HeaderRow);
+            Assert.False(header.UsesSingleRow);
+            Assert.Equal(SidePanelDesignTests.ExpectedCompactHeaderHeight(header), headerHeight);
             // Tom 19:55: “Unten liegt eine feste Infoleiste”.
             Assert.True(details.IsVisible);
             TextBlock meta = ((MediaCompactHeader)sidebar.HeaderRow).Meta;

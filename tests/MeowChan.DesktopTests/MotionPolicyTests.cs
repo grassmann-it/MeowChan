@@ -1,8 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
@@ -169,24 +171,60 @@ public sealed class MotionPolicyTests
             Assert.True(Array.IndexOf(selectors, ":is(TopLevel):not(.motion-off) " + container + " /template/ ContentPresenter#PART_ContentPresenter") > global, container);
     }
 
-    [Fact]
-    public void MotionBudgetOnlyNamesAllowedPropertiesAndDurations()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MotionBudgetOnlyNamesAllowedPropertiesAndDurations(bool dark)
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         string[] allowed = { "Background", "BorderBrush", "Foreground", "Opacity" };
+        ResourceDictionary resources = new();
+        DesignTokenRuntime.WriteResources(resources, DesignTokenCatalog.BuiltIn(dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light));
+        TimeSpan budget = TimeSpan.FromMilliseconds(260);
         foreach (XElement transition in root.Elements(A + "Style").SelectMany(style => style.Descendants())
                      .Where(element => element.Name.LocalName.EndsWith("Transition", StringComparison.Ordinal)))
         {
             Assert.Contains((string)transition.Attribute("Property")!, allowed);
-            TimeSpan duration = TimeSpan.Parse((string)transition.Attribute("Duration")!, System.Globalization.CultureInfo.InvariantCulture);
-            Assert.True(duration <= TimeSpan.FromMilliseconds(260), "A transition is longer than 260 ms.");
+            Assert.InRange(Duration(transition), TimeSpan.Zero, budget);
+        }
+        foreach (XElement setter in root.Descendants(A + "Setter").Where(setter =>
+                     (string?)setter.Attribute("Property") == "Transitions"
+                         && ((string?)setter.Attribute("Value"))?.StartsWith("{DynamicResource ", StringComparison.Ordinal) == true))
+        {
+            string value = (string)setter.Attribute("Value")!;
+            var transitions = Assert.IsType<Transitions>(resources[ResourceKey(value)]);
+            Assert.NotEmpty(transitions);
+            foreach (var transition in transitions)
+            {
+                var (property, duration) = transition switch
+                {
+                    BrushTransition brush => (brush.Property!.Name, brush.Duration),
+                    DoubleTransition number => (number.Property!.Name, number.Duration),
+                    _ => throw new InvalidOperationException($"Unexpected transition in {value}: {transition.GetType().Name}")
+                };
+                Assert.Contains(property, allowed);
+                Assert.InRange(duration, TimeSpan.Zero, budget);
+            }
         }
         foreach (XElement animation in root.Descendants(A + "Animation"))
-            Assert.True(TimeSpan.Parse((string)animation.Attribute("Duration")!, System.Globalization.CultureInfo.InvariantCulture) <= TimeSpan.FromMilliseconds(260));
+        {
+            Assert.InRange(Duration(animation), TimeSpan.Zero, budget);
+            Assert.All(animation.Descendants(A + "Setter"), setter => Assert.Contains((string)setter.Attribute("Property")!, allowed));
+        }
         // No transition or animation on size, margin, radius or shadow.
         string text = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
         foreach (string forbidden in new[] { "Property=\"Width\" Duration", "Property=\"Height\" Duration", "Property=\"Margin\" Duration", "Property=\"CornerRadius\" Duration", "BoxShadowsTransition" })
             Assert.DoesNotContain(forbidden, text);
+
+        TimeSpan Duration(XElement element)
+        {
+            string value = (string)element.Attribute("Duration")!;
+            return value.StartsWith("{DynamicResource ", StringComparison.Ordinal)
+                ? Assert.IsType<TimeSpan>(resources[ResourceKey(value)])
+                : TimeSpan.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        static string ResourceKey(string value) => value["{DynamicResource ".Length..^1];
     }
 
     [Fact]

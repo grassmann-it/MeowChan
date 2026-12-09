@@ -326,6 +326,15 @@ internal static partial class GalleryPlaybackFeatureChecks
             await UntilAsync(() => !Visible(chrome), "Controls did not collapse after leaving the activated edge indicator.");
             await native.KeyAsync(MediaNativeInput.Tab); // Explicit keyboard access, not reveal-only navigation/modifiers.
             await UntilAsync(() => Visible(chrome), "Tab keyboard access could not reveal the hidden controls.");
+            Border info = Find<Border>(viewer, "GalleryOverlayInfo");
+            byte footerAlpha = VideoPlayMark.IsHighContrast(viewer) ? (byte)255
+                : presentation.Theme == ThemeVariant.Light ? (byte)238 : (byte)232;
+            Color tone = ((ISolidColorBrush)viewer.FindResource(presentation.Theme, "Workspace.Overlay")).Color;
+            Color footerSurface = Color.FromArgb(footerAlpha, tone.R, tone.G, tone.B);
+            Require(chrome.Background is ISolidColorBrush toolbarBrush && toolbarBrush.Color == footerSurface,
+                "The overlay toolbar did not use the theme's footer surface.");
+            Require(info.Background is ISolidColorBrush infoBrush && infoBrush.Color == footerSurface,
+                "The overlay info line did not use the same footer surface.");
             RequireSingleOverlayChoice(viewer); // Actual expanded UI: exactly one visible, actionable choice.
             Require(moves == 0 && closes == 0 && viewer.CaptureState().Key == image.Key,
                 "Merely revealing controls performed a media/navigation action.");
@@ -375,10 +384,15 @@ internal static partial class GalleryPlaybackFeatureChecks
         Border context = Find<Border>(viewer, "GalleryContext");
         Require(viewer.CaptureState().ContextOpen && context.IsEffectivelyVisible && context.Opacity == 1,
             "Optional post overlay is missing or fades its entire readable content.");
-        SelectableTextBlock[] postText = context.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
-        Require(postText.Length > 0 && postText.All(text => text.Opacity == 1)
-            && context.Background is SolidColorBrush background && background.Color.A is > 0 and < 255,
-            "Post overlay must use only a translucent background, retaining actual opaque post text.");
+        Color postSurface = ((ISolidColorBrush)context.FindResource(context.ActualThemeVariant, "Workspace.Overlay")).Color;
+        Require(context.Background is ISolidColorBrush background && background.Color == postSurface
+            && background.Color.A == 255 && background.Opacity == 1,
+            "The post panel must use the opaque themed overlay surface.");
+        SelectableTextBlock[] postText = context.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Where(text => text.IsEffectivelyVisible).ToArray();
+        Require(postText.Length > 0 && postText.All(text => text.Opacity == 1
+            && text.Foreground is ISolidColorBrush { Opacity: 1, Color.A: 255 }),
+            "The post overlay must render readable opaque text.");
         Console.WriteLine("SMOKE post overlay geometry: " + JsonSerializer.Serialize(new
         { before = fullWidth, after = viewport.Bounds.Width, window = fixture.Window.ClientSize.ToString(),
             viewer = viewer.Bounds.ToString(), contextParent = (context.Parent as Control)?.Name }));

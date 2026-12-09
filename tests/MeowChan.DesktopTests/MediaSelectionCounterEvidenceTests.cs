@@ -59,7 +59,9 @@ public sealed class MediaSelectionCounterEvidenceTests
                 Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, counter.TextWrapping);
                 Assert.Equal(Orientation.Horizontal, Get<StackPanel>("_selectionActions").Orientation);
                 Button clear = Get<Button>("_selClear");
-                Assert.Equal(Texts.T("media.selection.clear.short"), clear.Content);
+                var content = Assert.IsType<StackPanel>(clear.Content);
+                Assert.Single(content.Children, child => WorkspaceIcons.KeyOf(child) == WorkspaceIcons.CloseSmall);
+                Assert.Equal(Texts.T("media.selection.clear.short"), Assert.Single(content.Children.OfType<TextBlock>()).Text);
                 Assert.Equal(Texts.T("media.selection.clear"), AutomationProperties.GetName(clear));
                 Assert.Equal(Texts.T("media.selection.clear"), ToolTip.GetTip(clear));
             }

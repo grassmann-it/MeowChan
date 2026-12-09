@@ -28,7 +28,7 @@ using SkiaSharp;
 namespace MeowChan.DesktopTests;
 
 // F3 (dock-concept-fable-2026-12-06):
-// - One shared dock button class (gallery-toolbar-action) with 32 dip height and identical 8,0 padding.
+// - One shared dock button class with the input height, including the main half of the slideshow split button.
 // - Unified layer close button (PanelCloseButton + bar-flat) across side panel and shortcut help.
 [Collection("Avalonia global state")]
 public sealed class GalleryDockButtonUnificationTests
@@ -54,7 +54,10 @@ public sealed class GalleryDockButtonUnificationTests
             Assert.True(button.IsEffectivelyVisible, $"{name} should be visible at {width} dip");
             Assert.Contains("gallery-toolbar-action", button.Classes);
             Assert.DoesNotContain("media-control", button.Classes);
-            Assert.Equal(ExpectedDockPadding, button.Padding);
+            Thickness padding = name == "GallerySlideshowToggle"
+                ? Assert.IsType<Thickness>(button.FindResource(button.ActualThemeVariant, "Workspace.Inset.SplitMain"))
+                : ExpectedDockPadding;
+            Assert.Equal(padding, button.Padding);
             Assert.InRange(button.Bounds.Height, 31.5, 32.5);
         }
 
@@ -99,7 +102,7 @@ public sealed class GalleryDockButtonUnificationTests
         host.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         Layout(host);
         ToggleButton toggle = FindVisual<ToggleButton>(viewer, "GalleryToolsToggle");
-        Assert.True(toggle.TryFindResource("Workspace.Text", out object? text));
+        Assert.True(toggle.TryFindResource("Workspace.Text", toggle.ActualThemeVariant, out object? text));
         Color foreground = Assert.IsAssignableFrom<ISolidColorBrush>(text).Color;
         AssertEye("eye-off");
 
@@ -137,8 +140,11 @@ public sealed class GalleryDockButtonUnificationTests
             Assert.Contains("icon-square", close.Classes);
             Assert.DoesNotContain("command-icon", close.Classes);
             Assert.Equal(new Thickness(0), close.Padding);
-            Assert.InRange(close.Bounds.Width, 27.5, 28.5);
-            Assert.InRange(close.Bounds.Height, 27.5, 28.5);
+            double size = close == sideClose
+                ? Assert.IsType<double>(close.FindResource(close.ActualThemeVariant, WorkspaceTokens.SizeInput))
+                : PanelCloseButton.Size;
+            Assert.Equal(size, close.Bounds.Width, 0.5);
+            Assert.Equal(size, close.Bounds.Height, 0.5);
             Assert.Contains("panel-close", close.Classes);
         }
 

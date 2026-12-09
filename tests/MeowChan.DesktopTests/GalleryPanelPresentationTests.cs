@@ -1,6 +1,10 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -38,53 +42,75 @@ public sealed class GalleryPanelPresentationTests
                 TagQueueKey.From(e.Key.Thread, e.Key.Directory, e.Key.AssetId, e.Post?.PostId, null, null, null),
                 e.Asset.OriginalFileName!)).ToArray(),
                 0, TagQueueSnapshot.Empty, new TaggingDecisionLogTests.FakeWriter());
-            if (queue) viewer.StartTaggingMode(walk, owner);
+            if (queue)
+            {
+                viewer.StartTaggingMode(walk, owner);
+                viewer.SidePanel.PostButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            viewer.TagsRequested += _ => viewer.ShowTagPanel(owner);
             List<GalleryEntry> opened = [];
             viewer.ReadPostRequested += opened.Add;
             foreach (bool tags in Modes)
             {
-                if (tags) viewer.ShowTagPanel(owner);
-                else viewer.SidePanel.PostButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Settle(window);
-                var frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
-                Assert.Equal(width, frame.Bounds.Width, 0.5);
+                Assert.Equal(tags, viewer.IsTagPanelOpen);
+                AssertDockedFrame(viewer, width);
                 var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
                     p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
                 Button[] pair = actions.Children.OfType<Button>().ToArray();
-                Assert.Equal(2, pair.Length);
+                Assert.Equal(tags ? new[] { "GalleryReadPost" } : new[] { "GalleryReadPost", "GalleryPostTagsEdit" },
+                    pair.Select(button => button.Name));
                 double rowWidth = actions.Bounds.Width;
-                double halfWidth = (rowWidth - 8) / 2;
-                bool sideBySide = Math.Abs(pair[0].Bounds.Y - pair[1].Bounds.Y) < 0.5;
-                if (rowWidth < WorkspaceMetrics.MediaFactStackWidth) Assert.False(sideBySide);
-                if (width >= 480 || width >= 320 && language == "en") Assert.True(sideBySide);
-                if (sideBySide)
+                if (tags)
                 {
                     Assert.Equal(0, pair[0].Bounds.Left, 0.5);
-                    Assert.Equal(pair[0].Bounds.Right + 8, pair[1].Bounds.Left, 0.5);
-                    Assert.Equal(rowWidth, pair[1].Bounds.Right, 0.5);
-                    Assert.Equal(pair[0].Bounds.Width, pair[1].Bounds.Width, 0.5);
-                    Assert.Equal(halfWidth, pair[0].Bounds.Width, 0.5);
+                    Assert.Equal(rowWidth, pair[0].Bounds.Width, 0.5);
                 }
                 else
                 {
-                    Assert.Equal(0, pair[0].Bounds.Left, 0.5);
-                    Assert.Equal(0, pair[1].Bounds.Left, 0.5);
-                    Assert.Equal(rowWidth, pair[0].Bounds.Width, 0.5);
-                    Assert.Equal(rowWidth, pair[1].Bounds.Width, 0.5);
-                    Assert.Equal(pair[0].Bounds.Bottom + 8, pair[1].Bounds.Top, 0.5);
+                    bool sideBySide = Math.Abs(pair[0].Bounds.Y - pair[1].Bounds.Y) < 0.5;
+                    if (rowWidth < WorkspaceMetrics.MediaFactStackWidth) Assert.False(sideBySide);
+                    if (width >= 480 || width >= 320 && language == "en") Assert.True(sideBySide);
+                    AssertActionWidths(pair, rowWidth, sideBySide);
                 }
                 foreach (Button button in pair)
                 {
                     var label = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>(), t => t.Classes.Contains("panel-action-label"));
                     Assert.True(label.IsEffectivelyVisible);
+                    Assert.Equal(Assert.IsType<string>(button.Content), label.Text);
                     Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
+                    Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 0.5);
+                    Assert.InRange(label.TextLayout.Height, 1, label.Bounds.Height + 0.5);
+                    button.BringIntoView();
+                    Assert.True(button.IsEffectivelyEnabled && button.IsTabStop && button.Focus(NavigationMethod.Tab), button.Name);
+                    Settle(window);
+                    Assert.True(button.IsFocused);
+                    Point labelOrigin = Assert.IsType<Point>(label.TranslatePoint(default, window));
+                    Rect labelBounds = new(labelOrigin, label.Bounds.Size);
+                    foreach (Visual clip in label.GetVisualAncestors().Where(v => v.ClipToBounds || v is ScrollContentPresenter).Prepend(button))
+                    {
+                        Point clipOrigin = Assert.IsType<Point>(clip.TranslatePoint(default, window));
+                        Assert.True(new Rect(clipOrigin, clip.Bounds.Size).Inflate(0.5).Contains(labelBounds),
+                            $"{button.Name}: label {labelBounds} exceeds {clip.GetType().Name} at {clipOrigin}.");
+                    }
+                    var ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>(),
+                        candidate => candidate.IsEffectivelyVisible
+                            && AdornerLayer.GetAdornedElement(candidate) is Visual target
+                            && target.GetSelfAndVisualAncestors().Contains(button));
+                    Assert.True(ring.Opacity > 0 && ring.Bounds.Width >= button.Bounds.Width - 1
+                        && ring.Bounds.Height >= button.Bounds.Height - 1, button.Name);
+                    Assert.True(Assert.IsAssignableFrom<ISolidColorBrush>(ring.BorderBrush).Color.A > 0);
+                    Point center = Assert.IsType<Point>(button.TranslatePoint(new Rect(button.Bounds.Size).Center, window));
+                    var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center));
+                    Assert.Contains(button, hit.GetSelfAndVisualAncestors());
                 }
                 string name = CommandCatalog.Label("gallery.show-in-thread");
                 Assert.Equal(name, AutomationProperties.GetName(pair[0]));
                 Assert.Contains(name, ToolTip.GetTip(pair[0])?.ToString());
-                pair[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Click(pair[0]);
                 Assert.Same(owner.Entries[0], Assert.Single(opened));
                 opened.Clear();
+                if (!tags) ContextGestures.Click(pair[1]);
             }
         });
 
@@ -99,31 +125,53 @@ public sealed class GalleryPanelPresentationTests
     public void PostActionsSwitchBetweenEqualColumnsAndFullWidthRows(string language, int width, bool expectedSideBySide) =>
         WithViewer(language, 1200, width, (window, viewer, _) =>
         {
-            var frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
-            Assert.Equal(width, frame.Bounds.Width, 0.5);
+            var frame = AssertDockedFrame(viewer, width);
             var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
                 p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
             Button[] pair = actions.Children.OfType<Button>().ToArray();
             Assert.Equal(2, pair.Length);
             double rowWidth = actions.Bounds.Width;
-            Assert.Equal(width - 2 * WorkspaceMetrics.SectionInset - frame.BorderThickness.Left - frame.BorderThickness.Right, rowWidth, 0.5);
-            if (expectedSideBySide)
-            {
-                Assert.Equal(pair[0].Bounds.Y, pair[1].Bounds.Y, 0.5);
-                Assert.Equal(0, pair[0].Bounds.Left, 0.5);
-                Assert.Equal(pair[0].Bounds.Right + 8, pair[1].Bounds.Left, 0.5);
-                Assert.Equal(rowWidth, pair[1].Bounds.Right, 0.5);
-                Assert.Equal(pair[0].Bounds.Width, pair[1].Bounds.Width, 0.5);
-            }
-            else
-            {
-                Assert.Equal(0, pair[0].Bounds.Left, 0.5);
-                Assert.Equal(0, pair[1].Bounds.Left, 0.5);
-                Assert.Equal(rowWidth, pair[0].Bounds.Width, 0.5);
-                Assert.Equal(rowWidth, pair[1].Bounds.Width, 0.5);
-                Assert.Equal(pair[0].Bounds.Bottom + 8, pair[1].Bounds.Top, 0.5);
-            }
+            Assert.Equal(frame.Bounds.Width - 2 * WorkspaceMetrics.SectionInset
+                - frame.BorderThickness.Left - frame.BorderThickness.Right, rowWidth, 0.5);
+            AssertActionWidths(pair, rowWidth, expectedSideBySide);
         });
+
+    private static Border AssertDockedFrame(GalleryViewer viewer, double width)
+    {
+        Assert.False(viewer.IsContextOverPicture);
+        var frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
+        var body = Assert.IsType<Grid>(frame.GetVisualParent());
+        int column = Grid.GetColumn(frame);
+        Assert.Equal(2, column);
+        Assert.Equal(width, body.ColumnDefinitions[column].ActualWidth, 0.5);
+        double gap = WorkspaceMetrics.GalleryChromeGap;
+        Assert.True(viewer.PanelSplitter.IsEffectivelyVisible);
+        Assert.Equal(gap, viewer.PanelSplitter.Bounds.Width, 0.5);
+        Assert.Equal(viewer.PanelSplitter.Bounds.Right, frame.Bounds.Left, 0.5);
+        Assert.Equal(gap, body.Bounds.Width - frame.Bounds.Right, 0.5);
+        Assert.Equal(width - gap, frame.Bounds.Width, 0.5);
+        return frame;
+    }
+
+    private static void AssertActionWidths(Button[] pair, double rowWidth, bool sideBySide)
+    {
+        const double gap = WorkspaceMetrics.Space8;
+        Assert.Equal(0, pair[0].Bounds.Left, 0.5);
+        if (sideBySide)
+        {
+            double columnWidth = (rowWidth - gap) / 2;
+            Assert.Equal(pair[0].Bounds.Y, pair[1].Bounds.Y, 0.5);
+            Assert.Equal(pair[0].Bounds.Right + gap, pair[1].Bounds.Left, 0.5);
+            Assert.Equal(rowWidth, pair[1].Bounds.Right, 0.5);
+            Assert.All(pair, button => Assert.Equal(columnWidth, button.Bounds.Width, 0.5));
+        }
+        else
+        {
+            Assert.Equal(0, pair[1].Bounds.Left, 0.5);
+            Assert.All(pair, button => Assert.Equal(rowWidth, button.Bounds.Width, 0.5));
+            Assert.Equal(pair[0].Bounds.Bottom + gap, pair[1].Bounds.Top, 0.5);
+        }
+    }
 
     [Fact]
     public void SinglePostActionFillsTheFullRowWidth() =>
@@ -139,29 +187,57 @@ public sealed class GalleryPanelPresentationTests
         });
 
     [Theory]
-    [InlineData(1200, false)]
-    [InlineData(800, true)]
-    public void MountedPostPanelFollowsTheWindowIntoLightTheme(int viewerWidth, bool overlay) =>
+    [InlineData(1200, false, false)]
+    [InlineData(800, true, false)]
+    [InlineData(1200, false, true)]
+    [InlineData(800, true, true)]
+    public void MountedPostPanelAndFooterFollowTheWindowTheme(int viewerWidth, bool overlay, bool highContrast) =>
         WithViewer("de", viewerWidth, 320, (window, viewer, _) =>
         {
+            window.Classes.Set("high-contrast", highContrast);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: true, AutoHideControls: true));
+            Settle(window);
             var frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
             Assert.True(viewer.IsVisualAncestorOf(frame));
             Assert.Equal(overlay, viewer.IsContextOverPicture);
-            var dark = Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color;
+            var chrome = Assert.Single(viewer.GetVisualDescendants().OfType<Border>(), b => b.Name == "GalleryOverlayControls");
+            var info = Assert.Single(viewer.GetVisualDescendants().OfType<Border>(), b => b.Name == "GalleryOverlayInfo");
+            Color dark = AssertTheme(ThemeVariant.Dark, overlay && !highContrast ? (byte)232 : (byte)255);
             window.RequestedThemeVariant = ThemeVariant.Light;
             Settle(window);
-            Assert.Equal(ThemeVariant.Light, viewer.ActualThemeVariant);
-            Assert.Equal(ThemeVariant.Light, frame.ActualThemeVariant);
-            var background = Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color;
-            Assert.NotEqual(dark, background);
-            Color Token(string key) => Assert.IsAssignableFrom<ISolidColorBrush>(frame.FindResource(ThemeVariant.Light, key)).Color;
-            var surface = Token(overlay ? "Workspace.Overlay" : "Workspace.Panel");
-            Assert.Equal((surface.R, surface.G, surface.B), (background.R, background.G, background.B));
-            Assert.Equal(overlay ? 238 : 255, (int)background.A);
-            var facts = Assert.Single(frame.GetVisualDescendants().OfType<MediaFactGrid>(), f => f.IsEffectivelyVisible);
-            Assert.Equal(Token("Workspace.Muted"), Assert.IsAssignableFrom<ISolidColorBrush>(((TextBlock)facts.Children[0]).Foreground).Color);
-            Assert.Equal(Token("Workspace.Text"), Assert.IsAssignableFrom<ISolidColorBrush>(((TextBlock)facts.Children[1]).Foreground).Color);
+            Assert.NotEqual(dark, AssertTheme(ThemeVariant.Light, overlay && !highContrast ? (byte)238 : (byte)255));
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false, AutoHideControls: false));
+            Settle(window);
+            Assert.DoesNotContain(chrome.GetVisualAncestors().OfType<Control>(), control => control.Name == "GalleryOverlayFooter");
+            Assert.Equal(Colors.Transparent, ColorOf(info.Background));
+
+            Color AssertTheme(ThemeVariant theme, byte footerAlpha)
+            {
+                Assert.Equal(theme, viewer.ActualThemeVariant);
+                Assert.Equal(theme, frame.ActualThemeVariant);
+                Color Token(string key) => ColorOf(frame.FindResource(theme, key));
+                Color panel = Token(overlay ? "Workspace.Overlay" : "Workspace.Panel");
+                Color tone = Token("Workspace.Overlay");
+                Color footer = Color.FromArgb(footerAlpha, tone.R, tone.G, tone.B);
+                Assert.True(frame.IsEffectivelyVisible);
+                Assert.Equal(1, frame.Opacity);
+                Assert.Equal(255, ColorOf(frame.Background).A);
+                Assert.Equal(panel, ColorOf(frame.Background));
+                Assert.Contains(chrome.GetVisualAncestors().OfType<Control>(), control => control.Name == "GalleryOverlayFooter");
+                Assert.Equal(footer, ColorOf(chrome.Background));
+                Assert.Equal(footer, ColorOf(info.Background));
+                var facts = Assert.Single(frame.GetVisualDescendants().OfType<MediaFactGrid>(), f => f.IsEffectivelyVisible);
+                var caption = Assert.IsType<TextBlock>(facts.Children[0]);
+                var value = Assert.IsAssignableFrom<TextBlock>(facts.Children[1]);
+                Assert.Equal(1, caption.Opacity);
+                Assert.Equal(1, value.Opacity);
+                Assert.Equal(Token("Workspace.Muted"), ColorOf(caption.Foreground));
+                Assert.Equal(Token("Workspace.Text"), ColorOf(value.Foreground));
+                return ColorOf(frame.Background);
+            }
         });
+
+    private static Color ColorOf(object? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
 
     [Fact]
     public void SelectingAndCopyingTheGalleryFileNameIncludesItsHiddenMiddle() =>
@@ -193,6 +269,7 @@ public sealed class GalleryPanelPresentationTests
             {
                 Texts.SetLanguage(language);
                 window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
                 window.UpdateLayout();
                 viewer.SetInteractionAvailable(true);
                 BooruComponentDispatcher.Wait(viewer.ShowAsync(owner.Entries[0], CancellationToken.None));
@@ -213,7 +290,8 @@ public sealed class GalleryPanelPresentationTests
 
     private static void Settle(Window window)
     {
+        ContextGestures.Settle(window);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 }
