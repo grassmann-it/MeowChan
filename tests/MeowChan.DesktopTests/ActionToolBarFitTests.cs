@@ -78,6 +78,11 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Assert.False(bar.More.IsVisible);
             Assert.NotEqual(true, bar.More.IsChecked);
             Assert.Same(columns, window.FocusManager.GetFocusedElement());
+
+            Layout(german - 1);
+            Assert.Empty(bar.OverflowHost.Children);
+            Assert.False(bar.More.IsVisible);
+            Assert.Same(columns, window.FocusManager.GetFocusedElement());
         }
         finally
         {
@@ -194,6 +199,11 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Assert.Contains(info, bar.DirectHost!.Children);
             Assert.Equal(new Control[] { date, fixedAction, fixedPeer }, bar.OverflowHost.Children);
             Assert.True(bar.More.IsVisible);
+            Assert.Same(bar.More, window.FocusManager.GetFocusedElement());
+
+            Layout(partialWidth);
+            Assert.Contains(info, bar.DirectHost.Children);
+            Assert.Equal(new Control[] { date, fixedAction, fixedPeer }, bar.OverflowHost.Children);
             Assert.Same(bar.More, window.FocusManager.GetFocusedElement());
 
             fixedAction.IsVisible = false;
