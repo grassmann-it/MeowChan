@@ -576,6 +576,8 @@ public partial class SettingsEditor
     private void OnSettingValueChanged(object? sender, RoutedEventArgs e)
     {
         if (_isClosed || _searchJumping || e.Source is not Control source || !IsSettingInput(source)) return;
+        // Localized choice lists can reselect their current value while the search visit is still open.
+        if (_refreshingLanguageLabels && e is SelectionChangedEventArgs) return;
         // Opening a collapsed section creates numeric/choice templates. Their text boxes
         // publish deferred TextChanged after _searchJumping has ended; formatting the
         // loaded value is not an edit and must not surrender the restoration ledger.

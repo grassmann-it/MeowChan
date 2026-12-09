@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -28,6 +29,7 @@ public partial class MainWindow
     private const string TaglineSeparator = " — ";
 
     private readonly HeaderTaglineMeasurer _taglineMeasurer = new();
+    private IDisposable? _taglineColumnSpacing;
     private IReadOnlyList<TaglineEntry> _taglinePool = [];
     private TaglineEntry? _tagline;
     private string _appliedTaglineMode = string.Empty, _appliedTaglineFixedId = string.Empty;
@@ -89,6 +91,7 @@ public partial class MainWindow
         WorkspaceSubtitle.DetachedFromVisualTree -= OnTaglineDetached;
         ContextMenuHost.Uninstall(WorkspaceSubtitle);
         _taglineStarted = false;
+        UpdateTaglineColumnSpacing(0);
     }
 
     private void OnTaglineAttached(object? sender, VisualTreeAttachmentEventArgs e)
@@ -371,7 +374,7 @@ public partial class MainWindow
         if (!_taglineStarted) return;
         HeaderTaglineStage stage = HeaderTaglineStage.None;
         string full = string.Empty, quipForm = string.Empty;
-        double leftInset = 0;
+        double leftInset = 0, fullWidth = 0;
         if (_tagline != null)
         {
             full = Texts.T("shell.tagline.lead") + TaglineSeparator + _tagline.Text;
@@ -382,10 +385,12 @@ public partial class MainWindow
                 double scale = RenderScaling;
                 var fullFootprint = _taglineMeasurer.Measure(full, WorkspaceSubtitle, scale);
                 var quipFootprint = _taglineMeasurer.Measure(quipForm, WorkspaceSubtitle, scale);
-                stage = HeaderTaglineFit.Choose(available, fullFootprint.Width, quipFootprint.Width, scale);
+                fullWidth = fullFootprint.Width;
+                stage = HeaderTaglineFit.Choose(available, fullWidth, quipFootprint.Width, scale);
                 leftInset = stage == HeaderTaglineStage.Full ? fullFootprint.LeftInset : quipFootprint.LeftInset;
             }
         }
+        UpdateTaglineColumnSpacing(fullWidth);
         bool changedVisibility = (TaglineStage == HeaderTaglineStage.None) != (stage == HeaderTaglineStage.None);
         TaglineStage = stage;
         if (stage == HeaderTaglineStage.None)
@@ -405,6 +410,32 @@ public partial class MainWindow
         if (!WorkspaceSubtitle.IsVisible) WorkspaceSubtitle.IsVisible = true;
         if (changedVisibility && !_taglineAwaitingDisplay) RefreshTaglineRotation();
         QueueTaglineDisplay();
+    }
+
+    private void UpdateTaglineColumnSpacing(double fullWidth)
+    {
+        bool needsSpace = false;
+        if (fullWidth > 0 && WorkspaceWordmark.IsVisible)
+        {
+            var (room, _, _) = HeaderDisplayRoom();
+            ColumnDefinitions columns = WorkspaceHeader.ColumnDefinitions;
+            // Brand, header tools and menu occupy the three auto columns. Calculate both budgets from the same layout.
+            double beforeGaps = room - columns[0].ActualWidth - columns[2].ActualWidth - columns[3].ActualWidth;
+            double regularRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space12 * 3);
+            double compactRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space4 * 3);
+            needsSpace = !HeaderTaglineFit.Fits(regularRoom, fullWidth, RenderScaling)
+                && HeaderTaglineFit.Fits(compactRoom, fullWidth, RenderScaling);
+        }
+        if (needsSpace)
+        {
+            // Keep the work view's spacing as the underlying value for other header layouts.
+            _taglineColumnSpacing ??= WorkspaceHeader.SetValue(Grid.ColumnSpacingProperty, WorkspaceMetrics.Space4, BindingPriority.Animation);
+        }
+        else if (_taglineColumnSpacing != null)
+        {
+            _taglineColumnSpacing.Dispose();
+            _taglineColumnSpacing = null;
+        }
     }
 
     private ContextMenuBuilder ComposeTaglineMenu() => new ContextMenuBuilder()

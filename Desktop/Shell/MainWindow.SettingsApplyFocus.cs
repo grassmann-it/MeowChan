@@ -18,8 +18,14 @@ public partial class MainWindow
     private readonly record struct HeldFocus(TopLevel TopLevel, Control Element);
     private bool? _startupPluginsReadyOverride;
 
+    // The session can publish Ready before the shell finishes restore and enables Apply.
     private bool CanEditSettingsDraftEarly =>
-        !_isClosing && !_applyingPreferences && !_restoreCompleted && _session.State == DesktopSessionState.Starting;
+        !_isClosing && !_applyingPreferences && !_restoreCompleted && (_session.State switch
+        {
+            DesktopSessionState.Starting => true,
+            DesktopSessionState.Ready => _settingsEditor?.CanEditDraft == true,
+            _ => false
+        });
 
     private bool ArePluginsReadyForSettings =>
         _startupPluginsReadyOverride ?? (_restoreCompleted || _session.PluginsReady);
