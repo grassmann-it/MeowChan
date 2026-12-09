@@ -153,8 +153,8 @@ public partial class Config
         set => _inspectorTileCount = Math.Clamp(value, InspectorTileCountMinimum, InspectorTileCountMaximum);
     }
 
-    public bool InspectorPreferGridRight { get; set; }
-    public bool InspectorPreferGridBottom { get; set; }
+    public bool InspectorPreferGridRight { get; set; } = true;
+    public bool InspectorPreferGridBottom { get; set; } = true;
 
     public int InspectorStageRightHeight
     {

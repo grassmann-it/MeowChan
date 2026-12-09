@@ -971,7 +971,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         TextBlock hint = downloads.Find<TextBlock>("InspectorMediaLayoutHint");
         string profile = window.SessionHost.ProfileDirectory;
         await UntilAsync(downloads, () => media.ItemCount == 6 && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
-            "the grid on the right");
+            "the default grid on the right");
         Assert.Null(window.InspectorMediaStage);
 
         void OpenSettings(int expectedSelection)
@@ -1026,7 +1026,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         config.DownloadsDetailsDockSize = DetailsDockSize.Large;
-        config.SetInspectorGridPreference(bottom: false, grid: true);
     });
 
     [Fact]
