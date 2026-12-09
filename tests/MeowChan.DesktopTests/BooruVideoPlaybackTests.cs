@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
@@ -210,7 +211,7 @@ public sealed class BooruVideoPlaybackTests
             using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
             new BooruContentProfileStore(lease).SaveAdmitted(new(rating, "", []), 0, writer);
         }
-        using DanbooruTestBinding binding = new(stub);
+        using DanbooruTestBinding binding = new(stub, pluginId: "meowchan.official.danbooru");
         await using DesktopSessionHost host = await BooruCompositionHostTests.StartAsync(profile.Path, stub, () => binding.Binding,
             paused: true, writeConfig: false);
         BooruComponentDispatcher.Run(async () =>

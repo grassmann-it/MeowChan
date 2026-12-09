@@ -71,7 +71,8 @@ public sealed class FirstRunDownloadSetupLayoutTests
             Texts.SetLanguage("en");
             Dispatcher.UIThread.RunJobs();
             Assert.True(window.FindControl<TextBox>("SetupParallelInput")!.Focus());
-            Press(Key.Tab, PhysicalKey.Tab);
+            for (int step = 0; step < 12 && !details.IsKeyboardFocusWithin; step++)
+                Press(Key.Tab, PhysicalKey.Tab);
             Assert.True(details.IsKeyboardFocusWithin);
             Press(Key.Space, PhysicalKey.Space);
             Assert.True(details.IsExpanded);

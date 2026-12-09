@@ -239,7 +239,7 @@ internal sealed partial class BooruWorkbenchView
             bool Current() => _sidebarContent == content && SidebarResultIsCurrent(result);
             if (Current()) FocusSidebarHit(result.PostId);
             return BuildResultMediaMenu(result, Current, () => CanOpenResultMedia(result) && OpenGallery(result.PostId));
-        }, fallbackFocus: () =>
+        }, resolveOrigin: () => picture, fallbackFocus: () =>
         {
             if (CurrentSidebarResult() is { } result) FocusSidebarHit(result.PostId);
         });

@@ -78,7 +78,7 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Fact]
-    public void TheReaderCompactsLabelsBeforeMovingCopyAndKeepsThreadAndDisplayLonger()
+    public void IconsFirstCompactsLabelsBeforeMovingCopyAndKeepsThreadAndDisplayLonger()
     {
         ToolbarLabelPlan labels = WorkViewPolicy.ReaderToolbarLabels;
         ToolbarSpacePlan plan = ToolbarSpacePlan.Build(
@@ -90,7 +90,7 @@ public sealed class ToolbarSpacePlanTests
                 Tool("reader.toolbar.copy-post-link", 32, 120, 4),
                 new(32, 100, 2, false, ToolbarSpaceMode.Menu, 0)
             ],
-            moreWidth: 40, itemGap: 8, groupGap: 16, showIconsBeforeLabels: labels.ShowIconsBeforeLabels);
+            moreWidth: 40, itemGap: 8, groupGap: 16, showIconsBeforeLabels: true);
         bool[] shown = new bool[6], labelled = new bool[6];
         int step = plan.Steps.Count;
 

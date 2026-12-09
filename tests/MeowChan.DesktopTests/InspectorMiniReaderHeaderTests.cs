@@ -158,6 +158,7 @@ public sealed class InspectorMiniReaderHeaderTests
         TextBlock problemLabel = fixture.Find<TextBlock>("InspectorProblemsTabLabel");
         TextBlock problemCount = fixture.Find<TextBlock>("InspectorProblemsTabCount");
         Control settings = fixture.Find<Control>("InspectorMediaSettings");
+        Control stageToggle = fixture.Find<Control>("InspectorMediaLayoutToggle");
         void AssertSegments(TabItem selected, TabItem[] tabs)
         {
             fixture.Layout();
@@ -167,7 +168,8 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.Equal(tabs[0].Bounds.Width, tabs[index].Bounds.Width, 1);
                 Assert.Equal(In(tabs[index - 1]).Right, In(tabs[index]).Left, 1);
             }
-            Assert.InRange(In(settings).Left - In(tabs[^1]).Right, 0, 4);
+            Control firstAction = stageToggle.IsEffectivelyVisible ? stageToggle : settings;
+            Assert.InRange(In(firstAction).Left - In(tabs[^1]).Right, 0, 4);
             foreach (TabItem tab in tabs)
             {
                 Rect segment = In(tab);
@@ -299,7 +301,10 @@ public sealed class InspectorMiniReaderHeaderTests
         else
         {
             Assert.Equal(320, width);
-            Assert.True(title.Bounds.Width >= 120);
+            Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
+            Assert.True(favorite.IsEffectivelyVisible);
+            Assert.True(In(favorite).Right <= In(title).Left);
+            Assert.True(title.Bounds.Width + favorite.Bounds.Width + favorite.Margin.Right >= 120);
             Assert.True(In(title).Right <= In(pill).Left);
         }
         Assert.True(In(pill).Right <= In(close).Left);
@@ -395,7 +400,10 @@ public sealed class InspectorMiniReaderHeaderTests
             if (width == 360)
             {
                 if (total == 2518) Assert.False(fixture.Find<TextBlock>("InspectorSource").IsEffectivelyVisible);
-                Assert.True(fixture.Find<SelectableTextBlock>("InspectorTitle").Bounds.Width >= 120);
+                Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
+                Assert.True(favorite.IsEffectivelyVisible);
+                Assert.True(fixture.Find<SelectableTextBlock>("InspectorTitle").Bounds.Width
+                    + favorite.Bounds.Width + favorite.Margin.Right >= 120);
             }
             else
             {

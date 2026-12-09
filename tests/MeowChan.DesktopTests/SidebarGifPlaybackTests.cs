@@ -88,7 +88,7 @@ public sealed class SidebarGifPlaybackTests
         {
             BooruPost post = BooruUiFixtures.Post("101", sample: gifIsSample).Post;
             var media = post.Media!.Select(variant => variant.Role == BooruMediaRole.Original
-                ? variant with { Extension = "gif", Url = new Uri("https://cdn.donmai.us/original/101.gif"), Width = 8, Height = 8 }
+                ? variant with { Extension = ".gif", Url = new Uri("https://cdn.donmai.us/original/101.gif"), Width = 8, Height = 8 }
                 : variant).ToArray();
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, BooruPostView.From(post with { Media = media }))));

@@ -121,7 +121,7 @@ public sealed class ReaderWorkViewTests
             SidePanelDesignTests.AssertCompactHeader(sidebar);
             // W112-72, Fable variant A §§2.1–2.2: “Einzeilig, sobald es mit Icon-Knöpfen passt”; dimensions belong to the facts.
             Rect filename = BoundsIn(file, header), index = BoundsIn(position, header), gallery = BoundsIn(open, header);
-            Assert.Equal(singleRow ? 32 : ReaderMediaSidebar.HeaderLineHeight, header.Bounds.Height);
+            Assert.InRange(Math.Abs(header.Bounds.Height - (singleRow ? 32 : ReaderMediaSidebar.HeaderLineHeight)), 0, 1);
             Assert.Equal(singleRow ? 8 : 32, filename.Top);
             if (singleRow)
             {

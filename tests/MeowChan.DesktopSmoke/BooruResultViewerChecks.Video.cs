@@ -32,7 +32,7 @@ internal static partial class BooruResultViewerChecks
         }.SaveConfig(profile);
         File.WriteAllText(Path.Combine(profile, BooruContentProfileStore.FileName),
             """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"general","globalBlacklist":"","sourceBlacklists":[]}}""");
-        using DanbooruTestBinding fixture = new(stub);
+        using DanbooruTestBinding fixture = new(stub, pluginId: "meowchan.official.danbooru");
         await using DesktopSessionHost host = new(profile, [],
             updateSessionFactory: (path, config) => new UpdateSession(path, config, stub.Client(), disableEnvironment: () => "1"))
         { BooruBindingForTests = () => fixture.Binding };

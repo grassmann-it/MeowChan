@@ -9,6 +9,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
