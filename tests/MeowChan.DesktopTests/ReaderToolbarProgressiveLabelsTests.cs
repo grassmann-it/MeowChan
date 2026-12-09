@@ -143,7 +143,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         var visibleButtons = shown.OfType<Button>().Concat(shown.OfType<SidebarToggleGroup>()
             .SelectMany(group => group.Children.OfType<Button>()).Where(button => button.IsEffectivelyVisible));
         var duplicate = visibleButtons.Where(button => !HasLabel(button))
-            .Select(button => (Button: button, Glyph: IconButtons.KeyOf(button) ?? WorkspaceIcons.KeyOf(button.Content)))
+            .Select(button => (Button: button, Glyph: GlyphOf(button)))
             .Where(item => item.Glyph != null).GroupBy(item => item.Glyph)
             .Where(group => group.Count() > 1 && !group.All(item => history.Contains(WorkViewElement.GetId(item.Button))));
         Assert.Empty(duplicate);
@@ -164,6 +164,13 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
             Assert.True(bar.UnusedWidth < cost + ToolbarLabelTiers.LabelReturnRoom + ActionToolBarPanel.SlotTolerance,
                 $"{item.Name}: {bar.UnusedWidth:F2} DIP left, label costs {cost:F2} DIP");
         }
+    }
+
+    private static string? GlyphOf(Button button)
+    {
+        object? icon = button.Content is IconLabel face ? face.Icon : button.Content;
+        return IconButtons.KeyOf(button) ?? WorkspaceIcons.KeyOf(icon)
+            ?? (icon is Control control ? MenuIcons.KeyOf(control) : null);
     }
 
     private static (Control Item, bool Inline, bool Labelled)[] Projection(ActionToolBar bar) =>

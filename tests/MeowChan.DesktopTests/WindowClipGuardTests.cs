@@ -709,7 +709,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 int[] changes = new int[labels.Length];
                 List<string>[] transitions = labels.Select(_ => new List<string>()).ToArray();
                 HashSet<Control> hidden = [], restored = [];
-                double criticalWidth = labelSteps.Select(entry => startWidth + bar.LabelDecisionWidth - bar.StepNeeds[entry.index + 1])
+                double criticalWidth = labelSteps.Select(entry => startWidth + bar.LabelBudget - bar.StepNeeds[entry.index + 1])
                     .First(width => width > startWidth + ToolbarLabelTiers.LabelReturnRoom + 3 && width < endWidth - 3);
                 int criticalPixel = (int)Math.Round(criticalWidth);
                 // Sweep both hysteresis edges at one DIP per move, with a coarser sweep across the rest of the track.
@@ -783,6 +783,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
                 void Drag(double width, bool wideningSidebar)
                 {
+                    int previousStep = bar.SpaceStep;
                     Array.Clear(changes);
                     foreach (var transition in transitions) transition.Clear();
                     window.MouseMove(new Point(start.X - (width - startWidth), start.Y), RawInputModifiers.LeftMouseButton);
@@ -797,7 +798,15 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                         Assert.True(changes[i] <= 1, $"{labelledActions[i].Name} changed labels {changes[i]} times at {width:0.##} DIP. "
                             + $"Fit width / step / revision [{string.Join(", ", transitions[i])}]");
                         if (changes[i] == 0) continue;
-                        Assert.Equal(!wideningSidebar, labels[i]);
+                        if (labels[i] == wideningSidebar)
+                        {
+                            int labelIndex = labelSteps[i].index;
+                            // A lower-ranked label can fill the gap when the ranked prefix changes.
+                            if (wideningSidebar)
+                                Assert.True(bar.SpaceStep < previousStep && bar.CanBackfillStep(labelIndex), labelledActions[i].Name);
+                            else
+                                Assert.True(bar.SpaceStep > previousStep && labelIndex >= previousStep, labelledActions[i].Name);
+                        }
                         (labels[i] ? restored : hidden).Add(labelledActions[i]);
                     }
                     CheckToolbar(width);
@@ -817,7 +826,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Equal(posts.Bounds.Width, header.Bounds.Width, precision: 1);
                     Assert.Equal(posts.Bounds.Width, bar.Bounds.Width, precision: 1);
                     Assert.InRange(bar.LabelDecisionWidth, inline.Bounds.Width - 1, inline.Bounds.Width + 1);
-                    Assert.True(bar.StepNeeds[bar.SpaceStep] <= inline.Bounds.Width + 0.5);
+                    Assert.True(bar.StepNeeds[bar.SpaceStep] <= bar.LabelBudget + 0.5);
+                    Assert.InRange(bar.UnusedWidth, -ActionToolBarPanel.SlotTolerance, double.PositiveInfinity);
                     Assert.Same(switches, inline.Children[^1]);
                     Assert.Same(fullscreen, inline.Children[^2]);
                     Assert.True(threadsToggle.IsEffectivelyVisible && mediaToggle.IsEffectivelyVisible);
