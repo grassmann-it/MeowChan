@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -40,6 +41,7 @@ public sealed partial class MediaPage
     {
         AutomationProperties.SetAutomationId(_openTrash, _openTrash.Name);
         AutomationProperties.SetAutomationId(_selTrash, _selTrash.Name);
+        _selTrash.AddHandler(KeyDownEvent, (_, e) => TryTrashSelectionKey(e), RoutingStrategies.Tunnel);
     }
 
     private void LocalizeMediaTrash()
@@ -54,7 +56,8 @@ public sealed partial class MediaPage
 
     private bool TryTrashSelectionKey(KeyEventArgs e)
     {
-        if (_moveTrash == null || _grid.Selection.Count == 0 || !CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash))
+        if (e.Handled || ShortcutService.IsCapturing || _moveTrash == null || _grid.Selection.Count == 0
+            || !ShortcutService.Current.Matches(e, CommandCatalog.MoveMediaToTrash, "media"))
             return false;
         e.Handled = true;
         StartTrashSelection();

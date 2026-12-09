@@ -45,7 +45,7 @@ public sealed partial class MediaPage
     private DispatcherTimer? _panelThumbnailDeadline;
     private bool _panelRestorePending, _panelRestorePosted, _panelResumeBooruPreviews;
     private MediaLibraryTileRow? _panelRow, _panelWanted;
-    private MediaLibraryTileRow? _pendingPanelSelection;
+    private (MediaLibraryTileRow Row, MediaLibraryTileRow? PreviousTarget)? _pendingPanelSelection;
     private DeferredLayoutUpdate? _panelSelectionUpdate;
     private MediaLibraryEntryState? _panelMetadata;
     internal Func<int>? PanelMetadataDelaySource { get; set; }
@@ -454,6 +454,7 @@ public sealed partial class MediaPage
         _panelAnnounceTimer?.Stop();
         _panelThrottle.Reset();
         _panel?.InvalidateTagEditor();
+        _pendingPanelSelection = null;
         _panelWanted = null;
         SetPanelRow(null);
         _panelDimensions = string.Empty;
@@ -475,22 +476,27 @@ public sealed partial class MediaPage
 
     // ---- following the selection ----------------------------------------------------------------------------------------------------
 
+    private MediaLibraryTileRow? PendingPanelSelection => _pendingPanelSelection is { } pending
+        && ReferenceEquals(pending.PreviousTarget, _panelWanted) ? pending.Row : null;
+
     // The grid's selection changed (a click, an arrow key, Ctrl or Shift): the panel shows the tile the change picked (MediaPanelFollow).
     private void OnPanelSelectionChanged(SelectionChangedEventArgs e)
     {
         if (!_panelShown || _lifetime.IsCancellationRequested) return;
         using var phase = PerformanceDiagnostics.Measure("media.panel.selection");
         MediaLibraryTileRow? lastAdded = e.AddedItems.Count > 0 ? e.AddedItems[e.AddedItems.Count - 1] as MediaLibraryTileRow : null;
-        MediaLibraryTileRow? pick = MediaPanelFollow.Pick(e.AddedItems.Count, lastAdded, _pendingPanelSelection ?? _panelWanted ?? _panelRow,
+        MediaLibraryTileRow? pick = MediaPanelFollow.Pick(e.AddedItems.Count, lastAdded, PendingPanelSelection ?? _panelWanted ?? _panelRow,
             row => _grid.Selection.IsSelected(row.Index), () => SelectedRow);
         if (pick == null) return;
-        _pendingPanelSelection = pick;
+        // The layout can mount the panel and adopt this selection before the selection handler gets here.
+        _pendingPanelSelection = ReferenceEquals(pick, _panelWanted) ? null : (pick, _panelWanted);
+        if (_pendingPanelSelection == null) return;
         (_panelSelectionUpdate ??= new(ApplyPanelSelection)).Request();
     }
 
     private void ApplyPanelSelection()
     {
-        MediaLibraryTileRow? pick = _pendingPanelSelection;
+        MediaLibraryTileRow? pick = PendingPanelSelection;
         _pendingPanelSelection = null;
         if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
         if (_panel == null && _panelMountDeferred) MountDeferredPanel();
@@ -501,7 +507,7 @@ public sealed partial class MediaPage
     // its medium when its tile is still among the results (found by its key), else follows the selection; its star and header are made anew.
     private void SyncPanelToRows()
     {
-        MediaLibraryTileRow? pending = _pendingPanelSelection;
+        MediaLibraryTileRow? pending = PendingPanelSelection;
         _pendingPanelSelection = null;
         if (_lifetime.IsCancellationRequested) return;
         if (!_panelShown || _panel == null) { _panelRow = _panelWanted = null; return; }
@@ -581,7 +587,7 @@ public sealed partial class MediaPage
     // A wider or taller picture frame than the shown decode covers asks for one larger decode (through the same throttle).
     private void OnPanelFrameResized()
     {
-        if (!CanRunPanel || _pendingPanelSelection != null || _panel is not { Shown: { } shown } panel) return;
+        if (!CanRunPanel || PendingPanelSelection != null || _panel is not { Shown: { } shown } panel) return;
         (double Width, double Height) needed = ReaderMediaSidebarRules.PhysicalTarget(panel.Frame.Bounds.Size, TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
         if (!ReaderMediaSidebarRules.NeedsLargerDecode(shown.PixelSize, needed, panel.Load.ShownSource)) return;
         RequestPanel(_panelWanted ?? _panelRow); // a resize must not replace a pending selection with the old row
@@ -662,7 +668,7 @@ public sealed partial class MediaPage
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _panelLoading = loading;
         PanelTask = OpenActions.StartObserved(() =>
-            Task.WhenAll(panel.MetadataTask, LoadPanelAsync(panel, row, mediumKey, ticket, target, loading.Token)), "media.sidebar.load");
+            Task.WhenAll(panel.MetadataTask, LoadPanelAsync(panel, row, entry, mediumKey, ticket, target, loading.Token)), "media.sidebar.load");
     }
 
     private void SetPanelRow(MediaLibraryTileRow? row)
@@ -691,18 +697,20 @@ public sealed partial class MediaPage
             && ReferenceEquals(_panelRow, row) && ReferenceEquals(_panelWanted, row) && entry == PanelEntry(row);
         panel.SetSavedVersion(_panelSavedVersion, version => SelectPanelSavedVersion(row, version), entry.IsDifferentSavedVersion);
         long query = _queryVersion, boundary = _stampBoundaryVersion;
+        MediaLibraryEntryState? rowState = alternate ? null : row.State;
+        bool labelKnown = rowState?.LabelKnown == true;
+        bool LabelCurrent() => Current() && PanelOccurrenceIsCurrent(row) && SingleTagScopeIsCurrent(query, boundary)
+            && !_selectionBusy && !panel.IsShowingStalePicture && panel.CanUseMediaActions && labelKnown && ExecuteMediaMenuActionAsync != null;
+        // The projected row already carries the saved label. Publish it with the row, before deferred metadata.
+        panel.ColorLabelEditor?.Configure(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
+            rowState?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent));
         panel.LoadMetadata(token =>
         {
             token.ThrowIfCancellationRequested();
-            return Task.FromResult(new PanelMetadata(alternate ? null : row.State));
+            return Task.FromResult(new PanelMetadata(rowState));
         }, result => alternate || result.State is { RatingKnown: true, CanEditMediaTags: true }, Current, result =>
         {
             MediaLibraryEntryState? state = _panelMetadata = result?.State;
-            bool labelKnown = state?.LabelKnown == true;
-            bool LabelCurrent() => Current() && SingleTagScopeIsCurrent(query, boundary)
-                && !_selectionBusy && panel.CanUseMediaActions && labelKnown && ExecuteMediaMenuActionAsync != null;
-            panel.ConfigureColorLabel(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
-                state?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent));
             panel.ConfigureFavorite(() => Current() && PanelFavoriteAvailable(),
                 () => PendingFavorite?.Invoke(entry) ?? state?.Favorite == MediaLibraryFlag.Yes,
                 () => ExecuteMediaActionAsync("favorites.toggle", entry, Current));
@@ -781,24 +789,26 @@ public sealed partial class MediaPage
             !asset.IsCurrent, entry.Unassigned);
     }
 
-    private Task LoadPanelAsync(ReaderMediaSidebar panel, MediaLibraryTileRow row, string key, ReaderMediaLoadTicket ticket,
+    private Task LoadPanelAsync(ReaderMediaSidebar panel, MediaLibraryTileRow row, MediaLibraryEntry targetEntry, string key, ReaderMediaLoadTicket ticket,
         (double Width, double Height) target, CancellationToken token)
     {
         bool protectedPreview = row.Tile.Occurrences.Any(IsProviderThumbnail);
-        ReaderMediaSidebarImageLoad load = new(panel, key, ticket, _panelFit, () => IsCurrentPanelRequest(ticket.Request), token);
+        bool Current() => IsCurrentPanelRequest(ticket.Request) && _panelRow is { } shown
+            && SamePanelTagTarget(targetEntry, PanelEntry(shown));
+        ReaderMediaSidebarImageLoad load = new(panel, key, ticket, _panelFit, Current, token);
         return load.RunAsync(async ct =>
         {
             if (protectedPreview && !await AuthorizePictureAsync(ct))
                 return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
-            GalleryEntry? entry = await ResolvePanelEntryAsync(PanelEntry(row), ct);
+            GalleryEntry? entry = await ResolvePanelEntryAsync(targetEntry, ct);
             ct.ThrowIfCancellationRequested();
+            if (!Current()) return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
             if (entry == null)
             {
-                if (IsCurrentPanelRequest(ticket.Request) && row.Entry.Presence == MediaLibraryPresence.Present)
-                    panel.SetImageVerification(false);
+                if (targetEntry.Presence == MediaLibraryPresence.Present) panel.SetImageVerification(false);
                 return new ReaderMediaSidebarContent.Unavailable("archive.notSaved");
             }
-            if (IsCurrentPanelRequest(ticket.Request) && entry.AttachmentResolution?.SavedVersions is { Count: > 1 })
+            if (entry.AttachmentResolution?.SavedVersions is { Count: > 1 })
             {
                 _panelSavedVersion = entry;
                 panel.SetSavedVersion(entry, version => SelectPanelSavedVersion(row, version));
@@ -819,7 +829,7 @@ public sealed partial class MediaPage
                     MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct, prioritizeInput: true);
                 if (bitmap != null) return new ReaderMediaSidebarContent.Picture(bitmap, MediaTileThumbnails.Release, Playable: true);
             }
-            return entry.Kind == SavedMediaKind.Video && PanelEntry(row).IsDifferentSavedVersion && _panelVideo?.IsOffered == true
+            return entry.Kind == SavedMediaKind.Video && targetEntry.IsDifferentSavedVersion && _panelVideo?.IsOffered == true
                 ? new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", string.Empty)
                 : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
         }, picture =>
@@ -830,7 +840,7 @@ public sealed partial class MediaPage
 
         async Task<bool> AuthorizePictureAsync(CancellationToken ct)
         {
-            while (IsCurrentPanelRequest(ticket.Request) && !ct.IsCancellationRequested)
+            while (Current() && !ct.IsCancellationRequested)
             {
                 bool? allowed = AllowsThumbnail(row.Tile, waitForProfile: false);
                 if (allowed == false) return false;

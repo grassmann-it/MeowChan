@@ -311,7 +311,8 @@ public sealed partial class TaggingPage
         {
             _lastSelectionKeys = currentKeys;
             _lastSelectionLead = currentLead;
-            CloseOpenMenus();
+            // A pointer-opened row menu owns the selection it captured when pressed.
+            CloseOpenMenus(keepPressedRowMenu: true);
         }
 
         int count = SelectedCount;

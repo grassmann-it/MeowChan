@@ -104,7 +104,8 @@ public sealed partial class TaggingPage
     // A middle click opens the clicked entry's file with the default program.
     private readonly MiddleClickTracker _middleClick = new();
     private readonly PressOpenedContextGate _rowContextGate = new();
-    private bool _openingPointerMenu;
+    private TaggingQueueRow? _pressedContextRow;
+    private ContextMenu? _pressedRowMenu;
 
     private void InstallRowContext(ListBox surface)
     {
@@ -129,9 +130,18 @@ public sealed partial class TaggingPage
         SetContextLead(surface, row);
         (surface.ContainerFromItem(row) as Control)?.Focus();
         _selectionMenuHost?.Close();
-        _openingPointerMenu = true;
-        try { ActiveMenuHost?.Show(atPointer: true); }
-        finally { _openingPointerMenu = false; }
+        _pressedContextRow = row;
+        try
+        {
+            ActiveMenuHost?.Show(atPointer: true);
+            if (OpenListMenu is not { } menu) return;
+            _pressedRowMenu = menu;
+            menu.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_pressedRowMenu, menu)) _pressedRowMenu = null;
+            };
+        }
+        finally { _pressedContextRow = null; }
     }
 
     private void OnRowContextRequested(object? sender, ContextRequestedEventArgs e)
@@ -184,8 +194,9 @@ public sealed partial class TaggingPage
     private ContextMenu? ComposeFocusedRowMenu()
     {
         _selectionMenuHost?.Close();
+        if (_pressedContextRow is { } pressed) return BuildRowMediaMenu(pressed);
         ListBox surface = ActiveList;
-        if (!_openingPointerMenu && ItemActivation.ItemAt<TaggingQueueRow>(TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement(), surface) is { } row)
+        if (ItemActivation.ItemAt<TaggingQueueRow>(TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement(), surface) is { } row)
             SetContextLead(surface, row);
         return Lead is { } lead ? BuildRowMediaMenu(lead) : null;
     }
@@ -213,7 +224,7 @@ public sealed partial class TaggingPage
         Add(MediaMenuAction.CopyPath, TaggingCommands.CopyPath);
         Add(MediaMenuAction.CopyFileName, TaggingCommands.CopyFileName);
         IReadOnlyList<Control>? extra = null;
-        if (ComposeRowMenu() is { } queue)
+        if (ComposeRowMenu(context) is { } queue)
         {
             string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
                 TaggingCommands.CopyPath, TaggingCommands.CopyFileName];
@@ -244,27 +255,29 @@ public sealed partial class TaggingPage
         return OpenGalleryAsync([row], row);
     }
 
-    private ContextMenuBuilder? ComposeRowMenu()
+    private ContextMenuBuilder? ComposeRowMenu(TaggingCommandContext context)
     {
-        TaggingCommandContext context = CommandContext();
         if (context.Lead is not { } leadRow) return null;
         string names = SelectionFileNames(context.Selected);
         TagQueueKey[] keys = context.Selected.Select(row => row.Key).ToArray();
         TagQueueKey lead = leadRow.Key;
         int scopeRevision = FocusWalkScopeRevision;
-        bool Current() => !_queueWork.Ended && Lead?.Key == lead && keys.SequenceEqual(Selected.Select(row => row.Key));
+        bool TargetExists() => !_queueWork.Ended && IsEffectivelyVisible && ReferenceEquals(RowForPanel(lead), leadRow)
+            && RowsAllowed(context.Selected);
+        bool SelectionIsCurrent() => Lead?.Key == lead && keys.SequenceEqual(Selected.Select(row => row.Key));
+        bool Current() => TargetExists() && SelectionIsCurrent();
         return TaggingQueueMenu.Compose(context, id => () => OpenActions.Start(() =>
         {
-            if (_queueWork.Ended || !RowsAllowed(context.Selected)) return Task.CompletedTask;
+            if (!TargetExists()) return Task.CompletedTask;
             if (id == TaggingCommands.CopyFileName) return MenuClipboard.CopyAsync(this, names, ShowStatus);
             if (id == TaggingCommands.Remove)
                 return CanChange && keys.All(Queue.Contains)
                     ? AfterAsync(_queueWork.RemoveAsync(keys), select: RowAfter(context.Selected)?.Key) : Task.CompletedTask;
-            if (!Current() || id == TaggingCommands.ContinueHere && scopeRevision != FocusWalkScopeRevision)
+            if (!SelectionIsCurrent() || id == TaggingCommands.ContinueHere && scopeRevision != FocusWalkScopeRevision)
                 return Task.CompletedTask;
             return ExecuteRowCommandAsync(id);
         }, "tagging.menu"), HasSuggestions(leadRow.Item)
-            ? () => OpenActions.Start(() => ShowTagSuggestionsAsync(leadRow.Item), "tagging.suggestions") : null, mediaSource: menu =>
+            ? () => OpenActions.Start(() => Current() ? ShowTagSuggestionsAsync(leadRow.Item) : Task.CompletedTask, "tagging.suggestions") : null, mediaSource: menu =>
         {
             MediaLibraryEntry entry = EntryOf(leadRow.Item);
             bool several = keys.Length > 1;
@@ -290,7 +303,7 @@ public sealed partial class TaggingPage
         string.Join(Environment.NewLine, selected.Select(row => MeowChan.Desktop.MediaActions.MediaFileActions.FileName(row.Item.Name)));
 
     /// <summary>The menu as plain data (smoke and test seam); null without a selection.</summary>
-    internal ContextMenuModel? ListMenuModel() => ComposeRowMenu()?.ToModel();
+    internal ContextMenuModel? ListMenuModel() => ComposeRowMenu(CommandContext())?.ToModel();
 
     /// <summary>Opens the context menu on the list (the keyboard way: under the list).</summary>
     internal void ShowListMenu()
@@ -300,11 +313,11 @@ public sealed partial class TaggingPage
     }
     internal ContextMenu? OpenListMenu => ActiveMenuHost?.OpenMenu;
 
-    private void CloseOpenMenus()
+    private void CloseOpenMenus(bool keepPressedRowMenu = false)
     {
         _selectionMenuHost?.Close();
-        _menuHost?.Close();
-        _gridMenuHost?.Close();
+        if (!keepPressedRowMenu || !ReferenceEquals(_menuHost?.OpenMenu, _pressedRowMenu)) _menuHost?.Close();
+        if (!keepPressedRowMenu || !ReferenceEquals(_gridMenuHost?.OpenMenu, _pressedRowMenu)) _gridMenuHost?.Close();
         PopupToggle.Close(_emptyMore);
     }
 
