@@ -730,7 +730,16 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
         var gestures = new WrapPanel { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         var caps = row.Gestures.Select(g => new KeyCapText(g, platform)).ToArray();
-        foreach (KeyCapText cap in caps) gestures.Children.Add(cap);
+        for (int i = 0; i < caps.Length; i++)
+        {
+            if (i == 0) gestures.Children.Add(caps[i]);
+            else gestures.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { KeyCapText.Separator("/"), caps[i] }
+            });
+        }
         var unbound = new TextBlock { VerticalAlignment = VerticalAlignment.Center, IsVisible = !row.IsBound };
         unbound.Classes.Add("workspace-meta");
         gestures.Children.Add(unbound);
@@ -755,7 +764,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             ShortcutRowStatus.Custom => Texts.T("settings.shortcutsEditor.custom"),
             _ => Texts.T("settings.shortcutsEditor.default")
         };
-        string Binding() => row.IsBound ? string.Join(" / ", row.GestureTexts) : Texts.T("settings.shortcutsEditor.unbound");
+        string Binding() => row.IsBound ? string.Join(" / ", row.Gestures.Select(g => SafeDisplay(g, platform))) : Texts.T("settings.shortcutsEditor.unbound");
         string Conflict() => row.Conflicts.Count > 0
             ? Texts.T("shortcuts.window.conflictWith", string.Join(", ", row.Conflicts.Select(c => CommandCatalog.Label(c.OtherCommandId)).Distinct()))
             : string.Join(" ", row.Problems.Select(ShortcutIssueCatalog.Render));

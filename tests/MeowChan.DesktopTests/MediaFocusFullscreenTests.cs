@@ -684,11 +684,14 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             ContentControl reader = window.FindControl<ContentControl>("ReaderHost")!;
             Grid pane = window.ArchivePage.FindControl<Grid>("ArchiveReaderPane")!;
             Button fullscreen = window.ArchivePage.FindControl<Button>("ArchiveReaderFullscreen")!;
+            Button shellFullscreen = window.FindControl<Button>("FullscreenButton")!;
             Button readerFocus = window.ArchivePage.FindControl<Button>("ArchiveCloseReader")!;
             Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
             Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
             Grid root = window.FindControl<Grid>("WorkspaceRoot")!;
             Assert.Equal(sidebarShown, window.ArchivePage.MediaSidebar?.IsEffectivelyVisible == true);
+            Assert.True(fullscreen.IsEffectivelyVisible);
+            Assert.False(shellFullscreen.IsEffectivelyVisible);
             Assert.True(readerFocus.Focus());
             fullscreen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Layout();
@@ -708,11 +711,13 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.False(strip.IsVisible);
             Assert.Same(readerFocus, window.FocusManager!.GetFocusedElement());
             bool ownCaptionButtons = WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode);
-            Button shellFullscreen = window.FindControl<Button>("FullscreenButton")!;
-            foreach (Button button in CaptionButtonNames.Select(name => window.FindControl<Button>(name)!).Prepend(shellFullscreen))
+            Button theme = window.FindControl<Button>("ThemeToggleButton")!;
+            Assert.True(fullscreen.IsEffectivelyVisible);
+            Assert.False(shellFullscreen.IsEffectivelyVisible);
+            foreach (Button button in CaptionButtonNames.Select(name => window.FindControl<Button>(name)!).Prepend(theme))
             {
-                // The app's fullscreen command is available with both native and custom captions.
-                if (!ownCaptionButtons && button != shellFullscreen)
+                // The app's theme action is available with both native and custom captions.
+                if (!ownCaptionButtons && button != theme)
                 {
                     Assert.False(button.IsEffectivelyVisible);
                     continue;
@@ -734,7 +739,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Layout();
             Button brand = window.FindControl<Button>("BrandAboutButton")!;
             Assert.Same(brand, window.FocusManager.GetFocusedElement());
-            Button headerAction = ownCaptionButtons ? window.FindControl<Button>("WindowCloseButton")! : shellFullscreen;
+            Button headerAction = ownCaptionButtons ? window.FindControl<Button>("WindowCloseButton")! : theme;
             Assert.True(headerAction.Focus(NavigationMethod.Tab));
             Layout();
             Assert.True(frame.IsVisible);

@@ -2505,7 +2505,7 @@
     "nav.archive": "Archivo",
     "archive.description": "Publicaciones capturadas y medios guardados, disponibles sin el hilo original.",
     "archive.header.actions": "Acciones del archivo",
-    "archive.header.postLink": "Enlace a la publicación",
+    "archive.header.postLink": "Abrir enlace a la publicación",
     "archive.refresh": "Actualizar",
     "transfer.preview.open": "Inspeccionar paquete de transferencia…",
     "transfer.preview.title": "Inspeccionar paquete de transferencia",

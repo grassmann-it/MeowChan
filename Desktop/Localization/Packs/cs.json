@@ -2112,7 +2112,7 @@
     "nav.archive": "Archiv",
     "archive.description": "Zachycené příspěvky a uložená média, dostupné i bez původního vlákna.",
     "archive.header.actions": "Akce archivu",
-    "archive.header.postLink": "Odkaz na příspěvek",
+    "archive.header.postLink": "Otevřít odkaz na příspěvek",
     "archive.refresh": "Obnovit",
     "archive.noResults": "Pro toto hledání a filtry nejsou žádné výsledky.",
     "archive.resetFilters": "Obnovit hledání a filtry",

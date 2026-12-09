@@ -2529,7 +2529,7 @@
     "nav.archive": "Архив",
     "archive.description": "Захваченные посты и сохранённые медиа, доступные без исходного треда.",
     "archive.header.actions": "Действия архива",
-    "archive.header.postLink": "Ссылка на пост",
+    "archive.header.postLink": "Открыть ссылку на пост",
     "archive.refresh": "Обновить",
     "transfer.preview.open": "Проверить пакет передачи…",
     "transfer.preview.title": "Проверка пакета передачи",

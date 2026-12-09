@@ -35,6 +35,7 @@ public partial class ArchivePage
     });
 
     internal string ArchivePageName => Texts.T("nav.archive");
+    internal Control ReaderPane => ArchiveReaderPane;
     internal string? ReaderWindowThreadTitle => ArchiveReaderPane.IsVisible && _thread != null ? ArchiveReaderTitle.Text : null;
     internal event Action? ReaderWindowThreadTitleChanged;
 

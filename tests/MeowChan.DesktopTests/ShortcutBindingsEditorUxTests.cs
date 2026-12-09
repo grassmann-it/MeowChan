@@ -1,10 +1,12 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Views.Shortcuts;
 using Ursa.Controls;
@@ -27,6 +29,34 @@ public sealed class ShortcutBindingsEditorUxTests : IDisposable
     {
         Texts.Initialize();
         Texts.SetLanguage(_language);
+    }
+
+    [Fact]
+    public void ShortcutRowsSeparateAlternativesAndKeepEachCombinationTogether()
+    {
+        ShortcutGesture enter = ShortcutGesture.Parse("Enter");
+        ShortcutGesture shiftEnter = ShortcutGesture.Parse("Shift+Enter");
+        using var editor = new ShortcutBindingsEditor();
+        editor.Load(editor.Draft.Set(ActionId, [enter, shiftEnter]));
+        Select(editor, ActionId);
+
+        var row = Assert.IsType<ListBoxItem>(editor.ActionList.SelectedItem);
+        var gestures = Assert.Single(Assert.IsType<Grid>(row.Content).Children.OfType<WrapPanel>());
+        var first = Assert.IsType<KeyCapText>(gestures.Children[0]);
+        var alternative = Assert.IsType<StackPanel>(gestures.Children[1]);
+        Assert.Equal("/", Assert.IsType<TextBlock>(alternative.Children[0]).Text);
+        var second = Assert.IsType<KeyCapText>(alternative.Children[1]);
+        Assert.IsType<Border>(Assert.Single(first.Children));
+        Assert.Equal("+", Assert.IsType<TextBlock>(second.Children[1]).Text);
+        var shift = Assert.IsType<TextBlock>(Assert.IsType<Border>(second.Children[0]).Child);
+
+        Texts.SetLanguage("de");
+        typeof(ShortcutBindingsEditor).GetMethod("OnLanguageChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(editor, [null, EventArgs.Empty]);
+        Assert.Same(row, editor.ActionList.SelectedItem);
+        Assert.Same(shift, Assert.IsType<Border>(second.Children[0]).Child);
+        Assert.Equal(shiftEnter.DisplayParts(second.Platform)[0], shift.Text);
+        Assert.Contains(enter.Display(first.Platform) + " / " + shiftEnter.Display(second.Platform), AutomationProperties.GetName(row));
     }
 
     [Fact]

@@ -125,14 +125,18 @@ public partial class MainWindow
         InitializeArchiveIndex();
         ReaderHost.PropertyChanged += (_, e) =>
         {
-            if (e.Property == IsVisibleProperty) UpdateWorkspaceWindowTitle();
+            if (e.Property != IsVisibleProperty) return;
+            UpdateWorkspaceWindowTitle();
+            RefreshHeaderForReader();
         };
+        GalleryHost.PropertyChanged += OnReaderFullscreenHostVisibilityChanged;
         UpdateWorkspaceWindowTitle();
         // The shell hides the host, not the page, when another page is shown (as for the media page host):
         // release decoded sidebar/preview bitmaps and pause inline videos unless the detached large reader is open.
         ArchivePageHost.PropertyChanged += (_, e) =>
         {
             if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            RefreshHeaderForReader();
             if (e.NewValue is false)
             {
                 if (_largeReaderOpen)
@@ -170,6 +174,7 @@ public partial class MainWindow
         _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
         _archivePage.ArchiveIndex = _archiveIndex;
         _archivePage.ReaderWindowThreadTitleChanged += UpdateWorkspaceWindowTitle;
+        _archivePage.ReaderPane.PropertyChanged += OnReaderFullscreenHostVisibilityChanged;
         _archivePage.ReadParkedMedia = _session.ReadThreadParkedMediaAsync;
         _archivePage.ReadArchiveMediaInventoryAsync = (directories, token) =>
             ArchiveThreadMediaInventory.ReadAsync(directories, token, _session.OpenMediaManifestAsync);
@@ -343,6 +348,7 @@ public partial class MainWindow
         _archivePage.ApplyToolbarLayouts();
         ArchivePageHost.Content = _archivePage;
         UpdateWorkspaceWindowTitle();
+        RefreshHeaderForReader();
     }
 
     private void EnsureSettingsPage()

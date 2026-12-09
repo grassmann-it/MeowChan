@@ -241,7 +241,7 @@ internal static class ArchiveCatalog
         ("nav.archive", "Archive", "Archiv"),
         ("archive.description", "Captured posts and saved media, available without the original thread.", "Erfasste Posts und gespeicherte Medien, auch ohne den ursprünglichen Thread."),
         ("archive.header.actions", "Archive actions", "Archivaktionen"),
-        ("archive.header.postLink", "Post link", "Postlink"),
+        ("archive.header.postLink", "Open post link", "Post-Link öffnen"),
         ("archive.refresh", "Refresh", "Aktualisieren"),
         ("archive.noResults", "No results for this search and filters.", "Keine Treffer für diese Suche und Filter."),
         ("archive.resetFilters", "Reset search and filters", "Suche und Filter zurücksetzen"),

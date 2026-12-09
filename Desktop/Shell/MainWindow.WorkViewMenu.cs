@@ -171,6 +171,19 @@ public partial class MainWindow
         }
     }
 
+    private void OnReaderFullscreenHostVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty) RefreshHeaderForReader();
+    }
+
+    private void RefreshHeaderForReader()
+    {
+        if (!_workspaceInitialized) return;
+        bool wasVisible = FullscreenButton.IsVisible;
+        ApplyHeaderWorkView(ConfiguredWorkView);
+        if (wasVisible != FullscreenButton.IsVisible) ApplyHeaderMonitorVisibility();
+    }
+
     private void ApplyHeaderWorkView(WorkView view)
     {
         // The layout slot excludes both custom captions and the inset for native captions.
@@ -178,8 +191,13 @@ public partial class MainWindow
         double width = WorkspaceHeader.Bounds.Width + WorkspaceHeader.Margin.Left + WorkspaceHeader.Margin.Right;
         bool compact = WorkspaceHeader.Bounds.Width > 0 && width < FullHeaderMinimumWidth;
         bool useMenu = compact && ContinueReadingGroup.IsVisible && width < CompactHeaderWithReadingToolsMinimumWidth;
+        // Both buttons invoke the same window command. The reader toolbar keeps it within reach even with the title bar hidden.
+        bool readerOwnsFullscreen = !GalleryHost.IsVisible && (ReaderHost.IsVisible
+            || ReaderHost.Content == null && ArchivePageHost.IsVisible && _archivePage?.ReaderPane.IsVisible == true);
+        bool showFullscreen = !useMenu && !readerOwnsFullscreen;
         bool themeMenuOpen = useMenu && _headerThemeMenu?.OpenMenu != null;
-        bool moveFocus = useMenu && (themeMenuOpen || FullscreenButton.IsKeyboardFocusWithin || ThemeToggleButton.IsKeyboardFocusWithin);
+        bool moveFocus = !showFullscreen && FullscreenButton.IsKeyboardFocusWithin
+            || useMenu && (themeMenuOpen || ThemeToggleButton.IsKeyboardFocusWithin);
         double inset = WorkViewDensity.Compact(view) ? 12 : 16;
         WorkspaceHeader.Margin = new Thickness(compact ? 4 : inset, 0);
         WorkspaceHeader.ColumnSpacing = compact ? 4 : 12;
@@ -188,7 +206,7 @@ public partial class MainWindow
 
         // Theme and fullscreen already have entries in the app menu. Keep the saved-reading pair,
         // Pause and the drag area in the title bar even at the 340 DIP window minimum.
-        WorkViewGate.Apply(FullscreenButton, view, stateVisible: !useMenu);
+        WorkViewGate.Apply(FullscreenButton, view, stateVisible: showFullscreen);
         WorkViewGate.Apply(ThemeToggleButton, view, stateVisible: !useMenu);
         if (compact) WorkspaceMenuItem.Padding = new Thickness(8, 0);
         else WorkspaceMenuItem.ClearValue(TemplatedControl.PaddingProperty);

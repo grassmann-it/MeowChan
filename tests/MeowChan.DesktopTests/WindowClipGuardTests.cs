@@ -68,6 +68,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         {
             await WithSeededShellAsync(1280, "en", async (window, thread, _) =>
             {
+                Button shellFullscreen = Find<Button>(window, "FullscreenButton");
+                Assert.True(shellFullscreen.IsEffectivelyVisible);
                 Click(Find<Button>(window, "ArchiveNavigationButton"));
                 Assert.Equal(WorkspacePage.Archive, window.SelectedPage);
                 ArchivePage archive = window.ArchivePage;
@@ -89,12 +91,14 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
                 ActionToolBar bar = Find<ActionToolBar>(archive, "ReaderToolbar");
                 StackPanel header = Find<StackPanel>(archive, "ReaderHeaderRows");
+                Button readerFullscreen = Find<Button>(archive, "ArchiveReaderFullscreen");
                 Button copy = Find<Button>(archive, "ReaderCopyPostLink");
                 Button postLink = Find<Button>(archive, "ArchivePostLinkOpen");
                 Button archiveMenu = Find<Button>(archive, "ArchiveReaderPageMenu");
                 Button bookmarks = archive.PostBookmarksButton;
                 Button display = Find<Button>(archive, "ReaderSettingsOpen");
                 Button threadMenu = Find<Button>(archive, "ReaderThreadOpen");
+                Button find = Find<Button>(archive, "ReaderFindOpen");
                 Assert.Equal("post.copy-link", CommandBindings.ActionId(copy));
                 Assert.Equal("archive.post-link", CommandBindings.ActionId(postLink));
                 output.WriteLine(TableHeader);
@@ -107,6 +111,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Same(postsTab, tabs.SelectedItem);
                     Assert.True(archive.ReaderShowsPosts);
                     Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
+                    Assert.True(readerFullscreen.IsEffectivelyVisible);
+                    Assert.False(shellFullscreen.IsEffectivelyVisible);
                     Assert.True(copy.IsVisible);
                     ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
                     ToggleButton more = Assert.IsType<ToggleButton>(bar.More);
@@ -125,11 +131,21 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     if (width is 1280 or 1600 or 1920)
                     {
                         Assert.True(Find<Grid>(archive, "ArchiveListPane").IsEffectivelyVisible);
-                        Assert.Contains(display, direct);
-                        Assert.Contains(threadMenu, direct);
+                        foreach (Button action in new[] { display, threadMenu, find, postLink })
+                        {
+                            Assert.Contains(action, direct);
+                            Assert.Contains(action.GetVisualDescendants().OfType<TextBlock>(),
+                                label => label.IsEffectivelyVisible && label.Bounds.Width > 0 && !string.IsNullOrWhiteSpace(label.Text));
+                        }
                         Assert.Contains(copy, direct);
                         Assert.Same(bookmarks, Assert.Single(entries));
                     }
+                    if (direct.Contains(postLink))
+                        Assert.Contains(postLink.GetVisualDescendants().OfType<TextBlock>(),
+                            label => label.IsEffectivelyVisible && label.Text == Texts.T("archive.header.postLink"));
+                    if (width == 1920)
+                        Assert.Contains(copy.GetVisualDescendants().OfType<TextBlock>(),
+                            label => label.IsEffectivelyVisible && label.Text == CommandCatalog.Label("post.copy-link"));
                     string[] commands = direct.Concat(entries).Select(CommandBindings.ActionId).OfType<string>().ToArray();
                     Assert.Single(commands, id => id == "post.copy-link");
                     Assert.Single(commands, id => id == "archive.post-link");
@@ -210,6 +226,11 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                         output.WriteLine($"| Archiv | {state} | {width} | en | ReaderToolbar | OK | 0 |");
                     }
                 }
+                Click(Find<Button>(window, "DownloadsNavigationButton"));
+                Layout(window, "return to Downloads");
+                Assert.Equal(WorkspacePage.Downloads, window.SelectedPage);
+                Assert.True(shellFullscreen.IsEffectivelyVisible);
+                Assert.False(readerFullscreen.IsEffectivelyVisible);
             }, withPostLinks: true);
         }
         finally

@@ -21,15 +21,15 @@ public static partial class WorkViewPolicy
     /// <summary>The reader toolbar keeps the lowest OverflowOrder on the bar longest.</summary>
     public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder { get; } = System.Array.AsReadOnly(ReaderKeepVisibleOrder);
 
-    // Gallery/media returns keep their text in the header. In the toolbar, reserve the Thread and Display icons before Copy post link.
+    // Keep core labels ahead of secondary actions. Opening a post by link keeps its label whenever it is inline.
     internal static ToolbarLabelPlan ReaderToolbarLabels { get; } = new("ReaderToolbar",
         Core: ["reader.toolbar.unread-return", "reader.toolbar.skip-unavailable",
             "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.thread", "reader.toolbar.settings"],
         Secondary: ["reader.toolbar.history-back", "reader.toolbar.history-forward",
             "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day",
-            "reader.toolbar.export"],
-        Never: ["archive.header.reader-menu", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar"],
-        ShowIconsBeforeLabels: true);
+            "reader.toolbar.export", "reader.toolbar.copy-post-link"],
+        Never: ["archive.header.reader-menu", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar",
+            "archive.header.post-link"]);
 
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisibleOrder, id) + 1);
 

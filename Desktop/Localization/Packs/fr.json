@@ -2505,7 +2505,7 @@
     "nav.archive": "Archives",
     "archive.description": "Messages capturés et médias enregistrés, disponibles sans le fil d’origine.",
     "archive.header.actions": "Actions de l’archive",
-    "archive.header.postLink": "Lien du message",
+    "archive.header.postLink": "Ouvrir le lien du message",
     "archive.refresh": "Actualiser",
     "transfer.preview.open": "Importer une archive…",
     "transfer.preview.title": "Inspecter le paquet de transfert",

@@ -2111,7 +2111,7 @@
     "nav.archive": "Archiwum",
     "archive.description": "Przechwycone posty i zapisane media, dostępne bez oryginalnego wątku.",
     "archive.header.actions": "Działania archiwum",
-    "archive.header.postLink": "Link do posta",
+    "archive.header.postLink": "Otwórz link do posta",
     "archive.refresh": "Odśwież",
     "archive.noResults": "Brak wyników dla tego wyszukiwania i filtrów.",
     "archive.resetFilters": "Resetuj wyszukiwanie i filtry",
