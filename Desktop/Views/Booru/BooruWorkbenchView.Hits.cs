@@ -17,24 +17,25 @@ using MeowChan.Desktop.MediaActions;
 namespace MeowChan.Desktop.Booru;
 
 /// <summary>What a key on a focused Booru hit asks for.</summary>
-internal enum BooruHitKey { None, Activate, Previous, Next, First, Last,
+internal enum BooruHitKey { None, Activate, Previous, Next, First, Last, PageUp, PageDown,
     /// <summary>Tile view only: the closest tile one row up or down.</summary>
     RowUp, RowDown }
 
 /// <summary>
 /// The key routing of the Booru hit cards (interaction audit V11), without any control state so it can be checked on its own.
 /// Enter is the card's primary action wherever the focus is not on a part with its own meaning (a button, selectable text);
-/// the arrow keys and Home/End move between hits only while the card itself holds the focus. The context keys (Menu, Shift+F10 and the
+/// navigation keys move between hits from the card or its masked preview. The context keys (Menu, Shift+F10 and the
 /// rebindable command) are not routed here: <see cref="ContextMenuHost"/> owns them.
 /// </summary>
 internal static class BooruHitKeys
 {
-    internal static BooruHitKey Route(KeyEventArgs e, Avalonia.Visual card, bool shortcutCapture = false, bool tiles = false)
+    internal static BooruHitKey Route(KeyEventArgs e, Avalonia.Visual card, bool shortcutCapture = false, bool tiles = false,
+        BooruPreviewPresentation? preview = null)
     {
         if (e.Handled || shortcutCapture || e.KeyModifiers != KeyModifiers.None) return BooruHitKey.None;
         if (ItemActivation.IsPrimaryKey(e))
             return ItemActivation.IsOwnedByInteractivePart(e.Source, card) ? BooruHitKey.None : BooruHitKey.Activate;
-        if (!ReferenceEquals(e.Source, card)) return BooruHitKey.None;
+        if (!ReferenceEquals(e.Source, card) && (preview is null || !ReferenceEquals(e.Source, preview))) return BooruHitKey.None;
         // In the tile view Left and Right step by one tile, Up and Down by a row; in the list Up and Down step by one hit and Left and Right do nothing.
         return e.Key switch
         {
@@ -44,6 +45,8 @@ internal static class BooruHitKeys
             Key.Down => tiles ? BooruHitKey.RowDown : BooruHitKey.Next,
             Key.Home => BooruHitKey.First,
             Key.End => BooruHitKey.Last,
+            Key.PageUp when preview is not null => BooruHitKey.PageUp,
+            Key.PageDown when preview is not null => BooruHitKey.PageDown,
             _ => BooruHitKey.None
         };
     }
@@ -60,6 +63,29 @@ internal static class BooruHitKeys
             BooruHitKey.Last => count - 1,
             _ => -1
         };
+    }
+
+    /// <summary>Finds the closest column in the next row or the first row at least one viewport away.</summary>
+    internal static int TargetRow(IReadOnlyList<Control> cards, int index, bool down, double minimumTravel = 0)
+    {
+        if (index < 0 || index >= cards.Count) return -1;
+        int direction = down ? 1 : -1;
+        Rect origin = cards[index].Bounds;
+        int closest = index;
+        for (int candidate = index + direction; candidate >= 0 && candidate < cards.Count; candidate += direction)
+        {
+            Rect bounds = cards[candidate].Bounds;
+            if (bounds.Y == origin.Y) continue;
+            Rect nearest = cards[closest].Bounds;
+            if (bounds.Y != nearest.Y)
+            {
+                if (closest != index && Math.Abs(nearest.Y - origin.Y) >= minimumTravel) break;
+                closest = candidate;
+            }
+            else if (Math.Abs(bounds.Center.X - origin.Center.X) < Math.Abs(nearest.Center.X - origin.Center.X))
+                closest = candidate;
+        }
+        return closest;
     }
 }
 
@@ -145,7 +171,8 @@ internal sealed partial class BooruWorkbenchView
             if (ReferenceEquals(e.Source, card) && ReferenceEquals(preview.Frame.Child, preview.Presentation)
                 && preview.Presentation.TryRevealKeyDown(e)) return;
             if (TryToggleSelectionKey(e, card, postId)) { e.Handled = true; return; }
-            BooruHitKey key = BooruHitKeys.Route(e, card, ShortcutServiceCapturing(), tiles: card.Parent is BooruTilePanel);
+            BooruHitKey key = BooruHitKeys.Route(e, card, ShortcutServiceCapturing(),
+                tiles: card.Parent is BooruTilePanel, preview: preview.Presentation);
             switch (key)
             {
                 case BooruHitKey.Activate:
@@ -155,7 +182,7 @@ internal sealed partial class BooruWorkbenchView
                     break;
                 default:
                     e.Handled = true;
-                    MoveHitFocus(card.Parent as Panel ?? _results, card, key);
+                    MoveHitFocus(card.Parent as Panel ?? _results, card, key, _resultScroll.Viewport.Height);
                     break;
             }
         };
@@ -213,12 +240,17 @@ internal sealed partial class BooruWorkbenchView
         }, RoutingStrategies.Tunnel);
     }
 
-    private static void MoveHitFocus(Panel list, Border card, BooruHitKey key)
+    private static void MoveHitFocus(Panel list, Border card, BooruHitKey key, double pageHeight = 0)
     {
         int index = list.Children.IndexOf(card);
-        int target = list is BooruTilePanel tiles && key is BooruHitKey.RowUp or BooruHitKey.RowDown
-            ? tiles.AdjacentRowTile(index, down: key == BooruHitKey.RowDown)
-            : BooruHitKeys.Target(key, index, list.Children.Count);
+        int target = key switch
+        {
+            BooruHitKey.RowUp or BooruHitKey.RowDown when list is BooruTilePanel tiles =>
+                tiles.AdjacentRowTile(index, down: key == BooruHitKey.RowDown),
+            BooruHitKey.PageUp or BooruHitKey.PageDown =>
+                BooruHitKeys.TargetRow(list.Children, index, down: key == BooruHitKey.PageDown, minimumTravel: pageHeight),
+            _ => BooruHitKeys.Target(key, index, list.Children.Count)
+        };
         if (target < 0 || target == index) return;
         Control next = list.Children[target];
         next.BringIntoView();
