@@ -363,9 +363,8 @@ internal static partial class GalleryPlaybackFeatureChecks
             Program.CaptureWindow(fixture.Window, $"smoke-gallery-feature-overlay-{presentation.Language}-{presentation.Theme}.png");
         }
         fixture.Window.Width = 1000;
-        // Keep the persisted favorite badge populated for the post-overlay
-        // regression below. It is passive chrome and must not disappear merely
-        // because the readable context panel is open.
+        // The favorite is known independently of the rating. The Post row
+        // takes over the favorite action from the corner while it is open.
         viewer.SetFavorite(true);
         viewer.ConfigurePlayback(docked with { OverlayPostContext = true });
         // Native resize is asynchronous, especially at non-unit scale. A dispatcher
@@ -376,6 +375,9 @@ internal static partial class GalleryPlaybackFeatureChecks
             return Math.Abs(fixture.Window.ClientSize.Width - 1000) < 1 && Math.Abs(viewer.Bounds.Width - 1000) < 1;
         }, "Native fixture resize did not reach the requested context-test width.");
         double fullWidth = viewport.Bounds.Width;
+        ToggleButton favoriteBadge = Find<ToggleButton>(viewer, "GalleryFavoriteIndicator");
+        Require(Visible(favoriteBadge) && favoriteBadge.IsChecked == true && favoriteBadge.IsHitTestVisible && favoriteBadge.Focusable,
+            "The closed post panel did not leave the saved favorite badge visible and actionable.");
         Button postIndicator = RequireEdgeIndicator(viewer, "GalleryPostEdgeIndicator");
         Require(postIndicator.Focus(NavigationMethod.Tab), "Image post-edge indicator is not keyboard reachable.");
         await native.KeyAsync(MediaNativeInput.Space);
@@ -396,19 +398,35 @@ internal static partial class GalleryPlaybackFeatureChecks
         Console.WriteLine("SMOKE post overlay geometry: " + JsonSerializer.Serialize(new
         { before = fullWidth, after = viewport.Bounds.Width, window = fixture.Window.ClientSize.ToString(),
             viewer = viewer.Bounds.ToString(), contextParent = (context.Parent as Control)?.Name }));
+        Program.CaptureWindow(fixture.Window, "smoke-gallery-feature-post-overlay.png");
         Require(Math.Abs(viewport.Bounds.Width - fullWidth) < 1, "Overlay post context still reserves the docked media column.");
-        Control favoriteBadge = Find<Control>(viewer, "GalleryFavoriteIndicator");
-        Point? favoriteOrigin = favoriteBadge.TranslatePoint(default, viewer);
-        Point? contextOrigin = context.TranslatePoint(default, viewer);
-        Require(favoriteBadge.IsEffectivelyVisible && favoriteOrigin is { } favoritePoint
-            && contextOrigin is { } contextPoint
-            // Tom's rule of 14.11.: the badge sits directly right of the way back at the top left; the panel (at the right) never covers it.
-            && (favoritePoint.X + favoriteBadge.Bounds.Width <= contextPoint.X + 1 || favoritePoint.Y + favoriteBadge.Bounds.Height <= contextPoint.Y + 1),
-            "Opening the right-hand post context covered the visible favorite badge instead of starting below the top row.");
+        Button back = Find<Button>(viewer, "GalleryClose");
+        Require(Visible(back) && back.TranslatePoint(default, viewer) is { } backPoint
+            && context.TranslatePoint(default, viewer) is { } contextPoint
+            && (backPoint.X + back.Bounds.Width <= contextPoint.X + 1 || backPoint.Y + back.Bounds.Height <= contextPoint.Y + 1),
+            "The right-hand post context covers the gallery back button.");
+        Require(!favoriteBadge.IsEffectivelyVisible, "The corner duplicates the favorite shown in the open Post row.");
+        GalleryDecisionRow postDecision = viewer.PostDecisionRow
+            ?? throw new InvalidOperationException("The open post overlay is missing its decision row.");
+        ToggleButton panelFavorite = postDecision.FavoriteButton;
+        Require(context.IsVisualAncestorOf(panelFavorite) && Visible(panelFavorite) && panelFavorite.IsEffectivelyEnabled
+            && panelFavorite.IsChecked == true && panelFavorite.IsTabStop && panelFavorite.Focus(NavigationMethod.Tab),
+            "The Post row did not expose a visible, checked and keyboard-reachable favorite with the rating unavailable.");
+        Require(postDecision.StarButtons.All(star => !star.IsEffectivelyEnabled),
+            "The Post row enabled rating controls without a known rating state.");
+        List<GalleryEntry> favoriteRequests = new();
+        viewer.FavoriteToggleRequested += favoriteRequests.Add;
+        await native.ClickButtonAsync(panelFavorite);
+        viewer.FavoriteToggleRequested -= favoriteRequests.Add;
+        Require(favoriteRequests.Count == 1 && favoriteRequests[0] == image,
+            "A native click on the Post favorite did not request exactly one toggle for the displayed image.");
         Click(Find<Button>(viewer, "GalleryToggleContext"));
+        Require(!viewer.CaptureState().ContextOpen, "Closing the post overlay left it open.");
         viewer.ConfigurePlayback(docked); // Effective, fully usable fallback; no unsupported native transparency assumption.
         viewer.Focus();
         await LayoutAsync(fixture.Window);
+        Require(Visible(favoriteBadge) && favoriteBadge.IsChecked == true && favoriteBadge.IsHitTestVisible && favoriteBadge.Focusable,
+            "The checked corner favorite did not return after closing the post overlay.");
         await HoldAsync(TimeSpan.FromSeconds(4), () => Require(Visible(chrome), "Docked fallback inherited overlay auto-hide."));
         Point? dockedPosition = chrome.TranslatePoint(default, viewport);
         Require(dockedPosition.HasValue && dockedPosition.Value.Y >= viewport.Bounds.Height - 1,

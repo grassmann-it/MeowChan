@@ -77,7 +77,9 @@ internal sealed partial class GalleryViewer
     internal void RefreshPostDecision()
     {
         if (_postDecision == null || _detailsPending) return;
-        _postDecision.Show(PostDecisionView());
+        // The panel replaces the corner heart as soon as the Post row is shown. Rating reads can fail independently of favourites.
+        bool favoriteAvailable = _entry != null && _favoriteKnown && !_terminalRetirement;
+        _postDecision.Show(PostDecisionView(), favoriteAvailable: favoriteAvailable);
         string? error = _ratingError;
         string text = string.IsNullOrEmpty(error) ? string.Empty
             : MediaRatingText.FormatError(MediaRatingText.Catalog("media.rating.error.save"), error);
