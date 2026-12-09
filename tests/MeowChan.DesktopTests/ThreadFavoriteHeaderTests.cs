@@ -26,6 +26,41 @@ public sealed class ThreadFavoriteHeaderTests
     private static readonly string LongTitle = string.Join(" ", Enumerable.Repeat("Long thread title", 24));
 
     [Fact]
+    public void SavingTheTitleFavoritePreservesFocusOnAnotherControl() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TaskCompletionSource saved = new();
+        ThreadFavoriteAction action = new(ThreadId);
+        action.SetState(marked: false, available: true, error: null);
+        action.ToggleAsync = async () =>
+        {
+            action.SetState(marked: false, available: false, error: null);
+            await saved.Task;
+            action.SetState(marked: true, available: true, error: null);
+        };
+        ArchiveThreadFavoriteButton heart = new() { UseTitlePresentation = true, DataContext = action };
+        Button next = new();
+        Window window = new() { Content = new StackPanel { Children = { heart, next } } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        try
+        {
+            Assert.True(heart.Focus(NavigationMethod.Tab));
+            Press(window, Key.Space);
+            Assert.False(heart.IsEnabled);
+            Assert.True(next.Focus(NavigationMethod.Tab));
+
+            saved.SetResult();
+            BooruComponentDispatcher.DrainJobs();
+
+            Assert.True(heart.IsEnabled);
+            Assert.True(FavoriteStar.MarkOf(heart.Content));
+            Assert.Same(next, window.FocusManager!.GetFocusedElement());
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void HeaderHeartsToggleAndTrackTheShortcutAndArchiveCardAtNarrowWidths() =>
         DownloadWindowFixture.Run(async fixture =>
         {

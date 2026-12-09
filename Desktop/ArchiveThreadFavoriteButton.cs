@@ -49,9 +49,11 @@ public sealed class ArchiveThreadFavoriteButton : Button
             e.Handled = true;
             ThreadFavoriteAction? action = _action;
             if (action?.Available != true || action.ToggleAsync is not { } toggle) return;
-            bool restoreFocus = IsFocused;
+            TopLevel? focusOwner = IsFocused ? TopLevel.GetTopLevel(this) : null;
             await toggle();
-            if (restoreFocus && _attached && IsEffectivelyVisible && IsEnabled && ReferenceEquals(_action, action)) Focus();
+            if (_attached && IsEffectivelyVisible && IsEnabled && ReferenceEquals(_action, action)
+                && focusOwner?.FocusManager is { } focus && ReferenceEquals(focusOwner, TopLevel.GetTopLevel(this))
+                && (focus.GetFocusedElement() is null || IsFocused)) Focus();
         };
         Refresh();
     }
