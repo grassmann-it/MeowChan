@@ -29,6 +29,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed class BooruMediaSidebar : Grid, IDisposable
 {
     private const double Inset = WorkspaceMetrics.Space8;
+    private const double InfoDividerThickness = 1;
     internal const double HandleMargin = 2;
     private const double TagRoom = 96;
     private const double MinimumPreviewHeight = 96;
@@ -60,6 +61,14 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,Auto,*,Auto"),
         [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
         Margin = new Thickness(Inset, WorkspaceMetrics.Space8, Inset, 0)
+    };
+    // The top rule and its padding occupy the same space as the Posts dock grip.
+    private readonly Border _infoHeader = new()
+    {
+        Name = "BooruMediaInfoHeader", MinHeight = DetailsDockRules.Grip + DetailsDockRules.Head,
+        Background = Brushes.Transparent, BorderThickness = new Thickness(0, InfoDividerThickness, 0, 0),
+        Padding = new Thickness(Inset, DetailsDockRules.Grip - InfoDividerThickness, Inset, 0),
+        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Divider")
     };
     private readonly IconGlyph _infoChevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight, compact: true);
     private readonly TextBlock _infoHeading = new() { Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center };
@@ -138,6 +147,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     {
         Name = "BooruMediaInfo", Classes = { "disclosure" }, Focusable = true, IsTabStop = true,
         [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
+        VerticalAlignment = VerticalAlignment.Center,
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
     internal Action? FactsToggled { get; set; }
@@ -274,7 +284,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             ColumnDefinitions = new("Auto,Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.IconTextGap,
             Children = { _infoChevron, _infoHeading, _infoSummary, _infoSize }
         };
-        Info.Margin = new Thickness(Inset, WorkspaceMetrics.Space4, Inset, 0);
+        _infoHeader.Child = Info;
         TagsHeader.Margin = new Thickness(Inset, WorkspaceMetrics.Space12, Inset, 0);
         _previewFrame.Margin = new Thickness(Inset, Inset, Inset, 0);
         Actions.Margin = new Thickness(Inset, Inset, Inset, 0);
@@ -328,14 +338,13 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             if (_presentation.IsKeyboardFocusWithin || ReferenceEquals(e.Source, this)) _playback?.TryToggle(e);
         }, RoutingStrategies.Tunnel);
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { this, _header, _title, Select, Info, Close, OpenGallery, _image, Actions, _infoSummary, _infoSize, TagsHeader, _tagsHeading, Tags, _contentScroll, _facts })
+        foreach (Control control in new Control[] { this, _header, _title, Select, _infoHeader, Info, Close, OpenGallery, _image, Actions, _infoSummary, _infoSize, TagsHeader, _tagsHeading, Tags, _contentScroll, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
         _contentScroll.Content = new StackPanel { Children = { _previewFrame, Actions, TagsHeader, Tags } };
         SetRow(_contentScroll, 1);
-        SetRow(_facts, 2);
-        SetRow(Info, 3);
-        // Tab from the disclosure into its facts even though they open above it.
-        Children.AddRange([_header, _contentScroll, Info, _facts]);
+        SetRow(_infoHeader, 2);
+        SetRow(_facts, 3);
+        Children.AddRange([_header, _contentScroll, _infoHeader, _facts]);
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
         AttachedToVisualTree += (_, _) =>
         {
@@ -829,8 +838,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             new Typeface(_title.FontFamily, _title.FontStyle, _title.FontWeight, _title.FontStretch),
             _title.FontSize, _title.Foreground).Width > titleRoom ? "#" + _postId : _postTitle;
         _header.Measure(row);
-        Info.Measure(row);
-        double infoHeight = Info.DesiredSize.Height;
+        _infoHeader.Measure(row);
+        double infoHeight = _infoHeader.DesiredSize.Height;
         _facts.MaxHeight = double.IsFinite(availableSize.Height)
             ? Math.Max(0, availableSize.Height * (_infoMaximumShare / 100d) - infoHeight)
             : double.PositiveInfinity;
