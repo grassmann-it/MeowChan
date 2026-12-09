@@ -57,17 +57,21 @@ internal static class SourcesChecks
             var selectedSource = CanonicalSourceIdentities(descriptors, pluginEntries).Single(row => row.Id == selectedRow.Id);
             MergedSourcesSmoke.OpenSourceRow(livePage, selectedRow.Id);
             var selectedData = MergedSourcesSmoke.SourceList(livePage).Current;
-            string expectedStatus = selectedRow.Plugin is { } plugin
-                && livePage.PluginManagement.SourcePluginRowStatus(plugin, out _, out _, out _, out _) is { } pluginStatus
-                ? pluginStatus
-                : selectedRow.Classification?.Maturity == SourceWordingMaturity.Experimental
-                    ? Texts.T("sources.maturity.experimental")
-                    : string.Empty;
+            string expectedStatus = ExpectedSourceRowStatus(livePage, selectedRow);
             Require(selectedData?.Name == selectedSource.Name && selectedData.Active && selectedData.Status == expectedStatus
                 && livePage.FindControl<TextBlock>("SourceIdentity")!.Text == Texts.T("sources.identity", selectedSource.Id, selectedSource.Address),
                 "The displayed source lost its name, status or canonical address.");
             Require(selectedSource.Id != "e926" || selectedSource.Address == "https://e926.net/" && selectedRow.Plugin?.PluginId == "meowchan.official.e621",
                 "The e926 source lost its own canonical address or bundled plugin association.");
+            Dictionary<string, PluginListRow> displayedRows = MergedSourcesSmoke.SourceList(livePage).Matches
+                .ToDictionary(row => row.Id, StringComparer.Ordinal);
+            foreach (SourceListRow row in rows)
+            {
+                string expectedRowStatus = ExpectedSourceRowStatus(livePage, row);
+                displayedRows.TryGetValue(row.Id, out PluginListRow? displayed);
+                Require(displayed != null && displayed.Status == expectedRowStatus && displayed.Active == row.IsActive,
+                    $"The productive Sources row '{row.Id}' did not match its expected status or active state: actual='{displayed?.Status}', expected='{expectedRowStatus}'.");
+            }
             livePage.FindControl<Button>("SourceRulesButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Console.WriteLine("SMOKE productive source rules: selected=" + selectedSource.Id
                 + "; actual=" + window.RulesPage.SelectedScopeChoice?.Scope + ".");
@@ -490,7 +494,7 @@ internal static class SourcesChecks
         }
     }
     // Maturity order, chips only for deviations, the selection bar instead of a text marker, the complete meta line and the
-    // "Experimental" sentence; at 1440 x 920 in both themes and both languages.
+    // Beta/Experimental notes; at 1440 x 920 in both themes and both languages.
     private static async Task CheckBadgesAsync(MainWindow window, SourcesPage page, DesktopSessionView view, double restoreWidth)
     {
         static ProviderDescriptor Provider(string id, string name) => new(id, name, new Uri("https://" + id + ".invalid/"),
@@ -500,14 +504,16 @@ internal static class SourcesChecks
             SourceMaturity.Unspecified, new SourceWordingClassification(id, name, maintenance, maturity));
         ProviderDescriptor[] providers =
         [
-            Provider("zeta", "Zeta stable"), Provider("alpha", "Alpha experimental"), Provider("mid", "Mid plain"), Provider("third", "Third stable")
+            Provider("zeta", "Zeta stable"), Provider("alpha", "Alpha experimental"), Provider("beta", "Beta preview"),
+            Provider("mid", "Mid plain"), Provider("third", "Third stable")
         ];
         SourceMediaIntegrityPolicyView[] policies =
         [
             Policy("zeta", "Zeta stable", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Stable, true),
             Policy("alpha", "Alpha experimental", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Experimental, true),
             Policy("mid", "Mid plain", SourceWordingMaintenance.Unknown, SourceWordingMaturity.Unclassified, false),
-            Policy("third", "Third stable", SourceWordingMaintenance.ThirdParty, SourceWordingMaturity.Stable, true)
+            Policy("third", "Third stable", SourceWordingMaintenance.ThirdParty, SourceWordingMaturity.Stable, true),
+            Policy("beta", "Beta preview", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Beta, true)
         ];
         Func<IReadOnlyList<SourceMediaIntegrityPolicyView>>? original = page.GetSourceMediaIntegrityPolicies;
         string language = Texts.Language;
@@ -524,14 +530,28 @@ internal static class SourcesChecks
                 Texts.SetLanguage(badgeLanguage);
                 page.Refresh(providers, view, true);
                 var ordered = cards.Matches.ToArray();
-                Require(ordered.Select(row => row.Name).SequenceEqual(["Alpha experimental", "Mid plain", "Third stable", "Zeta stable"]),
+                Require(ordered.Select(row => row.Name).SequenceEqual(["Alpha experimental", "Beta preview", "Mid plain", "Third stable", "Zeta stable"]),
                     "The Chans group was not ordered by label.");
-                Require(!ordered[0].Warning && ordered[0].Status == Texts.T("sources.maturity.experimental")
-                    && !ordered[1].Warning && ordered[1].Status == string.Empty && !ordered[1].Active,
-                    "Experimental or inactive source rows did not match their displayed status.");
+                Require(!ordered[0].Warning && ordered[0].Active && ordered[0].Status == ExpectedMaturityRowStatus(SourceWordingMaturity.Experimental)
+                    && !ordered[1].Warning && ordered[1].Active && ordered[1].Status == ExpectedMaturityRowStatus(SourceWordingMaturity.Beta)
+                    && !ordered[2].Warning && ordered[2].Status == string.Empty && !ordered[2].Active
+                    && !ordered[3].Warning && ordered[3].Active && ordered[3].Status == string.Empty
+                    && !ordered[4].Warning && ordered[4].Active && ordered[4].Status == string.Empty,
+                    "Experimental, Beta, Stable or inactive source rows did not match their displayed status.");
                 MergedSourcesSmoke.OpenSourceRow(page, "zeta");
                 Require(page.FindControl<TextBlock>("SourceMeta")!.Text == SourceWording.DescribeMeta(SourceWording.Badges(policies[0].Classification, true, false))
                     && !page.FindControl<TextBlock>("SourceExperimental")!.IsVisible, "The stable source detail lost its classification.");
+                MergedSourcesSmoke.OpenSourceRow(page, "beta");
+                string expectedBetaMeta = Texts.T("sources.metaLine",
+                    Texts.T("sources.badge.type.plugin"),
+                    Texts.T("sources.badge.maintenance.meowchan"),
+                    Texts.T("sources.maturity.beta"),
+                    Texts.T("sources.badge.status.active"));
+                Require(cards.Current?.Id == "beta"
+                    && page.FindControl<TextBlock>("SourceMeta")!.Text == expectedBetaMeta
+                    && page.FindControl<TextBlock>("SourceExperimental")!.IsVisible
+                    && page.FindControl<TextBlock>("SourceExperimental")!.Text == Texts.T("sources.betaNote"),
+                    "The beta source lost selection, classification or its explanatory detail.");
                 MergedSourcesSmoke.OpenSourceRow(page, "alpha");
                 page.FindControl<ScrollViewer>("SourcesScroll")!.ScrollToHome();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -543,10 +563,31 @@ internal static class SourcesChecks
                 Require(cards.Matches.SequenceEqual(ordered) && cards.Current?.Id == "alpha", "Passive refresh changed the rows or selection.");
                 policies[2] = Policy("mid", "Mid plain", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Stable, true);
                 page.Refresh(providers, view, true);
-                Require(cards.Matches[1].Id == "mid" && cards.Matches[1].Active,
+                Require(cards.Matches[2].Id == "mid" && cards.Matches[2].Active && cards.Matches[2].Status == string.Empty,
                     "A source state update moved the row or kept a stale status.");
                 policies[2] = Policy("mid", "Mid plain", SourceWordingMaintenance.Unknown, SourceWordingMaturity.Unclassified, false);
             }
+            // Verify localized Beta/Experimental/control row statuses in a bundled pack whose Beta word differs from English ("Bêta").
+            Texts.SetLanguage("fr");
+            page.Refresh(providers, view, true);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            string expectedFrenchBeta = ExpectedMaturityRowStatus(SourceWordingMaturity.Beta);
+            string expectedFrenchExperimental = ExpectedMaturityRowStatus(SourceWordingMaturity.Experimental);
+            Require(expectedFrenchBeta != "Beta" && expectedFrenchBeta != "sources.maturity.beta",
+                $"French localization for sources.maturity.beta did not resolve to a localized label: '{expectedFrenchBeta}'.");
+            var frenchRows = cards.Matches.ToArray();
+            Require(frenchRows.Length == 5
+                && frenchRows[0].Id == "alpha" && frenchRows[0].Status == expectedFrenchExperimental
+                && frenchRows[1].Id == "beta" && frenchRows[1].Status == expectedFrenchBeta
+                && frenchRows[2].Id == "mid" && frenchRows[2].Status == string.Empty
+                && frenchRows[3].Id == "third" && frenchRows[3].Status == string.Empty
+                && frenchRows[4].Id == "zeta" && frenchRows[4].Status == string.Empty,
+                "Localized Beta, Experimental or control source rows did not match their expected status labels.");
+            MergedSourcesSmoke.OpenSourceRow(page, "beta");
+            Require(cards.Current?.Id == "beta"
+                && page.FindControl<TextBlock>("SourceExperimental")!.IsVisible
+                && page.FindControl<TextBlock>("SourceExperimental")!.Text == Texts.T("sources.betaNote"),
+                "The French Beta source did not display its localized explanatory detail.");
             // Capture just above the shared Sources/Plugins breakpoint with two panes and the narrowest list column.
             double width = PluginsPage.NarrowPaneWidth + 6;
             window.Width += width - page.Bounds.Width;
@@ -660,5 +701,22 @@ internal static class SourcesChecks
         return control.IsEffectivelyVisible && control.Bounds.Width > 0 && point.HasValue && point.Value.X >= 0 && point.Value.Y >= 0
             && point.Value.X + control.Bounds.Width <= window.Bounds.Width + 1 && point.Value.Y + control.Bounds.Height <= window.Bounds.Height + 1;
     }
+    private static string ExpectedSourceRowStatus(SourcesPage page, SourceListRow row)
+    {
+        if (row.Plugin is { } plugin
+            && page.PluginManagement.SourcePluginRowStatus(plugin, out _, out _, out _, out _) is { } pluginStatus)
+            return pluginStatus;
+        if (row.Ambiguous)
+            return Texts.T("plugins.problem");
+        return ExpectedMaturityRowStatus(row.Classification?.Maturity);
+    }
+
+    private static string ExpectedMaturityRowStatus(SourceWordingMaturity? maturity) => maturity switch
+    {
+        SourceWordingMaturity.Experimental => Texts.T("sources.maturity.experimental"),
+        SourceWordingMaturity.Beta => Texts.T("sources.maturity.beta"),
+        _ => string.Empty
+    };
+
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }
