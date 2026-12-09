@@ -39,7 +39,8 @@ internal sealed class ToolbarSpacePlan
     internal IReadOnlyList<ToolbarSpaceStep> Steps => _steps;
     internal IReadOnlyList<double> Needs => _needs;
 
-    internal static ToolbarSpacePlan Build(IReadOnlyList<ToolbarSpaceItem> items, double moreWidth, double itemGap, double groupGap)
+    internal static ToolbarSpacePlan Build(IReadOnlyList<ToolbarSpaceItem> items, double moreWidth, double itemGap, double groupGap,
+        bool showIconsBeforeLabels = false)
     {
         int[] offered = Enumerable.Range(0, items.Count).Where(i => items[i].Mode != ToolbarSpaceMode.Unavailable).ToArray();
         int[] candidates = offered.Where(i => items[i].Mode != ToolbarSpaceMode.Menu)
@@ -65,12 +66,15 @@ internal sealed class ToolbarSpacePlan
         foreach (int i in core) Show(i);
         int coreShowCount = steps.Count;
         foreach (int i in core)
-            if (CanLabel(items[i])) Label(i);
+            if (CanLabel(items[i]) && (!showIconsBeforeLabels || items[i].Label == ToolbarItemLabel.Text)) Label(i);
         foreach (int i in candidates)
         {
             Show(i);
             if (items[i].Label == ToolbarItemLabel.Text && CanLabel(items[i])) Label(i);
         }
+        if (showIconsBeforeLabels)
+            foreach (int i in core)
+                if (CanLabel(items[i])) Label(i);
         foreach (int i in candidates.Where(i => items[i].LabelClass == ToolbarLabelClass.Secondary).OrderBy(i => items[i].LabelRank))
             if (CanLabel(items[i])) Label(i);
         foreach (int i in candidates)

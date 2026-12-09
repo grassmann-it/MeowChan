@@ -110,11 +110,17 @@ internal static class ReaderThreadMenuChecks
                     Require(Item(command).IsEnabled, command + " is disabled although it needs no watch.");
 
                 Require(!Items().Any(item => Equals(AutomationProperties.GetAutomationId(item), BookmarkManager)),
-                    "Post bookmarks belong to the Reader toolbar.");
+                    "Post bookmarks belong under the Reader toolbar's More.");
+                ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
+                Require(bar.IsInOverflow(page.PostBookmarksButton), "Post bookmarks must stay under More.");
+                bar.More!.IsChecked = true;
+                await SmokeDispatcher.SettleAsync();
+                Require(page.PostBookmarksButton.IsEffectivelyVisible, "More did not show Post bookmarks.");
                 calls.Clear();
                 SmokeActionClick.Execute(page.PostBookmarksButton);
+                bar.More.IsChecked = false;
                 Require(calls.SequenceEqual(new[] { "bookmarks" }),
-                    "The Reader bookmark button did not activate exactly once without a watch.");
+                    "Post bookmarks did not activate exactly once from More without a watch.");
 
                 watched = true;
                 Require(Items().All(item =>

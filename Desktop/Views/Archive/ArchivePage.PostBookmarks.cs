@@ -63,7 +63,7 @@ public partial class ArchivePage
         {
             if (_readerBookmarkPanel.IsVisible) CloseReaderBookmarks(restoreFocus: true);
             else if (!IsFilenameSearchOpen) OpenPostBookmarks?.Invoke();
-        }, () => !_ended && !IsFilenameSearchOpen && _available && OpenPostBookmarks != null, iconOnly: true);
+        }, () => !_ended && !IsFilenameSearchOpen && _available && OpenPostBookmarks != null, iconWithLabel: true);
         _postBookmarksButton.Name = "ArchivePostBookmarks";
         RefreshPostBookmarksButton();
         ArchiveContentTabs.SelectionChanged += (_, e) =>
@@ -78,7 +78,9 @@ public partial class ArchivePage
         };
         AutomationProperties.SetAutomationId(_postBookmarksButton, _postBookmarksButton.Name);
         ActionToolBar.SetGroup(_postBookmarksButton, 2);
-        Ursa.Controls.ToolBar.SetOverflowMode(_postBookmarksButton, Ursa.Controls.OverflowMode.Never);
+        // Keep the bookmark manager under More even when it is the only entry.
+        Ursa.Controls.ToolBar.SetOverflowMode(_postBookmarksButton, Ursa.Controls.OverflowMode.Always);
+        _postBookmarksButton.SetValue(ActionToolBar.KeepInOverflowProperty, true);
         ReaderToolbar.Items.Insert(ReaderToolbar.Items.IndexOf(ReaderTagsOpen) + 1, _postBookmarksButton);
         _readerBookmarkClose = new Button();
         _readerBookmarkClose.Click += (_, _) => CloseReaderBookmarks(restoreFocus: true);
@@ -226,7 +228,7 @@ public partial class ArchivePage
         _readerBookmarkNavigation?.Cancel();
         _readerBookmarkPanel.IsVisible = false;
         _readerBookmarkList.ItemsSource = null;
-        if (restoreFocus) _postBookmarksButton.Focus();
+        if (restoreFocus) ToolbarPopupAnchor(_postBookmarksButton, ReaderToolbar, ArchivePosts).Focus();
     }
 
     private void OnPostBookmarkContext(object? sender, ContextRequestedEventArgs e)
