@@ -21,9 +21,9 @@ internal sealed partial class PluginSession
     {
         _logger.Warning("--accept-bundled-plugins is active. Eligible bundled plugin changes will be accepted and persisted to the profile for this and future starts.");
         var verified = delivered.Select(proof => (proof.PluginId, proof.CandidateId, proof.ExecutionRevision)).ToHashSet();
+        HashSet<(string PluginId, string CandidateId, string ExecutionRevision)> accepted = [];
         PluginProfileSnapshot current = activated;
         long revision = activated.Revision;
-        bool saved = false;
         for (int round = 0; round < 2; round++)
         {
             long initialRevision = revision;
@@ -33,9 +33,13 @@ internal sealed partial class PluginSession
                 CheckPreviewRevision(repairs.ProfileRevision);
                 foreach (var row in repairs.Rows)
                 {
-                    if (!IsVerified(row.PluginId, row.NewCandidateId, row.NewExecutionRevision)) continue;
+                    if (VerifiedTarget(row.PluginId, row.NewCandidateId, row.NewExecutionRevision) is not { } target) continue;
+                    // A confirmed reselection can appear in the next repair preview as
+                    // a repair from the newly selected, pending build to itself.
+                    if (row.CanConfirm && row.OldCandidateId == target.CandidateId
+                        && row.OldExecutionRevision == target.ExecutionRevision && accepted.Contains(target)) continue;
                     BundledRepairPermissions? reauthorized = null;
-                    await SaveAsync(row.PluginId, async () =>
+                    await SaveAsync(target, async () =>
                     {
                         var outcome = await ConfirmBundledRepairAtStartupAsync(row, revision, token).ConfigureAwait(false);
                         reauthorized = outcome.Reauthorized;
@@ -49,9 +53,9 @@ internal sealed partial class PluginSession
                 CheckPreviewRevision(reselections.ProfileRevision);
                 foreach (var row in reselections.Rows)
                 {
-                    if (!row.CanConfirm || !IsVerified(row.PluginId, row.NewCandidateId, row.NewExecutionRevision)) continue;
+                    if (!row.CanConfirm || VerifiedTarget(row.PluginId, row.NewCandidateId, row.NewExecutionRevision) is not { } target) continue;
                     PluginReleaseSnapshot? priorPin = current.Plugins.FirstOrDefault(plugin => plugin.PluginId == row.PluginId)?.Pinned;
-                    await SaveAsync(row.PluginId, async () =>
+                    await SaveAsync(target, async () =>
                         await ProfileStore.ConfirmBundledReselectionAsync(row, revision, token).ConfigureAwait(false),
                         result =>
                         {
@@ -82,7 +86,7 @@ internal sealed partial class PluginSession
             }
         }
 
-        if (!saved) return activated;
+        if (accepted.Count == 0) return activated;
         for (int attempt = 0; attempt < 2; attempt++)
         {
             try
@@ -100,28 +104,33 @@ internal sealed partial class PluginSession
         }
         return activated;
 
-        bool IsVerified(string pluginId, string? candidateId, string? build) =>
-            candidateId is not null && build is not null && verified.Contains((pluginId, candidateId, build));
+        (string PluginId, string CandidateId, string ExecutionRevision)? VerifiedTarget(string pluginId, string? candidateId, string? build)
+        {
+            if (candidateId is null || build is null) return null;
+            var target = (pluginId, candidateId, build);
+            return verified.Contains(target) ? target : null;
+        }
 
         void CheckPreviewRevision(long actual)
         {
             if (actual != revision) throw new PluginProfileConflictException(revision, actual);
         }
 
-        async Task SaveAsync(string pluginId, Func<Task<PluginProfileSnapshot?>> confirm, Action<PluginProfileSnapshot> onSaved)
+        async Task SaveAsync((string PluginId, string CandidateId, string ExecutionRevision) target,
+            Func<Task<PluginProfileSnapshot?>> confirm, Action<PluginProfileSnapshot> onSaved)
         {
             try
             {
                 if (await confirm().ConfigureAwait(false) is not { } result) return;
                 current = result;
                 revision = result.Revision;
-                saved = true;
+                accepted.Add(target);
                 onSaved(result);
             }
             catch (Exception error) when (error is not PluginProfileConflictException &&
                 error is InvalidOperationException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
-                _logger.Warning(error, "Could not accept the bundled plugin {PluginId} at startup.", pluginId);
+                _logger.Warning(error, "Could not accept the bundled plugin {PluginId} at startup.", target.PluginId);
             }
         }
     }

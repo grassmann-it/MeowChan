@@ -29,6 +29,7 @@ public partial class SourcesPage
 
     private void RenderSourceOverview()
     {
+        SynchronizeSourceActionReadiness();
         var panel = this.FindControl<Border>("SourceOverviewPanel")!;
         var noMatches = this.FindControl<TextBlock>("SourcesListNoMatches")!;
         bool showingDetails = this.FindControl<Border>("SourceDetailsPanel")!.IsVisible || SourcePluginManagement.ShowingSourcePluginDetails;

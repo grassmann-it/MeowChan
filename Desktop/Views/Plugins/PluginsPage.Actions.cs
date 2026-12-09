@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -18,6 +19,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginSdk;
 using Ursa.Controls;
 
@@ -288,19 +290,16 @@ public partial class PluginsPage
             case "plugins.disable":
                 // The captured command is the intent. Never invert a later mutable Enabled value.
                 bool enabled = action.CommandId == "plugins.enable";
-                await CommandAsync((services, _, token) => services.SetPluginEnabledAsync(
+                await ExecuteCommandAsync((services, _, token) => services.SetPluginEnabledAsync(
                     action.Target.PluginId!, enabled, action.Target.ProfileRevision, token));
-                RestorePluginActionFocus(action, origin);
                 break;
             case "plugins.select-candidate":
-                await CommandAsync((services, _, token) => services.ProfileStore.SelectCandidateAsync(
+                await ExecuteCommandAsync((services, _, token) => services.ProfileStore.SelectCandidateAsync(
                     action.Target.PluginId!, action.Target.CandidateId!, action.Target.ProfileRevision, token));
-                RestorePluginActionFocus(action, origin);
                 break;
             case "plugins.rollback":
-                await CommandAsync((services, _, token) => services.ProfileStore.SelectRollbackAsync(
+                await ExecuteCommandAsync((services, _, token) => services.ProfileStore.SelectRollbackAsync(
                     action.Target.PluginId!, action.Target.ProfileRevision, token));
-                RestorePluginActionFocus(action, origin);
                 break;
             case "plugins.details": Select(action.Target.Key); FocusPluginHeading(); break;
             case "plugins.copyPluginId":
@@ -326,6 +325,12 @@ public partial class PluginsPage
                 string? sourceId = action.SourceId ?? (sources.Count == 1 ? sources[0].SourceId : null);
                 if (sourceId != null) OpenSourceWatches?.Invoke(sourceId);
                 break;
+        }
+
+        async Task ExecuteCommandAsync(Func<PluginManagementServices, long, CancellationToken, Task<PluginProfileSnapshot>> command)
+        {
+            if (await CommandAsync(command) is { } generation)
+                RestorePluginMenuFocus(action.Target.Key, origin, action.ListContext, generation);
         }
     }
 
@@ -635,12 +640,13 @@ public partial class PluginsPage
     private void RestorePluginActionFocus(PluginActionInvocation action, Control origin)
         => RestorePluginMenuFocus(action.Target.Key, origin, action.ListContext);
 
-    private void RestorePluginMenuFocus(string? key, Control origin, ListActionContext? listContext = null)
+    private void RestorePluginMenuFocus(string? key, Control origin, ListActionContext? listContext = null, long? generation = null)
     {
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(origin);
         Dispatcher.UIThread.Post(() =>
         {
             if (_ended || !IsEffectivelyVisible || IsDiscardConfirmationOpen || PluginActionMenu is { IsOpen: true }) return;
+            if (generation is { } current && current != _operationGeneration) return;
             // Light-dismiss passes the press to the next button. Moving focus before release cancels its click.
             if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button { IsPressed: true }) return;
             if (listContext is { List: var list, RowId: var id })

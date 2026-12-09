@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -107,7 +106,20 @@ public sealed class PluginPageUxGapsTests
             Assert.Equal(PluginContentPresentation.DescribePending(PluginPendingKind.Configuration), title.Text);
             Assert.DoesNotContain("workspace-status-success", title.Classes);
             Assert.DoesNotContain("workspace-error", title.Classes);
-            Assert.DoesNotContain("plugin-status-error", page.FindControl<Border>("PluginStatusCard")!.Classes);
+            Border card = page.FindControl<Border>("PluginStatusCard")!;
+            Assert.DoesNotContain("plugin-status-error", card.Classes);
+            TextBlock pendingHint = page.FindControl<TextBlock>("PluginLifecycleNext")!;
+            Assert.True(pendingHint.IsVisible);
+            Assert.Equal(Texts.T("plugins.step.next.saved"), pendingHint.Text);
+
+            // With the chips collapsed, the pending hint ends at the card's bottom inset.
+            Assert.False(page.FindControl<WrapPanel>("PluginStepChips")!.IsVisible);
+            card.Measure(new Size(460, 500));
+            card.Arrange(new Rect(card.DesiredSize));
+            Assert.True(pendingHint.Bounds.Height > 0);
+            double hintBottom = pendingHint.TranslatePoint(new Point(0, pendingHint.Bounds.Height), card)!.Value.Y;
+            double bottomInset = card.Bounds.Height - hintBottom;
+            Assert.Equal(card.Padding.Bottom + card.BorderThickness.Bottom, bottomInset, precision: 0);
 
             // Duplicate sdk-mismatch / generic problemHint lines are suppressed when already shown in PluginAttention.
             PluginCatalogEntry broken = Entry("cand-b", active,
@@ -116,13 +128,6 @@ public sealed class PluginPageUxGapsTests
             string filtered = PluginsPage.FilterStatusHint(brokenView, "Build failed.", Texts.T("plugins.step.next.fix"));
             Assert.DoesNotContain(Texts.T("plugins.problemHint"), filtered, StringComparison.Ordinal);
             Assert.Contains(Texts.T("plugins.activeVersionHint", "1.0.0"), filtered, StringComparison.Ordinal);
-
-            // The outer Grid inside PluginStatusCard has no RowSpacing that would add ghost padding above hidden PluginStepChips.
-            XDocument markup = XDocument.Parse(File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.axaml")));
-            XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-            XElement card = Assert.Single(markup.Descendants(), e => (string?)e.Attribute(x + "Name") == "PluginStatusCard");
-            XElement grid = Assert.Single(card.Elements());
-            Assert.Null(grid.Attribute("RowSpacing"));
         }
         finally { Texts.SetLanguage(previous); }
     });
@@ -209,15 +214,15 @@ public sealed class PluginPageUxGapsTests
             Assert.DoesNotContain(Texts.T("plugins.candidate.selected"), olderName, StringComparison.Ordinal);
             Assert.DoesNotContain(Texts.T("plugins.fileShown"), olderName, StringComparison.Ordinal);
 
-            // Fixed 16-dip icon column aligns every build row cleanly.
-            foreach (Button choice in topButtons.Concat(olderButtons))
-            {
-                Grid row = Assert.IsType<Grid>(choice.Content);
-                Assert.Equal(16, row.ColumnDefinitions[0].Width.Value);
-            }
+            // Build labels reserve the same inset even when a row has no icon.
+            olderExpander.IsExpanded = true;
+            Layout(window);
+            double firstInset = LabelInset(topButtons[0]);
+            Assert.True(firstInset > 0);
+            foreach (Button choice in topButtons.Skip(1).Concat(olderButtons))
+                Assert.Equal(firstInset, LabelInset(choice), precision: 0);
 
             // Re-opening after closing detail starts collapsed again.
-            olderExpander.IsExpanded = true;
             page.SetFilter(SourcesPluginsFilter.AllPlugins);
             page.Select(current.CandidateId);
             Assert.False(olderExpander.IsExpanded);
@@ -232,6 +237,14 @@ public sealed class PluginPageUxGapsTests
             Assert.EndsWith(" · " + Texts.T("plugins.fileShown"), AutomationProperties.GetName(shownOlder), StringComparison.Ordinal);
             TextBlock shownOlderLabel = Assert.IsType<Grid>(shownOlder.Content).Children.OfType<TextBlock>().Single();
             Assert.Equal(FontWeight.SemiBold, shownOlderLabel.FontWeight);
+
+            static double LabelInset(Button button)
+            {
+                Assert.True(button.IsEffectivelyVisible);
+                var label = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>());
+                Assert.True(label.Bounds.Width > 0);
+                return label.TranslatePoint(default, button)!.Value.X;
+            }
         }
         finally
         {
@@ -241,7 +254,7 @@ public sealed class PluginPageUxGapsTests
     });
 
     [Fact]
-    public void PrimaryActionsAppearOnlyWhenNeededInHeaderStatusCardAndDisabledBuilds() => OnUiAsync(async () =>
+    public void RepairAndBuildActionsStayReachableInTheMenuAndStatusCard() => OnUiAsync(async () =>
     {
         string previous = Texts.Language;
         Texts.SetLanguage("en");
@@ -276,15 +289,12 @@ public sealed class PluginPageUxGapsTests
             page.SetFilter(SourcesPluginsFilter.AllPlugins);
             await page.ActivateAsync();
 
-            Button headerRepair = page.FindControl<Button>("PluginsReviewRepairs")!;
             WrapPanel statusActions = page.FindControl<WrapPanel>("PluginStatusActions")!;
             Button selectCandidate = page.FindControl<Button>("PluginSelectCandidate")!;
             Button reviewRepair = page.FindControl<Button>("PluginReviewRepair")!;
             Button sdkButton = page.FindControl<Button>("PluginApproveSdkTransition")!;
 
-            // Healthy profile: header repair button stays reachable without primary emphasis.
             Assert.False(page.HasPendingBundledRepairs());
-            Assert.DoesNotContain("primary", headerRepair.Classes);
 
             // Healthy active build: zero primary buttons in status card; status action row collapses.
             page.Select(activeObs.CandidateId);
@@ -305,16 +315,28 @@ public sealed class PluginPageUxGapsTests
             Assert.False(sdkButton.IsVisible);
             Assert.True(statusActions.IsVisible);
 
-            // When a plugin needs repair review (e.g. sdk-mismatch), header repair lights up as primary and detail shows only Review.
+            // A mismatch leaves Review actionable in the detail card and the page menu.
             simulateSdkMismatch = true;
             await page.RefreshAsync();
             page.Select(activeObs.CandidateId);
+            Layout(window);
             Assert.True(page.HasPendingBundledRepairs());
-            Assert.Contains("primary", headerRepair.Classes);
-            Assert.True(reviewRepair.IsVisible);
+            Assert.True(reviewRepair.IsEffectivelyVisible);
+            Assert.True(reviewRepair.IsEffectivelyEnabled);
+            Assert.True(reviewRepair.Focus());
+            Assert.Equal(Texts.T("plugins.repair.review"), AutomationProperties.GetName(reviewRepair));
             Assert.False(selectCandidate.IsVisible);
             Assert.False(sdkButton.IsVisible);
             Assert.True(statusActions.IsVisible);
+            Button more = page.FindControl<Button>("PluginsMoreButton")!;
+            Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu = Assert.IsType<ContextMenu>(page.PluginSurfaceMenu);
+            Assert.True(menu.IsOpen);
+            MenuItem review = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "plugins.repair.review"));
+            Assert.True(review.IsEnabled);
+            Assert.True(review.Command!.CanExecute(review.CommandParameter));
+            menu.Close();
         }
         finally
         {
@@ -409,6 +431,7 @@ public sealed class PluginPageUxGapsTests
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<PluginProfileSnapshot> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool ignoreCancellation = false;
         PluginManagementServices services = new(store, new PassiveCompiler(), inventory, temp.Path,
             (_, _) => throw new InvalidOperationException("Passive UX test described a worker."),
             (_, _, _) => throw new InvalidOperationException("Passive UX test started a worker."),
@@ -417,7 +440,7 @@ public sealed class PluginPageUxGapsTests
             SetPluginEnabledAsync = async (_, _, _, token) =>
             {
                 started.TrySetResult();
-                try { return await gate.Task.WaitAsync(token); }
+                try { return await gate.Task.WaitAsync(ignoreCancellation ? CancellationToken.None : token); }
                 finally { exited.TrySetResult(); }
             }
         };
@@ -463,6 +486,7 @@ public sealed class PluginPageUxGapsTests
             started = new(TaskCreationOptions.RunContinuationsAsynchronously);
             exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
             gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ignoreCancellation = true;
             ListBoxItem itemAfterCancel = Assert.IsType<ListBoxItem>(pluginCards.Realized(row.Id));
             ToggleSwitch toggleAfterCancel = Assert.Single(itemAfterCancel.GetVisualDescendants().OfType<ToggleSwitch>());
             toggleAfterCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -470,6 +494,8 @@ public sealed class PluginPageUxGapsTests
             Assert.True(page.IsBusy);
 
             page.Attach(CreatePassiveServices(store, temp.Path, file));
+            Assert.False(page.IsBusy);
+            Assert.True(search.Focus());
             gate.TrySetResult(initial);
             await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Task.Yield();
@@ -479,6 +505,7 @@ public sealed class PluginPageUxGapsTests
 
             Assert.False(page.IsBusy);
             Assert.True(pluginCards.IsEnabled);
+            Assert.True(search.IsFocused);
         }
         finally
         {
@@ -488,11 +515,13 @@ public sealed class PluginPageUxGapsTests
     });
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void AbandonedListToggleRefreshDoesNotPublishCatalogOrError(bool deactivate, bool refreshFails) => OnUiAsync(async () =>
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    public void AbandonedListToggleRefreshCannotOverwriteItsSuccessor(bool deactivate, bool switchServices, bool refreshFails) => OnUiAsync(async () =>
     {
         TimeSpan deadline = TimeSpan.FromSeconds(5);
         using TempDirectory temp = new();
@@ -533,10 +562,22 @@ public sealed class PluginPageUxGapsTests
 
             if (deactivate)
                 page.Deactivate();
+            else if (switchServices)
+                page.Attach(CreatePassiveServices(store, temp.Path, file));
             else
                 page.FindControl<Button>("PluginCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             TextBox search = page.FindControl<TextBox>("PluginListSearch")!;
             Assert.True(search.Focus());
+
+            Assert.False(page.IsBusy);
+            Assert.True(cards.IsEnabled);
+            Assert.Equal(0, publications);
+            bool newEnabled = row.Enabled != true;
+            await store.SetEnabledAsync(PluginId, newEnabled, initial.Revision);
+            await page.RefreshAsync().WaitAsync(deadline);
+            Assert.False(toggle.IsCompleted);
+            Assert.Equal(1, publications);
+            Assert.Equal<bool?>(newEnabled, Assert.Single(cards.Matches).Enabled);
 
             inventory.Release.TrySetResult(refreshFails);
             await toggle.WaitAsync(deadline);
@@ -544,15 +585,12 @@ public sealed class PluginPageUxGapsTests
 
             Assert.False(page.IsBusy);
             Assert.True(cards.IsEnabled);
-            Assert.Equal(0, publications);
+            Assert.Equal(1, publications);
+            Assert.Equal<bool?>(newEnabled, Assert.Single(cards.Matches).Enabled);
             Assert.True(string.IsNullOrEmpty(page.FindControl<TextBlock>("PluginPageError")!.Text));
             Assert.True(search.IsFocused);
-            if (!deactivate)
+            if (!deactivate && !switchServices)
                 Assert.Equal(Texts.T("plugins.cancelled"), page.FindControl<TextBlock>("PluginTestStatus")!.Text);
-
-            // Saved work still invalidates the catalog; a new activation can publish normally.
-            await page.ActivateAsync().WaitAsync(deadline);
-            Assert.Equal(1, publications);
         }
         finally
         {
@@ -635,7 +673,8 @@ public sealed class PluginPageUxGapsTests
             if (Interlocked.Increment(ref _scans) == 2)
             {
                 Entered.TrySetResult();
-                if (await Release.Task.WaitAsync(cancellationToken)) throw new IOException("Controlled catalog read failure.");
+                // Force the stale dependency to finish even after the caller cancelled.
+                if (await Release.Task) throw new IOException("Controlled catalog read failure.");
             }
             return new([candidate], false, []);
         }
