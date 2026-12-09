@@ -125,21 +125,19 @@ internal sealed class BooruPlaybackTempDirectory : IDisposable
             if (!IsMediaName(mediaName) || (orphanCutoff is null ? pid != Environment.ProcessId : !HasExited(pid))) return;
 
             // The marker names the only payload. Keep directories with extra contents intact.
-            if (!ProfileDirectoryIdentity.Capture(directory).Matches(path)) return;
-            bool hasMedia = false;
-            foreach (string entry in Directory.EnumerateFileSystemEntries(path))
-            {
-                string entryName = Path.GetFileName(entry);
-                if (entryName == Marker) continue;
-                if (entryName != mediaName) return;
-                hasMedia = true;
-            }
+            bool onlyOwnedNames = OperatingSystem.IsWindows()
+                ? ProfileDirectoryIdentity.Capture(directory).Matches(path) && Directory.EnumerateFileSystemEntries(path)
+                    .Select(entry => Path.GetFileName(entry)).All(entry => entry == Marker || entry == mediaName)
+                : LegacyMediaPosixFile.HasOnlyEntries(directory, Marker, mediaName);
+            if (!onlyOwnedNames) return;
 
-            if (hasMedia)
+            try
             {
                 using FileStream media = RegularProfileFile.OpenReadRelative(directory, mediaName, allowRecall: false, forDelete: true);
                 RemoveFile(directory, mediaName, media);
             }
+            catch (FileNotFoundException) { } // A crash can precede creation of the payload.
+
             RemoveFile(directory, Marker, marker);
         }
 
