@@ -4,6 +4,7 @@
 Discovery (60s maximum) is inside the existing 1800s Desktop deadline. The
 portable offline runner owns Windows/POSIX process lifetime and a two-host queue.
 Historical LPT weights are advisory, not a promise that all timeouts fit a lane.
+Recovery planning derives a targeted filter from case IDs missing in the available TRX.
 """
 import argparse
 from collections import Counter
@@ -15,6 +16,7 @@ import platform
 import re
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 SPEC = importlib.util.spec_from_file_location('desktop_pure_planner', Path(__file__).with_name('run-macos-test-shards.py'))
 planner = importlib.util.module_from_spec(SPEC)
@@ -195,14 +197,131 @@ def coverage_scope(shard_count):
     return 'complete-four-lane-desktop' if shard_count == len(LANES) else 'complete-sharded-desktop'
 
 
+def recovery_display_names(diag, cases):
+    # xUnit supports exact DisplayName filtering when rows share a method. Use
+    # the discovery from the same cell and keep the case ID as the evidence key.
+    names = {}
+    marker = 'TestRequestSender.OnDiscoveryMessageReceived: Received message: '
+    with diag.open(encoding='utf-8-sig') as lines:
+        for line in lines:
+            if marker not in line:
+                continue
+            message = json.loads(line.split(marker, 1)[1])
+            if message['MessageType'] == 'TestDiscovery.TestFound':
+                tests = message['Payload']
+            elif message['MessageType'] == 'TestDiscovery.Completed':
+                tests = message['Payload'].get('LastDiscoveredTests') or []
+            else:
+                continue
+            for test in tests:
+                identity = test['Id']
+                if identity in cases:
+                    require(identity not in names and test['FullyQualifiedName'] == cases[identity],
+                            f'Inconsistent discovery for {identity}')
+                    names[identity] = test['DisplayName']
+    require(names.keys() == cases.keys(), 'Missing discovery display names for a partially covered method')
+    return names
+
+
+def write_recovery_settings(settings, expected, missing, discovery):
+    remaining = Counter(missing.values())
+    totals = Counter(expected.values())
+    partial = {method for method, count in remaining.items() if count < totals[method]}
+    clauses = ['FullyQualifiedName=' + method for method in sorted(remaining.keys() - partial)]
+    if partial:
+        shared = {identity: method for identity, method in expected.items() if method in partial}
+        names = recovery_display_names(discovery, shared)
+        counts = Counter((method, names[identity].casefold()) for identity, method in shared.items())
+        for identity, method in sorted(missing.items()):
+            if method not in partial:
+                continue
+            name = names[identity]
+            require(name and name == name.strip() and counts[method, name.casefold()] == 1,
+                    f'Cannot select discovery case {identity} of {method} by an unambiguous display name')
+            escaped = re.sub(r'([\\()&|=!~])', r'\\\1', name)
+            clauses.append(f'(FullyQualifiedName={method}&DisplayName={escaped})')
+    require(clauses, 'Refusing an empty recovery filter')
+    root = ET.Element('RunSettings')
+    config = ET.SubElement(root, 'RunConfiguration')
+    ET.SubElement(config, 'MaxCpuCount').text = '1'
+    ET.SubElement(config, 'TestCaseFilter').text = '|'.join(clauses)
+    ET.SubElement(ET.SubElement(root, 'xUnit'), 'MaxParallelThreads').text = '2'
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    with settings.open('xb') as stream:
+        ET.ElementTree(root).write(stream, encoding='utf-8', xml_declaration=True)
+
+
+def plan_recovery(manifest_path, source, trx_paths, settings=None):
+    """Plan coverage recovery from one cell, including TRX from failed processes."""
+    require(re.fullmatch('[0-9a-f]{40}', source), 'Expected full source commit')
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    require(manifest['schema'] == 1 and manifest['source'] == source, 'Wrong Desktop recovery source/schema')
+    inventory = planner.validate_inventory(manifest['inventory'])
+    require(planner.digest(inventory) == manifest['inventory_sha256'], 'Inventory digest mismatch')
+    assigned = set(manifest['assigned'])
+    expected = {case['id']: case['method'] for case in inventory if case['method'] in assigned}
+    require(assigned and set(expected.values()) == assigned, 'Invalid Desktop assignment')
+
+    seen = set()
+    evidence = []
+    for path in trx_paths:
+        trx = ET.parse(path)
+        methods = {}
+        for definition in trx.findall('./{*}TestDefinitions/{*}UnitTest'):
+            identity = definition.get('id')
+            method = definition.find('./{*}TestMethod')
+            require(identity not in methods and method is not None, f'Invalid TRX test definition in {path}')
+            methods[identity] = method.get('className', '') + '.' + method.get('name', '')
+        outcomes = Counter()
+        for result in trx.findall('./{*}Results/{*}UnitTestResult'):
+            identity, outcome = result.get('testId'), result.get('outcome')
+            require(identity in expected and methods.get(identity) == expected[identity],
+                    f'Unexpected case {identity} in {path}')
+            if outcome == 'NotExecuted':
+                require(result.findtext('./{*}Output/{*}ErrorInfo/{*}Message', '').strip(),
+                        f'Missing skip reason for {identity} in {path}')
+            if outcome in ('Passed', 'Failed', 'NotExecuted'):
+                seen.add(identity)
+                outcomes[outcome] += 1
+        evidence.append(dict(path=str(path), outcomes=dict(outcomes)))
+
+    missing = {identity: method for identity, method in expected.items() if identity not in seen}
+    if settings is not None and missing:
+        discovery = manifest_path.parent / 'discovery' / Path(PROJECT).stem / 'vstest-diag.log'
+        write_recovery_settings(settings, expected, missing, discovery)
+    return dict(source=source, lane=manifest['lane'], expected_cases=len(expected), observed_cases=len(seen),
+                coverage_complete=not missing, missing=missing, evidence=evidence,
+                runsettings=str(settings) if settings is not None and missing else None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', type=Path, required=True)
-    parser.add_argument('--platform', action='append', required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--input', type=Path)
+    mode.add_argument('--recovery-manifest', type=Path, help='Plan only the cases still missing from this Desktop cell')
+    parser.add_argument('--platform', action='append')
     parser.add_argument('--source', required=True)
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--shard-count', type=int, default=len(LANES))
+    parser.add_argument('--trx', type=Path, action='append', default=[], help='TRX evidence from the cell or its recovery attempts')
+    parser.add_argument('--runsettings', type=Path, help='Write a filter for missing cases, if any')
     args = parser.parse_args()
+    if args.recovery_manifest:
+        if args.platform:
+            parser.error('--platform applies to aggregation only')
+        if args.report.exists() or (args.runsettings and args.runsettings.exists()):
+            parser.error('Recovery output must use fresh paths')
+        if args.runsettings and args.runsettings.resolve() == args.report.resolve():
+            parser.error('The runsettings and report need distinct paths')
+        try:
+            report = plan_recovery(args.recovery_manifest, args.source, args.trx, args.runsettings)
+        except (OSError, ValueError, KeyError, ET.ParseError) as exc:
+            write_json(args.report, dict(source=args.source, coverage_complete=False, error=str(exc)))
+            return 1
+        write_json(args.report, report)
+        return 0
+    if not args.platform or args.trx or args.runsettings:
+        parser.error('Aggregation requires --platform. Recovery options require --recovery-manifest')
     try:
         report = aggregate(args.input, args.platform, args.source, args.shard_count)
     except Exception as exc:

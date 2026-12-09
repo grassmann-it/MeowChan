@@ -114,6 +114,27 @@ public sealed class BooruComponentDispatcherTests
     }
 
     [Fact]
+    public void DeadlineStopsDrainingAtTheActivePhaseAndShutsDownTheOwner()
+    {
+        bool laterJobRan = false;
+        bool shutDown = false;
+        TimeoutException failure = Assert.Throws<TimeoutException>(() => BooruComponentDispatcher.Run(() =>
+        {
+            Dispatcher owner = Dispatcher.UIThread;
+            owner.ShutdownFinished += (_, _) => shutDown = true;
+            CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+            owner.Post(() => Assert.True(deadline.WaitHandle.WaitOne(TimeSpan.FromSeconds(5))), DispatcherPriority.Render);
+            owner.Post(() => laterJobRan = true, DispatcherPriority.Background);
+            BooruComponentDispatcher.Checkpoint("laying out the busy fixture");
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Background);
+        }, timeout: TimeSpan.FromSeconds(1)));
+
+        Assert.Contains("last phase: laying out the busy fixture", failure.Message);
+        Assert.False(laterJobRan);
+        Assert.True(shutDown);
+    }
+
+    [Fact]
     public void WorkbenchModelNotificationsRenderOnTheViewsDispatcher() => BooruComponentDispatcher.Run(() =>
     {
         // Setting a styled property forces the splitter's type initializer before the Booru docks are present.
