@@ -60,6 +60,7 @@ public partial class MainWindow
             _downloadsDetailsAtBottom = bottom;
             bool hadFocus = WorkspaceInspector.IsKeyboardFocusWithin;
             SetInspectorSplitPaused(true);
+            StopInspectorMediaStage();
             InspectorMediaSettings.Flyout?.Hide();
             InspectorMoreActions.Flyout?.Hide();
             _downloadsWatcherDetailsMenu?.Close();
@@ -137,6 +138,7 @@ public partial class MainWindow
                 DownloadsWatcherInspector.IsVisible = DownloadsWatcherResultsBody.IsVisible = false;
             }
             UpdateInspectorPreviewVisibility();
+            if (bar && !IsDownloadsWatcherTab && _inspectorMediaEntries.Length > 0) ApplyInspectorMediaEntries();
             if (IsDownloadsWatcherTab) _workspaceRefresh?.Request();
         }
 

@@ -31,10 +31,10 @@ internal sealed partial class GalleryVideoPlayer
 
     private static void Detach(Control control) => (control.Parent as Panel)?.Children.Remove(control);
 
-    internal void FitInlineFrame()
+    internal void FitInlineFrame(bool crop = true)
     {
         _video.MinHeight = _softwareVideo.MinHeight = 0;
-        _softwareVideo.Stretch = Stretch.UniformToFill;
+        _softwareVideo.Stretch = crop ? Stretch.UniformToFill : Stretch.Uniform;
     }
 
     /// <summary>

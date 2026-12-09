@@ -372,9 +372,10 @@ internal sealed class ItemStepper : NavStepper
         return _reserve.DesiredSize.Width;
     }
 
-    internal void Present(int index, int count, string description, bool marked, bool more = false)
+    internal void Present(int index, int count, string description, bool marked, bool more = false, bool spaced = false)
     {
-        _value.Text = FormattableString.CurrentCulture($"{index}/{count}") + (more ? "+" : string.Empty);
+        _value.Text = (spaced ? FormattableString.CurrentCulture($"{index} / {count}")
+            : FormattableString.CurrentCulture($"{index}/{count}")) + (more ? "+" : string.Empty);
         _value.Classes.Set("nav-stepper-marked", marked);
         PresentPosition(description);
         AutomationProperties.SetName(_value, description);

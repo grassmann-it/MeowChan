@@ -854,42 +854,138 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task TruncatedMediaGridOffersTheFullGalleryAndFollowsTheTileLimit() => RunAsync(async (window, downloads, _) =>
+    public Task MediaTabCountsEveryTileInTheGridAndStrip() => RunAsync(async (window, downloads, _) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
         TextBlock notice = downloads.Find<TextBlock>("InspectorMediaNotice");
-        Button open = downloads.Find<Button>("InspectorMediaOpenGallery");
-        Config config = downloads.WindowField<Config>("_config");
-        await UntilAsync(downloads, () => media.ItemCount == 7, "the seven media tiles");
+        ToggleButton toggle = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
+        TabItem tab = downloads.Find<TabItem>("InspectorMediaTab");
+        await UntilAsync(downloads, () => media.ItemCount == 7 && window.InspectorMediaStage?.IsEffectivelyVisible == true,
+            "all seven saved attachments in the stage strip");
+        Assert.Equal(Texts.T("detail.mediaCount", "7"), AutomationProperties.GetName(tab));
         Assert.False(notice.IsEffectivelyVisible);
-        Assert.False(open.IsEffectivelyVisible);
 
-        config.InspectorTileCount = 6;
-        downloads.CallWindow("RefreshWorkspaceInspector");
-        await UntilAsync(downloads, () => media.ItemCount == 6 && open.IsEffectivelyVisible, "the truncated grid and gallery link");
-        Assert.True(notice.IsEffectivelyVisible);
-        Assert.Equal("Showing the first 6 of 7.", notice.Text);
-        Assert.Equal("See all in the gallery", AutomationProperties.GetName(open));
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(downloads, () => toggle.IsChecked == false && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
+            "the full media grid");
+        Assert.Equal(7, media.ItemCount);
+        Assert.Equal(Texts.T("detail.mediaCount", "7"), AutomationProperties.GetName(tab));
 
-        Assert.True(open.Focus());
-        Press(window, Key.Enter);
-        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
-        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: not null },
-            "the gallery opened from the notice");
-        Assert.Equal(7, downloads.WindowField<List<GalleryEntry>>("_galleryEntries").Count);
-
-        Press(window, Key.Escape);
-        await UntilAsync(downloads, () => !gallery.IsVisible, "the closed gallery");
         downloads.Select(window.VisibleThreads.Single(row => row.Snapshot.Id.Thread == "44").WatchId);
         await UntilAsync(downloads, () => notice.IsEffectivelyVisible && notice.Text == "No saved media to preview.",
             "the empty media notice on the second thread");
-        Assert.False(open.IsEffectivelyVisible);
+        Assert.Equal(0, media.ItemCount);
+        Assert.Equal(Texts.T("detail.mediaCount", "0"), AutomationProperties.GetName(tab));
     }, extraMedia: true, twoThreads: true, configure: config =>
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
-        config.InspectorTileCount = 7;
+        config.InspectorTileCount = 6;
+    });
+
+    [Fact]
+    public Task MediaLayoutTogglePersistsSeparatelyForRightAndBottom() => RunAsync(async (window, downloads, _) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        ToggleButton toggle = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
+        await UntilAsync(downloads, () => toggle.IsChecked == true && toggle.IsEnabled, "default stage on the right");
+        Assert.True(toggle.Focus());
+        Press(window, Key.Space);
+        string profile = window.SessionHost.ProfileDirectory;
+        await UntilAsync(downloads, () => toggle.IsChecked == false && Config.LoadConfig(profile).InspectorPreferGridRight,
+            "the persisted right-side grid");
+        Assert.False(Config.LoadConfig(profile).InspectorPreferGridBottom);
+
+        await window.SessionHost.SaveViewPreferencesAsync(config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        });
+        downloads.CallWindow("UpdateWorkspaceLayout");
+        await UntilAsync(downloads, () => toggle.IsChecked == true && toggle.IsEnabled
+            && window.InspectorMediaStage?.IsEffectivelyVisible == true, "the default stage in the bottom dock");
+        Assert.True(toggle.Focus());
+        Press(window, Key.Space);
+        await UntilAsync(downloads, () => toggle.IsChecked == false && Config.LoadConfig(profile).InspectorPreferGridBottom,
+            "the persisted grid in the bottom dock");
+        await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+        downloads.CallWindow("UpdateWorkspaceLayout");
+        await UntilAsync(downloads, () => toggle.IsEffectivelyVisible && toggle.IsEnabled && toggle.IsChecked == false,
+            "the remembered grid on the right");
+    }, configure: config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+
+    [Fact]
+    public Task MediaStageClickSelectsAndArrowsAndEnterOpenTheSameGalleryPosition() => RunAsync(async (window, downloads, _) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true
+            && media.ContainerFromIndex(1) is ListBoxItem, "the stage and second filmstrip tile");
+        ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(1));
+        void Tap(ListBoxItem item, RoutedEvent<TappedEventArgs> gesture) => item.RaiseEvent(new TappedEventArgs(gesture,
+            new PointerEventArgs(InputElement.PointerReleasedEvent, item, pointer, item, default, 0,
+                PointerPointProperties.None, KeyModifiers.None)));
+        Tap(tile, InputElement.TappedEvent);
+        Assert.Equal(1, media.SelectedIndex);
+        Assert.False(gallery.IsVisible);
+        Assert.True(stage.Focus());
+        Press(window, Key.Right);
+        Assert.Equal(2, media.SelectedIndex);
+        Assert.Contains(downloads.Find<Grid>("InspectorMediaStageHost").GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Name == "InspectorMediaPositionValue" && text.Text == "3 / 6");
+
+        GalleryEntry expected = Assert.IsType<GalleryEntry>(media.SelectedItem);
+        Press(window, Key.Enter);
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
+            "the gallery at the staged attachment");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && stage.IsEffectivelyVisible && media.SelectedIndex == 2,
+            "the preserved stage selection after closing the gallery");
+        var doubleClicked = Assert.IsType<GalleryEntry>(media.Items[1]);
+        await UntilAsync(downloads, () => media.ContainerFromIndex(1) is ListBoxItem, "the second tile after gallery return");
+        Tap(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(1)), InputElement.DoubleTappedEvent);
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == doubleClicked.EntryKey,
+            "the gallery at the double-clicked tile");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && stage.IsEffectivelyVisible && stage.Shown != null,
+            "the image at the double-clicked position after closing the gallery");
+        Point picture = stage.Frame.TranslatePoint(new Rect(stage.Frame.Bounds.Size).Center, window)!.Value;
+        window.MouseDown(picture, MouseButton.Left);
+        window.MouseUp(picture, MouseButton.Left);
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == doubleClicked.EntryKey,
+            "the gallery at the clicked stage picture");
+    }, configure: config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+
+    [Fact]
+    public Task MediaStageAutoplaysTheSavedVideoMutedWithoutTransport() => RunAsync(async (window, downloads, _) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true && media.ItemCount == 6, "the stage");
+        media.SelectedItem = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Kind == SavedMediaKind.Video);
+        await UntilAsync(downloads, () => window.InspectorMediaStageVideo?.Player is { Muted: true }, "muted inline video startup");
+        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(window.InspectorMediaStageVideo);
+        Assert.True(slot.IsSilentPreview);
+        Assert.False(slot.Activator.IsEffectivelyVisible);
+        Assert.False(slot.Below.IsEffectivelyVisible);
+        Assert.False(slot.Player!.TransportControl.IsEffectivelyVisible);
+        await slot.ExecuteAsync(ReaderVideoAction.Mute);
+        Assert.True(slot.Player.Muted);
+        Assert.Null(window.InspectorSplitVideo.Player);
+        downloads.SelectInspectorTab("InspectorPostTab");
+        await UntilAsync(downloads, () => slot.Player == null, "release on leaving Media");
+    }, videoOnNewestPost: true, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.VideoStartMuted = false;
+        config.ReaderSidebarVideoStartMuted = false;
     });
 
     [Fact]
@@ -934,7 +1030,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task CompactBottomMediaUsesOneHorizontalRowAndKeepsSettingsBesideTheTabs() =>
+    public Task CompactBottomMediaFallsBackToTheFullGridAndKeepsSettingsBesideTheTabs() =>
         RunAsync(async (window, downloads, _) =>
         {
             window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
@@ -943,16 +1039,24 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(800, window.ClientSize.Width, 0);
             Assert.InRange(downloads.Find<Grid>("InspectorPreviewSlot").Bounds.Height, 1, 119);
             InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
-            await UntilAsync(downloads, () => media.ItemCount == 6 && media.GetRealizedContainers().Count() == 6, "the compact filmstrip");
-            var filmstrip = Assert.Single(media.GetVisualDescendants().OfType<VirtualizingStackPanel>());
-            Assert.Equal(Avalonia.Layout.Orientation.Horizontal, filmstrip.Orientation);
-            Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(media));
-            Assert.All(media.GetRealizedContainers(), item => Assert.Equal(0, item.Bounds.Y, 1));
+            await UntilAsync(downloads, () => media.ItemCount == 7 && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
+                "all seven tiles in the compact grid");
+            ToggleButton layout = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
+            Assert.True(layout.IsEffectivelyVisible);
+            Assert.False(layout.IsEnabled);
+            Assert.NotNull(ToolTip.GetTip(layout));
+            Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetHorizontalScrollBarVisibility(media));
             Assert.False(downloads.Find<TextBlock>("InspectorMediaNotice").IsEffectivelyVisible);
-            Assert.False(downloads.Find<Button>("InspectorMediaOpenGallery").IsEffectivelyVisible);
             Button settings = downloads.Find<Button>("InspectorMediaSettings");
             Assert.True(settings.IsEffectivelyVisible);
             Assert.True(downloads.Find<Border>("InspectorPreviewHeader").IsVisualAncestorOf(settings));
+            media.SelectedIndex = 6;
+            Button collapse = downloads.Find<Button>("DownloadsDetailsCollapse");
+            collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => !media.IsEffectivelyVisible && media.ItemCount == 6, "the capped collapsed bar");
+            collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => media.IsEffectivelyVisible && media.ItemCount == 7 && media.SelectedIndex == 6,
+                "the full compact grid and its restored selection");
         }, extraMedia: true, configure: config =>
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;

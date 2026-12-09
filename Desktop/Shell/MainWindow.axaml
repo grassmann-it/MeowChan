@@ -803,7 +803,7 @@
                         <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0"
                                 Background="{DynamicResource Workspace.Raised}"
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
-                            <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto" MinHeight="{DynamicResource Workspace.Size.Control}">
+                            <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto,Auto" MinHeight="{DynamicResource Workspace.Size.Control}">
                                 <!-- Equal segments: every visible tab gets the same share of the row. -->
                                 <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
                                             HorizontalAlignment="Stretch" SelectedIndex="0">
@@ -841,12 +841,26 @@
                                         <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorPostTabLabel" TextAlignment="Center" /></TabItem.Header>
                                     </TabItem>
                                     <TabItem x:Name="InspectorMediaTab">
-                                        <TabItem.Header><controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" TextAlignment="Center" /></TabItem.Header>
+                                        <TabItem.Header>
+                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="2">
+                                                <controls:TrimTipTextBlock x:Name="InspectorMediaTabLabel" TextAlignment="Center" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="InspectorMediaTabCount" Grid.Column="1" Classes="tnum" IsVisible="False"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                            </Grid>
+                                        </TabItem.Header>
                                     </TabItem>
                                 </TabControl>
                                 <Panel x:Name="InspectorTabStatistics" Grid.Column="1" Margin="8,0" />
                                 <Panel x:Name="InspectorTabProblemActions" Grid.Column="2" />
-                                <Button x:Name="InspectorMediaSettings" Grid.Column="3" Classes="ghost icon-square" VerticalAlignment="Top"
+                                <ToggleButton x:Name="InspectorMediaLayoutToggle" Grid.Column="3" Classes="subtle"
+                                              Padding="4,0" Margin="2,0" IsVisible="False"
+                                              AutomationProperties.AutomationId="InspectorMediaLayoutToggle" Click="OnInspectorMediaLayoutClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <controls:IconGlyph x:Name="InspectorMediaLayoutIcon" SlotSize="14" AutomationProperties.AccessibilityView="Raw" />
+                                        <TextBlock x:Name="InspectorMediaLayoutLabel" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </ToggleButton>
+                                <Button x:Name="InspectorMediaSettings" Grid.Column="4" Classes="ghost icon-square" VerticalAlignment="Top"
                                         Width="{DynamicResource Workspace.Size.IconFlyout}" Margin="2,0,4,0">
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
@@ -883,6 +897,10 @@
                                                         <desktop:SettingsNumberInput x:Name="InspectorPostCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostCountLabel}" />
                                                         <TextBlock x:Name="InspectorTileCountLabel" Classes="localized workspace-meta" Tag="detail.tileCount" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorTileCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileCountLabel}" />
+                                                        <TextBlock x:Name="InspectorStageRightHeightLabel" Classes="localized workspace-meta" Tag="detail.stageRightHeight" TextWrapping="Wrap" />
+                                                        <desktop:SettingsNumberInput x:Name="InspectorStageRightHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorStageRightHeightLabel}" />
+                                                        <TextBlock x:Name="InspectorStageBottomHeightLabel" Classes="localized workspace-meta" Tag="detail.stageBottomHeight" TextWrapping="Wrap" />
+                                                        <desktop:SettingsNumberInput x:Name="InspectorStageBottomHeight" AutomationProperties.LabeledBy="{Binding ElementName=InspectorStageBottomHeightLabel}" />
                                                         <TextBlock x:Name="InspectorTileMinimumEdgeLabel" Classes="localized workspace-meta" Tag="detail.tileMinimumEdge" TextWrapping="Wrap" />
                                                         <desktop:SettingsNumberInput x:Name="InspectorTileMinimumEdge" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileMinimumEdgeLabel}" />
                                                         <TextBlock x:Name="InspectorTileMaximumEdgeLabel" Classes="localized workspace-meta" Tag="detail.tileMaximumEdge" TextWrapping="Wrap" />
@@ -1065,18 +1083,14 @@
                                     </Grid>
                                 </Grid>
                                 <Grid x:Name="InspectorMediaBody" RowDefinitions="Auto,*" Margin="12,4,12,8" IsVisible="False">
-                                    <WrapPanel Margin="0,0,8,0" ItemSpacing="{StaticResource Workspace.Space.8}">
-                                        <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4" IsVisible="False"
-                                                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                        <Button x:Name="InspectorMediaOpenGallery" Classes="link" IsVisible="False" Padding="0,4" MinHeight="0"
-                                                VerticalAlignment="Center" Click="OnInspectorMediaOpenGallery">
-                                            <TextBlock x:Name="InspectorMediaOpenGalleryLabel" TextWrapping="Wrap" />
-                                        </Button>
-                                    </WrapPanel>
-                                    <!-- Keep the gutter stable when a reflow changes the number of rows. -->
-                                    <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
-                                             KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                             ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" IsVisible="False" />
+                                    <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4" IsVisible="False"
+                                               AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <Grid x:Name="InspectorMediaContent" Grid.Row="1" ColumnDefinitions="*,0" RowDefinitions="*,0">
+                                        <Grid x:Name="InspectorMediaStageHost" IsVisible="False" ClipToBounds="True" />
+                                        <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
+                                                 KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" IsVisible="False" />
+                                    </Grid>
                                     <ItemsControl x:Name="InspectorMediaSkeleton" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
                                                   AutomationProperties.AccessibilityView="Raw" />
                                 </Grid>

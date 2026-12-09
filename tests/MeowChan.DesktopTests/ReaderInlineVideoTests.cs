@@ -489,12 +489,17 @@ public sealed class ReaderInlineVideoTests : IDisposable
 
     private sealed class SlowPlayer : IReaderInlineVideoPlayer, IDisposable
     {
+        internal readonly TaskCompletionSource Disposing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool IsPlaying { get; private set; }
         public Task StartAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PlayAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PauseAsync() { IsPlaying = false; return Task.CompletedTask; }
-        public ValueTask DisposeAsync() => new(Disposal.Task);
+        public ValueTask DisposeAsync()
+        {
+            Disposing.TrySetResult();
+            return new(Disposal.Task);
+        }
         public void Dispose() => Disposal.TrySetResult();
     }
 
@@ -512,6 +517,26 @@ public sealed class ReaderInlineVideoTests : IDisposable
         player.Disposal.SetResult();
         await released;
         await controller.WhenReleasedAsync();
+    }
+
+    [Fact]
+    public async Task SingleDownloadsPlayerWaitsForNativeDisposalBeforeStartingAnotherPreview()
+    {
+        ReaderInlineVideoController controller = new() { WaitForPlayerDisposal = true };
+        await controller.ConfigureAsync(On() with { MaxPlayers = 1 });
+        using SlowPlayer first = new();
+        Assert.True(await controller.PlayAsync(new FakeOwner(), () => first));
+        var second = Video();
+        Task<bool> switching = controller.PlayAsync(second.Owner, second.Create);
+        await first.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, controller.LiveCount);
+        Assert.Empty(second.Players);
+        Assert.False(switching.IsCompleted);
+
+        first.Disposal.SetResult();
+        Assert.True(await switching);
+        Assert.Single(second.Players);
+        await controller.CloseForShutdownAsync();
     }
 
     private sealed class FailingDisposal : IReaderInlineVideoPlayer

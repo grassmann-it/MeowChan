@@ -3001,6 +3001,10 @@ namespace MeowChan
                 MonitorClipboardUrls = MonitorClipboardUrls,
                 SubmitUrlsOnPaste = SubmitUrlsOnPaste,
                 InspectorTileCount = InspectorTileCount,
+                InspectorPreferGridRight = InspectorPreferGridRight,
+                InspectorPreferGridBottom = InspectorPreferGridBottom,
+                InspectorStageRightHeight = InspectorStageRightHeight,
+                InspectorStageBottomHeight = InspectorStageBottomHeight,
                 InspectorTileSize = InspectorTileSize,
                 InspectorTileMinimumEdge = InspectorTileMinimumEdge,
                 InspectorTileMaximumEdge = InspectorTileMaximumEdge,
@@ -3590,6 +3594,10 @@ namespace MeowChan
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
+            InspectorPreferGridRight = source.InspectorPreferGridRight;
+            InspectorPreferGridBottom = source.InspectorPreferGridBottom;
+            InspectorStageRightHeight = source.InspectorStageRightHeight;
+            InspectorStageBottomHeight = source.InspectorStageBottomHeight;
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
@@ -4037,6 +4045,8 @@ namespace MeowChan
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
+            InspectorStageRightHeight = source.InspectorStageRightHeight;
+            InspectorStageBottomHeight = source.InspectorStageBottomHeight;
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;

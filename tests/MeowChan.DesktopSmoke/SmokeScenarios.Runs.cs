@@ -448,7 +448,11 @@ internal static partial class SmokeScenarios
         {
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
             Seed = ShowcaseData.SeedDownloadsInspectorAsync,
-            Configure = config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right
+            Configure = config =>
+            {
+                config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+                config.InspectorPreferGridRight = true;
+            }
         },
         ["downloads-inspector-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsInspectorScaleChecks.RunAsync)
         {
@@ -458,7 +462,7 @@ internal static partial class SmokeScenarios
             {
                 config.InspectorStartupTab = InspectorDetailTab.Posts;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
-                config.InspectorTileCount = Config.InspectorTileCountMaximum;
+                config.InspectorPreferGridRight = true;
             }
         },
         ["downloads-bottom-dock-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsBottomDockScaleChecks.RunAsync)
@@ -469,7 +473,7 @@ internal static partial class SmokeScenarios
             {
                 config.InspectorStartupTab = InspectorDetailTab.Media;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
-                config.InspectorTileCount = Config.InspectorTileCountMaximum;
+                config.InspectorPreferGridBottom = true;
             }
         },
         ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),

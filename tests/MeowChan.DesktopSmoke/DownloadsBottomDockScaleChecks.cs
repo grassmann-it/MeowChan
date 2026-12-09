@@ -109,7 +109,7 @@ internal static class DownloadsBottomDockScaleChecks
         Require(ReferenceEquals(inspector.GetVisualParent(), body), "Auto at 800 DIP did not place details below the list.");
         Require(threads.Bounds.Height > 0, "Opening details obscured the thread table.");
 
-        await Program.WaitUntilAsync(() => grid.ItemCount == Config.InspectorTileCountMaximum);
+        await Program.WaitUntilAsync(() => grid.ItemCount == MediaCount);
         double mediaMs = await MeasureScrollFramesAsync(compositor, grid);
 
         previewTabs.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");

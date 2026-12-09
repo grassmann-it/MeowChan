@@ -66,6 +66,7 @@ public partial class MainWindow
         InitializeInspectorProblems();
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
+        InspectorMediaTab.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorMediaTabLabel(); };
         ThumbnailViewport.TrackWindow(WorkspaceBody, visible =>
         {
             if (_inspectorPreviewVisible == visible) return;
@@ -98,6 +99,7 @@ public partial class MainWindow
         AddHandler(KeyUpEvent, OnInspectorKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
         InitializeInspectorPosts();
         InitializeInspectorSplit();
+        InitializeInspectorMediaStage();
         InspectorTileCount.Minimum = Config.InspectorTileCountMinimum;
         InspectorTileCount.Maximum = Config.InspectorTileCountMaximum;
         InspectorTileSize.Minimum = Config.InspectorTileSizeMinimum;
@@ -169,8 +171,7 @@ public partial class MainWindow
         }
         AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
         AutomationProperties.SetName(InspectorMediaGrid, Texts.T("detail.media"));
-        InspectorMediaOpenGalleryLabel.Text = Texts.T("detail.mediaShowAll");
-        AutomationProperties.SetName(InspectorMediaOpenGallery, InspectorMediaOpenGalleryLabel.Text);
+        LocalizeInspectorMediaStage();
         RefreshInspectorMediaNotice();
         InspectorMediaGrid.RefreshTileNames();
         LocalizeInspectorSplit();
@@ -184,10 +185,31 @@ public partial class MainWindow
         AutomationProperties.SetName(InspectorPostTab, InspectorPostTabLabel.Text);
         bool watcher = IsDownloadsWatcherTab;
         int? mediaCount = watcher ? _downloadsWatcherFindingCount : _inspectorMediaCount;
-        InspectorMediaTabLabel.Text = mediaCount is int count
-            ? Texts.T(watcher ? "downloads.watcher.findingsCount" : "detail.mediaCount", FormatInspectorCount(count))
-            : Texts.T(watcher ? "downloads.watcher.findings" : "detail.mediaTab");
-        AutomationProperties.SetName(InspectorMediaTab, InspectorMediaTabLabel.Text);
+        if (!watcher && InspectorMediaBody.IsVisible)
+            mediaCount = _inspectorAppliedTileCount >= 0 || _inspectorMediaNoticeKey == "detail.previewEmpty" ? InspectorMediaGrid.ItemCount : null;
+        string mediaLabel = Texts.T(watcher ? "downloads.watcher.findings" : "detail.mediaTab");
+        string? count = mediaCount is int total ? FormatInspectorCount(total) : null;
+        string tabName = count == null ? mediaLabel
+            : Texts.T(watcher ? "downloads.watcher.findingsCount" : "detail.mediaCount", count);
+        bool separateCount = !watcher && InspectorMediaLayoutToggle.IsVisible && count != null;
+        InspectorMediaTabLabel.Text = separateCount ? mediaLabel : tabName;
+        InspectorMediaTabCount.IsVisible = separateCount;
+        InspectorMediaTabCount.Text = count;
+        ArrangeInspectorMediaTabLabel();
+        AutomationProperties.SetName(InspectorMediaTab, tabName);
+        ToolTip.SetTip(InspectorMediaTab, tabName);
+    }
+
+    private void ArrangeInspectorMediaTabLabel()
+    {
+        double width = InspectorMediaTab.Bounds.Width - InspectorMediaTab.Padding.Left - InspectorMediaTab.Padding.Right;
+        bool stack = InspectorMediaTabCount.IsVisible && width > 0
+            && MeasureInspectorHeaderText(InspectorMediaTabLabel.Text ?? string.Empty, InspectorMediaTabLabel)
+                + MeasureInspectorHeaderText(InspectorMediaTabCount.Text ?? string.Empty, InspectorMediaTabCount) + 2 > width;
+        Grid.SetRow(InspectorMediaTabCount, stack ? 1 : 0);
+        Grid.SetColumn(InspectorMediaTabCount, stack ? 0 : 1);
+        Grid.SetColumnSpan(InspectorMediaTabLabel, stack ? 2 : 1);
+        Grid.SetColumnSpan(InspectorMediaTabCount, stack ? 2 : 1);
     }
 
     private InspectorDetailTab? _inspectorSessionTab;
@@ -367,8 +389,7 @@ public partial class MainWindow
     {
         bool compact = InspectorCompactContent;
         InspectorMediaBody.Margin = compact ? new Thickness(12, 2, 12, 2) : new Thickness(12, 4, 12, 8);
-        InspectorMediaGrid.SetFilmstrip(compact, InspectorPreviewSlot.Bounds.Height);
-        RefreshInspectorMediaNotice();
+        UpdateInspectorMediaLayout();
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorProblemsBody.Classes.Set("compact-contents", compact);
         Panel retryHost = compact ? InspectorTabProblemActions : InspectorProblemBodyActions;
@@ -431,6 +452,8 @@ public partial class MainWindow
         InspectorPostCountLabel.Text = Texts.T("detail.postLimit");
         InspectorPostCount.Value = _config.InspectorPostLimit;
         InspectorTileCountLabel.Text = Texts.T("detail.tileCount");
+        InspectorStageRightHeight.Value = _config.InspectorStageRightHeight;
+        InspectorStageBottomHeight.Value = _config.InspectorStageBottomHeight;
         InspectorTileSizeLabel.Text = Texts.T("detail.tileSize");
         InspectorTileMinimumEdgeLabel.Text = Texts.T("detail.tileMinimumEdge");
         InspectorTileMaximumEdgeLabel.Text = Texts.T("detail.tileMaximumEdge");
@@ -473,6 +496,8 @@ public partial class MainWindow
             || InspectorSplitModeChoice.SelectedIndex is < 0 or > 2 || InspectorSplitShare.Value is not decimal splitShare
             || splitShare != decimal.Truncate(splitShare) || InspectorExcerptLinesInput.Value is not decimal excerptLines
             || excerptLines != decimal.Truncate(excerptLines) || InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
+            || InspectorStageRightHeight.Value is not decimal stageRight || stageRight != decimal.Truncate(stageRight)
+            || InspectorStageBottomHeight.Value is not decimal stageBottom || stageBottom != decimal.Truncate(stageBottom)
             || InspectorMediaHeight.Value is not decimal mediaHeight || InspectorMediaStrip.Value is not decimal mediaStrip
             || mediaHeight != decimal.Truncate(mediaHeight) || mediaStrip != decimal.Truncate(mediaStrip)
             || InspectorQuoteLines.Value is not decimal quoteLines || InspectorReplyRefs.Value is not decimal replyRefs
@@ -524,6 +549,8 @@ public partial class MainWindow
                 config.InspectorExcerptLines = (int)excerptLines;
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
+                config.InspectorStageRightHeight = (int)stageRight;
+                config.InspectorStageBottomHeight = (int)stageBottom;
                 config.InspectorTileSize = (int)size;
                 config.InspectorTileMinimumEdge = (int)minimumEdge;
                 config.InspectorTileMaximumEdge = (int)maximumEdge;
@@ -586,6 +613,7 @@ public partial class MainWindow
         InspectorMediaBody.IsVisible = showPreview && tab == InspectorDetailTab.Media;
         InspectorPostBody.IsVisible = showPreview && tab == InspectorDetailTab.Posts;
         _inspectorPostsWanted = InspectorPostBody.IsVisible;
+        UpdateInspectorMediaLayout();
         ApplyInspectorSplit();
 
         CompiledPostFilters filters = InspectorPostFilters;
@@ -721,14 +749,24 @@ public partial class MainWindow
     }
 
     private int _inspectorAppliedTileCount = -1;
+    private GalleryEntryKey? _inspectorCollapsedMediaSelection;
 
     private void ApplyInspectorMediaEntries()
     {
-        int tileCount = Math.Min(_config.InspectorTileCount, _inspectorMediaEntries.Length);
+        int tileCount = _downloadsDetailsBar ? Math.Min(_config.InspectorTileCount, _inspectorMediaEntries.Length)
+            : _inspectorMediaEntries.Length;
         if (_inspectorAppliedTileCount != tileCount || _inspectorMediaNoticeKey == "detail.previewLoading")
         {
             _inspectorAppliedTileCount = tileCount;
+            if (_downloadsDetailsBar && InspectorMediaGrid.SelectedItem is GalleryEntry selected)
+                _inspectorCollapsedMediaSelection = selected.EntryKey;
             InspectorMediaGrid.SetEntries(_inspectorMediaEntries, tileCount);
+            if (!_downloadsDetailsBar && _inspectorCollapsedMediaSelection is { } key)
+            {
+                _inspectorCollapsedMediaSelection = null;
+                InspectorMediaGrid.SelectAndReveal(Array.FindIndex(_inspectorMediaEntries, entry => entry.EntryKey == key));
+            }
+            if (tileCount > 0 && InspectorMediaGrid.SelectedIndex < 0) InspectorMediaGrid.SelectedIndex = 0;
             SetInspectorMediaNotice(tileCount == 0 ? "detail.previewEmpty" : null);
         }
     }
@@ -741,28 +779,18 @@ public partial class MainWindow
         InspectorMediaSkeleton.IsVisible = loading;
         InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, ComputeInspectorMediaSkeletonCount()).ToArray() : null;
         RefreshInspectorMediaNotice();
+        RefreshInspectorPreviewHeading();
     }
 
     private void RefreshInspectorMediaNotice()
     {
-        int total = _inspectorMediaEntries.Length;
-        bool truncated = _inspectorMediaNoticeKey == null && !InspectorCompactContent
-            && _inspectorAppliedTileCount > 0 && _inspectorAppliedTileCount < total;
-        InspectorMediaNotice.IsVisible = truncated || _inspectorMediaNoticeKey != null;
-        InspectorMediaNotice.Text = truncated
-            ? Texts.T("detail.mediaShown", FormatInspectorCount(_inspectorAppliedTileCount), FormatInspectorCount(total))
-            : _inspectorMediaNoticeKey is { } key ? Texts.T(key) : string.Empty;
-        InspectorMediaOpenGallery.IsVisible = truncated;
-    }
-
-    private void OnInspectorMediaOpenGallery(object? sender, RoutedEventArgs e)
-    {
-        if (InspectorMediaOpenGallery.IsEffectivelyVisible && _inspectorMediaEntries is [var first, ..])
-            OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Gallery, first, InspectorMediaOpenGallery), "inspector.media-gallery");
+        InspectorMediaNotice.IsVisible = _inspectorMediaNoticeKey != null;
+        InspectorMediaNotice.Text = _inspectorMediaNoticeKey is { } key ? Texts.T(key) : string.Empty;
+        UpdateInspectorMediaLayout();
     }
 
     internal int ComputeInspectorMediaSkeletonCount() =>
-        ComputeInspectorMediaSkeletonCount(_config.InspectorTileSize, _config.InspectorTileCount,
+        ComputeInspectorMediaSkeletonCount(_config.InspectorTileSize, int.MaxValue,
             InspectorMediaBody.Bounds.Width > 0 ? InspectorMediaBody.Bounds.Width
                 : InspectorLayout.Bounds.Width);
 
@@ -798,6 +826,7 @@ public partial class MainWindow
         _inspectorMediaNeedsRead = false;
         _inspectorMediaEntries = Array.Empty<GalleryEntry>();
         _inspectorAppliedTileCount = -1;
+        _inspectorCollapsedMediaSelection = null;
         InspectorMediaGrid.ClearEntries();
         SetInspectorMediaNotice(null);
     }
@@ -811,6 +840,7 @@ public partial class MainWindow
 
     private void PauseInspectorMedia()
     {
+        StopInspectorMediaStage();
         InspectorMediaGrid.SetDecodePaused(true);
         InspectorMediaSkeleton.IsVisible = false;
         InspectorMediaSkeleton.ItemsSource = null;

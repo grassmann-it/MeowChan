@@ -577,6 +577,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void UpdateInfoLayout()
     {
+        if (_frameOnly) return;
         _headBar.IsVisible = !_overlayHidden;
         _details.IsVisible = (DockFoot || !_overlayHidden) && _fileName.Length > 0;
         bool factsChanged = _factArea.IsVisible != FactsVisible;

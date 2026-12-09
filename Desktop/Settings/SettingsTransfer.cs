@@ -266,6 +266,8 @@ public static class SettingsTransfer
         // These are persisted view/notice state rather than user settings.
         nameof(Config.LastInspectorTab),
         nameof(Config.LastWatcherInspectorTab),
+        nameof(Config.InspectorPreferGridRight),
+        nameof(Config.InspectorPreferGridBottom),
         nameof(Config.GalleryContextOpen),
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
@@ -315,6 +317,8 @@ public static class SettingsTransfer
             MonitorClipboardUrls = source.MonitorClipboardUrls,
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste,
             InspectorTileCount = source.InspectorTileCount,
+            InspectorStageRightHeight = source.InspectorStageRightHeight,
+            InspectorStageBottomHeight = source.InspectorStageBottomHeight,
             InspectorTileSize = source.InspectorTileSize,
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge,
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge,

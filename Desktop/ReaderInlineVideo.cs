@@ -275,6 +275,7 @@ internal sealed class ReaderInlineVideoController
     internal ReaderInlineVideoOptions Options { get; private set; } = ReaderInlineVideoOptions.Default;
     /// <summary>The shell's gallery gate; while it owns playback this controller cannot create or resume an inline player.</summary>
     internal PlaybackArbitrationGate? PlaybackGate { get; set; }
+    internal bool WaitForPlayerDisposal { get; init; }
     /// <summary>The focused card's video may autoplay (autoplay chosen and the media sidebar is not presenting the focused media).</summary>
     internal bool AutoplayInPosts { get; set; }
     /// <summary>Mute or unmute as the person chose it with a speaker in this reader session (null: not chosen, the gallery's setting decides).</summary>
@@ -365,6 +366,12 @@ internal sealed class ReaderInlineVideoController
             if (_closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true || canCreate?.Invoke() == false) return false;
             // Room first: the bound holds at every moment, also while the new player starts.
             Trim(Options.MaxPlayers - 1, keep: owner);
+            if (WaitForPlayerDisposal)
+            {
+                await WhenReleasedAsync();
+                if (_releaseFailure != null || _closedForShutdown || !Options.Enabled || PlaybackGate?.GalleryOwnsPlayback == true
+                    || canCreate?.Invoke() == false || _live.Count >= Options.MaxPlayers) return false;
+            }
             live = new Live(owner, create()) { Used = ++_clock };
             _live.Insert(0, live);
             Created++;
