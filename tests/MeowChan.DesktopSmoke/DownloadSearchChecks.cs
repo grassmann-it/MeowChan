@@ -413,7 +413,8 @@ internal static class DownloadSearchChecks
         {
             Point? right = control.TranslatePoint(new Point(control.Bounds.Width, 0), header);
             Require(right is { } edge && edge.X <= header.Bounds.Width - header.Padding.Right + 1,
-                $"The Downloads header control {control.Name} is clipped or outside the header.");
+                $"The Downloads header control {control.Name} is clipped or outside the header "
+                + $"(edge {right?.X}, header {header.Bounds.Width}, toolbar {toolbar.Bounds.Width}, fit {toolbar.LabelDecisionWidth} DIP).");
             Require(Math.Abs(Centre(firstTab, window) - Centre(control, window)) <= 1,
                 $"The Downloads header control {control.Name} is vertically misaligned ({Centre(control, window)} vs {Centre(firstTab, window)}).");
             Require(Math.Abs(firstTab.Bounds.Height - control.Bounds.Height) <= 1,

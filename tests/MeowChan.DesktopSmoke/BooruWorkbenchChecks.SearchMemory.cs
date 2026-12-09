@@ -138,15 +138,15 @@ internal static partial class BooruWorkbenchChecks
         {
             Image? image = Controls(page).OfType<Image>().SingleOrDefault(control =>
                 AutomationProperties.GetAutomationId(control) == "BooruPreview:" + postId);
-            if (image is not { IsEffectivelyVisible: true, Source: not null } || image.Bounds.Width <= 0
+            if (image is not { IsEffectivelyVisible: true } || image.Bounds.Width <= 0
                 || image.GetVisualParent() is not Border picture
                 || image.GetVisualAncestors().OfType<BooruPreviewPresentation>().SingleOrDefault()?.Treatment != treatment)
                 return false;
             return treatment switch
             {
-                BooruPreviewTreatment.Show => picture.Effect is null && picture.Opacity == 1,
-                BooruPreviewTreatment.Blur => picture.Effect is BlurEffect && picture.Opacity < 1,
-                BooruPreviewTreatment.Hide => picture.Opacity == 0,
+                BooruPreviewTreatment.Show => image.Source != null && picture.Effect is null && picture.Opacity == 1,
+                BooruPreviewTreatment.Blur => image.Source != null && picture.Effect is BlurEffect && picture.Opacity < 1,
+                BooruPreviewTreatment.Hide => image.Source == null && picture.Opacity == 0,
                 _ => false
             };
         }, () => $"Post {postId} did not get its {treatment} preview presentation.");

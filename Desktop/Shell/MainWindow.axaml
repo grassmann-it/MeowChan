@@ -350,7 +350,7 @@
                                 <!-- Search and filters lead. Copy URLs, Columns and Details form the trailing group. -->
                                 <Border Grid.Column="1">
                                     <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" PrioritizedOverflow="True"
-                                                HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                                                FillAvailableWidth="True" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                         <desktop:ActionToolBar.Styles>
                                             <Style Selector="Button:not(:in-overflow)">
                                                 <Setter Property="Padding" Value="12,4" />

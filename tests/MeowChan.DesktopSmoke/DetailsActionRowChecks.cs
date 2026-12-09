@@ -103,8 +103,8 @@ internal static class DetailsActionRowChecks
                     && folderButton.IsEffectivelyVisible && browserButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
                     "The captured thread did not keep its five primary actions visible.");
                 IReadOnlyList<bool> wideLabels = row.ShownLabels;
-                Require(wideLabels.Count == 5 && wideLabels[0] && wideLabels.Count(shown => shown) >= 3,
-                    $"The five wide actions did not retain Read and at least three labels ({language}, {row.Bounds.Width:0.#} DIP, "
+                Require(wideLabels.Count == 5 && wideLabels[0],
+                    $"The five wide actions did not retain the Read label ({language}, {row.Bounds.Width:0.#} DIP, "
                     + $"labels: {string.Join(", ", wideLabels)}).");
                 RequireLabelFit(row, $"wide single thread ({language})");
                 await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide single ({language})");

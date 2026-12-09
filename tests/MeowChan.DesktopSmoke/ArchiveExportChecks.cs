@@ -264,9 +264,15 @@ internal static class ArchiveExportChecks
             ring.IsEffectivelyVisible && ring.Opacity > 0 && ring.Bounds.Width > 0 && ring.Bounds.Height > 0
             && AdornerLayer.GetAdornedElement(ring) is Visual target && target.GetSelfAndVisualAncestors().Contains(media)),
             "Keyboard focus on the media checkbox has no visible ring.");
-        Require(media.TranslatePoint(new Rect(media.Bounds.Size).Center, window) is { } center
-            && window.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(media),
-            "The media checkbox is clipped or covered.");
+        Point? center = null;
+        Visual? hit = null;
+        await Program.WaitUntilAsync(() =>
+        {
+            window.UpdateLayout();
+            center = media.TranslatePoint(new Rect(media.Bounds.Size).Center, window);
+            hit = center is { } point ? window.InputHitTest(point) as Visual : null;
+            return hit?.GetSelfAndVisualAncestors().Contains(media) == true;
+        }, () => $"The media checkbox is clipped or covered (center {center}, hit {hit}, bounds {media.Bounds}).");
         Require(media.IsChecked == true, "The media checkbox must start checked.");
         PressSpace();
         Require(media.IsChecked == false, "Space did not clear the focused media checkbox.");

@@ -24,6 +24,7 @@ public partial class MainWindow
 
     private void InitializeDownloadsHeader()
     {
+        WorkspaceListActions.FitToArrangedWidth = true;
         WorkspaceListActions.UseLabelPlan(WorkViewPolicy.DownloadsListLabels);
         DetailsToggleButton.PropertyChanged += (_, e) =>
         {

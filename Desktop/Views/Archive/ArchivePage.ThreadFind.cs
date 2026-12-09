@@ -290,7 +290,8 @@ public partial class ArchivePage
         if (_threadFindProjection!.IsConcealed(hit.PostId)) return;
         _threadFindCursor = cursor;
         if (hit.Field == ReaderFindField.Body) ExpandPostForFind(hit.PostId);
-        ShowPost(hit.PostId, null, reveal: false);
+        OpenActions.Start(() => FocusPostAsync(hit.PostId, interactionRevision: null, restoreFocus: false,
+            stillRequested: () => _threadFindCursor == cursor && CanUseThreadFind(result)), "reader.find-position");
         if (hit.Field == ReaderFindField.Body) ExpandPostForFind(hit.PostId);
         UpdateThreadFindPresentation(resetRows: false);
         if (ReaderFindResults.IsVisible && ReaderFindResults.SelectedIndex != cursor)

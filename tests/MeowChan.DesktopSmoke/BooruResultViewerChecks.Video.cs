@@ -86,9 +86,12 @@ internal static partial class BooruResultViewerChecks
             Require(Find<Control>(popup, "GalleryVideoSeek").IsEffectivelyVisible
                 && Find<Button>(popup, "GalleryVideoMute").IsEffectivelyVisible
                 && Find<Button>(popup, "GalleryVideoLoop").IsEffectivelyVisible, "The fullscreen transport is incomplete.");
+            await Program.WaitUntilAsync(() => fullscreen.CanAdjustVolume,
+                () => "The popout audio output did not become available.");
             await fullscreen.ToggleMuteAsync();
-            Require((await fullscreen.InspectPlaybackAsync()) is { Muted: false, Volume: 47 },
-                "Unmuting did not restore the configured volume.");
+            GalleryVideoPlayer.PlaybackEvidence audio = await fullscreen.InspectPlaybackAsync();
+            Require(audio is { Muted: false, Volume: 47 },
+                $"Unmuting did not restore the configured volume (mute={audio.Muted}, volume={audio.Volume}).");
 
             view.Model.Search.PreviewContent!.SetPreviewPrivacy(true);
             Require(!fullscreen.IsEffectivelyVisible, "A clear video surface remained visible after reblur.");

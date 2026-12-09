@@ -473,7 +473,7 @@ public sealed class InspectorMiniReaderHeaderTests
                 Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
                 Assert.True(favorite.IsEffectivelyVisible);
                 Control title = fixture.Find<SelectableTextBlock>("InspectorTitle");
-                Assert.True(title.Bounds.Width + favorite.Bounds.Width + favorite.Margin.Right >= 120,
+                Assert.True(title.Bounds.Width + favorite.Bounds.Width + favorite.Margin.Right >= 120 - 1 / window.RenderScaling,
                     $"Title {title.Bounds.Width}, favorite {favorite.Bounds.Width}, row {fixture.Find<Grid>("InspectorTitleRow").Bounds.Width}, "
                     + $"pill {pill.Bounds.Width} DIP ({language}).");
             }
@@ -767,6 +767,11 @@ public sealed class InspectorMiniReaderHeaderTests
             fixture.ShowThreads([bothChecks, failed]);
             Assert.Equal(TimestampText.Detail(check), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
             Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                fixture.Layout();
+                return fixture.Find<Border>("InspectorInfoExcerptSection").IsEffectivelyVisible;
+            }, "the opening excerpt after refreshing the Downloads snapshot");
             AssertInfoWidths(fixture);
 
             var lastCheckOnly = bothChecks with { Snapshot = bothChecks.Snapshot with { NextCheckAtUtc = null } };

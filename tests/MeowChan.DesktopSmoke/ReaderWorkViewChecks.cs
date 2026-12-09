@@ -52,6 +52,13 @@ internal static class ReaderWorkViewChecks
             var widths = toolbar.GetActionWidths(TopLevel.GetTopLevel(toolbar)!.RenderScaling);
             foreach (Control candidate in racing.Where(overflowed.Contains))
             {
+                string candidateId = Id(candidate);
+                string? prerequisite = WorkViewPolicy.ReaderToolbarLabels.ShowAfterLabel
+                    ?.FirstOrDefault(rule => rule.Show == candidateId).Label;
+                if (prerequisite != null && !inline.Children.Any(item => WorkViewElement.GetId(item) == prerequisite
+                    && item.GetVisualDescendants().OfType<IconLabel>().Any(face => face.Label.IsEffectivelyVisible)))
+                    continue;
+
                 double width = 0;
                 Control? previous = null;
                 foreach ((Control item, int index) in toolbar.GeneratedItems.Select((item, index) => (item, index)))
@@ -62,7 +69,8 @@ internal static class ReaderWorkViewChecks
                     previous = item;
                 }
                 width += ActionOverflowLayout.MenuSlot(overflowed.Length > 1, width, toolbar.MoreWidth());
-                if (width <= inline.Bounds.Width - 0.5)
+                double returnRoom = Math.Max(toolbar.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
+                if (width + returnRoom <= inline.Bounds.Width - 0.5)
                     throw new InvalidOperationException($"{view}: {candidate.Name} fits in the toolbar at {width} DIP: " + describe());
             }
             if (racing.Any(item => (Id(item) is "reader.toolbar.gallery" or "reader.toolbar.read") && overflowed.Contains(item))

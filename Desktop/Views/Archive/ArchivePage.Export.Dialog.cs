@@ -126,6 +126,7 @@ public partial class ArchivePage
         {
             IsChecked = true,
             HorizontalAlignment = HorizontalAlignment.Left,
+            Background = Brushes.Transparent,
             Content = new TextBlock { TextWrapping = TextWrapping.Wrap }
         }, "ArchiveExportMedia");
         StackPanel extras = new() { Spacing = WorkspaceMetrics.Space8 };

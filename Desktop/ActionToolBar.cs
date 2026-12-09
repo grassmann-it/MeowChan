@@ -723,7 +723,7 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool[] _plannedLabels = Array.Empty<bool>();
     private readonly ActionOverflowLayout.FitScratch _fitScratch = new();
     private (double Width, long Revision, double Scale, double Margin, double MoreWidth)? _lastFit;
-    private (double Width, long InputsRevision)? _popupFit;
+    private (double Width, double HeaderWidth, long InputsRevision)? _popupFit;
     private readonly List<(Control Item, Rect Slot)> _arrangedActions = new();
     private double _fittedWidth;
     private double _measuredHeight;
@@ -851,7 +851,7 @@ public sealed class ActionToolBarPanel : StackPanel
     internal void HoldActionFit()
     {
         if (_popupFit == null && _lastFit != null && double.IsFinite(_arrangedWidth) && Owner is { } owner)
-            _popupFit = (_arrangedWidth, owner.ActionInputsRevision);
+            _popupFit = (_arrangedWidth, owner.HeaderActionWidth, owner.ActionInputsRevision);
     }
 
     internal bool KeepsActionFit => _lastFit is { } fit && Owner is { } owner
@@ -865,7 +865,9 @@ public sealed class ActionToolBarPanel : StackPanel
         if (owner.FitToArrangedWidth) return !owner.HoldsInlineActionAnchor
             && (!owner.HoldsActionProjection || _lastFit?.Width != _arrangedWidth);
         if (owner.HoldsActionProjection) return false;
-        return fit.InputsRevision != owner.ActionInputsRevision || PopupWidthChanged(owner, fit.Width);
+        // A PageHeader's auto column can keep the old arranged width while More is open.
+        return fit.InputsRevision != owner.ActionInputsRevision || fit.HeaderWidth != owner.HeaderActionWidth
+            || PopupWidthChanged(owner, fit.Width);
     }
 
     private bool PopupWidthChanged(ActionToolBar owner, double previousWidth)
@@ -885,10 +887,13 @@ public sealed class ActionToolBarPanel : StackPanel
         MeasurePassCount++;
         owner.DirectHost = this;
         _measureWidth = Math.Min(availableSize.Width, owner.HeaderActionWidth);
+        if (_slotCorrection is { } correction && correction.Constraint != _measureWidth) _slotCorrection = null;
         double width = _measureWidth;
         if (owner.FitToArrangedWidth)
         {
-            width = _arrangedWidth;
+            // A smaller measured slot can arrive before arrange when the reader dock opens.
+            // Recheck the confirmed slot after arrange if the parent allocated a different width.
+            width = _slotCorrection?.Slot ?? (double.IsFinite(_arrangedWidth) ? Math.Min(width, _arrangedWidth) : _arrangedWidth);
         }
         else if (owner.FillAvailableWidth)
         {
@@ -898,7 +903,6 @@ public sealed class ActionToolBarPanel : StackPanel
         }
         else
         {
-            if (_slotCorrection is { } correction && correction.Constraint != _measureWidth) _slotCorrection = null;
             width = _slotCorrection?.Slot ?? width;
             if (!double.IsFinite(width)) width = _arrangedWidth;
         }
@@ -1204,7 +1208,7 @@ public sealed class ActionToolBarPanel : StackPanel
         bool refitAfterPopup = NeedsPopupRefit(owner);
         if (_popupFit != null && !refitAfterPopup) return;
         bool correctSlot = NeedsSlotCorrection();
-        if (correctSlot && !owner.FitToArrangedWidth) _slotCorrection = (_measureWidth, _arrangedWidth);
+        if (correctSlot) _slotCorrection = (_measureWidth, _arrangedWidth);
         if (!correctSlot && !refitAfterPopup && _lastFit?.Revision == owner.LayoutRevision) return;
         InvalidateMeasure();
     }
