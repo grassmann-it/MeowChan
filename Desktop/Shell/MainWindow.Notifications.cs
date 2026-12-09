@@ -561,7 +561,7 @@ internal sealed class FeedbackToastContent : Grid
                     Name = index == 0 ? "FeedbackToastActionButton" : "FeedbackToastActionButton" + (index + 1),
                     Content = _actions[index].Label, FontWeight = Avalonia.Media.FontWeight.SemiBold,
                     Classes = { "toast-action" },
-                    Command = new DelegateCommand(() => _ = RunActionAsync(chosen))
+                    Command = new DelegateCommand(() => OpenActions.Start(() => RunActionAsync(chosen), "toast.action"))
                 };
                 AutomationProperties.SetAutomationId(button, button.Name);
                 AutomationProperties.SetName(button, _actions[index].Label);
@@ -576,7 +576,7 @@ internal sealed class FeedbackToastContent : Grid
                 {
                     int chosen = index;
                     overflow.Items.Add(new MenuItem { Header = _actions[index].Label,
-                        Command = new DelegateCommand(() => _ = RunActionAsync(chosen)) });
+                        Command = new DelegateCommand(() => OpenActions.Start(() => RunActionAsync(chosen), "toast.action")) });
                 }
                 MoreActionsButton = new Button
                 {
@@ -614,7 +614,8 @@ internal sealed class FeedbackToastContent : Grid
             // Install owns the menu until the toast detaches, including expiry and eviction.
             if (copyText != null && dismissAll != null)
                 ContextMenuHost.Install(this, () => NotificationMenu.Compose(title,
-                    () => _ = copyText(string.IsNullOrEmpty(body.SelectedText) ? message : body.SelectedText), () => dismiss(this), dismissAll));
+                    () => OpenActions.Start(() => copyText(string.IsNullOrEmpty(body.SelectedText) ? message : body.SelectedText), "toast.copy"),
+                    () => dismiss(this), dismissAll));
             _attached = true;
             Texts.Changed += OnLanguageChanged;
             LocalizeDismissButton();
@@ -634,10 +635,14 @@ internal sealed class FeedbackToastContent : Grid
     private async Task RunActionCoreAsync(int index)
     {
         if (index < 0 || index >= _actions.Count) return;
-        foreach (Button button in ActionButtons) button.IsEnabled = false;
-        if (MoreActionsButton != null) MoreActionsButton.IsEnabled = false;
-        try { await _actions[index].Invoke(); }
-        catch (Exception exception) { Serilog.Log.Warning(exception, "A toast action failed."); }
+        try
+        {
+            foreach (Button button in ActionButtons) button.IsEnabled = false;
+            if (MoreActionsButton != null) MoreActionsButton.IsEnabled = false;
+            await _actions[index].Invoke();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { Serilog.Log.Warning(exception, "A toast action failed."); }
         finally { _dismiss(this); }
     }
 

@@ -27,6 +27,7 @@ internal sealed partial class GalleryViewer
     private bool _detailsPending;
     private bool _hasPresentedDetails;
     private bool _markedDecisionsPending;
+    private int _markedDecisionsGeneration;
     private (bool Selected, bool Pending)? _nextFavorite;
     private bool _metadataSuspended;
     internal Func<GalleryEntry, CancellationToken, Task<GalleryMediaDetails>>? ReadMediaDetails { get; init; }
@@ -57,11 +58,17 @@ internal sealed partial class GalleryViewer
     private void CancelMediaDetails()
     {
         _detailsRead.Cancel();
-        _markedDecisionsRead.Cancel();
-        _markedDecisionsPending = false;
+        CancelMarkedDecisionsRead();
         MediaDetailsTask = Task.CompletedTask;
         _pendingDetailsWarmup = null;
         _cancelDetailsWarmup?.Invoke();
+    }
+
+    private void CancelMarkedDecisionsRead()
+    {
+        ++_markedDecisionsGeneration;
+        _markedDecisionsRead.Cancel();
+        _markedDecisionsPending = false;
     }
 
     private void SuspendMediaDetails()
@@ -152,6 +159,7 @@ internal sealed partial class GalleryViewer
 
     private void WarmNeighbourDetails(GalleryEntry current, Func<GalleryEntry, CancellationToken, Task<GalleryMediaDetails>> read)
     {
+        if (_terminalRetirement || _metadataSuspended) return;
         int at = _filmstrip.CurrentIndex;
         if (_filmstrip.EntryAt(at)?.EntryKey != current.EntryKey)
             at = IndexInList(_slideshowEntries, current);
@@ -167,7 +175,7 @@ internal sealed partial class GalleryViewer
             _pendingDetailsWarmup = () => WarmNeighbourDetails(current, read);
             return;
         }
-        _ = WarmAsync();
+        OpenActions.Start(WarmAsync, "gallery.metadata.warm");
 
         async Task WarmAsync()
         {

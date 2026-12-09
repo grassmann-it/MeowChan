@@ -31,7 +31,7 @@ public partial class ArchivePage
             || IsFilenameSearchOpen || !_listLoaded || _appliedSearch?.Spec.Equals(DefaultIndexSearch) != true) return;
         if (snapshot != null && _listTotal == snapshot.ArchiveThreads.Count
             && ArchiveVisibleRows.Select(row => row.Summary).SequenceEqual(snapshot.ArchiveThreads.Skip(_listOffset).Take(_archivePageSize))) return;
-        _ = LoadListAsync(indexRefresh: true);
+        OpenActions.Start(() => LoadListAsync(indexRefresh: true), "archive.list.index-refresh");
     }
 
     private bool ClearArchiveIndexPreview()

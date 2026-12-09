@@ -108,7 +108,6 @@ async-void-unguarded	Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs::OnChec
 async-void-unguarded	Desktop/Views/Settings/SettingsEditor.axaml.cs::OnAboutButtonClick	1
 async-void-unguarded	Desktop/Views/Sources/SourcesPage.Plugins.cs::OnSourcePluginCandidateClick	1
 async-void-unguarded	Desktop/Views/Sources/SourcesPage.axaml.cs::OnSourcesEmptyAddClick	1
-discarded-task	Desktop/ArchiveAttachmentView.cs	7
 discarded-task	Desktop/ArchiveMediaTileView.cs	2
 discarded-task	Desktop/Booru/BooruSessionComposition.cs	1
 discarded-task	Desktop/Booru/MainWindow.BooruNavigation.cs	2
@@ -126,7 +125,6 @@ discarded-task	Desktop/GalleryVideoPlayer.cs	12
 discarded-task	Desktop/GalleryViewer.Cards.cs	2
 discarded-task	Desktop/GalleryViewer.Gif.cs	1
 discarded-task	Desktop/GalleryViewer.Playback.cs	2
-discarded-task	Desktop/GalleryViewer.TagPanel.cs	1
 discarded-task	Desktop/GalleryViewer.TaggingMode.cs	8
 discarded-task	Desktop/GalleryViewer.ViewTransform.cs	4
 discarded-task	Desktop/GalleryViewer.cs	10
@@ -135,8 +133,7 @@ discarded-task	Desktop/MediaLibraryTileView.Affordances.cs	1
 discarded-task	Desktop/MediaLibraryTileView.cs	2
 discarded-task	Desktop/Motion/OsMotionSignal.cs	1
 discarded-task	Desktop/NativeTransferPreviewSession.cs	1
-discarded-task	Desktop/ReaderHoverEnlarge.cs	1
-discarded-task	Desktop/ReaderInlineVideoSlot.cs	4
+discarded-task	Desktop/ReaderInlineVideoSlot.cs	3
 discarded-task	Desktop/Shell/MainWindow.ArchiveHint.cs	1
 discarded-task	Desktop/Shell/MainWindow.Columns.cs	1
 discarded-task	Desktop/Shell/MainWindow.FolderSources.cs	1
@@ -149,7 +146,6 @@ discarded-task	Desktop/Shell/MainWindow.MacMenu.cs	2
 discarded-task	Desktop/Shell/MainWindow.ManualImport.cs	2
 discarded-task	Desktop/Shell/MainWindow.Navigation.cs	5
 discarded-task	Desktop/Shell/MainWindow.NotificationMenu.cs	1
-discarded-task	Desktop/Shell/MainWindow.Notifications.cs	1
 discarded-task	Desktop/Shell/MainWindow.PostFilters.cs	1
 discarded-task	Desktop/Shell/MainWindow.Priority.cs	1
 discarded-task	Desktop/Shell/MainWindow.Profiles.cs	3
@@ -205,7 +201,7 @@ discarded-task	Desktop/Views/Media/MediaPage.BooruMode.cs	2
 discarded-task	Desktop/Views/Media/MediaPage.FilterChips.cs	4
 discarded-task	Desktop/Views/Media/MediaPage.FolderVersions.cs	1
 discarded-task	Desktop/Views/Media/MediaPage.Layout.cs	1
-discarded-task	Desktop/Views/Media/MediaPage.Panel.cs	4
+discarded-task	Desktop/Views/Media/MediaPage.Panel.cs	2
 discarded-task	Desktop/Views/Media/MediaPage.Queue.cs	1
 discarded-task	Desktop/Views/Media/MediaPage.TileAffordances.cs	1
 discarded-task	Desktop/Views/Plugins/PluginMultiApproval.cs	1
@@ -215,7 +211,6 @@ discarded-task	Desktop/Views/Plugins/PluginsPage.axaml.cs	1
 discarded-task	Desktop/Views/Rules/RulesPage.Overview.cs	1
 discarded-task	Desktop/Views/Rules/RulesPage.RowMenu.cs	2
 discarded-task	Desktop/Views/Rules/RulesPage.Templates.cs	1
-discarded-task	Desktop/Views/Rules/RulesPage.axaml.cs	1
 discarded-task	Desktop/Views/Settings/FolderSourcesPanel.cs	1
 discarded-task	Desktop/Views/Settings/ProfileDialogs.cs	1
 discarded-task	Desktop/Views/Settings/SettingsEditor.RowMenu.cs	1

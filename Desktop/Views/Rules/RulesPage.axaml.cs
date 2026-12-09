@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
 using MeowChan.Rules;
@@ -107,7 +108,7 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         {
             if (_ended || _available == value) return;
             _available = value;
-            if (value) { _rulesReadable = true; _pluginsReady = true; RefreshConfirmedRules(); _ = LoadTemplatesAsync(); }
+            if (value) { _rulesReadable = true; _pluginsReady = true; RefreshConfirmedRules(); OpenActions.Start(LoadTemplatesAsync, "rules.templates.load"); }
             RaiseAll();
         }
     }
@@ -171,9 +172,9 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         if (_rulesReadable || _available)
         {
             RefreshConfirmedRules();
-            if (!hadRulesReadable || _templates == null) _ = LoadTemplatesAsync();
+            if (!hadRulesReadable || _templates == null) OpenActions.Start(LoadTemplatesAsync, "rules.templates.load");
             if (_pluginsReady && (becamePluginsReady || _pluginProfile == null) && _pluginServices != null)
-                _ = RefreshPluginFiltersAsync();
+                OpenActions.Start(RefreshPluginFiltersAsync, "rules.filters.refresh");
             else
             {
                 _filterRenderedDraft = null;
