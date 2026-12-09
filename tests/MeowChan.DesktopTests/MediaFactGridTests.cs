@@ -41,9 +41,121 @@ public sealed class MediaFactGridTests
             Assert.True(dimensions.IsEffectivelyVisible);
             Assert.DoesNotContain(facts.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.IsEffectivelyVisible && (text.Text == "—" || text.Text == "·"));
+
+            facts.Show("", null, "25.11.", "", null, null, null);
+            ContextGestures.Settle(window);
+            Assert.Single(facts.RowDefinitions);
+            Assert.True(posted.IsEffectivelyVisible);
+            Assert.Equal(0, Grid.GetRow(Assert.IsAssignableFrom<Grid>(posted.Parent)));
         }
         finally { window.Close(); }
     });
+
+    [Theory]
+    [InlineData("en", 384, 2)]
+    [InlineData("de", 384, 2)]
+    [InlineData("ru", 384, 2)]
+    [InlineData("ko", 384, 2)]
+    [InlineData("ru", 560, 3)]
+    public void LateDimensionsUseTheFullLocalizedLabelAndFillTheNextCell(string language, int width, int columns) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.Initialize();
+            string previous = Texts.Language;
+            Texts.SetLanguage(language);
+            MediaSidebarFacts facts = new() { Width = width };
+            Window window = new() { Width = 600, Height = 300, Content = facts };
+            try
+            {
+                window.Show();
+                Assert.Equal(language, Texts.Language);
+                facts.Show("Board", " ", null, "reader.png", null, null, null);
+                ContextGestures.Settle(window);
+                AssertPackedFacts(facts, 2, "Location", "File");
+
+                facts.Show("Board", " ", null, "reader.png", null, "1800 × 1000", null);
+                ContextGestures.Settle(window);
+                AssertPackedFacts(facts, columns, "Location", "File", "Dimensions");
+                var dimensions = SidePanelDesignTests.ById<SelectableTextBlock>(facts, "ReaderMediaSidebarFactDimensions");
+                Assert.Equal("1800 × 1000", dimensions.Text);
+                Assert.Equal(Texts.T("media.fact.dimensions"), FactLabel(dimensions).Text);
+                Assert.All(facts.GetVisualDescendants().OfType<SelectableTextBlock>().Where(value => value.IsEffectivelyVisible),
+                    value => Assert.Single(FactLabel(value).TextLayout.TextLines));
+            }
+            finally
+            {
+                window.Close();
+                Texts.SetLanguage(previous);
+            }
+        });
+
+    [Fact]
+    public void LargerLabelsReduceColumnCountAndCanWrapAboveTheirValues() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        string previous = Texts.Language;
+        Texts.SetLanguage("de");
+        MediaSidebarFacts facts = new() { Width = 384 };
+        Window window = new() { Width = 600, Height = 400, Content = facts };
+        try
+        {
+            window.Show();
+            facts.Show("Board", null, null, "reader.png", "2 KiB", "1800 × 1000", null);
+            ContextGestures.Settle(window);
+            AssertPackedFacts(facts, 2, "Location", "File", "Size", "Dimensions");
+            var dimensions = SidePanelDesignTests.ById<SelectableTextBlock>(facts, "ReaderMediaSidebarFactDimensions");
+            TextBlock label = FactLabel(dimensions);
+            double initialSize = label.FontSize;
+            double initialWidth = label.TextLayout.Width;
+
+            label.FontSize = initialSize * 240 / initialWidth;
+            ContextGestures.Settle(window);
+            AssertPackedFacts(facts, 1, "Location", "File", "Size", "Dimensions");
+            Assert.True(facts.ShowsFileAndSize);
+            Assert.Single(label.TextLayout.TextLines);
+            Assert.Equal(label.Bounds.Top, dimensions.Bounds.Top, 0.5);
+
+            label.FontSize = initialSize * 480 / initialWidth;
+            ContextGestures.Settle(window);
+            AssertPackedFacts(facts, 1, "Location", "File", "Size", "Dimensions");
+            Assert.True(label.TextLayout.TextLines.Count > 1);
+            Assert.Equal(label.Bounds.Bottom, dimensions.Bounds.Top, 0.5);
+
+            label.FontSize = initialSize;
+            ContextGestures.Settle(window);
+            AssertPackedFacts(facts, 2, "Location", "File", "Size", "Dimensions");
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
+    });
+
+    private static void AssertPackedFacts(MediaSidebarFacts facts, int columns, params string[] ids)
+    {
+        Assert.Equal(columns, facts.ColumnDefinitions.Count);
+        Assert.Equal((ids.Length + columns - 1) / columns, facts.RowDefinitions.Count);
+        SelectableTextBlock[] values = facts.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Where(value => value.IsEffectivelyVisible).ToArray();
+        Assert.Equal(ids.Select(id => "ReaderMediaSidebarFact" + id), values.Select(AutomationProperties.GetAutomationId));
+        for (int i = 0; i < values.Length; i++)
+        {
+            Grid field = Assert.IsAssignableFrom<Grid>(values[i].Parent);
+            Assert.Equal(i / columns, Grid.GetRow(field));
+            Assert.Equal(i % columns, Grid.GetColumn(field));
+            TextBlock label = FactLabel(values[i]);
+            Assert.True(label.IsEffectivelyVisible);
+            Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed || line.HasOverflowed);
+            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            Assert.InRange(label.TextLayout.Height, 1, label.Bounds.Height + 1);
+        }
+    }
+
+    private static TextBlock FactLabel(SelectableTextBlock value) =>
+        Assert.Single(Assert.IsAssignableFrom<Grid>(value.Parent).Children.OfType<TextBlock>(), label => label != value);
 
     [Theory]
     [InlineData("en", 206)]
