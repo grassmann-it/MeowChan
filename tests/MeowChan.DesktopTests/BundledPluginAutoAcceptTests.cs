@@ -374,6 +374,7 @@ public sealed class BundledPluginAutoAcceptTests
 
         const string repairTemplate = "--accept-bundled-plugins accepted bundled repair for {PluginId} "
             + "(build {ExecutionRevision}; reauthorized existing rights: {ReauthorizedRights}).";
+        Assert.Equal(3, AcceptanceEvents(sink).Count());
         LogEvent sourceRepair = AssertBundledAcceptance(sink, RepairPlugin, repairTemplate,
             Plugin(referenceState, RepairPlugin).Active!.ExecutionRevision);
         Assert.Equal("media-integrity-exceptions(kohlchan)", StringProperty(sourceRepair, "ReauthorizedRights"));
@@ -443,6 +444,7 @@ public sealed class BundledPluginAutoAcceptTests
         }
         finally { await queue.StopAllAsync(); }
 
+        Assert.Single(AcceptanceEvents(pinSink));
         LogEvent pinnedReplacement = AssertBundledAcceptance(pinSink, RepairPlugin,
             "--accept-bundled-plugins accepted bundled replacement for {PluginId} "
             + "(build {ExecutionRevision}; rollback pin cleared from {PinnedExecutionRevision}).",
@@ -465,15 +467,17 @@ public sealed class BundledPluginAutoAcceptTests
 
     private static LogEvent AssertBundledAcceptance(CapturingSink sink, string pluginId, string messageTemplate, string executionRevision)
     {
-        LogEvent entry = Assert.Single(sink.Events, item =>
-            item.MessageTemplate.Text.StartsWith("--accept-bundled-plugins accepted bundled ", StringComparison.Ordinal)
+        LogEvent entry = Assert.Single(AcceptanceEvents(sink), item =>
+            item.MessageTemplate.Text == messageTemplate
             && item.Properties.TryGetValue("PluginId", out var id) && id is ScalarValue { Value: string loggedPluginId }
             && loggedPluginId == pluginId);
-        Assert.Equal(messageTemplate, entry.MessageTemplate.Text);
         Assert.Equal(LogEventLevel.Warning, entry.Level);
         Assert.Equal(executionRevision, StringProperty(entry, "ExecutionRevision"));
         return entry;
     }
+
+    private static IEnumerable<LogEvent> AcceptanceEvents(CapturingSink sink) =>
+        sink.Events.Where(item => item.MessageTemplate.Text.StartsWith("--accept-bundled-plugins accepted bundled ", StringComparison.Ordinal));
 
     private static string StringProperty(LogEvent entry, string name) =>
         Assert.IsType<string>(Assert.IsType<ScalarValue>(entry.Properties[name]).Value);

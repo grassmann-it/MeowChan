@@ -24,14 +24,27 @@ public partial class SourcesPage
     private SourceListRow? _sourceContextRow;
     private string? _sourceContextLanguage;
     private bool _sourceContextWasAvailable;
+    private bool _sourceContextCouldEditRules;
+    private bool _sourceSessionHasBeenAvailable;
     private SourceWatchRow? _watchContextRow;
     private string? _watchContextSourceId;
 
     private void CloseSourceContextMenu() => _sourceContextMenu?.Close();
 
+    private void SynchronizeSourceActionReadiness()
+    {
+        _sourceSessionHasBeenAvailable |= _available;
+        // Early local drafts are available during startup. Once live, the rules
+        // capability inferred from that session must expire when it goes away.
+        if (!_available && (_sourceSessionHasBeenAvailable || !_earlySourcesStateActive))
+            _rulesReadable = false;
+        ValidateSourceContextMenu();
+    }
+
     private void ValidateSourceContextMenu()
     {
         if (_sourceContextMenu?.IsOpen == true && (_ended || IsBusy || _sourceContextWasAvailable != _available
+            || _sourceContextCouldEditRules != (_available || _rulesReadable)
             || _sourceContextLanguage != Texts.Language || !SourceList.IsEffectivelyVisible
             || SourcePluginManagement.Filter != SourcesPluginsFilter.Sources
             || _sourceContextRow is not { } target || !_rows.Any(row => ReferenceEquals(row, target))
@@ -140,6 +153,7 @@ public partial class SourcesPage
         _sourceContextRow = source;
         _sourceContextLanguage = Texts.Language;
         _sourceContextWasAvailable = _available;
+        _sourceContextCouldEditRules = _available || _rulesReadable;
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("plugins.actionsFor", source.Name));
         bool Ready() => !_ended && !IsBusy && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources
             && SourceList.IsEffectivelyVisible && ReferenceEquals(SourceList.Realized(sourceId), button)

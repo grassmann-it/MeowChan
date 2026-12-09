@@ -33,6 +33,8 @@ public partial class PluginsPage
     private long _catalogReadAt;
     private long? _catalogReadFailedAt;
     private Task? _catalogRead;
+    private long? _catalogReadOperation;
+    private long _catalogContextGeneration;
     private bool CatalogInvalidated => Volatile.Read(ref _catalogInvalidation) != _catalogReadAt;
     private IReadOnlyList<PluginProductionWorkerSnapshot> _allWorkers = Array.Empty<PluginProductionWorkerSnapshot>();
     private ILookup<string, PluginProductionWorkerSnapshot> _workers = Array.Empty<PluginProductionWorkerSnapshot>().ToLookup(worker => worker.PluginId);
@@ -42,14 +44,25 @@ public partial class PluginsPage
     private readonly Dictionary<string, PluginEntryPresentation> _listPresentations = new(StringComparer.Ordinal);
     internal event EventHandler? RowStatusChanged;
 
+    private void AbandonCatalogRead()
+    {
+        _refreshGeneration++;
+        _catalogRead = null;
+        _catalogReadOperation = null;
+    }
+
+    private void InvalidateCatalogContext()
+    {
+        _catalogContextGeneration++;
+        _activeActivation = null;
+        _catalogReadFailedAt = null;
+        AbandonCatalogRead();
+    }
+
     private void ResetCatalog()
     {
         StopCatalogWatchers();
         _catalogRefreshTimer.Stop();
-        _refreshGeneration++;
-        _catalogRead = null;
-        _catalogReadFailedAt = null;
-        CancelOperation();
         CloseBundledRepairPreview(); ClosePluginActionMenu(); CancelDiscardConfirmation();
         _catalog = null;
         _entries.Clear();
@@ -253,33 +266,38 @@ public partial class PluginsPage
     {
         if (!IsCatalogOperationCurrent(operationGeneration)) return;
         if (_ended || _services is not { } services) { if (!_ended) ErrorLocalized("plugins.unavailable"); return; }
+        long context = _catalogContextGeneration;
         long requested = Volatile.Read(ref _catalogInvalidation);
         while (_catalogRead is { IsCompleted: false } reading)
         {
             await reading;
-            if (_ended || !IsCatalogOperationCurrent(operationGeneration) || !ReferenceEquals(services, _services)
+            if (_ended || context != _catalogContextGeneration || !IsCatalogOperationCurrent(operationGeneration)
                 || _catalogReadAt >= requested) return;
         }
-        _catalogRead = ReadCatalogAsync(services, ++_refreshGeneration, operationGeneration);
+        CancellationToken token = operationGeneration is not null && _operation is { } operation
+            ? operation.Token : _lifetime.Token;
+        _catalogReadOperation = operationGeneration;
+        _catalogRead = ReadCatalogAsync(services, ++_refreshGeneration, operationGeneration, token);
         await _catalogRead;
     }
 
-    private async Task ReadCatalogAsync(PluginManagementServices services, long generation, long? operationGeneration)
+    private async Task ReadCatalogAsync(PluginManagementServices services, long generation, long? operationGeneration, CancellationToken token)
     {
         long invalidation = Volatile.Read(ref _catalogInvalidation);
         try
         {
-            PluginCatalogSnapshot catalog = await services.ReadCatalogAsync(_lifetime.Token);
+            PluginCatalogSnapshot catalog = await services.ReadCatalogAsync(token);
             // F11: collect file timestamps off the UI thread so RenderDetails/BuildFactsText perform zero disk I/O.
             IReadOnlyDictionary<string, DateTimeOffset> fileLastWriteUtc = await Task.Run(
-                () => CollectFileLastWriteTimesUtc(catalog), _lifetime.Token);
+                () => CollectFileLastWriteTimesUtc(catalog), token);
             if (IsCatalogOperationCurrent(operationGeneration) && CanApplyCatalogSnapshot(services, generation, catalog))
             {
                 _fileLastWriteUtc = fileLastWriteUtc;
+                if (_errorState?.Key == "plugins.error.refresh") Error(null);
                 ApplyCatalogSnapshot(catalog, invalidation);
             }
         }
-        catch (OperationCanceledException) when (_ended) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception)
         {
             if (!_ended && IsCatalogOperationCurrent(operationGeneration)

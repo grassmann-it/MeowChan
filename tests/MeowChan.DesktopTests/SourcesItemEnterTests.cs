@@ -104,16 +104,44 @@ public sealed class SourcesItemEnterTests
     [Fact]
     public void OpenSourceAndSelectStayAvailableWhenNoSessionIsConnectedWhileRulesAndDiagnosticsAreNot() => Run(fixture =>
     {
-        fixture.Refresh(available: false);
         PluginSelectionList cards = fixture.Page.FindControl<PluginSelectionList>("SourceCards")!;
         cards.SelectId(cards.Matches[0].Id);
         ListBoxItem card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
+        MenuItem previousRules = fixture.CardMenuItem(card, "rules.edit-scope");
+        Assert.True(previousRules.IsEnabled);
 
+        fixture.Refresh(available: false);
+        card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
         Assert.True(fixture.CardMenuItem(card, "location.open-source").IsEnabled);
         Assert.True(fixture.CardMenuItem(card, "sources.select").IsEnabled);
         Assert.False(fixture.CardMenuItem(card, "rules.edit-scope").IsEnabled);
         Assert.False(fixture.CardMenuItem(card, "navigation.diagnostics").IsEnabled);
+        Assert.False(fixture.Page.FindControl<Button>("SourceRulesButton")!.IsEnabled);
+        var previousCommand = previousRules.Command!;
+        Assert.False(previousCommand.CanExecute(previousRules.CommandParameter));
+        previousCommand.Execute(previousRules.CommandParameter);
+        Assert.Empty(fixture.OpenedRuleScopes);
+
+        fixture.Refresh(available: true);
+        card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
+        MenuItem rules = fixture.CardMenuItem(card, "rules.edit-scope");
+        Assert.True(rules.IsEnabled);
+        rules.Command!.Execute(rules.CommandParameter);
+        Assert.Equal(Assert.IsType<PluginListRow>(card.DataContext).Id, Assert.Single(fixture.OpenedRuleScopes));
     });
+
+    [Fact]
+    public void ReadableStartupRulesAllowSourceDraftsBeforeTheSessionIsReady() => Run(fixture =>
+    {
+        fixture.Page.SetEarlySourcesState(rulesReadable: true, pluginsReady: false, sessionReady: false, chanSourcesUnreadable: false);
+        PluginSelectionList cards = fixture.Page.FindControl<PluginSelectionList>("SourceCards")!;
+        ListBoxItem card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
+        MenuItem rules = fixture.CardMenuItem(card, "rules.edit-scope");
+        Assert.True(rules.IsEnabled);
+        rules.Command!.Execute(rules.CommandParameter);
+        Assert.Equal("4chan", Assert.Single(fixture.OpenedRuleScopes));
+        Assert.False(fixture.CardMenuItem(card, "navigation.diagnostics").IsEnabled);
+    }, available: false);
 
     [Fact]
     public void TheContextOpenKeyOnTheFocusedWatchRowComposesAndOpensItsMenu() => Run(fixture =>
@@ -169,12 +197,12 @@ public sealed class SourcesItemEnterTests
     private static Control Container(SelectingItemsControl list, int index) => list.ContainerFromIndex(index)
         ?? throw new InvalidOperationException("The row " + index + " has no container.");
 
-    private static void Run(Action<Fixture> test) => BooruComponentDispatcher.Run(() =>
+    private static void Run(Action<Fixture> test, bool available = true) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         TokenApplication.Bind();
-        using Fixture fixture = new();
+        using Fixture fixture = new(available);
         test(fixture);
     });
 
@@ -185,11 +213,12 @@ public sealed class SourcesItemEnterTests
 
         internal SourcesPage Page { get; }
         internal List<DiagnosticTarget> OpenedWatches { get; } = new();
+        internal List<string> OpenedRuleScopes { get; } = new();
 
-        internal Fixture()
+        internal Fixture(bool available)
         {
             Texts.Initialize(); Texts.SetLanguage("en");
-            Page = new SourcesPage(target => { OpenedWatches.Add(target); return true; }, _ => { }, _ => { }, () => { }, () => { });
+            Page = new SourcesPage(target => { OpenedWatches.Add(target); return true; }, OpenedRuleScopes.Add, _ => { }, () => { }, () => { });
             // No theme and no layout pass: the two lists get the bare presenter of the product's theme, and their containers are the sources of the key.
             foreach (string name in new[] { "SourceWatchesList", "SourceCards" })
             {
@@ -208,7 +237,7 @@ public sealed class SourcesItemEnterTests
                 new RequestPolicyProgress(RequestPolicyPhase.Sending, TimeSpan.Zero, 0), 3, 0,
                 new Dictionary<string, FailureInfo>(), null, new DownloadCounts(0, 0)), "4chan", "g");
             _view = new([thread], [], [], DesktopSessionState.Ready, null);
-            Refresh(available: true);
+            Refresh(available);
             Page.SelectSource("4chan");
             foreach (SelectingItemsControl list in new[] { Page.FindControl<SelectingItemsControl>("SourceWatchesList")!, Page.FindControl<SelectingItemsControl>("SourceCards")! })
             {

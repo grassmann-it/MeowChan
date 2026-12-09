@@ -138,7 +138,7 @@
                     <Button x:Name="PluginMoreActions" Classes="bar-flat icon-square" Click="OnPluginMoreActionsClick" />
                   </WrapPanel>
                   <Border x:Name="PluginStatusCard" Classes="workspace-status plugin-status-card">
-                    <Grid RowDefinitions="Auto,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
+                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                       <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                           <StackPanel x:Name="PluginStatusIconHost" Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
@@ -155,8 +155,8 @@
                           <Button x:Name="PluginSelectCandidate" Classes="primary" Click="OnSelectCandidateClick" IsVisible="False" />
                         </WrapPanel>
                       </StackPanel>
-                      <WrapPanel x:Name="PluginStepChips" Grid.Row="1" IsVisible="False" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
-                    </Grid>
+                      <WrapPanel x:Name="PluginStepChips" IsVisible="False" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                    </StackPanel>
                   </Border>
                   <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                     <TextBlock x:Name="PluginDescriptionOrigin" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />

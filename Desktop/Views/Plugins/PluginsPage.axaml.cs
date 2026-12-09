@@ -104,7 +104,7 @@ public partial class PluginsPage : UserControl, IDisposable
         RenderList();
         RenderDetails();
         if (IsLiveInventoryReady && _statusTimer.IsEnabled && _services != null)
-            _ = RefreshAsync();
+            OpenActions.Start(RefreshAsync, "plugins.catalog.inventory-ready");
     }
     internal PluginCatalogEntry? Selected => _selectedKey is { } key ? _entries.GetValueOrDefault(key) : null;
     internal PluginConfigurationDraft? CurrentDraft => _selectedKey != null ? _drafts.GetValueOrDefault(_selectedKey) : null;
@@ -151,14 +151,28 @@ public partial class PluginsPage : UserControl, IDisposable
     internal void Attach(PluginManagementServices services)
     {
         if (_ended) return;
+        bool servicesChanged = !ReferenceEquals(_services, services);
         bool catalogChanged = !ReferenceEquals(_services?.ProfileStore, services.ProfileStore)
             || !string.Equals(_services?.PluginDirectory, services.PluginDirectory, StringComparison.Ordinal);
-        if (catalogChanged) ResetCatalog();
+        bool wasBusy = _busy;
         _services = services;
+        if (servicesChanged)
+        {
+            InvalidateCatalogContext();
+            CancelOperation();
+            if (catalogChanged) ResetCatalog();
+            else
+            {
+                Error(null);
+                SetTestStatus(null);
+                RenderDetails();
+            }
+            if (wasBusy) BusyChanged?.Invoke(this, EventArgs.Empty);
+        }
         // P-090: file watchers belong to a shown page; an inactive page parks them and reads afresh on return.
         if (_statusTimer.IsEnabled) StartCatalogWatchers();
         else { StopCatalogWatchers(); _catalogWatchersParked = true; }
-        if (catalogChanged) InvalidateCatalog();
+        if (servicesChanged) InvalidateCatalog();
         Button folder = C<Button>("PluginsFolder");
         ToolTip.SetTip(folder, services.PluginDirectory);
         AutomationProperties.SetHelpText(folder, services.PluginDirectory);
@@ -170,6 +184,7 @@ public partial class PluginsPage : UserControl, IDisposable
     internal async Task ActivateAsync(string? sourceId = null)
     {
         if (_ended) return;
+        long context = _catalogContextGeneration;
         _renderedGrantsKey = null;
         _statusTimer.Start();
         if (_catalogWatchersParked && _services != null)
@@ -186,7 +201,7 @@ public partial class PluginsPage : UserControl, IDisposable
             && currentInvalidation == _activeActivationInvalidation)
         {
             await inflight;
-            if (!_ended) FocusListOrFilter();
+            if (!_ended && context == _catalogContextGeneration) FocusListOrFilter();
             return;
         }
         Task refresh = (_catalog == null || CatalogInvalidated) ? EnsureCatalogAsync() : Task.CompletedTask;
@@ -204,7 +219,7 @@ public partial class PluginsPage : UserControl, IDisposable
         {
             if (ReferenceEquals(_activeActivation, refresh)) _activeActivation = null;
         }
-        if (_ended) return;
+        if (_ended || context != _catalogContextGeneration) return;
         if (sourceId != null)
         {
             SetFilter(SourcesPluginsFilter.Sources);
@@ -617,20 +632,21 @@ public partial class PluginsPage : UserControl, IDisposable
     { await ExecutePluginControlActionAsync("PluginSelectCandidate"); }
     private async void OnRollbackClick(object? sender, RoutedEventArgs e)
     { await ExecutePluginControlActionAsync("PluginRollback"); }
-    private async Task CommandAsync(Func<PluginManagementServices, long, CancellationToken, Task<PluginProfileSnapshot>> command)
+    private async Task<long?> CommandAsync(Func<PluginManagementServices, long, CancellationToken, Task<PluginProfileSnapshot>> command)
     {
-        if (_ended || _busy || _services == null || _catalog == null) return;
-        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
+        if (_ended || _busy || _services is not { } services || _catalog == null) return null;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return null; }
         (long generation, CancellationToken token) = BeginOperation();
         try
         {
-            await command(_services, _catalog.Profile.Revision, token);
-            if (!Current(generation)) return;
-            await RefreshAsync();
+            await command(services, _catalog.Profile.Revision, token);
+            if (Current(generation)) await RefreshAsync(generation);
+            else if (!_ended && ReferenceEquals(services, _services)) InvalidateCatalog();
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { if (Current(generation)) ErrorFailure("plugins.error.change", exception); }
         finally { FinishOperation(generation); }
+        return generation == _operationGeneration ? generation : null;
     }
     private void OnDiscardClick(object? sender, RoutedEventArgs e)
     { RequestDiscardSelectedDraft(); }
@@ -690,6 +706,7 @@ public partial class PluginsPage : UserControl, IDisposable
     }
     private void CancelOperation()
     {
+        if (_catalogReadOperation == _operationGeneration) AbandonCatalogRead();
         ++_operationGeneration; _operation?.Cancel(); _operation?.Dispose(); _operation = null; _operationKey = null; _busy = false;
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsLoading = false;
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsVisible = false;
@@ -702,6 +719,7 @@ public partial class PluginsPage : UserControl, IDisposable
     internal void Deactivate()
     {
         _statusTimer.Stop(); _catalogRefreshTimer.Stop();
+        InvalidateCatalogContext();
         StopCatalogWatchers(); // P-090
         _catalogWatchersParked = _services != null;
         CloseBundledRepairPreview(); ClosePluginActionMenu(); ClosePluginSurfaceMenu(); CancelDiscardConfirmation();
