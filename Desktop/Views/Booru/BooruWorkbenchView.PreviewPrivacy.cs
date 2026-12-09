@@ -1,8 +1,10 @@
+using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Commands;
@@ -25,6 +27,10 @@ internal sealed partial class BooruWorkbenchView
             content.PreviewPresentationChanged += OnPreviewPrivacyChanged;
         }
         AutomationProperties.SetAutomationId(_previewPrivacyButton, "BooruPreviewPrivacy");
+        _previewPrivacyButton.GettingFocus += (_, e) =>
+        {
+            if (e.NavigationMethod == NavigationMethod.Pointer && _results.IsKeyboardFocusWithin) e.TryCancel();
+        };
         _previewPrivacyButton.Click += (_, _) => TogglePreviewPrivacy();
         KeyDown += OnPreviewPrivacyKey;
         _mediaSidebar.Treatment = PreviewTreatment;
@@ -77,6 +83,12 @@ internal sealed partial class BooruWorkbenchView
             return;
         }
         if (_closed) return;
+        Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
+        Control? focusOwner = null;
+        if (focused is not null && _results.IsKeyboardFocusWithin)
+            focusOwner = _gallery.Stage.IsKeyboardFocusWithin ? _gallery.Stage
+                : ResultCards.FirstOrDefault(card => card.IsVisualAncestorOf(focused));
         DismissActionMenus();
         DismissTileHoverPreview();
         RenderPreviewPrivacyButton();
@@ -107,6 +119,11 @@ internal sealed partial class BooruWorkbenchView
             RequestGalleryPreview();
             RenderMediaSidebar(view);
         }
+        // The masked picture is focusable only while blurred. The card or stage survives the treatment change.
+        if (focusOwner is { Focusable: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focusOwner.IsAttachedToVisualTree()
+            && (focused is not { Focusable: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                || !focused.IsAttachedToVisualTree()))
+            focusOwner.Focus(focusMethod);
     }
 
     private BooruPreviewTreatment PreviewTreatment(BooruPostView post) => _model.Search.PreviewTreatment(post);

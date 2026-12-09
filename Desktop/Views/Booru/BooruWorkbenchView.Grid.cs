@@ -180,25 +180,7 @@ internal sealed class BooruTilePanel : Panel
         return top - spacing;
     }
 
-    internal int AdjacentRowTile(int index, bool down)
-    {
-        if (index < 0 || index >= Children.Count) return -1;
-        int direction = down ? 1 : -1;
-        Rect origin = Children[index].Bounds;
-        int closest = index;
-        double distance = double.PositiveInfinity;
-        for (int candidate = index + direction; candidate >= 0 && candidate < Children.Count; candidate += direction)
-        {
-            Rect bounds = Children[candidate].Bounds;
-            if (bounds.Y == origin.Y) continue;
-            if (closest != index && bounds.Y != Children[closest].Bounds.Y) break;
-            double offset = Math.Abs(bounds.Center.X - origin.Center.X);
-            if (offset >= distance) continue;
-            closest = candidate;
-            distance = offset;
-        }
-        return closest;
-    }
+    internal int AdjacentRowTile(int index, bool down) => BooruHitKeys.TargetRow(Children, index, down);
 }
 
 /// <summary>
