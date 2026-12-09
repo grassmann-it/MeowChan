@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 
 namespace MeowChan;
 
@@ -14,6 +15,13 @@ public partial class Config
 
     /// <summary>Combined download rate in bytes per second; zero means unlimited. Edited in MiB/s.</summary>
     public long BandwidthLimiter { get; set; } = BandwidthLimiterDefaultMiB * (long)BytesPerMiB;
+
+    internal void MigrateMissingBandwidthLimiter(JsonElement settings)
+    {
+        // A stored settings document without an explicit limit used the previous default.
+        if (!settings.TryGetProperty(nameof(BandwidthLimiter), out _))
+            BandwidthLimiter = PreviousBandwidthLimiterDefaultBytes;
+    }
 
     internal static bool TryConvertBandwidthMiB(decimal rate, out long bytesPerSecond)
     {

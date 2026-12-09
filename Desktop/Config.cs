@@ -4736,9 +4736,7 @@ namespace MeowChan
                     }
                     if (!document.RootElement.TryGetProperty(nameof(DownloadPath), out _))
                         config.DownloadPath = GetDefaultDownloadPath("oChan");
-                    // A stored profile without a bandwidth limit used the previous default.
-                    if (!document.RootElement.TryGetProperty(nameof(BandwidthLimiter), out _))
-                        config.BandwidthLimiter = PreviousBandwidthLimiterDefaultBytes;
+                    config.MigrateMissingBandwidthLimiter(document.RootElement);
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;

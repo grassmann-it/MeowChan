@@ -217,6 +217,8 @@ public static class SettingsTransfer
             if (candidate == null)
                 return new(null, SettingsImportError.InvalidJson);
 
+            candidate.MigrateMissingBandwidthLimiter(root);
+
             // Documented 1.x migration: old profiles stored CloseToTray in MinimizeToTray.
             if (!hasCloseToTray && hasMinimizeToTray)
             {
