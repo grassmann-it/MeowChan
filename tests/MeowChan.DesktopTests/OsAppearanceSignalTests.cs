@@ -97,7 +97,7 @@ public sealed class OsAppearanceSignalTests
         Assert.Equal(new Color?[] { orange, null }, seen);
         Assert.Null(signal.Accent);
         signal.Dispose();
-        Assert.False(platform.Subscribed);
+        Assert.Empty(platform.ColorSubscriptions);
         platform.Publish(new PlatformColorValues { AccentColor1 = green });
         Assert.Equal(2, seen.Count);
     }
@@ -128,7 +128,7 @@ public sealed class OsAppearanceSignalTests
     }
 
     [Fact]
-    public void ApplyingTheAccentReplacesResourcesOnceAndLeavingItRestoresTheSavedColors()
+    public void ApplyingTheAccentReplacesResourcesOnceAndLeavingItRestoresTheSavedColors() => BooruComponentDispatcher.Run(() =>
     {
         const string accent = "Workspace.Accent";
         var target = new ResourceDictionary();
@@ -155,10 +155,10 @@ public sealed class OsAppearanceSignalTests
         Assert.True(host.ApplyOverrides(saved).Changed);
         Assert.Equal(baseline.Colors, host.Current(ThemeTokenTheme.Dark)!.Colors);
         Assert.Equal("#82B3FF", saved.Dark[accent]);
-    }
+    });
 
     [Fact]
-    public void TwoSystemAccentChangesKeepUnchangedInvalidOverridesRejected()
+    public void TwoSystemAccentChangesKeepUnchangedInvalidOverridesRejected() => BooruComponentDispatcher.Run(() =>
     {
         const string accent = "Workspace.Accent", text = "Workspace.Text";
         ThemePaletteBase darkBase = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
@@ -183,16 +183,17 @@ public sealed class OsAppearanceSignalTests
             Assert.NotEmpty(change.Result.Dark.Preview!.Contrast.Errors);
             Assert.Equal(darkBase.Colors[text], change.Dark.Colors[text]);
         });
-    }
+    });
 
     [Fact]
     public void RuntimeListensOnlyWhileFollowingAndUsesTheCurrentAccentWhenRestored() =>
         BooruComponentDispatcher.Run(() =>
         {
             const string accent = "Workspace.Accent";
-            Color green = Color.Parse("#4CC38A"), builtin = Color.Parse("#82B3FF");
+            Color green = Color.Parse("#4CC38A"), builtin = Color.Parse("#82B3FF"), saved = Color.Parse("#6DC793");
             TokenApplication app = TokenApplication.Bind();
-            var platform = new TestPlatform(new PlatformColorValues { AccentColor1 = builtin });
+            var initial = new PlatformColorValues { AccentColor1 = builtin };
+            var platform = new TestPlatform(initial);
             AvaloniaLocator.CurrentMutable.Bind<IPlatformSettings>().ToConstant(platform);
             FieldInfo runtimeHost = typeof(ThemeRuntime).GetField("s_host", BindingFlags.Static | BindingFlags.NonPublic)!;
             object? previous = runtimeHost.GetValue(null);
@@ -201,34 +202,63 @@ public sealed class OsAppearanceSignalTests
             {
                 ThemeRuntime.Install(app);
                 Assert.True(ThemeRuntime.IsInstalled);
-                var config = new Config();
+                Delegate systemSignals = Assert.Single(platform.ColorSubscriptions);
+                var config = new Config
+                {
+                    ThemeOverrides = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, saved),
+                };
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
-                Assert.False(platform.Subscribed);
+                Assert.Equal(systemSignals, Assert.Single(platform.ColorSubscriptions));
+                Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
+
                 config.FollowSystemAccent = true;
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
-                Assert.True(platform.Subscribed);
+                Delegate accentSignals = Assert.Single(platform.ColorSubscriptions, handler => handler != systemSignals);
+                Assert.Contains(systemSignals, platform.ColorSubscriptions);
+                Assert.Equal(builtin, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
 
-                platform.Publish(new PlatformColorValues { AccentColor1 = green });
+                var updated = new PlatformColorValues { AccentColor1 = green };
+                Publish(updated);
                 Assert.Equal(green, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
                 ThemePalette live = ThemeRuntime.Current(ThemeVariant.Dark)!;
-                platform.Publish(new PlatformColorValues { AccentColor1 = green, ThemeVariant = PlatformThemeVariant.Dark });
+                Publish(updated);
                 Assert.Same(live, ThemeRuntime.Current(ThemeVariant.Dark));
+                Publish(new PlatformColorValues { AccentColor1 = green, ThemeVariant = PlatformThemeVariant.Dark });
+                Assert.Same(live, ThemeRuntime.Current(ThemeVariant.Dark));
+                Assert.Equal(new[] { systemSignals, accentSignals }, platform.ColorSubscriptions);
 
                 // Live previews own their raw drafts until restoration. The latest platform color is read when following resumes.
-                ThemeRuntime.ApplyOverrides(ThemeColorOverrides.Empty);
-                Assert.False(platform.Subscribed);
-                platform.Publish(new PlatformColorValues { AccentColor1 = default });
-                Assert.Equal(builtin, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
+                ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides);
+                Assert.Equal(systemSignals, Assert.Single(platform.ColorSubscriptions));
+                Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
+                Publish(new PlatformColorValues { AccentColor1 = default });
+                Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
+
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
-                Assert.True(platform.Subscribed);
+                Assert.Equal(new[] { systemSignals, accentSignals }, platform.ColorSubscriptions);
+                Assert.Equal(SystemAccentState.Unavailable, SystemAccentService.Snapshot.State);
+                Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
+                Publish(initial);
                 Assert.Equal(builtin, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
-                platform.Publish(new PlatformColorValues { AccentColor1 = green });
+                Publish(updated);
                 Assert.Equal(green, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
+
+                config.FollowSystemAccent = false;
+                ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
+                Assert.Equal(systemSignals, Assert.Single(platform.ColorSubscriptions));
+                Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
             }
             finally
             {
                 ThemeRuntime.StopFollowingSystemAccent();
-                runtimeHost.SetValue(null, previous);
+                try { BooruComponentDispatcher.DrainJobs(); }
+                finally { runtimeHost.SetValue(null, previous); }
+            }
+
+            void Publish(PlatformColorValues values)
+            {
+                platform.Publish(values);
+                BooruComponentDispatcher.DrainJobs();
             }
         });
 
@@ -237,7 +267,7 @@ public sealed class OsAppearanceSignalTests
         private PlatformColorValues _current = initial;
         public PlatformColorValues GetColorValues() => _current;
         public event EventHandler<PlatformColorValues>? ColorValuesChanged;
-        public bool Subscribed => ColorValuesChanged != null;
+        public Delegate[] ColorSubscriptions => ColorValuesChanged?.GetInvocationList() ?? [];
         public void Publish(PlatformColorValues values)
         {
             _current = values;
