@@ -976,11 +976,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (_playback is { } playback)
-        {
-            _presentation.PictureExposureChanged -= RefreshPlayback;
-            playback.Dispose();
-        }
+        _presentation.PictureExposureChanged -= RefreshPlayback;
+        _playback?.Dispose();
         BooruPreviewWork.Cancel(ref _previewDecode);
         _toolbarFocus?.Dispose();
         _sample.Pause();

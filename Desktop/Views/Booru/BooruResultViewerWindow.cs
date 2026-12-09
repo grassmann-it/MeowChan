@@ -37,6 +37,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
         Justification = "DisposeViewerAsync disposes the gallery after the slot drains its playback.")]
     private readonly GalleryViewer _viewer;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "DisposeAsync disposes the slot before awaiting its native resource cleanup.")]
     private readonly BooruPlaybackSlot _playback;
     private readonly Func<BooruPlaybackOptions> _playbackOptions;
     private GalleryEntry? _playingEntry;
