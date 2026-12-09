@@ -206,7 +206,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (showPlayMark) AddPlayMark(area, Activator);
         area.DoubleTapped += (_, e) =>
         {
-            if (_openGallery is not { } open || e.Source is not Visual source
+            if (_openGallery is not { } open || !CanPlayHere() || e.Source is not Visual source
                 || !Activator.IsVisualAncestorOf(source) && !ReferenceEquals(Activator, source)
                     && Player?.IsVisualAncestorOf(source) != true && !ReferenceEquals(Player, source)
                 || MediaActions.MediaMenuPresenter.IsNativeTextSource(source)) return;
@@ -219,7 +219,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         {
             if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || _openGallery == null) return;
             e.Handled = true;
-            _openGallery();
+            if (CanPlayHere()) _openGallery();
+            else ReturnFocusToOwner();
         }, RoutingStrategies.Tunnel);
         Activator.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
@@ -237,8 +238,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             e.Handled = true;
             var pointer = _pointerPlay;
             _pointerPlay = null;
-            if (pointer is { } press && (press.Key != _key || _area.FindAncestorOfType<ReaderMediaSidebar>() is { } sidebar
-                && !sidebar.CanPlayFromFrame(press.Pointer, _posterKey)))
+            if (!CanPlayHere() || pointer is { } press && (press.Key != _key
+                || _area.FindAncestorOfType<ReaderMediaSidebar>() is { } sidebar && !sidebar.CanPlayFromFrame(press.Pointer, _posterKey)))
             {
                 ReturnFocusToOwner();
                 return;
@@ -267,13 +268,36 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             area.SizeChanged += (_, _) => RetireOutsideViewport();
             area.DetachedFromVisualTree += (_, _) => _viewport = null;
         }
-        _ = new VideoPlaybackHost(area, visible =>
+        void HidePlayback()
         {
-            if (visible) return;
-            _autoplaySuppressedKey = _lastOfferedKey;
+            SuppressAutoplay();
             HostHidden?.Invoke();
             OpenActions.Start(RetireForHostAsync, "reader.video.host-hidden");
+        }
+        _ = new VideoPlaybackHost(area, visible =>
+        {
+            if (!visible) HidePlayback();
         });
+        // The Window can sit below the visual root that holds its decorations.
+        // Observe minimization on the containing Window itself.
+        Window? window = null;
+        void OnWindowStateChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+        {
+            if (change.Property == Window.WindowStateProperty && window?.WindowState == WindowState.Minimized)
+                HidePlayback();
+        }
+        void WatchWindow()
+        {
+            window = TopLevel.GetTopLevel(area) as Window;
+            if (window != null) window.PropertyChanged += OnWindowStateChanged;
+        }
+        area.AttachedToVisualTree += (_, _) => WatchWindow();
+        area.DetachedFromVisualTree += (_, _) =>
+        {
+            if (window != null) window.PropertyChanged -= OnWindowStateChanged;
+            window = null;
+        };
+        if (area.IsAttachedToVisualTree()) WatchWindow();
         // Keys on the video's own surface (not its buttons, which handle Enter and Space themselves): Enter and Space play or pause, the
         // reader's video keys act on it (bubble). The reader's navigation keys come first (tunnel): the timeline never keeps the arrows.
         foreach (Control target in new Control[] { area, Row })
@@ -352,7 +376,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             && (!ReaderInlineVideoRules.NativeSurface || viewport.Contains(bounds));
     }
 
-    private bool CanPlayHere() => VideoPlaybackHost.CanPlay(_area) && InViewport();
+    private bool CanPlayHere() => VideoPlaybackHost.CanPlay(_area) && InViewport()
+        && _area.FindAncestorOfType<ReaderMediaSidebar>()?.IsShowingStalePicture != true;
 
     private void RetireOutsideViewport()
     {
@@ -530,6 +555,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 
     internal Task RetireForHostAsync()
     {
+        SuppressAutoplay();
         if (_controller?.IsLive(this) == true)
         {
             _showRetiredActivator = true;

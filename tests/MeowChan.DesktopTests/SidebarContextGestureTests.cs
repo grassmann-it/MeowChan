@@ -14,8 +14,10 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
+using MeowChan.Ratings;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
@@ -126,6 +128,14 @@ public sealed class SidebarContextGestureTests
         PrivateTagStoreSnapshot saved = ReadSavedTags(window);
         Assert.Empty(saved.TagsOf(Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(a.Entry))));
         Assert.Equal("panel-tag", Assert.Single(saved.TagsOf(Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(b.Entry)))).Name.Display);
+        QuickTagPopover editor = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        FavoriteAssetKey target = Assert.IsType<FavoriteAssetKey>(MediaLibraryFilterEngine.AssetKey(b.Entry));
+        GalleryDecisionRow rating = Assert.IsType<GalleryDecisionRow>(editor.DecisionRow);
+        Assert.True(rating.RequestRating(5));
+        await editor.DecisionWrite.WaitAsync(BooruComponentDispatcher.Cancellation);
+        MediaRatingEntry persisted = Assert.Single(window.SessionHost.GetMediaRatings());
+        Assert.Equal(target, persisted.Key);
+        Assert.Equal(5, persisted.Value);
     });
 
     [Theory]
@@ -209,8 +219,7 @@ public sealed class SidebarContextGestureTests
                 return await OpenTagsAsync(page.MediaMenu);
             }
             ContextGestures.KeyStroke(frame, Key.R, PhysicalKey.R);
-            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null }, "the sidebar tag shortcut");
-            return QuickTagPopover.Current!.Surface!;
+            return await WaitForTagTargetAsync();
         }
     }, identicalOccurrences: true);
 
@@ -267,6 +276,7 @@ public sealed class SidebarContextGestureTests
         }
         Image picture = Picture(sidebar);
         ContextGestures.Click(picture);
+        OpenInlineTagList(sidebar);
         await BooruTestSupport.WaitAsync(() => sidebar.GetVisualDescendants().OfType<Button>().Any(control => IsTag(control) && control.IsEffectivelyVisible),
             "the visible sky chip");
         Button chip = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), control => IsTag(control) && control.IsEffectivelyVisible);
@@ -324,9 +334,11 @@ public sealed class SidebarContextGestureTests
     public void ReaderMiddleClickOnAnIdleVideoActivatorRequiresThePosterBounds() => Run(async (window, media) =>
     {
         (ArchivePage page, ReaderMediaSidebar sidebar) = await OpenReaderAsync(window);
+        ContextGestures.Settle(window);
         List<string> opened = [];
         window.OpenFileForTests = path => { opened.Add(path); return Task.CompletedTask; };
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.SidebarInlineVideo);
+        await page.InlineVideo.ConfigureAsync(page.InlineVideo.Options with { Enabled = true, SidebarAutoplay = false });
         sidebar.LimitPicture(120, 120);
         slot.Offer(page.InlineVideo, "idle-video", _ => Task.FromResult<GalleryEntry?>(null), "Video with narrow poster");
         ContextGestures.Settle(window);
@@ -420,6 +432,8 @@ public sealed class SidebarContextGestureTests
         foreach (string name in tags)
             await window.SessionHost.DefineAndSetMediaSubjectTagAsync(name, media[0].Subject);
         (ReaderMediaSidebar sidebar, _, Func<ContextMenu?> menu) = await OpenPreviewAsync(window, reader);
+        OpenInlineTagList(sidebar);
+        ContextGestures.Settle(window);
         Assert.True(SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarMoreTags").IsEffectivelyVisible);
         Assert.False(SidePanelDesignTests.ById<ScrollViewer>(sidebar, "ReaderMediaSidebarExpanded").IsEffectivelyVisible);
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
@@ -1143,8 +1157,19 @@ public sealed class SidebarContextGestureTests
             await slot.ActivationTask;
             Assert.Equal(0, starts);
             Assert.True(work.IsKeyboardFocusWithin, "The rejected play click must return the keys to the working list.");
-            Assert.False(slot.Activator.Focus());
-            Assert.False(slot.Activator.IsTabStop);
+            if (reader)
+            {
+                Assert.True(slot.Activator.IsTabStop);
+                ContextGestures.KeyStroke(slot.Activator, Key.Space, PhysicalKey.Space);
+                await slot.ActivationTask;
+                Assert.Equal(0, starts);
+                Assert.True(work.IsKeyboardFocusWithin, "The rejected keyboard activation must return focus to the posts.");
+            }
+            else
+            {
+                Assert.False(slot.Activator.Focus());
+                Assert.False(slot.Activator.IsTabStop);
+            }
         }
         finally
         {
@@ -1224,6 +1249,12 @@ public sealed class SidebarContextGestureTests
 
     private static Image Picture(ReaderMediaSidebar sidebar) => SidePanelDesignTests.ById<Image>(sidebar, "ReaderMediaSidebarPicture");
 
+    private static void OpenInlineTagList(ReaderMediaSidebar sidebar)
+    {
+        var toggle = SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarTagsToggle");
+        if (toggle is { IsEffectivelyVisible: true, IsChecked: not true }) ContextGestures.Click(toggle);
+    }
+
     private static async Task<(ReaderMediaSidebar Sidebar, Action Next, Func<ContextMenu?> Menu)> OpenPreviewAsync(MainWindow window, bool reader)
     {
         if (reader)
@@ -1272,8 +1303,19 @@ public sealed class SidebarContextGestureTests
         ContextMenu menu = Assert.IsType<ContextMenu>(activeMenu);
         Assert.True(menu.IsOpen);
         Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.rating.edit").Activate();
+        return await WaitForTagTargetAsync();
+    }
+
+    private static async Task<QuickTagSurface> WaitForTagTargetAsync()
+    {
         await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null }, "the tag editor");
-        return QuickTagPopover.Current!.Surface!;
+        QuickTagPopover editor = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        await editor.MetadataTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.True(editor.IsOpen);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(editor.Surface);
+        Assert.False(surface.AwaitingFirstTarget);
+        Assert.Equal(1, surface.Session.Target.Coverage().Total);
+        return surface;
     }
 
     private static PrivateTagStoreSnapshot ReadSavedTags(MainWindow window) =>
@@ -1303,6 +1345,7 @@ public sealed class SidebarContextGestureTests
             window.UpdateLayout();
             return page.PanelRow?.Entry.Name == name && page.Panel is { } sidebar && Picture(sidebar).IsEffectivelyVisible;
         }, "the Media panel to show " + name);
+        await page.PanelTask.WaitAsync(BooruComponentDispatcher.Cancellation);
         return page.Panel!;
     }
 
@@ -1325,6 +1368,7 @@ public sealed class SidebarContextGestureTests
             return page.IsMediaSidebarShown && page.MediaSidebar is { } sidebar
                 && sidebar.HeaderLine.Contains("a.png", StringComparison.Ordinal) && Picture(sidebar).IsEffectivelyVisible;
         }, "the Reader panel to show a.png");
+        await page.MediaSidebarTask.WaitAsync(BooruComponentDispatcher.Cancellation);
         return (page, page.MediaSidebar!);
     }
 

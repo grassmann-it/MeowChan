@@ -433,6 +433,8 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
 
         int running = 0, onUi = 0, cancellations = 0, activations = 0;
         ConcurrentBag<int> concurrency = new();
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(BooruComponentDispatcher.Cancellation);
+        TaskCompletionSource<CancellationToken> expandedStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> expandedCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         byte[] png = PosterPng(40, 24);
         list.VideoPosters = new(list.PreviewGate, (entry, target, token) =>
@@ -443,13 +445,15 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             try
             {
                 // A synchronous decoder of this duration would miss the UI frame budget. Keep the opening poster
-                // in flight long enough to verify cancellation when that row leaves the viewport.
-                if (token.WaitHandle.WaitOne(expanded ? 4000 : 70))
+                // in flight until that row leaves the viewport or the fixture shuts down.
+                if (expanded) expandedStarted.TrySetResult(token);
+                if (expanded ? WaitHandle.WaitAny([token.WaitHandle, stop.Token.WaitHandle]) == 0 : token.WaitHandle.WaitOne(70))
                 {
                     Interlocked.Increment(ref cancellations);
                     if (expanded) expandedCanceled.TrySetResult(true);
                     token.ThrowIfCancellationRequested();
                 }
+                if (expanded) return Task.FromResult(default(InspectorVideoPoster));
                 using MemoryStream stream = new(png, writable: false);
                 return Task.FromResult(new InspectorVideoPoster(new Bitmap(stream), null));
             }
@@ -466,9 +470,11 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             ScrollContentPresenter viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
             Assert.True(list.FocusPosts());
             Layout(window);
+            CancellationToken openingPoster = await expandedStarted.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
             await BooruTestSupport.WaitAsync(() => concurrency.Contains(2), "both inspector decode slots active");
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Layout(window);
+            Assert.False(openingPoster.IsCancellationRequested);
 
             HashSet<string> visited = [];
             List<double> frames = [];
@@ -511,7 +517,8 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             Assert.InRange(after.Top, anchor.Top - 1, anchor.Top + 1);
             Assert.InRange(scroll.Offset.Y, settledOffset - 1, settledOffset + 1);
             Assert.Equal(posts.Length, visited.Count);
-            Assert.True(expandedCanceled.Task.IsCompletedSuccessfully);
+            Assert.True(openingPoster.IsCancellationRequested);
+            Assert.True(await expandedCanceled.Task.WaitAsync(BooruComponentDispatcher.Cancellation));
             Assert.True(cancellations > 0);
             Assert.Equal(2, concurrency.Max());
             Assert.Equal(0, onUi);
@@ -541,7 +548,9 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
         finally
         {
             window.Close();
-            await BooruTestSupport.WaitAsync(() => list.PreviewGate.Free == 2, "canceled poster work to leave its slots");
+            stop.Cancel();
+            await BooruTestSupport.WaitAsync(() => Volatile.Read(ref running) == 0 && list.PreviewGate.Free == 2,
+                "canceled poster work to leave its slots");
             Layout(window);
         }
     });

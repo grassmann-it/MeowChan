@@ -50,29 +50,30 @@ public sealed class GalleryPanelPresentationTests
             viewer.TagsRequested += _ => viewer.ShowTagPanel(owner);
             List<GalleryEntry> opened = [];
             viewer.ReadPostRequested += opened.Add;
-            foreach (bool tags in Modes)
+            foreach (bool returningFromTags in Modes)
             {
                 Settle(window);
-                Assert.Equal(tags, viewer.IsTagPanelOpen);
+                if (returningFromTags)
+                {
+                    Assert.True(viewer.IsTagPanelOpen);
+                    AssertDockedFrame(viewer, width);
+                    QuickTagSurface editor = Assert.IsType<QuickTagSurface>(viewer.SidePanel.TagContent);
+                    Assert.True(editor.Input.IsEffectivelyVisible && editor.Input.IsKeyboardFocusWithin);
+                    Assert.False(viewer.SidePanel.PostSlot.IsEffectivelyVisible);
+                    ContextGestures.Click(viewer.SidePanel.PostButton);
+                    Settle(window);
+                }
+                Assert.False(viewer.IsTagPanelOpen);
                 AssertDockedFrame(viewer, width);
                 var actions = Assert.Single(viewer.SidePanel.GetVisualDescendants().OfType<PanelActionStack>(),
                     p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
                 Button[] pair = actions.Children.OfType<Button>().ToArray();
-                Assert.Equal(tags ? new[] { "GalleryReadPost" } : new[] { "GalleryReadPost", "GalleryPostTagsEdit" },
-                    pair.Select(button => button.Name));
+                Assert.Equal(new[] { "GalleryReadPost", "GalleryPostTagsEdit" }, pair.Select(button => button.Name));
                 double rowWidth = actions.Bounds.Width;
-                if (tags)
-                {
-                    Assert.Equal(0, pair[0].Bounds.Left, 0.5);
-                    Assert.Equal(rowWidth, pair[0].Bounds.Width, 0.5);
-                }
-                else
-                {
-                    bool sideBySide = Math.Abs(pair[0].Bounds.Y - pair[1].Bounds.Y) < 0.5;
-                    if (rowWidth < WorkspaceMetrics.MediaFactStackWidth) Assert.False(sideBySide);
-                    if (width >= 480 || width >= 320 && language == "en") Assert.True(sideBySide);
-                    AssertActionWidths(pair, rowWidth, sideBySide);
-                }
+                bool sideBySide = Math.Abs(pair[0].Bounds.Y - pair[1].Bounds.Y) < 0.5;
+                if (rowWidth < WorkspaceMetrics.MediaFactStackWidth) Assert.False(sideBySide);
+                if (width >= 480 || width >= 320 && language == "en") Assert.True(sideBySide);
+                AssertActionWidths(pair, rowWidth, sideBySide);
                 foreach (Button button in pair)
                 {
                     var label = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>(), t => t.Classes.Contains("panel-action-label"));
@@ -110,7 +111,7 @@ public sealed class GalleryPanelPresentationTests
                 ContextGestures.Click(pair[0]);
                 Assert.Same(owner.Entries[0], Assert.Single(opened));
                 opened.Clear();
-                if (!tags) ContextGestures.Click(pair[1]);
+                if (!returningFromTags) ContextGestures.Click(pair[1]);
             }
         });
 
@@ -172,6 +173,37 @@ public sealed class GalleryPanelPresentationTests
             Assert.Equal(pair[0].Bounds.Bottom + gap, pair[1].Bounds.Top, 0.5);
         }
     }
+
+    [Fact]
+    public void CardKeysStayWithTheFocusedTagField() =>
+        WithViewer("en", 1200, 320, (window, viewer, owner) =>
+        {
+            using TaggingWalk walk = new(owner.Entries.Select(entry => new TaggingWalkItem(entry.EntryKey,
+                TagQueueKey.From(entry.Key.Thread, entry.Key.Directory, entry.Key.AssetId, entry.Post?.PostId, null, null, null),
+                entry.Asset.OriginalFileName!)).ToArray(), 0, TagQueueSnapshot.Empty, new TaggingDecisionLogTests.FakeWriter());
+            viewer.StartTaggingMode(walk, owner);
+            viewer.ShowTagPanel(owner);
+            Settle(window);
+            QuickTagSurface editor = Assert.IsType<QuickTagSurface>(viewer.SidePanel.TagContent);
+
+            var toggle = new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Shift, Source = viewer };
+            Assert.True(viewer.Focus());
+            viewer.RouteKeyForTests(toggle);
+            Assert.True(toggle.Handled);
+            Assert.True(viewer.TaggingCardsRow.IsVisible);
+
+            editor.FocusField();
+            Assert.True(editor.Input.IsKeyboardFocusWithin);
+            var digit = new KeyEventArgs { Key = Key.D2, Source = editor.Input };
+            var letter = new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Shift, Source = editor.Input };
+            viewer.RouteKeyForTests(digit);
+            viewer.RouteKeyForTests(letter);
+            Assert.False(digit.Handled);
+            Assert.False(letter.Handled);
+            window.KeyTextInput("2K");
+            Assert.Equal("2K", editor.Input.Text);
+            Assert.True(viewer.TaggingCardsRow.IsVisible);
+        });
 
     [Fact]
     public void SinglePostActionFillsTheFullRowWidth() =>

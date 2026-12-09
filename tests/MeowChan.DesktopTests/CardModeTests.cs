@@ -424,10 +424,14 @@ public sealed class CardModeTests : IDisposable
     public void TheModeRoutesKAndTheCardKeysAfterItsOwnDecisionKeysAndNeverFromInsideTheTagField()
     {
         string mode = Source("Desktop", "GalleryViewer.TaggingMode.cs");
-        int field = mode.IndexOf("if (surface?.IsKeyboardFocusWithin == true)", StringComparison.Ordinal);
-        int playback = mode.IndexOf("\"tags.queue.play-pause\")) return Handled(e, ToggleTaggingPlayback);", StringComparison.Ordinal);
+        string viewer = Source("Desktop", "GalleryViewer.cs");
+        int field = viewer.IndexOf("if (QuickTagFieldOwnsKey(e)) return;", StringComparison.Ordinal);
+        int directCards = viewer.IndexOf("if (_tagging != null && _cardsOn && RouteCardKey(e)) return;", StringComparison.Ordinal);
+        int walk = viewer.IndexOf("if (_tagging != null && RouteTaggingKey(e)) return;", StringComparison.Ordinal);
+        int playback = mode.IndexOf("TagKeyScope.Skip, TagKeyScope.Back, TagKeyScope.PlayPause", StringComparison.Ordinal);
         int cards = mode.IndexOf("return RouteCardKey(e);", StringComparison.Ordinal);
-        Assert.True(field > 0 && field < playback && playback < cards); // a key typed in the tag field returns before it ever reaches the cards
+        Assert.True(field > 0 && field < directCards && directCards < walk);
+        Assert.True(playback > 0 && playback < cards);
         Assert.Contains("AddCardsRow(content);", mode);
         Assert.Contains("StartCards();", mode);
         Assert.Contains("EndCards();", mode);

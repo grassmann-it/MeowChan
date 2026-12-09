@@ -174,8 +174,9 @@ public sealed class MediaPanelColorLabelTests
             window.UpdateLayout();
 
             // A token-sized swatch with the shared vector chevron beside it.
-            StackPanel content = Assert.IsType<StackPanel>(editor.Content);
-            Ellipse swatch = Assert.Single(content.Children.OfType<Ellipse>());
+            IconLabel content = Assert.IsType<IconLabel>(editor.Content);
+            Ellipse swatch = Assert.IsType<Ellipse>(content.Icon);
+            Assert.True(swatch.IsEffectivelyVisible && swatch.Bounds.Width > 0 && swatch.Bounds.Height > 0);
             Assert.Equal((WorkspaceMetrics.Space8, WorkspaceMetrics.Space8), (swatch.Width, swatch.Height));
             Assert.Equal(WorkspaceIcons.ChevronDown, Assert.Single(content.Children.OfType<IconGlyph>()).Tag);
 

@@ -729,6 +729,8 @@ public sealed class MediaStampScopeTests
         }
         InvokeMediaMatchAction(page, "MediaStampTagAll");
         QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        await popover.MetadataTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.True(popover.IsOpen);
         GalleryDecisionRow decision = Assert.IsType<GalleryDecisionRow>(popover.DecisionRow);
         Assert.Equal(close ? 4 : 1, popover.Surface!.Session.Target.Coverage().Total);
         await WithProfileLockAsync(session.ProfileLeaseForTests, _ =>
