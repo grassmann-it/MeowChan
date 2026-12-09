@@ -78,6 +78,7 @@ internal sealed class BooruInlinePlayback : IDisposable
     internal BooruPlaybackSlot Slot { get; }
     internal Action? Fullscreen { get; }
     internal bool IsPresenting => _visible;
+    internal Control? ActiveVideoTransport => _visible ? _video?.TransportControl : null;
     internal GifPlaybackEvidence? GifForTests => _gif?.Evidence;
     internal Func<GalleryVideoPlayer, GalleryEntry, CancellationToken, Task<bool>>? StartVideoForTests { get; set; }
     internal Func<GalleryVideoPlayer, Task>? BeforeVideoReleaseForTests { get; set; }

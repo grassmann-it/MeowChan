@@ -22,7 +22,7 @@ namespace MeowChan.Tests.Shared;
 /// <summary>One invented Danbooru post with a real PNG original and a real PNG preview.</summary>
 internal sealed record DanbooruStubPost(long Id, string Rating = "g", string General = "cat_ears solo", bool Restricted = false,
     uint Color = 0xFF4A90D9, bool MissingSize = false, bool MissingMd5 = false,
-    byte[]? OriginalVideo = null, byte[]? SampleVideo = null, string VideoExtension = "webm")
+    byte[]? OriginalVideo = null, byte[]? SampleVideo = null, string VideoExtension = "webm", bool MissingPreview = false)
 {
     internal string PostId => Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
     internal byte[] Original { get; } = OriginalVideo ?? DanbooruStub.Png(64, 48, Color, Id);
@@ -41,9 +41,9 @@ internal sealed record DanbooruStubPost(long Id, string Rating = "g", string Gen
             ["source"] = $"https://example.invalid/art/{Id}", ["rating"] = Rating, ["image_width"] = 64, ["image_height"] = 48,
             ["file_ext"] = OriginalExtension, ["is_deleted"] = false, ["is_banned"] = false,
             ["tag_string_general"] = General, ["tag_string_character"] = "", ["tag_string_copyright"] = "original",
-            ["tag_string_artist"] = "artist_stub", ["tag_string_meta"] = "",
-            ["preview_file_url"] = PreviewUrl
+            ["tag_string_artist"] = "artist_stub", ["tag_string_meta"] = ""
         };
+        if (!MissingPreview) post["preview_file_url"] = PreviewUrl;
         if (!MissingSize) post["file_size"] = Original.Length;
         if (!Restricted)
         {
