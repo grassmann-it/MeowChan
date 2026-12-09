@@ -349,10 +349,11 @@ public partial class MainWindow
     {
         try
         {
-            if (InspectorMediaStage != null) StopInspectorMediaStage();
+            StopInspectorMediaStage();
             return Task.WhenAll(
                 InspectorSplitVideo?.CloseForShutdownAsync() ?? Task.CompletedTask,
                 InspectorMediaStageVideo?.CloseForShutdownAsync() ?? Task.CompletedTask,
+                _inspectorVideoHoverRelease,
                 _inspectorVideoController.CloseForShutdownAsync(),
                 _taggingPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask,
                 _archivePage?.ReleaseInlineVideosForShutdown() ?? Task.CompletedTask,
