@@ -432,6 +432,11 @@ internal static class ArchivePageChecks
                 long builds = viewer.ContextBuildCount;
                 Texts.SetLanguage(language);
                 await window.ArchivePage.ReaderLocalizationTask;
+                await viewer.MediaDetailsTask.WaitAsync(TimeSpan.FromSeconds(10));
+                // Publishing the session again, as a panel preference write does, must reuse unchanged metadata.
+                await window.SessionHost.CaptureProjectionAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                await FlushAsync();
+                await viewer.MediaDetailsTask.WaitAsync(TimeSpan.FromSeconds(10));
                 await FlushAsync();
                 Require(viewer.ContextBuildCount == builds + 1,
                     $"Shell gallery localization expected one context rebuild, observed {viewer.ContextBuildCount - builds}.");

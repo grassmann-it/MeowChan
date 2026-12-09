@@ -87,11 +87,12 @@ internal sealed partial class GalleryViewer
         SetRating(_ratingValue, error, available: known && !pending, pending: known && pending);
     }
 
-    internal void RefreshMediaDetails()
+    internal bool RefreshMediaDetails()
     {
-        if (ReadMediaDetails == null || _entry == null || _terminalRetirement || _metadataSuspended) return;
+        if (ReadMediaDetails == null || _entry == null || _terminalRetirement || _metadataSuspended) return false;
         _neighbourDetails.Clear();
         StartMediaDetails(_entry, replaced: false);
+        return true;
     }
 
     private void StartMediaDetails(GalleryEntry entry, bool replaced)

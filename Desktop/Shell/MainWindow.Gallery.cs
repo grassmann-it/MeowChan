@@ -250,6 +250,9 @@ public partial class MainWindow
             _galleryIndex = Math.Max(0, start);
         }
         _galleryCancellation = new CancellationTokenSource();
+        // The new viewer reads these sources on first selection. A session publication
+        // with the same snapshots must not start another read for it.
+        _galleryMetadataSources = CurrentFilmstripFlagSources();
         // The gallery's way back names where closing returns to: the Medien grid (CloseGallery focuses the tile), the thread
         // in the reader, or the Archive/Downloads list it was opened from.
         _gallery = new GalleryViewer
