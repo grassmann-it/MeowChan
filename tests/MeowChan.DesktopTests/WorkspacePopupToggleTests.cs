@@ -1311,8 +1311,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Layout(window);
             Assert.Equal(Texts.Count("sources.overview.attentionOff", 6), attention.Text);
             Assert.Equal(Texts.Count("sources.overview.attentionOff", 6),
-                sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text![3..]);
-            Assert.DoesNotContain(" · ", sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text, StringComparison.Ordinal);
+                sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text);
             Assert.Empty(activeActions.Children);
             AssertIssueRows(inactiveActions, issueIds);
 
