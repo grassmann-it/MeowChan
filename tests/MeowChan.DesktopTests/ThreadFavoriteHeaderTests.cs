@@ -45,7 +45,7 @@ public sealed class ThreadFavoriteHeaderTests
             Assert.Null(fixture.WindowField<ArchivePage?>("_archivePage"));
             AssertHeart(inspector, marked: true);
             Assert.True(Assert.Single(inspectorTitle.TextLayout.TextLines).HasCollapsed);
-            AssertBesideTitle(inspectorHeader, inspectorTitle, inspector);
+            AssertHeartBeforeTitle(inspectorHeader, inspector, inspectorTitle);
             Assert.True(inspector.Focus(NavigationMethod.Tab));
 
             ClickHeart(inspector);
@@ -69,10 +69,11 @@ public sealed class ThreadFavoriteHeaderTests
             Assert.Equal(320, pane.Bounds.Width, 1);
             AssertHeart(favorite, marked: false);
             Assert.True(readerTitle.IsTrimmed);
-            AssertBesideTitle(readerHeader, readerTitle, favorite);
-            Assert.True(BoundsIn(favorite, readerHeader).Right <= BoundsIn(metadata, readerHeader).Left);
+            AssertHeartBeforeTitle(readerHeader, favorite, readerTitle);
+            Assert.True(BoundsIn(readerTitle, readerHeader).Right <= BoundsIn(metadata, readerHeader).Left);
 
             var back = page.FindControl<Button>("ArchiveCloseReader")!;
+            Assert.True(BoundsIn(back, readerHeader).Right <= BoundsIn(favorite, readerHeader).Left);
             Assert.True(back.Focus(NavigationMethod.Tab));
             Press(window, Key.Tab);
             Assert.True(favorite.IsFocused);
@@ -153,11 +154,11 @@ public sealed class ThreadFavoriteHeaderTests
         Assert.Equal(label, AutomationProperties.GetName(button));
     }
 
-    private static void AssertBesideTitle(Control header, Control title, Control favorite)
+    private static void AssertHeartBeforeTitle(Control header, Control favorite, Control title)
     {
         Rect titleBox = BoundsIn(title, header), favoriteBox = BoundsIn(favorite, header);
         Assert.Equal(24, favoriteBox.Width, 1);
-        Assert.InRange(favoriteBox.Left - titleBox.Right, 3, 5);
+        Assert.InRange(titleBox.Left - favoriteBox.Right, 3, 5);
         Assert.InRange(Math.Abs(favoriteBox.Center.Y - titleBox.Center.Y), 0, 1);
         Assert.True(new Rect(header.Bounds.Size).Inflate(1).Contains(favoriteBox));
     }

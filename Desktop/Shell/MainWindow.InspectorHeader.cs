@@ -93,7 +93,7 @@ public partial class MainWindow
     {
         TextBlock source = InspectorSource;
         double favoriteWidth = InspectorThreadFavorite.IsVisible
-            ? InspectorThreadFavorite.Width + InspectorThreadFavorite.Margin.Left : 0;
+            ? InspectorThreadFavorite.Width + InspectorThreadFavorite.Margin.Right : 0;
         double width = InspectorTitleRow.Bounds.Width;
         // Even a long localized status must leave room for the heart in the title group.
         InspectorStatusChip.MaxWidth = favoriteWidth > 0 && width > 0
