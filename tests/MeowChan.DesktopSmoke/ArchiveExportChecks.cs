@@ -3,6 +3,7 @@ using MeowChan.Testing;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -62,9 +63,7 @@ internal static class ArchiveExportChecks
                 await fixture.OpenExportForThreadAsync(saved.Summary.Id, fixture.FindControl<Button>("ExportArchiveButton"));
                 Require(fixture.FindControl<Button>("ArchiveExportOpen")!.IsVisible && !fixture.FindControl<Button>("ArchiveExportOpen")!.IsEnabled, "Current result folder action must be visible and disabled before success.");
                 Require(fixture.FindControl<Border>("ArchiveExportDialog")!.IsVisible, "Export action did not open its workflow.");
-                Require(!fixture.FindControl<Button>("ArchiveExportPrevious")!.IsVisible && !fixture.FindControl<Button>("ArchiveExportAssociate")!.IsVisible
-                    && fixture.FindControl<CheckBox>("ArchiveExportMedia")!.IsVisible && fixture.FindControl<Control>("ArchiveExportOptionsLabel") == null,
-                    "Without export history the history actions must be hidden together and no Options heading may remain above the media checkbox.");
+                await CheckExportOptionsWithoutHistoryAsync(window, fixture);
                 // A busy page refuses to open an export (readiness gate), so the independent
                 // reader load starts only once the context export dialog is open.
                 holdReader = true;
@@ -239,6 +238,48 @@ internal static class ArchiveExportChecks
         finally { Directory.Delete(profile, true); if (evidence == null) Directory.Delete(destinationRoot, true); }
         Console.WriteLine("SMOKE HTML export: real shared library writer, verified PNG, retained reply, internal quote, relocation and no-overwrite conflict passed.");
     }
+
+    private static async Task CheckExportOptionsWithoutHistoryAsync(MainWindow window, ArchivePage page)
+    {
+        var options = page.FindControl<Control>("ArchiveExportOptionsSection")!;
+        var heading = page.FindControl<TextBlock>("ArchiveExportOptionsLabel")!;
+        var media = page.FindControl<CheckBox>("ArchiveExportMedia")!;
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        Require(options.IsEffectivelyVisible && heading.IsEffectivelyVisible && heading.Text == Texts.T("export.options")
+            && heading.Bounds.Height >= heading.TextLayout.Height - 1 && heading.Bounds.Width >= heading.TextLayout.Width - 1
+            && options.IsVisualAncestorOf(heading), "The export options section must render its localized heading.");
+        Require(options.IsVisualAncestorOf(media) && media.IsEffectivelyVisible && media.IsEffectivelyEnabled
+            && media.IsTabStop && AutomationProperties.GetName(media) == Texts.T("archive.exportMedia"),
+            "The options section must expose an enabled, named media checkbox.");
+        Require(media.Content is TextBlock label && label.IsEffectivelyVisible && label.Text == Texts.T("archive.exportMedia")
+            && label.Bounds.Height >= label.TextLayout.Height - 1 && label.Bounds.Width >= label.TextLayout.Width - 1,
+            "The media checkbox label is missing or clipped.");
+        foreach (string name in new[] { "ArchiveExportMoreOptions", "ArchiveExportHistory", "ArchiveExportPrevious", "ArchiveExportAssociate" })
+            Require(!page.FindControl<Control>(name)!.IsEffectivelyVisible, $"Export history control {name} is visible for a scope with no history.");
+
+        media.BringIntoView();
+        Require(media.Focus(NavigationMethod.Tab), "The media checkbox could not receive keyboard focus.");
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        Require(media.IsFocused && window.GetVisualDescendants().OfType<WorkspaceFocusRing>().Any(ring =>
+            ring.IsEffectivelyVisible && ring.Opacity > 0 && ring.Bounds.Width > 0 && ring.Bounds.Height > 0
+            && AdornerLayer.GetAdornedElement(ring) is Visual target && target.GetSelfAndVisualAncestors().Contains(media)),
+            "Keyboard focus on the media checkbox has no visible ring.");
+        Require(media.TranslatePoint(new Rect(media.Bounds.Size).Center, window) is { } center
+            && window.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(media),
+            "The media checkbox is clipped or covered.");
+        Require(media.IsChecked == true, "The media checkbox must start checked.");
+        PressSpace();
+        Require(media.IsChecked == false, "Space did not clear the focused media checkbox.");
+        PressSpace();
+        Require(media.IsChecked == true, "Space did not restore the checked state.");
+
+        void PressSpace()
+        {
+            media.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
+            media.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space });
+        }
+    }
+
     private static void RequireExportOriginFocus(ArchivePage page, string message)
     {
         ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;

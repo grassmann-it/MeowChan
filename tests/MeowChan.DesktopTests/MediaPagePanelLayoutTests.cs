@@ -104,11 +104,12 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(side == MediaPanelSide.Right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0), panel.BorderThickness);
                 Assert.Equal(0, panel.Margin.Top);
                 Assert.Equal(0, panel.Margin.Bottom);
-                // Tom 19:55: “Der Kopf ist einzeilig, solange es passt.”
-                Assert.Equal(((MediaCompactHeader)panel.HeaderRow).UsesSingleRow ? 32 : 48, panel.HeaderRow.Bounds.Height);
-                // Fable §2.1: “Höhe 40 DIP (4 + 32 + 4)” (56 DIP with a second line).
-                Assert.Equal(12, panel.HeaderRow.TranslatePoint(default, panel)!.Value.Y);
-                Assert.Equal(24 + panel.HeaderRow.Bounds.Height, panel.Card.TranslatePoint(default, panel)!.Value.Y);
+                var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
+                Assert.Equal(SidePanelDesignTests.ExpectedCompactHeaderHeight(header), header.Bounds.Height);
+                double headerTop = header.TranslatePoint(default, panel)!.Value.Y;
+                Assert.Equal(panel.Padding.Top + WorkspaceMetrics.Space4, headerTop);
+                Assert.Equal(headerTop + header.Bounds.Height + WorkspaceMetrics.Space4 + WorkspaceMetrics.Space8,
+                    panel.Card.TranslatePoint(default, panel)!.Value.Y);
                 Assert.True(panel.Card.Bounds.Height > 0);
                 Control details = panel.Details;
                 Control last = details.IsVisible ? details : panel.Card;
@@ -132,9 +133,9 @@ public sealed class MediaPagePanelLayoutTests
             panel.Describe("No. 123", "media.png", "10 MiB", canOpen: true, threadPosition: new(1234567890, 1234567891, false));
             ReaderMediaSidebarLayoutTests.Layout(page, new Size(width, height));
             SidePanelDesignTests.AssertCompactHeader(panel);
-            // Fable §2.1: the 32 DIP action row has 4 DIP padding inside the 8 DIP sidebar inset.
+            // The action row has its own vertical padding inside the sidebar.
             Control header = SidePanelDesignTests.ById<MediaCompactHeader>(panel, "ReaderMediaSidebarHeaderRow");
-            Assert.Equal(12, header.TranslatePoint(default, panel)!.Value.Y);
+            Assert.Equal(panel.Padding.Top + WorkspaceMetrics.Space4, header.TranslatePoint(default, panel)!.Value.Y);
 
             page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
             ReaderMediaSidebarLayoutTests.Layout(page, new Size(width, height));

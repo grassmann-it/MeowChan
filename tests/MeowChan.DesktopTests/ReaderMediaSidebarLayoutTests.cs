@@ -564,7 +564,7 @@ public sealed class ReaderMediaSidebarLayoutTests
         using WriteableBitmap picture = new(new PixelSize(pixelWidth, pixelHeight), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         void Layout()
         {
-            window.UpdateLayout();
+            ContextGestures.Settle(window);
             double headerHeight = SidePanelDesignTests.ExpectedCompactHeaderHeight((MediaCompactHeader)view.HeaderRow);
             Assert.Equal(headerHeight, view.HeaderRow.Bounds.Height);
             Assert.Equal(height, view.Bounds.Height);

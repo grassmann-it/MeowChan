@@ -64,7 +64,7 @@ public sealed class MediaPageSelectionLayoutTests
                 Layout();
                 Assert.True(row.IsEffectivelyVisible && row.Bounds.Width > 0);
             }
-            void CheckActions(string[] order)
+            void CheckActions(string[] order, bool widening = false)
             {
                 string[] contextual = fixture.Grid.Selection.Count switch
                 {
@@ -76,7 +76,7 @@ public sealed class MediaPageSelectionLayoutTests
                 Assert.Equal(order.Take(2), inline.Take(2));
                 Assert.Equal(order.Concat(secondary).Concat(contextual).Order(),
                     inline.Concat(page.SelectionMoreIds).Order());
-                HoldNoFittingActionInMore();
+                HoldNoFittingActionInMore(widening);
                 Assert.DoesNotContain("media.toolbar.export-all", page.SelectionMoreIds);
                 Assert.Contains("media.toolbar.export-all", page.HeaderMoreIds);
                 Assert.DoesNotContain("media.selection.export", page.HeaderMoreIds);
@@ -114,7 +114,7 @@ public sealed class MediaPageSelectionLayoutTests
                     Assert.True(actions.Bounds.Right <= end.Bounds.Left + 0.5);
             }
 
-            void HoldNoFittingActionInMore()
+            void HoldNoFittingActionInMore(bool widening)
             {
                 if (page.SelectionMoreIds.Count == 0) return;
                 Grid end = Assert.Single(row.Children.OfType<Grid>(), control => control.Name == "MediaSelectionEnd");
@@ -132,7 +132,8 @@ public sealed class MediaPageSelectionLayoutTests
                         button.IsVisible = true;
                         button.Measure(Size.Infinity);
                         double cost = button.DesiredSize.Width + (page.SelectionMoreIds.Count == 1 ? -more.DesiredSize.Width : actions.Spacing);
-                        Assert.True(cost > free - 0.5, $"{button.Name} needs {cost} DIP with {free} DIP free.");
+                        double returnRoom = widening ? ToolbarLabelTiers.OverflowReturnRoom : 0;
+                        Assert.True(cost + returnRoom > free - 0.5, $"{button.Name} needs {cost} DIP with {free} DIP free.");
                     }
                     finally
                     {
@@ -178,6 +179,12 @@ public sealed class MediaPageSelectionLayoutTests
             {
                 Resize(width);
                 Assert.Equal(fromWide[width].RowWidth, row.Bounds.Width);
+                CheckActions(priority, widening: true);
+            }
+            Assert.Equal(fromWide[1920].Actions, Visible());
+            foreach (int width in widths)
+            {
+                Resize(width);
                 Assert.Equal(fromWide[width].Actions, Visible());
                 CheckActions(priority);
             }
@@ -232,27 +239,23 @@ public sealed class MediaPageSelectionLayoutTests
     [InlineData(1440)]
     public void CommandsLeadAndReservedLiveCountPrecedesClearAtTheRightEdge(int width)
     {
-        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         BooruComponentDispatcher.Run(() =>
         {
-            using IDisposable scope = AvaloniaLocator.EnterScope();
-            AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
-            TokenApplication.Bind();
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             Texts.Initialize();
             string previousLanguage = Texts.Language;
             Texts.SetLanguage("en");
+            Window? window = null;
             try
             {
             using MediaTileEnterTests.Fixture fixture = new();
             MediaPage page = fixture.Page;
-            // The fixture's bare visual root has no application resource parent. Supply the same
-            // control token locally so the product's DynamicResource bindings resolve in this host.
-            page.Resources["Workspace.Size.Control"] = 32d;
             // The bare tile fixture injects rows without applying a presentation. Finish the loaded state
             // and update the status before measuring the unselected grid, as ApplyPresent does in the app.
             typeof(MediaPage).GetField("_snapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .SetValue(page, new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true));
             page.IsAvailable = true;
+            window = MountSelectionPage(fixture, width);
             Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
             StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
             Grid end = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionEnd");
@@ -260,6 +263,7 @@ public sealed class MediaPageSelectionLayoutTests
             Button clear = Assert.Single(end.Children.OfType<Button>());
             TextBlock reason = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaSelectionReason");
             TextBlock matchScope = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaMatchesScope");
+            TextBlock status = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaStatus");
             Control statusRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaStatusRow");
             Control chipRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaFilterChipRow");
             ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
@@ -273,14 +277,16 @@ public sealed class MediaPageSelectionLayoutTests
             Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(count));
             Assert.Equal(new Thickness(WorkspaceMetrics.Space8, 0), count.Padding);
 
-            void Layout() => LayoutPage(page, width);
+            void Layout() => ContextGestures.Settle(window!);
             PillEdges MeasurePill() => MeasureSelectionPill(row, end, frame, count, clear);
             fixture.Grid.Selection.Clear();
             Layout();
             Assert.False(row.IsEffectivelyVisible);
             Assert.False(chipRow.IsEffectivelyVisible);
-            Assert.True(matchScope.IsEffectivelyVisible);
-            Assert.Equal("Matches: 4", matchScope.Text);
+            Assert.True(status.IsEffectivelyVisible);
+            Assert.Contains(CountPhrases.MediaSummary(fixture.Rows.Length, 0), status.Text);
+            Assert.False(matchScope.IsEffectivelyVisible);
+            Assert.Null(matchScope.Text);
             Assert.Contains(statusRow, matchScope.GetVisualAncestors());
             Assert.False(matchScope.Focusable);
             Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(matchScope));
@@ -394,7 +400,7 @@ public sealed class MediaPageSelectionLayoutTests
             Assert.False(matchScope.IsEffectivelyVisible);
             Assert.False(chipRow.IsEffectivelyVisible);
             }
-            finally { Texts.SetLanguage(previousLanguage); }
+            finally { window?.Close(); Texts.SetLanguage(previousLanguage); }
         });
     }
 
@@ -405,23 +411,21 @@ public sealed class MediaPageSelectionLayoutTests
     [InlineData("ru")]
     public void SelectionPillKeepsMeasuredEdgesAcrossLocalizedStatusVariantsAndDigitChanges(string language)
     {
-        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         BooruComponentDispatcher.Run(() =>
         {
-            using IDisposable scope = AvaloniaLocator.EnterScope();
-            AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
-            TokenApplication.Bind();
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             Texts.Initialize();
             string previousLanguage = Texts.Language;
             Texts.SetLanguage(language);
+            Window? window = null;
             try
             {
                 using MediaTileEnterTests.Fixture fixture = new();
                 MediaPage page = fixture.Page;
-                page.Resources["Workspace.Size.Control"] = 32d;
                 typeof(MediaPage).GetField("_snapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                     .SetValue(page, new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true));
                 page.IsAvailable = true;
+                window = MountSelectionPage(fixture, 1100);
 
                 Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
                 StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
@@ -430,7 +434,7 @@ public sealed class MediaPageSelectionLayoutTests
                 Button clear = Assert.Single(end.Children.OfType<Button>());
                 ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
 
-                void Layout() => LayoutPage(page, 1100);
+                void Layout() => ContextGestures.Settle(window!);
                 PillEdges MeasurePill() => MeasureSelectionPill(row, end, frame, count, clear);
 
                 Assert.Equal(new Thickness(WorkspaceMetrics.Space8, 0), count.Padding);
@@ -476,7 +480,7 @@ public sealed class MediaPageSelectionLayoutTests
                     Assert.Equal(largeBaseline, MeasurePill());
                 }
             }
-            finally { Texts.SetLanguage(previousLanguage); }
+            finally { window?.Close(); Texts.SetLanguage(previousLanguage); }
         });
     }
 
@@ -484,12 +488,12 @@ public sealed class MediaPageSelectionLayoutTests
         double EndLeft, double FrameLeft, double CountLeft, double ClearLeft,
         double EndRight, double FrameRight, double ClearRight, double CountWidth);
 
-    private static void LayoutPage(MediaPage page, double width)
+    private static Window MountSelectionPage(MediaTileEnterTests.Fixture fixture, double width)
     {
-        foreach (Layoutable child in page.GetVisualDescendants().OfType<Layoutable>().Reverse()) child.InvalidateMeasure();
-        page.InvalidateMeasure();
-        page.Measure(new Size(width, 900));
-        page.Arrange(new Rect(0, 0, width, 900));
+        ((Decorator)fixture.RootControl).Child = null;
+        Window window = new() { Content = fixture.Page, Width = width, Height = 900, Classes = { "motion-off" } };
+        window.Show();
+        return window;
     }
 
     private static PillEdges MeasureSelectionPill(Control row, Control end, Control frame, Control count, Control clear) =>

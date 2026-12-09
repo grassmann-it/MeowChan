@@ -104,11 +104,12 @@ public sealed class MenuItemTemplateQuickWinTests
             Assert.True(enabledChevron.IsEffectivelyVisible);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Muted"), ColorOf(enabledChevron.Foreground));
 
-            ((IPseudoClasses)enabledSub.Classes).Set(":selected", true);
+            menu.SelectedItem = enabledSub;
             Settle(enabledSub);
+            Assert.Same(enabledSub, menu.SelectedItem);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Text"), ColorOf(enabledChevron.Foreground));
 
-            ((IPseudoClasses)enabledSub.Classes).Set(":selected", false);
+            menu.SelectedItem = null;
             Settle(enabledSub);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Muted"), ColorOf(enabledChevron.Foreground));
 

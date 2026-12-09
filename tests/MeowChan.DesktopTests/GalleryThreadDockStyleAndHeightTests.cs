@@ -264,7 +264,8 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
             Assert.Contains("tnum", summary.Classes);
             Assert.Contains(Texts.T("tags.quick.dock.expand"), ToolTip.GetTip(dock.Header)?.ToString());
             Assert.Equal(new Thickness(WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space8), dock.Header.Margin);
-            Assert.Equal(frame.Bounds.Height - frame.BorderThickness.Bottom, In(dock, frame).Bottom, 0.5);
+            Assert.Equal(WorkspaceMetrics.SectionInset, frame.Padding.Bottom);
+            Assert.Equal(frame.Bounds.Height - frame.BorderThickness.Bottom - frame.Padding.Bottom, In(dock, frame).Bottom, 0.5);
 
             dock.Header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Settle(window);
