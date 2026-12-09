@@ -2,6 +2,9 @@
   <PropertyGroup>
     <_LanguagePackTaskProject>$(MSBuildThisFileDirectory)BundledLanguagePacks/BundledLanguagePacks.csproj</_LanguagePackTaskProject>
     <_LanguagePackTaskRemoveProperties>RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSingleFile;EnableCompressionInSingleFile;PublishTrimmed;UseAppHost</_LanguagePackTaskRemoveProperties>
+    <_LanguagePackBuildHostArchitecture>$([System.Text.RegularExpressions.Regex]::Replace('$(NETCoreSdkPortableRuntimeIdentifier)', '^.*-', ''))</_LanguagePackBuildHostArchitecture>
+    <!-- The build task loads the managed assembly on the SDK host. The RID still selects the native apphost and libraries. -->
+    <PlatformTarget Condition="'$(PlatformTarget)' == '' and '$(RuntimeIdentifier)' != '' and '$(_LanguagePackBuildHostArchitecture)' != '' and !$([System.String]::Copy('$(RuntimeIdentifier)').EndsWith('-$(_LanguagePackBuildHostArchitecture)'))">AnyCPU</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(_LanguagePackTaskProject)" ReferenceOutputAssembly="false" Private="false"
