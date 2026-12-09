@@ -688,6 +688,7 @@ public sealed class ReaderInlineVideoTests : IDisposable
                     case "tray": window.Hide(); break;
                     case "detach": panel.Children.Remove(frame); break;
                 }
+                Assert.False(VideoPlaybackHost.CanPlay(frame));
                 BooruComponentDispatcher.Wait(controller.WhenReleasedAsync());
                 Assert.False(player.IsPlaying);
                 Assert.True(player.Disposed);

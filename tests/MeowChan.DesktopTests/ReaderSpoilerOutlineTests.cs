@@ -78,17 +78,18 @@ public sealed class ReaderSpoilerOutlineTests
         const string text = "before secret after";
         ReaderBodyTextBlock body = new()
         {
-            Document = ReaderBodyFormatting.Format(text, [], [new(ArchiveTextMarkKind.Spoiler, 7, 6)]),
-            SelectionBrush = new SolidColorBrush(bookmarkColor)
+            Document = ReaderBodyFormatting.Format(text, [], [new(ArchiveTextMarkKind.Spoiler, 7, 6)])
         };
         body.SetValue(ReaderBodyTextBlock.SpoilerOutlineBrushProperty, new SolidColorBrush(outlineColor));
         body.SetBookmarkRanges([(0, 6)]);
         Window window = new() { Width = 400, Height = 200, Content = body };
+        window.Resources["Reader.Link"] = new SolidColorBrush(bookmarkColor);
         try
         {
             window.Show();
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
+            Assert.Equal(bookmarkColor, Assert.IsAssignableFrom<ISolidColorBrush>(body.SelectionBrush).Color);
 
             IReadOnlyList<Rect> expectedBoxes = body.SpoilerOutlineAreas;
             Assert.NotEmpty(expectedBoxes);

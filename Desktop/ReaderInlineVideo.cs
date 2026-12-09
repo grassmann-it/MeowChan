@@ -349,7 +349,8 @@ internal sealed class ReaderInlineVideoController
 
     /// <summary>
     /// Plays this owner's video: an existing player resumes; otherwise (only while the setting is on) one is created with
-    /// <paramref name="create"/> after room was made, and started. Every other video pauses first. False when nothing plays.
+    /// <paramref name="create"/> after room was made, and started. <paramref name="canCreate"/> must still hold through startup.
+    /// Every other video pauses first. False when nothing plays.
     /// </summary>
     internal async Task<bool> PlayAsync(IReaderInlineVideoOwner owner, Func<IReaderInlineVideoPlayer>? create = null, Func<bool>? canCreate = null)
     {
@@ -377,13 +378,13 @@ internal sealed class ReaderInlineVideoController
             Created++;
             SetCurrent(owner);
             await others;
-            if (Find(owner) != live || _closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true)
+            if (Find(owner) != live || _closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true || canCreate?.Invoke() == false)
             {
                 if (Find(owner) == live) await Release(live);
                 return false;
             }
             await live.Player.StartAsync();
-            if (Find(owner) != live || _closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true)
+            if (Find(owner) != live || _closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true || canCreate?.Invoke() == false)
             {
                 if (Find(owner) == live) await Release(live);
                 return false;

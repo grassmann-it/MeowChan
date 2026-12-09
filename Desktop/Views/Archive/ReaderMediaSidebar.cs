@@ -885,11 +885,12 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private async Task EditTagsAsync(Control? origin)
     {
-        if (_readingMetadata) return;
         if (!IsEffectivelyVisible || !CanUseMediaActions || _fileName.Length == 0 || OpenTagsAsync is not { } openTags || _cancelTagEditor != null) return;
         using CancellationTokenSource request = new();
         Action cancel = request.Cancel;
         _cancelTagEditor = cancel;
+        int revision = _mediumRevision;
+        bool Current() => revision == _mediumRevision && !request.IsCancellationRequested && IsEffectivelyVisible && CanUseMediaActions;
         Control anchor = origin ?? _infoBar.EditorAnchor;
         Visual[] anchorPath = [];
         void OnAnchorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
@@ -903,7 +904,13 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
         try
         {
-            if (!await VerifyImageActionAsync(request.Token)) return;
+            if (!await VerifyImageActionAsync(request.Token) || !Current()) return;
+            while (_readingMetadata)
+            {
+                Task pending = MetadataTask;
+                await pending.WaitAsync(request.Token);
+                if (!Current() || _readingMetadata && ReferenceEquals(pending, MetadataTask)) return;
+            }
             if (origin == null && !_details.IsVisible)
             {
                 RevealBars();
@@ -914,7 +921,7 @@ internal sealed partial class ReaderMediaSidebar : Border
                 anchor.BringIntoView();
                 TopLevel.GetTopLevel(this)?.UpdateLayout();
             }
-            if (request.IsCancellationRequested || !anchor.IsEffectivelyVisible) return;
+            if (!Current() || !anchor.IsEffectivelyVisible) return;
             _tagEditorAnchor = anchor;
             anchorPath = anchor.GetSelfAndVisualAncestors().ToArray();
             foreach (Visual visual in anchorPath) visual.PropertyChanged += OnAnchorVisibilityChanged;
@@ -924,6 +931,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             if (ReferenceEquals(_cancelTagEditor, cancel) && QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, anchor))
                 await popover.Result;
         }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally
         {
             anchor.DetachedFromVisualTree -= OnAnchorDetached;
@@ -939,6 +947,8 @@ internal sealed partial class ReaderMediaSidebar : Border
             }
         }
     }
+
+    internal int DecisionTargetRevision => _mediumRevision;
 
     // A post or attachment revision can change even when its decoded picture is reusable.
     internal void InvalidateDecisionTarget()

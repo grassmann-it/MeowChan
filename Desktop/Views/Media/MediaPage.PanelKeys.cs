@@ -50,8 +50,7 @@ public sealed partial class MediaPage
         if (CommandBindings.Matches(e, "media.queue.add"))
         {
             e.Handled = true;
-            if (!IndexActionsBlocked && PanelOccurrenceIsCurrent(row) && TagQueueActions.BlockedReason(entry) == null)
-                OpenActions.Start(() => AddEntryToQueueAsync(entry), "media.panel.queue");
+            OpenActions.Start(() => AddPanelEntryToQueueAsync(panel, row), "media.panel.queue");
             return true;
         }
         if (CommandBindings.Matches(e, "media.tags.edit"))
@@ -65,7 +64,7 @@ public sealed partial class MediaPage
             if (!CommandBindings.Matches(e, id)) continue;
             e.Handled = true;
             if (id == "media.rating.edit") OpenActions.Start(panel.EditTagsFromShortcutAsync, "media.panel.tags");
-            else OpenActions.Start(() => RunMediaCommandOnPanelAsync(id, row), "media.panel.key");
+            else OpenActions.Start(() => RunMediaCommandOnPanelAsync(id, panel, row), "media.panel.key");
             return true;
         }
         return false;
@@ -80,15 +79,17 @@ public sealed partial class MediaPage
         && left.Sha256 == right.Sha256 && left.Length == right.Length && left.LocalSlot == right.LocalSlot && left.Presence == right.Presence
         && left.Historical == right.Historical && left.Unassigned == right.Unassigned && left.BooruPostId == right.BooruPostId
         && left.IsDifferentSavedVersion == right.IsDifferentSavedVersion && left.HasSavedVersionChoices == right.HasSavedVersionChoices
-        && left.ImportItemId == right.ImportItemId && left.FolderItemId == right.FolderItemId;
+        && left.ImportItemId == right.ImportItemId && left.FolderItemId == right.FolderItemId
+        && left.ManagedImageId == right.ManagedImageId && left.Kind == right.Kind;
 
     private bool PanelOccurrenceIsCurrent(MediaLibraryTileRow row) =>
-        _panelShown && !_panelObscured && SamePanelTagTarget(row.Entry, _panelRow?.Entry)
+        CanRunPanel && !_panelObscured && _panelRow is { } shown && !PanelShowsAlternateVersion(shown)
+        && SamePanelTagTarget(row.Entry, shown.Entry)
         && SamePanelTagTarget(row.Entry, (_pendingPanelSelection ?? _panelWanted)?.Entry);
 
     private Task OpenPanelTagsAsync(MediaLibraryTileRow row, Avalonia.Controls.Control anchor, CancellationToken token)
     {
-        if (_lifetime.IsCancellationRequested || _selectionBusy || !PanelOccurrenceIsCurrent(row) || PanelShowsAlternateVersion(row))
+        if (_selectionBusy || !PanelOccurrenceIsCurrent(row))
             return Task.CompletedTask;
         if (IndexActionsBlocked) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
@@ -97,22 +98,39 @@ public sealed partial class MediaPage
             return Task.CompletedTask;
         long query = _queryVersion, boundary = _stampBoundaryVersion;
         bool Current() => !token.IsCancellationRequested && SingleTagScopeIsCurrent(query, boundary)
-            && anchor.IsEffectivelyVisible && PanelOccurrenceIsCurrent(row)
-            && !PanelShowsAlternateVersion(row);
+            && anchor.IsEffectivelyVisible && PanelOccurrenceIsCurrent(row);
         // The sidebar shows one verified file, even when its tile groups several occurrences.
         MediaLibraryTileRow target = shown.Tile.IsGroup ? shown with { Tile = shown.Tile with { Occurrences = [shown.Entry] } } : shown;
         return OpenRateAndTagAsync(target.Entry, target, anchor, Current, QuickTagInitialFocus.TagInput, sidebarToken: token);
     }
 
-    private Task RunMediaCommandOnPanelAsync(string id, MediaLibraryTileRow row)
+    private async Task AddPanelEntryToQueueAsync(ReaderMediaSidebar panel, MediaLibraryTileRow row)
     {
-        if (id == "media.next-untagged") { SelectNextUntagged(); return Task.CompletedTask; }
-        if (PanelShowsAlternateVersion(row)) return Task.CompletedTask;
-        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy || ExecuteMediaMenuActionAsync == null || row.Entry.Presence != MediaLibraryPresence.Present)
-            return Task.CompletedTask;
-        // A rating key needs the saved ratings to be known, like the grid's.
-        if (id.StartsWith("media.rating.", StringComparison.Ordinal)
-            && (row.State?.RatingKnown != true || _panel?.CanUseMediaActions != true)) return Task.CompletedTask;
-        return RunMediaCommandOnTileAsync(id, row);
+        if (AddToTagQueue == null || TagQueueActions.BlockedReason(row.Entry) != null) return;
+        Func<bool> current = CapturePanelCommandTarget(panel, row);
+        if (current() && await panel.VerifyImageActionAsync(_lifetime) && current())
+            await AddEntryToQueueAsync(row.Entry);
+    }
+
+    private async Task RunMediaCommandOnPanelAsync(string id, ReaderMediaSidebar panel, MediaLibraryTileRow row)
+    {
+        if (id == "media.next-untagged") { SelectNextUntagged(); return; }
+        Func<bool> current = CapturePanelCommandTarget(panel, row);
+        if (ExecuteMediaMenuActionAsync == null || !current()) return;
+
+        bool rating = id.StartsWith("media.rating.", StringComparison.Ordinal);
+        bool label = id.StartsWith("media.label.", StringComparison.Ordinal);
+        if (rating && row.State?.RatingKnown != true || label && row.State?.LabelKnown != true) return;
+        if ((rating || label) && (!await panel.VerifyImageActionAsync(_lifetime) || !current())) return;
+        await ExecuteMediaActionAsync(id, row.Entry, current);
+    }
+
+    private Func<bool> CapturePanelCommandTarget(ReaderMediaSidebar panel, MediaLibraryTileRow row)
+    {
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        int revision = panel.DecisionTargetRevision;
+        return () => !_selectionBusy && row.Entry.Presence == MediaLibraryPresence.Present
+            && SingleTagScopeIsCurrent(query, boundary) && ReferenceEquals(panel, _panel)
+            && revision == panel.DecisionTargetRevision && PanelOccurrenceIsCurrent(row);
     }
 }

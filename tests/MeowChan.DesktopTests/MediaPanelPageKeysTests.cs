@@ -20,7 +20,8 @@ public sealed class MediaPanelPageKeysTests
         internal List<IReadOnlyList<MediaLibraryEntry>> Queued { get; } = new();
     }
 
-    private static void WithPanel(Action<MediaTileEnterTests.Fixture, Recorder, Control> test) => MediaTileEnterTests.Run(fixture =>
+    private static void WithPanel(Action<MediaTileEnterTests.Fixture, Recorder, Control> test,
+        int panelIndex = 1, int selectionIndex = 1, bool knownRating = false) => MediaTileEnterTests.Run(fixture =>
     {
         Recorder recorder = new();
         MediaPage page = fixture.Page;
@@ -32,8 +33,13 @@ public sealed class MediaPanelPageKeysTests
         };
         page.ShowInThread = entry => { recorder.Threads.Add(entry); return Task.CompletedTask; };
         page.AddToTagQueue = entries => { recorder.Queued.Add(entries); return Task.FromResult("queued"); };
-        fixture.Grid.SelectedIndex = 1;
-        Control open = fixture.ShowPanelOn(1);
+        if (knownRating)
+            fixture.Rows[panelIndex] = fixture.Rows[panelIndex] with
+            {
+                StateOf = _ => new MediaLibraryEntryState(MediaLibraryFlag.No, true, null, false, [], [], null)
+            };
+        fixture.Grid.SelectedIndex = selectionIndex;
+        Control open = fixture.ShowPanelOn(panelIndex);
         test(fixture, recorder, open);
     });
 
@@ -51,10 +57,8 @@ public sealed class MediaPanelPageKeysTests
     [InlineData("Primary+O", "media.show-in-folder")]
     [InlineData("Primary+Shift+C", "media.copy-path")]
     [InlineData("I", "media.details")]
-    public void TheMenuCommandKeysRunOnThePanelsMediumWithTheFocusInThePanel(string shortcut, string id) => WithPanel((fixture, recorder, _) =>
+    public void TheMenuCommandKeysRunOnThePanelsMediumWithTheFocusInThePanel(string shortcut, string id) => WithPanel((fixture, recorder, open) =>
     {
-        fixture.Grid.SelectedIndex = 0;
-        Control open = fixture.ShowPanelOn(1);
         KeyGesture gesture = ShortcutGesture.Parse(shortcut).Resolve(EffectiveShortcutBindings.CurrentPlatform);
         KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
         KeyModifiers other = OperatingSystem.IsMacOS() ? KeyModifiers.Control : KeyModifiers.Meta;
@@ -71,7 +75,7 @@ public sealed class MediaPanelPageKeysTests
         Assert.Equal(id, actual);
         Assert.Same(fixture.Entries[1], entry);
         Assert.Equal(0, fixture.Grid.SelectedIndex);
-    });
+    }, selectionIndex: 0);
 
     [Theory]
     [InlineData(ShortcutPlatform.Windows, KeyModifiers.Control)]
@@ -112,21 +116,35 @@ public sealed class MediaPanelPageKeysTests
     [InlineData(Key.D3, "media.rating.set-3")]
     [InlineData(Key.D4, "media.rating.set-4")]
     [InlineData(Key.D5, "media.rating.set-5")]
-    public void DirectRatingsUseThePanelsRowNotAnUnrelatedGridSelection(Key key, string id) => WithPanel((fixture, recorder, _) =>
+    public void DirectRatingsUseThePanelsRowNotAnUnrelatedGridSelection(Key key, string id) => WithPanel((fixture, recorder, open) =>
     {
-        fixture.Rows[1] = fixture.Rows[1] with
-        {
-            StateOf = _ => new MediaLibraryEntryState(MediaLibraryFlag.No, true, null, false, [], [], null)
-        };
-        fixture.Grid.SelectedIndex = 0;
-        Control open = fixture.ShowPanelOn(1);
         fixture.Press(open, key, KeyModifiers.Shift);
         Assert.True(fixture.LastHandled);
         (string actual, MediaLibraryEntry entry) = Assert.Single(recorder.Actions);
         Assert.Equal(id, actual);
         Assert.Same(fixture.Entries[1], entry);
         Assert.Equal(0, fixture.Grid.SelectedIndex);
-    });
+    }, selectionIndex: 0, knownRating: true);
+
+    [Fact]
+    public void AQueuedRatingLosesItsPanelTargetAsSoonAsTheSelectionChanges() => WithPanel((fixture, _, open) =>
+    {
+        List<Func<bool>> writes = new();
+        fixture.Page.ExecuteMediaMenuActionAsync = (id, entry, current) =>
+        {
+            Assert.Equal("media.rating.set-5", id);
+            Assert.Same(fixture.Entries[1], entry);
+            writes.Add(current);
+            return Task.CompletedTask;
+        };
+        fixture.Press(open, Key.D5, KeyModifiers.Shift);
+        Assert.True(fixture.LastHandled);
+        Func<bool> captured = Assert.Single(writes);
+        Assert.True(captured());
+
+        fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.LocalIndex;
+        Assert.False(captured());
+    }, knownRating: true);
 
     [Theory]
     [InlineData("TextBox", "I")]
@@ -148,15 +166,13 @@ public sealed class MediaPanelPageKeysTests
     });
 
     [Fact]
-    public void TheQueueKeyAddsThePanelsMediumToTheTaggingQueueWithTheFocusInThePanel() => WithPanel((fixture, recorder, _) =>
+    public void TheQueueKeyAddsThePanelsMediumToTheTaggingQueueWithTheFocusInThePanel() => WithPanel((fixture, recorder, open) =>
     {
-        Control open = fixture.ShowPanelOn(MediaTileEnterTests.Fixture.LocalIndex);
-
         fixture.Press(open, Key.Q);
 
         Assert.True(fixture.LastHandled);
         Assert.Same(fixture.Entries[MediaTileEnterTests.Fixture.LocalIndex], Assert.Single(Assert.Single(recorder.Queued)));
-    });
+    }, panelIndex: MediaTileEnterTests.Fixture.LocalIndex);
 
     [Fact]
     public void TheQueueKeyLeavesAProviderMediumOutOfTheQueue() => WithPanel((fixture, recorder, open) =>

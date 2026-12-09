@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -187,6 +188,9 @@ public sealed class GalleryMetadataLoadingTests
                 sidebar.ConfigureRating(() => true, () => 2, _ => Task.CompletedTask);
                 sidebar.SetTags(["old tag"], null);
                 window.UpdateLayout();
+                ToggleButton tagCount = Find<ToggleButton>(sidebar, "ReaderMediaSidebarTagsToggle");
+                if (tagCount.IsEffectivelyVisible) ContextGestures.Click(tagCount);
+                ContextGestures.Settle(window);
                 Rect priorDetails = sidebar.Details.Bounds, priorFrame = sidebar.Frame.Bounds, priorHeader = sidebar.HeaderRow.Bounds;
                 Assert.True(priorDetails.Height > 0);
                 Assert.Contains("old tag", VisibleText(sidebar.Details));
@@ -209,7 +213,7 @@ public sealed class GalleryMetadataLoadingTests
 
                 finish.SetResult(new(4, ["new tag"]));
                 await sidebar.MetadataTask;
-                window.UpdateLayout();
+                ContextGestures.Settle(window);
                 Assert.Equal(4, sidebar.DecisionRow.View.Rating);
                 Assert.Contains("new tag", VisibleText(sidebar.Details));
                 Assert.Equal(priorDetails, sidebar.Details.Bounds);

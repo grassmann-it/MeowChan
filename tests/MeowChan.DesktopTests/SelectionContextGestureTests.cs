@@ -141,7 +141,12 @@ public sealed class SelectionContextGestureTests
         if (usePanel)
         {
             page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
-            await BooruTestSupport.WaitAsync(() => ReferenceEquals(page.PanelRow, row), "the panel to show the selected medium");
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return ReferenceEquals(page.PanelRow, row) && page.Panel is { Title.IsEffectivelyVisible: true } panel
+                    && ReferenceEquals(TopLevel.GetTopLevel(panel.Title), window);
+            }, "the selected medium's panel to be attached and visible");
             target = Assert.IsType<ReaderMediaSidebar>(page.Panel).Title;
         }
 

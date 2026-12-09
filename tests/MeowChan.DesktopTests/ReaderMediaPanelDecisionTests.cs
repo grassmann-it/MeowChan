@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -66,7 +67,10 @@ public sealed class ReaderMediaPanelDecisionTests
             Assert.True(favorite);
             Assert.True(sidebar.FavoriteButton.IsChecked);
             Control tags = SidePanelDesignTests.ById<StackPanel>(sidebar, "ReaderMediaSidebarTags");
-            Assert.Contains(tags.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "sample");
+            ToggleButton tagCount = SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarTagsToggle");
+            if (tagCount.IsEffectivelyVisible) ContextGestures.Click(tagCount);
+            ContextGestures.Settle(window);
+            Assert.Contains(tags.GetVisualDescendants().OfType<TextBlock>(), block => block.IsEffectivelyVisible && block.Text == "sample");
             Assert.False(facts.IsEffectivelyVisible);
             Assert.True(edit.IsEffectivelyVisible);
             Assert.Equal(decision.TranslatePoint(default, sidebar)!.Value.Y, edit.TranslatePoint(default, sidebar)!.Value.Y, 0.5);
@@ -150,6 +154,7 @@ public sealed class ReaderMediaPanelDecisionTests
 
             page.Grid.SelectedIndex = 1;
             Assert.False(opened.IsCurrent());
+            BooruComponentDispatcher.WaitUntil(() => opened.Request.SidebarToken.IsCancellationRequested, "the deferred panel selection to retire the editor");
             Assert.True(opened.Request.SidebarToken.IsCancellationRequested);
             close.SetResult();
             BooruComponentDispatcher.WaitUntil(() => ReferenceEquals(page.PanelRow?.Entry, second), "second occurrence");

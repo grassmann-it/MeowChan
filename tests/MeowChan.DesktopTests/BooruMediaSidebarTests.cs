@@ -91,6 +91,8 @@ public sealed class BooruMediaSidebarTests
         for (int i = 0; i < 80 && !reached; i++)
         {
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            Settle(window);
             reached = ReferenceEquals(focus.GetFocusedElement(), download);
         }
         Assert.True(reached, "Tab reaches the download in the Details panel.");
