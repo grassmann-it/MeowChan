@@ -164,6 +164,7 @@ internal sealed partial class DesktopSessionHost
                 _photoPixels.BudgetBytes = options.DecodeBytes;
                 _photoPosterBuffer.BudgetBytes = options.PosterBufferMiB * 1048576L;
                 _posterVerified.Capacity = options.PosterMemoEntries;
+                if (!options.Enabled || !options.VideoPostersEnabled) _posterVerified.Clear();
                 _photoManifests.Configure(options.ManifestCacheViews, options.ManifestCacheBytes);
                 _photoVerified.Capacity = options.MemoEntries;
                 _photoSkipped.Capacity = options.MemoEntries;
@@ -548,12 +549,12 @@ internal sealed partial class DesktopSessionHost
             DropPhotoProjection();
             _photoManifests.Clear();
             _photoVerified.Clear();
-            _posterVerified.Clear();
             _photoStore?.ClearWarm();
             _photoSkipped.Clear();
             _photoFailures = new();
             if (dropStore)
             {
+                _posterVerified.Clear();
                 _photoStore = null;
                 _photoStoreBudget = default;
             }
@@ -942,6 +943,8 @@ internal sealed partial class DesktopSessionHost
     private PhotoHashKey? FindPhotoKey(PhotoLibraryProjection index, PhotoInput input)
     {
         if (input.Poster is not { } poster) return input.Original;
+        // The tray can release the projection between searches. The bounded session memo
+        // carries the checksum forward only when a fresh probe finds the same file identity.
         string? sha = _posterVerified.FindSha256(poster.FilePath, poster.Identity) ?? index.FindPoster(poster.FilePath, poster.Identity);
         return sha == null ? null : input.Original with { PosterSha256 = sha };
     }
@@ -1339,7 +1342,11 @@ internal sealed partial class DesktopSessionHost
         if (input.Poster is { } saved && key.PosterSha256 is { } sha)
         {
             frame.Index.RememberPoster(saved.FilePath, saved.Identity, sha);
-            _posterVerified.Remember(saved.FilePath, saved.Identity, sha);
+            lock (_photoSync)
+            {
+                CheckPhotoCurrent(generation, token);
+                _posterVerified.Remember(saved.FilePath, saved.Identity, sha);
+            }
         }
         return true;
 
