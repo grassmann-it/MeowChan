@@ -714,6 +714,8 @@ public static class SettingsTransfer
             BooruTileSize = source.BooruTileSize,
             BooruTileFit = source.BooruTileFit,
             BooruTileInfo = source.BooruTileInfo,
+            BooruPreviewPrivacy = source.BooruPreviewPrivacy,
+            BooruSourceTagsExpanded = source.BooruSourceTagsExpanded,
             TaggingPreviewColumn = source.TaggingPreviewColumn,
             TaggingPagePanel = source.TaggingPagePanel,
             TaggingStampBlock = source.TaggingStampBlock,

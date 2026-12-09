@@ -160,6 +160,13 @@ internal static class BooruText
 
     // ---- rows ------------------------------------------------------------------------------------
 
+    internal static string? PreviewKind(BooruPostView post) => post.Original?.Extension?.TrimStart('.').ToLowerInvariant() switch
+    {
+        "gif" => Texts.T("media.tile.kind.gif"),
+        "mp4" or "webm" or "zip" => Texts.T("media.tile.kind.video"),
+        _ => null
+    };
+
     internal static string ProviderName(string sourceId) => sourceId switch
     {
         DanbooruPostReference.ProviderId => Texts.T("booru.ui.title"),

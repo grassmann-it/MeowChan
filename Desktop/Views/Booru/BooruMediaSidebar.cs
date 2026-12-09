@@ -143,7 +143,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Name = "BooruMediaTags", Margin = new Thickness(Inset, 0), Focusable = false, IsTabStop = false,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
-    /// <summary>The heading of the source tags: a section that folds on its own (open by default, kept for the session only).</summary>
+    /// <summary>The heading of the source tags, a section that folds independently.</summary>
     internal DisclosureButton TagsHeader { get; } = new()
     {
         Name = "BooruMediaTagsHeader", Classes = { "disclosure" }, Focusable = true, IsTabStop = true, IsChecked = true,
@@ -156,6 +156,14 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };
     internal bool TagsOpen => TagsHeader.IsChecked == true;
+
+    internal void SetTagsOpen(bool open)
+    {
+        TagsHeader.IsChecked = open;
+        Tags.IsVisible = open && TagsHeader.IsVisible;
+        DescribeTagsHeader();
+    }
+
     /// <summary>The person folded or opened the source tags; the host builds or releases the chips.</summary>
     internal Action? TagsToggled { get; set; }
     /// <summary>The person asked for the larger version again after it failed (the "Shown" fact).</summary>

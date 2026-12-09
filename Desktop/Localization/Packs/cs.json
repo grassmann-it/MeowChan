@@ -4688,6 +4688,8 @@
     "booru.previewPrivacy.hidden": "Náhled skryt",
     "booru.previewPrivacy.reveal": "Náhled odkryjete přesunutím ukazatele sem nebo podržením klávesy {0}",
     "booru.previewPrivacy.revealPointer": "Náhled odkryjete přesunutím ukazatele sem",
+    "booru.previewPrivacy.activeHint": "Soukromí náhledů je zapnuté · Náhled odkryjete najetím ukazatele nebo podržením klávesy {0}",
+    "booru.previewPrivacy.activePointerHint": "Soukromí náhledů je zapnuté · Náhled odkryjete najetím ukazatele",
     "booru.preview.openRules": "Otevřít pravidla obsahu",
     "booru.shortcuts.select": "Přepnout výběr výsledku",
     "booru.shortcuts.reveal": "Odkrýt rozmazaný náhled (podržet)",

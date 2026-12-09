@@ -613,6 +613,54 @@ public sealed class BooruPaginationTests
         finally { window.Close(); }
     });
 
+    [Fact]
+    public void RefreshHelpUsesTheSavedShortcutAndExplainsProviderPause() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+        const string command = BooruWorkbenchView.RefreshSearchCommand;
+        BooruUiHarness harness = new();
+        harness.Serve();
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1280, Height = 670 };
+        try
+        {
+            ShortcutService.Publish(new ShortcutBindingsSection().Set(command, [ShortcutGesture.Parse("Primary+Alt+F9")]));
+            window.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            ContextGestures.Settle(window);
+
+            Button refresh = SidePanelDesignTests.ById<Button>(page, "BooruRefresh");
+            Assert.True(refresh.IsEnabled);
+            string shortcut = Assert.IsType<string>(CommandCatalog.ShortcutTooltipDisplay(command, "booru"));
+            Assert.Contains("F9", shortcut);
+            Assert.Equal(shortcut, AutomationProperties.GetAcceleratorKey(refresh));
+            AssertHelp(reason: null);
+
+            harness.Search.OnSearch = (_, _, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Of(
+                BooruCallStatus.RateLimited, retryAt: harness.Clock.GetUtcNow().AddMinutes(1)));
+            BooruComponentDispatcher.Wait(page.Model.Search.RefreshAsync());
+            ContextGestures.Settle(window);
+            Assert.False(refresh.IsEnabled);
+            Assert.True(ToolTip.GetShowOnDisabled(refresh));
+            AssertHelp(BooruText.SearchStatus(page.Model.Search.View, paused: true));
+
+            void AssertHelp(string? reason)
+            {
+                string tip = Assert.IsType<string>(ToolTip.GetTip(refresh));
+                Assert.Contains(shortcut, tip);
+                if (reason is not null) Assert.Contains(reason, tip);
+                Assert.Equal(tip, AutomationProperties.GetHelpText(refresh));
+            }
+        }
+        finally
+        {
+            window.Close();
+            ShortcutService.Publish(previous);
+        }
+    });
+
     // r27 (Tom, 07.12.): list and grid show the current page, a jump to the first, the previous and the next page and "go to page n"
     // inline, without a menu in between.
     [Fact]

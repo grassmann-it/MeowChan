@@ -4656,6 +4656,8 @@
     "booru.previewPrivacy.hidden": "Anteprima nascosta",
     "booru.previewPrivacy.reveal": "Sposta qui il puntatore o tieni premuto {0} per mostrare l’anteprima",
     "booru.previewPrivacy.revealPointer": "Sposta qui il puntatore per mostrare l’anteprima",
+    "booru.previewPrivacy.activeHint": "Privacy delle anteprime attiva · Passa il puntatore su un’anteprima o tieni premuto {0} per mostrarla",
+    "booru.previewPrivacy.activePointerHint": "Privacy delle anteprime attiva · Passa il puntatore su un’anteprima per mostrarla",
     "booru.preview.openRules": "Apri le regole dei contenuti",
     "booru.shortcuts.select": "Attiva o disattiva la selezione del risultato",
     "booru.shortcuts.reveal": "Mostra l’anteprima sfocata (tieni premuto)",

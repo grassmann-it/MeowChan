@@ -4688,6 +4688,8 @@
     "booru.previewPrivacy.hidden": "Podgląd ukryty",
     "booru.previewPrivacy.reveal": "Przesuń tutaj wskaźnik lub przytrzymaj {0}, aby odsłonić podgląd",
     "booru.previewPrivacy.revealPointer": "Przesuń tutaj wskaźnik, aby odsłonić podgląd",
+    "booru.previewPrivacy.activeHint": "Prywatność podglądów jest włączona · Najedź na podgląd lub przytrzymaj {0}, aby go odsłonić",
+    "booru.previewPrivacy.activePointerHint": "Prywatność podglądów jest włączona · Najedź na podgląd, aby go odsłonić",
     "booru.preview.openRules": "Otwórz reguły treści",
     "booru.shortcuts.select": "Przełącz zaznaczenie wyniku",
     "booru.shortcuts.reveal": "Odsłoń rozmyty podgląd (przytrzymaj)",

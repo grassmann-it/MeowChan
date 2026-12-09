@@ -111,6 +111,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly Image _image = new() { Name = ImageName, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
     private readonly TextBlock _placeholder = new() { Name = "BooruGalleryPlaceholder", Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center,
         TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _stageKind = WorkspaceChips.CreateCornerBadge("BooruGalleryStageKind", HorizontalAlignment.Left, VerticalAlignment.Top);
     private readonly Border _stage = new() { Name = "BooruGalleryStage", Focusable = true, IsTabStop = true, ClipToBounds = true, MinHeight = 320 };
     internal const string StageBackground = "Workspace.Elevation.E0";
     private readonly BooruGalleryToolbar _toolbar;
@@ -142,7 +143,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly Panel _stageSelectHost = new()
     {
         Name = "BooruGalleryStageSelect", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-        Margin = new Thickness(WorkspaceMetrics.Space8), IsVisible = false
+        Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8), IsVisible = false
     };
     private readonly Panel _endCard = new()
     {
@@ -254,7 +255,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         {
             _toolbar.Select.Margin = new Thickness(WorkspaceMetrics.Space8, 0);
             _stageSelectHost.Children.AddRange([StageOverlaySurface(), _toolbar.Select]);
-            stageContent.Children.Add(_stageSelectHost);
+            _stageKind.Margin = new Thickness(WorkspaceMetrics.Space4);
+            _presentation.PictureExposureChanged += UpdateStageKindVisibility;
+            stageContent.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top, Children = { _stageSelectHost, _stageKind }
+            });
             _endCard.Children.AddRange([StageOverlaySurface(), new StackPanel
             {
                 Margin = new Thickness(WorkspaceMetrics.Space8), Spacing = WorkspaceMetrics.Space4,
@@ -664,6 +671,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         PreviewDisplayState = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
+        ((TextBlock)_stageKind.Child!).Text = null;
+        _stageKind.IsVisible = false;
         _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         ReleaseShown(_previewBitmap);
         _previewBitmap = null;
@@ -765,6 +774,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _presentation.SetTreatment(AllowsMedia?.Invoke(row.Post) == false ? BooruPreviewTreatment.Hide
             : Treatment?.Invoke(row.Post) ?? BooruPreviewTreatment.Show, resetReveal);
 
+    private void UpdateStageKindVisibility() => _stageKind.IsVisible = _presentation.IsPictureExposed
+        && !string.IsNullOrEmpty(((TextBlock)_stageKind.Child!).Text);
+
     private void StartSampleIfVisible(BooruResultRowView row)
     {
         if (!_requestSample || !CanShowSample || AllowsMedia?.Invoke(row.Post) == false
@@ -811,6 +823,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
         _placeholder.IsVisible = _picture == BooruGalleryPicture.None && _presentation.Treatment != BooruPreviewTreatment.Hide;
         _placeholder.Text = BooruText.PreviewPlaceholder(PreviewDisplayState ?? row.Preview);
+        ((TextBlock)_stageKind.Child!).Text = BooruText.PreviewKind(row.Post);
+        UpdateStageKindVisibility();
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));
         BooruGallerySampleLimits limits = _sample.Limits;
         string line = BooruGalleryStatus.Line(row, _picture, _sample.State,

@@ -4821,6 +4821,8 @@
     "booru.previewPrivacy.hidden": "미리 보기 숨김",
     "booru.previewPrivacy.reveal": "포인터를 이곳으로 옮기거나 {0} 키를 누르고 있으면 미리보기가 표시됩니다",
     "booru.previewPrivacy.revealPointer": "포인터를 이곳으로 옮기면 미리보기가 표시됩니다",
+    "booru.previewPrivacy.activeHint": "미리 보기 보호 켜짐 · 미리 보기에 포인터를 올리거나 {0} 키를 누르고 있으면 표시됩니다",
+    "booru.previewPrivacy.activePointerHint": "미리 보기 보호 켜짐 · 미리 보기에 포인터를 올리면 표시됩니다",
     "booru.preview.openRules": "콘텐츠 규칙 열기",
     "booru.shortcuts.select": "검색 결과 선택 전환",
     "booru.shortcuts.reveal": "흐린 미리보기 표시(길게 누르기)",

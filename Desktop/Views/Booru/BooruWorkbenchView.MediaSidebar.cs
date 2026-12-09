@@ -84,6 +84,7 @@ internal sealed partial class BooruWorkbenchView
     private (double Width, double Maximum)? _mediaSidebarColumns;
 
     internal Action<bool>? SaveMediaSidebar { get; set; }
+    internal Action<bool>? SaveSourceTagsExpanded { get; set; }
     // The sidebar shares the media panel width with Media and Tagging (MediaLayout "pwidth", setting 240-900 DIP).
     internal Func<int>? ReadMediaSidebarWidth { get; set; }
     internal Action<int>? SaveMediaSidebarWidth { get; set; }
@@ -95,6 +96,8 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebarOpen = open;
         RenderMediaSidebar(_model.Search.View);
     }
+
+    internal void RestoreSourceTagsExpanded(bool expanded) => _mediaSidebar.SetTagsOpen(expanded);
 
     private void InstallMediaSidebar(Grid layout)
     {
@@ -151,7 +154,9 @@ internal sealed partial class BooruWorkbenchView
         };
         _mediaSidebar.TagsToggled = () =>
         {
-            if (!_closed) RenderMediaSidebar(_model.Search.View);
+            if (_closed) return;
+            SaveSourceTagsExpanded?.Invoke(_mediaSidebar.TagsOpen);
+            RenderMediaSidebar(_model.Search.View);
         };
         _mediaSidebar.RetrySampleRequested = () =>
         {

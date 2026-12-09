@@ -4656,6 +4656,8 @@
     "booru.previewPrivacy.hidden": "Prévia oculta",
     "booru.previewPrivacy.reveal": "Mova o ponteiro para cá ou mantenha {0} pressionada para revelar a prévia",
     "booru.previewPrivacy.revealPointer": "Mova o ponteiro para cá para revelar a prévia",
+    "booru.previewPrivacy.activeHint": "Privacidade das prévias ativada · Passe o ponteiro sobre uma prévia ou mantenha {0} pressionado para revelá-la",
+    "booru.previewPrivacy.activePointerHint": "Privacidade das prévias ativada · Passe o ponteiro sobre uma prévia para revelá-la",
     "booru.preview.openRules": "Abrir regras de conteúdo",
     "booru.shortcuts.select": "Alternar seleção do resultado",
     "booru.shortcuts.reveal": "Revelar prévia desfocada (mantenha pressionado)",

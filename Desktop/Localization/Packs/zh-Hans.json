@@ -4821,6 +4821,8 @@
     "booru.previewPrivacy.hidden": "预览已隐藏",
     "booru.previewPrivacy.reveal": "将指针移到此处或按住 {0} 以显示预览",
     "booru.previewPrivacy.revealPointer": "将指针移到此处以显示预览",
+    "booru.previewPrivacy.activeHint": "预览隐私已开启 · 将指针移到预览上或按住 {0} 即可查看",
+    "booru.previewPrivacy.activePointerHint": "预览隐私已开启 · 将指针移到预览上即可查看",
     "booru.preview.openRules": "打开内容规则",
     "booru.shortcuts.select": "切换结果选中状态",
     "booru.shortcuts.reveal": "显示模糊预览（按住）",

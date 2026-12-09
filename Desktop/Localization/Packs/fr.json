@@ -5030,6 +5030,8 @@
     "booru.previewPrivacy.hidden": "Aperçu masqué",
     "booru.previewPrivacy.reveal": "Déplacez le pointeur ici ou maintenez {0} enfoncée pour dévoiler l’aperçu",
     "booru.previewPrivacy.revealPointer": "Déplacez le pointeur ici pour dévoiler l’aperçu",
+    "booru.previewPrivacy.activeHint": "Confidentialité des aperçus activée · Survolez un aperçu ou maintenez {0} enfoncée pour le dévoiler",
+    "booru.previewPrivacy.activePointerHint": "Confidentialité des aperçus activée · Survolez un aperçu pour le dévoiler",
     "booru.preview.openRules": "Ouvrir les règles de contenu",
     "booru.shortcuts.select": "Basculer la sélection du résultat",
     "booru.shortcuts.reveal": "Dévoiler l’aperçu flouté (maintenir enfoncé)",

@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
@@ -14,7 +15,12 @@ internal sealed partial class BooruWorkbenchView
 {
     private const string PreviewPrivacyCommand = "booru.preview-privacy";
     private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat", "toolbar-toggle", "booru-preview-privacy" } };
+    private readonly TextBlock _previewPrivacyHint = new()
+    {
+        Name = "BooruPreviewPrivacyHint", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
+    };
     private BooruWorkspaceContent? _previewContent;
+    internal System.Action<bool>? SavePreviewPrivacy { get; set; }
 
     private void InitializePreviewPrivacy()
     {
@@ -47,7 +53,10 @@ internal sealed partial class BooruWorkbenchView
 
     private void TogglePreviewPrivacy()
     {
-        if (_previewContent is { } content) content.SetPreviewPrivacy(!content.PreviewPrivacyEnabled);
+        if (_previewContent is not { } content) return;
+        bool enabled = !content.PreviewPrivacyEnabled;
+        content.SetPreviewPrivacy(enabled);
+        SavePreviewPrivacy?.Invoke(enabled);
     }
 
     private void RenderPreviewPrivacyButton()
@@ -67,6 +76,13 @@ internal sealed partial class BooruWorkbenchView
         string tip = CommandBindings.Tooltip(PreviewPrivacyCommand, visibleLabel: label, keyContext: "booru");
         ToolTip.SetTip(_previewPrivacyButton, tip);
         AutomationProperties.SetHelpText(_previewPrivacyButton, tip);
+        string context = _resultView == BooruResultView.Gallery ? CommandCatalog.BooruInlineGallery : "booru";
+        _previewPrivacyHint.Text = enabled
+            ? CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruRevealPreview, context) is { } keys
+                ? Texts.T("booru.previewPrivacy.activeHint", keys)
+                : Texts.T("booru.previewPrivacy.activePointerHint")
+            : null;
+        _previewPrivacyHint.IsVisible = enabled;
     }
 
     private void OnPreviewPrivacyChanged()
