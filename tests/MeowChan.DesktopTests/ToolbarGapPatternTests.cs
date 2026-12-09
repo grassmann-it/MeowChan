@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -329,12 +330,53 @@ public sealed class ToolbarGapPatternTests
     }
 
     [Fact]
-    public void AnItemThatBecomesInvisibleUnderMoreReRunsTheOverflowDecision()
+    public void HidingTheLastOverflowActionHidesMoreClosesItsPopupAndKeepsFocusReachable() => BooruComponentDispatcher.Run(() =>
     {
-        // A hidden item under "More" has the popup as parent: without this the button would stay with an empty menu.
-        string bar = File.ReadAllText(Root("Desktop/ActionToolBar.cs"));
-        Assert.Contains("e.Property == IsVisibleProperty && sender is Control", bar);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button inlineAction = new() { Width = 90, Height = 32 };
+        Button menuAction = new() { Width = 90, Height = 32 };
+        ToolBar.SetOverflowMode(inlineAction, OverflowMode.Never);
+        ToolBar.SetOverflowMode(menuAction, OverflowMode.Always);
+        menuAction.SetValue(ActionToolBar.KeepInOverflowProperty, true);
+        ActionToolBar bar = new() { Items = { inlineAction, menuAction } };
+        Window window = new() { Width = 600, Height = 200, Content = bar };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            ToggleButton more = Assert.IsType<ToggleButton>(bar.More);
+            Panel overflow = Assert.IsAssignableFrom<Panel>(bar.OverflowHost);
+            Popup popup = Assert.Single(Assert.IsAssignableFrom<Panel>(more.Parent).Children.OfType<Popup>());
+            Assert.True(more.IsEffectivelyVisible);
+            Assert.Same(menuAction, Assert.Single(overflow.Children));
+            Assert.False(popup.IsOpen);
+            Assert.True(more.Focus(NavigationMethod.Tab));
+            Assert.Same(more, window.FocusManager?.GetFocusedElement());
+
+            menuAction.IsVisible = false;
+            Assert.False(more.IsVisible);
+            ContextGestures.Settle(window);
+            Assert.False(more.IsEffectivelyVisible);
+            Assert.Empty(overflow.Children);
+            Assert.Same(inlineAction, window.FocusManager?.GetFocusedElement());
+
+            menuAction.IsVisible = true;
+            ContextGestures.Settle(window);
+            Assert.Same(menuAction, Assert.Single(overflow.Children));
+            ContextGestures.KeyStroke(more, Key.Space, PhysicalKey.Space);
+            Assert.True(popup.IsOpen);
+
+            menuAction.IsVisible = false;
+            Assert.False(more.IsVisible);
+            Assert.False(popup.IsOpen);
+            ContextGestures.Settle(window);
+            Assert.False(more.IsEffectivelyVisible);
+            Assert.False(more.IsChecked);
+            Assert.Empty(overflow.Children);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void SharedAlignmentStylesCenterToolbarCheckboxesAndGridCellsAndKeepTextFromScrollingSideways()
