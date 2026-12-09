@@ -115,7 +115,7 @@ internal static class AboutLinkChecks
         finally { splash.FinishStartup(); }
     }
 
-    private static async Task ClickAndVerifyAsync(Button button, string capture, int clickIndex, string expectedUrl)
+    internal static async Task ClickAndVerifyAsync(Button button, string capture, int clickIndex, string expectedUrl)
     {
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await VerifyBrowserHandoffAsync(capture, clickIndex, expectedUrl);

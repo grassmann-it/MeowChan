@@ -50,13 +50,11 @@ internal static class UpdateGuiChecks
             about = window.OwnedWindows.OfType<AboutWindow>().Single();
             await Program.WaitUntilAsync(() => about.FindControl<TextBlock>("AvailableUpdateText")!.Text!.Contains("9.8.7"));
             Require(handler.Requests == 1, "Help update action did not perform exactly one fixture request.");
-            about.FindControl<Button>("UpdateReleaseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length >= 42);
-            about.FindControl<Button>("UpdateDownloadButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length >= 49);
-            string[] handoffs = File.ReadAllLines(browserCapture);
-            Require(handoffs[37] == Handler.ReleaseUrl && handoffs[44] == Handler.DownloadUrl,
-                "Update browser handoff differs: " + handoffs[37] + " | " + handoffs[44] + "; runtime=" + System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier);
+            int priorHandoffs = File.ReadAllLines(browserCapture).Length / AboutLinkChecks.BrowserHandoffLines;
+            await AboutLinkChecks.ClickAndVerifyAsync(about.FindControl<Button>("UpdateReleaseButton")!, browserCapture,
+                priorHandoffs, Handler.ReleaseUrl);
+            await AboutLinkChecks.ClickAndVerifyAsync(about.FindControl<Button>("UpdateDownloadButton")!, browserCapture,
+                priorHandoffs + 1, Handler.DownloadUrl);
             await VerifyVersionIdentityAsync(about);
             about.Close();
             about = null;
