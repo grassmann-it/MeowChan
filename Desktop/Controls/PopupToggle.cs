@@ -101,6 +101,7 @@ internal static class PopupToggle
         void OnPointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (ReferenceEquals(state.Menu, menu) && menu.IsOpen
+                && ReferenceEquals(root, TopLevel.GetTopLevel(button)) && button.IsAttachedToVisualTree()
                 && e.GetCurrentPoint(button).Properties.IsLeftButtonPressed
                 && new Rect(button.Bounds.Size).Contains(e.GetPosition(button)))
                 state.AnchorPress = true;
@@ -109,13 +110,13 @@ internal static class PopupToggle
         void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
         {
             // The button's Click runs before the release bubbles back to the root.
-            state.AnchorPress = false;
+            if (ReferenceEquals(state.Menu, menu) || state.Menu == null) state.AnchorPress = false;
             if (!menu.IsOpen) RemoveHandlers();
         }
 
         void OnDetached(object? sender, VisualTreeAttachmentEventArgs e)
         {
-            state.AnchorPress = false;
+            if (ReferenceEquals(state.Menu, menu) || state.Menu == null) state.AnchorPress = false;
             RemoveHandlers();
         }
 

@@ -1446,8 +1446,10 @@ public sealed class SavedMediaReaderTests
         Click(window, Assert.IsAssignableFrom<Control>(tiles.ContainerFromIndex(0)));
         ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
         Button queue = page.FindControl<Button>("ArchiveMediaSelectionQueue")!;
-        bar.Width = bar.MeasureMinimumInlineWidth();
+        BooruReviewTestPlatform.Resize(window, 760);
+        bar.MaxWidth = bar.MeasureMinimumInlineWidth();
         Layout(window);
+        Assert.True(bar.More!.IsVisible);
         Assert.Equal(FooterActions.Skip(2), bar.OverflowHost!.Children.OfType<Button>().Select(action => action.Name));
         Assert.All(bar.OverflowHost.Children.OfType<Button>(), action => Assert.True(action.Focusable && action.IsTabStop));
         Assert.True(bar.More!.Focus(NavigationMethod.Tab));
@@ -1464,6 +1466,14 @@ public sealed class SavedMediaReaderTests
         Assert.Equal([2], queued);
         Assert.False(bar.More.IsChecked == true);
         Assert.True(bar.More.IsFocused);
+
+        bar.MaxWidth = double.PositiveInfinity;
+        BooruReviewTestPlatform.Resize(window, 1920);
+        Layout(window);
+        Assert.Contains(queue, bar.DirectHost!.Children);
+        Assert.True(queue.Focus(NavigationMethod.Tab));
+        PressKey(window, PhysicalKey.Enter);
+        Assert.Equal([2, 2], queued);
     });
 
     [Theory]

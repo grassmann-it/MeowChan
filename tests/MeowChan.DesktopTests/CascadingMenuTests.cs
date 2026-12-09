@@ -45,9 +45,16 @@ public sealed class CascadingMenuTests
 
         fixture.Bar.Width = 800;
         ContextGestures.Settle(fixture.Window);
+        Assert.True(fixture.More.IsChecked == true);
+        Assert.Same(fixture.Menu, Assert.Single(fixture.Bar.OverflowHost!.Children));
+        ContextGestures.KeyStroke(row, Key.Escape, PhysicalKey.Escape);
+        ContextGestures.Settle(fixture.Window);
         Assert.Contains(fixture.Selector, fixture.Bar.DirectHost!.Children);
         Assert.False(fixture.More.IsChecked == true);
         Assert.Equal(0, fixture.Selector.SelectedIndex);
+        Assert.Same(fixture.Selector, fixture.Window.FocusManager!.GetFocusedElement());
+        ContextGestures.KeyStroke(fixture.Selector, Key.Down, PhysicalKey.ArrowDown);
+        Assert.Equal(1, fixture.Selector.SelectedIndex);
     });
 
     [Fact]

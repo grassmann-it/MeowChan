@@ -41,12 +41,15 @@ public sealed class MediaTrashWorkflowTests
         await page.PresentTask;
         Assert.Equal(2, page.Tiles.Count);
         page.Grid.Selection.SelectRange(0, 1);
-        window.UpdateLayout();
+        ContextGestures.Settle(window);
 
         Button direct = Find<Button>(page, "MediaSelectionTrash");
+        await BooruTestSupport.WaitAsync(() => direct.IsEffectivelyVisible && direct.IsEffectivelyEnabled,
+            "the selected files and their direct trash action");
         Assert.True(direct.IsEffectivelyVisible && direct.IsEffectivelyEnabled);
         Assert.Equal(Texts.T("existingMediaTrash.action"), direct.Content);
-        if (surface == "selection") Click(direct);
+        Assert.All(page.SelectedTiles, tile => Assert.True(LegacyTrashSelection.CanOffer(tile.Entry)));
+        if (surface == "selection") ContextGestures.Click(direct);
         else
         {
             Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
@@ -239,8 +242,11 @@ public sealed class MediaTrashWorkflowTests
         var parked = await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(occurrence));
         Task shown = window.OpenLegacyTrashAsync();
         var bin = await DialogAsync(window, "LegacyTrashWindow");
+        TextBlock? Error() => bin.GetVisualDescendants().OfType<TextBlock>()
+            .SingleOrDefault(text => text.Name == "LegacyTrashError");
         await BooruTestSupport.WaitAsync(() => Find<Button>(bin, "LegacyTrashRestore").IsEffectivelyEnabled
-            && Find<TextBlock>(bin, "LegacyTrashError").Text == Texts.T("mediaTrash.migrationReadFailed"), "validation of earlier entries");
+            && Error() is { IsEffectivelyVisible: true } error
+            && error.Text == Texts.T("mediaTrash.migrationReadFailed"), "validation of earlier entries");
         Assert.Equal(parked.Id, Assert.IsType<LegacyTrashEntry>(Find<ListBox>(bin, "LegacyTrashEntries").SelectedItem).Id);
         Assert.Equal("invalid previous data", await File.ReadAllTextAsync(previous));
         Assert.True(File.Exists(files.Single(file => file != parked.OriginalPath)));

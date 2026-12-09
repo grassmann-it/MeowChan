@@ -58,7 +58,11 @@ public partial class MainWindow
         if (bottom != _downloadsDetailsAtBottom)
         {
             _downloadsDetailsAtBottom = bottom;
-            bool hadFocus = WorkspaceInspector.IsKeyboardFocusWithin;
+            Control? origin = WorkspaceInspector.IsKeyboardFocusWithin
+                ? FocusManager?.GetFocusedElement() as Control : null;
+            NavigationMethod method = WorkspaceFocusInput.ForTransfer(origin);
+            object? selection = IsDownloadsWatcherTab ? DownloadsWatcherList.SelectedItem : GetWorkspaceSelection();
+            int tab = DownloadsTabs.SelectedIndex;
             SetInspectorSplitPaused(true);
             StopInspectorMediaStage();
             InspectorMediaSettings.Flyout?.Hide();
@@ -90,15 +94,19 @@ public partial class MainWindow
 
             UpdateInspectorInfoSectionsLayout();
             _workspaceRefresh?.Request();
-            if (hadFocus)
+            if (origin != null)
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_isClosing || FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true } focused
-                        && !ReferenceEquals(focused, this)) return;
-                    if (_downloadsDetailsBar && DownloadsDetailsCollapse.Focus()) return;
+                    if (_isClosing || _downloadsDetailsAtBottom != bottom || DownloadsTabs.SelectedIndex != tab
+                        || !ReferenceEquals(selection, IsDownloadsWatcherTab ? DownloadsWatcherList.SelectedItem : GetWorkspaceSelection())
+                        || FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true } focused
+                            && !ReferenceEquals(focused, this)) return;
+                    if (_downloadsDetailsBar && DownloadsDetailsCollapse.Focus(method)) return;
+                    if (origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && WorkspaceInspector.IsVisualAncestorOf(origin)
+                        && ReferenceEquals(TopLevel.GetTopLevel(origin), this) && origin.Focus(method)) return;
                     if (FocusInspectorPreviewTabs()) return;
                     if (IsDownloadsWatcherTab) FocusDownloadsWatcherList();
-                    else DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
+                    else DownloadList(DownloadsTabs.SelectedIndex == 1).Focus(method);
                 }, DispatcherPriority.Loaded);
         }
 

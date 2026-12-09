@@ -423,7 +423,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             if (details.IsChecked != true) Click(fixture, details);
             Assert.True(details.IsChecked == true);
             Assert.True(read.IsEffectivelyVisible && read.IsEnabled);
-            Assert.False(check.IsEffectivelyVisible || repair.IsEffectivelyVisible);
+            Assert.True(check.IsEffectivelyVisible && check.IsEffectivelyEnabled);
+            Assert.False(repair.IsEffectivelyVisible);
             Assert.True(more.IsEffectivelyVisible && more.Focusable);
             foreach (Control tool in new Control[] { details, search, field })
             {
@@ -441,7 +442,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.True(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
             fixture.SelectInspectorTab("InspectorProblemsTab");
             Assert.True(repair.IsEffectivelyVisible && repair.IsEnabled);
-            Assert.False(read.IsEffectivelyVisible || check.IsEffectivelyVisible);
+            Assert.False(read.IsEffectivelyEnabled);
+            Assert.True(check.IsEffectivelyVisible && check.IsEffectivelyEnabled);
             Click(fixture, more);
             Assert.False(menu.Items.OfType<MenuItem>().Single(item => item.Name == "InspectorRetryMenu").IsVisible);
             menu.Hide();
@@ -491,14 +493,19 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             await File.WriteAllTextAsync(path, "captured media fixture");
 
             fixture.Select(thread.WatchId);
-            fixture.CallWindow("OpenWorkspaceDetails");
+            ToggleButton details = fixture.Find<ToggleButton>("DetailsToggleButton");
+            if (details.IsChecked != true) Click(fixture, details);
+            Assert.True(details.IsChecked == true);
             var more = fixture.Find<Button>("InspectorMoreActions");
             Click(fixture, more);
             var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            Assert.True(menu.IsOpen);
             var stop = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton");
             Assert.True(stop.IsEffectivelyVisible && stop.IsEnabled);
             Assert.Equal(CommandCatalog.Label("watch.remove"), AutomationProperties.GetName(stop));
-            stop.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            ContextGestures.Click(stop);
+            await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(dialog => dialog.IsVisible
+                && AutomationProperties.GetAutomationId(dialog) == "InspectorRemoveConfirm"), "the stop-watching confirmation");
             InspectorRemoveTests.ConfirmStopWatching(window);
             await BooruTestSupport.WaitAsync(() => host.GetView().Threads.Count == 0, "the stopped watch");
             Assert.Equal("captured media fixture", await File.ReadAllTextAsync(path));
@@ -506,9 +513,10 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void DownloadsInspectorSourceIsBehindTheMoreMenuAndShowsBothCopyActionsOnDemand() => RunWithGrid(fixture =>
+    public void DownloadsInspectorSourceIsBehindTheMoreMenuAndShowsBothCopyActionsOnDemand() => RunWithGrid(async fixture =>
     {
-        fixture.ShowThreads([Thread(1)]);
+        DesktopThreadEntry entry = Thread(1, directory: fixture.Window.SessionHost.Config.DownloadPath);
+        fixture.ShowThreads([entry]);
         fixture.Select(1);
         var details = fixture.Find<ToggleButton>("DetailsToggleButton");
         if (details.IsChecked != true) Click(fixture, details);
@@ -516,13 +524,19 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.Layout();
         // MR-01: URL and folder no longer take header room; the "..." menu offers them and shows this block on demand.
         Assert.False(source.IsEffectivelyVisible);
-        fixture.CallWindow("OpenInspectorSourceDetails");
+        Button more = fixture.Find<Button>("InspectorMoreActions");
+        Click(fixture, more);
+        var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+        Assert.True(menu.IsOpen);
+        MenuItem showSource = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorSourceDetailsMenu");
+        ContextGestures.Click(showSource);
         fixture.Layout();
         Assert.True(source.IsEffectivelyVisible);
-        foreach (var (textName, buttonName) in new[]
+        var clipboard = fixture.Window.Clipboard!;
+        foreach (var (textName, buttonName, value) in new[]
         {
-            ("InspectorUrl", "InspectorCopyUrlButton"),
-            ("InspectorDirectory", "InspectorCopyDirectoryButton")
+            ("InspectorUrl", "InspectorCopyUrlButton", entry.Snapshot.Url),
+            ("InspectorDirectory", "InspectorCopyDirectoryButton", entry.Snapshot.DownloadDirectory)
         })
         {
             var text = fixture.Find<SelectableTextBlock>(textName);
@@ -530,8 +544,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.True(text.IsEffectivelyVisible && button.IsEffectivelyVisible);
             Assert.InRange(Math.Abs(CenterY(text, source) - CenterY(button, source)), 0, 1);
             Assert.Contains("icon-square", button.Classes);
+            Click(fixture, button);
+            Assert.Equal(value, await clipboard.TryGetTextAsync());
         }
-        return Task.CompletedTask;
     });
 
     private static double CenterY(Control control, Visual relativeTo) =>

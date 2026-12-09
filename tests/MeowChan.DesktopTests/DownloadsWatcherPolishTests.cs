@@ -51,6 +51,7 @@ public sealed class DownloadsWatcherPolishTests
         {
             DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
             ShowBooruTools = true, AutomaticUpdateChecks = false, DownloadsInspectorDockWidth = dockWidth, Language = language,
+            WindowWidth = dockWidth == 880 ? 904 : 1720, WindowHeight = 850,
             ThreadPreviewPlacement = dockWidth == 880 ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost session = new(profile.Path, [],
@@ -64,6 +65,7 @@ public sealed class DownloadsWatcherPolishTests
         session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = ReadyContent() };
         await using MainWindow window = new(session) { Width = dockWidth == 880 ? 904 : 1720, Height = 850, Classes = { MotionPolicy.OffClass } };
         await ShowAndRestoreAsync(window);
+        Assert.Equal(dockWidth == 880 ? 904 : 1720, window.ClientSize.Width, precision: 0);
         Texts.SetLanguage(language);
 
         string source = harness.Search.ProviderId;
