@@ -24,7 +24,7 @@ public sealed class FirstRunDownloadSetupLayoutTests
         Texts.SetLanguage("en");
         BundledSourceInfo[] sources =
         [
-            .. Enumerable.Range(1, 6).Select(index => new BundledSourceInfo("chan", $"chan{index}", $"Chan {index}", BundledSourceKind.Chan, true, true)),
+            .. Enumerable.Range(1, 6).Select(index => new BundledSourceInfo("chan", $"chan{index}", $"Chan {index}", BundledSourceKind.Chan, index != 1, true)),
             .. Enumerable.Range(1, 10).Select(index => new BundledSourceInfo("booru", $"booru{index}", $"Booru {index}", BundledSourceKind.Booru, true, true))
         ];
         FirstRunSetupWindow window = new(new Config { DownloadPath = folder.Path },
@@ -33,6 +33,7 @@ public sealed class FirstRunDownloadSetupLayoutTests
         try
         {
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             window.UpdateLayout();
             Assert.False(window.CanMaximize);
             Expander details = window.FindControl<Expander>("SetupDetails")!;
@@ -68,7 +69,21 @@ public sealed class FirstRunDownloadSetupLayoutTests
 
             Texts.SetLanguage("en");
             Dispatcher.UIThread.RunJobs();
-            Assert.True(window.FindControl<TextBox>("SetupParallelInput")!.Focus());
+            TextBox parallelInput = window.FindControl<TextBox>("SetupParallelInput")!;
+            Assert.True(parallelInput.Focus());
+            Assert.Same(parallelInput, window.FocusManager?.GetFocusedElement());
+            Control sourceSection = window.FindControl<Border>("SetupSourcesSection")!;
+            var sourceTabStops = sourceSection.GetVisualDescendants().OfType<Control>()
+                .Where(control => control is Button && control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.IsTabStop)
+                .ToHashSet();
+            Assert.Equal(sources.Length + 3, sourceTabStops.Count);
+            for (int step = 0; step < sources.Length + 3; step++)
+            {
+                Press(Key.Tab, PhysicalKey.Tab);
+                Control focused = Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement());
+                Assert.True(sourceTabStops.Remove(focused), $"Tab visited {focused.Name ?? AutomationProperties.GetAutomationId(focused)}.");
+            }
+            Assert.Empty(sourceTabStops);
             Press(Key.Tab, PhysicalKey.Tab);
             Assert.True(details.IsKeyboardFocusWithin);
             Press(Key.Space, PhysicalKey.Space);

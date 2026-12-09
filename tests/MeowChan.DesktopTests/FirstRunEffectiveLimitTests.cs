@@ -168,7 +168,14 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         Assert.Equal("2", (string?)summary.Attribute("Grid.Row"));
         Assert.Equal("Polite", (string?)summary.Attribute("AutomationProperties.LiveSetting"));
         Assert.Contains(Named("SetupDetails"), Named("SetupParallelSafetyHint").Ancestors());
-        Assert.Same(fields, Named("SetupLimitsError").Parent);
+        XElement error = Named("SetupLimitsError");
+        XElement errorSurface = error.Parent!;
+        Assert.Equal("Border", errorSurface.Name.LocalName);
+        Assert.Equal("workspace-error", (string?)errorSurface.Attribute("Classes"));
+        Assert.Equal("{Binding #SetupLimitsError.IsVisible}", (string?)errorSurface.Attribute("IsVisible"));
+        Assert.Equal("Assertive", (string?)error.Attribute("AutomationProperties.LiveSetting"));
+        Assert.Same(input.Parent!.Parent, errorSurface.Parent);
+        Assert.Same(fields, errorSurface.Parent!.Parent);
     }
 
     [Fact]

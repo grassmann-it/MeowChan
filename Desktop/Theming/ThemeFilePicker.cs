@@ -70,7 +70,7 @@ internal static class ThemeFilePicker
             IReadOnlyDictionary<string, byte[]>? files = theme.PackageId is { } id
                 ? ThemePackStore.Read(profile, id, limits, token) : null;
             // Older settings exports can still contain references to files from the original profile.
-            if (files == null) document = document.WithoutPackageAssets();
+            if (files == null) document = UserThemeLibrary.PortableDocument(document);
             return ThemePackArchive.Serialize(document, files, limits, token);
         }, token);
         return await ExportBytesAsync(provider, bytes, title, new FilePickerFileType(title) { Patterns = ["*.meowpack"] },

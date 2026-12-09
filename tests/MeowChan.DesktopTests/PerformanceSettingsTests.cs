@@ -67,7 +67,9 @@ public sealed class PerformanceSettingsTests
         Assert.Equal(6, defaults.GraphMinutes);
         Assert.False(defaults.CpuSingleCore);
         Assert.Equal(181, defaults.HistoryCapacity);
-        Assert.Equal(7201, (defaults with { SampleIntervalMs = 500, GraphMinutes = 60 }).HistoryCapacity);
+        PerformanceMonitorOptions longHistory = defaults with { SampleIntervalMs = 500, GraphMinutes = 60 };
+        Assert.Equal(2048, longHistory.HistoryCapacity);
+        Assert.Equal(7201, (longHistory with { HistoryMiB = 32 }).HistoryCapacity);
         Assert.Equal(64, defaults.UnattributedReadThresholdMiB);
         Assert.Equal(2, defaults.UnattributedReadMinutes);
 

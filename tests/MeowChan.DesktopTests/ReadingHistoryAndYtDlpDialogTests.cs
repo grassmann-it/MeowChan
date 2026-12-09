@@ -130,9 +130,8 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
             Assert.False(empty.IsVisible);
             Assert.Equal(2, list.ItemCount);
 
-            // Second Escape with empty search closes the window.
+            // The second Escape closes on key-down and disposes the input target.
             dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            dialog.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
             Assert.True(closed);
             Assert.Empty(chosen);

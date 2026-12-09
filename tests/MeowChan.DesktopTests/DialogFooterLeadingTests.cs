@@ -129,6 +129,12 @@ public sealed class DialogFooterLeadingTests
                 Assert.True(Y(rename) + rename.Bounds.Height <= Y(save), "the managing actions stand above the way out");
                 Assert.True(save.TranslatePoint(default, window)!.Value.X > close.TranslatePoint(default, window)!.Value.X);
                 Assert.InRange(status.Bounds.Width, 1, double.MaxValue);
+                ContextGestures.KeyStroke(rename, Key.Tab, PhysicalKey.Tab);
+                Assert.Same(delete, window.FocusManager?.GetFocusedElement());
+                ContextGestures.KeyStroke(delete, Key.Tab, PhysicalKey.Tab);
+                Assert.Same(close, window.FocusManager?.GetFocusedElement());
+                ContextGestures.KeyStroke(close, Key.Tab, PhysicalKey.Tab);
+                Assert.Same(save, window.FocusManager?.GetFocusedElement());
             }
             finally { window.Close(); }
         });

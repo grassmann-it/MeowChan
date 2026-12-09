@@ -1084,7 +1084,7 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Equal(width, main.ClientSize.Width);
         Assert.True(editor.CanOpenSectionNavigation);
         const string storageSection = "settings.worker-budgets";
-        var categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
+        var categories = editor.FindControl<ScrollViewer>("SettingsCategories")!;
         var sections = editor.FindControl<SectionNavigationControl>("SettingsSections")!;
         Assert.Equal(!compact, categories.IsEffectivelyVisible);
         Assert.Equal(compact, sections.IsEffectivelyVisible);
@@ -1099,7 +1099,7 @@ public sealed class ProfileUpgradeReturnTests
         }
         Control navigation = compact ? sections : categories;
         Button storage = Assert.Single(navigation.GetVisualDescendants().OfType<Button>(),
-            button => Equals(button.Tag, storageSection));
+            button => button.IsEffectivelyVisible && Equals(button.Tag, storageSection));
         Activate(main, storage);
         ContextGestures.Settle(main);
         Expander backups = SidePanelDesignTests.ById<Expander>(editor, "ProfileBackups");

@@ -124,8 +124,9 @@ public sealed class PlatformMannersAndModalShellTests
     }
 
     [Fact]
-    public void TheFrameKeepsItsPartNamesWrapsABareErrorTextAndKeepsTheBodyInsetSingle()
+    public void TheFrameKeepsItsPartNamesWrapsABareErrorTextAndKeepsTheBodyInsetSingle() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         TextBlock bare = new() { Text = "Failed." };
         Grid frame = DialogFrame.Build(null, DialogFrame.Body(new TextBlock()), DialogFooter.Build(new Button()), bare, subtitle: "Intro");
         Assert.Equal(new[] { DialogFrame.HeaderName, DialogFrame.ErrorStripName, DialogFrame.BodyName, DialogFrame.FooterName },
@@ -133,15 +134,23 @@ public sealed class PlatformMannersAndModalShellTests
         Border errorHost = frame.Children.OfType<Border>().Single(b => b.Name == DialogFrame.ErrorStripName);
         Assert.Contains("workspace-error", Assert.IsType<Border>(errorHost.Child).Classes);
         Assert.Contains("workspace-error", bare.Classes);
-        Assert.Equal(default, frame.Margin); // a header is there: no extra inset above it
         ScrollViewer scroll = frame.Children.OfType<ScrollViewer>().Single();
         Border body = Assert.IsType<Border>(scroll.Content);
         Assert.Contains("workspace-dialog-body", body.Classes);
 
-        Grid headless = DialogFrame.Build(null, new TextBlock(), null, bodyPadding: new Thickness(16, 0, 16, 16));
-        Assert.Equal(new Thickness(0, 16, 0, 0), headless.Margin); // the one header inset; the body adds none above
-        Assert.Equal(new Thickness(16, 0, 16, 16), Assert.IsType<Border>(headless.Children.OfType<ScrollViewer>().Single().Content).Padding);
-    }
+        Grid withoutHeader = DialogFrame.Build(null, new TextBlock(), null, bodyPadding: new Thickness(16, 0, 16, 16));
+        Window window = new() { Width = 480, Height = 350, Content = new StackPanel { Children = { frame, withoutHeader } } };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.Equal(default, frame.Margin);
+            Assert.Equal(new Thickness(16, 0, 16, 16), body.Padding);
+            Assert.Equal(new Thickness(0, 16, 0, 0), withoutHeader.Margin);
+            Assert.Equal(new Thickness(16, 0, 16, 16), Assert.IsType<Border>(withoutHeader.Children.OfType<ScrollViewer>().Single().Content).Padding);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void ThePromptStaysCompatibleAndOffersDetailThirdActionAndRememberBox() =>

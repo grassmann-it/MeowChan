@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -143,8 +144,32 @@ public sealed class UserThemeLibrary
         : new UserThemeLibrary(Themes.Select(theme => theme with
         {
             PackageId = null,
-            Document = theme.Document?.WithoutPackageAssets(),
+            Document = theme.Document is { } document ? PortableDocument(document) : null,
         }).ToImmutableArray());
+
+    internal static ThemeTokenDocument PortableDocument(ThemeTokenDocument document)
+    {
+        ThemeTokenDocument portable = document.WithoutPackageAssets();
+        if (ReferenceEquals(portable, document)) return document;
+
+        return portable with
+        {
+            Variants = portable.Variants.ToFrozenDictionary(pair => pair.Key, pair => RemovePackFontMetadata(pair.Value))
+        };
+    }
+
+    // The local family keeps its name and fallbacks. Licenses and extra faces belong to the bundled files.
+    private static ThemeVariantLayer RemovePackFontMetadata(ThemeVariantLayer layer)
+    {
+        if (layer.Typography is not { } type) return layer;
+        return layer with
+        {
+            Typography = type with { Ui = LocalFamily(type.Ui), Reading = LocalFamily(type.Reading), Mono = LocalFamily(type.Mono) }
+        };
+
+        static ThemeFontReference? LocalFamily(ThemeFontReference? font) =>
+            font is { Source: "family" } ? font with { License = null, Faces = null } : font;
+    }
 
     internal static bool IsPackLicense(string? license) => license is { Length: > 0 and <= DesignTokenBounds.MaxMetadataLength }
         && !string.IsNullOrWhiteSpace(license) && !license.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029');
