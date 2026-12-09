@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan;
+using MeowChan.Desktop;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -41,6 +43,12 @@ internal static class AboutLinkChecks
             Environment.SetEnvironmentVariable("XDG_DATA_DIRS", "/snap/code/271/usr/share:/usr/share:/var/lib/snapd/desktop");
             Environment.SetEnvironmentVariable("LD_LIBRARY_PATH", "/snap/code/271/usr/lib:/usr/lib");
 
+            if (Environment.GetEnvironmentVariable("MEOWCHAN_SPLASH_LINKS_ONLY") == "1")
+            {
+                await CheckSplashLinksAsync(window, launcher, capture);
+                return;
+            }
+
             window.FindControl<MenuItem>("AboutMenuItem")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<AboutWindow>().Any(candidate => candidate.IsVisible));
             about = window.OwnedWindows.OfType<AboutWindow>().Single();
@@ -71,13 +79,52 @@ internal static class AboutLinkChecks
         }
     }
 
+    private static async Task CheckSplashLinksAsync(MainWindow owner, string launcher, string capture)
+    {
+        string desktopCapture = capture + ".desktop";
+        await File.WriteAllTextAsync(launcher, """
+            #!/bin/sh
+            [ -f "$MEOWCHAN_ABOUT_CAPTURE.fail" ] && exit 91
+            printf '%s\n' "$#" "$1" >> "$MEOWCHAN_ABOUT_CAPTURE.desktop"
+            """ + "\n");
+
+        ProfileCopyWindow splash = new("MeowChan", modal: false);
+        try
+        {
+            splash.Show(owner);
+            using MediaNativeInput input = new(splash);
+            await Program.WaitUntilAsync(() => splash.IsActive);
+            Button support = splash.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SplashSupportLink");
+            Button report = splash.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SplashReportBugLink");
+            if (File.Exists(desktopCapture) || File.Exists(capture))
+                throw new InvalidOperationException("The startup splash launched a link before any click.");
+
+            await input.ClickButtonAsync(support);
+            await Program.WaitUntilAsync(() => File.Exists(desktopCapture) && File.ReadAllLines(desktopCapture).Length >= 2);
+            if (!File.ReadAllLines(desktopCapture).SequenceEqual(["1", AboutWindow.DonationUrl]) || File.Exists(capture))
+                throw new InvalidOperationException("The Support button did not pass its exact URL to the desktop launcher once.");
+
+            await File.WriteAllTextAsync(capture + ".fail", "");
+            splash.BeginShellHandoff();
+            await input.ClickButtonAsync(report);
+            await VerifyBrowserHandoffAsync(capture, 0, AboutWindow.ReportIssueUrl);
+            Console.WriteLine("SMOKE startup splash sent Support to the desktop launcher and Report a bug to the fallback browser during shell handoff.");
+        }
+        finally { splash.FinishStartup(); }
+    }
+
     private static async Task ClickAndVerifyAsync(Button button, string capture, int clickIndex, string expectedUrl)
     {
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await VerifyBrowserHandoffAsync(capture, clickIndex, expectedUrl);
+    }
+
+    private static async Task VerifyBrowserHandoffAsync(string capture, int clickIndex, string expectedUrl)
+    {
         await Program.WaitUntilAsync(() => File.Exists(capture) && File.ReadAllLines(capture).Length >= (clickIndex + 1) * 7);
         string[] values = File.ReadAllLines(capture);
         string[] expected = ["2", "--new-window", expectedUrl, "unset", "/custom/gtk", "/usr/share:/var/lib/snapd/desktop", "/usr/lib"];
         if (values.Length != (clickIndex + 1) * 7 || !values.Skip(clickIndex * 7).SequenceEqual(expected))
-            throw new InvalidOperationException($"About link {clickIndex + 1} reached the launcher with incorrect URL or runtime environment: {string.Join(" | ", values)}");
+            throw new InvalidOperationException($"Link {clickIndex + 1} reached the launcher with incorrect URL or runtime environment: {string.Join(" | ", values)}");
     }
 }
