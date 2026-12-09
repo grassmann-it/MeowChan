@@ -251,7 +251,7 @@ def posix_signal_constants():
 class DesktopPerformanceRunnerTests(unittest.TestCase):
     def test_paired_release_series_preserves_independent_warm_profiles_and_reports_the_k1_median(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve(strict=True)
             before, after = root / "before.dll", root / "after.dll"
             before.write_bytes(b"before")
             after.write_bytes(b"after")
