@@ -53,7 +53,7 @@ internal sealed partial class BooruWorkbenchView
             Padding = new Thickness(listInset.Left, 0, listInset.Right, 0),
             ClipToBounds = true
         };
-        Border frame = CreatePreview(row, 0, _renderedListDecodeEdge);
+        Border frame = CreatePreview(result.Target.Revision, row, 0, _renderedListDecodeEdge);
         Control preview = WithPreviewCorners(frame, post, 0);
         if (preview is Panel corners && corners.Children.Count > 1 && corners.Children[1] is Border kind)
         {

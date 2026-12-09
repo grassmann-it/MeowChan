@@ -256,18 +256,107 @@ public sealed class BooruPreviewPrivacyTests
             finally { window.Close(); }
         });
 
+    [Theory]
+    [InlineData("Grid")]
+    [InlineData("List")]
+    [InlineData("Gallery")]
+    public void HoverSharesTheRevealWithTheOtherPreviewOfTheSameHit(string viewName) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = new();
+            harness.Serve(pages: 1, perPage: 2);
+            using BooruPage page = new(MaskedServices(harness));
+            Window window = new() { Content = page, Width = 1600, Height = 1000 };
+            window.Show();
+            try
+            {
+                var view = Enum.Parse<BooruResultView>(viewName);
+                bool gallery = view == BooruResultView.Gallery;
+                page.View.RestoreMediaSidebar(open: true);
+                if (!gallery) page.View.SetResultView(view, save: false);
+                page.ShowQuery("cat");
+                await page.Model.Search.SubmitAsync();
+                if (gallery) Assert.True(page.View.OpenGallery("101"));
+                BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
+                BooruPreviewPresentation large = gallery ? page.View.Gallery.Presentation
+                    : Assert.Single(sidebar.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+                string hitPrefix = gallery ? "BooruGalleryHit:" : "BooruResult:";
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    ContextGestures.Settle(window);
+                    return HitPreview("101") is { Bounds.Width: > 4, Bounds.Height: > 4 }
+                        && HitPreview("102") is { Bounds.Width: > 4, Bounds.Height: > 4 }
+                        && large.IsEffectivelyVisible && large.Bounds.Width > 4 && large.Bounds.Height > 4;
+                }, "both hits and the larger preview");
+                Assert.Equal(Texts.T("booru.ui.post.title", "101"), SidePanelDesignTests.ById<TextBlock>(sidebar, "BooruMediaTitle").Text);
+                var hit = Assert.IsType<BooruPreviewPresentation>(HitPreview("101"));
+                var otherHit = Assert.IsType<BooruPreviewPresentation>(HitPreview("102"));
+                Control largePointerArea = gallery ? large : sidebar.PreviewContextAnchor;
+                Point away = new(0, 0);
+
+                AssertPairRevealed(false);
+                Hover(hit, () => AssertPairRevealed(false));
+                AssertPairRevealed(true);
+                window.MouseMove(away);
+                AssertPairRevealed(false);
+                Hover(largePointerArea, () => AssertPairRevealed(false));
+                AssertPairRevealed(true);
+                window.MouseMove(away);
+                AssertPairRevealed(false);
+
+                Control keyTarget = gallery ? page.View.Gallery.Stage : Assert.IsAssignableFrom<Control>(FindHit("101"));
+                VerifyHeldReveal(keyTarget);
+                if (gallery)
+                    VerifyHeldReveal(Assert.Single(page.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruGalleryHits"));
+
+                Control? FindHit(string id) => page.GetVisualDescendants().OfType<Control>()
+                    .SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == hitPrefix + id);
+
+                BooruPreviewPresentation? HitPreview(string id) =>
+                    FindHit(id)?.GetVisualDescendants().OfType<BooruPreviewPresentation>().SingleOrDefault();
+
+                void Hover(Control area, Action afterEntering)
+                {
+                    Point position = Assert.IsType<Point>(area.TranslatePoint(new Rect(area.Bounds.Size).Center, window));
+                    window.MouseMove(position);
+                    afterEntering();
+                    window.MouseMove(position + new Point(2, 0));
+                }
+
+                void AssertPairRevealed(bool revealed)
+                {
+                    AssertExposure(hit, revealed);
+                    AssertExposure(large, revealed);
+                    AssertExposure(otherHit, false);
+                }
+
+                void VerifyHeldReveal(Control control)
+                {
+                    Assert.True(control.Focus());
+                    window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+                    AssertPairRevealed(true);
+                    window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+                    AssertPairRevealed(false);
+                }
+            }
+            finally { window.Close(); }
+        });
+
     [Fact]
     public void SeparateViewerKeepsSpaceForSelectionAndClearsRevealWhenPictureLosesFocus() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             BooruUiHarness harness = new();
-            harness.Serve(perPage: 1);
+            harness.Serve(perPage: 2);
             using BooruPage page = new(MaskedServices(harness));
             Window owner = new() { Content = page, Width = 1280, Height = 720 };
             owner.Show();
             try
             {
+                page.View.RestoreMediaSidebar(open: true);
+                page.View.SetResultView(BooruResultView.Grid, save: false);
                 page.ShowQuery("cat");
                 await page.Model.Search.SubmitAsync();
                 await BooruTestSupport.SettleAsync(page.Model.Search);
@@ -285,11 +374,24 @@ public sealed class BooruPreviewPrivacyTests
                     ContextGestures.KeyStroke(stage, Key.Space, PhysicalKey.Space);
                     Assert.True(selection.IsChecked);
                     Assert.IsType<BlurEffect>(picture.Effect);
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        ContextGestures.Settle(owner);
+                        return HitPreview("101") is not null && HitPreview("102") is not null;
+                    }, "both masked grid previews");
+                    var hit = Assert.IsType<BooruPreviewPresentation>(HitPreview("101"));
+                    var otherHit = Assert.IsType<BooruPreviewPresentation>(HitPreview("102"));
+                    var details = Assert.Single(page.View.MediaSidebarForTests.GetVisualDescendants().OfType<BooruPreviewPresentation>());
                     viewer.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
                     Assert.Null(picture.Effect);
+                    AssertExposure(hit, true);
+                    AssertExposure(details, true);
+                    AssertExposure(otherHit, false);
                     Assert.True(selection.IsChecked);
                     Assert.True(selection.Focus());
                     Assert.IsType<BlurEffect>(picture.Effect);
+                    AssertExposure(hit, false);
+                    AssertExposure(details, false);
                     viewer.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
                     Assert.True(selection.IsChecked);
                 }
@@ -298,9 +400,19 @@ public sealed class BooruPreviewPrivacyTests
                     viewer.Close();
                     await viewer.Cleanup;
                 }
+
+                BooruPreviewPresentation? HitPreview(string id) => SidePanelDesignTests.ById<Border>(page, "BooruResult:" + id)
+                    .GetVisualDescendants().OfType<BooruPreviewPresentation>().SingleOrDefault();
             }
             finally { owner.Close(); }
         });
+
+    private static void AssertExposure(BooruPreviewPresentation preview, bool revealed)
+    {
+        Border picture = Assert.IsType<Border>(preview.Children[0]);
+        if (revealed) Assert.Null(picture.Effect);
+        else Assert.IsType<BlurEffect>(picture.Effect);
+    }
 
     // booru-design-final 3.4 (commit 6): the stage's chip names reason and key; the edge zones move posts with the pointer only, leave
     // the automation tree alone, and both entering a zone and a move under a standing pointer leave the shown preview blurred.

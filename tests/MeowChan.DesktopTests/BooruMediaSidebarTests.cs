@@ -1177,7 +1177,7 @@ public sealed class BooruMediaSidebarTests
     [InlineData(nameof(BooruResultView.List))]
     [InlineData(nameof(BooruResultView.Grid))]
     [InlineData(nameof(BooruResultView.Gallery))]
-    public void InfoOpensUpwardAndKeepsItsGeometryAcrossPosts(string resultView) => InWindow((harness, model, view, window) =>
+    public void InfoOpensBelowItsHeaderAndStaysAtTheBottomAcrossPosts(string resultView) => InWindow((harness, model, view, window) =>
     {
         BooruResultView mode = Enum.Parse<BooruResultView>(resultView);
         Texts.SetLanguage("en");
@@ -1197,6 +1197,7 @@ public sealed class BooruMediaSidebarTests
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
+        Border infoHeader = ById<Border>(sidebar, "BooruMediaInfoHeader");
         ToggleButton info = ById<ToggleButton>(sidebar, "BooruMediaInfo");
         ScrollViewer facts = ById<ScrollViewer>(sidebar, "BooruMediaFacts");
         ScrollViewer content = ById<ScrollViewer>(sidebar, "BooruMediaContentScroll");
@@ -1218,20 +1219,30 @@ public sealed class BooruMediaSidebarTests
             Assert.True(media.Bounds.Height > 0);
             Assert.True(In(media, sidebar).Bottom <= In(actions, sidebar).Top);
         }
-        Rect infoPosition = In(info, sidebar);
-        Assert.Equal(sidebar.Bounds.Height, infoPosition.Bottom, precision: 0);
+        Assert.False(content.IsVisualAncestorOf(infoHeader));
+        Assert.False(content.IsVisualAncestorOf(facts));
+        Assert.Same(info, infoHeader.Child);
+        Assert.Equal(new Thickness(0, 1, 0, 0), infoHeader.BorderThickness);
+        Assert.Equal(window.FindResource(window.ActualThemeVariant, "Workspace.Divider"), infoHeader.BorderBrush);
+        Rect collapsedHeader = AssertHeaderAfterContent();
+        Assert.Equal(sidebar.Bounds.Height, collapsedHeader.Bottom, precision: 0);
+        if (mode == BooruResultView.Gallery)
+        {
+            Control grip = ById<Control>(view, "BooruGalleryHitsGrip");
+            ToggleButton posts = Assert.Single(view.GetVisualDescendants().OfType<ToggleButton>(),
+                button => button.Name == "BooruGalleryHitsDisclosure");
+            Grid postsHeader = Assert.IsType<Grid>(posts.Parent);
+            Assert.True(grip.IsEffectivelyVisible);
+            Assert.Equal(infoHeader.Background, postsHeader.Background);
+            Assert.Equal(In(info, view).Left, In(posts, view).Left, precision: 0);
+            Assert.Equal(In(posts, view).Top - In(grip, view).Top, In(info, sidebar).Top - collapsedHeader.Top, precision: 0);
+        }
         double collapsedContentHeight = content.Bounds.Height;
         ExpandInfo(sidebar, window);
-        Assert.True(facts.IsEffectivelyVisible);
+        AssertExpandedLayout();
         Assert.Contains("101.png", AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaFile")));
         Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(ById<Control>(sidebar, "BooruMediaSize")));
         Assert.NotNull(ById<Control>(sidebar, "BooruMediaShown"));
-        Rect factsPosition = In(facts, sidebar);
-        Assert.Equal(infoPosition, In(info, sidebar));
-        Assert.True(In(content, sidebar).Bottom <= factsPosition.Top + 1);
-        Assert.True(factsPosition.Bottom <= infoPosition.Top);
-        Assert.InRange(infoPosition.Bottom - factsPosition.Top, 1, sidebar.Bounds.Height * 0.4 + 1);
-        Assert.True(content.Bounds.Height < collapsedContentHeight);
 
         Rect actionsPosition = In(actions, sidebar);
         if (mode == BooruResultView.Gallery) Assert.True(view.OpenGallery("102"));
@@ -1239,15 +1250,12 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Assert.Equal(Texts.T("booru.ui.post.title", "102"), title.Text);
         Assert.Equal("0", ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
-        Rect nextFactsPosition = In(facts, sidebar);
-        Assert.True(nextFactsPosition.Bottom <= infoPosition.Top);
-        Assert.InRange(infoPosition.Bottom - nextFactsPosition.Top, 1, sidebar.Bounds.Height * 0.4 + 1);
-        Assert.Equal(infoPosition, In(info, sidebar));
+        AssertExpandedLayout();
         Assert.Equal(actionsPosition, In(actions, sidebar));
         PressPointer(window, info);
         Assert.False(info.IsChecked);
         Assert.False(facts.IsEffectivelyVisible);
-        Assert.Equal(infoPosition, In(info, sidebar));
+        Assert.Equal(collapsedHeader, AssertHeaderAfterContent());
         Assert.Equal(collapsedContentHeight, content.Bounds.Height);
 
         if (mode != BooruResultView.Gallery)
@@ -1275,6 +1283,27 @@ public sealed class BooruMediaSidebarTests
             Assert.InRange(In(close, sidebar).Right, 1, width);
             if (media.IsEffectivelyVisible)
                 Assert.True(In(media, sidebar).Top >= Math.Max(In(title, sidebar).Bottom, In(close, sidebar).Bottom));
+        }
+
+        Rect AssertHeaderAfterContent()
+        {
+            Rect headerPosition = In(infoHeader, sidebar);
+            Assert.Equal(0, headerPosition.Left, precision: 0);
+            Assert.Equal(sidebar.Bounds.Width, headerPosition.Width, precision: 0);
+            Assert.Equal(In(content, sidebar).Bottom, headerPosition.Top, precision: 0);
+            return headerPosition;
+        }
+
+        void AssertExpandedLayout()
+        {
+            Assert.True(facts.IsEffectivelyVisible);
+            Rect headerPosition = AssertHeaderAfterContent();
+            Rect factsPosition = In(facts, sidebar);
+            Assert.Equal(headerPosition.Bottom, factsPosition.Top, precision: 0);
+            Assert.True(In(info, sidebar).Bottom <= factsPosition.Top);
+            Assert.Equal(sidebar.Bounds.Height, factsPosition.Bottom, precision: 0);
+            Assert.InRange(factsPosition.Height, 1, sidebar.Bounds.Height * 0.4 - headerPosition.Height + 1);
+            Assert.True(content.Bounds.Height < collapsedContentHeight);
         }
     });
 

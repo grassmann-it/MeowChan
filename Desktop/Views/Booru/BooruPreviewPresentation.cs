@@ -1,12 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.VisualTree;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -21,6 +22,53 @@ namespace MeowChan.Desktop.Booru;
 /// is their tooltip and name.
 /// </summary>
 internal enum BooruPreviewHint { Pill, Full, Badge }
+
+/// <summary>Momentary reveal requests for one result, shared by its attached presentations.</summary>
+internal sealed class BooruPreviewReveal
+{
+    private BooruPreviewPresentation? _pointer, _keyboard;
+    internal bool IsRequested => _pointer is not null || _keyboard is not null;
+    internal bool HasListeners => Changed is not null;
+    internal event Action? Changed;
+
+    internal bool IsPointerRequestedBy(BooruPreviewPresentation owner) => _pointer == owner;
+
+    internal void Update(BooruPreviewPresentation owner, bool? pointer = null, bool? keyboard = null)
+    {
+        bool wasRequested = IsRequested;
+        UpdateOwner(ref _pointer, owner, pointer);
+        UpdateOwner(ref _keyboard, owner, keyboard);
+        if (IsRequested != wasRequested) Changed?.Invoke();
+    }
+
+    private static void UpdateOwner(ref BooruPreviewPresentation? current, BooruPreviewPresentation owner, bool? requested)
+    {
+        if (requested == true) current = owner;
+        else if (requested == false && current == owner) current = null;
+    }
+}
+
+/// <summary>Shares the reveal within a workbench and its viewer, scoped to a post in one search revision.</summary>
+internal sealed class BooruPreviewRevealScope
+{
+    private readonly Dictionary<(BooruResultRevision Revision, BooruPostKey Post), BooruPreviewReveal> _results = new();
+
+    internal BooruPreviewReveal Subscribe((BooruResultRevision, BooruPostKey) result, Action changed)
+    {
+        if (!_results.TryGetValue(result, out BooruPreviewReveal? reveal))
+            _results.Add(result, reveal = new());
+        reveal.Changed += changed;
+        return reveal;
+    }
+
+    internal void Unsubscribe((BooruResultRevision, BooruPostKey) result, Action changed, BooruPreviewPresentation owner)
+    {
+        BooruPreviewReveal reveal = _results[result];
+        reveal.Changed -= changed;
+        if (!reveal.HasListeners) _results.Remove(result);
+        reveal.Update(owner, pointer: false, keyboard: false);
+    }
+}
 
 /// <summary>Masks only the child picture. The caller still owns permission and must rebind the presentation with its target.</summary>
 internal sealed class BooruPreviewPresentation : Panel
@@ -46,7 +94,9 @@ internal sealed class BooruPreviewPresentation : Panel
     private long _shortcutRevision;
     private bool? _revealApproved;
     private Key? _revealKey;
-    private bool _keyboard, _hover;
+    private readonly BooruPreviewReveal _localReveal = new();
+    private BooruPreviewReveal? _sharedReveal;
+    private (BooruResultRevision, BooruPostKey)? _revealResult;
     private Point? _lastPointer;
     private Window? _window;
     private string? _language;
@@ -59,6 +109,7 @@ internal sealed class BooruPreviewPresentation : Panel
         _authorizeReveal = authorizeReveal;
         _shortcutContext = shortcutContext;
         _pointerHost = pointerHost;
+        _localReveal.Changed += Apply;
         if (pointerHost is not null)
         {
             pointerHost.PointerMoved += (_, e) => TrackPointer(e);
@@ -84,6 +135,8 @@ internal sealed class BooruPreviewPresentation : Panel
     internal BooruPreviewHint Hint => _hint;
     internal bool IsPictureExposed { get; private set; }
     internal event Action? PictureExposureChanged;
+    internal BooruPreviewRevealScope? RevealScope { get; set; }
+    private BooruPreviewReveal Reveal => _sharedReveal ?? _localReveal;
 
     /// <summary>Full hint: why the preview is blurred ("Questionable" in the warning tone, or "Preview privacy"); null names no reason.</summary>
     internal Func<(string Text, bool Warning)?>? BlurReason { get; set; }
@@ -94,6 +147,19 @@ internal sealed class BooruPreviewPresentation : Panel
     /// <summary>The sentence the hint says (name and tooltip), for tests and the stage's help.</summary>
     internal string? HintText => AutomationProperties.GetName(this);
 
+    internal void SetResultTreatment(BooruResultRevision revision, BooruPostKey post, BooruPreviewTreatment treatment,
+        bool resetReveal = false)
+    {
+        var result = (revision, post);
+        bool rebound = _revealResult != result;
+        if (rebound)
+        {
+            DisconnectReveal();
+            _revealResult = result;
+        }
+        SetTreatment(treatment, resetReveal || rebound);
+    }
+
     internal void SetTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
     {
         bool unchanged = Treatment == treatment && !resetReveal;
@@ -101,9 +167,11 @@ internal sealed class BooruPreviewPresentation : Panel
         if (!unchanged)
         {
             // A held key must be released before it can reveal a different preview.
-            _keyboard = _hover = false;
             _lastPointer = null;
+            if (Treatment != treatment) DisconnectReveal();
             Treatment = treatment;
+            Reveal.Update(this, pointer: false, keyboard: false);
+            ConnectReveal();
         }
         Apply();
     }
@@ -118,11 +186,8 @@ internal sealed class BooruPreviewPresentation : Panel
     {
         if (Treatment != BooruPreviewTreatment.Blur || e.Pointer.Type != PointerType.Mouse) return;
         Point position = e.GetPosition(this);
-        if (_lastPointer is { } previous && previous != position && !_hover)
-        {
-            _hover = true;
-            Apply();
-        }
+        if (_lastPointer is { } previous && previous != position && !Reveal.IsPointerRequestedBy(this) && CanRequestReveal())
+            Reveal.Update(this, pointer: true);
         _lastPointer = position;
     }
 
@@ -135,11 +200,7 @@ internal sealed class BooruPreviewPresentation : Panel
     private void EndPointerReveal()
     {
         _lastPointer = null;
-        if (_hover)
-        {
-            _hover = false;
-            Apply();
-        }
+        Reveal.Update(this, pointer: false);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -162,8 +223,7 @@ internal sealed class BooruPreviewPresentation : Panel
         if (_revealKey is null)
         {
             _revealKey = e.Key;
-            _keyboard = true;
-            Apply();
+            if (CanRequestReveal()) Reveal.Update(this, keyboard: true);
         }
         return true;
     }
@@ -178,9 +238,7 @@ internal sealed class BooruPreviewPresentation : Panel
     internal void EndKeyboardReveal()
     {
         _revealKey = null;
-        if (!_keyboard) return;
-        _keyboard = false;
-        Apply();
+        Reveal.Update(this, keyboard: false);
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
@@ -194,27 +252,48 @@ internal sealed class BooruPreviewPresentation : Panel
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this) as Window;
         if (_window is not null) _window.Deactivated += OnWindowDeactivated;
+        ConnectReveal();
+        if (_sharedReveal?.IsRequested == true) Apply();
     }
 
-    private void OnWindowDeactivated(object? sender, EventArgs e) => ResetReveal();
-
-    private void ResetReveal()
+    private void OnWindowDeactivated(object? sender, EventArgs e)
     {
         _revealKey = null;
-        SetTreatment(Treatment, resetReveal: true);
+        _lastPointer = null;
+        Reveal.Update(this, pointer: false, keyboard: false);
+    }
+
+    private void ConnectReveal()
+    {
+        if (_sharedReveal is null && Treatment == BooruPreviewTreatment.Blur && this.IsAttachedToVisualTree()
+            && RevealScope is { } scope && _revealResult is { } result)
+            _sharedReveal = scope.Subscribe(result, Apply);
+    }
+
+    private void DisconnectReveal()
+    {
+        if (_sharedReveal is null) return;
+        _sharedReveal = null;
+        RevealScope!.Unsubscribe(_revealResult!.Value, Apply, this);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         if (_window is not null) _window.Deactivated -= OnWindowDeactivated;
         _window = null;
-        ResetReveal();
+        DisconnectReveal();
+        _revealKey = null;
+        _lastPointer = null;
+        _localReveal.Update(this, pointer: false, keyboard: false);
+        Apply();
         base.OnDetachedFromVisualTree(e);
     }
 
+    private bool CanRequestReveal() => _sharedReveal is null || IsEffectivelyVisible && _canReveal?.Invoke() != false;
+
     private void Apply()
     {
-        bool requested = Treatment == BooruPreviewTreatment.Blur && (_keyboard || _hover) && _canReveal?.Invoke() != false;
+        bool requested = Treatment == BooruPreviewTreatment.Blur && Reveal.IsRequested && _canReveal?.Invoke() != false;
         if (_authorizeReveal is { } authorize)
         {
             if (!requested)

@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -86,8 +87,10 @@ public sealed class BooruVideoPlaybackTests
         });
     }
 
-    [Fact]
-    public async Task BlurWithholdsTheVideoUntilVAndReleasingVRetiresIt()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BlurWithholdsTheVideoUntilVAndReleasingVRetiresIt(bool stage)
     {
         byte[] webm = Fixture("gallery-playback-vp8.webm");
         using DanbooruStub stub = new();
@@ -95,23 +98,35 @@ public sealed class BooruVideoPlaybackTests
         stub.Publish("cat", video.Id);
         await WithPage(stub, async (view, window) =>
         {
-            view.RestoreMediaSidebar(false);
+            view.RestoreMediaSidebar(!stage);
+            if (!stage) view.SetResultView(BooruResultView.Grid, save: false);
             view.Model.Search.PreviewContent!.SetPreviewPrivacy(true);
-            BooruInlinePlayback playback = Stage(view);
+            BooruInlinePlayback playback = stage ? Stage(view) : Details(view);
             var started = Started(playback);
             await Search(view);
-            Assert.True(view.OpenGallery(video.PostId));
+            if (stage) Assert.True(view.OpenGallery(video.PostId));
             ContextGestures.Settle(window);
-            Assert.False(view.Gallery.Presentation.IsPictureExposed);
+            Control keyTarget = stage ? view.Gallery.Stage : SidePanelDesignTests.ById<Border>(view, "BooruResult:" + video.PostId);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return keyTarget.GetVisualDescendants().OfType<BooruPreviewPresentation>().Any();
+            }, "the masked video result preview");
+            var trigger = Assert.Single(keyTarget.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            var playbackPreview = stage ? trigger
+                : Assert.Single(view.MediaSidebarForTests.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.False(playbackPreview.IsPictureExposed);
             Assert.False(started.Task.IsCompleted);
             Assert.DoesNotContain(video.SampleUrl, stub.Requests);
 
-            Assert.True(view.Gallery.Stage.Focus());
+            Assert.True(keyTarget.Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             var (player, entry) = await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
-            Assert.True(view.Gallery.Presentation.IsPictureExposed);
+            Assert.True(trigger.IsPictureExposed);
+            Assert.True(playbackPreview.IsPictureExposed);
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
-            Assert.False(view.Gallery.Presentation.IsPictureExposed);
+            Assert.False(trigger.IsPictureExposed);
+            Assert.False(playbackPreview.IsPictureExposed);
             Assert.False(player.IsVisible);
             await playback.Slot.Cleanup;
             Assert.False(File.Exists(entry.Asset.Path));

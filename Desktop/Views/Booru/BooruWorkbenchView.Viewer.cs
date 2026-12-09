@@ -48,7 +48,7 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         BooruResultViewerWindow viewer = new(_model.Search, target, _selectedResults, () => Render(force: true),
             openPost: (url, shown) => OpenActions.Start(() => OpenLinkAsync(url, shown), "booru.viewer.openPost"),
             sampleSettings: ReadGallerySampleSettings, playbackOptions: ReadPlaybackOptions,
-            videoDecoding: PlaybackGate?.VideoDecoding);
+            videoDecoding: PlaybackGate?.VideoDecoding, revealScope: _previewReveals);
         if ((_viewerBounds ??= RestoreViewerBounds?.Invoke()) is { } bounds) viewer.RestoreNormalBounds(owner, bounds);
         _resultViewer = viewer;
         _gallery.SuspendSamples(true);

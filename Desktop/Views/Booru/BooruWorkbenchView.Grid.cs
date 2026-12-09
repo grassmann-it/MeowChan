@@ -507,7 +507,7 @@ internal sealed partial class BooruWorkbenchView
         BooruPostView post = row.Post;
         string postId = post.PostId;
         Stretch stretch = _tileFit == BooruTileFit.Crop ? Stretch.UniformToFill : Stretch.Uniform;
-        Border preview = CreatePreview(row, double.NaN, decodeEdge: 0, tileStretch: stretch);
+        Border preview = CreatePreview(result.Target.Revision, row, double.NaN, decodeEdge: 0, tileStretch: stretch);
         ResultPreview picturePreview = _resultPreviews[post.Identity];
         Func<Bitmap?> readThumbnail = () => result.IsCurrent()
             && _resultPreviews.TryGetValue(post.Identity, out ResultPreview? current) && ReferenceEquals(picturePreview, current)

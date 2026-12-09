@@ -314,18 +314,20 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
+        Border header = ById<Border>(sidebar, "BooruMediaInfoHeader");
         ScrollViewer facts = ById<ScrollViewer>(sidebar, "BooruMediaFacts");
         Assert.True(sidebar.Info.IsChecked);
         Assert.True(config.BooruMediaInfoExpanded);
         Assert.Equal(0, saves);
         Assert.False(ById<TextBlock>(sidebar, "BooruMediaInfoSummary").IsEffectivelyVisible);
         Assert.True(facts.Extent.Height > facts.Viewport.Height);
-        Assert.InRange(sidebar.Bounds.Height - In(facts, sidebar).Top, 1, sidebar.Bounds.Height * 0.4 + 1);
-        double dockTop = In(sidebar.Info, sidebar).Top;
+        Rect headerPosition = In(header, sidebar);
+        Assert.Equal(headerPosition.Bottom, In(facts, sidebar).Top, precision: 0);
+        Assert.InRange(sidebar.Bounds.Height - headerPosition.Top, headerPosition.Height + 1, sidebar.Bounds.Height * 0.4 + 1);
         facts.Offset = new Vector(0, facts.Extent.Height - facts.Viewport.Height);
         Settle(window);
         Assert.True(facts.Offset.Y > 0);
-        Assert.Equal(dockTop, In(sidebar.Info, sidebar).Top);
+        Assert.Equal(headerPosition, In(header, sidebar));
 
         Assert.True(sidebar.Info.Focus(NavigationMethod.Tab));
         window.KeyPress(Key.I, RawInputModifiers.Shift, PhysicalKey.I, null);
