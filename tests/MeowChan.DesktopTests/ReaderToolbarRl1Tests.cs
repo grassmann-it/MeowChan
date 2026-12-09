@@ -69,7 +69,7 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
     {
         ToolbarLabelPlan plan = WorkViewPolicy.ReaderToolbarLabels;
         Assert.Equal("ReaderToolbar", plan.Key);
-        string[] ids = plan.Core.Concat(plan.Secondary).Concat(plan.Never).ToArray();
+        string[] ids = plan.Always!.Concat(plan.Core).Concat(plan.Secondary).Concat(plan.Never).ToArray();
         Assert.Equal(ids.Length, ids.Distinct().Count());
         var toolbarIds = ToolbarItems().SelectMany(item => item.DescendantsAndSelf())
             .SelectMany(item => item.Attributes()).Where(attribute => attribute.Name.LocalName == "WorkViewElement.Id")
@@ -77,12 +77,16 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.All(ids, id =>
         {
             Assert.NotNull(WorkViewPolicy.Find(id));
-            Assert.Contains(id, toolbarIds);
+            // Gallery and media returns are hosted in the adjacent header when present.
+            if (id is "reader.toolbar.gallery-return" or "reader.toolbar.media-return")
+                Assert.Contains(id, File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml")));
+            else
+                Assert.Contains(id, toolbarIds);
         });
     }
 
     [Fact]
-    public void TheReaderFitsTheCoreLabelsBeforeSecondaryIcons()
+    public void TheReaderFitsPreferredLabelsBeforeOptionalIcons()
     {
         ToolbarLabelPlan labels = WorkViewPolicy.ReaderToolbarLabels;
         var (labelClass, rank) = labels.RankOf("reader.toolbar.thread");
@@ -91,8 +95,7 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
             new(32, 90, 1, false, ToolbarSpaceMode.Optional, 1, labelClass, rank),
             new(32, 130, 2, false, ToolbarSpaceMode.Optional, 2)
         ];
-        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth: 40, itemGap: 4, groupGap: 12,
-            showIconsBeforeLabels: labels.ShowIconsBeforeLabels);
+        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth: 40, itemGap: 4, groupGap: 12);
         bool[] shown = new bool[items.Length], labelled = new bool[items.Length];
         const double available = 130; // Thread with its label and More, or both icons.
         plan.Project(plan.Resolve(available, plan.Steps.Count), available, shown, labelled);

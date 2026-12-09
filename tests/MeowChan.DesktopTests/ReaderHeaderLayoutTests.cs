@@ -256,7 +256,16 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 {
                     if (step.Operation != ToolbarSpaceOperation.Label) continue;
                     Control item = toolbar.GeneratedItems[step.Item];
-                    Assert.Equal(index < toolbar.SpaceStep, HasInlineLabel(item));
+                    if (index < toolbar.SpaceStep)
+                        Assert.True(HasInlineLabel(item), item.Name);
+                    else if (HasInlineLabel(item))
+                        Assert.True(toolbar.CanBackfillStep(index), item.Name);
+                    else if (toolbar.CanBackfillStep(index) && inline.Children.Contains(item))
+                    {
+                        var widths = toolbar.GetActionWidths(window.RenderScaling)[step.Item];
+                        Assert.True(toolbar.UnusedWidth < widths.Text - widths.Icon + ToolbarLabelTiers.LabelReturnRoom + 0.5,
+                            item.Name);
+                    }
                 }
                 if (width != 1920) continue;
                 Assert.Equal(330, Find<Grid>("ArchiveListPane").Bounds.Width, precision: 1);

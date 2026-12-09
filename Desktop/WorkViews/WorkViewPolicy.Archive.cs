@@ -9,6 +9,9 @@ public static partial class WorkViewPolicy
 {
     private const string ArchiveThreads = "ArchiveThreadTable", ArchiveMedia = "ArchiveMediaGrid";
 
+    internal static ToolbarLabelPlan ArchiveResultLabels { get; } = new("ArchiveResultActions",
+        Core: ["archive.results.gallery", "archive.results.open-in-media"], Secondary: [], Never: []);
+
     private static IEnumerable<WorkViewEntry> ArchiveEntries() =>
     [
         // The two everyday actions lead the toolbar. All maintenance defaults to the same page menu in every view.

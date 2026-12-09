@@ -110,6 +110,8 @@ public partial class ArchivePage
 
     private void InitializeArchiveResultActions()
     {
+        ArchiveResultActions.PrioritizedOverflow = true;
+        ArchiveResultActions.UseLabelPlan(WorkViewPolicy.ArchiveResultLabels);
         Bind("ArchiveThreadColumnsButton", OnArchiveColumnsClick);
         AutomationProperties.SetAutomationId(ArchiveResultsGallery, nameof(ArchiveResultsGallery));
         Bind("ArchiveResultsGallery", OnResultsGalleryClick, () => ResultActionsReady && _listTotal > 0);

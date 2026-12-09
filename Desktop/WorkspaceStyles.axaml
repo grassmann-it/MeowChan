@@ -3306,9 +3306,6 @@
     <Style Selector="ursa|ToolBar > Button:not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):disabled /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > ToggleButton:not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):disabled /template/ ContentPresenter#PART_ContentPresenter, :is(Button).bar-flat:not(:in-overflow):disabled /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > SplitButton:not(:in-overflow) /template/ Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
-    <Style Selector="ToggleButton.compact-details:not(:in-overflow) TextBlock">
-        <Setter Property="IsVisible" Value="False" />
-    </Style>
     <!-- R15: a bar set to "icons only" (Customize toolbar…) hides the text beside the icon of its icon-and-text buttons (ToolbarBarPresenter);
          under "More" (:in-overflow) the entry keeps its text. A button without an icon in front of its text is never given this class. -->
     <Style Selector=":is(Button).bar-icons-only:not(:in-overflow), :is(Button).bar-label-compact:not(:in-overflow)">

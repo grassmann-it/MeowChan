@@ -487,8 +487,8 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             widths = GetActionWidths(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
             if (UsesLabelPlan)
             {
-                var needs = GetSpacePlan(widths, moreWidth).Needs;
-                return requiredOnly ? needs[0] : needs[^1];
+                ToolbarSpacePlan plan = GetSpacePlan(widths, moreWidth);
+                return plan.FixedWidth + (requiredOnly ? plan.Needs[0] : plan.Needs[^1]);
             }
         }
         finally { MeasuringActions = false; }
@@ -869,7 +869,7 @@ public sealed class ActionToolBarPanel : StackPanel
     {
         // Grid can probe a different width during dismissal. Use the actual arranged slot
         // as the resize signal and keep the last rendered plan inside the dead band.
-        double margin = owner.UsesLabelPlan || owner.HasLegacyLabelItems
+        double margin = owner.UsesLabelPlan
             ? ToolbarLabelTiers.LabelReturnRoom : Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
         return Math.Abs(_arrangedWidth - previousWidth) > Math.Max(SlotTolerance, margin);
     }
@@ -936,8 +936,7 @@ public sealed class ActionToolBarPanel : StackPanel
                 previous = item;
             }
             double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(_overflow.Count > 0, inlineWidth, _moreSlot);
-            if (canFit && (owner.FillAvailableWidth || measuredWidth > width + SlotTolerance)
-                && owner.RecordInlineActionWidths(owner.FillAvailableWidth)) QueueFitCorrection();
+            if (canFit && owner.RecordInlineActionWidths(width)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
             _measuredHeight = height;
             double desiredWidth = double.IsFinite(_measureWidth) ? _measureWidth : canFit ? width : measuredWidth;
@@ -954,8 +953,8 @@ public sealed class ActionToolBarPanel : StackPanel
         ActionToolBar.ActionWidth[] widths = owner.GetActionWidths(scale);
         owner.LabelDecisionWidth = width;
         EnsureScratch(items.Length);
-        double margin = owner.HasLegacyLabelItems ? Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom)
-            : owner.OverflowHysteresis;
+        double margin = owner.UsesLabelPlan
+            ? Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom) : owner.OverflowHysteresis;
         for (int i = 0; i < items.Length; i++)
             _visible[i] = items[i].IsVisible && !ActionToolBar.IsOmitted(items[i]);
         LoadPlacement(owner, items, margin);
@@ -968,27 +967,21 @@ public sealed class ActionToolBarPanel : StackPanel
             }
             owner.ApplySpaceLabels(owner.GetSpacePlan(widths, moreWidth), width, _plannedShown, _plannedLabels, _returning, margin);
         }
-        else owner.ApplyLegacyLabels(width, moreWidth, widths);
 
-        for (int i = 0; i < items.Length; i++)
-            _itemWidths[i] = ActionToolBar.FittedActionWidth(items[i], widths[i]);
         FitPassCount++;
-        double inlineWidth;
-        if (owner.UsesLabelPlan && (!owner.FillAvailableWidth || owner.HasUnplacedCoreAction(_plannedShown)))
+        if (owner.UsesLabelPlan)
         {
             for (int i = 0; i < items.Length; i++) _overflowed[i] = _visible[i] && !_plannedShown[i];
-            inlineWidth = ActionOverflowLayout.BarWidth(items.Length, _itemWidths, _groups, _segments, _visible, _overflowed);
+            _fittedWidth = owner.ProjectedActionWidth;
         }
         else
         {
-            if (owner.UsesLabelPlan)
-                for (int i = 0; i < items.Length; i++)
-                    if (_plannedShown[i]) _modes[i] = OverflowMode.Never;
-            inlineWidth = ActionOverflowLayout.Fit(items.Length, _itemWidths, _groups, _segments, _modes, _visible,
+            for (int i = 0; i < items.Length; i++) _itemWidths[i] = widths[i].Text;
+            double inlineWidth = ActionOverflowLayout.Fit(items.Length, _itemWidths, _groups, _segments, _modes, _visible,
                 width, moreWidth, owner.PrioritizedOverflow ? _priorities : null,
                 _overflowed, _order, _preferred, _returning, margin, _fitScratch);
+            _fittedWidth = ResolveMenuSlot(items, inlineWidth, width, moreWidth, margin);
         }
-        _fittedWidth = ResolveMenuSlot(owner, items, widths, inlineWidth, width, moreWidth, margin);
         _lastFit = fit;
         return true;
     }
@@ -1009,8 +1002,7 @@ public sealed class ActionToolBarPanel : StackPanel
         }
     }
 
-    private double ResolveMenuSlot(ActionToolBar owner, Control[] items, ActionToolBar.ActionWidth[] widths,
-        double width, double available, double moreWidth, double margin)
+    private double ResolveMenuSlot(Control[] items, double width, double available, double moreWidth, double margin)
     {
         int count = 0, single = -1;
         for (int i = 0; i < items.Length && count < 2; i++)
@@ -1019,16 +1011,9 @@ public sealed class ActionToolBarPanel : StackPanel
         if (count == 1 && !ActionToolBar.IsExplicitMenuAction(items[single]))
         {
             double room = available - (_returning[single] ? margin : 0);
-            bool canCompact = owner.CanCompactSingleAction(items[single], widths[single]);
-            double compact = canCompact ? widths[single].Icon : _itemWidths[single];
-            double direct = ActionOverflowLayout.RestoreSingle(items.Length, single, compact, room,
+            double direct = ActionOverflowLayout.RestoreSingle(items.Length, single, _itemWidths[single], room,
                 _itemWidths, _groups, _segments, _visible, _overflowed);
-            if (!_overflowed[single])
-            {
-                if (_itemWidths[single] < ActionToolBar.FittedActionWidth(items[single], widths[single]))
-                    ActionToolBar.CompactSingleAction(items[single]);
-                return direct;
-            }
+            if (!_overflowed[single]) return direct;
         }
         return width + ActionOverflowLayout.MenuSlot(true, width, moreWidth);
     }

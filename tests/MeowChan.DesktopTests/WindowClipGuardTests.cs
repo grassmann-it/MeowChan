@@ -59,8 +59,10 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
     [MemberData(nameof(Viewports))]
     public void WorkspaceControlsFitInRussian(int width) => AuditViewport(width, "ru");
 
-    [Fact]
-    public void EmbeddedReaderKeepsItsToolbarAndOverflowReachableAcrossResizes() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmbeddedReaderKeepsItsToolbarAndOverflowReachableAcrossResizes(bool sidebar) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
@@ -77,7 +79,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 archive.ArchiveThreadListHiddenPreference = false;
                 ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                 await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
-                archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+                archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar });
                 await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 await archive.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 TabControl tabs = Find<TabControl>(archive, "ArchiveContentTabs");
@@ -99,6 +101,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 Button display = Find<Button>(archive, "ReaderSettingsOpen");
                 Button threadMenu = Find<Button>(archive, "ReaderThreadOpen");
                 Button find = Find<Button>(archive, "ReaderFindOpen");
+                Button reader = Find<Button>(archive, "ArchiveReadPosts");
+                Button gallery = Find<Button>(archive, "ArchiveOpenGallery");
                 Assert.Equal("post.copy-link", CommandBindings.ActionId(copy));
                 Assert.Equal("archive.post-link", CommandBindings.ActionId(postLink));
                 output.WriteLine(TableHeader);
@@ -131,19 +135,34 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     if (width is 1280 or 1600 or 1920)
                     {
                         Assert.True(Find<Grid>(archive, "ArchiveListPane").IsEffectivelyVisible);
-                        foreach (Button action in new[] { display, threadMenu, find, postLink })
+                        foreach (Button action in new[] { reader, gallery })
                         {
                             Assert.Contains(action, direct);
-                            Assert.Contains(action.GetVisualDescendants().OfType<TextBlock>(),
-                                label => label.IsEffectivelyVisible && label.Bounds.Width > 0 && !string.IsNullOrWhiteSpace(label.Text));
+                            Assert.True(ReaderToolbarProgressiveLabelsTests.HasLabel(action), action.Name);
                         }
+                    }
+                    if (width == 1920 || (!sidebar && (width is 1280 or 1600)))
+                    {
+                        foreach (Button action in new[] { display, threadMenu })
+                        {
+                            Assert.Contains(action, direct);
+                            Assert.True(ReaderToolbarProgressiveLabelsTests.HasLabel(action), action.Name);
+                        }
+                        Assert.Contains(find, direct);
+                        Assert.Contains(postLink, direct);
+                    }
+                    if (direct.Contains(copy))
+                    {
+                        Assert.Contains(postLink, direct);
+                        Assert.Contains(postLink.GetVisualDescendants().OfType<TextBlock>(),
+                            label => label.IsEffectivelyVisible && label.Text == Texts.T("archive.header.postLink"));
+                    }
+                    if (!sidebar && (width is 1600 or 1920))
+                    {
                         Assert.Contains(copy, direct);
                         Assert.Same(bookmarks, Assert.Single(entries));
                     }
-                    if (direct.Contains(postLink))
-                        Assert.Contains(postLink.GetVisualDescendants().OfType<TextBlock>(),
-                            label => label.IsEffectivelyVisible && label.Text == Texts.T("archive.header.postLink"));
-                    if (width == 1920)
+                    if (!sidebar && width == 1920)
                         Assert.Contains(copy.GetVisualDescendants().OfType<TextBlock>(),
                             label => label.IsEffectivelyVisible && label.Text == CommandCatalog.Label("post.copy-link"));
                     string[] commands = direct.Concat(entries).Select(CommandBindings.ActionId).OfType<string>().ToArray();
@@ -690,7 +709,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 int[] changes = new int[labels.Length];
                 List<string>[] transitions = labels.Select(_ => new List<string>()).ToArray();
                 HashSet<Control> hidden = [], restored = [];
-                double criticalWidth = labelSteps.Select(entry => startWidth + bar.LabelDecisionWidth - bar.StepNeeds[entry.index + 1])
+                double criticalWidth = labelSteps.Select(entry => startWidth + bar.LabelBudget - bar.StepNeeds[entry.index + 1])
                     .First(width => width > startWidth + ToolbarLabelTiers.LabelReturnRoom + 3 && width < endWidth - 3);
                 int criticalPixel = (int)Math.Round(criticalWidth);
                 // Sweep both hysteresis edges at one DIP per move, with a coarser sweep across the rest of the track.
@@ -764,6 +783,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
                 void Drag(double width, bool wideningSidebar)
                 {
+                    int previousStep = bar.SpaceStep;
                     Array.Clear(changes);
                     foreach (var transition in transitions) transition.Clear();
                     window.MouseMove(new Point(start.X - (width - startWidth), start.Y), RawInputModifiers.LeftMouseButton);
@@ -778,7 +798,15 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                         Assert.True(changes[i] <= 1, $"{labelledActions[i].Name} changed labels {changes[i]} times at {width:0.##} DIP. "
                             + $"Fit width / step / revision [{string.Join(", ", transitions[i])}]");
                         if (changes[i] == 0) continue;
-                        Assert.Equal(!wideningSidebar, labels[i]);
+                        if (labels[i] == wideningSidebar)
+                        {
+                            int labelIndex = labelSteps[i].index;
+                            // A lower-ranked label can fill the gap when the ranked prefix changes.
+                            if (wideningSidebar)
+                                Assert.True(bar.SpaceStep < previousStep && bar.CanBackfillStep(labelIndex), labelledActions[i].Name);
+                            else
+                                Assert.True(bar.SpaceStep > previousStep && labelIndex >= previousStep, labelledActions[i].Name);
+                        }
                         (labels[i] ? restored : hidden).Add(labelledActions[i]);
                     }
                     CheckToolbar(width);
@@ -798,7 +826,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.Equal(posts.Bounds.Width, header.Bounds.Width, precision: 1);
                     Assert.Equal(posts.Bounds.Width, bar.Bounds.Width, precision: 1);
                     Assert.InRange(bar.LabelDecisionWidth, inline.Bounds.Width - 1, inline.Bounds.Width + 1);
-                    Assert.True(bar.StepNeeds[bar.SpaceStep] <= inline.Bounds.Width + 0.5);
+                    Assert.True(bar.StepNeeds[bar.SpaceStep] <= bar.LabelBudget + 0.5);
+                    Assert.InRange(bar.UnusedWidth, -ActionToolBarPanel.SlotTolerance, double.PositiveInfinity);
                     Assert.Same(switches, inline.Children[^1]);
                     Assert.Same(fullscreen, inline.Children[^2]);
                     Assert.True(threadsToggle.IsEffectivelyVisible && mediaToggle.IsEffectivelyVisible);
@@ -833,7 +862,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
     }, timeout: CaseDeadline);
 
-    private static async Task WithSeededShellAsync(int width, string language,
+    internal static async Task WithSeededShellAsync(int width, string language,
         Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise, bool withPostLinks = false, string toolbarLayouts = "")
     {
         BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): creating media fixture");
@@ -1178,7 +1207,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void Layout(Window window, string? step = null)
+    internal static void Layout(Window window, string? step = null)
     {
         string prefix = string.IsNullOrEmpty(step) ? "window layout" : step;
         BooruComponentDispatcher.RecordPhase($"{prefix} · draining UI jobs (1)");

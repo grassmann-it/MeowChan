@@ -24,6 +24,11 @@ public partial class MainWindow
 
     private void InitializeDownloadsHeader()
     {
+        WorkspaceListActions.UseLabelPlan(WorkViewPolicy.DownloadsListLabels);
+        DetailsToggleButton.PropertyChanged += (_, e) =>
+        {
+            if (ActionToolBar.IsActionSizeProperty(e.Property)) WorkspaceListActions.InvalidateActionMetrics();
+        };
         InitializeDownloadsWarmstartColumns();
         _copyListUrlsStatusTimeout.Tick += (_, _) => ClearCopyListUrlsStatus();
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
@@ -278,6 +283,8 @@ public partial class MainWindow
         DownloadsHeaderLayoutInvalidations++;
         ActionToolBar toolbar = WorkspaceListActions;
         WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView);
+        if (Ursa.Controls.ToolBar.GetOverflowMode(DownloadSearchButton) == Ursa.Controls.OverflowMode.AsNeeded)
+            Ursa.Controls.ToolBar.SetOverflowMode(DownloadSearchButton, Ursa.Controls.OverflowMode.Never);
         if (!ActionToolBar.GetOmitted(DownloadsColumnsButton))
             Ursa.Controls.ToolBar.SetOverflowMode(DownloadsColumnsButton, Ursa.Controls.OverflowMode.Never);
         AutomationProperties.SetName(toolbar, Texts.T("toolbar.name.WorkspaceListActions"));

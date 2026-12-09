@@ -356,7 +356,7 @@
                                                 <Setter Property="Padding" Value="12,4" />
                                             </Style>
                                         </desktop:ActionToolBar.Styles>
-                                        <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                        <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                         <Button x:Name="DownloadFilterButton" AutomationProperties.AutomationId="DownloadFilterButton"
                                                 IsVisible="False" ursa:ToolBar.OverflowMode="Never"
                                                 Classes="toolbar-toggle surface-toggle" FontSize="{DynamicResource Workspace.Text.Meta}">
@@ -387,7 +387,7 @@
                                                 FontSize="{DynamicResource Workspace.Text.Meta}" ursa:ToolBar.OverflowMode="AsNeeded" ToolTip.ShowOnDisabled="True" />
                                         <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                         <controls:SidebarToggleGroup x:Name="DownloadsSidebarToggles" desktop:ActionToolBar.Group="2"
-                                                                     desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never">
+                                                                     desktop:ActionToolBar.End="True" ursa:ToolBar.OverflowMode="Never">
                                             <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="details-toggle" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                         </controls:SidebarToggleGroup>
                                     </desktop:ActionToolBar>

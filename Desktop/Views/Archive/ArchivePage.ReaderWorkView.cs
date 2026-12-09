@@ -64,6 +64,8 @@ public partial class ArchivePage
         };
         ReaderToolbar.FitToArrangedWidth = true;
         ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
+        ReaderMediaTools.UseLabelPlan(WorkViewPolicy.ReaderMediaToolLabels);
+        ReaderMediaActions.UseLabelPlan(WorkViewPolicy.ReaderMediaActionLabels);
     }
 
     private Button _readerSearchOptions = null!;

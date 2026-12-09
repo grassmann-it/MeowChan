@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 using Ursa.Controls;
@@ -11,14 +15,11 @@ namespace MeowChan.Desktop;
 
 public sealed partial class ActionToolBar
 {
-    private const int CompactLabelTier = 3;
     private const string CompactLabelClass = "bar-label-compact";
-    private readonly double[] _legacyLabelNeeds = new double[CompactLabelTier + 1];
-    private Dictionary<Control, int>? _legacyLabelItems;
-    private int _legacyLabelTier;
-    private (long Revision, double MoreWidth)? _legacyNeedsKey;
     private ActionWidth[]? _actionWidths;
-    private readonly HashSet<(int Index, bool Icon)> _narrowedInlineWidths = new();
+    private bool[]? _estimatedWidths;
+    private (long Revision, double Width)? _inlineCorrection;
+    private bool[] _previousLabels = Array.Empty<bool>();
     private double _labelMeasureScale;
     private ToolbarLabelPlan? _labelPlan;
     private ToolbarLayout _labelLayout = ToolbarLayout.Default;
@@ -34,8 +35,12 @@ public sealed partial class ActionToolBar
     internal bool UsesLabelPlan => _labelPlan != null;
     internal int SpaceStep { get; private set; }
     internal double LabelDecisionWidth { get; set; } = double.PositiveInfinity;
+    internal double LabelBudget { get; private set; }
+    internal double ProjectedActionWidth { get; private set; }
+    internal double UnusedWidth => LabelDecisionWidth - ProjectedActionWidth;
     internal IReadOnlyList<ToolbarSpaceStep> Steps => _appliedSpacePlan?.Steps ?? Array.Empty<ToolbarSpaceStep>();
     internal IReadOnlyList<double> StepNeeds => _appliedSpacePlan?.Needs ?? Array.Empty<double>();
+    internal bool CanBackfillStep(int index) => _appliedSpacePlan?.CanBackfillStep(SpaceStep, index) == true;
     internal long LayoutRevision { get; private set; }
     internal long ActionInputsRevision { get; private set; }
 
@@ -64,7 +69,6 @@ public sealed partial class ActionToolBar
 
     private void InvalidateLabelItems()
     {
-        _legacyLabelItems = null;
         _spacePlan = null;
         _resetSpaceStep = true;
         InvalidateLabelWidths();
@@ -94,47 +98,96 @@ public sealed partial class ActionToolBar
 
     private static bool IsCompactLabel(Control item) => item.Classes.Contains(CompactLabelClass);
 
-    private Dictionary<Control, int> GetLegacyLabelItems()
-    {
-        var labelled = GeneratedItems.Where(ToolbarBarPresenter.IsLabelled);
-        Control[] ranked = (PrioritizedOverflow ? labelled.OrderBy(GetOverflowPriority) : labelled).ToArray();
-        return ranked.Select((item, index) => (Item: item, Tier: CompactLabelTier - index * CompactLabelTier / ranked.Length))
-            .Where(entry => _labelLayout.LabelFor(WorkViewElement.GetId(entry.Item)) != ToolbarItemLabel.Text)
-            .ToDictionary(entry => entry.Item, entry => entry.Tier);
-    }
-
     internal ActionWidth[] GetActionWidths(double scale)
     {
         if (_actionWidths != null && _labelMeasureScale == scale) return _actionWidths;
         _labelMeasureScale = scale;
-        _narrowedInlineWidths.Clear();
-        _spacePlanKey = _legacyNeedsKey = null;
-        if (!UsesLabelPlan) _legacyLabelItems ??= GetLegacyLabelItems();
+        _spacePlanKey = null;
         var widths = new ActionWidth[GeneratedItems.Length];
+        _estimatedWidths = new bool[widths.Length];
         for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
-            bool adaptive = UsesLabelPlan ? CanCustomizeLabel(item) : _legacyLabelItems!.ContainsKey(item);
-            // Use each real inline template, including segment and flyout styling.
-            bool reduced = item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass);
-            bool compact = IsCompactLabel(item);
-            if (reduced) ActionToolBarPanel.MarkReduced(item, false);
-            if (adaptive) item.Classes.Set(CompactLabelClass, false);
-            item.Measure(Size.Infinity);
-            double text = item.DesiredSize.Width;
-            double icon = text;
-            if (adaptive)
-            {
-                item.Classes.Set(CompactLabelClass, true);
-                item.Measure(Size.Infinity);
-                icon = item.DesiredSize.Width;
-                item.Classes.Set(CompactLabelClass, compact);
-            }
-            if (reduced) ActionToolBarPanel.MarkReduced(item, true);
-            widths[i] = new(text, icon, adaptive);
+            bool adaptive = UsesLabelPlan && HasAdaptiveLabel(item);
+            bool inline = item.IsAttachedToVisualTree() && item.GetVisualParent() is ActionToolBarPanel;
+            _estimatedWidths[i] = !inline;
+            widths[i] = inline ? MeasureInlineVariants(item, adaptive) : EstimateInlineVariants(item, adaptive);
         }
         return _actionWidths = widths;
+    }
+
+    private static ActionWidth MeasureInlineVariants(Control item, bool adaptive)
+    {
+        Control face = LabelTarget(item);
+        bool compact = IsCompactLabel(face);
+        if (adaptive) face.Classes.Set(CompactLabelClass, false);
+        item.Measure(Size.Infinity);
+        double text = item.DesiredSize.Width;
+        if (!adaptive) return new(text, text, false);
+
+        face.Classes.Set(CompactLabelClass, true);
+        item.Measure(Size.Infinity);
+        double icon = item.DesiredSize.Width;
+        if (!compact)
+        {
+            face.Classes.Set(CompactLabelClass, false);
+            item.Measure(Size.Infinity);
+        }
+        return new(text, icon, true);
+    }
+
+    private static ActionWidth EstimateInlineVariants(Control item, bool adaptive)
+    {
+        if (item is SidebarToggleGroup group)
+        {
+            double textSum = 0, iconSum = 0;
+            foreach (Control child in group.Children.Where(child => child.IsVisible))
+            {
+                ActionWidth size = EstimateInlineVariants(child, adaptive);
+                textSum += size.Text;
+                iconSum += size.Icon;
+            }
+            return new(WithMargin(textSum), WithMargin(iconSum), adaptive);
+        }
+
+        double icon = WorkspaceMetrics.InputHeight;
+        double text = icon;
+        if (item is TemplatedControl control)
+        {
+            var face = (control as ContentControl)?.Content as IconLabel;
+            TextBlock? label = face?.Label;
+            string? caption = label?.Text ?? (control as ContentControl)?.Content as string
+                ?? (control as SelectingItemsControl)?.SelectedItem?.ToString();
+            double fontSize = label?.FontSize ?? control.FontSize;
+            bool hasIcon = face != null || control is Button button && IconButtons.KeyOf(button) != null;
+            double slot = face?.SlotWidth ?? IconLabel.SlotForFont(fontSize);
+            double gap = face?.LabelGap ?? WorkspaceMetrics.IconTextGap;
+            bool menu = ShowsFlyoutChevron(item);
+            double tail = face?.Children.LastOrDefault() is IconGlyph trailing ? trailing.SlotSize + gap
+                : menu ? WorkspaceMetrics.ChevronNormal + gap : 0;
+            double padding = control.Padding.Left + control.Padding.Right
+                + control.BorderThickness.Left + control.BorderThickness.Right;
+            icon = face != null && menu ? WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact
+                : Math.Max(icon, slot + (menu ? WorkspaceMetrics.ChevronCompact + gap : tail));
+            if (!string.IsNullOrEmpty(caption) && (adaptive || !control.Classes.Contains("icon-only")))
+            {
+                var typeface = new Typeface(label?.FontFamily ?? control.FontFamily, label?.FontStyle ?? control.FontStyle,
+                    label?.FontWeight ?? control.FontWeight, label?.FontStretch ?? control.FontStretch);
+                double captionWidth = new FormattedText(caption, Texts.Culture, label?.FlowDirection ?? control.FlowDirection,
+                    typeface, fontSize, label?.Foreground ?? control.Foreground).WidthIncludingTrailingWhitespace;
+                double inset = face == null ? 0 : face.LabelInset.Left + face.LabelInset.Right;
+                text = Math.Max(text, Math.Ceiling(captionWidth + (hasIcon ? slot + gap : 0) + inset + tail + padding));
+            }
+        }
+        return new(WithMargin(text), WithMargin(adaptive ? icon : text), adaptive);
+
+        double WithMargin(double estimate)
+        {
+            double width = double.IsNaN(item.Width) ? estimate : item.Width;
+            return Math.Max(0, Math.Clamp(width, item.MinWidth, Math.Max(item.MinWidth, item.MaxWidth))
+                + item.Margin.Left + item.Margin.Right);
+        }
     }
 
     internal ToolbarSpacePlan GetSpacePlan(ActionWidth[] widths, double moreWidth)
@@ -142,22 +195,33 @@ public sealed partial class ActionToolBar
         var key = (LayoutRevision, moreWidth);
         if (_spacePlanKey == key && _spacePlan != null) return _spacePlan;
         var items = new ToolbarSpaceItem[widths.Length];
+        string?[] ids = GeneratedItems.Select(item => WorkViewElement.GetId(LabelTarget(item))).ToArray();
+        ToolbarLabelPlan labels = _labelPlan!;
         for (int i = 0; i < items.Length; i++)
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
-            string? id = WorkViewElement.GetId(item);
+            string? id = ids[i];
             ToolbarItemChoice? choice = id == null ? null : _labelLayout.Choice(id);
-            var (labelClass, rank) = _labelPlan!.RankOf(id);
+            var (labelClass, rank) = labels.RankOf(id);
             ToolbarSpaceMode mode = IsRequiredInline(item) ? ToolbarSpaceMode.Required
                 : ToolBar.GetOverflowMode(item) != OverflowMode.Always ? ToolbarSpaceMode.Optional
                 : item.GetValue(PreferOverflowProperty) ? ToolbarSpaceMode.Preferred : ToolbarSpaceMode.Menu;
             items[i] = new(widths[i].Icon, widths[i].Text, GetGroup(item),
                 item.Classes.Contains(ActionToolBarPanel.SegmentClass), mode, PrioritizedOverflow ? GetOverflowPriority(item) : i,
-                labelClass, rank, widths[i].Adaptive ? _labelLayout.LabelFor(id) : ToolbarItemLabel.Icon, choice?.Pinned == true);
+                labelClass, rank, widths[i].Adaptive ? _labelLayout.LabelFor(id) : ToolbarItemLabel.Icon, choice?.Pinned == true,
+                Core: Array.IndexOf(labels.CoreIcons ?? Array.Empty<string>(), id) >= 0,
+                Fixed: GetPanelSlot(item) != ToolBarPanelSlot.None,
+                RestoreWhenAlone: mode == ToolbarSpaceMode.Menu && !IsExplicitMenuAction(item));
+        }
+        var dependencies = new Dictionary<int, int>();
+        foreach (var (show, label) in labels.ShowAfterLabel ?? [])
+        {
+            int index = Array.IndexOf(ids, show);
+            if (index >= 0) dependencies.Add(index, Array.IndexOf(ids, label));
         }
         ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap,
-            _labelPlan!.ShowIconsBeforeLabels);
+            dependencies, labels.CompactRequiredLabels);
         _spacePlan = plan;
         _spacePlanKey = key;
         return plan;
@@ -167,114 +231,78 @@ public sealed partial class ActionToolBar
         bool[] returning, double reentryMargin)
     {
         // Header width probes may build a plan, but only a fit can advance the applied step.
-        int previous = !_resetSpaceStep && _appliedSpacePlan is { } applied && applied.Steps.SequenceEqual(plan.Steps)
-            ? SpaceStep : plan.Steps.Count;
-        SpaceStep = plan.Resolve(width, previous);
+        bool continuing = !_resetSpaceStep && _appliedSpacePlan is { } applied && applied.Steps.SequenceEqual(plan.Steps);
+        int previous = continuing ? SpaceStep : plan.Steps.Count;
+        if (_previousLabels.Length < GeneratedItems.Length) _previousLabels = new bool[GeneratedItems.Length];
+        if (continuing)
+        {
+            for (int i = 0; i < GeneratedItems.Length; i++)
+            {
+                Control item = GeneratedItems[i];
+                _previousLabels[i] = DirectHost?.Children.Contains(item) == true && !IsCompactLabel(LabelTarget(item));
+            }
+        }
+        LabelBudget = width - plan.FixedWidth;
+        SpaceStep = plan.Resolve(LabelBudget, previous, reentryMargin);
         _appliedSpacePlan = plan;
         _resetSpaceStep = false;
-        plan.Project(SpaceStep, width, shown, labelled, returning, reentryMargin);
+        plan.Project(SpaceStep, LabelBudget, shown, labelled, returning, reentryMargin, continuing ? _previousLabels : null);
+        ProjectedActionWidth = plan.FixedWidth + plan.WidthOf(shown, labelled);
         for (int i = 0; i < GeneratedItems.Length; i++)
         {
-            Control item = GeneratedItems[i];
+            Control face = LabelTarget(GeneratedItems[i]);
             bool compact = _actionWidths![i].Adaptive && !labelled[i];
-            item.Classes.Set(CompactLabelClass, compact);
-            ToolbarBarPresenter.UpdateIconOnlyName(item, compact);
+            face.Classes.Set(CompactLabelClass, compact);
+            ToolbarBarPresenter.UpdateIconOnlyName(face, compact);
         }
     }
 
-    internal bool HasUnplacedCoreAction(bool[] shown)
+    internal bool CanCustomizeLabel(Control item) => HasAdaptiveLabel(item)
+        && _labelPlan?.RankOf(WorkViewElement.GetId(LabelTarget(item))).Class != ToolbarLabelClass.Never;
+
+    private static bool HasAdaptiveLabel(Control item)
     {
-        foreach (ToolbarSpaceStep step in Steps)
-        {
-            if (step.Operation == ToolbarSpaceOperation.Show && !shown[step.Item]
-                && _labelPlan!.RankOf(WorkViewElement.GetId(GeneratedItems[step.Item])).Class == ToolbarLabelClass.Core)
-                return true;
-        }
-        return false;
+        if (GetPanelSlot(item) != ToolBarPanelSlot.None) return false;
+        Control face = LabelTarget(item);
+        return ToolbarBarPresenter.IsLabelled(face) && !face.Classes.Contains("icon-only");
     }
 
-    internal bool CanCustomizeLabel(Control item) => GetPanelSlot(item) == ToolBarPanelSlot.None
-        && ToolbarBarPresenter.IsLabelled(item) && !item.Classes.Contains("icon-only")
-        && (_labelPlan == null || _labelPlan.RankOf(WorkViewElement.GetId(item)).Class != ToolbarLabelClass.Never);
+    // A standalone disclosure group has one width in the row, with the label on its member.
+    private static Control LabelTarget(Control item) =>
+        item is SidebarToggleGroup { Children: [var button] } && GetPanelSlot(item) == ToolBarPanelSlot.None ? button : item;
 
-    internal static void ClearCompactLabel(Control item) => item.Classes.Set(CompactLabelClass, false);
-
-    // Existing bars retain their whole-row tiers until they have an explicit space plan.
-    internal bool HasLegacyLabelItems => _legacyLabelItems is { Count: > 0 };
-
-    internal void ApplyLegacyLabels(double width, double moreWidth, ActionWidth[] widths)
+    // Refresh estimates as soon as the real inline templates are available. A correction can
+    // update the cache again, but only the first change for this revision and slot queues layout.
+    internal bool RecordInlineActionWidths(double slot)
     {
-        if (!HasLegacyLabelItems) { _legacyLabelTier = 0; return; }
-        var key = (LayoutRevision, moreWidth);
-        if (_legacyNeedsKey != key)
-        {
-            for (int tier = 0; tier < _legacyLabelNeeds.Length; tier++)
-            {
-                double need = 0;
-                Control? previous = null;
-                int menu = 0;
-                double singleWidth = 0;
-                for (int i = 0; i < widths.Length; i++)
-                {
-                    Control item = GeneratedItems[i];
-                    if (!item.IsVisible || IsOmitted(item)) continue;
-                    bool compact = tier >= _legacyLabelItems!.GetValueOrDefault(item, int.MaxValue);
-                    double itemWidth = compact ? widths[i].Icon : widths[i].Text;
-                    if (!IsRequiredInline(item) && ToolBar.GetOverflowMode(item) == OverflowMode.Always
-                        && !item.GetValue(PreferOverflowProperty))
-                    {
-                        menu++;
-                        singleWidth = IsExplicitMenuAction(item) ? moreWidth : itemWidth + ActionToolBarPanel.ItemGap;
-                        continue;
-                    }
-                    need += ActionToolBarPanel.LeadingGap(previous, item) + itemWidth;
-                    previous = item;
-                }
-                _legacyLabelNeeds[tier] = need + (menu > 1 ? ActionOverflowLayout.MenuSlot(true, need, moreWidth)
-                    : menu == 1 ? singleWidth : 0);
-            }
-            _legacyNeedsKey = key;
-        }
-        if (double.IsFinite(width)) _legacyLabelTier = ToolbarLabelTiers.Resolve(width, _legacyLabelTier, _legacyLabelNeeds);
-        foreach (var (item, compactFrom) in _legacyLabelItems!)
-            item.Classes.Set(CompactLabelClass, _legacyLabelTier >= compactFrom);
-    }
-
-    internal static double FittedActionWidth(Control item, ActionWidth width) =>
-        IsCompactLabel(item) ? width.Icon : width.Text;
-
-    internal bool CanCompactSingleAction(Control item, ActionWidth width) => width.Adaptive
-        && _labelLayout.LabelFor(WorkViewElement.GetId(item)) != ToolbarItemLabel.Text;
-
-    internal static void CompactSingleAction(Control item)
-    {
-        item.Classes.Set(CompactLabelClass, true);
-        ToolbarBarPresenter.UpdateIconOnlyName(item, true);
-    }
-
-    // Record the mounted variant and let the dispatcher coalesce a new fit.
-    internal bool RecordInlineActionWidths(bool includeNarrower)
-    {
-        if (_actionWidths is not { } widths) return false;
+        if (_actionWidths is not { } widths || DirectHost is not { } host) return false;
         bool changed = false;
         for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
-            if (!item.IsVisible || IsOmitted(item) || item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)) continue;
-            double actual = item.DesiredSize.Width;
+            if (!item.IsVisible || !host.Children.Contains(item) || !item.IsAttachedToVisualTree()) continue;
             ActionWidth old = widths[i];
-            double difference = actual - FittedActionWidth(item, old);
-            if (actual <= 0 || Math.Abs(difference) <= ActionToolBarPanel.SlotTolerance
-                || !includeNarrower && difference < 0) continue;
-            bool icon = old.Adaptive && IsCompactLabel(item);
-            // Once an inline variant has supplied a smaller width, retain later increases until
-            // the natural widths are invalidated. Alternating templates cannot refit indefinitely.
-            if (difference < 0 && !_narrowedInlineWidths.Add((i, icon))) continue;
-            widths[i] = !old.Adaptive ? new(actual, actual, false)
-                : icon ? old with { Icon = actual } : old with { Text = actual };
+            ActionWidth actual;
+            if (_estimatedWidths![i])
+            {
+                actual = MeasureInlineVariants(item, old.Adaptive);
+                _estimatedWidths[i] = false;
+            }
+            else
+            {
+                double width = item.DesiredSize.Width;
+                actual = !old.Adaptive ? new(width, width, false)
+                    : IsCompactLabel(LabelTarget(item)) ? old with { Icon = width } : old with { Text = width };
+            }
+            if (Math.Abs(actual.Text - old.Text) <= ActionToolBarPanel.SlotTolerance
+                && Math.Abs(actual.Icon - old.Icon) <= ActionToolBarPanel.SlotTolerance) continue;
+            widths[i] = actual;
             changed = true;
         }
-        if (changed) LayoutRevision++;
-        return changed;
+        if (!changed) return false;
+        _spacePlanKey = null;
+        if (_inlineCorrection == (LayoutRevision, slot)) return false;
+        _inlineCorrection = (++LayoutRevision, slot);
+        return true;
     }
 }

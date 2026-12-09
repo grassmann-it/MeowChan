@@ -365,7 +365,7 @@ public partial class MainWindow
         LocalizeDownloadsColumnsButton();
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
-        CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
+        CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconWithLabel: true);
         RefreshCopyListUrlsButton();
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
@@ -464,7 +464,6 @@ public partial class MainWindow
         DetailsToggleButton.IsChecked = visible;
         CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
             tip => visible ? Texts.T("action.hideDetails") + " · " + EscapeKeyDisplay() : tip);
-        DetailsToggleButton.Classes.Set("compact-details", _intakeCompact && !IsDownloadsWatcherTab);
         if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(HasActiveDownloadFilter);
     }
 

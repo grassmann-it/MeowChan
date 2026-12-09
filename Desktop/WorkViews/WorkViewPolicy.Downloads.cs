@@ -8,6 +8,11 @@ public static partial class WorkViewPolicy
 {
     private const string Threads = "ThreadsDataGrid";
 
+    internal static ToolbarLabelPlan DownloadsListLabels { get; } = new("WorkspaceListActions",
+        Core: ["downloads.toolbar.copy-urls", "downloads.toolbar.details"],
+        Secondary: ["downloads.toolbar.columns", "downloads.toolbar.search"], Never: [],
+        CoreIcons: ["downloads.toolbar.search", "downloads.toolbar.columns"]);
+
     private static IEnumerable<WorkViewEntry> DownloadsEntries() =>
     [
         Same("downloads.intake.url", WorkViewPage.Downloads, WorkViewKind.Element, Required),

@@ -281,13 +281,12 @@ public sealed class ToolbarGapPatternTests
     {
         XElement[] items = Items(Toolbar("Desktop/Shell/MainWindow.axaml", "WorkspaceListActions"));
         string[] ends = items.Where(item => Attribute(item, "ActionToolBar.End") == "True").Select(item => (string)item.Attribute(X + "Name")!).ToArray();
-        Assert.Equal(["CopyListUrlsButton", "DownloadsColumnsButton"], ends);
-        XElement slot = Assert.Single(items.Where(item => Attribute(item, "ActionToolBar.PanelSlot") is not null));
-        Assert.Same(items[^1], slot);
-        Assert.Equal("SidebarToggleGroup", slot.Name.LocalName);
-        Assert.Equal("Right", Attribute(slot, "ActionToolBar.PanelSlot"));
-        Assert.Equal("Never", Attribute(slot, "ToolBar.OverflowMode"));
-        Assert.Equal("DetailsToggleButton", (string?)Assert.Single(slot.Elements()).Attribute(X + "Name"));
+        Assert.Equal(["CopyListUrlsButton", "DownloadsColumnsButton", "DownloadsSidebarToggles"], ends);
+        Assert.DoesNotContain(items, item => Attribute(item, "ActionToolBar.PanelSlot") is not null);
+        XElement group = items[^1];
+        Assert.Equal("SidebarToggleGroup", group.Name.LocalName);
+        Assert.Equal("Never", Attribute(group, "ToolBar.OverflowMode"));
+        Assert.Equal("DetailsToggleButton", (string?)Assert.Single(group.Elements()).Attribute(X + "Name"));
         Assert.Equal(["DownloadSearchButton", "DownloadFilterButton", "CopyListUrlsButton", "DownloadsColumnsButton", "DownloadsSidebarToggles"],
             items.Select(item => (string)item.Attribute(X + "Name")!));
     }
