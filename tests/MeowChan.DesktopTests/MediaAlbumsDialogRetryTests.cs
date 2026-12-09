@@ -84,8 +84,9 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
                 TextBlock status = Find<TextBlock>(dialog, "MediaAlbumsStatus");
 
                 await BooruTestSupport.WaitAsync(
-                    () => reload.IsVisible && reload.IsEnabled && status.Text == Texts.T("media.albums.failed"),
+                    () => reload.IsEffectivelyVisible && reload.IsEnabled && ReadFailureIsVisible(dialog),
                     "failed initial album read");
+                TextBlock error = Find<TextBlock>(dialog, "MediaAlbumsError");
 
                 Assert.Equal(1, attempts);
                 Assert.Null(dialog.LoadedAlbums);
@@ -103,8 +104,9 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
                 Assert.False(open.IsEnabled);
                 Assert.False(filterInMedia.IsEnabled);
                 Assert.True(close.IsEnabled);
-                Assert.True(status.IsVisible);
-                Assert.Equal(Texts.T("media.albums.failed"), status.Text);
+                Assert.False(status.IsVisible);
+                Assert.True(error.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("media.albums.failed"), error.Text);
                 Assert.Same(reload, dialog.FocusManager?.GetFocusedElement());
 
                 reload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -131,6 +133,7 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
                 Assert.True(filterInMedia.IsEnabled);
                 Assert.False(status.IsVisible);
                 Assert.True(string.IsNullOrEmpty(status.Text));
+                Assert.False(error.IsEffectivelyVisible);
                 Assert.True(albums.IsFocused || albums.IsKeyboardFocusWithin);
             }
             finally
@@ -182,8 +185,9 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
                 TextBlock status = Find<TextBlock>(dialog, "MediaAlbumsStatus");
 
                 await BooruTestSupport.WaitAsync(
-                    () => reload.IsVisible && reload.IsEnabled && status.Text == Texts.T("media.albums.failed"),
+                    () => reload.IsEffectivelyVisible && reload.IsEnabled && ReadFailureIsVisible(dialog),
                     "failed initial read before double click");
+                TextBlock error = Find<TextBlock>(dialog, "MediaAlbumsError");
                 Assert.Equal(1, attempts);
 
                 reload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -195,6 +199,7 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
                 Assert.True(reload.IsVisible);
                 Assert.False(reload.IsEnabled);
                 Assert.Equal(Texts.T("savedSearch.working"), status.Text);
+                Assert.False(error.IsEffectivelyVisible);
                 Assert.Null(dialog.LoadedAlbums);
 
                 secondRead.SetResult(snapshot);
@@ -204,10 +209,12 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
 
                 Assert.Equal(2, attempts);
                 Assert.Equal("SingleAttempt", Assert.Single(dialog.LoadedAlbums!).Name);
+                Assert.True(dialog.IsVisible);
                 Assert.False(reload.IsVisible);
                 Assert.False(reload.IsEnabled);
                 Assert.True(create.IsEnabled);
                 Assert.False(status.IsVisible);
+                Assert.False(error.IsEffectivelyVisible);
             }
             finally
             {
@@ -360,6 +367,9 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
             Assert.Equal(own, Texts.T(key));
         }
     }
+
+    private static bool ReadFailureIsVisible(MediaAlbumsDialog dialog) => dialog.GetVisualDescendants().OfType<TextBlock>()
+        .Any(error => error.Name == "MediaAlbumsError" && error.IsEffectivelyVisible && error.Text == Texts.T("media.albums.failed"));
 
     private static T Find<T>(Control root, string name) where T : Control =>
         root.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);

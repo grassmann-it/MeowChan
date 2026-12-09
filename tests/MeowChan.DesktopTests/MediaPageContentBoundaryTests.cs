@@ -72,16 +72,12 @@ public sealed class MediaPageContentBoundaryTests
         await page.PresentTask;
         window.UpdateLayout();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<MediaLibraryTileView>()
-            .Any(tile => tile.HasThumbnail && tile.DataContext is MediaLibraryTileRow { Entry.BooruPostId: "102" }),
-            "the saved Booru thumbnail");
-        MediaLibraryTileView target = Assert.Single(page.GetVisualDescendants().OfType<MediaLibraryTileView>(),
-            tile => tile.DataContext is MediaLibraryTileRow { Entry.BooruPostId: "102" });
-        Control picture = ById<MeowChan.Desktop.Controls.MediaTileView>(target, "MediaLibraryTileContent").PictureSlot;
-        OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(picture));
+        await BooruTestSupport.WaitAsync(() => FindTarget()?.HasThumbnail == true, "the saved Booru thumbnail");
+        MediaLibraryTileView target = Assert.IsType<MediaLibraryTileView>(FindTarget());
+        OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(target));
         Assert.Equal(BooruPreviewTreatment.Show, target.CurrentThumbnailTreatment);
 
-        Move(0);
+        await MoveAsync(0);
         await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted Media hover");
         Image borrowed = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());
         Assert.NotNull(borrowed.Source);
@@ -92,7 +88,10 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Null(borrowed.Source);
 
         session.LocalMediaContent.SetPreviewPrivacy(false);
-        Move(2);
+        await BooruTestSupport.WaitAsync(() => target.CurrentThumbnailTreatment == BooruPreviewTreatment.Show && target.HasThumbnail,
+            "the unmasked thumbnail before the second hover");
+        await MoveAsync(2);
+        Assert.Null(Overlay());
         BooruContentProfileSnapshot before = session.LocalMediaContent.Snapshot;
         BooruContentSettings hidden = before.Settings with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
         session.LocalMediaContent.Publish(before with { Settings = hidden, Filter = new(before.Revision + 1, hidden) });
@@ -103,11 +102,10 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Null(borrowed.Source);
 
         session.LocalMediaContent.Publish(before with { Filter = new(before.Revision + 2, before.Settings) });
-        await BooruTestSupport.WaitAsync(() => target.CurrentThumbnailTreatment == BooruPreviewTreatment.Show,
-            "the restored Booru preview policy to be prepared");
-        Assert.Equal(BooruPreviewTreatment.Show, target.CurrentThumbnailTreatment);
-        await BooruTestSupport.WaitAsync(() => target.HasThumbnail, "the admitted thumbnail after restoring its policy");
-        Move(4);
+        await BooruTestSupport.WaitAsync(() => FindTarget() is { CurrentThumbnailTreatment: BooruPreviewTreatment.Show, HasThumbnail: true },
+            "the admitted thumbnail after restoring its policy");
+        target = Assert.IsType<MediaLibraryTileView>(FindTarget());
+        await MoveAsync(4);
         await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted hover before page navigation");
         Image beforeNavigation = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());
         Assert.IsType<MeowChan.Desktop.Controls.WorkspaceNavigationTab>(window.FindControl<Button>("DownloadsNavigationButton")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -118,12 +116,24 @@ public sealed class MediaPageContentBoundaryTests
         Canvas? Overlay() => layer.Children.OfType<Canvas>()
             .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
 
-        void Move(int offset)
+        MediaLibraryTileView? FindTarget() => page.GetVisualDescendants().OfType<MediaLibraryTileView>()
+            .SingleOrDefault(tile => tile.DataContext is MediaLibraryTileRow { Entry.BooruPostId: "102" });
+
+        async Task MoveAsync(int offset)
         {
-            window.UpdateLayout();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Point position = picture.TranslatePoint(new Point(picture.Bounds.Width / 2 + offset, picture.Bounds.Height / 2), window)!.Value;
-            Assert.Contains(picture, Assert.IsAssignableFrom<Visual>(window.InputHitTest(position)).GetSelfAndVisualAncestors());
+            var tileContent = ById<MeowChan.Desktop.Controls.MediaTileView>(target, "MediaLibraryTileContent");
+            Control picture = tileContent.PictureSlot;
+            Point position = default;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Point center = tileContent.PictureBounds.Center;
+                if (picture.TranslatePoint(new Point(center.X + offset, center.Y), window) is not { } point
+                    || window.InputHitTest(point) is not Visual hit || !hit.GetSelfAndVisualAncestors().Contains(picture)) return false;
+                position = point;
+                return true;
+            }, "the arranged thumbnail to receive pointer input");
             window.MouseMove(position);
         }
     });
@@ -1069,7 +1079,7 @@ public sealed class MediaPageContentBoundaryTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temporary = new();
         ConfigureWindow(temporary.Path);
-        await SeedPostsAsync(temporary.Path, BooruPostClaimRating.General, BooruPostClaimRating.General);
+        await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
         ResourceId thread = new("4chan", "g", "42");
         string downloads = Path.Combine(temporary.Path, "downloads");
         string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
@@ -1083,7 +1093,7 @@ public sealed class MediaPageContentBoundaryTests
         await page.BuildTask;
         await page.PresentTask;
         MediaLibraryEntry local = Assert.Single(page.ShownEntries, entry => entry.Name == "local.png");
-        MediaLibraryEntry booru = Assert.Single(page.ShownEntries, entry => entry.BooruPostId == "101");
+        MediaLibraryEntry booru = Assert.Single(page.ShownEntries, entry => entry.BooruPostId == "102");
         MediaAlbumMemberKey[] members = mixed
             ? [MediaAlbumMemberKey.Of(local)!.Value, MediaAlbumMemberKey.Of(booru)!.Value]
             : [MediaAlbumMemberKey.Of(local)!.Value];
@@ -1095,7 +1105,7 @@ public sealed class MediaPageContentBoundaryTests
         await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<MediaAlbumsDialog>().Any(dialog => dialog.IsVisible),
             "the album draft");
         MediaAlbumsDialog dialog = window.OwnedWindows.OfType<MediaAlbumsDialog>().Single(item => item.IsVisible);
-        ListBox albumMembers = dialog.FindControl<ListBox>("MediaAlbumsMembers")!;
+        ListBox albumMembers = ById<ListBox>(dialog, "MediaAlbumsMembers");
         await BooruTestSupport.WaitAsync(() => albumMembers.ItemCount == members.Length && dialog.HasOnlyLocalDraft == !mixed,
             "the resolved album draft");
 

@@ -268,7 +268,8 @@ public sealed class MediaRuleHostAdmissionIntegrationTests
         using TempDirectory profile = new();
         SeedConfig(profile.Path);
         string path = Path.Combine(profile.Path, "media_rules.json");
-        File.WriteAllText(path, futureSchema ? "{\"SchemaVersion\":2}" : "invalid synthetic rules");
+        string original = futureSchema ? "{\"SchemaVersion\":2}" : "invalid synthetic rules";
+        File.WriteAllText(path, original);
         await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
         ProfileLease lease = Field<ProfileLease>(host, "_profileLease");
         int mutations = 0;
@@ -280,10 +281,16 @@ public sealed class MediaRuleHostAdmissionIntegrationTests
             Assert.Equal(DesktopSessionState.RecoveryFailed, host.State);
             Assert.Equal(ProfileAdmissionPhase.RecoveryFailed, lease.Admission.Phase);
             Assert.False(string.IsNullOrWhiteSpace(host.StartupError));
+            Assert.Contains(futureSchema ? "Unsupported media rule schema version 2" : "could not be loaded", host.StartupError);
             Assert.Equal(untouched, RuleFiles(profile.Path));
             for (int attempt = 0; attempt < 2; attempt++)
                 await Assert.ThrowsAsync<InvalidOperationException>(() => host.SaveRulesAsync([Rule(next: true)], "default").WaitAsync(Deadline));
             Assert.Equal(0, mutations); Assert.Equal(0, host.AcceptedCommandCount);
+            Assert.Equal(untouched, RuleFiles(profile.Path));
+            await host.DisposeAsync().AsTask().WaitAsync(Deadline);
+            Assert.True(host.IsProfileReleased);
+            Assert.Equal(DesktopSessionState.Stopped, host.State);
+            Assert.Equal(original, File.ReadAllText(path));
             Assert.Equal(untouched, RuleFiles(profile.Path));
         }
         finally { host.BeforeMediaRuleAdmittedSaveMutationForTests = null; }

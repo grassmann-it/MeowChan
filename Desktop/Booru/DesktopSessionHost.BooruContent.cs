@@ -27,7 +27,8 @@ internal sealed partial class DesktopSessionHost
         Func<BooruContentProfileStore, ProfileAdmissionToken, BooruContentProfileSnapshot> change) =>
         RunInteractiveWithAdmissionAsync(nameof(SaveBooruContentAsync), "profile", admission =>
         {
-            BooruWorkspaceContent content = BooruContent ?? throw new InvalidOperationException("Booru is unavailable.");
+            // The profile also governs saved media when no Booru connector is running.
+            BooruWorkspaceContent content = LocalMediaContent;
             BooruContentProfileSnapshot snapshot = change(new BooruContentProfileStore(_profileLease), admission);
             if (content.Snapshot.Revision != snapshot.Revision) content.Publish(snapshot);
             return Task.FromResult(snapshot);

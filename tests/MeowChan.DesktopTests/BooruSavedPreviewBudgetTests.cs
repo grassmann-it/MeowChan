@@ -295,38 +295,51 @@ public sealed class BooruSavedPreviewBudgetTests(ITestOutputHelper output)
                 offline.Previews.OnPreview = _ => preview;
                 using BooruPage page = new(offline.Services);
                 page.View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Small);
-                Task restore = page.RestoreSearchTabs(new BooruSearchTabStore(reader), new Config());
-                Window window = new() { Content = page, Width = 1600, Height = 1000 };
+                Task restore = page.RestoreSearchTabs(new BooruSearchTabStore(reader), new Config
+                {
+                    BooruActiveTabPreviewKiB = budget.ActiveKiB,
+                    BooruOtherTabPreviewKiB = budget.OtherKiB
+                });
+                // The balanced grid fills the viewport. Keep every row intersecting it so the measurement
+                // includes all twenty previews without a scroll or a resize after the first tile appears.
+                Window window = new() { Content = page, Width = 2000, Height = 900 };
                 window.Show();
                 try
                 {
                     BooruComponentDispatcher.Wait(restore);
                     BooruComponentDispatcher.Wait(page.ActivateAsync());
                     Assert.Equal(20, page.Model.Search.View.Rows.Length);
-                    BooruComponentDispatcher.WaitUntil(() =>
+                    PerformanceEvent shown = Assert.Single(trace.Snapshot().Events, e => e.Phase == "booru.tabs.page.shown");
+                    long filePreviews = Assert.Single(trace.Snapshot().Events,
+                        e => e.Phase == "booru.tabs.preview.file" && e.Request == shown.Request).Value;
+                    if (name == "default") Assert.Equal(20L, filePreviews);
+                    else Assert.InRange(filePreviews, 1, 19);
+                    try
                     {
-                        window.UpdateLayout();
-                        return VisiblePictures(page) == 20
-                            && trace.Snapshot().Events.Count(e => e.Phase == "booru.tabs.preview.visible") == 20;
-                    }, "all 20 restored thumbnails");
+                        BooruComponentDispatcher.WaitUntil(() =>
+                        {
+                            window.UpdateLayout();
+                            return VisiblePictures(page) == 20 && VisibleEvents(trace.Snapshot(), shown.Request) == 20;
+                        }, "all 20 restored thumbnails");
+                    }
+                    catch (TimeoutException)
+                    {
+                        var rows = page.Model.Search.View.Rows;
+                        var (waiting, decoding) = BooruPreviewWork.Usage;
+                        output.WriteLine($"{name} run {run + 1}, file previews {filePreviews}, restored bodies {rows.Count(row => row.PreviewBytes is not null)}, "
+                            + $"fallback requests {offline.Previews.Requests}, decode queue {waiting}, in flight {decoding}, "
+                            + $"mounted pictures {VisiblePictures(page)}, viewport events {VisibleEvents(trace.Snapshot(), shown.Request)}, "
+                            + $"grid rows {page.View.TilePanel?.MeasuredRows}, window {window.ClientSize}");
+                        output.WriteLine(string.Join(", ", rows.Select(row => $"{row.Post.PostId}={row.Preview}")));
+                        throw;
+                    }
                     Assert.Equal(0, offline.ProviderRequests);
                     Assert.Empty(offline.Previews.SampleRequests);
 
                     PerformanceSnapshot recorded = trace.Snapshot();
-                    PerformanceEvent shown = Assert.Single(recorded.Events, e => e.Phase == "booru.tabs.page.shown");
                     PerformanceEvent tile = Assert.Single(recorded.Events, e => e.Phase == "booru.tabs.tile.visible" && e.Request == shown.Request);
                     PerformanceEvent last = recorded.Events.Last(e => e.Phase == "booru.tabs.preview.visible" && e.Request == shown.Request);
-                    long filePreviews = Assert.Single(recorded.Events, e => e.Phase == "booru.tabs.preview.file" && e.Request == shown.Request).Value;
-                    if (name == "default")
-                    {
-                        Assert.Equal(20L, filePreviews);
-                        Assert.Equal(0, offline.Previews.Requests);
-                    }
-                    else
-                    {
-                        Assert.InRange(filePreviews, 1, 19);
-                        Assert.Equal(20 - filePreviews, offline.Previews.Requests);
-                    }
+                    Assert.Equal(20 - filePreviews, offline.Previews.Requests);
                     double ms = 1000d / recorded.Frequency;
                     long write = Assert.Single(recorded.Events, e => e.Phase == "booru.tabs.write" && e.Outcome == "end").Value;
                     values[run] = [(tile.Timestamp - shown.Timestamp) * ms, (last.Timestamp - shown.Timestamp) * ms, filePreviews,
@@ -340,6 +353,9 @@ public sealed class BooruSavedPreviewBudgetTests(ITestOutputHelper output)
             WriteRow(name, "median", "-", columns.Select(column => column[runs / 2]));
             WriteRow(name, "max", "-", columns.Select(column => column[^1]));
         }
+
+        static int VisibleEvents(PerformanceSnapshot snapshot, long request) =>
+            snapshot.Events.Count(e => e.Phase == "booru.tabs.preview.visible" && e.Request == request);
 
         void WriteRow(string budget, string run, string load, IEnumerable<double> values) =>
             output.WriteLine(string.Join('\t', new[] { source, fixtureHash, budget, run, load }

@@ -103,6 +103,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
                 await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
                 Assert.Equal(!optIn, page.AudioResults.WasProbed(Gallery.MediaAudioMap.KeyOf(video)));
                 main.Show();
+                await BooruTestSupport.WaitAsync(() => !ReferenceEquals(build, page.BuildTask), "the posted media refresh after restore");
                 await page.BuildTask;
                 Assert.NotSame(snapshot, page.Snapshot);
                 Assert.Contains(page.Snapshot!.Entries, entry => entry.Name == "new.png");

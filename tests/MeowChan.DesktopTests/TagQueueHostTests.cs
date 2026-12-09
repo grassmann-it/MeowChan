@@ -125,6 +125,10 @@ public sealed class TagQueueHostTests
             draft.VideoVolume = 37;
             await host.ApplySettingsAsync(draft).WaitAsync(deadline);
             Assert.Equal(37, Config.LoadConfig(profile.Path).VideoVolume);
+            // Hold the downloader while the retry is recorded so it cannot consume the row under test.
+            await host.SetPausedAsync(true).WaitAsync(deadline);
+            Assert.True(host.IsPaused);
+            Assert.True(Config.LoadConfig(profile.Path).DownloadsPaused);
             Assert.Equal(1, await host.RetryCompletedMediaAsync(url, retry.MediaIdentifier,
                 new Dictionary<MediaWork, string> { [retry] = root.Volume }).WaitAsync(deadline));
             using (var probe = OpenProbe())
@@ -141,9 +145,6 @@ public sealed class TagQueueHostTests
                 Assert.Equal(1L, result.GetInt64(0));
                 Assert.Equal(root.Volume, result.GetString(1));
             }
-            await host.SetPausedAsync(true).WaitAsync(deadline);
-            Assert.True(host.IsPaused);
-            Assert.True(Config.LoadConfig(profile.Path).DownloadsPaused);
             Assert.False(release.IsSet);
             if (manual) cancel.Cancel();
             else await host.CancelAutomaticStorageCheckAsync().WaitAsync(deadline);
@@ -151,8 +152,12 @@ public sealed class TagQueueHostTests
         finally { cancel.Cancel(); release.Set(); }
         if (confirmation != null)
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirmation.WaitAsync(deadline));
+        await BooruTestSupport.WaitAsync(() => host.GetThreadWorkSnapshots().Single(s => s.Url == url).Media
+            .Any(row => row.ManualAttempt && row.TargetVolume == root.Volume), "the published retry after the storage check ended",
+            milliseconds: (int)deadline.TotalMilliseconds);
         var rows = host.GetThreadWorkSnapshots().Single(s => s.Url == url).Media;
-        Assert.Single(rows, row => row.ManualAttempt && row.TargetVolume == root.Volume);
+        MediaWork queued = Assert.Single(rows, row => row.ManualAttempt && row.TargetVolume == root.Volume);
+        Assert.Equal(await hashing.Task, queued.DestinationPath);
         Assert.All(rows.Where(row => !row.ManualAttempt), row => Assert.Null(row.TargetVolume));
 
         SqliteConnection OpenProbe()

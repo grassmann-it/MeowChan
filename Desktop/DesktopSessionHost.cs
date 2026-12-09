@@ -1264,8 +1264,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (_finalWriteShutdownPlan == null)
             {
                 CaptureStartupPreviewCheckpoint();
-                plan = BeginFinalWriteShutdown(Task.WhenAll(_startTask ?? Task.CompletedTask,
-                    _downloadsWarmstartRead, WaitForEarlyLocalReadsAsync(), CloseStartupPauseAdmissionAsync()));
+                Task startup = _startTask ?? Task.CompletedTask;
+                plan = BeginFinalWriteShutdown(Task.WhenAll(startup, _downloadsWarmstartRead,
+                    DrainEarlyLocalReadsForShutdownAsync(startup), CloseStartupPauseAdmissionAsync()));
                 _state = DesktopSessionState.Stopping;
                 _acceptedDrain = CloseInteractiveAdmission();
                 _registry.CloseProducerIngress();
@@ -1283,6 +1284,20 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         StartEngineShutdownOnce(plan);
         return _engineStopTask!;
     }
+
+    private async Task DrainEarlyLocalReadsForShutdownAsync(Task startup)
+    {
+        Task earlyReads = WaitForEarlyLocalReadsAsync();
+        try { await earlyReads.ConfigureAwait(false); }
+        catch (NotSupportedException error) when (earlyReads.Exception?.InnerExceptions.Count == 1)
+        {
+            // Unsupported media rules can fail both the optional preload and required startup.
+            // Startup logs and publishes that failure. Preserve any distinct shutdown failure.
+            await startup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (!string.Equals(StartupError, error.Message, StringComparison.Ordinal)) throw;
+        }
+    }
+
     private void StartEngineShutdownOnce(FinalWriteShutdownPlan plan)
     {
         if (Interlocked.CompareExchange(ref _engineStopLaunchClaimed, 1, 0) != 0) return;
