@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -15,10 +16,9 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
 {
     public async System.Threading.Tasks.ValueTask DisposeAsync()
     {
-        System.Threading.Tasks.Task cleanup = _resultViewer?.DisposeAsync().AsTask()
-            ?? System.Threading.Tasks.Task.CompletedTask;
+        Task cleanup = _resultViewer?.DisposeAsync().AsTask() ?? Task.CompletedTask;
         Dispose();
-        await cleanup;
+        await Task.WhenAll(cleanup, _gallery.PlaybackCleanup, _mediaSidebar.PlaybackCleanup, HoverPlaybackCleanup);
     }
 
     private HashSet<string> _selectedResults = new(StringComparer.Ordinal);
@@ -47,12 +47,16 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         _resultViewer?.Close();
         BooruResultViewerWindow viewer = new(_model.Search, target, _selectedResults, () => Render(force: true),
             openPost: (url, shown) => OpenActions.Start(() => OpenLinkAsync(url, shown), "booru.viewer.openPost"),
-            sampleSettings: ReadGallerySampleSettings);
+            sampleSettings: ReadGallerySampleSettings, playbackOptions: ReadPlaybackOptions,
+            videoDecoding: PlaybackGate?.VideoDecoding);
         if ((_viewerBounds ??= RestoreViewerBounds?.Invoke()) is { } bounds) viewer.RestoreNormalBounds(owner, bounds);
         _resultViewer = viewer;
         _gallery.SuspendSamples(true);
-        viewer.Closed += (_, _) =>
+        _mediaSidebar.SuspendPlayback(true);
+        DismissTileHoverPreview();
+        viewer.Closed += (_, _) => OpenActions.Start(async () =>
         {
+            await viewer.Cleanup;
             if (!ReferenceEquals(_resultViewer, viewer)) return;
             _resultViewer = null;
             if (viewer.NormalBounds is { } saved && _viewerBounds != saved)
@@ -61,19 +65,21 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
                 SaveViewerBounds?.Invoke(saved);
             }
             if (_closed) return;
-            // The cursor follows the post the popup ended on; the inline gallery (when shown) moves there too.
+            // Keep the popup's last cursor only when its originating page is still current.
             BooruSearchView current = _model.Search.View;
-            if (SearchTabs.ActiveId != tab || current.ResultRevision != target.Revision
-                || !current.VisibleRows.Any(row => row.Post.Identity == viewer.CurrentPost))
+            bool samePage = SearchTabs.ActiveId == tab && current.ResultRevision == target.Revision
+                && current.VisibleRows.Any(row => row.Post.Identity == viewer.CurrentPost);
+            if (samePage)
             {
-                _gallery.SuspendSamples(false);
-                return;
+                SetCursor(viewer.CurrentPostId);
+                if (_resultView == BooruResultView.Gallery) ShowInGallery(current);
+                else RenderMediaSidebar(current);
             }
-            SetCursor(viewer.CurrentPostId);
-            if (_resultView == BooruResultView.Gallery) ShowInGallery(current);
             _gallery.SuspendSamples(false);
-            if (_attached && IsEffectivelyVisible && IsSearchItem(_tabs.SelectedItem)) FocusHit(viewer.CurrentPostId);
-        };
+            _mediaSidebar.SuspendPlayback(false);
+            if (samePage && _attached && IsEffectivelyVisible && IsSearchItem(_tabs.SelectedItem))
+                FocusHit(viewer.CurrentPostId);
+        }, "booru.viewer.return");
         viewer.Show(owner);
         return true;
     }

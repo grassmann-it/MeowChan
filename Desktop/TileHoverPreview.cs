@@ -28,6 +28,9 @@ internal sealed class TileHoverPreview
     private Canvas? _canvas;
     private Border? _frame;
     private Image? _image;
+    private Panel? _picture;
+    private Action<Panel>? _showMotion;
+    private Action? _stopMotion;
     private MediaHoverInput? _input;
     private OverlayLayer? _layer;
     private Control? _anchor;
@@ -58,12 +61,15 @@ internal sealed class TileHoverPreview
         Configure(enabled);
     }
 
-    internal void Track(Control anchor, PointerEventArgs pointer, Func<Bitmap?> readThumbnail, Func<bool>? allowsPreview = null)
+    internal void Track(Control anchor, PointerEventArgs pointer, Func<Bitmap?> readThumbnail, Func<bool>? allowsPreview = null,
+        Action<Panel>? showMotion = null, Action? stopMotion = null)
     {
         if (!Enabled || _keyboard || ReferenceEquals(_anchor, anchor) || pointer.Pointer.Type != PointerType.Mouse
             || pointer.Pointer.Captured != null || !anchor.IsPointerOver || !TransientHover.WindowUsable(anchor)) return;
         Clear();
-        if (readThumbnail() is null) return;
+        if (readThumbnail() is null && showMotion is null) return;
+        _showMotion = showMotion;
+        _stopMotion = stopMotion;
         Begin(anchor, readThumbnail, allowsPreview);
         if (_delay == null)
         {
@@ -99,7 +105,7 @@ internal sealed class TileHoverPreview
         anchor.PointerExited += OnAnchorExited;
         TransientHover.Replace(this, anchor, over => { if (!over) Clear(); },
             extraPointer: () => IsShowing && _input!.PointerOverOrTransferring,
-            allowsPreview: () => allowsPreview?.Invoke() != false && _readThumbnail?.Invoke() != null,
+            allowsPreview: () => allowsPreview?.Invoke() != false && (_showMotion != null || _readThumbnail?.Invoke() != null),
             keyboard: _keyboard, interactivePreview: _frame);
     }
 
@@ -118,6 +124,10 @@ internal sealed class TileHoverPreview
             anchor.SizeChanged -= OnSizeChanged;
             anchor.PointerExited -= OnAnchorExited;
         }
+        Action? stopMotion = _stopMotion;
+        _showMotion = null;
+        _stopMotion = null;
+        stopMotion?.Invoke();
         _anchor = null;
         _readThumbnail = null;
         _keyboard = false;
@@ -156,9 +166,10 @@ internal sealed class TileHoverPreview
                 return;
             }
         }
+        Bitmap? bitmap = _readThumbnail?.Invoke();
         if (anchor.TranslatePoint(default, layer) is not { } origin
-            || _readThumbnail?.Invoke() is not { } bitmap
-            || Placement(new Rect(origin, anchor.Bounds.Size), layer.Bounds.Size, bitmap.Size, _maximumEdge) is not { } area)
+            || (bitmap is null && _showMotion is null)
+            || Placement(new Rect(origin, anchor.Bounds.Size), layer.Bounds.Size, bitmap?.Size ?? anchor.Bounds.Size, _maximumEdge) is not { } area)
         {
             Clear();
             return;
@@ -174,15 +185,17 @@ internal sealed class TileHoverPreview
         layer.Children.Add(_canvas);
         _layer = layer;
         layer.SizeChanged += OnSizeChanged;
+        _showMotion?.Invoke(_picture!);
     }
 
     private void EnsureOverlay()
     {
         if (_canvas != null) return;
         _image = new Image { Stretch = Stretch.Uniform };
+        _picture = new Panel { Children = { _image } };
         _frame = new Border
         {
-            Padding = new Thickness(FramePadding), BorderThickness = new Thickness(FrameBorderThickness), Child = _image,
+            Padding = new Thickness(FramePadding), BorderThickness = new Thickness(FrameBorderThickness), Child = _picture,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge"),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
@@ -190,6 +203,11 @@ internal sealed class TileHoverPreview
         _canvas = new Canvas { Name = "TileHoverPreviewOverlay", Children = { _frame } };
         AutomationProperties.SetAccessibilityView(_canvas, AccessibilityView.Raw);
         _input = new MediaHoverInput(_frame, () => _readThumbnail?.Invoke() != null ? _anchor : null, Clear);
+    }
+
+    internal void SetMotionVisible(bool visible)
+    {
+        if (_image is { } image) image.IsVisible = !visible;
     }
 
     internal static Rect? Placement(Rect anchor, Size window, Size picture) => Placement(anchor, window, picture, MaximumEdge);

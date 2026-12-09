@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Archive;
 
@@ -300,6 +301,12 @@ internal sealed partial class GalleryViewer
 
     private void OnViewPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_booruPlayback && !_dragging && sender is Control viewport && e.InitialPressMouseButton == MouseButton.Left
+            && !ItemActivation.IsOwnedByInteractivePart(e.Source, viewport) && TryToggleBooruPlayback())
+        {
+            e.Handled = true;
+            return;
+        }
         if (!_dragging) return;
         _dragging = false;
         if (sender is Control root && ReferenceEquals(e.Pointer.Captured, root))

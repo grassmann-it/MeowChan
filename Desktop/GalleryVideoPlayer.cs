@@ -59,7 +59,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private Window? _transportWindow;
     private readonly bool _hoverPreview;
     private readonly long _hoverMaximumPixels;
-    private bool UsesSoftwareVideo => _hoverPreview || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
+    private readonly bool _forceSoftwareVideo;
+    private bool UsesSoftwareVideo => _forceSoftwareVideo || _hoverPreview || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
     private readonly VideoOperationGate _operations = new();
     private long _claimGeneration;
     internal Func<Task>? ReleaseInlineHost { get; set; }
@@ -507,8 +508,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 
     internal GalleryVideoPlayer() : this(hoverMaximumPixels: 0) { }
 
-    internal GalleryVideoPlayer(long hoverMaximumPixels)
+    internal GalleryVideoPlayer(long hoverMaximumPixels, bool forceSoftwareVideo = false)
     {
+        _forceSoftwareVideo = forceSoftwareVideo;
         _hoverMaximumPixels = hoverMaximumPixels;
         _hoverPreview = hoverMaximumPixels > 0;
         _lifetime = new VideoPlaybackLifetime(CleanupAsync, ReleaseEngineAsync);

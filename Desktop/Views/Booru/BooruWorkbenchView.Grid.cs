@@ -531,11 +531,10 @@ internal sealed partial class BooruWorkbenchView
             && _resultPreviews.TryGetValue(post.Identity, out ResultPreview? current) && ReferenceEquals(picturePreview, current)
             && current.Row is { Preview: BooruPreviewState.Ready } bound && PreviewTreatment(bound.Post) == BooruPreviewTreatment.Show
                 ? current.Image.Source as Bitmap : null;
-        preview.PointerMoved += (_, pointer) =>
+        preview.PointerMoved += (_, pointer) => TrackResultTileHover(preview, pointer, picturePreview, result, readThumbnail);
+        preview.PointerExited += (_, _) =>
         {
-            if (_tileHoverPreview.Enabled && picturePreview.Presentation.Treatment == BooruPreviewTreatment.Show
-                && picturePreview.Image.Source is Bitmap)
-                _tileHoverPreview.Track(preview, pointer, readThumbnail);
+            if (ReferenceEquals(_hoverAnchor, preview)) ClearTilePlayback();
         };
 
         Panel badges = new() { IsHitTestVisible = false };

@@ -30,6 +30,11 @@ public partial class Config
         BooruViewerPlacement = FormattableString.Invariant(
             $"{bounds.Size.Width:R} {bounds.Size.Height:R} {bounds.Position.X} {bounds.Position.Y}");
 
+    public int BooruVideoAutoplayMaxMiB { get; set; } = BooruVideoAutoplayMaxMiBDefault;
+    internal const int BooruVideoAutoplayMaxMiBDefault = ReaderHoverVideoMaxFileMiBDefault;
+    internal const int BooruVideoAutoplayMaxMiBMinimum = ReaderHoverVideoMaxFileMiBMinimum;
+    internal const int BooruVideoAutoplayMaxMiBMaximum = ReaderHoverVideoMaxFileMiBMaximum;
+
     public int BooruGalleryMaximumPixels { get; set; } = BooruGalleryMaximumPixelsDefault;
     internal const int BooruGalleryMaximumPixelsDefault = 40_000_000;
     internal const int BooruGalleryMaximumPixelsMinimum = 1_000_000;

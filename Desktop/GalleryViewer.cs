@@ -404,14 +404,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
 
     private readonly bool _externalChrome;
+    private readonly bool _booruPlayback;
+    internal Func<Task>? RetireExternalPlayback { get; set; }
+    internal event Action? ExternalPlaybackFailed;
     private readonly string _shortcutContext;
 
     internal GalleryViewer() : this(externalChrome: false) { }
 
     // Preview hosts can supply their own actions and context while reusing the image surface.
-    internal GalleryViewer(bool externalChrome, string shortcutContext = "gallery")
+    internal GalleryViewer(bool externalChrome, string shortcutContext = "gallery", bool booruPlayback = false)
     {
         _externalChrome = externalChrome;
+        _booruPlayback = booruPlayback;
         _shortcutContext = shortcutContext;
         _ = new VideoPlaybackHost(this, OnPlaybackHostVisibilityChanged);
         // The "where am I" line goes through the work-view gate (ApplyChrome), which needs its id from the first frame.
@@ -543,6 +547,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeCompactTools();
         InitializePlaybackControls(toolbar, _focusTools);
         InitializeGifControls(_focusTools);
+        if (_booruPlayback)
+        {
+            _focusTools.Children.Remove(_gifPlayPause);
+            _gifPlayPause.HorizontalAlignment = HorizontalAlignment.Center;
+            _gifPlayPause.VerticalAlignment = VerticalAlignment.Bottom;
+            _gifPlayPause.ZIndex = 1;
+            _viewport.Children.Add(_gifPlayPause);
+        }
         _focusTools.Bind(IsVisibleProperty, _gifPlayPause.GetObservable(IsVisibleProperty));
         _focusTools.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
         _readPosts.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
@@ -1419,7 +1431,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void UseNativeVideoOverlay(bool active)
     {
         if (_terminalRetirement) return;
-        active &= OperatingSystem.IsWindows() && !_nativeOverlayUnsupported;
+        active &= !_booruPlayback && OperatingSystem.IsWindows() && !_nativeOverlayUnsupported;
         if (!active) UnbindNativeShortcutWindow();
         if (_nativeOverlayActive == active) return;
         Grid next = active ? _nativeVideoOverlay : _visualRoot;
@@ -1494,6 +1506,50 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     internal Task ShowAsync(GalleryEntry entry, CancellationToken cancellationToken)
         => ShowMediaAsync(entry, cancellationToken);
+
+    internal bool IsBooruPlaybackReady => !_mediaFailed && (_video?.InspectPlaybackLifecycle().PlaybackGeneration != null
+        || _gif?.Evidence.FrameCount > 1);
+
+    internal bool TryToggleBooruPlayback()
+    {
+        if (!_booruPlayback || !IsBooruPlaybackReady) return false;
+        if (_gif is not null) OpenActions.Start(ToggleGifPlaybackAsync, "booru.viewer.gif");
+        else if (_video is { } video) OpenActions.Start(video.TogglePlaybackAsync, "booru.viewer.video");
+        return true;
+    }
+
+    private void OnExternalPlaybackFailed() => ExternalPlaybackFailed?.Invoke();
+
+    internal void ConcealBooruPlayback()
+    {
+        _gif?.SetActive(false);
+        _gifPlayPause.IsVisible = _image.IsVisible = false;
+        if (_video is { } video)
+        {
+            video.IsVisible = false;
+            _ = video.StopAsync();
+        }
+    }
+
+    internal async Task ReleaseBooruPlaybackAsync()
+    {
+        ++_request;
+        CancelLoads();
+        UnbindVideoPlaybackSignals();
+        _entry = _videoDiagnosticEntry = null;
+        _sessionCancellation = default;
+        _videoSuspended = false;
+        await RetireGifAsync();
+        if (_video is { } player)
+        {
+            player.ReleaseInlineHost = null;
+            player.PlaybackFailed -= OnExternalPlaybackFailed;
+            await player.DisposeAsync();
+            _viewport.Children.Remove(player);
+            _video = null;
+        }
+        ClearBitmaps();
+    }
 
     internal static bool CanPanDecodedImage(SavedMediaKind? kind, GalleryImageInfo? info) =>
         info != null && kind is SavedMediaKind.Image or SavedMediaKind.Unknown;
@@ -1674,7 +1730,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             }
             if (_video == null)
             {
-                _video = new GalleryVideoPlayer { VideoDecoding = VideoDecoding ?? new() };
+                _video = new GalleryVideoPlayer(0, forceSoftwareVideo: _booruPlayback) { VideoDecoding = VideoDecoding ?? new() };
+                if (_booruPlayback)
+                {
+                    _video.ReleaseInlineHost = RetireExternalPlayback;
+                    _video.PlaybackFailed += OnExternalPlaybackFailed;
+                }
                 _video.AttachedToVisualTree += (_, _) =>
                 {
                     if (_videoSuspended) OnPlaybackHostVisibilityChanged(true);

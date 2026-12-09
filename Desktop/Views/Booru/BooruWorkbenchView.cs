@@ -2280,6 +2280,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DismissResultViewer();
         _gallery.Dispose();
         DisposeMediaSidebar();
+        DismissTileHoverPreview();
+        _hoverPlayback?.Slot.Dispose();
         Interlocked.Increment(ref _linkActionRevision);
         _clock.Stop();
         _clock.Tick -= OnClockTick;

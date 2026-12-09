@@ -186,7 +186,8 @@ public partial class MainWindow
                 ReleaseInspectorVideosAsync(),
                 _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
                 _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
-                _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask), out claim);
+                _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask,
+                _booruPage?.View.ReleasePlaybackForGalleryAsync() ?? Task.CompletedTask), out claim);
             return await StartClaimedGalleryAsync(claim, ids, origin, frozenEntries, entryStart, selectThreads,
                 stillRequested, threadPositions, content, stampOmittedEntries, stampScopeTotal, protectWatcherPreviews);
         }
@@ -891,7 +892,7 @@ public partial class MainWindow
         }
         _archivePage?.SetObscuredByGallery(covers);
         _mediaPage?.SetObscuredByGallery(covers);
-        if (covers) _booruPage?.View.DismissTileHoverPreview();
+        _booruPage?.View.RefreshVideoPlaybackSettings();
         if (!covers && _sessionDirtyWhileCovered && !_isClosing)
         {
             _sessionDirtyWhileCovered = false;

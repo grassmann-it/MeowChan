@@ -44,9 +44,10 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
 
     internal GalleryInlineVideoPlayer(Panel area, Control below, Panel transportHost, GalleryEntry entry, ReaderInlineVideoOptions options, bool startMuted,
         string name, Action? openGallery = null, bool viewer = false, VideoScrubPreviewCache? scrubCache = null, string shortcutContext = "reader",
-        VideoDecodingSession? videoDecoding = null, bool fixedFrame = false)
+        VideoDecodingSession? videoDecoding = null, bool fixedFrame = false, bool forceSoftwareVideo = false)
     {
-        Player = new GalleryVideoPlayer { Name = "ReaderInlineVideoPlayer", VideoDecoding = videoDecoding ?? new() };
+        Player = new GalleryVideoPlayer(0, forceSoftwareVideo)
+        { Name = "ReaderInlineVideoPlayer", VideoDecoding = videoDecoding ?? new() };
         Player.ShortcutContext = shortcutContext;
         if (fixedFrame) Player.FitInlineFrame();
         _area = area;

@@ -83,6 +83,9 @@ internal sealed partial class BooruWorkbenchView
             if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
                 && _model.Services.Content is not null) EditContent?.Invoke();
         };
+        _gallery.ConfigurePlayback(_model.Search, ReadPlaybackOptions, () => PlaybackGate?.VideoDecoding,
+            target => CanPlayResults && _resultView == BooruResultView.Gallery
+                && _gallery.CurrentPostId == target.Post.PostId);
         _gallery.Samples = () => _model.Search.Samples;
         _gallery.SampleSettings = ReadGallerySampleSettings;
         _gallery.IsSelected = postId => _selectedResults.Contains(postId);
