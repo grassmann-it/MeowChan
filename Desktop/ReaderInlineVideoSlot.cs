@@ -199,6 +199,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private (IPointer Pointer, string? Key)? _pointerPlay;
     private bool _current;
     private bool _startsBlocked;
+    private bool _localPreviewExposed = true;
     private bool _showRetiredActivator;
 
     /// <summary>
@@ -379,7 +380,22 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     /// <summary>The row the owner places under the media frame: transport (current video only), error line, live region.</summary>
     internal Control Below => Row;
     internal bool IsLive => _player != null;
-    internal bool IsOffered => !_startsBlocked && _key != null && _controller?.Options.Enabled == true;
+
+    /// <summary>Fence starts and hide the native surface before asynchronously retiring a masked player.</summary>
+    internal void SetLocalPreviewExposure(bool exposed)
+    {
+        if (_localPreviewExposed == exposed) return;
+        _localPreviewExposed = exposed;
+        if (!exposed)
+        {
+            if (_player is { } player) player.Player.IsVisible = false;
+            if (_player is not null || _activation is not null)
+                OpenActions.Start(RetireForHostAsync, "reader.video.preview-masked");
+        }
+        UpdatePresentation();
+    }
+
+    internal bool IsOffered => _localPreviewExposed && !_startsBlocked && _key != null && _controller?.Options.Enabled == true;
     internal bool CanAutoplay => IsOffered && CanPlayHere() && _key != _autoplaySuppressedKey;
     internal bool IsPlaying => _player?.IsPlaying == true;
     internal bool IsSilentPreview => _silentPreview;
@@ -400,7 +416,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             && (!ReaderInlineVideoRules.NativeSurface || viewport.Contains(bounds));
     }
 
-    private bool CanPlayHere() => VideoPlaybackHost.CanPlay(_area) && InViewport()
+    private bool CanPlayHere() => _localPreviewExposed && VideoPlaybackHost.CanPlay(_area) && InViewport()
         && _area.FindAncestorOfType<ReaderMediaSidebar>()?.IsShowingStalePicture != true;
 
     private void RetireOutsideViewport()
@@ -748,9 +764,9 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private void UpdatePresentation()
     {
         bool live = _player != null;
-        _transportHost.IsVisible = !_silentPreview && live && _current;
+        _transportHost.IsVisible = _localPreviewExposed && !_silentPreview && live && _current;
         Activator.IsVisible = !_silentPreview && IsOffered && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
-        Row.IsVisible = !_silentPreview && (_transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text));
+        Row.IsVisible = _localPreviewExposed && !_silentPreview && (_transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text));
         PresentationChanged?.Invoke();
     }
 

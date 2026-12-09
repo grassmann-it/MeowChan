@@ -3425,6 +3425,12 @@ namespace MeowChan
                 BooruTileFit = BooruTileFit,
                 BooruTileInfo = BooruTileInfo,
                 BooruPreviewPrivacy = BooruPreviewPrivacy,
+                LocalMediaPreviewPrivacyEnabled = LocalMediaPreviewPrivacyEnabled,
+                LocalMediaPreviewPrivacyDownloads = LocalMediaPreviewPrivacyDownloads,
+                LocalMediaPreviewPrivacyArchive = LocalMediaPreviewPrivacyArchive,
+                LocalMediaPreviewPrivacyMedia = LocalMediaPreviewPrivacyMedia,
+                LocalMediaPreviewPrivacyTagging = LocalMediaPreviewPrivacyTagging,
+                LocalMediaPreviewPrivacyFilmstrip = LocalMediaPreviewPrivacyFilmstrip,
                 BooruSourceTagsExpanded = BooruSourceTagsExpanded,
                 TaggingPreviewColumn = TaggingPreviewColumn,
                 TaggingPagePanel = TaggingPagePanel,
@@ -3939,6 +3945,12 @@ namespace MeowChan
             BooruTileFit = source.BooruTileFit;
             BooruTileInfo = source.BooruTileInfo;
             BooruPreviewPrivacy = source.BooruPreviewPrivacy;
+            LocalMediaPreviewPrivacyEnabled = source.LocalMediaPreviewPrivacyEnabled;
+            LocalMediaPreviewPrivacyDownloads = source.LocalMediaPreviewPrivacyDownloads;
+            LocalMediaPreviewPrivacyArchive = source.LocalMediaPreviewPrivacyArchive;
+            LocalMediaPreviewPrivacyMedia = source.LocalMediaPreviewPrivacyMedia;
+            LocalMediaPreviewPrivacyTagging = source.LocalMediaPreviewPrivacyTagging;
+            LocalMediaPreviewPrivacyFilmstrip = source.LocalMediaPreviewPrivacyFilmstrip;
             BooruSourceTagsExpanded = source.BooruSourceTagsExpanded;
             TaggingPreviewColumn = source.TaggingPreviewColumn;
             TaggingPagePanel = source.TaggingPagePanel;
@@ -4056,6 +4068,12 @@ namespace MeowChan
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
             PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
+            LocalMediaPreviewPrivacyEnabled = source.LocalMediaPreviewPrivacyEnabled;
+            LocalMediaPreviewPrivacyDownloads = source.LocalMediaPreviewPrivacyDownloads;
+            LocalMediaPreviewPrivacyArchive = source.LocalMediaPreviewPrivacyArchive;
+            LocalMediaPreviewPrivacyMedia = source.LocalMediaPreviewPrivacyMedia;
+            LocalMediaPreviewPrivacyTagging = source.LocalMediaPreviewPrivacyTagging;
+            LocalMediaPreviewPrivacyFilmstrip = source.LocalMediaPreviewPrivacyFilmstrip;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;

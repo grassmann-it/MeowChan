@@ -377,6 +377,12 @@ public partial class SettingsEditor
         yield return Number(ReaderTextlessMediaWidthInput, () => ReaderTextlessMediaWidth, value => ReaderTextlessMediaWidth = value, config => config.ReaderTextlessMediaWidth);
         yield return Flag(ReaderFocusedMediaEnlargeInput, () => ReaderFocusedMediaEnlarge, value => ReaderFocusedMediaEnlarge = value, config => config.ReaderFocusedMediaEnlarge);
         yield return Number(ReaderFocusedMediaScalePercentInput, () => ReaderFocusedMediaScalePercent, value => ReaderFocusedMediaScalePercent = value, config => config.ReaderFocusedMediaScalePercent);
+        yield return Flag(LocalMediaPreviewPrivacyEnabledInput, () => LocalMediaPreviewPrivacyEnabled, value => LocalMediaPreviewPrivacyEnabled = value, config => config.LocalMediaPreviewPrivacyEnabled);
+        yield return Flag(LocalMediaPreviewPrivacyDownloadsInput, () => LocalMediaPreviewPrivacyDownloads, value => LocalMediaPreviewPrivacyDownloads = value, config => config.LocalMediaPreviewPrivacyDownloads);
+        yield return Flag(LocalMediaPreviewPrivacyArchiveInput, () => LocalMediaPreviewPrivacyArchive, value => LocalMediaPreviewPrivacyArchive = value, config => config.LocalMediaPreviewPrivacyArchive);
+        yield return Flag(LocalMediaPreviewPrivacyMediaInput, () => LocalMediaPreviewPrivacyMedia, value => LocalMediaPreviewPrivacyMedia = value, config => config.LocalMediaPreviewPrivacyMedia);
+        yield return Flag(LocalMediaPreviewPrivacyTaggingInput, () => LocalMediaPreviewPrivacyTagging, value => LocalMediaPreviewPrivacyTagging = value, config => config.LocalMediaPreviewPrivacyTagging);
+        yield return Flag(LocalMediaPreviewPrivacyFilmstripInput, () => LocalMediaPreviewPrivacyFilmstrip, value => LocalMediaPreviewPrivacyFilmstrip = value, config => config.LocalMediaPreviewPrivacyFilmstrip);
         yield return Flag(ReaderHoverEnlargeInput, () => ReaderHoverEnlarge, value => ReaderHoverEnlarge = value, config => config.ReaderHoverEnlarge);
         yield return Number(ReaderHoverEnlargeSizeInput, () => ReaderHoverEnlargeSize, value => ReaderHoverEnlargeSize = value, config => config.ReaderHoverEnlargeSize);
         yield return Number(ReaderHoverEnlargeDelayMsInput, () => ReaderHoverEnlargeDelayMs, value => ReaderHoverEnlargeDelayMs = value, config => config.ReaderHoverEnlargeDelayMs);

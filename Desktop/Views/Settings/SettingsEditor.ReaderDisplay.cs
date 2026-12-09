@@ -523,6 +523,7 @@ public partial class SettingsEditor
         ReaderTextlessLargeImages = config.ReaderTextlessLargeImages;
         ReaderFocusedMediaEnlarge = config.ReaderFocusedMediaEnlarge;
         ReaderHoverEnlarge = config.ReaderHoverEnlarge;
+        LoadLocalMediaPreviewPrivacyDraft(config);
         ReaderHoverVideoAutoplay = config.ReaderHoverVideoAutoplay;
         RefreshReaderHoverVideoMode(config.ReaderHoverVideoIntervalMode);
         ReaderHoverVideoDelayMs = config.ReaderHoverVideoDelayMs;
@@ -599,6 +600,7 @@ public partial class SettingsEditor
         candidate.ReaderTextlessLargeImages = ReaderTextlessLargeImages;
         candidate.ReaderFocusedMediaEnlarge = ReaderFocusedMediaEnlarge;
         candidate.ReaderHoverEnlarge = ReaderHoverEnlarge;
+        ApplyLocalMediaPreviewPrivacyDraft(candidate);
         candidate.ReaderHoverVideoAutoplay = ReaderHoverVideoAutoplay;
         candidate.ReaderHoverVideoIntervalMode = SelectedReaderHoverVideoIntervalMode?.Value ?? _config.ReaderHoverVideoIntervalMode;
         candidate.ReaderHoverVideoDelayMs = GetInteger(ReaderHoverVideoDelayMs, ReaderHoverVideoDelayMsLabel,
@@ -921,6 +923,13 @@ public partial class SettingsEditor
         nameof(ReaderTextlessLargeImagesLabel), nameof(ReaderTextlessLargeImagesHint),
         nameof(ReaderFocusedMediaEnlargeLabel), nameof(ReaderFocusedMediaEnlargeHint),
         nameof(ReaderHoverEnlargeLabel), nameof(ReaderHoverEnlargeHint),
+        nameof(LocalMediaPreviewPrivacyEnabledLabel),
+        nameof(LocalMediaPreviewPrivacyDownloadsLabel),
+        nameof(LocalMediaPreviewPrivacyArchiveLabel),
+        nameof(LocalMediaPreviewPrivacyMediaLabel),
+        nameof(LocalMediaPreviewPrivacyTaggingLabel),
+        nameof(LocalMediaPreviewPrivacyFilmstripLabel),
+        nameof(LocalMediaPreviewPrivacyHint), nameof(LocalMediaPreviewPrivacyAreasLabel),
         nameof(ReaderHoverVideoAutoplayLabel), nameof(ReaderHoverVideoAutoplayHint),
         nameof(ReaderHoverVideoIntervalModeLabel), nameof(ReaderHoverVideoIntervalModeHint),
         nameof(ReaderHoverVideoDelayMsLabel), nameof(ReaderHoverVideoDelayMsHint), nameof(ReaderHoverVideoDelayMsHelp),

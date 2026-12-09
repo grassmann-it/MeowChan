@@ -4,6 +4,15 @@ internal static class ReaderSettingsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("settings.mediaPrivacy.enabled", "Blur local media previews", "Lokale Medienvorschauen verwischen"),
+        ("settings.mediaPrivacy.hint", "Move the pointer over a preview to reveal it briefly. The open gallery image stays clear.", "Bewege die Maus über eine Vorschau, um sie kurz aufzudecken. Das geöffnete Galeriebild bleibt scharf."),
+        ("settings.mediaPrivacy.areas", "Protected areas", "Geschützte Bereiche"),
+        ("mediaPrivacy.session", "Blur local previews for this session", "Lokale Vorschauen in dieser Sitzung verwischen"),
+        ("settings.mediaPrivacy.downloads", "Downloads dock", "Downloads-Dock"),
+        ("settings.mediaPrivacy.archive", "Archive and reader", "Archiv und Reader"),
+        ("settings.mediaPrivacy.media", "Media page", "Medien-Seite"),
+        ("settings.mediaPrivacy.tagging", "Tagging", "Tagging"),
+        ("settings.mediaPrivacy.filmstrip", "Gallery filmstrip", "Galerie-Filmstreifen"),
         ("settings.reader.mediaSidebarInfo.off", "Off", "Aus"),
         ("settings.reader.mediaSidebarInfo.hint", "Applies to all media sidebars.", "Gilt für alle Medienleisten."),
         ("settings.reader.mediaSidebarInfo", "Media sidebar info", "Infos in der Medienleiste"),
