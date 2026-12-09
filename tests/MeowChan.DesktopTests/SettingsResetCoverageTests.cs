@@ -9,7 +9,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
-using Avalonia.Platform;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -56,20 +55,13 @@ public sealed class SettingsResetCoverageTests : IDisposable
     /// <summary>Builds two editors over <c>new Config()</c>: the one the test moves and an untouched one that shows the defaults.</summary>
     private static void WithEditors(Action<SettingsEditor, SettingsEditor> test) => WithEditors(new Config(), test);
 
-    private static void WithEditors(Config config, Action<SettingsEditor, SettingsEditor> test, bool localTagger = false) => BooruComponentDispatcher.Run(() =>
+    private static void WithEditors(Config config, Action<SettingsEditor, SettingsEditor> test, bool localTagger = false) =>
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
-        using IDisposable scope = AvaloniaLocator.EnterScope();
         using IDisposable? features = localTagger ? DesktopFeatureFlags.OverrideForTests(marketplace: false, localTagger: true) : null;
-        AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
-        TokenApplication.Bind();
-        SettingsEditor editor = new(config);
-        SettingsEditor defaults = new(new Config());
-        try { test(editor, defaults); }
-        finally
-        {
-            editor.Dispose();
-            defaults.Dispose();
-        }
+        using SettingsEditor editor = new(config);
+        using SettingsEditor defaults = new(new Config());
+        test(editor, defaults);
     });
 
     [Fact]
@@ -866,11 +858,14 @@ public sealed class SettingsResetCoverageTests : IDisposable
         Control perfContainer = editor.FindControl<Control>("SettingsDownloadsPerformanceGroup")!;
         Control[] perfInputs = perfContainer.GetLogicalDescendants().OfType<Control>()
             .Where(control => control.Name is { } n && n.EndsWith("Input", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(11, perfInputs.Length);
-        Assert.Contains(perfInputs, input => input.Name == "DownloadAttemptsPerFileInput");
-        Assert.Contains(perfInputs, input => input.Name == "DownloadFirstRetryMinutesInput");
-        Assert.Contains(perfInputs, input => input.Name == "DownloadLaterRetryMinutesInput");
-        Assert.Contains(perfInputs, input => input.Name == "WriterManifestCacheMiBInput");
+        string[] expectedPerformanceInputs =
+        [
+            "BulkRetryConfirmTargetsInput", "CheckInactiveMediaOnlyOnChangeInput", "CompletedMediaVerificationHoursInput",
+            "CompletedMediaVerificationsPerMinuteInput", "DownloadAttemptsPerFileInput", "DownloadFirstRetryMinutesInput",
+            "DownloadLaterRetryMinutesInput", "DownloadNotFoundRetriesInput", "MediaVerificationHistoryLimitInput",
+            "ParallelDownloadsPerSourceInput", "ParallelDownloadsSafetyInput", "WriterManifestCacheMiBInput",
+        ];
+        Assert.Equal(expectedPerformanceInputs, perfInputs.Select(input => input.Name!).Order(StringComparer.Ordinal));
 
         NumericUpDown recheck = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
         NumericUpDown parallel = editor.FindControl<NumericUpDown>("ParallelDownloadsInput")!;

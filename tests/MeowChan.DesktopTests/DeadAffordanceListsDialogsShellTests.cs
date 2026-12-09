@@ -25,15 +25,11 @@ public sealed class DeadAffordanceListsDialogsShellTests : IDisposable
     }
 
     [Fact]
-    public void BothSettingsTheWarningOpensExistOnTheSettingsPageUnderThatName() => BooruComponentDispatcher.Run(() =>
+    public void BothSettingsTheWarningOpensExistOnTheSettingsPageUnderThatName() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
-        SettingsEditor editor = new();
-        try
-        {
-            Assert.True(editor.HasSetting("FavoriteEntryLimit"));
-            Assert.True(editor.HasSetting("FavoriteFileLimitMiB"));
-        }
-        finally { editor.Dispose(); }
+        using SettingsEditor editor = new();
+        Assert.True(editor.HasSetting("FavoriteEntryLimit"));
+        Assert.True(editor.HasSetting("FavoriteFileLimitMiB"));
     });
 
     [Theory]

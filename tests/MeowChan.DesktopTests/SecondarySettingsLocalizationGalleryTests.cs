@@ -1,12 +1,11 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
-// Catalog and CLR-only refresh coverage; no Avalonia window, profile or media access.
+// Catalog and headless Settings refresh coverage.
 [Collection("Localization")]
 public sealed class SecondarySettingsLocalizationGalleryTests : IDisposable
 {
@@ -73,21 +72,17 @@ public sealed class SecondarySettingsLocalizationGalleryTests : IDisposable
     }
 
     [Fact]
-    public void ChoiceRefreshPreservesDraftAndPendingValidationAcrossPreviewLanguagesAndSameCodeReloads()
+    public void ChoiceRefreshPreservesDraftAndPendingValidationAcrossPreviewLanguagesAndSameCodeReloads() =>
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
-        // Bypass InitializeComponent as in SettingsLanguageRefreshStateTests. This
-        // exercises production setters/helper, not actual UI focus or Avalonia bindings.
-        var editor = (SettingsEditor)RuntimeHelpers.GetUninitializedObject(typeof(SettingsEditor));
-        Set(editor, "_config", new Config());
-        Set(editor, "_selectedTheme", new SettingsChoice("Dark", "old"));
-        Set(editor, "_selectedWorkspaceMode", new SettingsChoice("Advanced", "old"));
-        Set(editor, "_selectedReadingFontSize", new SettingsChoice("Large", "old"));
-        Set(editor, "_selectedGalleryPlaybackMode", new SettingsChoice("Slideshow", "old"));
-        Set(editor, "_selectedLanguage", new LanguageInfo("en", "unsaved language choice"));
-        Set(editor, "_gallerySlideshowSeconds", 17m);
+        using var wait = new CancellationTokenSource();
+        using SettingsEditor editor = new(new Config
+        {
+            Theme = "Dark", WorkspaceMode = "Advanced", ReadingFontSize = "Large", GalleryPlaybackMode = "Slideshow", Language = "en"
+        });
+        editor.GallerySlideshowSeconds = 17m;
         Set(editor, "_draftRevision", 37L);
         Set(editor, "_destinationStatus", DownloadDestinationStatus.BelowReserve);
-        using var wait = new CancellationTokenSource();
         Set(editor, "_destinationWait", wait);
         editor.PropertyChanged += (_, e) =>
         {
@@ -102,7 +97,6 @@ public sealed class SecondarySettingsLocalizationGalleryTests : IDisposable
             for (int reload = 0; reload < 2; reload++)
             {
                 if (reload == 1) Texts.Initialize(); // same-code catalog notification
-                RefreshChoiceLabels(editor);
                 Assert.Equal(language, Texts.Language);
                 Assert.Equal(37L, Get<long>(editor, "_draftRevision"));
                 Assert.False(wait.IsCancellationRequested);
@@ -135,11 +129,7 @@ public sealed class SecondarySettingsLocalizationGalleryTests : IDisposable
         Assert.Equal(38L, Get<long>(editor, "_draftRevision"));
         Assert.True(wait.IsCancellationRequested);
         Assert.Null(Get<DownloadDestinationStatus?>(editor, "_destinationStatus"));
-    }
-
-    private static void RefreshChoiceLabels(SettingsEditor editor) =>
-        typeof(SettingsEditor).GetMethod("RefreshChoiceLabels", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(editor, null);
+    });
 
     private static void Set(SettingsEditor editor, string name, object? value) =>
         typeof(SettingsEditor).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(editor, value);
