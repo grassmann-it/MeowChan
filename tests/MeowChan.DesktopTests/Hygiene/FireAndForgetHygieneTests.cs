@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using Avalonia.Controls;
+using MeowChan;
 using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests.Hygiene;
@@ -95,6 +97,74 @@ public sealed class FireAndForgetHygieneTests
             Assert.Contains(expected, slot);
         Assert.DoesNotContain("_ = ExecuteAsync(", slot);
         Assert.DoesNotContain("_ = ToggleAsync(", slot);
+    }
+
+    [Fact]
+    public void TheNineObservedUiFilesHaveNoRemainingDiscardedTasks()
+    {
+        Dictionary<(string, string), int> now = Scan().ToDictionary(f => (f.Rule, f.Key), f => f.Count);
+        foreach (string file in new[]
+        {
+            "Desktop/ArchiveAttachmentView.cs",
+            "Desktop/Controls/PostBookmarkPopover.cs",
+            "Desktop/DesktopSessionHost.StartupPreview.cs",
+            "Desktop/GalleryViewer.Metadata.cs",
+            "Desktop/GalleryViewer.TagPanel.cs",
+            "Desktop/Shell/MainWindow.ArchiveIndex.cs",
+            "Desktop/Shell/MainWindow.Notifications.cs",
+            "Desktop/Views/Archive/ArchivePage.ArchiveIndex.cs",
+            "Desktop/Views/Rules/RulesPage.axaml.cs",
+        })
+            Assert.DoesNotContain((HygieneScanner.DiscardedTask, file), now.Keys);
+    }
+
+    [Fact]
+    public async Task OverflowToastActionFailureAndCancellationAreObservedAndDismissOnce()
+    {
+        int closes = 0;
+        TaskCompletionSource<bool> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FeedbackToastContent failing = new("Title", "Message", null, _ => closes++, new[]
+        {
+            new FeedbackToastAction("First", () => Task.CompletedTask),
+            new FeedbackToastAction("Second", () => Task.CompletedTask),
+            new FeedbackToastAction("Overflow", async () => { await release.Task; throw new InvalidOperationException("overflow action failed"); })
+        });
+        Button overflow = Assert.IsType<Button>(failing.MoreActionsButton);
+        MenuItem item = Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(overflow.Flyout).Items));
+        item.Command!.Execute(null);
+        Assert.True(failing.ActionInProgress);
+        Assert.False(overflow.IsEnabled);
+        Assert.All(failing.ActionButtons, button => Assert.False(button.IsEnabled));
+        release.SetResult(true);
+        await failing.RunActionAsync(2);
+        Assert.False(failing.ActionInProgress);
+        Assert.Equal(1, closes);
+
+        int canceledCloses = 0;
+        FeedbackToastContent canceled = new("Title", "Message", null, _ => canceledCloses++, new[]
+        {
+            new FeedbackToastAction("Cancel", () => Task.FromCanceled(new CancellationToken(true)))
+        });
+        canceled.ActionButton!.Command!.Execute(null);
+        await canceled.RunActionAsync(0);
+        Assert.False(canceled.ActionInProgress);
+        Assert.Equal(1, canceledCloses);
+    }
+
+    [Fact]
+    public async Task ObservedActionReportsRealFailureOnceAndIgnoresExpectedCancellation()
+    {
+        List<(string Operation, Exception Error)> reported = new();
+        bool Recover(Exception error, string operation) { reported.Add((operation, error)); return true; }
+
+        await OpenActions.StartObserved(async () => { await Task.Yield(); throw new InvalidOperationException("ui action failed"); },
+            "rules.filters.refresh", Recover);
+        await OpenActions.StartObserved(() => Task.FromCanceled(new CancellationToken(true)),
+            "startup.warmstart-flush", Recover);
+
+        (string operation, Exception error) = Assert.Single(reported);
+        Assert.Equal("rules.filters.refresh", operation);
+        Assert.IsType<InvalidOperationException>(error);
     }
 
     // ---- the scanner itself ----

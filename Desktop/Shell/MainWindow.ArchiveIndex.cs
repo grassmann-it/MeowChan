@@ -48,7 +48,8 @@ public partial class MainWindow
     private void OnArchiveIndexCatalogReadable() => Dispatcher.UIThread.Post(() =>
     {
         StartArchiveIndex();
-        if (_selectedPage == WorkspacePage.Archive && !ShellHiddenNow) _ = WarmArchiveIndexForListAsync();
+        if (_selectedPage == WorkspacePage.Archive && !ShellHiddenNow)
+            OpenActions.Start(WarmArchiveIndexForListAsync, "archive.index.warm");
     }, DispatcherPriority.Background);
 
     private Task<ArchiveReader> OpenReadableArchiveIndexReaderAsync(CancellationToken token) =>

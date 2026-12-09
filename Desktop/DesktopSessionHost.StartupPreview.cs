@@ -154,8 +154,16 @@ internal sealed partial class DesktopSessionHost
 
     internal void FlushDownloadsWarmstart()
     {
-        if (CanRememberDownloadsWarmstart && _downloadsWarmstartStore is { } store)
-            _ = store.Writer.FlushAsync(CancellationToken.None);
+        WarmstartStore store;
+        CancellationToken token;
+        lock (_lifecycle)
+        {
+            if (_disposed || _state != DesktopSessionState.Ready || !Config.SaveUrlsOnExit
+                || _downloadsWarmstartStore is not { } current) return;
+            store = current;
+            token = _startupCancellation.Token;
+        }
+        OpenActions.Start(() => store.Writer.FlushAsync(token), "startup.warmstart-flush");
     }
 
     private void OfferDownloadsWarmstart(DesktopSessionProjection projection)

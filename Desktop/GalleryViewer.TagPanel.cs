@@ -234,7 +234,7 @@ internal sealed partial class GalleryViewer
         surface.ResetWriteContext(controller.WriteToken);
         UncoupleTaggingPanel(surface, keepUndo: true);
         BindTaggingUndo(controller);
-        _markedDecisionsRead.Cancel();
+        CancelMarkedDecisionsRead();
         _filmstrip.SetTaggingViewOpen(false);
         _sidePanel.Segment = GallerySidePanelSegment.Post;
         _contextDirty = true;
@@ -254,7 +254,7 @@ internal sealed partial class GalleryViewer
         bool wasOpen = _tagPanelOpen;
         bool keepUndo = _tagging != null && !_terminalRetirement;
         _tagPanelOpen = false;
-        _markedDecisionsRead.Cancel();
+        CancelMarkedDecisionsRead();
         ReleaseGalleryStampBar();
         _filmstrip.SetTaggingViewOpen(false);
         QuickTagSurface? surface = _tagSurface;
@@ -489,8 +489,7 @@ internal sealed partial class GalleryViewer
     {
         if (!_tagPanelOpen || _decisionRow is not { } row || _tagController is not { } controller) return;
         if (_detailsPending) return;
-        _markedDecisionsRead.Cancel();
-        _markedDecisionsPending = false;
+        CancelMarkedDecisionsRead();
         if (ReadMediaDetails == null)
         {
             if (controller.DecisionView() is { } view) row.Show(view);
@@ -499,13 +498,26 @@ internal sealed partial class GalleryViewer
         else if (controller.Decisions is { } decisions)
         {
             GalleryEntry[] targets = controller.DecisionTargets().ToArray();
+            int generation = ++_markedDecisionsGeneration;
             _markedDecisionsPending = true;
-            _ = _markedDecisionsRead.RunAsync(token => Task.FromResult(decisions.View(targets, token)), view => view.Available,
-                result =>
+            OpenActions.Start(async () =>
+            {
+                try
                 {
-                    _markedDecisionsPending = false;
-                    row.Show(result ?? GalleryDecisionView.Unavailable);
-                }, MediaUnavailableDelayMs, _sessionCancellation);
+                    await _markedDecisionsRead.RunAsync(token => Task.FromResult(decisions.View(targets, token)), view => view.Available,
+                        result =>
+                        {
+                            if (generation != _markedDecisionsGeneration) return;
+                            _markedDecisionsPending = false;
+                            if (_tagPanelOpen && ReferenceEquals(_decisionRow, row) && !_terminalRetirement && !_metadataSuspended)
+                                row.Show(result ?? GalleryDecisionView.Unavailable);
+                        }, MediaUnavailableDelayMs, _sessionCancellation);
+                }
+                finally
+                {
+                    if (generation == _markedDecisionsGeneration) _markedDecisionsPending = false;
+                }
+            }, "gallery.tag-panel.marked-decisions");
         }
     }
 
@@ -538,24 +550,20 @@ internal sealed partial class GalleryViewer
         int mediaRequest = MediaRequestGeneration;
         IQuickTagTarget target = surface.Session.Target;
         CancellationToken token = controller.WriteToken;
-        _ = CompleteAsync();
+        OpenActions.Start(CompleteAsync, "gallery.decision");
 
         async Task CompleteAsync()
         {
-            try
-            {
-                GalleryDecisionStatus status = await run(decisions, controller.DecisionTargets(), token);
-                // A successful write refreshes metadata for this same medium. The refresh can still be
-                // pending here, without invalidating the decision or its confirmation.
-                if (token.IsCancellationRequested || _metadataSuspended || mediaRequest != MediaRequestGeneration
-                    || !ReferenceEquals(surface, _tagSurface) || !ReferenceEquals(target, surface.Session.Target)
-                    || _entry is not { } entry || AllowsMedia?.Invoke(entry) == false) return;
-                bool failed = status.Kind == GalleryDecisionStatusKind.Failed;
-                _decisionRow?.SetError(failed ? status.Text() : null);
-                if (!failed && status.Kind != GalleryDecisionStatusKind.None) surface.Announce(status.Text);
-                RefreshDecisionRow();
-            }
-            catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.decision")) { /* Logged and shown. */ }
+            GalleryDecisionStatus status = await run(decisions, controller.DecisionTargets(), token);
+            // A successful write refreshes metadata for this same medium. The refresh can still be
+            // pending here, without invalidating the decision or its confirmation.
+            if (token.IsCancellationRequested || _metadataSuspended || mediaRequest != MediaRequestGeneration
+                || !ReferenceEquals(surface, _tagSurface) || !ReferenceEquals(target, surface.Session.Target)
+                || _entry is not { } entry || AllowsMedia?.Invoke(entry) == false) return;
+            bool failed = status.Kind == GalleryDecisionStatusKind.Failed;
+            _decisionRow?.SetError(failed ? status.Text() : null);
+            if (!failed && status.Kind != GalleryDecisionStatusKind.None) surface.Announce(status.Text);
+            RefreshDecisionRow();
         }
     }
 

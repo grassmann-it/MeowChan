@@ -570,7 +570,7 @@ internal sealed class FeedbackToastContent : Grid
                     Name = index == 0 ? "FeedbackToastActionButton" : "FeedbackToastActionButton" + (index + 1),
                     FontWeight = Avalonia.Media.FontWeight.SemiBold,
                     Classes = { "toast-action" },
-                    Command = new DelegateCommand(() => _ = RunActionAsync(chosen))
+                    Command = new DelegateCommand(() => OpenActions.Start(() => RunActionAsync(chosen), "toast.action"))
                 };
                 AutomationProperties.SetAutomationId(button, button.Name);
                 if (_actions[index].Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
@@ -583,122 +583,7 @@ internal sealed class FeedbackToastContent : Grid
                 for (int index = buttons.Count; index < _actions.Count; index++)
                 {
                     int chosen = index;
-                    overflow.Items.Add(new MenuItem { Command = new DelegateCommand(() => _ = RunActionAsync(chosen)) });
-                }
-                MoreActionsButton = new Button
-                {
-                    Name = "FeedbackToastMoreActions", Content = WorkspaceIcons.Create(WorkspaceIcons.More),
-                    Flyout = overflow, Classes = { "subtle", WorkspaceIcons.SquareClass }
-                };
-                AutomationProperties.SetAutomationId(MoreActionsButton, MoreActionsButton.Name);
-                row.Children.Add(MoreActionsButton);
-            }
-            SetRow(row, 1);
-            SetColumnSpan(row, 2);
-            Children.Add(row);
-        }
-        ActionButtons = buttons;
-        // The card has no peer of its own; the name lets a reader that enters the toast (dismiss button) hear what it says.
-        AutomationProperties.SetName(this, AccessibleName(title, message));
-        LocalizeActionLabels();
-        Children.Insert(0, new ScrollViewer
-        {
-            Content = text, [!MaxHeightProperty] = new DynamicResourceExtension("Workspace.Size.ToastTextHeight"),
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
-        });
-        DismissButton = new Button
-        {
-            Name = "FeedbackToastDismissButton", Content = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.Close),
-            VerticalAlignment = VerticalAlignment.Top, Focusable = true,
-            Command = new DelegateCommand(() => dismiss(this))
-        };
-        DismissButton.Classes.Add("subtle");
-        DismissButton.Classes.Add(MeowChan.Desktop.Controls.WorkspaceIcons.SquareClass);
-        LocalizeDismissButton();
-        SetColumn(DismissButton, 1);
-        Children.Add(DismissButton);
-        AttachedToVisualTree += (_, _) =>
-        {
-            // Install owns the menu until the toast detaches, including expiry and eviction.
-            if (copyText != null && dismissAll != null)
-                ContextMenuHost.Install(this, () => NotificationMenu.Compose(Title,
-                    () => _ = copyText(string.IsNullOrEmpty(_body.SelectedText) ? Message : _body.SelectedText), () => dismiss(this), dismissAll));
-            _attached = true;
-            Texts.Changed += OnLanguageChanged;
-            LocalizeDismissButton();
-        };
-        DetachedFromVisualTree += (_, _) => { _attached = false; Texts.Changed -= OnLanguageChanged; };
-    }
-
-    /// <summary>Runs one toast action, once for the whole toast; the toast closes afterwards, whether it worked or not.</summary>
-    internal Task RunActionAsync(int index = 0) => _retired ? Task.CompletedTask : _actionRun ??= RunActionCoreAsync(index);
-
-    internal void Retire()
-    {
-        _retired = true;
-        MoreActionsButton?.Flyout?.Hide();
-    }
-
-    private async Task RunActionCoreAsync(int index)
-    {
-        if (index < 0 || index >= _actions.Count) return;
-        foreach (Button button in ActionButtons) button.IsEnabled = false;
-        if (MoreActionsButton != null) MoreActionsButton.IsEnabled = false;
-        try { await _actions[index].Invoke(); }
-        catch (Exception exception) { Serilog.Log.Warning(exception, "A toast action failed."); }
-        finally { _dismiss(this); }
-    }
-
-    internal static AutomationLiveSetting LiveSettingFor(SessionFeedback? entry) =>
-        entry?.Category == FeedbackCategory.Error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite;
-
-    internal static string AccessibleName(string title, string message) =>
-        string.IsNullOrWhiteSpace(title) ? message : string.IsNullOrWhiteSpace(message) ? title : title.TrimEnd('.', ' ') + ". " + message;
-
-    internal void RefreshText()
-    {
-        if (_getText != null)
-        {
-            var (title, message) = _getText();
-            _title.Text = title;
-            _title.IsVisible = !string.IsNullOrWhiteSpace(title);
-            _body.Text = message;
-            AutomationProperties.SetName(this, AccessibleName(title, message));
-        }
-        LocalizeActionLabels();
-    }
-
-    private void LocalizeActionLabels()
-    {
-        for (int index = 0; index < ActionButtons.Count; index++)
-        {
-            string label = _actions[index].GetLabel();
-            ActionButtons[index].Content = label;
-            AutomationProperties.SetName(ActionButtons[index], label);
-        }
-        if (MoreActionsButton?.Flyout is MenuFlyout overflow)
-            for (int index = 0; index < overflow.Items.Count; index++)
-                ((MenuItem)overflow.Items[index]!).Header = _actions[ActionButtons.Count + index].GetLabel();
-    }
-
-    private void LocalizeDismissButton()
-    {
-        AutomationProperties.SetName(DismissButton, Texts.T("feedback.dismiss"));
-        ToolTip.SetTip(DismissButton, Texts.T("feedback.dismiss"));
-        if (MoreActionsButton != null)
-        {
-            AutomationProperties.SetName(MoreActionsButton, Texts.T("toast.moreActions"));
-            ToolTip.SetTip(MoreActionsButton, Texts.T("toast.moreActions"));
-        }
-    }
-
-    private void OnLanguageChanged(object? sender, EventArgs e)
-    {
-        if (!Dispatcher.UIThread.CheckAccess())
-        {
-            Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e));
-            return;
-        }
-        if (_attached) LocalizeDismissButton();
-    }
-}
+                    overflow.Items.Add(new MenuItem
+                    {
+                        Command = new DelegateCommand(() => OpenActions.Start(() => RunActionAsync(chosen), "toast.action"))
+                    });

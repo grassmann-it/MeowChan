@@ -181,7 +181,7 @@ public sealed class ArchiveAttachmentView : UserControl
                 GetValue(HoverEnlargeProperty)?.Leave(this);
                 CancelPendingLoad();
             }
-            else if (_visible) _ = LoadAsync();
+            else if (_visible) OpenActions.Start(LoadAsync, "reader.preview.resume");
         }
         if (change.Property == IsVisibleProperty && change.NewValue is false) SetViewportVisible(false);
         if (change.Property == ThreadListPreviewSizeProperty && DataContext is ArchiveAttachmentRow { Compact: true })
@@ -331,7 +331,7 @@ public sealed class ArchiveAttachmentView : UserControl
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
         ApplyFrameLimits(row, row?.LargePreview == true);
         _slot.InvalidateMeasure();
-        if (WantsEnlarged) _ = EnlargeAsync();
+        if (WantsEnlarged) OpenActions.Start(EnlargeAsync, "reader.preview.enlarge");
         else DropEnlarged();
     }
 
@@ -363,7 +363,7 @@ public sealed class ArchiveAttachmentView : UserControl
             case ReaderMediaClickRules.Outcome.PlayInPost:
                 GetValue(HoverEnlargeProperty)?.Leave(this);
                 ReaderInlineVideoSlot slot = EnsureInlineVideo();
-                _ = slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync();
+                OpenActions.Start(() => slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync(), "reader.video.activate");
                 return;
             case ReaderMediaClickRules.Outcome.ExpandInPost:
                 SetExpanded(!_expanded);
@@ -378,7 +378,7 @@ public sealed class ArchiveAttachmentView : UserControl
     internal void ToggleInlineVideoByKey()
     {
         GetValue(HoverEnlargeProperty)?.Leave(this);
-        if (InlineVideoForKeys() is { } slot) _ = slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync();
+        if (InlineVideoForKeys() is { } slot) OpenActions.Start(() => slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync(), "reader.video.key");
     }
 
     // The focused card's picture is decoded again at its larger size, only for this card and only when the ordinary decode is smaller.
@@ -416,7 +416,7 @@ public sealed class ArchiveAttachmentView : UserControl
             _image.Source = bitmap;
             if (previous != null) ReleaseShown(previous);
         }
-        catch (Exception)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
             enlarging.Cancel();
             if (pending != null) await DisposeLateAsync(pending);
@@ -489,7 +489,7 @@ public sealed class ArchiveAttachmentView : UserControl
         {
             if (!_visible || GetLoadingSuspended(this) || DataContext is not ArchiveAttachmentRow row) return;
             row.RetryMediaRead?.Invoke();
-            _ = LoadAsync();
+            OpenActions.Start(LoadAsync, "reader.preview.retry");
         };
         _slot.Children.Add(_button); _slot.Children.Add(status); _slot.Children.Add(_badges); _slot.Children.Add(_edge);
         _slot.SizeChanged += (_, e) =>
@@ -600,7 +600,7 @@ public sealed class ArchiveAttachmentView : UserControl
             MeowChan.Desktop.Commands.ShortcutService.Changed -= UpdateLabel;
         };
         this.DetachedFromVisualTree += UnsubscribeLayout;
-        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); _autoplay?.Stop(); _ = _inlineVideo?.ReleaseAsync(); };
+        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); _autoplay?.Stop(); if (_inlineVideo is { } slot) OpenActions.Start(slot.ReleaseAsync, "reader.video.detach"); };
     }
 
     // The file name beside the thumbnail: a click is the thumbnail's click (ActivateMedium), a double click its double click. Pointer only: the thumbnail
@@ -661,7 +661,7 @@ public sealed class ArchiveAttachmentView : UserControl
         Reset();
         UpdateLabel();
         RefreshInlineVideo();
-        if (_visible) _ = LoadAsync();
+        if (_visible) OpenActions.Start(LoadAsync, "reader.preview.version");
     }
 
     private void OnDisplayIntegrityChanged()
@@ -745,7 +745,7 @@ public sealed class ArchiveAttachmentView : UserControl
         _autoplay?.Stop();
         if (GetValue(ReaderPostLayout.FocusedProperty) && _visible && InlineVideoOffered && _inlineVideo?.IsLive != true
             && GetValue(InlineVideoProperty) is { AutoplayInPosts: true })
-            _ = EnsureInlineVideo().AutoplayAsync(muted: true);
+            OpenActions.Start(() => EnsureInlineVideo().AutoplayAsync(muted: true), "reader.video.autoplay");
     }
 
     private bool IsFirstVideoOfPost() =>
@@ -866,7 +866,7 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         if (_visible == visible) return;
         _visible = visible;
-        if (visible) { UpdateLabel(); _ = LoadAsync(); }
+        if (visible) { UpdateLabel(); OpenActions.Start(LoadAsync, "reader.preview.load"); }
         else
         {
             Reset();
@@ -879,7 +879,7 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         Reset();
         UpdateLabel();
-        if (_visible) _ = LoadAsync();
+        if (_visible) OpenActions.Start(LoadAsync, "reader.preview.scale");
     }
 
     private async Task LoadAsync()
@@ -936,7 +936,7 @@ public sealed class ArchiveAttachmentView : UserControl
             _bitmap = bitmap;
             _image.Source = bitmap;
             _image.IsVisible = bitmap != null;
-            if (bitmap != null && WantsEnlarged) _ = EnlargeAsync();
+            if (bitmap != null && WantsEnlarged) OpenActions.Start(EnlargeAsync, "reader.preview.enlarge");
             bool video = !row.IsPreviewOnly && MeowChan.Gallery.SavedMediaTypes.Classify(row.Shown.OriginalFileName ?? string.Empty)
                 == MeowChan.Gallery.SavedMediaKind.Video;
             _status.IsVisible = bitmap == null && !(video && row.IsDifferentSavedVersion && InlineVideoOffered);
@@ -948,7 +948,7 @@ public sealed class ArchiveAttachmentView : UserControl
             PerformanceDiagnostics.Record("gallery.thumbnail", "canceled", loadId);
             if (pending != null) await DisposeLateAsync(pending);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             loading.Cancel();
             if (request == _request && _visible)

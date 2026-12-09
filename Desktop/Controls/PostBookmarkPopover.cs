@@ -94,16 +94,12 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
             if (e.Key != Key.Tab && !ReferenceEquals(e, _compositionKey)) e.Handled = true;
         }, RoutingStrategies.Bubble);
         Note.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) Refresh(); };
-        _save.Click += async (_, _) => await SaveAsync();
-        _retry.Click += async (_, _) => await ReloadAsync();
-        _remove.Click += async (_, _) =>
-        {
-            if (CanWrite && _exists && await AskAsync(Question.Remove) && CanWrite)
-                await WriteAsync(token => _owner.RemovePostBookmarkAsync(_key, _revision!.Value, token));
-        };
+        _save.Click += (_, _) => OpenActions.Start(SaveAsync, "bookmarks.popover.save");
+        _retry.Click += (_, _) => OpenActions.Start(ReloadAsync, "bookmarks.popover.reload");
+        _remove.Click += (_, _) => OpenActions.Start(RemoveAsync, "bookmarks.popover.remove");
         _keep.Click += (_, _) => Answer(false);
         _accept.Click += (_, _) => Answer(true);
-        _close.Click += async (_, _) => await RequestCloseAsync();
+        _close.Click += (_, _) => OpenActions.Start(RequestCloseAsync, "bookmarks.popover.close");
 
         _flyout = QuickTagPopover.CreateFlyout(e => ReferenceEquals(e, _compositionKey));
         _flyout.Popup.ShouldUseOverlayLayer = true;
@@ -112,7 +108,7 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
         {
             if (_closed || (!_writing && _answer == null && !Dirty)) return;
             e.Cancel = true;
-            if (_answer == null) _ = RequestCloseAsync();
+            if (_answer == null) OpenActions.Start(RequestCloseAsync, "bookmarks.popover.close");
         };
         _flyout.Closed += (_, _) => Dispose();
         _anchor.DetachedFromVisualTree += OnAnchorDetached;
@@ -185,7 +181,7 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = true;
-            _ = RequestCloseAsync();
+            OpenActions.Start(RequestCloseAsync, "bookmarks.popover.close");
         }
         else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Shift
             && _answer == null && Note.IsKeyboardFocusWithin && !Note.IsReadOnly)
@@ -199,7 +195,7 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
                 || (e.KeyModifiers == KeyModifiers.None && Note.IsKeyboardFocusWithin)))
         {
             e.Handled = true;
-            _ = SaveAsync();
+            OpenActions.Start(SaveAsync, "bookmarks.popover.save");
         }
     }
 
@@ -208,9 +204,9 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
         if (_closed || _loading || _writing || _answer != null) return;
         bool retain = Dirty;
         _loading = true;
-        SetStatus(null);
         try
         {
+            SetStatus(null);
             PostBookmarkSnapshot snapshot = await _owner.ReadPostBookmarksAsync(_lifetime.Token);
             if (_closed) return;
             PostBookmark? entry = snapshot.Bookmarks.FirstOrDefault(bookmark => bookmark.Key == _key);
@@ -221,6 +217,7 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
             if (!retain) Note.Text = _original;
             SetStatus(_orphanDraft ? "bookmarks.removedDraft" : null);
         }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             if (!_closed) SetStatus("bookmarks.failed", error.Message);
@@ -244,16 +241,23 @@ internal sealed class PostBookmarkPopover : Border, IDisposable
             : Task.CompletedTask;
     }
 
+    private async Task RemoveAsync()
+    {
+        if (CanWrite && _exists && await AskAsync(Question.Remove) && CanWrite)
+            await WriteAsync(token => _owner.RemovePostBookmarkAsync(_key, _revision!.Value, token));
+    }
+
     private async Task WriteAsync(Func<CancellationToken, Task<PostBookmarkSnapshot>> write)
     {
         _writing = true;
-        Refresh();
         try
         {
+            Refresh();
             await write(_lifetime.Token);
             _committed = true;
             Dispose();
         }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
         catch (PostBookmarkConflictException)
         {
             if (!_closed) SetStatus("bookmarks.conflict");
