@@ -211,6 +211,7 @@ internal sealed class MediaConflictsDialog : Window
         _reclaim.IsEnabled = !_busy;
         Title = Texts.T("transfer.conflicts.title");
         _close.Content = Texts.T("action.close");
+        _close.IsEnabled = !_busy;
         _more.Content = Texts.T("transfer.conflicts.more", _loaded.Count, _total);
         _more.IsVisible = _loaded.Count < _total;
         _more.IsEnabled = !_busy;
