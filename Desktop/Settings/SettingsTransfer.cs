@@ -659,6 +659,7 @@ public static class SettingsTransfer
             BooruActiveTabPreviewKiB = source.BooruActiveTabPreviewKiB,
             BooruOtherTabPreviewKiB = source.BooruOtherTabPreviewKiB,
             BooruGallerySampleMiB = source.BooruGallerySampleMiB,
+            BooruVideoAutoplayMaxMiB = source.BooruVideoAutoplayMaxMiB,
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB,
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB,
             BooruGalleryMaximumPixels = source.BooruGalleryMaximumPixels,

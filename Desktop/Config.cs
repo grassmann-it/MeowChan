@@ -1646,6 +1646,7 @@ namespace MeowChan
             SqliteWalCheckpointMiB = Math.Clamp(SqliteWalCheckpointMiB, SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             NormalizeBooruTabs();
+            BooruVideoAutoplayMaxMiB = Math.Clamp(BooruVideoAutoplayMaxMiB, BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
             ClampVideoStepLimits();
@@ -3166,6 +3167,7 @@ namespace MeowChan
                 BooruActiveTabPreviewKiB = BooruActiveTabPreviewKiB,
                 BooruOtherTabPreviewKiB = BooruOtherTabPreviewKiB,
                 BooruGallerySampleMiB = BooruGallerySampleMiB,
+                BooruVideoAutoplayMaxMiB = BooruVideoAutoplayMaxMiB,
                 BooruGalleryCacheMiB = BooruGalleryCacheMiB,
                 BooruPreviewCacheMiB = BooruPreviewCacheMiB,
                 BooruGalleryMaximumPixels = BooruGalleryMaximumPixels,

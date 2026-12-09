@@ -62,6 +62,8 @@ public partial class Config
 
     private void ValidateBooruGalleryLimits()
     {
+        if (BooruVideoAutoplayMaxMiB is < BooruVideoAutoplayMaxMiBMinimum or > BooruVideoAutoplayMaxMiBMaximum)
+            throw new ArgumentOutOfRangeException(nameof(BooruVideoAutoplayMaxMiB));
         if (BooruGalleryDockHeight is < BooruGalleryDockHeightMinimum or > BooruGalleryDockHeightMaximum)
             throw new ArgumentOutOfRangeException(nameof(BooruGalleryDockHeight),
                 $"Supported range is {BooruGalleryDockHeightMinimum} to {BooruGalleryDockHeightMaximum}.");
@@ -77,6 +79,7 @@ public partial class Config
 
     private void CopyBooruGalleryLimitsFrom(Config source)
     {
+        BooruVideoAutoplayMaxMiB = source.BooruVideoAutoplayMaxMiB;
         BooruGalleryDockHeight = source.BooruGalleryDockHeight;
         BooruGalleryDockOpen = source.BooruGalleryDockOpen;
         BooruGalleryDockView = source.BooruGalleryDockView;

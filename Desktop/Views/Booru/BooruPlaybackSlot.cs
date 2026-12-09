@@ -71,6 +71,7 @@ internal sealed class BooruPlaybackSlot : IDisposable
     private BooruResultTarget? _target;
     private bool _exposed, _attempted, _manual, _disposed, _visible;
     private long? _length;
+    private long _attemptedLimit;
     private BooruPlaybackStatus _status;
     private Run? _run;
     private Task _cleanup = Task.CompletedTask;
@@ -143,6 +144,13 @@ internal sealed class BooruPlaybackSlot : IDisposable
             UpdateButton();
             return;
         }
+        if (_run is null && !_manual && _status == BooruPlaybackStatus.OverLimit
+            && _options().AutoplayBytes != _attemptedLimit)
+        {
+            _attempted = false;
+            _status = BooruPlaybackStatus.Unavailable;
+            _length = null;
+        }
         if (!_attempted && !_motionReduced()) Start(manual: false);
         UpdateButton();
     }
@@ -155,6 +163,7 @@ internal sealed class BooruPlaybackSlot : IDisposable
         Run run = _run = new();
         BooruResultTarget target = _target!;
         BooruPlaybackOptions options = _options();
+        _attemptedLimit = options.AutoplayBytes;
         run.Completion = OpenActions.StartObserved(() => RunAsync(run, target, options, manual), "booru.playback");
         UpdateButton();
     }

@@ -114,7 +114,7 @@ internal static class FilterSurfaceCatalog
         ("settings.fullscreenHeaderHideDelayHint", "Keeps the header visible after the pointer leaves it, in fullscreen and Media focus mode. Default {0} ms, range {1}–{2} ms.",
             "Hält die Kopfleiste im Vollbild und im Medien-Fokusmodus sichtbar, nachdem der Zeiger sie verlassen hat. Standard {0} ms, Bereich {1}–{2} ms."),
         ("settings.tileHoverPreview", "Enlarge Media and Booru tiles on hover", "Medien- und Booru-Kacheln beim Überfahren vergrößern"),
-        ("settings.tileHoverPreviewHint", "Rest the pointer on a picture to enlarge the available still preview. Off by default.", "Halte den Mauszeiger kurz über ein Bild, um das verfügbare Standbild zu vergrößern. Standardmäßig aus."),
+        ("settings.tileHoverPreviewHint", "Rest the pointer on a tile to enlarge its preview. Booru videos can play when hover video is also enabled. Off by default.", "Halte den Mauszeiger kurz über eine Kachel, um die Vorschau zu vergrößern. Booru-Videos können abspielen, wenn auch die Videowiedergabe beim Überfahren aktiv ist. Standardmäßig aus."),
         // M5: the two states of the tag mode switch (the sentences are tags.filter.matchAll / matchAny); the section labels reuse the field texts.
         ("media.filter.match.all", "all", "alle"),
         ("media.filter.match.any", "any", "einer"),
