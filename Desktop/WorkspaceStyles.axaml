@@ -867,8 +867,8 @@
                     <SolidColorBrush x:Key="Workspace.ChipSurface">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipFill">#E1E0DC</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipHoverFill">#D3D1CD</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.QuietChipFill">#C1BEBA</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.QuietChipHoverFill">#BCB9B4</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.QuietChipFill">#C0BEBB</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.QuietChipHoverFill">#BCBAB7</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipSelectedFill">#EDDECA</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipForeground">#1D1C1A</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ChipMutedForeground">#5C5A55</SolidColorBrush>
@@ -3652,6 +3652,9 @@
         <Setter Property="StrokeThickness" Value="0" /><Setter Property="IsDashed" Value="False" />
         <Setter Property="MinHeight" Value="22" /><Setter Property="Padding" Value="8,0" />
     </Style>
+    <Style Selector=":is(TopLevel).high-contrast controls|ChipOutline.chip-source.chip-quiet">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
+    </Style>
     <Style Selector="controls|ChipOutline.chip-source.chip-quiet TextBlock.chip-label">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
     </Style>
@@ -3731,6 +3734,9 @@
     <Style Selector="Button.chip-source-button:pointerover controls|ChipOutline.chip-source"><Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" /></Style>
     <Style Selector="Button.chip-source-button:pointerover controls|ChipOutline.chip-source.chip-quiet">
         <Setter Property="Background" Value="{DynamicResource Workspace.QuietChipHoverFill}" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Button.chip-source-button:pointerover controls|ChipOutline.chip-source.chip-quiet">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" />
     </Style>
     <Style Selector="Button.chip-source-button:pressed controls|ChipOutline.chip-source">
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
@@ -4088,7 +4094,7 @@
     </Style>
     <Style Selector="Border.dialog-drop-zone">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Card}" />
     </Style>
     <Style Selector="Border.dialog-drop-zone:not(.has-roots)">
         <Setter Property="MinHeight" Value="160" />
@@ -4097,7 +4103,8 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
     </Style>
     <Style Selector="Rectangle.dialog-drop-outline, Rectangle.dialog-drop-tint">
-        <Setter Property="RadiusX" Value="6" /><Setter Property="RadiusY" Value="6" />
+        <Setter Property="RadiusX" Value="{ReflectionBinding $parent[Border].CornerRadius.TopLeft}" />
+        <Setter Property="RadiusY" Value="{ReflectionBinding $parent[Border].CornerRadius.TopLeft}" />
     </Style>
     <Style Selector="Rectangle.dialog-drop-outline">
         <Setter Property="Stroke" Value="{DynamicResource Workspace.Border}" /><Setter Property="StrokeThickness" Value="1" />

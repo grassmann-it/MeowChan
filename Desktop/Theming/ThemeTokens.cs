@@ -42,7 +42,9 @@ internal enum ThemeTokenVariation
     OnCaptionClose,
     MediaBarScrim,
     // Light-only thumb hover happens to equal Muted text; it is not a text role.
-    ScrollBarHover
+    ScrollBarHover,
+    QuietChipFill,
+    QuietChipHoverFill
 }
 
 /// <summary>
@@ -391,6 +393,8 @@ internal static class ThemeTokens
             ["Workspace.Status.Neutral.Background"] = ThemeTokenVariation.ChipFill,
             ["Workspace.LoadingPlaceholder"] = ThemeTokenVariation.ChipFill,
             ["Workspace.ChipHoverFill"] = ThemeTokenVariation.ChipHoverFill,
+            ["Workspace.QuietChipFill"] = ThemeTokenVariation.QuietChipFill,
+            ["Workspace.QuietChipHoverFill"] = ThemeTokenVariation.QuietChipHoverFill,
             ["Workspace.TagCategory.Artist.ChipBackground"] = ThemeTokenVariation.TagChipArtistBackground,
             ["Workspace.TagCategory.Copyright.ChipBackground"] = ThemeTokenVariation.TagChipCopyrightBackground,
             ["Workspace.TagCategory.Character.ChipBackground"] = ThemeTokenVariation.TagChipCharacterBackground,

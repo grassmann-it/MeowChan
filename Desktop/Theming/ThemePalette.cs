@@ -90,6 +90,11 @@ internal sealed class ThemePalette
         new(variation, ["Workspace.Panel", "Workspace.Text"], seed => ChipFill(seed, amount),
             "Panel mixed toward Text for a subtle readable chip fill");
 
+    private static ThemeVariationRule DarkQuietChipFillRule(ThemeTokenVariation variation, double amount) =>
+        new(variation, ["Workspace.Panel", "Workspace.Muted"],
+            seed => Mix(seed("Workspace.Muted"), seed("Workspace.Panel"), amount),
+            "Panel mixed toward Muted for a quiet source chip");
+
     private static ThemeVariationRule TagChipRule(ThemeTokenVariation variation, string categorySeed, string baseSurfaceSeed, double amount) =>
         new(variation, [categorySeed, baseSurfaceSeed], seed => Mix(seed(categorySeed), seed(baseSurfaceSeed), amount),
             $"{categorySeed} mixed into {baseSurfaceSeed} for a WCAG-AA tag chip surface");
@@ -106,6 +111,8 @@ internal sealed class ThemePalette
         SegmentPressedRule,
         ChipFillRule(ThemeTokenVariation.ChipFill, DarkChipFillMix),
         ChipFillRule(ThemeTokenVariation.ChipHoverFill, DarkChipHoverMix),
+        DarkQuietChipFillRule(ThemeTokenVariation.QuietChipFill, 0.365),
+        DarkQuietChipFillRule(ThemeTokenVariation.QuietChipHoverFill, 0.455),
         TagChipRule(ThemeTokenVariation.TagChipArtistBackground, "Workspace.TagCategory.Artist", "Workspace.Panel", DarkTagChipMix),
         TagChipRule(ThemeTokenVariation.TagChipCopyrightBackground, "Workspace.TagCategory.Copyright", "Workspace.Panel", DarkTagChipMix),
         TagChipRule(ThemeTokenVariation.TagChipCharacterBackground, "Workspace.TagCategory.Character", "Workspace.Panel", DarkTagChipMix),
@@ -149,6 +156,8 @@ internal sealed class ThemePalette
         SegmentPressedRule,
         ChipFillRule(ThemeTokenVariation.ChipFill, LightChipFillMix),
         ChipFillRule(ThemeTokenVariation.ChipHoverFill, LightChipHoverMix),
+        ChipFillRule(ThemeTokenVariation.QuietChipFill, 0.22),
+        ChipFillRule(ThemeTokenVariation.QuietChipHoverFill, 0.24),
         TagChipRule(ThemeTokenVariation.TagChipArtistBackground, "Workspace.TagCategory.Artist", "Workspace.Card", LightTagChipMix),
         TagChipRule(ThemeTokenVariation.TagChipCopyrightBackground, "Workspace.TagCategory.Copyright", "Workspace.Card", LightTagChipMix),
         TagChipRule(ThemeTokenVariation.TagChipCharacterBackground, "Workspace.TagCategory.Character", "Workspace.Card", LightTagChipMix),
