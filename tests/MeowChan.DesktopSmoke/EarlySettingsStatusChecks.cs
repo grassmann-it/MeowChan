@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -102,6 +103,7 @@ internal static class EarlySettingsStatusChecks
         Task? startup = null;
         Exception? failure = null;
         StartupPreviewBarrier readable = new();
+        using StartupPreviewNoNetwork transport = new();
         try
         {
             Config seed = new()
@@ -117,7 +119,8 @@ internal static class EarlySettingsStatusChecks
             };
             seed.SaveConfig(profile);
 
-            host = new(profile, Array.Empty<IImageBoard>());
+            // The account category requires a PluginSession. Supplying providers bypasses it.
+            host = new(profile, pluginTransportFactory: () => new HttpClient(transport, disposeHandler: false));
             host.AfterCatalogReadableForTests = readable.HoldAsync;
             shell = new(host);
             shell.Show(owner);
@@ -128,8 +131,8 @@ internal static class EarlySettingsStatusChecks
             await Program.WaitUntilAsync(() => settingsButton.IsEnabled
                 && shell.StartupVerificationControl is { IsVisible: true, Current.Phase: StartupVerificationPhase.Plugins },
                 () => "Settings navigation or the catalog-readable verification phase did not become active during Starting.");
-            Require(host.State == DesktopSessionState.Starting && host.CatalogReadable,
-                "Expected held Starting state after CatalogReadable.");
+            Require(host.State == DesktopSessionState.Starting && host.CatalogReadable && !host.PluginsReady,
+                "Expected held Starting state after CatalogReadable and before PluginsReady.");
 
             StartupVerificationIndicator indicator = shell.StartupVerificationControl!;
             Require(indicator.Current.Phase == StartupVerificationPhase.Plugins && !indicator.Current.IsError,
@@ -157,13 +160,22 @@ internal static class EarlySettingsStatusChecks
             Require(!themeColors.IsEnabled && !mascotLight.IsEnabled,
                 "Immediate-commit Theme/Mascot actions must stay disabled during Starting.");
 
-            // Dynamic service loading placeholder for Booru accounts while plugins are still pending.
+            // The account category stays visible and localizes the loading state while plugins are pending.
             editor.SelectCategory("settings.booru-accounts");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            TextBlock? booruLoading = editor.FindControl<ContentControl>("BooruAccountsHost")!.Content as TextBlock;
-            Require(booruLoading != null && booruLoading.Name == "BooruAccountsLoadingStatus"
-                && booruLoading.Text == SettingsStatusEarlyCatalog.T("settings.early.booruAccountsLoading"),
-                "Booru accounts category must show a localized loading placeholder while plugins are pending.");
+            ContentControl booruHost = editor.FindControl<ContentControl>("BooruAccountsHost")!;
+            const string booruLoadingKey = "settings.early.booruAccountsLoading";
+            string englishBooruLoading = SettingsStatusEarlyCatalog.T(booruLoadingKey);
+            Require(booruHost.Content is TextBlock { Name: "BooruAccountsLoadingStatus", IsEffectivelyVisible: true } englishLoading
+                && englishLoading.Text == englishBooruLoading,
+                "Booru accounts category must show the English loading placeholder while plugins are pending.");
+
+            Texts.SetLanguage("de");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(booruHost.Content is TextBlock { Name: "BooruAccountsLoadingStatus", IsEffectivelyVisible: true } germanLoading
+                && germanLoading.Text == SettingsStatusEarlyCatalog.T(booruLoadingKey)
+                && germanLoading.Text != englishBooruLoading,
+                "The visible Booru accounts loading placeholder must switch to German while plugins are pending.");
 
             // Edit a draft value during Starting and verify EN + DE search without stall/reset.
             editor.SelectCategory("settings.downloads");
@@ -179,8 +191,6 @@ internal static class EarlySettingsStatusChecks
             ListBox searchList = editor.GetLogicalDescendants().OfType<ListBox>()
                 .First(list => list.Name == "SettingsSearchResults");
 
-            Texts.SetLanguage("de");
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             searchBox.Text = "bandwidth";
             searchBox.FlushQuery();
             Require(searchPanel.IsVisible && searchList.ItemCount > 0, "English query in German UI did not find settings during Starting.");
@@ -223,6 +233,11 @@ internal static class EarlySettingsStatusChecks
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => !editor.IsBusy && Config.LoadConfig(profile).MaxParallelDownloads == 5,
                 () => "Saving the early Settings draft after Ready did not persist MaxParallelDownloads=5.");
+
+            editor.SelectCategory("settings.booru-accounts");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(booruHost.Content is BooruAccountsPanel { IsEffectivelyVisible: true },
+                "Booru accounts category must show the account panel when plugins are ready.");
         }
         catch (Exception error)
         {
