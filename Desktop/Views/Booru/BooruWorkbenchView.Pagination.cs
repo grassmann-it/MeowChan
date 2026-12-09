@@ -192,7 +192,7 @@ internal sealed partial class BooruWorkbenchView
         string? blocked = _model.Search.IsPaused ? BooruText.SearchStatus(view, paused: true)
             : loadable == 0 ? Texts.T("booru.selection.downloadNone") : null;
         menu.Item("booru.selection.download", Texts.Count("booru.selection.download", loadable),
-            () => OpenActions.Start(() => DownloadSelectedOriginalsAsync(target), "booru.selection.download"),
+            () => OpenActions.Start(() => DownloadSelectedOriginalsAsync(target), "booru.selection.download-originals"),
             availableWhen: () => Current() && !_model.Search.IsPaused && SelectedRows(target.View).Any(CanLoadSelected),
             reason: blocked, icon: "download-cloud");
         int hidden = marked.Count(row => !view.VisibleRows.Any(visible => ReferenceEquals(visible.Post, row.Post)));

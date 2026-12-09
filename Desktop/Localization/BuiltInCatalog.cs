@@ -453,7 +453,7 @@ internal static class BuiltInCatalog
         ("command.details.size.larger", "Enlarge details", "Details vergrößern"),
         ("command.details.size.smaller", "Shrink details", "Details verkleinern"),
         ("command.details.size.full", "Show details at full height", "Details in voller Höhe anzeigen"),
-        ("detail.dock.posts", "{0} posts", "{0} Posts"),
+        ("detail.dock.posts", "Posts: {0}", "Anzahl der Posts: {0}"),
         ("detail.knownHint", "Known media can change as new posts arrive. 100% does not end watching.", "Neue Posts können weitere Medien enthalten. 100 % beendet die Beobachtung nicht."),
         ("detail.removeHint", "Removing a watch keeps downloaded files.", "Entfernen behält heruntergeladene Dateien."),
         ("detail.boardRemoveHint", "Removing a board keeps its admitted threads and downloaded files.", "Board entfernen behält aufgenommene Threads und Dateien."),

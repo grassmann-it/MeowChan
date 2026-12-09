@@ -4,7 +4,7 @@ internal static class DownloadsEarlyCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
-        ("downloads.early.scope", "Searching {0} loaded entries. Full search follows.", "Suche in {0} geladenen Einträgen. Die vollständige Suche folgt."),
+        ("downloads.early.scope", "Searching loaded entries ({0}). Full search follows.", "Suche in den geladenen Einträgen ({0}). Die vollständige Suche folgt."),
         ("downloads.early.snapshotStatus", "Status as of {0}. Verification in progress.", "Stand vom {0}. Wird abgeglichen."),
         ("downloads.early.gone", "The selected entry is no longer available.", "Der ausgewählte Eintrag ist nicht mehr verfügbar."),
         ("downloads.early.awaiting", "Available when downloads are ready.", "Verfügbar, sobald die Downloads bereit sind."),
