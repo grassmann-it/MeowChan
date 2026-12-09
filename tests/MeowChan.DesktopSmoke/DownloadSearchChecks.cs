@@ -423,6 +423,10 @@ internal static class DownloadSearchChecks
                 Require(label.TryFindResource("Workspace.Layout.Space.IconText", label.ActualThemeVariant, out object? token)
                     && token is double gap && label.Spacing >= gap,
                     $"The icon and label in {control.Name} are only {label.Spacing} DIP apart.");
+            if (control is Button { Content: IconLabel face } && face.Label.IsEffectivelyVisible)
+                Require(face.TryFindResource("Workspace.Layout.Space.IconText", face.ActualThemeVariant, out object? faceToken)
+                    && faceToken is double faceGap && face.LabelGap >= faceGap,
+                    $"The icon and label in {control.Name} are only {face.LabelGap} DIP apart.");
         }
     }
 

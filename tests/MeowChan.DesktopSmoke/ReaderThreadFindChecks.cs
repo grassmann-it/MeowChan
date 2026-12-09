@@ -465,9 +465,14 @@ internal static class ReaderThreadFindChecks
                 query.RaiseEvent(e); // source belongs to this page's own bar only
                 Require(e.Handled, "Own-bar routed key was not handled: " + key);
             }
-            void Status(int selected, int total) => Require(C<TextBlock>("ReaderFindPosition").IsEffectivelyVisible
-                && C<TextBlock>("ReaderFindPosition").Text == $"{selected} / {total}",
-                "Actual localized position differs.");
+            void Status(int selected, int total)
+            {
+                TextBlock position = C<TextBlock>("ReaderFindPosition");
+                string expected = total == 0 ? Texts.T("readerFind.noHits")
+                    : selected.ToString(Texts.Culture) + " / " + total.ToString(Texts.Culture);
+                Require(position.IsEffectivelyVisible && position.Text == expected,
+                    $"Reader find position '{position.Text}' differs from '{expected}'.");
+            }
             void CheckHit(int selected, int position)
             {
                 Status(selected, 2);

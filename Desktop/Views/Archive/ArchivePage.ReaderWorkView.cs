@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -60,7 +61,10 @@ public partial class ArchivePage
         ReaderSidebarToggles.ShowLabels = false;
         foreach (Control segment in ReaderSidebarToggles.Children) segment.PropertyChanged += (_, e) =>
         {
-            if (ActionToolBar.IsActionSizeProperty(e.Property)) ReaderToolbar.InvalidateActionMetrics();
+            // These fixed-width switches change color on check. Keep the action measurements
+            // during that state change so a dock resize uses the same widths in both directions.
+            if (e.Property != ToggleButton.IsCheckedProperty && ActionToolBar.IsActionSizeProperty(e.Property))
+                ReaderToolbar.InvalidateActionMetrics();
         };
         ReaderToolbar.FitToArrangedWidth = true;
         ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);

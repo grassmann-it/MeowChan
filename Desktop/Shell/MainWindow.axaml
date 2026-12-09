@@ -372,15 +372,19 @@
                                                     </StackPanel>
                                                 </Flyout>
                                             </Button.Flyout>
-                                            <StackPanel x:Name="DownloadFilterButtonContent" Orientation="Horizontal"
-                                                        Spacing="{DynamicResource Workspace.Layout.Space.IconText}" HorizontalAlignment="Center"
-                                                        VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
+                                            <controls:IconLabel x:Name="DownloadFilterButtonContent"
+                                                                LabelGap="{DynamicResource Workspace.Layout.Space.IconText}"
+                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                AutomationProperties.AccessibilityView="Raw">
+                                                <Viewbox IsHitTestVisible="False" />
                                                 <TextBlock x:Name="DownloadFilterButtonLabel" VerticalAlignment="Center" />
-                                                <Border x:Name="DownloadFilterBadge" Classes="chip-badge chip-compact" IsVisible="False" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="DownloadFilterBadgeText" Classes="chip-label tnum" VerticalAlignment="Center" />
-                                                </Border>
-                                                <controls:IconGlyph Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" VerticalAlignment="Center" />
-                                            </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}">
+                                                    <Border x:Name="DownloadFilterBadge" Classes="chip-badge chip-compact" IsVisible="False" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="DownloadFilterBadgeText" Classes="chip-label tnum" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <controls:IconGlyph Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </controls:IconLabel>
                                         </Button>
                                         <Button x:Name="CopyListUrlsButton" AutomationProperties.AutomationId="CopyListUrlsButton"
                                                 desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.copy-urls"

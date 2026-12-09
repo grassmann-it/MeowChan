@@ -786,23 +786,23 @@ internal static class ReaderNavigationOverlayChecks
         Button history = page.FindControl<Button>("ArchiveHistoryBack")!;
         string expected = CommandCatalog.Label("reader.history-back");
         bool historyInMore = overflowed.Contains(history.Name);
-        // Narrow readers keep history behind More; its label and command semantics move with it.
+        // History uses an icon on the bar and retains its full action label under More.
         TextBlock? label = history.GetVisualDescendants().OfType<TextBlock>()
-            .FirstOrDefault(text => (historyInMore || text.IsEffectivelyVisible) && text.Text == expected);
-        Require(history.IsVisible && history.IsEffectivelyEnabled && label != null
-            && (historyInMore ? overflowHost!.Children.Contains(history)
-                : history.IsEffectivelyVisible && label.Bounds.Width > 0 && label.DesiredSize.Width <= label.Bounds.Width + 1
-                    && Contains(Bounds(history, window), Bounds(label, window)))
+            .FirstOrDefault(text => text.Text == expected);
+        Require(history.IsVisible && history.IsEffectivelyEnabled
+            && (historyInMore ? label != null && overflowHost!.Children.Contains(history)
+                : history.Content is IconLabel face && face.IconSlot.IsEffectivelyVisible
+                    && face.IconSlot.Bounds.Width > 0 && Contains(Bounds(history, window), Bounds(face.IconSlot, window)))
             && AutomationProperties.GetName(history) == expected
             && ToolTip.GetTip(history) as string == CommandBindings.Tooltip("reader.history-back"),
-            "Reader history lacks its visible, unclipped localized label or accessible command semantics.");
+            "Reader history lacks its visible icon or overflow label, or its accessible command name.");
         Console.WriteLine("SMOKE reader navigation toolbar: " + System.Text.Json.JsonSerializer.Serialize(new
         {
             mode = window.SessionHost.Config.WorkspaceMode, language = Texts.Language,
             theme = Application.Current!.RequestedThemeVariant?.ToString(), client = window.ClientSize.ToString(),
             scale = window.RenderScaling, bounds = area.ToString(), overflow = overflowed,
             buttons = buttons.Select(item => new { name = item.Button.Name, bounds = item.Box.ToString() }).ToArray(),
-            historyLabel = label!.Text, historyInMore
+            historyLabel = label?.Text, historyInMore
         }));
     }
 

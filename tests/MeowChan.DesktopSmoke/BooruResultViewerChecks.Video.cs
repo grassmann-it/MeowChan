@@ -115,7 +115,9 @@ internal static partial class BooruResultViewerChecks
         async Task<GalleryVideoPlayer> CheckInlineVideoAsync(DanbooruStubPost post, (int Width, int Height) size, bool withAudio)
         {
             view.SetResultView(BooruResultView.List, save: false);
-            view.SetCursor(post.PostId);
+            await Program.WaitUntilAsync(() => view.GetVisualDescendants().OfType<Border>().Any(card =>
+                card.Name == "BooruResult:" + post.PostId && card.IsEffectivelyVisible && card.Focus()),
+                () => $"The video result {post.PostId} did not take focus.");
             BooruMediaSidebar sidebar = view.MediaSidebarForTests;
             GalleryVideoPlayer details = await FindPlayingVideoAsync(sidebar, withAudio);
             var initial = await details.InspectPlaybackAsync();

@@ -772,7 +772,7 @@ public sealed class InspectorMiniReaderHeaderTests
                 fixture.Layout();
                 return fixture.Find<Border>("InspectorInfoExcerptSection").IsEffectivelyVisible;
             }, "the opening excerpt after refreshing the Downloads snapshot");
-            AssertInfoWidths(fixture);
+            await AssertInfoWidthsAsync(fixture);
 
             var lastCheckOnly = bothChecks with { Snapshot = bothChecks.Snapshot with { NextCheckAtUtc = null } };
             fixture.ShowThreads([lastCheckOnly, failed]);
@@ -877,7 +877,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(link.IsFocused);
     }
 
-    private static void AssertInfoWidths(DownloadWindowFixture fixture)
+    private static async Task AssertInfoWidthsAsync(DownloadWindowFixture fixture)
     {
         MainWindow window = fixture.Window;
         window.PlatformImpl!.Resize(new Size(1820, 980), WindowResizeReason.User);
@@ -908,7 +908,12 @@ public sealed class InspectorMiniReaderHeaderTests
             {
                 if (bottom) inspector.Width = width + chrome;
                 else rightHost.ColumnDefinitions[2].Width = new GridLength(width + chrome);
-                fixture.Layout();
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    fixture.Layout();
+                    return quote.IsEffectivelyVisible && quote.IsArrangeValid
+                        && Math.Abs(quote.Bounds.Width - metrics.Bounds.Width) < 0.5;
+                }, $"the arranged excerpt at {width} DIP ({(bottom ? "bottom" : "right")} dock)");
                 Assert.Equal(width, layout.Bounds.Width, 0);
 
                 Assert.Equal(At(tabs).X, At(metrics).X, 0);

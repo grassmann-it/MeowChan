@@ -37,6 +37,7 @@ public partial class MainWindow
         // A displayed excerpt can retain the scroll content's former width after the dock moves.
         var margins = InspectorInfoContent.Margin;
         InspectorInfoContent.MaxWidth = System.Math.Max(0, width - margins.Left - margins.Right);
+        InspectorInfoExcerptSection.MaxWidth = InspectorInfoContent.MaxWidth;
         bool wide = width >= InspectorInfoWideWidth || _downloadsDetailsAtBottom && InspectorCompactContent;
         InspectorInfoBody.Classes.Set("inspector-info-wide", width >= InspectorInfoMediumWidth);
         ArrangeInspectorInfoMetrics(InspectorThreadInfo, wide);

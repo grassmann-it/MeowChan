@@ -269,13 +269,13 @@ internal static class ArchiveResultsExportChecks
             Button browse = Find<Button>("OriginalExportBrowse");
             Button start = Find<Button>("OriginalExportStart");
             TextBox destination = Find<TextBox>("OriginalExportDestination");
-            TextBlock error = Find<TextBlock>("OriginalExportError");
             TextBlock selection = Find<TextBlock>("OriginalExportScopeFixed");
             CheckBox xmp = dialog.GetVisualDescendants().OfType<CheckBox>()
                 .Single(box => AutomationProperties.GetAutomationId(box) == "OriginalExportDigiKamXmp");
+            xmp.IsChecked = true;
+            dialog.UpdateLayout();
             SettingsNumberInput pairLimit = dialog.GetVisualDescendants().OfType<SettingsNumberInput>()
                 .Single(input => AutomationProperties.GetAutomationId(input) == "OriginalExportSidecarPairLimit");
-            xmp.IsChecked = true;
             pairLimit.Value = 42;
 
             async Task Pick(int attempt, Task<IReadOnlyList<IStorageFolder>> result, string? expectedError, string expectedTarget)
@@ -283,9 +283,16 @@ internal static class ArchiveResultsExportChecks
                 Check(browse.IsEffectivelyEnabled, "Original export did not allow a folder retry.");
                 provider.Result = result;
                 browse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Program.WaitUntilAsync(() => provider.PickerCalls == attempt && browse.IsEnabled);
-                Check(dialog.IsVisible && (expectedError == null ? string.IsNullOrEmpty(error.Text) : error.Text == expectedError)
-                    && destination.Text == expectedTarget && page.LastExportDirectoryPreference == expectedTarget && start.IsEnabled,
+                string? actualError = null;
+                await Program.WaitUntilAsync(() =>
+                {
+                    if (provider.PickerCalls != attempt || !browse.IsEnabled) return false;
+                    actualError = dialog.GetVisualDescendants().OfType<TextBlock>()
+                        .SingleOrDefault(control => control.Name == "OriginalExportError" && control.IsEffectivelyVisible)?.Text;
+                    return expectedError == null ? string.IsNullOrEmpty(actualError) : actualError == expectedError;
+                }, () => $"Original export folder picker {attempt} reported '{actualError}', expected '{expectedError}'.");
+                Check(dialog.IsVisible && destination.Text == expectedTarget
+                    && page.LastExportDirectoryPreference == expectedTarget && start.IsEnabled,
                     "Original export did not preserve or update the destination and its error strip as expected.");
                 Check(selection.Text == Texts.Count("viewer.export.scope", 1, scopeLabel, 1) && xmp.IsChecked == true && pairLimit.Value == 42,
                     "Folder selection changed the frozen export scope or export options.");

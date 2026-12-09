@@ -39,7 +39,7 @@ public partial class MainWindow
         BindShellPopup(DownloadFilterButton, DownloadFilterButton.Flyout);
         RestoreDownloadsMenuFocus(DownloadFilterButton);
         RestoreDownloadsMenuFocus(InspectorMoreActions);
-        DownloadFilterButtonContent.Children.Insert(0, CommandBindings.ButtonIcon("filter", 16, DownloadFilterButtonLabel, byKey: true));
+        DownloadFilterButtonContent.Icon = CommandBindings.ButtonIcon("filter", 16, DownloadFilterButtonLabel, byKey: true);
         DownloadFilterButton.Flyout!.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             // Avalonia applies its standard flyout focus after raising Opened.
