@@ -1,9 +1,33 @@
+using System;
+using System.Globalization;
+using Avalonia.Data.Converters;
+
 namespace MeowChan.Desktop.Localization;
 
 internal static class PerformanceCatalog
 {
+    // Settings binds to LanguageChoices to refresh the hint whenever it rebuilds its localized labels.
+    public static IValueConverter AppearanceHelp { get; } = new AppearanceHelpConverter();
+
+    private sealed class AppearanceHelpConverter : IValueConverter
+    {
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+            parameter is string key ? Texts.T(key) : Avalonia.AvaloniaProperty.UnsetValue;
+
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+            throw new NotSupportedException();
+    }
+
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("settings.icons.hint", "Choose the symbols used by the app. Follow the active theme, use Feather, or select an installed icon set.", "Wähle die Symbole der App. Folge dem aktiven Theme, verwende Feather oder wähle einen installierten Symbolsatz."),
+        ("settings.windowMaterial.pauseDuringActivity.hint", "The window effect returns after the delay set below when scrolling or video playback stops.", "Nach dem Scrollen oder der Wiedergabe kehrt der Fenstereffekt nach der unten eingestellten Wartezeit zurück."),
+        ("settings.titleBar.elements.graph.hint", "Show transfer graphs in the title bar when there is enough room.", "Zeigt die Transferdiagramme bei ausreichend Platz in der Titelleiste."),
+        ("settings.titleBar.elements.network.hint", "Show download and upload rates in the title bar.", "Zeigt Download- und Uploadraten in der Titelleiste."),
+        ("settings.titleBar.elements.disk.hint", "Show disk read and write rates in the title bar.", "Zeigt Lese- und Schreibraten des Datenträgers in der Titelleiste."),
+        ("settings.titleBar.elements.downloads.hint", "Show the active download count in the title bar.", "Zeigt die Anzahl aktiver Downloads in der Titelleiste."),
+        ("settings.titleBar.elements.problems.hint", "Show the problem count in the title bar.", "Zeigt die Anzahl der Probleme in der Titelleiste."),
+
         ("nav.performance", "Performance", "Leistung"),
         ("status.performanceUnavailable", "Performance monitoring becomes available once the session has finished loading.", "Die Leistungsüberwachung ist verfügbar, sobald die Sitzung vollständig geladen ist."),
 
@@ -32,7 +56,7 @@ internal static class PerformanceCatalog
         ("perf.export", "Export TSV", "TSV exportieren"),
         ("perf.export.title", "Export performance history", "Leistungsverlauf exportieren"),
         ("perf.export.fileType", "TSV performance log", "TSV-Leistungsprotokoll"),
-        ("perf.export.done", "Exported {0} rows to TSV.", "{0} Zeilen als TSV exportiert."),
+        ("perf.export.done", "TSV export complete. Rows exported: {0}.", "TSV-Export abgeschlossen. Exportierte Zeilen: {0}."),
         ("perf.export.empty", "No performance samples recorded yet.", "Noch keine Leistungsdaten aufgezeichnet."),
         ("perf.export.failed", "TSV export failed: {0}", "TSV-Export fehlgeschlagen: {0}"),
         ("perf.export.unavailable", "File save dialog is not available.", "Dateispeicherdialog ist nicht verfügbar."),
@@ -99,7 +123,7 @@ internal static class PerformanceCatalog
         ("perf.recheck.pendingDetail", "Scheduled {0} · Provisional {1} · Legacy {2} · Due soon {3}", "Geplant {0} · Vorläufig {1} · Altbestand {2} · Bald fällig {3}"),
         ("perf.recheck.round", "Receipt round", "Quittungsrunde"),
         ("perf.recheck.roundIdle", "No active round", "Keine aktive Runde"),
-        ("perf.recheck.roundDetail", "{0} verified originals in session", "{0} geprüfte Originale in dieser Sitzung"),
+        ("perf.recheck.roundDetail", "Originals verified this session: {0}", "In dieser Sitzung geprüfte Originale: {0}"),
         ("perf.recheck.budget", "Byte budget", "Byte-Budget"),
         ("perf.recheck.budgetUnlimited", "Unlimited", "Unbegrenzt"),
         ("perf.recheck.budgetDetail", "{0} of {1} · File limit {2}/min", "{0} von {1} · Dateilimit {2}/Min."),

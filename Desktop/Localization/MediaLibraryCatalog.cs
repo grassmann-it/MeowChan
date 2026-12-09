@@ -101,7 +101,7 @@ internal static class MediaLibraryCatalog
         ("media.sort.newest", "Post time", "Beitragszeit"),
         ("media.sort.newest.tip", "Uses the capture time when the post time is unknown.", "Verwendet die Erfassungszeit, wenn die Beitragszeit unbekannt ist."),
         ("media.sort.direction.album", "This album uses its saved manual order.", "Dieses Album verwendet seine gespeicherte manuelle Reihenfolge."),
-        ("media.matches.summary", "{0} matches · {1} taggable", "{0} Treffer · {1} taggbar"),
+        ("media.matches.summary", "Matches: {0} · Taggable: {1}", "Treffer: {0} · Taggbar: {1}"),
         ("media.selection.reason.busy", "A selection action is in progress.", "Eine Auswahlaktion läuft gerade."),
         ("media.sort.random", "Random", "Zufällig"),
         ("media.sort.captured", "Captured", "Erfasst"),

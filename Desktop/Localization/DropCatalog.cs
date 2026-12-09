@@ -11,7 +11,7 @@ internal static class DropCatalog
         ("drop.files.unreadable", "The dropped files have no local path. Choose them with Import files… instead.", "Die abgelegten Dateien haben keinen lokalen Pfad. Wähle sie stattdessen über „Dateien importieren…“."),
         ("drop.empty.title", "Nothing to add", "Nichts zum Hinzufügen"),
         ("drop.empty.detail", "Drop thread or board links as text.", "Thread- oder Board-Links als Text ablegen."),
-        ("drop.files.limit", "Drop at most {0} files or folders at once.", "Lege höchstens {0} Dateien oder Ordner auf einmal ab."),
+        ("drop.files.limit", "Drop files or folders (maximum per drop: {0}).", "Dateien oder Ordner ablegen (Höchstzahl pro Vorgang: {0})."),
         ("drop.files.settingsHint", "The same limit applies to files and folders dropped at once.", "Dasselbe Limit gilt für Dateien und Ordner, die du auf einmal ablegst."),
         ("drop.album.target", "Drop here to choose an album", "Hier ablegen, um ein Album zu wählen"),
         ("drop.album.mediaHint", "Hold Shift and drag a tile to choose an album or check it in a collection. Drag without Shift to copy the original out of the app.", "Ziehe eine Kachel mit gedrückter Umschalttaste, um ein Album zu wählen oder sie in einer Sammlung zu prüfen. Ziehe ohne Umschalttaste, um das Original aus der App zu kopieren."),

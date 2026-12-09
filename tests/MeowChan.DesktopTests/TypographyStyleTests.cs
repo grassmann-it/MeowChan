@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -69,17 +70,36 @@ public sealed class TypographyStyleTests
             string relative = Path.GetRelativePath(desktop, file).Replace('\\', '/');
             string text = File.ReadAllText(file);
             foreach (Match match in literal.Matches(text)) found.Add(relative + ": " + match.Value);
-            if (relative is not ("Views/Tagging/TaggingQueueRowView.cs" or "Views/Tagging/TaggingQueueTileView.cs"))
+            if (relative.EndsWith(".cs", StringComparison.Ordinal))
             {
-                Assert.DoesNotContain("FontWeight.Bold", text);
-                Assert.DoesNotContain("FontWeight=\"Bold\"", text);
-                Assert.DoesNotContain("FontWeight.Medium", text);
-                Assert.DoesNotContain("FontWeight=\"Medium\"", text);
+                bool taggingCue = relative is "Views/Tagging/TaggingQueueRowView.cs" or "Views/Tagging/TaggingQueueTileView.cs";
+                if (!taggingCue) Assert.DoesNotContain("FontWeight.Bold", text);
+                if (!text.Contains("FontWeight", StringComparison.Ordinal)) continue;
+                // A design-token conversion uses the enum as a value, without assigning it to a control or style.
+                var source = CSharpSource.Parse(text);
+                Assert.DoesNotContain(source.DescendantNodes().OfType<AssignmentExpressionSyntax>(), assignment =>
+                    Regex.IsMatch(assignment.Left.ToString(), @"(?:\bFontWeight$|\bFontWeightProperty\s*\]$)")
+                    && assignment.Right.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>().Any(IsLiteralMedium));
+                Assert.DoesNotContain(source.DescendantNodes().OfType<InvocationExpressionSyntax>(), call =>
+                    call.ArgumentList.Arguments.Any(arg => Regex.IsMatch(arg.Expression.ToString(), @"\bFontWeightProperty$"))
+                    && call.ArgumentList.Arguments.Any(arg => arg.Expression.DescendantNodesAndSelf()
+                        .OfType<MemberAccessExpressionSyntax>().Any(IsLiteralMedium)));
+            }
+            else
+            {
+                var markup = XDocument.Parse(text);
+                Assert.DoesNotContain(markup.Descendants(), element =>
+                    (string?)element.Attribute("FontWeight") is "Bold" or "Medium"
+                    || ((string?)element.Attribute("Property") == "FontWeight"
+                        && (string?)element.Attribute("Value") is "Bold" or "Medium"));
             }
         }
         string[] allowed = { "Views/About/AboutWindow.axaml: FontSize=\"2", "Views/Archive/ArchivePage.axaml: Property=\"FontSize\" Value=\"1" };
         Assert.All(found, entry => Assert.Contains(allowed, prefix => entry.StartsWith(prefix, StringComparison.Ordinal)));
     }
+
+    private static bool IsLiteralMedium(MemberAccessExpressionSyntax member) =>
+        member.Name.Identifier.ValueText == "Medium" && Regex.IsMatch(member.Expression.ToString(), @"\bFontWeight$");
 
     private static XElement Style(string selector) =>
         Assert.Single(XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements(A + "Style").Where(style => (string?)style.Attribute("Selector") == selector));

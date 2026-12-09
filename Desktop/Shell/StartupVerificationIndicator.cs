@@ -31,6 +31,8 @@ internal sealed record StartupVerificationSnapshot(
 /// </summary>
 internal sealed class StartupVerificationIndicator : Button
 {
+    protected override Type StyleKeyOverride => typeof(Button);
+
     private IconLabel _content = null!;
     private bool _showingErrorIcon;
 
