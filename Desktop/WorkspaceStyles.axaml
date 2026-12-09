@@ -2630,6 +2630,10 @@
     <Style Selector="Button.quick-tag-compact-action">
         <Setter Property="Padding" Value="4,0" />
     </Style>
+    <!-- A stacked footer lets IconLabel align the icon slot and center the label in the remaining width. -->
+    <Style Selector="Button.quick-tag-stacked-action">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
     <Style Selector="Border.quick-tag-divider">
         <Setter Property="Height" Value="1" /><Setter Property="Margin" Value="0,4" /><Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Border}" />

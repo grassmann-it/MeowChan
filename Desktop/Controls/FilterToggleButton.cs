@@ -11,6 +11,7 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>
 /// S2: the toggle of a filter surface, the same on Archive and Media. A <see cref="ToggleButton"/> (not an Expander) with the
 /// filters icon, a text and, while at least one filter is active, a count badge in the chip language (<c>chip-badge chip-compact</c>).
+/// The icon, label and badge are centered as a group (Hug).
 /// It has the frame, height and corner radius of the combo box beside it (<c>filter-toggle</c> in WorkspaceStyles.axaml);
 /// <see cref="ToggleButton.IsChecked"/> says whether the surface is open. The owner sets what it shows through <see cref="Show"/>;
 /// the accessible name is the owner's sentence ("Filters, 3 active"), because the badge alone is not read as a name.
@@ -35,7 +36,6 @@ public sealed class FilterToggleButton : ToggleButton
         _content = new IconLabel(new Border(), _label, trailingIcon: _badge);
         Content = _content;
         VerticalAlignment = VerticalAlignment.Center;
-        HorizontalContentAlignment = HorizontalAlignment.Left;
     }
 
     /// <summary>The visible text.</summary>

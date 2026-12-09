@@ -141,7 +141,7 @@ internal class IconLabel : Panel
         return size;
     }
 
-    private Viewbox IconSlot => (Viewbox)Children[0];
+    internal Viewbox IconSlot => (Viewbox)Children[0];
     private bool _labelFits;
 
     protected override Size MeasureOverride(Size availableSize)
