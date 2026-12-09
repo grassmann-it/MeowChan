@@ -243,6 +243,19 @@ public sealed class SettingsTransferImportTests : IDisposable
         Assert.Equal(Config.MaxParallelDownloadsMaximum, pre110.Settings!.MaxParallelDownloads);
     }
 
+    [Theory]
+    [InlineData("""{"SchemaVersion":1,"ExportedBy":"MeowChan 1.0.2","MaxParallelDownloads":99999}""", 1_048_576L)]
+    [InlineData("""{"SchemaVersion":1,"RecheckTimer":95}""", 1_048_576L)]
+    [InlineData("""{"SchemaVersion":1,"BandwidthLimiter":0}""", 0L)]
+    [InlineData("""{"SchemaVersion":1,"BandwidthLimiter":2621441}""", 2_621_441L)]
+    public void ImportUsesTheLegacyBandwidthDefaultOnlyWhenTheFieldIsMissing(string json, long expectedBytesPerSecond)
+    {
+        SettingsImportResult result = SettingsTransfer.TryImport(json);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedBytesPerSecond, result.Settings!.BandwidthLimiter);
+    }
+
     [Fact]
     public void AllNewTransferKeysExistAndDifferFromEnglishInBundledPacks()
     {

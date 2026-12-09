@@ -99,6 +99,13 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     {
         using SafeFileHandle stage = OpenMatchingDirectory(directory, directoryToken);
         PosixStatus before = RequirePrivateStage(stage);
+        if (!HasOnlyEntries(stage)) return false;
+        using SafeFileHandle resolved = OpenMatchingDirectory(directory, directoryToken);
+        return RequirePrivateStage(stage) == before && RequirePrivateStage(resolved) == before;
+    }
+
+    internal static bool HasOnlyEntries(SafeFileHandle stage, string? first = null, string? second = null)
+    {
         // Open a separate stream by the held directory object. Do not enumerate a re-resolved path.
         using SafeFileHandle listing = CheckedHandle(OpenAt(stage, ".", DirectoryFlags, 0));
         int descriptor = listing.DangerousGetHandle().ToInt32();
@@ -116,11 +123,10 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
             {
                 string? name = entry.NameLength < 0 ? Marshal.PtrToStringUTF8(entry.Name)
                     : Marshal.PtrToStringUTF8(entry.Name, entry.NameLength);
-                if (name is not ("." or "..")) return false;
+                if (name is null || (name is not ("." or "..") && name != first && name != second)) return false;
             }
             if (result != -1) throw NativeFailure("The legacy trash stage could not be read.", result);
-            using SafeFileHandle resolved = OpenMatchingDirectory(directory, directoryToken);
-            return RequirePrivateStage(stage) == before && RequirePrivateStage(resolved) == before;
+            return true;
         }
         finally { _ = CloseDirectoryStream(stream); }
     }

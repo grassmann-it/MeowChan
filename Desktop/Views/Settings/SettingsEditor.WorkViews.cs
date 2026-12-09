@@ -63,6 +63,7 @@ public partial class SettingsEditor
         || NumberDraftChanged(DensityPercentInput, DensityPercent, _config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault)
         || !WithFontPickerDraft(PersonalAppearanceDraft).Equals(_config.PersonalAppearance)
         || (PendingImportedReadingFontSize is { } importedSize && importedSize != _config.ReadingFontSize)
+        || _importedBooruViewPreferences.DiffersFrom(_config)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);
 
     private static bool NumberDraftChanged(NumericUpDown input, decimal? value, decimal confirmed) =>

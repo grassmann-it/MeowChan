@@ -69,6 +69,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
     internal void SetDisplaySize(Size size)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (size.Width <= 0 || size.Height <= 0 || !double.IsFinite(size.Width) || !double.IsFinite(size.Height)) return;
         DisplaySize = size;
         PublishBitmap();
     }

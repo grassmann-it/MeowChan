@@ -226,6 +226,7 @@ namespace MeowChan
         public event EventHandler? Cancelled;
         private bool _canEditDraft = true;
         private bool _canApplySettings = true;
+        private BooruViewPreferenceImport _importedBooruViewPreferences;
         private bool _saveButtonPendingApplied;
         private readonly Dictionary<Control, IDisposable> _commitGateHandles = new();
         private readonly Dictionary<string, Grid[]> _categorySettingsRows = new(StringComparer.Ordinal);
@@ -1913,6 +1914,8 @@ namespace MeowChan
                     return;
                 }
                 Config candidate = _config.Clone();
+                candidate.ImportedBooruViewPreferences = _importedBooruViewPreferences;
+                _importedBooruViewPreferences.ApplyTo(candidate);
                 // What this save persists; edits made to the shared draft (here or in the shortcuts window) while it runs stay pending.
                 ShortcutBindingsSection savedShortcuts = ShortcutsEditor.Draft;
                 ShortcutBindingsCommit.ApplyTo(candidate, savedShortcuts);
@@ -2114,6 +2117,7 @@ namespace MeowChan
         {
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             ShortcutsEditor.CommitSaved(savedShortcuts);
+            _importedBooruViewPreferences = default;
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
             RecheckTimer = _config.RecheckTimer;

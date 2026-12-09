@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -12,6 +13,28 @@ namespace MeowChan.DesktopTests;
 public sealed class SoftwareVideoSurfaceTests
 {
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Theory]
+    [InlineData(0, 480)]
+    [InlineData(640, 0)]
+    [InlineData(-1, 480)]
+    [InlineData(640, -1)]
+    [InlineData(double.NaN, 480)]
+    [InlineData(640, double.PositiveInfinity)]
+    public void InvalidDisplaySizeKeepsTheLastValidSize(double width, double height) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var constructor = typeof(SoftwareVideoSurface).GetConstructor(PrivateInstance, null, [typeof(Image)], null)!;
+        using var surface = (SoftwareVideoSurface)constructor.Invoke([new Image()]);
+        Size invalid = new(width, height);
+
+        surface.SetDisplaySize(invalid);
+        Assert.Null(surface.DisplaySize);
+        Size valid = new(640, 480);
+        surface.SetDisplaySize(valid);
+        surface.SetDisplaySize(invalid);
+        Assert.Equal(valid, surface.DisplaySize);
+    });
 
     [Theory]
     [InlineData(false)]

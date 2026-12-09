@@ -12,11 +12,11 @@ internal enum BooruPlaybackStatus { Unavailable, Ready, OverLimit, Failed }
 internal readonly record struct BooruPlaybackDownload(BooruPlaybackStatus Status, BooruPlaybackFile? File = null,
     long? Length = null, CancellationToken Access = default);
 
-internal sealed class BooruPlaybackFile(string path, long length, string sha256) : IDisposable
+internal sealed class BooruPlaybackFile(BooruPlaybackTempDirectory temporary, long length, string sha256) : IDisposable
 {
     private IDisposable? _authorization;
     private int _disposed;
-    internal string Path { get; } = path;
+    internal string Path => temporary.MediaPath;
     internal long Length { get; } = length;
     internal string Sha256 { get; } = sha256;
 
@@ -26,17 +26,7 @@ internal sealed class BooruPlaybackFile(string path, long length, string sha256)
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try { Interlocked.Exchange(ref _authorization, null)?.Dispose(); }
-        finally { CleanDirectory(System.IO.Path.GetDirectoryName(Path)!); }
-    }
-
-    internal static void CleanDirectory(string directory)
-    {
-        try { Directory.Delete(directory, recursive: true); }
-        catch (DirectoryNotFoundException) { }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            System.Diagnostics.Trace.TraceWarning("Booru playback temporary directory cleanup failed ({0}).", error.GetType().Name);
-        }
+        finally { temporary.Dispose(); }
     }
 }
 
@@ -120,7 +110,7 @@ public sealed partial class BooruPreviewHttp
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         { return deadline.IsCancellationRequested ? new(BooruPlaybackStatus.Failed) : default; }
         catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException
-            or TimeoutException or UnauthorizedAccessException or FormatException)
+            or TimeoutException or UnauthorizedAccessException or FormatException or InvalidDataException or PlatformNotSupportedException)
         { return new(BooruPlaybackStatus.Failed); }
     }
 
@@ -129,13 +119,15 @@ public sealed partial class BooruPreviewHttp
         CancellationToken token)
     {
         await using Stream input = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        string directory = Directory.CreateTempSubdirectory("meowchan-booru-").FullName;
-        string path = Path.Combine(directory, "media" + extension);
-        bool delivered = false;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        BooruPlaybackTempDirectory? temporary = null;
         try
         {
-            if (new DriveInfo(Path.GetPathRoot(directory)!).AvailableFreeSpace < (expectedLength ?? Math.Min(maximum, buffer.Length)))
+#pragma warning disable CA2000 // The verified playback file takes ownership; finally cleans failed downloads.
+            temporary = BooruPlaybackTempDirectory.Create(extension);
+#pragma warning restore CA2000
+            string path = temporary.MediaPath;
+            if (new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace < (expectedLength ?? Math.Min(maximum, buffer.Length)))
                 return new(BooruPlaybackStatus.Failed);
             using IncrementalHash sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using IncrementalHash? md5 = expectedMd5 is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.MD5);
@@ -162,15 +154,15 @@ public sealed partial class BooruPreviewHttp
             authorize();
             token.ThrowIfCancellationRequested();
 #pragma warning disable CA2000 // The returned result transfers ownership of the verified file to its caller.
-            BooruPlaybackFile file = new(path, count, Convert.ToHexString(sha256.GetHashAndReset()));
+            BooruPlaybackFile file = new(temporary, count, Convert.ToHexString(sha256.GetHashAndReset()));
 #pragma warning restore CA2000
-            delivered = true;
+            temporary = null;
             return new(BooruPlaybackStatus.Ready, file, count, access);
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            if (!delivered) BooruPlaybackFile.CleanDirectory(directory);
+            temporary?.Dispose();
         }
     }
 

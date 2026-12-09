@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -389,6 +390,50 @@ public sealed class StartupShellAdmissionTests
             }
             finally { MainWindow.TrayAvailableOverrideForTests = null; }
         }
+    });
+
+    [Fact]
+    public void TrayShowAndQuitWaitUntilTheShellOpens() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        string profile = Path.Combine(root, "profile");
+        CreateProfileConfig(profile, Path.Combine(root, "downloads")).SaveConfig(profile);
+
+        await using DesktopSessionHost host = CreateOfflineHost(profile);
+        await using MainWindow main = CreateMainWindow(host, root);
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo trayField = typeof(MainWindow).GetField("_trayIcon", privateInstance)!;
+        if (trayField.GetValue(main) == null)
+        {
+            // Use the real menu callbacks even when the headless platform has no native tray.
+            TrayIcon tray = new();
+            trayField.SetValue(main, tray);
+            typeof(MainWindow).GetMethod("ConfigureTrayIcon", privateInstance)!.Invoke(main, [tray]);
+        }
+        var show = Assert.IsType<NativeMenuItem>(typeof(MainWindow).GetField("_trayOpenItem", privateInstance)!.GetValue(main));
+        var quit = Assert.IsType<NativeMenuItem>(typeof(MainWindow).GetField("_trayExitItem", privateInstance)!.GetValue(main));
+        MethodInfo click = typeof(NativeMenuItem).GetMethods(privateInstance | BindingFlags.Public)
+            .Single(method => method.Name.EndsWith("INativeMenuItemExporterEventsImplBridge.RaiseClicked", StringComparison.Ordinal));
+
+        click.Invoke(quit, null);
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Assert.Null(main.ShutdownBudgetForTests);
+        click.Invoke(show, null);
+        Assert.False(main.IsVisible);
+
+        main.Show();
+        await main.StartupTimingRestoreTask.WaitAsync(Deadline);
+        main.Hide();
+        click.Invoke(show, null);
+        Assert.True(main.IsVisible);
+
+        TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        main.Closed += (_, _) => closed.TrySetResult();
+        click.Invoke(quit, null);
+        await closed.Task.WaitAsync(Deadline);
+        Assert.NotNull(main.ShutdownBudgetForTests);
     });
 
     [Fact]

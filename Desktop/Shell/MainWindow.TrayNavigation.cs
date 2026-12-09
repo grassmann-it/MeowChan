@@ -28,7 +28,7 @@ public partial class MainWindow
         _traySettingsItem = CreateTrayCommandItem("navigation.settings");
         _traySettingsItem.Click += (_, _) =>
         {
-            if (_isClosing) return;
+            if (!CanRunTrayWindowAction) return;
             RestoreWindow();
             if (NavigateWorkspace(WorkspacePage.Settings)) RecordStartupInputAccepted(WorkspacePage.Settings);
         };

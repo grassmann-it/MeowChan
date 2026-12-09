@@ -22,6 +22,27 @@ public sealed class BooruVideoPlaybackTests
 {
     private const int MiB = 1024 * 1024;
 
+    [Fact]
+    public void HoverOptionsUseTheListProfileAfterTheHostIsDetached() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchView view = new(model, ownsModel: false);
+
+        Assert.Equal(16L * MiB, view.HoverPlaybackOptions().AutoplayBytes);
+        Assert.Equal(2_000_000L, view.HoverPlaybackOptions().HoverPixels);
+
+        view.ApplyListProfile(new Config { ReaderHoverVideoMaxFileMiB = 3, ReaderHoverVideoMaxMegapixels = 5 });
+        view.PlaybackConfig = () => new Config { ReaderHoverVideoMaxFileMiB = 7, ReaderHoverVideoMaxMegapixels = 4 };
+        Assert.Equal(7L * MiB, view.HoverPlaybackOptions().AutoplayBytes);
+        Assert.Equal(4_000_000L, view.HoverPlaybackOptions().HoverPixels);
+
+        view.PlaybackConfig = null;
+        Assert.Equal(3L * MiB, view.HoverPlaybackOptions().AutoplayBytes);
+        Assert.Equal(5_000_000L, view.HoverPlaybackOptions().HoverPixels);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
