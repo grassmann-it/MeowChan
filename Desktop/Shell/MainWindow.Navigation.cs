@@ -911,7 +911,7 @@ public partial class MainWindow
         catch (Exception exception)
         {
             Log.Error(exception, "Could not save the footer layout.");
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", exception.Message), NotificationType.Error, operation: "preferences.footer");
+            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(exception)), NotificationType.Error, operation: "preferences.footer");
         }
     }
 

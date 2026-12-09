@@ -1522,7 +1522,7 @@ public partial class MainWindow : Window
         {
             Log.Error(exception, "Could not save display preferences.");
             ApplyWorkspacePreferences();
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", exception.Message), NotificationType.Error, operation: "preferences.appearance");
+            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(exception)), NotificationType.Error, operation: "preferences.appearance");
         }
     }
 
@@ -1602,7 +1602,7 @@ public partial class MainWindow : Window
         try { UpdateInteractionState(); await _session.SetPausedAsync(!_session.Projection.IsPaused); }
         catch (Exception exception)
         {
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", exception.Message), NotificationType.Error, operation: "preferences.pause");
+            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(exception)), NotificationType.Error, operation: "preferences.pause");
         }
         finally
         {

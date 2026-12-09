@@ -22,7 +22,7 @@ public partial class MainWindow
         try { await _session.SaveViewPreferencesAsync(config => config.GalleryBackground = mode); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message),
+            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
                 NotificationType.Error, context: "gallery", operation: "preferences.gallery-background");
         }
     }

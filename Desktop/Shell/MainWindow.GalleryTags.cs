@@ -70,7 +70,7 @@ public partial class MainWindow
         try { await _session.SaveViewPreferencesAsync(config => config.TaggingCardsDefault = active); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message),
+            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
                 Avalonia.Controls.Notifications.NotificationType.Error, context: "gallery", operation: "preferences.tagging-cards");
         }
     }

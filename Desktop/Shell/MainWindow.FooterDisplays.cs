@@ -88,7 +88,7 @@ public partial class MainWindow
         {
             Log.Error(error, "Could not save the footer displays.");
             if (!_isClosing)
-                ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message),
+                ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
                     NotificationType.Error, operation: "preferences.appearance");
         }
         finally { _footerDisplaySavePending = false; }

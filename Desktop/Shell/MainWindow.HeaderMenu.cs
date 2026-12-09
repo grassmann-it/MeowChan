@@ -104,7 +104,7 @@ public partial class MainWindow
         {
             Log.Error(error, "Could not save title bar visibility.");
             if (!_isClosing)
-                ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message),
+                ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
                     NotificationType.Error, operation: "preferences.appearance");
         }
         finally { _headerElementSavePending = false; }
@@ -128,7 +128,7 @@ public partial class MainWindow
             Log.Error(error, "Could not save the header graph arrangement.");
             _config.StatsHeaderGraph = previous;
             ApplyHeaderGraphMode();
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message), NotificationType.Error, operation: "preferences.appearance");
+            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)), NotificationType.Error, operation: "preferences.appearance");
         }
     }
 
