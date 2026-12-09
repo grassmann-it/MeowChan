@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MeowChan.PluginProtocol;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginSdk;
@@ -23,6 +24,9 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private readonly CancellationTokenSource _lifetime;
     private readonly CancellationToken _lifetimeToken;
     private readonly Queue<DateTimeOffset> _restarts = new();
+    // Kept under _connectionGate across waiters until the next failure.
+    private long _restartBackoffStartedAt;
+    private TimeSpan? _restartBackoffDelay;
     private volatile WorkerSlotLease? _slot;
     // Kept until a dead slot's observer takes over, even if a failed caller already released it.
     private WorkerSlotLease? _watchedSlot;
@@ -106,9 +110,12 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                     RequireIntervention();
                     throw new PluginWorkerException("restart-limit", "Automatic worker restart limit reached. Explicit retry is required.");
                 }
-                int attempt = _restarts.Count;
                 _state = "restart-delay";
-                await Task.Delay(TimeSpan.FromSeconds(attempt == 0 ? 1 : attempt == 1 ? 5 : 30), token).ConfigureAwait(false);
+                TimeSpan delay = RestartDelay(_restarts.Count);
+                if (OperatingSystem.IsWindows())
+                    await WaitForRestartDeadlineAsync(delay, token).ConfigureAwait(false);
+                else
+                    await Task.Delay(delay, token).ConfigureAwait(false);
             }
             _state = "waiting-for-worker";
             bool isolate = _sharingGroup != null && _manager.IsCrashIsolated(_sharingGroup, _artifact.ExecutionRevision);
@@ -128,6 +135,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         }
         catch (Exception exception)
         {
+            if (OperatingSystem.IsWindows() && _automaticAttempts != attemptsBefore) BeginRestartBackoff();
             if (_state == "waiting-for-worker" && _hadFailure && _lastSnapshot != null && exception is PluginWorkerException failure)
                 _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
             // The failed-start series and the rolling restart budget are independent limits:
@@ -139,6 +147,29 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             if (!_disposed && _state != "intervention-required") _state = "unavailable";
             throw;
         }
+    }
+
+    private static TimeSpan RestartDelay(int attempt) => TimeSpan.FromSeconds(attempt == 0 ? 1 : attempt == 1 ? 5 : 30);
+
+    private void BeginRestartBackoff()
+    {
+        _restartBackoffStartedAt = Stopwatch.GetTimestamp();
+        _restartBackoffDelay = null;
+    }
+
+    private async Task WaitForRestartDeadlineAsync(TimeSpan delay, CancellationToken token)
+    {
+        TimeSpan duration = _restartBackoffDelay ?? delay;
+        _restartBackoffDelay = duration;
+        // A Windows timer can wake early. Recheck the monotone deadline before admitting any start.
+        TimeSpan remaining = duration - Stopwatch.GetElapsedTime(_restartBackoffStartedAt);
+        while (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), token).ConfigureAwait(false);
+            remaining = duration - Stopwatch.GetElapsedTime(_restartBackoffStartedAt);
+        }
+        token.ThrowIfCancellationRequested();
+        CheckRecoveryStartAllowed();
     }
 
     private void RequireIntervention()
@@ -191,7 +222,8 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         _slot = null;
         if (_sharingGroup != null && _manager.IsCrashIsolated(_sharingGroup, _artifact.ExecutionRevision))
             _crashIsolated = true;
-        await slot.DisposeAsync().ConfigureAwait(false);
+        try { await slot.DisposeAsync().ConfigureAwait(false); }
+        finally { if (OperatingSystem.IsWindows()) BeginRestartBackoff(); }
     }
 
     private async Task RecoverOnExitAsync(WorkerSlotLease slot)
@@ -251,9 +283,17 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             ObjectDisposedException.ThrowIf(_disposed, this);
             CheckRecoveryStartAllowed();
             bool wasBlocked = _state == "intervention-required";
+            bool retryingFailure = false;
             using (await _connectionGate.EnterAsync(linked.Token).ConfigureAwait(false))
             {
                 if (_slot is { IsAlive: false } dead) await ReleaseDeadSlotAsync(dead).ConfigureAwait(false);
+                if (OperatingSystem.IsWindows() && _hadFailure)
+                {
+                    // An explicit retry resets the budget after honoring any pending backoff.
+                    bool exhausted = IsRestartWindowExhausted();
+                    await WaitForRestartDeadlineAsync(RestartDelay(wasBlocked || exhausted ? 0 : _restarts.Count), linked.Token).ConfigureAwait(false);
+                    retryingFailure = true;
+                }
                 _watchedSlot = null;
                 if (_slot != null) { await _slot.DisposeAsync().ConfigureAwait(false); _slot = null; }
                 _restarts.Clear(); _consecutiveFailedStarts = 0; _hadFailure = false;
@@ -264,12 +304,16 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 await EnsureConnectionAsync(linked.Token, manualRetry: true).ConfigureAwait(false);
                 if (wasBlocked) PublishRecoveryOutcome(RecoveryOutcome with { RequiresIntervention = false });
             }
-            catch (Exception exception) when (wasBlocked && !_disposed)
+            catch (Exception exception) when ((wasBlocked || retryingFailure) && !_disposed)
             {
-                if (_lastSnapshot != null && exception is PluginWorkerException failure)
-                    _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
                 _hadFailure = true;
-                RequireIntervention();
+                if (OperatingSystem.IsWindows()) BeginRestartBackoff();
+                if (wasBlocked)
+                {
+                    if (_lastSnapshot != null && exception is PluginWorkerException failure)
+                        _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
+                    RequireIntervention();
+                }
                 throw;
             }
         }
