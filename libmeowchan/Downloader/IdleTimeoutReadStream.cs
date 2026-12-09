@@ -197,10 +197,10 @@ internal sealed class IdleTimeoutReadStream : Stream
             lock (owner._gate)
             {
                 if (!_armed) return;
-                if (_rearmed)
+                if (_rearmed || OperatingSystem.IsWindows())
                 {
-                    // A callback queued for an earlier read may arrive after
-                    // Change. Recheck the active read's monotonic deadline.
+                    // A queued callback can outlive an earlier read, and Windows
+                    // timers can fire early even on the first read.
                     TimeSpan remaining = owner._idleTimeout - owner._timeProvider.GetElapsedTime(_started);
                     if (remaining > TimeSpan.Zero)
                     {
