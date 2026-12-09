@@ -1,6 +1,9 @@
 using System;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
@@ -9,6 +12,27 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private string? _presentedThreadTitle;
+    private IDataTemplate? _liveArchiveThreadTemplate;
+    private static readonly IDataTemplate CachedArchiveThreadTemplate = new FuncDataTemplate<ArchiveThreadRow>((_, _) =>
+    {
+        TextBlock title = new() { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        TextBlock identity = new() { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
+        TextBlock status = new() { Classes = { "workspace-meta", "tnum" }, TextTrimming = TextTrimming.CharacterEllipsis };
+        StackPanel card = new()
+        {
+            Name = "ArchiveThreadCard",
+            Spacing = WorkspaceMetrics.Space2,
+            Children = { title, identity, status }
+        };
+        card.DataContextChanged += (_, _) =>
+        {
+            ArchiveThreadRow? row = card.DataContext as ArchiveThreadRow;
+            title.Text = row?.TitleOrId;
+            identity.Text = row?.Identity;
+            status.Text = row?.Status;
+        };
+        return new Border { Padding = new Thickness(WorkspaceMetrics.Space8), Child = card };
+    });
 
     internal string ArchivePageName => Texts.T("nav.archive");
     internal string? ReaderWindowThreadTitle => ArchiveReaderPane.IsVisible && _thread != null ? ArchiveReaderTitle.Text : null;
@@ -26,6 +50,12 @@ public partial class ArchivePage
     {
         SearchStateChanged += RefreshArchiveSearchContext;
         AppliedSearchChanged += RefreshArchiveSearchContext;
+        _liveArchiveThreadTemplate = ArchiveThreads.ItemTemplate;
+        ArchiveThreads.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == ItemsControl.ItemsSourceProperty && change.NewValue == null)
+                ArchiveThreads.ItemTemplate = _liveArchiveThreadTemplate;
+        };
     }
 
     private void RefreshArchiveSearchContext() => UpdateArchiveFilterToggle();

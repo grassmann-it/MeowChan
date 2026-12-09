@@ -13,6 +13,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _minimumSizeCorrectionQueued;
+    private bool _nativeMinimumQueued;
     private Size? _startupWindowClient;
     private bool _applyingStartupWindowSize;
     private bool _startupSizeCorrectionQueued;
@@ -191,7 +192,15 @@ public partial class MainWindow
     {
         if (MinWidth != minimum.Width) MinWidth = minimum.Width;
         if (MinHeight != minimum.Height) MinHeight = minimum.Height;
-        X11WindowMinimum.Apply(this, minimum);
+        if (!OperatingSystem.IsLinux() || _nativeMinimumQueued) return;
+        // The native correction makes synchronous X11 round trips. Resize
+        // notifications in the same frame can share the latest correction.
+        _nativeMinimumQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _nativeMinimumQueued = false;
+            if (!_isClosing) X11WindowMinimum.Apply(this, new Size(MinWidth, MinHeight));
+        }, DispatcherPriority.Background);
     }
 
     private void RefreshWorkspaceMinimumAfterResize()
@@ -294,7 +303,7 @@ public partial class MainWindow
         _applyingStartupWindowSize = true;
         try { RequestNormalWindowSize(fit.Client); }
         finally { _applyingStartupWindowSize = false; }
-        Position = fit.Position;
+        if (Position != fit.Position) Position = fit.Position;
         if (_startupWindowClient != null)
         {
             _lastNormalClient = fit.Client;

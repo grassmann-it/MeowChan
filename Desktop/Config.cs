@@ -3171,6 +3171,7 @@ namespace MeowChan
                 BooruGalleryDockOpen = BooruGalleryDockOpen,
                 BooruGalleryDockView = BooruGalleryDockView,
                 MediaPanelMinimumPageWidth = MediaPanelMinimumPageWidth,
+                MediaPanelThumbnailWaitMs = MediaPanelThumbnailWaitMs,
                 ProfileRegistryLimit = ProfileRegistryLimit,
                 TagQueueWalkWindow = TagQueueWalkWindow,
                 TagQueueUndoDepth = TagQueueUndoDepth,
@@ -3724,6 +3725,7 @@ namespace MeowChan
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
+            MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;
             ProfileRegistryLimit = source.ProfileRegistryLimit;
             TagQueueWalkWindow = source.TagQueueWalkWindow;
             TagQueueUndoDepth = source.TagQueueUndoDepth;
@@ -4158,6 +4160,7 @@ namespace MeowChan
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
+            MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;
             ProfileRegistryLimit = source.ProfileRegistryLimit;
             TagQueueWalkWindow = source.TagQueueWalkWindow;
             TagQueueUndoDepth = source.TagQueueUndoDepth;

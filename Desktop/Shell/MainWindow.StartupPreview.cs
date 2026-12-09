@@ -268,7 +268,7 @@ public partial class MainWindow
         if (_isClosing) return;
         UpdateInteractionState();
         RefreshStartupVerificationIndicator();
-    });
+    }, DispatcherPriority.Background);
 
     private void RefreshStartupPreview()
     {

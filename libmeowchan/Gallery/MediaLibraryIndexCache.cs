@@ -30,6 +30,7 @@ internal static class MediaLibraryIndexCache
     // The old projection cached an unmatched attachment as missing beside its loose saved file.
     internal const string FileName = "media-index-v2.json";
     internal const string PackedFileName = FileName + ".gz";
+    private const string LegacyFileName = "media-index-v1.json";
     /// <summary>
     /// Fixed technical ceiling of the cache file: a larger file is never read, nothing larger is ever written. The user's
     /// write limit (<see cref="DefaultLimitBytes"/>, a setting) is at most this, so lowering the setting never makes an
@@ -110,15 +111,29 @@ internal static class MediaLibraryIndexCache
         cancellationToken.ThrowIfCancellationRequested();
         string packedPath = path + ".gz";
         MediaLibraryCacheFiles files = MediaLibraryCacheFiles.Inspect(path);
+        expandedLimit = Math.Clamp(expandedLimit, 1, MaximumExpandedBytes);
         MediaLibraryIndexCacheRead? packed = await LoadFileAsync(packedPath, files.Packed, packed: true, files.Json,
-            Math.Clamp(expandedLimit, 1, MaximumExpandedBytes), cancellationToken).ConfigureAwait(false);
+            expandedLimit, cancellationToken).ConfigureAwait(false);
         if (packed != null && files == MediaLibraryCacheFiles.Inspect(path)) return packed with { Files = files };
 
         // Reinspect after the packed read, since another writer may have published while it was in progress.
         files = MediaLibraryCacheFiles.Inspect(path);
         MediaLibraryIndexCacheRead? json = await LoadFileAsync(path, files.Json, packed: false, null,
             MaximumBytes, cancellationToken).ConfigureAwait(false);
-        return json == null || files != MediaLibraryCacheFiles.Inspect(path) ? null : json with { Files = files };
+        if (files != MediaLibraryCacheFiles.Inspect(path)) return null;
+        if (json != null) return json with { Files = files };
+        if (files != default || !Path.GetFileName(path).Equals(LegacyFileName, StringComparison.Ordinal)) return null;
+
+        // A restored profile can be addressed by its released JSON filename even
+        // when only the current packed generation was brought back. Leave the old
+        // slot empty for the released writer and keep the current generation's checks.
+        string currentPath = Path.Combine(Path.GetDirectoryName(path) ?? string.Empty, FileName);
+        MediaLibraryCacheFiles current = MediaLibraryCacheFiles.Inspect(currentPath);
+        packed = await LoadFileAsync(currentPath + ".gz", current.Packed, packed: true, current.Json,
+            expandedLimit, cancellationToken).ConfigureAwait(false);
+        return packed != null && current == MediaLibraryCacheFiles.Inspect(currentPath)
+            && files == MediaLibraryCacheFiles.Inspect(path)
+            ? packed with { Identity = null, Files = files } : null;
     }
 
     private static async Task<MediaLibraryIndexCacheRead?> LoadFileAsync(string path, RegularProfileFileIdentity? expected,
