@@ -270,6 +270,7 @@ public partial class ArchivePage
             button.Content = text;
         }
         text.Text = label;
+        text.TextAlignment = TextAlignment.Center;
         text.TextWrapping = TextWrapping.Wrap;
         text.TextTrimming = TextTrimming.None;
         AutomationProperties.SetName(button, label);

@@ -344,7 +344,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 {
     /// <summary>Below this width (the gallery side panel) the footer buttons are stacked, one per line at full width; from it they sit in one row. Both show icon and text.</summary>
     internal const double CompactWidth = 320;
-    /// <summary>Gap between the footer buttons and between a button's icon and its text, on the 8 dip grid.</summary>
+    /// <summary>Gap between footer buttons, on the 8 dip grid.</summary>
     internal const double FooterGap = 8;
     /// <summary>Horizontal gap between suggestion chips (the strip's wrap panel).</summary>
     private const double StripItemSpacing = 8;
@@ -724,8 +724,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             // The pinned undo/stamp row stays one row of two equal columns at every panel width; it never stacks.
             stack.StackBelowWidth = 0;
             stack.FixedColumns = 2;
-            PanelActionStack.SizeButton(_undo, compactSpacing: true, fill: true);
-            PanelActionStack.SizeButton(_stamp, compactSpacing: true, fill: true);
+            SizeFooterButton(_undo, compactSpacing: true, fill: true);
+            SizeFooterButton(_stamp, compactSpacing: true, fill: true);
         }
         return new Border
         {
@@ -763,8 +763,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         PanelActionStack actions = new(_name + "FooterActions");
         foreach (Button button in buttons)
         {
-            PanelActionStack.SizeButton(button);
+            SizeFooterButton(button);
             button.Classes.Remove("quick-tag-compact-action");
+            button.Classes.Remove("quick-tag-stacked-action");
             actions.Children.Add(button);
         }
         Footer.Children.Add(actions);
@@ -777,7 +778,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _sidebarSections.Info = info;
         // Keep the thread and editor commands together when the current post's actions are rebuilt.
         if (_advanced.Parent is Panel previous) previous.Children.Remove(_advanced);
-        PanelActionStack.SizeButton(_advanced, compactSpacing: true, fill: actions.FillRow);
+        SizeFooterButton(_advanced, compactSpacing: true, fill: actions.FillRow);
         actions.Children.Add(_advanced);
         _sidebarActions.Content = actions;
         _sidebarActions.IsVisible = true;
@@ -789,9 +790,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal bool FooterStacked { get; private set; }
     /// <summary>The icon name and the label text a footer button shows (null for any other control).</summary>
     internal (string Icon, string Text)? FooterLabelOf(Button button) =>
-        button.Content is Grid { Children: [ContentControl { Tag: string icon }, TextBlock text] } ? (icon, text.Text ?? string.Empty) : null;
+        button.Content is IconLabel { IconSlot.Tag: string icon } content ? (icon, content.Text) : null;
     /// <summary>The footer button's label control (to read its trimming), or null.</summary>
-    internal TextBlock? FooterTextOf(Button button) => button.Content is Grid { Children: [_, TextBlock text] } ? text : null;
+    internal TextBlock? FooterTextOf(Button button) => (button.Content as IconLabel)?.Label;
     /// <summary>The suggestions now shown as chips, in order (chip n = index n − 1).</summary>
     internal IReadOnlyList<QuickTagSuggestion> Shown => _shown;
     /// <summary>The suggestion chip buttons, in order.</summary>
@@ -1418,15 +1419,22 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         ApplyFooterMode();
     }
 
-    // One button: a grid of the icon slot (filled once the control is in a window, the icon needs the platform) and a one-line label
-    // that is trimmed with an ellipsis, never wrapped; the full text is in the tooltip and the accessible name.
+    // The icon is filled once the surface is attached. IconLabel measures the full text and trims it only if the host is too narrow.
     private static void BuildFooterButton(Button button, string icon)
     {
-        ContentControl slot = new() { Width = 16, Height = 16, Tag = icon, Focusable = false, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, FooterGap, 0) };
-        TextBlock text = new() { Classes = { "panel-action-label" }, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(text, 1);
-        button.Content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { slot, text } };
-        button.HorizontalContentAlignment = HorizontalAlignment.Left;
+        IconLabel content = new(new ContentControl(), new TextBlock { Classes = { "panel-action-label" } });
+        content.IconSlot.Tag = icon;
+        button.Content = content;
+    }
+
+    private static void SizeFooterButton(Button button, bool compactSpacing = false, bool fill = false)
+    {
+        PanelActionStack.SizeButton(button, compactSpacing, fill);
+        if (button.Content is IconLabel { IconSlot.Tag: string } content)
+        {
+            content.SlotThenCenter = fill;
+            content.LabelGap = compactSpacing ? WorkspaceMetrics.IconTextGapCompact : WorkspaceMetrics.IconTextGap;
+        }
     }
 
     private void ApplyFooterLayout(bool stacked)
@@ -1458,10 +1466,13 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         }
         for (int index = 0; index < buttons.Length; index++)
         {
-            buttons[index].Classes.Set("quick-tag-compact-action", !stacked && _compact);
-            Grid.SetRow(buttons[index], stacked ? index : 0);
-            Grid.SetColumn(buttons[index], stacked ? 0 : index);
-            buttons[index].HorizontalAlignment = stacked ? HorizontalAlignment.Stretch : index == buttons.Length - 1 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            Button button = buttons[index];
+            button.Classes.Set("quick-tag-compact-action", !stacked && _compact);
+            button.Classes.Set("quick-tag-stacked-action", stacked);
+            ((IconLabel)button.Content!).SlotThenCenter = stacked;
+            Grid.SetRow(button, stacked ? index : 0);
+            Grid.SetColumn(button, stacked ? 0 : index);
+            button.HorizontalAlignment = stacked ? HorizontalAlignment.Stretch : index == buttons.Length - 1 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         }
     }
 
@@ -1477,20 +1488,16 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private void SetFooterLabel(Button button, string label)
     {
-        if (button.Content is not Grid { Children: [ContentControl slot, TextBlock text] }) return;
-        text.Text = label;
+        if (button.Content is not IconLabel { IconSlot.Tag: string icon } content) return;
+        content.Text = label;
         // The gallery's Edit tags button is named by its visible label: they change together, whichever path rewrites the label.
         if (_sidebarSections != null && ReferenceEquals(button, _advanced)) AutomationProperties.SetName(button, label);
-        text.Classes.Set("compact-action-label", _sidebarSections != null);
+        content.Label.Classes.Set("compact-action-label", _sidebarSections != null);
         // At the popover minimum keep the full command names; the outbound editor retains its arrow.
-        slot.IsVisible = Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);
+        content.IconSlot.IsVisible = Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);
         // The icon follows the label's foreground (also its disabled look). Only a control in a window can load it.
-        if (_attached && slot.Content == null && slot.Tag is string icon)
-        {
-            Control mark = CommandBindings.IconFromKey(icon, 16);
-            mark.Bind(Border.BackgroundProperty, text.GetObservable(TextBlock.ForegroundProperty));
-            slot.Content = mark;
-        }
+        if (_attached && content.Icon is ContentControl)
+            content.Icon = CommandBindings.ButtonIcon(icon, (int)WorkspaceMetrics.IconNormal, content.Label, byKey: true);
     }
 
     // ---- actions ------------------------------------------------------------------------------------------------------

@@ -871,7 +871,9 @@ public sealed class QuickTagSurfaceTests : IDisposable
                     Assert.Equal(1, text.MaxLines);
                     Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, text.TextWrapping);
                     Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, text.TextTrimming);
-                    Assert.Equal(HorizontalAlignment.Left, buttons[index].HorizontalContentAlignment);
+                    IconLabel content = Assert.IsType<IconLabel>(buttons[index].Content);
+                    Assert.Equal(surface.FooterStacked, content.SlotThenCenter);
+                    Assert.Equal(Avalonia.Media.TextAlignment.Center, text.TextAlignment);
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(buttons[index])));
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(buttons[index])));
                     Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(buttons[index]) as string));
