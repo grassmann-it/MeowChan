@@ -26,7 +26,7 @@ internal static class ExternalLauncher
     internal static async Task OpenBrowserAsync(string target)
     {
         if (!Uri.TryCreate(target, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https")
-            || !uri.IsWellFormedOriginalString())
+            || target.AsSpan().Trim().Length != target.Length || !uri.IsWellFormedOriginalString())
             throw new ArgumentException("An absolute HTTP or HTTPS URL is required.", nameof(target));
 
         // Use the system's URL association first. The desktop opener can report failure after Process.Start succeeds.

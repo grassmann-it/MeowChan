@@ -1007,7 +1007,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom);
         downloads.CallWindow("UpdateWorkspaceLayout");
-        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == false
+        Grid workspace = downloads.Find<Grid>("WorkspaceContentGrid");
+        await UntilAsync(downloads, () => !workspace.IsVisualAncestorOf(media) && window.InspectorMediaStage?.IsEffectivelyVisible == false
             && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(), "the bottom dock's grid preference");
         OpenSettings(expectedSelection: 0);
         apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1018,7 +1019,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
         downloads.CallWindow("UpdateWorkspaceLayout");
         await UntilAsync(downloads, () => settings.IsEffectivelyVisible && media.IsEffectivelyVisible
-            && downloads.Find<Grid>("WorkspaceContentGrid").IsVisualAncestorOf(media) && window.InspectorMediaStage?.IsEffectivelyVisible == true,
+            && workspace.IsVisualAncestorOf(media) && window.InspectorMediaStage?.IsEffectivelyVisible == true,
             "the unchanged stage preference back on the right");
         OpenSettings(expectedSelection: 1);
         flyout.Hide();
