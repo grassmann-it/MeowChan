@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -882,6 +883,73 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         config.InspectorTileCount = 6;
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ProblemsRefreshCanCreateMediaStageBeforeAnyTileIsSelected(bool bottom) => RunAsync(async (window, downloads, _) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        ToggleButton toggle = downloads.Find<ToggleButton>("InspectorMediaLayoutToggle");
+        TabItem problems = downloads.Find<TabItem>("InspectorProblemsTab");
+        await UntilAsync(downloads, () => toggle.IsEnabled && toggle.IsChecked == false && media.ItemCount == 6,
+            "the six images in the grid before the first stage layout");
+        Assert.Null(window.InspectorMediaStage);
+        media.SelectedIndex = -1;
+        Assert.Null(media.SelectedItem);
+
+        ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
+        DesktopThreadEntry entry = Assert.Single(window.SessionHost.Projection.View.Threads, item => item.WatchId == row.WatchId);
+        row.UpdateSnapshot(entry with { Snapshot = entry.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") } });
+        downloads.WindowField<Config>("_config").SetInspectorGridPreference(bottom, grid: false);
+        downloads.CallWindow("RefreshWorkspaceInspector");
+
+        ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+        Assert.True(problems.IsEffectivelyVisible);
+        Assert.Equal(0, media.SelectedIndex);
+        Assert.Same(media.Items[0], media.SelectedItem);
+        Assert.True(stage.Open.IsEnabled);
+        Assert.Equal(bottom ? 0 : 1, Grid.GetRow(media));
+        Assert.Equal(bottom ? 1 : 0, Grid.GetColumn(media));
+        await UntilAsync(downloads, () => stage.IsEffectivelyVisible && stage.Shown != null,
+            "the first decoded picture after the Problems refresh");
+
+        media.SelectedIndex = 1;
+        await UntilAsync(downloads, () => stage.Shown != null, "the second decoded picture");
+        string? selectedKey = stage.DescribedMediumKey;
+        Assert.NotNull(selectedKey);
+        downloads.SelectInspectorTab("InspectorProblemsTab");
+        Assert.False(stage.IsEffectivelyVisible);
+        Assert.Null(stage.Shown);
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        await UntilAsync(downloads, () => stage.IsEffectivelyVisible && stage.Shown != null, "the picture after returning from Problems");
+        Assert.Equal(selectedKey, stage.DescribedMediumKey);
+
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(downloads, () => !stage.IsEffectivelyVisible && media.GetVisualDescendants().OfType<MediaTilePanel>().Any(),
+            "the grid after leaving the stage");
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(downloads, () => stage.IsEffectivelyVisible && stage.Shown != null
+            && media.GetVisualDescendants().OfType<VirtualizingStackPanel>().Any(panel => panel.Orientation == Orientation.Horizontal),
+            "the picture and filmstrip after returning to the stage");
+        Assert.Equal(selectedKey, stage.DescribedMediumKey);
+        Assert.Equal(1, media.SelectedIndex);
+
+        downloads.Select(window.VisibleThreads.Single(thread => thread.Snapshot.Id.Thread == "44").WatchId);
+        TextBlock notice = downloads.Find<TextBlock>("InspectorMediaNotice");
+        await UntilAsync(downloads, () => notice.IsEffectivelyVisible && notice.Text == Texts.T("detail.previewEmpty"),
+            "the empty state on a thread without saved media");
+        Assert.False(stage.IsEffectivelyVisible);
+        Assert.Null(stage.Shown);
+        Assert.Equal(0, media.ItemCount);
+    }, twoThreads: true, configure: config =>
+    {
+        config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.SetInspectorGridPreference(bottom, grid: true);
     });
 
     [Fact]

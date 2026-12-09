@@ -104,13 +104,14 @@ public partial class MainWindow
 
     private void UpdateInspectorMediaLayout()
     {
-        bool tabVisible = InspectorMediaBody.IsEffectivelyVisible && CanShowInspectorPreviews();
+        bool tabVisible = ActiveInspectorTab == InspectorDetailTab.Media
+            && InspectorMediaBody.IsEffectivelyVisible && CanShowInspectorPreviews();
         if (!tabVisible && !InspectorMediaLayoutToggle.IsVisible) return;
         bool bottom = _downloadsDetailsAtBottom;
         double height = InspectorPreviewSlot.Bounds.Height;
         bool fits = tabVisible && InspectorStageFits(_config, bottom, height);
         bool stage = tabVisible && InspectorUsesStage(_config, bottom, height);
-        bool showStage = stage && _inspectorMediaEntries.Length > 0;
+        bool showStage = stage && InspectorMediaGrid.IsVisible && InspectorMediaGrid.ItemCount > 0;
         bool returnFocus = !showStage && InspectorMediaStageHost.IsKeyboardFocusWithin;
         if (InspectorMediaLayoutToggle.IsFocused && !fits) FocusInspectorPreviewTabs();
         if (InspectorMediaLayoutToggle.IsVisible != tabVisible)
@@ -144,6 +145,7 @@ public partial class MainWindow
             EnsureInspectorMediaStage();
             InspectorMediaStageHost.IsVisible = true;
             SizeInspectorMediaStagePicture();
+            if (InspectorMediaGrid.SelectedIndex < 0) InspectorMediaGrid.SelectedIndex = 0;
             RefreshInspectorStagedEntry();
         }
         else StopInspectorMediaStage();
@@ -154,7 +156,6 @@ public partial class MainWindow
     {
         if (InspectorMediaStage != null) return;
         DispatcherTimer update = new() { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
-        _inspectorMediaStageUpdate = update;
         update.Tick += (_, _) =>
         {
             update.Stop();
@@ -165,6 +166,7 @@ public partial class MainWindow
         ReaderMediaSidebar view = new(fitVideoFrame: true, frameOnly: true)
         {
             Name = "InspectorMediaStage", TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
+            EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage",
             Focusable = true, SingleClickActs = true
         };
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
@@ -174,19 +176,18 @@ public partial class MainWindow
         view.PictureActivated += (_, _) => OpenInspectorStageGallery(view);
         view.Open.Click += (_, _) => OpenInspectorStageGallery(view.Open);
         view.Frame.SizeChanged += (_, _) => QueueInspectorStageUpdate();
-        InspectorMediaStage = view;
-        InspectorMediaStageVideo = new(view.FrameArea, activatorWhenIdle: false, silentPreview: true)
+        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false, silentPreview: true)
         {
             ShortcutContext = "downloads", PreviewActivated = () => OpenInspectorStageGallery(view)
         };
+        view.Open.Classes.Add(WorkspaceIcons.SquareClass);
         CommandBindings.Apply(view.Open, "gallery.open", iconOnly: true);
 
         ItemStepper position = new("InspectorMediaPosition", "InspectorMediaPrevious", "InspectorMediaNext")
         {
-            ShowGroupIcon = false, HorizontalAlignment = HorizontalAlignment.Right
+            ShowGroupIcon = false, HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false
         };
         position.Step += StepInspectorStage;
-        _inspectorMediaPosition = position;
         var navigation = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -194,26 +195,34 @@ public partial class MainWindow
         };
         var picture = new Panel { Children = { view } };
         picture.SizeChanged += (_, _) => SizeInspectorMediaStagePicture();
-        _inspectorMediaStagePictureHost = picture;
         Grid.SetRow(navigation, 1);
         Grid content = new()
         {
             RowDefinitions = new("*,Auto"), RowSpacing = WorkspaceMetrics.Space4, Children = { picture, navigation }
         };
         content.AddHandler(KeyDownEvent, OnInspectorStageKey, RoutingStrategies.Tunnel);
+
+        _inspectorMediaStagePictureHost = picture;
+        _inspectorMediaPosition = position;
+        _inspectorMediaStageUpdate = update;
+        InspectorMediaStageVideo = video;
+        InspectorMediaStage = view;
         InspectorMediaStageHost.Children.Add(content);
     }
 
-    private void SizeInspectorMediaStagePicture() => InspectorMediaStage?.SetDockPictureHeight(
-        _inspectorMediaStagePictureHost!.Bounds.Height, _config.InspectorMediaHeightPercent);
+    private void SizeInspectorMediaStagePicture()
+    {
+        if (InspectorMediaStage is { } view && _inspectorMediaStagePictureHost is { } picture)
+            view.SetDockPictureHeight(picture.Bounds.Height, _config.InspectorMediaHeightPercent);
+    }
 
     private bool CanPresentInspectorStage(GalleryEntry entry) => InspectorMediaStageHost.IsEffectivelyVisible
-        && CanShowInspectorPreviews() && InspectorMediaGrid.PreviewAllowed?.Invoke(entry) == true
-        && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp);
+        && ActiveInspectorTab == InspectorDetailTab.Media && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp)
+        && InspectorMediaGrid.PreviewAllowed?.Invoke(entry) == true;
 
     private void RefreshInspectorStagedEntry()
     {
-        if (InspectorMediaStage is not { } view || !InspectorMediaStageHost.IsVisible) return;
+        if (InspectorMediaStage is not { } view || InspectorMediaStageVideo is not { } video || !InspectorMediaStageHost.IsVisible) return;
         if (InspectorMediaGrid.SelectedItem is not GalleryEntry entry || !CanPresentInspectorStage(entry))
         {
             ClearInspectorStagedEntry();
@@ -227,17 +236,17 @@ public partial class MainWindow
             _lastInspectorMediaPosition = null;
             _inspectorStagedEntry = entry;
             _inspectorStageFit = fit;
-            view.ShowPlaceholder(string.Empty);
+            view.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
             string key = InspectorSplitKey(entry);
             view.Describe(string.Empty, InspectorSplitFileName(entry), string.Empty, canOpen: true, mediumKey: key);
             view.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
                 ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
                 : null);
             if (entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
-                InspectorMediaStageVideo!.Offer(_inspectorVideoController, key,
+                video.Offer(_inspectorVideoController, key,
                     token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && ReferenceEquals(_inspectorStagedEntry, entry)
                         && CanPresentInspectorStage(entry) ? entry : null), InspectorSplitFileName(entry));
-            else InspectorMediaStageVideo!.WithdrawPreview();
+            else video.WithdrawPreview();
             QueueInspectorStageUpdate();
         }
         PresentInspectorMediaPosition();
@@ -246,6 +255,7 @@ public partial class MainWindow
     private void PresentInspectorMediaPosition()
     {
         if (_inspectorMediaPosition is not { } position || _inspectorStagedEntry == null) return;
+        position.IsVisible = true;
         int index = InspectorMediaGrid.SelectedIndex + 1;
         int count = InspectorMediaGrid.ItemCount;
         if (_lastInspectorMediaPosition == (index, count)) return;
@@ -376,6 +386,7 @@ public partial class MainWindow
         CancelInspectorStagePicture();
         InspectorMediaStageVideo?.WithdrawPreview();
         InspectorMediaStage?.ShowEmpty();
+        if (_inspectorMediaPosition is { } position) position.IsVisible = false;
     }
 
     private void StopInspectorMediaStage()
