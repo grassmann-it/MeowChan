@@ -67,7 +67,8 @@ public sealed class ThemeTokenMapTests
             "Workspace.LoadingPlaceholder", "Workspace.LoadingShimmerHighlight", "Workspace.MediaBarScrim",
             "Workspace.MediaOverlayBorder", "Workspace.MediaOverlayScrim", "Workspace.MediaOverlayScrimHover",
             "Workspace.MediaOverlayScrimPressed", "Workspace.OnCaptionClose", "Workspace.OnMediaOverlayScrim",
-            "Workspace.OverlayScrim", "Workspace.SegmentPressed", "Workspace.SelectionBorder",
+            "Workspace.OverlayScrim", "Workspace.QuietChipFill", "Workspace.QuietChipHoverFill",
+            "Workspace.SegmentPressed", "Workspace.SelectionBorder",
             "Workspace.SelectionForeground", "Workspace.SelectionSurface",
             "Workspace.Stats.Baseline", "Workspace.Stats.Error", "Workspace.Stats.Guide",
             "Workspace.Stats.Network", "Workspace.Stats.NetworkSurface", "Workspace.Stats.Success", "Workspace.Stats.Warning",
@@ -140,6 +141,8 @@ public sealed class ThemeTokenMapTests
             "Workspace.ChipFill", "ClosableTagBackground", "Workspace.TagCategory.General.ChipBackground",
             "Workspace.Status.Neutral.Background", "Workspace.LoadingPlaceholder");
         Add(ThemeTokenVariation.ChipHoverFill, "#3C3C40", "#D3D1CD", "Workspace.ChipHoverFill");
+        Add(ThemeTokenVariation.QuietChipFill, "#535358", "#C0BEBB", "Workspace.QuietChipFill");
+        Add(ThemeTokenVariation.QuietChipHoverFill, "#5F5F65", "#BCBAB7", "Workspace.QuietChipHoverFill");
         Add(ThemeTokenVariation.TagChipArtistBackground, "#3D3033", "#F5EAEA", "Workspace.TagCategory.Artist.ChipBackground");
         Add(ThemeTokenVariation.TagChipCopyrightBackground, "#383241", "#F0EBF6", "Workspace.TagCategory.Copyright.ChipBackground");
         Add(ThemeTokenVariation.TagChipCharacterBackground, "#303A36", "#E9EFEB", "Workspace.TagCategory.Character.ChipBackground");
@@ -185,6 +188,31 @@ public sealed class ThemeTokenMapTests
         void Add(ThemeTokenVariation kind, string dark, string light, params string[] keys)
         {
             foreach (string key in keys) expected.Add(key, (kind, dark, light));
+        }
+    }
+
+    [Theory, InlineData("Dark"), InlineData("Light")]
+    public void HighContrastQuietChipLabelsStayReadableAtRestAndOnHover(string themeName)
+    {
+        ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(themeName);
+        ThemePalette palette = WorkspaceThemePresets.BuildHighContrast(ThemePaletteTests.Base(theme));
+        XDocument styles = WorkspaceStyles();
+        const string chip = "controls|ChipOutline.chip-source.chip-quiet";
+
+        Check(chip, "Workspace.ChipFill");
+        Check("Button.chip-source-button:pointerover " + chip, "Workspace.ChipHoverFill");
+
+        void Check(string selector, string fill)
+        {
+            XElement style = Assert.Single(styles.Descendants(A + "Style"),
+                element => (string?)element.Attribute("Selector") == ":is(TopLevel).high-contrast " + selector);
+            XElement background = Assert.Single(style.Elements(A + "Setter"),
+                setter => (string?)setter.Attribute("Property") == "Background");
+            Assert.Equal("{DynamicResource " + fill + "}", (string?)background.Attribute("Value"));
+            string text = ThemePalette.Hex(palette.Colors["Workspace.Text"]);
+            string surface = ThemePalette.Hex(palette.Colors[fill]);
+            double ratio = ContrastRules.Contrast(text, surface);
+            Assert.True(ratio >= 7, $"High-contrast {theme} chip text {text} on {fill} ({surface}) has a contrast ratio of {ratio:F2}.");
         }
     }
 
@@ -278,10 +306,12 @@ public sealed class ThemeTokenMapTests
 
     internal static Dictionary<string, XElement> Resources(ThemeTokenTheme theme, [CallerFilePath] string sourcePath = "")
     {
-        string path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../Desktop/WorkspaceStyles.axaml"));
-        XElement dictionary = Assert.Single(XDocument.Load(path).Descendants(A + "ResourceDictionary"),
+        XElement dictionary = Assert.Single(WorkspaceStyles(sourcePath).Descendants(A + "ResourceDictionary"),
             element => (string?)element.Attribute(X + "Key") == theme.ToString());
         return dictionary.Elements()
             .ToDictionary(element => (string)element.Attribute(X + "Key")!, StringComparer.Ordinal);
     }
+
+    private static XDocument WorkspaceStyles([CallerFilePath] string sourcePath = "") =>
+        XDocument.Load(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../Desktop/WorkspaceStyles.axaml")));
 }
