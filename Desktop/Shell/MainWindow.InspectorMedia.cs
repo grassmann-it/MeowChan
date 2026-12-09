@@ -806,6 +806,7 @@ public partial class MainWindow
         _inspectorMediaEntries = Array.Empty<GalleryEntry>();
         _inspectorAppliedTileCount = -1;
         _inspectorCollapsedMediaSelection = null;
+        CancelInspectorStageTransitionSync();
         StopInspectorMediaStage();
         InspectorMediaGrid.ClearEntries();
         SetInspectorMediaNotice(null);

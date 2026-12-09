@@ -32,7 +32,10 @@ public partial class MainWindow
     private (string Key, double Width, double Height)? _inspectorStageAttempt;
     private double _inspectorStageDragSpan;
     private int _inspectorStageDragPercent;
+    private bool _inspectorStageDragBottom;
+    private bool _inspectorStageDragging;
     private bool _inspectorStageTransitionQueued;
+    private int _inspectorStagePendingVisit;
     private (int Index, double Offset)? _inspectorStagePendingAnchor;
     private bool _inspectorStagePendingReveal;
 
@@ -46,14 +49,17 @@ public partial class MainWindow
 
     internal static bool InspectorStageFits(bool bottom, double tabWidth, double tabHeight) => bottom
         ? tabHeight >= Config.InspectorStageBottomMinimumHeight
-            && tabWidth >= Config.InspectorStageMinimumPaneWidth * 2 + DetailsDockRules.Grip
-        : tabHeight >= Config.InspectorStageRightMinimumHeight;
+            && tabWidth >= Config.InspectorStageBottomMinimumWidth
+        : tabHeight >= Config.InspectorStageRightMinimumHeight
+            && tabWidth >= Config.InspectorStageRightMinimumWidth;
 
     private void InitializeInspectorMediaStage()
     {
         InspectorMediaGrid.SelectionChanged += (_, _) =>
         {
             EndInspectorVideoHover(resumeStage: false);
+            if (InspectorMediaStageHost.IsVisible && InspectorMediaGrid.SelectedIndex >= 0)
+                _inspectorStagePendingAnchor = null;
             UpdateInspectorMediaLayout();
         };
         InspectorMediaGrid.VideoHovered = RequestInspectorVideoHover;
@@ -66,6 +72,8 @@ public partial class MainWindow
         InspectorMediaStageGrip.ResizeStarted = () =>
         {
             bool bottom = _downloadsDetailsAtBottom;
+            _inspectorStageDragBottom = bottom;
+            _inspectorStageDragging = true;
             _inspectorStageDragSpan = bottom
                 ? InspectorMediaContent.ColumnDefinitions[0].ActualWidth
                 : InspectorMediaContent.RowDefinitions[0].ActualHeight;
@@ -73,7 +81,8 @@ public partial class MainWindow
         };
         InspectorMediaStageGrip.ResizeMoved = delta =>
         {
-            bool bottom = _downloadsDetailsAtBottom;
+            if (!_inspectorStageDragging || _downloadsDetailsAtBottom != _inspectorStageDragBottom) return;
+            bool bottom = _inspectorStageDragBottom;
             double total = (bottom ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
             if (total <= 0) return;
             SetInspectorStagePercent(bottom, (int)Math.Round(100 * (_inspectorStageDragSpan + delta) / total));
@@ -81,7 +90,10 @@ public partial class MainWindow
         };
         InspectorMediaStageGrip.ResizeCompleted = () =>
         {
-            bool bottom = _downloadsDetailsAtBottom;
+            bool active = _inspectorStageDragging && _downloadsDetailsAtBottom == _inspectorStageDragBottom;
+            bool bottom = _inspectorStageDragBottom;
+            _inspectorStageDragging = false;
+            if (!active) return;
             SetInspectorStagePercent(bottom, _inspectorStageDragPercent);
             SaveInspectorStagePercent(bottom);
         };
@@ -95,6 +107,7 @@ public partial class MainWindow
         _inspectorMediaStageClose?.LocalizeWithEscape(Texts.T("detail.stageClose"));
         if (InspectorMediaStage is { } stage)
         {
+            stage.Localize();
             CommandBindings.Apply(stage.Open, "gallery.open", iconOnly: true);
             AutomationProperties.SetHelpText(stage, Texts.T("detail.stageKeys"));
         }
@@ -107,8 +120,9 @@ public partial class MainWindow
         bool previewVisible = InspectorPreviewSlot.IsEffectivelyVisible && CanShowInspectorPreviews();
         bool tabVisible = ActiveInspectorTab == InspectorDetailTab.Media
             && InspectorMediaBody.IsEffectivelyVisible && previewVisible;
-        bool wasShowing = InspectorMediaStageHost.IsVisible;
-        if (!tabVisible && !wasShowing) return;
+        bool wasShowing = InspectorMediaStageHost.IsVisible || InspectorMediaStageGrip.IsVisible;
+        bool gridInSplitSlot = Grid.GetRow(InspectorMediaGrid) != 0 || Grid.GetColumn(InspectorMediaGrid) != 0;
+        if (!tabVisible && !wasShowing && !gridInSplitSlot) return;
 
         bool bottom = _downloadsDetailsAtBottom;
         Size slotSize = InspectorPreviewSlot.Bounds.Size;
@@ -116,8 +130,9 @@ public partial class MainWindow
         bool hasSelection = InspectorMediaGrid.IsVisible && InspectorMediaGrid.ItemCount > 0
             && InspectorMediaGrid.SelectedItem is GalleryEntry;
         bool showStage = fits && hasSelection;
+        bool wasSplit = wasShowing || gridInSplitSlot;
         bool returnFocus = !showStage && (InspectorMediaStageHost.IsKeyboardFocusWithin || InspectorMediaStageGrip.IsFocused);
-        (int Index, double Offset)? scrollAnchor = wasShowing != showStage ? InspectorMediaGrid.CaptureScrollAnchor() : null;
+        (int Index, double Offset)? scrollAnchor = wasSplit != showStage ? InspectorMediaGrid.CaptureScrollAnchor() : null;
 
         var columns = InspectorMediaContent.ColumnDefinitions;
         var rows = InspectorMediaContent.RowDefinitions;
@@ -164,14 +179,21 @@ public partial class MainWindow
         }
         else StopInspectorMediaStage();
 
-        if (wasShowing != showStage)
+        if (wasSplit != showStage)
             QueueInspectorStageTransitionSync(scrollAnchor, revealSelection: showStage);
         if (returnFocus && !InspectorMediaGrid.FocusCursorContainer(NavigationMethod.Tab))
             FocusInspectorPreviewTabs();
     }
 
+    private void CancelInspectorStageTransitionSync()
+    {
+        _inspectorStagePendingAnchor = null;
+        _inspectorStagePendingReveal = false;
+    }
+
     private void QueueInspectorStageTransitionSync((int Index, double Offset)? anchor, bool revealSelection)
     {
+        _inspectorStagePendingVisit = _inspectorMediaVisit;
         if (anchor is not null) _inspectorStagePendingAnchor = anchor;
         _inspectorStagePendingReveal = revealSelection;
         if (_inspectorStageTransitionQueued) return;
@@ -179,12 +201,13 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             _inspectorStageTransitionQueued = false;
+            int pendingVisit = _inspectorStagePendingVisit;
             (int Index, double Offset)? pendingAnchor = _inspectorStagePendingAnchor;
             bool reveal = _inspectorStagePendingReveal;
             _inspectorStagePendingAnchor = null;
             _inspectorStagePendingReveal = false;
-            if (_isClosing || !InspectorMediaGrid.IsEffectivelyVisible) return;
-            if (pendingAnchor is { Index: > 0 } saved)
+            if (_isClosing || pendingVisit != _inspectorMediaVisit || !InspectorMediaGrid.IsEffectivelyVisible) return;
+            if (pendingAnchor is { } saved && (saved.Index > 0 || saved.Offset < -0.5))
                 InspectorMediaGrid.RestoreScrollAnchor(saved);
             if (reveal && InspectorMediaStageHost.IsEffectivelyVisible)
                 InspectorMediaGrid.RevealSelectedCell();
@@ -221,7 +244,8 @@ public partial class MainWindow
         };
         if (percent < 0) return false;
         SetInspectorStagePercent(bottom, percent);
-        SaveInspectorStagePercent(bottom);
+        if (_config.InspectorStagePercent(bottom) != current)
+            SaveInspectorStagePercent(bottom);
         return true;
     }
 
@@ -238,7 +262,7 @@ public partial class MainWindow
 
     internal void CloseInspectorMediaStage()
     {
-        if (InspectorMediaGrid.SelectedIndex < 0 && !InspectorMediaStageHost.IsVisible) return;
+        if (InspectorMediaGrid.SelectedIndex < 0 && !InspectorMediaStageHost.IsVisible && !InspectorMediaStageGrip.IsVisible) return;
         bool returnFocus = InspectorMediaStageHost.IsKeyboardFocusWithin || InspectorMediaStageGrip.IsFocused;
         InspectorMediaGrid.SelectedIndex = -1;
         UpdateInspectorMediaLayout();
@@ -279,7 +303,7 @@ public partial class MainWindow
         view.Open.Classes.Add(WorkspaceIcons.SquareClass);
         CommandBindings.Apply(view.Open, "gallery.open", iconOnly: true);
 
-        PanelCloseButton close = new("InspectorMediaStageClose");
+        PanelCloseButton close = new("InspectorMediaStageClose") { VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAutomationId(close, close.Name);
         close.LocalizeWithEscape(Texts.T("detail.stageClose"));
         close.Click += (_, e) =>
@@ -363,10 +387,16 @@ public partial class MainWindow
 
     private void PresentInspectorMediaPosition()
     {
-        if (_inspectorMediaPosition is not { } position || _inspectorStagedEntry == null) return;
-        position.IsVisible = true;
+        if (_inspectorMediaPosition is not { } position || InspectorMediaStage is not { } stage
+            || _inspectorStagedEntry == null) return;
         int index = InspectorMediaGrid.SelectedIndex + 1;
         int count = InspectorMediaGrid.ItemCount;
+        if (index < 1 || count < 1)
+        {
+            position.IsVisible = false;
+            return;
+        }
+        position.IsVisible = true;
         if (_lastInspectorMediaPosition == (index, count)) return;
         _lastInspectorMediaPosition = (index, count);
         string description = Texts.T("reader.sidebar.position", index, count);
@@ -375,7 +405,7 @@ public partial class MainWindow
         position.Present(index, count, description, marked: false, spaced: true);
         NavStepper.PresentArrow(position.Previous, index > 1, "gallery.previous", "downloads");
         NavStepper.PresentArrow(position.Next, index < count, "gallery.next", "downloads");
-        InspectorMediaStage!.Announce(description + " · " + InspectorSplitFileName(_inspectorStagedEntry));
+        stage.Announce(description + " · " + InspectorSplitFileName(_inspectorStagedEntry));
     }
 
     private void OnInspectorStageKey(object? sender, KeyEventArgs e)
@@ -390,8 +420,8 @@ public partial class MainWindow
                 break;
             case Key.Enter:
             case Key.Space:
-                if (!ReferenceEquals(e.Source, InspectorMediaStage)) return;
-                OpenInspectorStageGallery(InspectorMediaStage!);
+                if (InspectorMediaStage is not { } stage || !ReferenceEquals(e.Source, stage)) return;
+                OpenInspectorStageGallery(stage);
                 e.Handled = true;
                 break;
         }
@@ -500,7 +530,9 @@ public partial class MainWindow
 
     private void StopInspectorMediaStage()
     {
+        _inspectorStageDragging = false;
         InspectorMediaStageHost.IsVisible = false;
+        InspectorMediaStageGrip.IsVisible = false;
         EndInspectorVideoHover(resumeStage: false);
         ClearInspectorStagedEntry();
     }
