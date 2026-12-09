@@ -668,6 +668,7 @@ public static class SettingsTransfer
             BooruGalleryDockOpen = source.BooruGalleryDockOpen,
             BooruGalleryDockView = source.BooruGalleryDockView,
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth,
+            MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs,
             TagQueueFileLimitMiB = source.TagQueueFileLimitMiB,
             TagQueueHistory = source.TagQueueHistory,
             TagQueueGroupLimit = source.TagQueueGroupLimit,

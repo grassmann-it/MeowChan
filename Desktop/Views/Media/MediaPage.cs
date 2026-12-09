@@ -312,10 +312,11 @@ public sealed partial class MediaPage : UserControl
         _importFiles.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) ImportFilesRequested?.Invoke(); };
         _linkFolder.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) LinkFolderRequested?.Invoke(); };
         InstallTileEnter(); // Enter on a focused tile (MediaPage.TileEnter.cs); registered first, so it runs after the other tunnel handlers
+        _grid.AddHandler(KeyDownEvent, OnGridOpenKey, RoutingStrategies.Tunnel);
         InstallTileInteraction(); // double click on a tile, Ctrl+wheel and Ctrl+Plus/Minus for the tile size (MediaPage.Interaction.cs)
         if (deferSetup)
             _grid.AddHandler(PointerPressedEvent, OnDeferredPanelTilePress, RoutingStrategies.Bubble, handledEventsToo: true);
-        _grid.KeyDown += OnGridKeyDown;
+        _grid.KeyDown += OnMediaGridCommandKey;
         _grid.AddHandler(KeyDownEvent, OnGridPageShortcut, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnPageRateAndTagKey, RoutingStrategies.Tunnel);
         _grid.AddHandler(KeyDownEvent, OnSelectAllWhilePresenting, RoutingStrategies.Tunnel);
@@ -415,7 +416,19 @@ public sealed partial class MediaPage : UserControl
         RefreshTagQueue(load: true);
         // A known change may have happened after the in-flight build read its inputs.
         Task build = _building != null && !rebuild ? BuildTask : (BuildTask = BuildAsync(force: false, refresh: !rebuild));
-        return restoreFilterOptions ? Task.WhenAll(build, RestoreFilterOptionsAsync()) : build;
+        return restoreFilterOptions ? Task.WhenAll(build, RestoreVisibleFilterOptionsAsync()) : build;
+    }
+
+    private async Task RestoreVisibleFilterOptionsAsync()
+    {
+        long revision = _filterOptionsRevision;
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, _lifetime);
+            if (revision == _filterOptionsRevision && !_filterOptionsHidden)
+                await RestoreFilterOptionsAsync();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }
 
     private void SetSnapshot(MediaLibrarySnapshot? snapshot, int? providerEntries = null)
@@ -797,11 +810,14 @@ public sealed partial class MediaPage : UserControl
             _presentPending = false;
             PresentTask = Task.CompletedTask;
             PresentResult result = ComputePresent(inputs, CancellationToken.None);
+            bool deferOptions = DeferHiddenFilterOptions;
             // A small synchronous presentation must not wait on a worker that is restoring its options.
-            if (filterOptions != null)
+            if (filterOptions != null && !deferOptions)
                 PublishFilterOptions(filterOptions, filterOptions.IsValueCreated ? filterOptions.Value : new FilterOptions(inputs.Holder!.Visible.Entries));
             ApplyPresent(inputs, result, revision);
             NotePublished(revision);
+            if (filterOptions != null && deferOptions)
+                PresentTask = OpenActions.RunAsync(() => PublishDeferredFilterOptionsAsync(filterOptions, _lifetime), "media.present.options");
             return;
         }
         CancellationTokenSource presenting = new();
@@ -860,11 +876,7 @@ public sealed partial class MediaPage : UserControl
             // The filter pickers use the same admitted entries, but their catalogs can be prepared
             // after publishing the raster. A later presentation may share or supersede this work.
             if (filterOptions != null)
-            {
-                FilterOptions options = await Task.Run(() => filterOptions.Value, presenting.Token);
-                if (!presenting.IsCancellationRequested && !_lifetime.IsCancellationRequested)
-                    PublishFilterOptions(filterOptions, options);
-            }
+                await PublishDeferredFilterOptionsAsync(filterOptions, presenting.Token);
         }
         catch (OperationCanceledException) { if (!published) NoteCancelled(); }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.present"))
@@ -881,6 +893,27 @@ public sealed partial class MediaPage : UserControl
         {
             if (ReferenceEquals(_presenting, presenting)) _presenting = null;
             presenting.Dispose();
+        }
+    }
+
+    private bool DeferHiddenFilterOptions => _deferSetup && !IsFilterSurfaceOpen && !_filterAdd.IsPopoverOpen;
+
+    private async Task PublishDeferredFilterOptionsAsync(Lazy<FilterOptions> work, CancellationToken token)
+    {
+        bool Current() => !_lifetime.IsCancellationRequested && !token.IsCancellationRequested && !_filterOptionsHidden
+            && ReferenceEquals(work, _filterOptionsWork);
+
+        bool deferOptions = DeferHiddenFilterOptions;
+        if (deferOptions)
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, token);
+        if (!Current()) return;
+        FilterOptions options = await Task.Run(() => work.Value, token);
+        if (deferOptions) await Dispatcher.UIThread.InvokeAsync(PublishIfCurrent, DispatcherPriority.Background, token);
+        else PublishIfCurrent();
+
+        void PublishIfCurrent()
+        {
+            if (Current()) PublishFilterOptions(work, options);
         }
     }
 
@@ -1523,7 +1556,7 @@ public sealed partial class MediaPage : UserControl
         if (SelectedRow is { Entry.PostId: not null } row && ShowInThread != null) await ShowInThread(row.Entry);
     }
 
-    private async void OnGridKeyDown(object? sender, KeyEventArgs e)
+    private async void OnMediaGridCommandKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         if (TryTrashSelectionKey(e) || OnSelectionKey(e)) return;
@@ -1594,12 +1627,18 @@ public sealed partial class MediaPage : UserControl
                     await RunMediaCommandByShortcutAsync(id);
                     return;
                 }
-            if (!IsOpenKey(e) || SelectedRow == null) return;
-            e.Handled = true;
-            // Several selected tiles open together; one opens around itself.
-            if (_grid.Selection.Count > 1) await OpenSelectionGalleryAsync(); else await OpenSelectedAsync();
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.grid.key")) { /* Logged and shown. */ }
+    }
+
+    private void OnGridOpenKey(object? sender, KeyEventArgs e)
+    {
+        // The item route owns a focused tile. Buttons, chips and links in a tile
+        // keep their own activation even when the grid has a selection.
+        if (!ReferenceEquals(e.Source, _grid) || _lifetime.IsCancellationRequested || ShortcutService.IsCapturing
+            || !IsOpenKey(e) || SelectedRow == null) return;
+        e.Handled = true;
+        OpenActions.Start(() => _grid.Selection.Count > 1 ? OpenSelectionGalleryAsync() : OpenSelectedAsync(), "media.grid.key");
     }
 
     /// <summary>The Tags shortcut: the same popover as "Rate and tag…" for the one tile or the selection, with the tag field focused.</summary>
@@ -1811,7 +1850,7 @@ public sealed partial class MediaPage : UserControl
     private void OnGridPageShortcut(object? sender, KeyEventArgs e)
     {
         if (e.Handled || DismissStampOnEscape(e) || RouteMediaStampKey(e)) return;
-        if (IsPageMediaShortcut(e)) OnGridKeyDown(sender, e);
+        if (IsPageMediaShortcut(e)) OnMediaGridCommandKey(sender, e);
     }
 
     // Toolbar/sidebar focus uses the selection, not the panel's displayed medium.
@@ -1826,7 +1865,7 @@ public sealed partial class MediaPage : UserControl
         // The tag list owns Delete/Back (remove the selected filter term). Do not
         // consume them as the page's tagging.remove shortcut on the tunnel down.
         if (e.Key is Key.Delete or Key.Back && ancestors.Contains(_tagSidebar.List)) return;
-        OnGridKeyDown(sender, e);
+        OnMediaGridCommandKey(sender, e);
     }
 
     /// <summary>The grid's place for the keyboard after a popover closed without its tile (rebuilt, scrolled away): the selected tile, else the grid.</summary>
