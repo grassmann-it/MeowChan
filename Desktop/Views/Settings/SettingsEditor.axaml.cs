@@ -1494,8 +1494,7 @@ namespace MeowChan
             _lastContentWidth = width;
             _lastLayoutNarrow = narrow;
             ApplyCategoryRowLayout(_selectedCategoryId, narrow, width);
-            // At least the value column (340), so Discard and Save line up with the editors above; a longer label (German "Entwurf verwerfen")
-            // widens both equal columns instead of wrapping inside a fixed 136-dip half (polish 05.12.).
+            // Use the value column (340 DIP) as the minimum for the equal-width footer buttons.
             SettingsFooterActions.MinWidth = Math.Min(width, 340);
             Grid.SetColumn(SettingsFooterActions, narrow ? 0 : 1);
             Grid.SetRow(SettingsFooterActions, narrow ? 1 : 0);
@@ -1625,6 +1624,7 @@ namespace MeowChan
                 foreach (string property in FolderSourceTextProperties())
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
                 RaiseStatisticsTextsChanged();
+                PerfCpuDisplayInput.SelectedIndex = PerfCpuDisplayIndex;
                 RaiseReaderTextsChanged();
                 RaiseTagQueueTextsChanged();
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BooruAccountsLabel)));
@@ -2253,6 +2253,8 @@ namespace MeowChan
 
         private void SetField<T>(ref T field, T value, string propertyName)
         {
+            // Replacing the translated CPU labels temporarily clears the bound SelectedIndex.
+            if (_refreshingLanguageLabels && propertyName == nameof(PerfCpuDisplayIndex)) return;
             if (!EqualityComparer<T>.Default.Equals(field, value))
             {
                 field = value;

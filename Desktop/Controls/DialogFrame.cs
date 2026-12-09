@@ -108,16 +108,19 @@ internal static class DialogFrame
 
     /// <summary>
     /// Wraps an existing error text in the local strip. The strip is visible only while the
-    /// text is non-empty; long messages scroll inside the strip instead of pushing the footer away.
+    /// text is non-empty. A height limit keeps long messages from pushing the footer away.
+    /// Pass null for a short message that can remain in the frame's visual tree before it is shown.
     /// </summary>
-    internal static Border ErrorStrip(TextBlock error, double maxHeight = 120)
+    internal static Border ErrorStrip(TextBlock error, double? maxHeight = 120)
     {
         if (!error.Classes.Contains("workspace-error")) error.Classes.Add("workspace-error");
         if (error.TextWrapping == Avalonia.Media.TextWrapping.NoWrap) error.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         Border strip = new()
         {
-            Child = new ScrollViewer { Content = error, MaxHeight = maxHeight, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+            Child = maxHeight is { } limit
+                ? new ScrollViewer { Content = error, MaxHeight = limit, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+                : error
         };
         strip.Classes.Add("workspace-error");
         strip.IsVisible = !string.IsNullOrWhiteSpace(error.Text);

@@ -120,17 +120,17 @@ internal static class CommandPaletteDialog
 
         bool SearchIsComposing() => search.IsKeyboardFocusWithin && search.IsComposing;
 
-        void Execute()
+        void Execute(Entry? entry)
         {
-            if (results.SelectedItem is Entry selected) window.Close(selected.Id);
+            if (entry != null) window.Close(entry.Id);
         }
 
         search.TextChanged += (_, _) => Refresh();
         results.SelectionChanged += (_, _) => run.IsEnabled = results.SelectedItem != null;
         results.DoubleTapped += (_, e) =>
         {
-            if (e.Source is Visual visual && visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null)
-                Execute();
+            if (e.Source is Visual visual && visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { Content: Entry entry })
+                Execute(entry);
         };
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
@@ -142,16 +142,23 @@ internal static class CommandPaletteDialog
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
-        window.KeyDown += (_, e) =>
+        // Activate the focused result before Enter reaches the dialog's other input handlers.
+        window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None
-                && (search.IsKeyboardFocusWithin || results.IsKeyboardFocusWithin) && results.SelectedItem != null && !SearchIsComposing())
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || SearchIsComposing()) return;
+            if (e.Source is Visual source && results.IsVisualAncestorOf(source)
+                && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { Content: Entry entry })
             {
                 e.Handled = true;
-                Execute();
+                Execute(entry);
             }
-        };
-        run.Click += (_, _) => Execute();
+            else if (search.IsFocused && results.SelectedItem is Entry selected)
+            {
+                e.Handled = true;
+                Execute(selected);
+            }
+        }, RoutingStrategies.Tunnel);
+        run.Click += (_, _) => Execute(results.SelectedItem as Entry);
         cancel.Click += (_, _) => window.Close(null);
         window.Opened += (_, _) => search.Focus();
         DialogEscape.Attach(window, tryCancelLocal: SearchIsComposing, close: () => window.Close(null));

@@ -4501,11 +4501,11 @@
                     <TextBlock x:Name="SettingsFooterStatusText" Text="{Binding BusyStatusMessage}" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"
                                IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />
                 </DockPanel>
-                <Grid x:Name="SettingsFooterActions" Classes="settings-actions" ColumnDefinitions="*,*" wv:WorkViewElement.Id="settings.footer.actions" Grid.Column="1" Margin="0,0,8,0" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right">
-                    <Button x:Name="CancelSettingsButton" Click="OnCancelButtonClick" />
-                    <Button x:Name="SaveSettingsButton" Classes="primary" Grid.Column="1" Click="OnSaveButtonClick"
+                <UniformGrid x:Name="SettingsFooterActions" Columns="2" ColumnSpacing="{StaticResource Workspace.Space.8}" wv:WorkViewElement.Id="settings.footer.actions" Grid.Column="1" Margin="0,0,8,0" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right">
+                    <Button x:Name="CancelSettingsButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Click="OnCancelButtonClick" />
+                    <Button x:Name="SaveSettingsButton" Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Click="OnSaveButtonClick"
                             ToolTip.Tip="{Binding SettingsSaveHint}" AutomationProperties.HelpText="{Binding SettingsSaveHint}" />
-                </Grid>
+                </UniformGrid>
             </Grid>
         </Border>
     </Grid>

@@ -221,7 +221,7 @@ internal sealed class ProfileCopyWindow : Window
 
             AutomationProperties.SetAutomationId(_linkError, "SplashLinkError");
             Grid dialogFrame = DialogFrame.Build(null, DialogFrame.Body(splashBody), DialogFooter.Build(_cancel, status: links),
-                errorStrip: _linkError);
+                errorStrip: DialogFrame.ErrorStrip(_linkError, maxHeight: null));
             framedContent = new Border
             {
                 Name = "SplashAccentFrame",
