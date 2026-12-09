@@ -115,7 +115,7 @@ public sealed class ToolbarLabelTiersTests
             int galleryLabel = bar.Steps.ToList().IndexOf(new(Array.IndexOf(bar.GeneratedItems, gallery), ToolbarSpaceOperation.Label)) + 1;
             int displayShow = bar.Steps.ToList().IndexOf(new(Array.IndexOf(bar.GeneratedItems, display), ToolbarSpaceOperation.Show)) + 1;
             Assert.True(galleryLabel > 0 && galleryLabel < displayShow);
-            ArrangeAt(Math.Ceiling(needs[galleryLabel]));
+            ArrangeAt(Math.Ceiling(needs[galleryLabel] + bar.LabelDecisionWidth - bar.LabelBudget));
             Assert.Equal(galleryLabel, bar.SpaceStep);
             Assert.True(Assert.IsType<IconLabel>(gallery.Content).Label.IsEffectivelyVisible);
             Assert.Contains(reader, bar.DirectHost!.Children);

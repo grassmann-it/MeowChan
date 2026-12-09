@@ -21,15 +21,17 @@ public static partial class WorkViewPolicy
     /// <summary>The reader toolbar keeps the lowest OverflowOrder on the bar longest.</summary>
     public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder { get; } = System.Array.AsReadOnly(ReaderKeepVisibleOrder);
 
-    // Keep core labels ahead of secondary actions. The post-link command has a distinct glyph when its label does not fit.
     internal static ToolbarLabelPlan ReaderToolbarLabels { get; } = new("ReaderToolbar",
-        Core: ["reader.toolbar.unread-return", "reader.toolbar.skip-unavailable",
-            "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.thread", "reader.toolbar.settings",
-            "archive.header.post-link"],
-        Secondary: ["reader.toolbar.history-back", "reader.toolbar.history-forward",
-            "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day",
-            "reader.toolbar.export", "reader.toolbar.copy-post-link"],
-        Never: ["archive.header.reader-menu", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar"]);
+        Core: ["reader.toolbar.thread", "reader.toolbar.settings"],
+        Secondary: ["archive.header.post-link", "reader.toolbar.copy-post-link", "reader.toolbar.export",
+            "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.tags", "archive.header.refresh", "reader.toolbar.find"],
+        Never: ["reader.toolbar.thread-favorite", "reader.toolbar.history-back", "reader.toolbar.history-forward",
+            "archive.header.reader-menu", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar"],
+        Always: ["reader.toolbar.unread-return", "reader.toolbar.skip-unavailable", "reader.toolbar.gallery-return",
+            "reader.toolbar.media-return", "reader.toolbar.read", "reader.toolbar.gallery", "archive.header.transfer-preview",
+            "archive.header.transfer-export", "archive.header.cleanup"],
+        ShowAfterLabel: [("reader.toolbar.copy-post-link", "archive.header.post-link")],
+        CoreIcons: ["reader.toolbar.read", "reader.toolbar.gallery", "reader.toolbar.find", "archive.header.post-link"]);
 
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisibleOrder, id) + 1);
 

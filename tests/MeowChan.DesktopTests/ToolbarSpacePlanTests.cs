@@ -59,62 +59,136 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Fact]
-    public void TheGalleryLabelWinsWhenTheSameSpaceCouldShowDisplayAsAnIcon()
+    public void AnOversizedCoreIconDoesNotTakeTheReaderAndGalleryLabels()
     {
         ToolbarSpacePlan plan = Build(
-            new(80, 80, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Never),
-            new(32, 72, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Core),
-            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Secondary),
-            new(32, 80, 0, false, ToolbarSpaceMode.Menu, 40));
-        // After Gallery's icon, both its text and the Display icon cost another 40 DIP.
-        Assert.Equal(40, plan.Needs[2] - plan.Needs[1]);
-        Assert.Equal(40, plan.Needs[3] - plan.Needs[2]);
-        int step = plan.Resolve(200, plan.Steps.Count);
-        Assert.Equal(2, step);
-        bool[] shown = new bool[4], labelled = new bool[4];
-        plan.Project(step, shown, labelled);
-        Assert.True(shown[1] && labelled[1]);
-        Assert.False(shown[2]);
+            new(32, 90, 0, false, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Always, 0, Core: true),
+            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Always, 1, Core: true),
+            new(800, 900, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Core),
+            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 40, ToolbarLabelClass.Core, 1),
+            new(32, 80, 0, false, ToolbarSpaceMode.Menu, 50));
+
+        bool[] shown = new bool[5], labelled = new bool[5];
+        int step = plan.Resolve(258, plan.Steps.Count);
+        plan.Project(step, 258, shown, labelled);
+        Assert.Equal(4, step);
+        Assert.Equal([true, true, false, true, false], shown);
+        Assert.Equal([true, true, false, false, false], labelled);
+        Assert.Equal(258, plan.WidthOf(shown, labelled));
     }
 
     [Fact]
-    public void IconsFirstCompactsLabelsBeforeMovingCopyAndKeepsThreadAndDisplayLonger()
+    public void ShrinkingReversesThePhasesAndKeepsTheReaderLabelLongest()
     {
-        ToolbarLabelPlan labels = WorkViewPolicy.ReaderToolbarLabels;
-        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(
-            [
-                new(32, 32, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Never),
-                Tool("reader.toolbar.gallery", 36, 90, 1),
-                Tool("reader.toolbar.thread", 44, 120, 3),
-                Tool("reader.toolbar.settings", 44, 100, 3),
-                Tool("reader.toolbar.copy-post-link", 32, 120, 4),
-                new(32, 100, 2, false, ToolbarSpaceMode.Menu, 0)
-            ],
-            moreWidth: 40, itemGap: 8, groupGap: 16, showIconsBeforeLabels: true);
+        ToolbarSpacePlan plan = Build(
+            new(32, 78, 0, false, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Always, 0, Core: true),
+            new(32, 94, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Always, 1, Core: true),
+            new(36, 90, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Core),
+            new(32, 84, 0, false, ToolbarSpaceMode.Optional, 40, ToolbarLabelClass.Secondary, Core: true),
+            new(32, 85, 0, false, ToolbarSpaceMode.Optional, 50, ToolbarLabelClass.Never),
+            new(32, 32, 0, false, ToolbarSpaceMode.Menu, 60, ToolbarLabelClass.Never));
+
+        Assert.Equal([
+            new(0, ToolbarSpaceOperation.Show), new(0, ToolbarSpaceOperation.Label),
+            new(1, ToolbarSpaceOperation.Show), new(1, ToolbarSpaceOperation.Label),
+            new(2, ToolbarSpaceOperation.Show), new(3, ToolbarSpaceOperation.Show),
+            new(2, ToolbarSpaceOperation.Label), new(4, ToolbarSpaceOperation.Show),
+            new(3, ToolbarSpaceOperation.Label)
+        ], plan.Steps);
         bool[] shown = new bool[6], labelled = new bool[6];
+        plan.Project(3, plan.Needs[3], shown, labelled);
+        Assert.True(shown[0] && labelled[0]);
+        Assert.False(shown[1]);
+
         int step = plan.Steps.Count;
-
-        Check(plan.Needs[step], [true, true, true, true, true, false]);
-        Assert.All(labelled[1..5], label => Assert.True(label));
-        Check(plan.Needs[4], [true, true, true, true, true, false]);
-        Assert.DoesNotContain(true, labelled);
-        Check(plan.Needs[4] - 1, [true, true, true, true, false, false]);
-        Assert.DoesNotContain(true, labelled);
-        Check(plan.Needs[3] - 1, [true, true, true, false, false, false]);
-        Check(plan.Needs[2] - 1, [true, true, false, false, false, false]);
-
-        ToolbarSpaceItem Tool(string id, double icon, double text, int group)
+        while (step > 0)
         {
-            var (labelClass, rank) = labels.RankOf(id);
-            return new(icon, text, group, false, ToolbarSpaceMode.Optional, WorkViewPolicy.Get(id).OverflowOrder, labelClass, rank);
+            Assert.Equal(step - 1, plan.Resolve(plan.Needs[step] - 0.1, step));
+            step--;
         }
+    }
 
-        void Check(double available, bool[] expected)
+    [Theory]
+    [InlineData(ToolbarLabelClass.Core)]
+    [InlineData(ToolbarLabelClass.Secondary)]
+    public void CheaperLabelsFillTheSamePhaseAndOnlyYieldOnceOnTheWayUp(ToolbarLabelClass labelClass)
+    {
+        ToolbarSpacePlan plan = Build(
+            new(32, 128, 0, false, ToolbarSpaceMode.Required, 0, labelClass, 0),
+            new(32, 60, 0, false, ToolbarSpaceMode.Required, 10, labelClass, 1));
+        bool[] shown = new bool[2], labelled = new bool[2];
+        bool[] previous = new bool[2];
+        int step = 0;
+        var transitions = new List<(int Width, bool First, bool Second)>();
+        for (int width = 64; width <= 220; width++)
         {
-            step = plan.Resolve(available, step);
-            plan.Project(step, available, shown, labelled);
-            Assert.Equal(expected, shown);
+            step = plan.Resolve(width, step);
+            plan.Project(step, width, shown, labelled, previousLabels: previous);
+            if (!labelled.SequenceEqual(previous)) transitions.Add((width, labelled[0], labelled[1]));
+            labelled.CopyTo(previous, 0);
         }
+        Assert.Equal([(108, false, true), (176, true, false), (204, true, true)], transitions);
+
+        // A label added out of order gets the same dead band as a prefix label.
+        plan.Project(0, 98, shown, labelled, previousLabels: [false, true]);
+        Assert.Equal([false, true], labelled);
+        plan.Project(0, 98, shown, labelled, previousLabels: [false, false]);
+        Assert.Equal([false, false], labelled);
+    }
+
+    [Fact]
+    public void OptionalAlwaysAndTextOverrideAreLabelledOrInMore()
+    {
+        foreach (var (labelClass, choice) in new[] { (ToolbarLabelClass.Always, ToolbarItemLabel.Default),
+            (ToolbarLabelClass.Symbol, ToolbarItemLabel.Text) })
+        {
+            ToolbarSpacePlan plan = Build(
+                new(32, 90, 0, false, ToolbarSpaceMode.Required, 0, ToolbarLabelClass.Always),
+                new(32, 124, 0, false, ToolbarSpaceMode.Optional, 10, labelClass, Label: choice),
+                new(32, 32, 0, false, ToolbarSpaceMode.Menu, 20, ToolbarLabelClass.Never));
+            Assert.Equal(new ToolbarSpaceStep(1, ToolbarSpaceOperation.ShowAndLabel), Assert.Single(plan.Steps));
+            bool[] shown = new bool[3], labelled = new bool[3];
+            for (double width = 130; width <= 280; width++)
+            {
+                plan.Project(plan.Resolve(width, plan.Steps.Count), width, shown, labelled);
+                Assert.True(labelled[0]);
+                Assert.Equal(width >= plan.Needs[1], shown[1]);
+                Assert.Equal(shown[1], labelled[1]);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(ToolbarItemLabel.Default)]
+    [InlineData(ToolbarItemLabel.Icon)]
+    public void CopyLinkCanOnlyFollowALabelledPostLinkEvenWhenPinned(ToolbarItemLabel postLinkChoice)
+    {
+        ToolbarSpaceItem[] items = [
+            new(32, 100, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Secondary, Label: postLinkChoice, Core: true),
+            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Secondary, 1, Pinned: true)
+        ];
+        ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, 40, 8, 16, new Dictionary<int, int> { [1] = 0 });
+        bool[] shown = new bool[2], labelled = new bool[2];
+        for (int width = 32; width <= 240; width++)
+        {
+            plan.Project(plan.Resolve(width, plan.Steps.Count), width, shown, labelled);
+            Assert.False(shown[1] && !labelled[0]);
+        }
+        Assert.Equal(postLinkChoice == ToolbarItemLabel.Default, shown[1]);
+    }
+
+    [Fact]
+    public void AFixedPanelSlotIsReservedWithoutGeneratingSteps()
+    {
+        ToolbarSpacePlan plan = Build(
+            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Core),
+            new(96, 96, 1, false, ToolbarSpaceMode.Required, 0, Fixed: true));
+        Assert.Equal(96, plan.FixedWidth);
+        Assert.Equal([40d, 48d, 96d], plan.Needs);
+        Assert.All(plan.Steps, step => Assert.Equal(0, step.Item));
+        bool[] shown = new bool[2], labelled = new bool[2];
+        plan.Project(0, shown, labelled);
+        Assert.Equal([false, true], shown);
     }
 
     [Fact]
@@ -149,23 +223,21 @@ public sealed class ToolbarSpacePlanTests
     }
 
     [Fact]
-    public void TheReaderAndGalleryStayVisibleBeforeSecondaryToolsEvenWithAnIconOverride()
+    public void AnIconOverrideKeepsTheReaderAheadOfGalleryAndOtherCoreTools()
     {
         ToolbarSpacePlan plan = Build(
-            new(32, 68, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Core, Label: ToolbarItemLabel.Icon),
-            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Core, 1),
-            new(36, 80, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Secondary));
+            new(32, 68, 0, false, ToolbarSpaceMode.Optional, 20, ToolbarLabelClass.Always, Label: ToolbarItemLabel.Icon, Core: true),
+            new(32, 80, 0, false, ToolbarSpaceMode.Optional, 10, ToolbarLabelClass.Always, 1, Core: true),
+            new(36, 80, 0, false, ToolbarSpaceMode.Optional, 30, ToolbarLabelClass.Core));
 
-        Assert.Equal(new ToolbarSpaceStep[] { new(0, ToolbarSpaceOperation.Show), new(1, ToolbarSpaceOperation.Show),
-            new(1, ToolbarSpaceOperation.Label), new(2, ToolbarSpaceOperation.Show), new(2, ToolbarSpaceOperation.Label) }, plan.Steps);
+        Assert.Equal([
+            new(0, ToolbarSpaceOperation.Show), new(1, ToolbarSpaceOperation.Show), new(1, ToolbarSpaceOperation.Label),
+            new(2, ToolbarSpaceOperation.Show), new(2, ToolbarSpaceOperation.Label)
+        ], plan.Steps);
         bool[] shown = new bool[3], labelled = new bool[3];
-        plan.Project(plan.Resolve(112, 0), 112, shown, labelled);
-        Assert.Equal(new[] { true, true, false }, shown);
-        Assert.DoesNotContain(true, labelled);
-
-        plan.Project(plan.Resolve(116, 0), 116, shown, labelled);
-        Assert.All(shown, item => Assert.True(item));
-        Assert.DoesNotContain(true, labelled);
+        plan.Project(plan.Resolve(plan.Needs[3], plan.Steps.Count), plan.Needs[3], shown, labelled);
+        Assert.Equal([true, true, false], shown);
+        Assert.Equal([false, true, false], labelled);
     }
 
     [Fact]
@@ -209,8 +281,7 @@ public sealed class ToolbarSpacePlanTests
         plan.Project(1, shown, labelled);
         Assert.Equal(new[] { true, true, false, false }, shown);
         Assert.Equal(1, plan.Resolve(186, 0));
-        Assert.Equal(new ToolbarSpaceStep[] { new(1, ToolbarSpaceOperation.Show), new(2, ToolbarSpaceOperation.Show),
-            new(2, ToolbarSpaceOperation.Label) }, plan.Steps);
+        Assert.Equal(new ToolbarSpaceStep[] { new(1, ToolbarSpaceOperation.Show), new(2, ToolbarSpaceOperation.ShowAndLabel) }, plan.Steps);
     }
 
     private static ToolbarSpacePlan Build(params ToolbarSpaceItem[] items) =>

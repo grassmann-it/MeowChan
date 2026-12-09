@@ -1,6 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Localization;
 using Xunit.Abstractions;
 
@@ -43,6 +46,135 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         }
     });
 
+    public static IEnumerable<object[]> Viewports()
+    {
+        foreach (string language in new[] { "en", "de", "ru" })
+        foreach (bool sidebar in new[] { false, true })
+        foreach (int width in new[] { 640, 950, 1280, 1600, 1920 })
+            yield return [width, language, sidebar];
+    }
+
+    [Theory]
+    [MemberData(nameof(Viewports))]
+    public void TheReaderFitsProgressiveLabelsAtWorkspaceWidths(int width, string language, bool sidebar) =>
+        InReader(width, language, sidebar, (window, archive, bar) =>
+        {
+            Assert.Equal(width, window.ClientSize.Width, precision: 1);
+            Assert.Equal(language, Texts.Language);
+            Assert.Equal(sidebar, archive.ReaderMedia.Sidebar);
+            if (width == 1920) Assert.Equal(sidebar, archive.IsMediaSidebarShown);
+            CheckProjection(window, bar);
+
+            if (width == 1920)
+            {
+                int wideStep = bar.SpaceStep;
+                var wideProjection = Projection(bar);
+                foreach (string name in new[] { "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderThreadOpen", "ReaderSettingsOpen" })
+                    Assert.True(HasLabel(Find<Button>(archive, name)), name);
+                Assert.Contains(Find<Button>(archive, "ArchivePostLinkOpen"), bar.DirectHost!.Children);
+
+                BooruReviewTestPlatform.Resize(window, 950);
+                WindowClipGuardTests.Layout(window);
+                CheckProjection(window, bar);
+                BooruReviewTestPlatform.Resize(window, 1920);
+                WindowClipGuardTests.Layout(window);
+                CheckProjection(window, bar);
+                Assert.Equal(wideStep, bar.SpaceStep);
+                Assert.Equal(wideProjection, Projection(bar));
+            }
+
+            // Offer the same toolbar controls the history and return states use.
+            Button back = Find<Button>(archive, "ArchiveHistoryBack");
+            Button forward = Find<Button>(archive, "ArchiveHistoryForward");
+            Button unread = Find<Button>(archive, "ReaderUnreadReturn");
+            Button skip = Find<Button>(archive, "ReaderSkipUnavailableGroupMember");
+            back.IsVisible = forward.IsVisible = unread.IsVisible = skip.IsVisible = true;
+            WindowClipGuardTests.Layout(window);
+            CheckProjection(window, bar);
+            Assert.All(new[] { unread, skip }, action => Assert.Contains(action, bar.DirectHost!.Children));
+            if (width == 1920)
+                Assert.All(new[] { back, forward }, action => Assert.Contains(action, bar.DirectHost!.Children));
+        });
+
+    [Fact]
+    public void AnActiveReaderFilterKeepsItsDotWhenDisplayIsAnIcon() => InReader(1920, "en", sidebar: false, (window, archive, bar) =>
+    {
+        archive.ReaderView.HideMedia = true;
+        WindowClipGuardTests.Layout(window);
+        Assert.True(bar.SetLabelLayout(ToolbarLayout.Default with { Labels = ToolbarLabels.Icons }));
+        WindowClipGuardTests.Layout(window);
+        Button display = Find<Button>(archive, "ReaderSettingsOpen");
+        Assert.Contains(display, bar.DirectHost!.Children);
+        Assert.False(HasLabel(display));
+        var dot = Assert.Single(display.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>(),
+            element => element.Name == "ReaderSettingsDot");
+        Assert.True(dot.IsEffectivelyVisible && dot.Bounds.Width > 0);
+        Assert.NotNull(dot.Fill);
+    });
+
+    private static void CheckProjection(Window window, ActionToolBar bar)
+    {
+        ActionToolBarPanel direct = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
+        Panel menu = Assert.IsAssignableFrom<Panel>(bar.OverflowHost);
+        Control[] shown = direct.Children.Where(item => item.IsEffectivelyVisible).ToArray();
+        Assert.NotEmpty(shown);
+        Assert.InRange(bar.LabelDecisionWidth, direct.Bounds.Width - 0.5, direct.Bounds.Width + 0.5);
+        Assert.InRange(bar.UnusedWidth, -ActionToolBarPanel.SlotTolerance, double.PositiveInfinity);
+        Assert.Equal(menu.Children.Count(item => item.IsVisible), bar.OverflowCount);
+        Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)), item =>
+        {
+            Assert.NotEqual(shown.Contains(item), bar.IsInOverflow(item));
+            Assert.False(shown.Contains(item) && menu.Children.Contains(item));
+        });
+        Assert.All(shown, item => Assert.InRange(item.Bounds.Right, 0, direct.Bounds.Width + 0.5));
+
+        Control[] faces = shown.Where(HasLabel).ToArray();
+        string[] main = ["reader.toolbar.read", "reader.toolbar.gallery"];
+        string[] returns = ["reader.toolbar.unread-return", "reader.toolbar.skip-unavailable", "reader.toolbar.gallery-return", "reader.toolbar.media-return"];
+        string[] history = ["reader.toolbar.history-back", "reader.toolbar.history-forward"];
+        var policy = WorkViewPolicy.ReaderToolbarLabels;
+        Assert.All(shown.Where(item => main.Contains(WorkViewElement.GetId(item))),
+            item => Assert.True(HasLabel(item), item.Name));
+        if (shown.Any(item => history.Contains(WorkViewElement.GetId(item))))
+            Assert.All(shown.Where(item => returns.Contains(WorkViewElement.GetId(item))), item => Assert.True(HasLabel(item), item.Name));
+
+        var visibleButtons = shown.OfType<Button>().Concat(shown.OfType<SidebarToggleGroup>()
+            .SelectMany(group => group.Children.OfType<Button>()).Where(button => button.IsEffectivelyVisible));
+        var duplicate = visibleButtons.Where(button => !HasLabel(button))
+            .Select(button => (Button: button, Glyph: IconButtons.KeyOf(button) ?? WorkspaceIcons.KeyOf(button.Content)))
+            .Where(item => item.Glyph != null).GroupBy(item => item.Glyph)
+            .Where(group => group.Count() > 1 && !group.All(item => history.Contains(WorkViewElement.GetId(item.Button))));
+        Assert.Empty(duplicate);
+
+        Control postLink = Assert.Single(bar.GeneratedItems, item => item.Name == "ArchivePostLinkOpen");
+        Control copy = Assert.Single(bar.GeneratedItems, item => item.Name == "ReaderCopyPostLink");
+        if (shown.Contains(copy)) Assert.Contains(postLink, faces);
+
+        if (bar.SpaceStep == bar.Steps.Count || bar.Steps[bar.SpaceStep].Operation != ToolbarSpaceOperation.Label) return;
+        // Only labels in the current phase are eligible to use its remaining room.
+        var widths = bar.GetActionWidths(window.RenderScaling);
+        var next = bar.Steps[bar.SpaceStep];
+        var nextClass = policy.RankOf(WorkViewElement.GetId(bar.GeneratedItems[next.Item])).Class;
+        foreach (var step in bar.Steps.Skip(bar.SpaceStep).Where(step => step.Operation == ToolbarSpaceOperation.Label))
+        {
+            Control item = bar.GeneratedItems[step.Item];
+            var labelClass = policy.RankOf(WorkViewElement.GetId(item)).Class;
+            bool samePhase = labelClass == nextClass
+                || ((labelClass is ToolbarLabelClass.Secondary or ToolbarLabelClass.Symbol)
+                    && (nextClass is ToolbarLabelClass.Secondary or ToolbarLabelClass.Symbol));
+            if (!samePhase || !shown.Contains(item) || HasLabel(item)) continue;
+            double cost = widths[step.Item].Text - widths[step.Item].Icon;
+            Assert.True(bar.UnusedWidth < cost + ToolbarLabelTiers.LabelReturnRoom + ActionToolBarPanel.SlotTolerance,
+                $"{item.Name}: {bar.UnusedWidth:F2} DIP left, label costs {cost:F2} DIP");
+        }
+    }
+
+    private static (Control Item, bool Inline, bool Labelled)[] Projection(ActionToolBar bar) =>
+        bar.GeneratedItems.Select(item => (item, bar.DirectHost!.Children.Contains(item), HasLabel(item))).ToArray();
+
+    internal static bool HasLabel(Control item) => item.GetVisualDescendants().OfType<TextBlock>()
+        .Any(label => label.IsEffectivelyVisible && label.Opacity > 0 && label.Bounds.Width > 0 && !string.IsNullOrWhiteSpace(label.Text));
+
     private static void InReader(int width, string language, bool sidebar, Action<MainWindow, ArchivePage, ActionToolBar> exercise) =>
         BooruComponentDispatcher.Run(async () =>
         {
@@ -74,7 +206,11 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
                     exercise(window, archive, Find<ActionToolBar>(archive, "ReaderToolbar"));
                 }, withPostLinks: true);
             }
-            finally { Texts.SetLanguage(previousLanguage); }
+            finally
+            {
+                Texts.Initialize();
+                Texts.SetLanguage(previousLanguage);
+            }
         });
 
     private static T Find<T>(Control owner, string name) where T : Control =>

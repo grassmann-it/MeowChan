@@ -4,11 +4,13 @@ using MeowChan.Desktop.Controls;
 namespace MeowChan.Desktop.WorkViews;
 
 internal sealed record ToolbarLabelPlan(string Key, string[] Core, string[] Secondary, string[] Never,
-    bool ShowIconsBeforeLabels = false)
+    string[]? Always = null, (string Show, string Label)[]? ShowAfterLabel = null, string[]? CoreIcons = null)
 {
     internal (ToolbarLabelClass Class, int Rank) RankOf(string? id)
     {
         if (id == null) return (ToolbarLabelClass.Symbol, 0);
+        int always = Always == null ? -1 : Array.IndexOf(Always, id);
+        if (always >= 0) return (ToolbarLabelClass.Always, always);
         int core = Array.IndexOf(Core, id);
         if (core >= 0) return (ToolbarLabelClass.Core, core);
         int secondary = Array.IndexOf(Secondary, id);
