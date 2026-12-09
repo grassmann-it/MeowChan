@@ -69,6 +69,25 @@ public sealed class BooruPlaybackTempDirectoryTests : IDisposable
     }
 
     [Fact]
+    public void WindowsKeepsTheMarkerWhenThePlayerStillHoldsTheFile()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using BooruPlaybackTempDirectory playback = BooruPlaybackTempDirectory.Create(".webm", _root.FullName);
+        string directory = Path.GetDirectoryName(playback.MediaPath)!;
+        File.WriteAllText(playback.MediaPath, "playing");
+        using (FileStream player = new(playback.MediaPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            playback.Dispose();
+            Assert.True(File.Exists(playback.MediaPath));
+            Assert.True(File.Exists(Path.Combine(directory, Marker)));
+        }
+
+        WriteMarker(directory, Path.GetFileName(directory), AbsentPid, old: true);
+        BooruPlaybackTempDirectory.CleanupOrphans(_root.FullName, DateTime.UtcNow);
+        Assert.False(Directory.Exists(directory));
+    }
+
+    [Fact]
     public void StartupNeverTraversesLinkedDirectoriesMarkersOrPayloads()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
