@@ -60,6 +60,35 @@ public sealed class IdleTimeoutReadStreamReuseTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task EarlyWindowsTimerCallbackCannotExpireTheFirstRead()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        TimeSpan callbackLead = TimeSpan.FromMilliseconds(10);
+        TimeSpan lastMillisecond = TimeSpan.FromMilliseconds(1);
+        ManualTime clock = new(initialCallbackLead: callbackLead);
+        using BlockingBody body = new();
+        using IdleTimeoutReadStream stream = new(body, IdleTimeout, clock);
+
+        Task<int> read = stream.ReadAsync(new byte[1].AsMemory()).AsTask();
+        Action early = Assert.Single(clock.Elapse(IdleTimeout - callbackLead));
+        early();
+
+        Assert.Empty(clock.Elapse(callbackLead - lastMillisecond));
+        Assert.False(read.IsCompleted);
+        Assert.False(body.Token.IsCancellationRequested);
+        Assert.True(stream.CanReturnReadBuffer);
+        Assert.Equal(1, clock.Created);
+
+        Action due = Assert.Single(clock.Elapse(lastMillisecond));
+        due();
+        await Assert.ThrowsAsync<TimeoutException>(() => read.WaitAsync(TestWait.Timeout));
+        Assert.True(body.Token.IsCancellationRequested);
+        Assert.False(stream.CanReturnReadBuffer);
+        body.Pending.SetResult(0);
+    }
+
+    [Fact]
     public async Task QueuedCallbackAndLongPauseCannotExpireTheNextReadEarly()
     {
         ManualTime clock = new();
@@ -205,7 +234,7 @@ public sealed class IdleTimeoutReadStreamReuseTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class ManualTime : TimeProvider
+    private sealed class ManualTime(TimeSpan initialCallbackLead = default) : TimeProvider
     {
         private readonly object _gate = new();
         private readonly List<Timer> _timers = new();
@@ -222,7 +251,7 @@ public sealed class IdleTimeoutReadStreamReuseTests(ITestOutputHelper output)
             {
                 Created++;
                 _timers.Add(timer);
-                timer.Change(dueTime, period);
+                timer.Change(dueTime - initialCallbackLead, period);
             }
             return timer;
         }
