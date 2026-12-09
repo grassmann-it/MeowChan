@@ -1,10 +1,7 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
-using Avalonia.Interactivity;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -111,49 +108,40 @@ public sealed class ArchiveReaderContextTargetTests
                 window.PlatformImpl!.Activated?.Invoke();
                 BooruComponentDispatcher.Wait(page.ActivateAsync());
                 BooruComponentDispatcher.Wait(page.LoadThreadAsync(readerThread));
-                Layout();
+                ContextGestures.Settle(window);
+                Assert.Equal(readerThread, page.CurrentThread?.Summary.Id);
 
                 ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
-                ListBoxItem row = Assert.Single(list.GetVisualDescendants().OfType<ListBoxItem>(),
-                    item => item.IsEffectivelyVisible && item.DataContext is ArchiveThreadRow thread && thread.Summary.Id == listThread);
-                TextBlock title = Assert.Single(row.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == listTitle);
-                ContextMenu menu = Assert.Single(row.GetVisualDescendants().OfType<Control>()
-                    .Select(control => control.ContextMenu).OfType<ContextMenu>());
-                Point point = title.TranslatePoint(new Point(title.Bounds.Width / 2, title.Bounds.Height / 2), window)!.Value;
-                OpenRowMenu();
+                ContextMenu menu = OpenRowMenu();
                 Assert.Equal(listThread, Assert.IsType<ArchiveThreadRow>(Assert.Single(list.SelectedItems!.Cast<object>())).Summary.Id);
 
                 MenuItem gallery = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "gallery.open"));
-                gallery.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                ContextGestures.ClickMenuItem(gallery, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(gallery)));
                 Assert.Equal(listThread, Assert.Single(galleryTargets));
-                menu.Close();
+                Assert.False(menu.IsOpen);
 
-                OpenRowMenu();
-                TopLevel popupRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(
-                    menu.Items.OfType<MenuItem>().First(item => item.IsEffectivelyVisible)));
+                menu = OpenRowMenu();
+                TopLevel popupRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(menu));
                 popupRoot.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 popupRoot.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-                Layout();
+                ContextGestures.Settle(window);
                 Assert.False(menu.IsOpen);
                 Assert.Equal(readerThread, page.CurrentThread?.Summary.Id);
 
                 Button readerGallery = page.FindControl<Button>("ArchiveOpenGallery")!;
                 Assert.True(readerGallery.IsEffectivelyVisible && readerGallery.IsEnabled);
-                readerGallery.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Click(readerGallery);
                 Assert.Equal(new[] { listThread, readerThread }, galleryTargets);
 
-                void OpenRowMenu()
+                ContextMenu OpenRowMenu()
                 {
-                    window.MouseDown(point, MouseButton.Right);
-                    window.MouseUp(point, MouseButton.Right);
-                    Layout();
-                    Assert.True(menu.IsOpen);
-                }
-
-                void Layout()
-                {
-                    Dispatcher.UIThread.RunJobs();
-                    window.UpdateLayout();
+                    ListBoxItem row = Assert.Single(list.GetVisualDescendants().OfType<ListBoxItem>(),
+                        item => item.IsEffectivelyVisible && item.DataContext is ArchiveThreadRow thread && thread.Summary.Id == listThread);
+                    TextBlock title = Assert.Single(row.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == listTitle);
+                    ContextGestures.RightClick(title);
+                    ContextMenu opened = Assert.IsType<ContextMenu>(row.ContextMenu);
+                    Assert.True(opened.IsOpen);
+                    return opened;
                 }
             }
             finally
