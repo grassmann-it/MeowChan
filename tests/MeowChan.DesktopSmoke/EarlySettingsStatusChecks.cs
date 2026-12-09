@@ -231,8 +231,29 @@ internal static class EarlySettingsStatusChecks
         }
         finally
         {
-            readable.Release.TrySetResult();
-            try { await FinishFixtureAsync(shell, host, startup, failure); }
+            try
+            {
+                try
+                {
+                    readable.Release.TrySetResult();
+                    await CloseFixtureAsync(shell, startup, failure);
+                }
+                finally
+                {
+                    try
+                    {
+                        if (shell != null) await shell.DisposeAsync().AsTask().WaitAsync(Deadline);
+                    }
+                    finally
+                    {
+                        if (host != null) await host.DisposeAsync().AsTask().WaitAsync(Deadline);
+                    }
+                }
+            }
+            catch (Exception cleanupError) when (failure != null)
+            {
+                throw new AggregateException(failure, cleanupError);
+            }
             finally
             {
                 Texts.SetLanguage(previousLanguage);
@@ -309,7 +330,31 @@ internal static class EarlySettingsStatusChecks
         }
         finally
         {
-            try { await FinishFixtureAsync(shell, host, startup, failure, recoveryFailed: true); }
+            try
+            {
+                try { await CloseFixtureAsync(shell, startup, failure); }
+                finally
+                {
+                    try
+                    {
+                        if (shell != null) await shell.DisposeAsync().AsTask().WaitAsync(Deadline);
+                    }
+                    finally
+                    {
+                        if (host != null)
+                        {
+                            Task disposal = host.DisposeAsync().AsTask();
+                            try { await disposal.WaitAsync(Deadline); }
+                            catch (AggregateException expected) when (host.IsProfileReleased
+                                && expected.InnerExceptions.All(inner => inner.GetType().Name == "FinalWriteUnavailableException")) { }
+                        }
+                    }
+                }
+            }
+            catch (Exception cleanupError) when (failure != null)
+            {
+                throw new AggregateException(failure, cleanupError);
+            }
             finally { owner.Activate(); }
         }
     }
@@ -321,41 +366,17 @@ internal static class EarlySettingsStatusChecks
         public Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private static async Task FinishFixtureAsync(MainWindow? shell, DesktopSessionHost? host, Task? startup,
-        Exception? failure, bool recoveryFailed = false)
+    private static async Task CloseFixtureAsync(MainWindow? shell, Task? startup, Exception? failure)
     {
         try
         {
-            try
-            {
-                if (startup != null) await startup.WaitAsync(Deadline);
-                if (shell != null) await shell.StartupTimingRestoreTask.WaitAsync(Deadline);
-            }
-            catch (Exception error) when (ReferenceEquals(error, failure)) { }
-            finally
-            {
-                try
-                {
-                    if (shell != null)
-                    {
-                        await CloseAsync(shell);
-                        await shell.DisposeAsync().AsTask().WaitAsync(Deadline);
-                    }
-                }
-                finally
-                {
-                    if (host != null)
-                    {
-                        try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-                        catch (AggregateException expected) when (recoveryFailed && host.IsProfileReleased
-                            && expected.InnerExceptions.All(inner => inner.GetType().Name == "FinalWriteUnavailableException")) { }
-                    }
-                }
-            }
+            if (startup != null) await startup.WaitAsync(Deadline);
+            if (shell != null) await shell.StartupTimingRestoreTask.WaitAsync(Deadline);
         }
-        catch (Exception cleanupError) when (failure != null)
+        catch (Exception error) when (ReferenceEquals(error, failure)) { }
+        finally
         {
-            throw new AggregateException(failure, cleanupError);
+            if (shell != null) await CloseAsync(shell);
         }
     }
 
