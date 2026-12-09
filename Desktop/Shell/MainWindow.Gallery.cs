@@ -719,8 +719,9 @@ public partial class MainWindow
 
     private void SuspendGallery()
     {
-        if (_gallery == null) return;
+        if (_gallery == null || _gallerySuspended) return;
         _galleryReturnState = _gallery.CaptureState();
+        _gallery.RememberVideoPlaybackForReader();
         _gallery.SetInteractionAvailable(false);
         ClearGalleryMediaAccent(immediate: false);
         TrackNativeGalleryCleanup(_gallery.SuspendMediaAsync());
@@ -743,7 +744,7 @@ public partial class MainWindow
         HideFeedbackForGallery();
         UpdateGalleryPresentation();
         if (_galleryReturnState != null) _gallery.RestoreState(_galleryReturnState);
-        TrackGalleryCleanup(_gallery.ResumeMediaAsync());
+        TrackGalleryCleanup(_gallery.ResumeMediaAfterReaderAsync());
         ResumeGalleryMediaAccent();
         UpdateGalleryInteractionAvailability();
         RefreshGalleryFavorite();

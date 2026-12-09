@@ -20,6 +20,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     private GalleryPlaybackPreferences _playbackPreferences = new();
+    private (int Request, bool Play)? _readerReturnPlayback;
     private GallerySlideshowController _slideshow = null!;
     private readonly DispatcherTimer _interactionTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private bool _updatingPlaybackControls;
@@ -132,6 +133,21 @@ internal sealed partial class GalleryViewer
     // Config controls selected-video playback, never progression. A running slideshow is a
     // separate explicit request to play its selected videos, even when normal autoplay is off.
     private bool EffectiveVideoAutoplay => GalleryPlaybackPolicy.ShouldPlaySelection(_videoAutoplay, _slideshow.IsRunning, _selectionVideoPaused);
+
+    internal void RememberVideoPlaybackForReader()
+    {
+        // Host visibility also retires playback. Sample the live intent before either stop path runs.
+        _readerReturnPlayback = !_videoSuspended && !_mediaFailed && _videoReadyRequest == _request && _video != null
+            ? (_request, _video.IsPlayingNow) : null;
+    }
+
+    internal Task ResumeMediaAfterReaderAsync()
+    {
+        if (_videoSuspended && _readerReturnPlayback is { } saved && saved.Request == _request)
+            _suspendedVideoAutoplay = saved.Play;
+        _readerReturnPlayback = null;
+        return ResumeMediaAsync();
+    }
 
     private void InitializePlaybackControls(Panel toolbar, StackPanel focusTools)
     {
