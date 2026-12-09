@@ -67,14 +67,12 @@ public partial class MainWindow
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
         InspectorMediaTab.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorPreviewHeading(); };
-        InspectorMediaLayoutChoice.SelectionChanged += (_, _) => RefreshInspectorMediaLayoutHint();
         ThumbnailViewport.TrackWindow(WorkspaceBody, visible =>
         {
             if (_inspectorPreviewVisible == visible) return;
             _inspectorPreviewVisible = visible;
             UpdateInspectorPreviewVisibility();
         });
-        InspectorMediaGrid.SetFilmstripTileSize(_config.InspectorTileSize);
         InspectorMediaGrid.FitCellsToViewport(_config.InspectorTileMinimumEdge, _config.InspectorTileMaximumEdge);
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.PreviewAllowed = entry => InspectorPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
@@ -441,14 +439,6 @@ public partial class MainWindow
         InspectorPostCountLabel.Text = Texts.T("detail.postLimit");
         InspectorPostCount.Value = _config.InspectorPostLimit;
         InspectorTileCountLabel.Text = Texts.T("detail.tileCount");
-        InspectorMediaLayoutLabel.Text = Texts.T("detail.mediaLayout");
-        InspectorMediaLayoutChoice.ItemsSource = new[] { Texts.T("detail.grid"), Texts.T("detail.stage") };
-        InspectorMediaLayoutChoice.SelectedIndex = _config.InspectorPrefersGrid(_downloadsDetailsAtBottom) ? 0 : 1;
-        RefreshInspectorMediaLayoutHint();
-        InspectorStageRightHeightLabel.Text = Texts.T("detail.stageRightHeight");
-        InspectorStageRightHeight.Value = _config.InspectorStageRightHeight;
-        InspectorStageBottomHeightLabel.Text = Texts.T("detail.stageBottomHeight");
-        InspectorStageBottomHeight.Value = _config.InspectorStageBottomHeight;
         InspectorTileSizeLabel.Text = Texts.T("detail.tileSize");
         InspectorTileMinimumEdgeLabel.Text = Texts.T("detail.tileMinimumEdge");
         InspectorTileMaximumEdgeLabel.Text = Texts.T("detail.tileMaximumEdge");
@@ -467,14 +457,6 @@ public partial class MainWindow
         InspectorQuoteLines.Value = _config.InspectorQuoteLines;
         InspectorReplyRefsLabel.Text = Texts.T("detail.replyRefs");
         InspectorReplyRefs.Value = _config.InspectorReplyRefs;
-    }
-
-    private void RefreshInspectorMediaLayoutHint()
-    {
-        bool needsHeight = InspectorMediaLayoutChoice.SelectedIndex == 1
-            && !InspectorStageFits(_config, _downloadsDetailsAtBottom, InspectorPreviewSlot.Bounds.Height);
-        InspectorMediaLayoutHint.IsVisible = needsHeight;
-        InspectorMediaLayoutHint.Text = needsHeight ? InspectorStageHeightHint : string.Empty;
     }
 
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
@@ -497,11 +479,8 @@ public partial class MainWindow
     {
         if (InspectorStartupTabChoice.SelectedIndex is < 0 or > 3 || InspectorPreviewPlacementChoice.SelectedIndex is < 0 or > 2
             || InspectorSplitModeChoice.SelectedIndex is < 0 or > 2 || InspectorSplitShare.Value is not decimal splitShare
-            || InspectorMediaLayoutChoice.SelectedIndex is < 0 or > 1
             || splitShare != decimal.Truncate(splitShare) || InspectorExcerptLinesInput.Value is not decimal excerptLines
             || excerptLines != decimal.Truncate(excerptLines) || InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
-            || InspectorStageRightHeight.Value is not decimal stageRight || stageRight != decimal.Truncate(stageRight)
-            || InspectorStageBottomHeight.Value is not decimal stageBottom || stageBottom != decimal.Truncate(stageBottom)
             || InspectorMediaHeight.Value is not decimal mediaHeight || InspectorMediaStrip.Value is not decimal mediaStrip
             || mediaHeight != decimal.Truncate(mediaHeight) || mediaStrip != decimal.Truncate(mediaStrip)
             || InspectorQuoteLines.Value is not decimal quoteLines || InspectorReplyRefs.Value is not decimal replyRefs
@@ -521,8 +500,6 @@ public partial class MainWindow
         DetailsDockSize dockSize = (DetailsDockSize)InspectorDockSizeChoice.SelectedIndex;
         bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
-        bool grid = InspectorMediaLayoutChoice.SelectedIndex == 0;
-        bool gridPreferenceAtBottom = _downloadsDetailsAtBottom;
         ThreadPreviewPlacement oldPlacement = _config.ThreadPreviewPlacement;
         ThreadPreviewPlacement placement = (ThreadPreviewPlacement)InspectorPreviewPlacementChoice.SelectedIndex;
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
@@ -555,9 +532,6 @@ public partial class MainWindow
                 config.InspectorExcerptLines = (int)excerptLines;
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
-                config.SetInspectorGridPreference(gridPreferenceAtBottom, grid);
-                config.InspectorStageRightHeight = (int)stageRight;
-                config.InspectorStageBottomHeight = (int)stageBottom;
                 config.InspectorTileSize = (int)size;
                 config.InspectorTileMinimumEdge = (int)minimumEdge;
                 config.InspectorTileMaximumEdge = (int)maximumEdge;
@@ -688,7 +662,6 @@ public partial class MainWindow
 
     private void RefreshInspectorMedia(InspectorThreadStamp stamp, CompiledPostFilters filters)
     {
-        InspectorMediaGrid.SetFilmstripTileSize(_config.InspectorTileSize);
         InspectorMediaGrid.FitCellsToViewport(_config.InspectorTileMinimumEdge, _config.InspectorTileMaximumEdge);
         ApplyInspectorContentDensity();
         if (_inspectorMediaStamp == stamp && !_inspectorMediaNeedsRead && _inspectorMediaOnly == InspectorMediaOnly)
@@ -773,7 +746,6 @@ public partial class MainWindow
                 _inspectorCollapsedMediaSelection = null;
                 InspectorMediaGrid.SelectAndReveal(Array.FindIndex(_inspectorMediaEntries, entry => entry.EntryKey == key));
             }
-            if (tileCount > 0 && InspectorMediaGrid.SelectedIndex < 0) InspectorMediaGrid.SelectedIndex = 0;
             SetInspectorMediaNotice(tileCount == 0 ? "detail.previewEmpty" : null);
         }
     }
@@ -834,6 +806,8 @@ public partial class MainWindow
         _inspectorMediaEntries = Array.Empty<GalleryEntry>();
         _inspectorAppliedTileCount = -1;
         _inspectorCollapsedMediaSelection = null;
+        CancelInspectorStageTransitionSync();
+        StopInspectorMediaStage();
         InspectorMediaGrid.ClearEntries();
         SetInspectorMediaNotice(null);
     }

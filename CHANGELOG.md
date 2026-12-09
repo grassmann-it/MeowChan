@@ -17,8 +17,9 @@
   in **Preview settings**. The bottom dock remembers its height and has a
   **Details** tab. The split plays saved videos inline and shows file details
   and tags. Enter in the media grid jumps to the file’s post when the split fits.
-  In the Downloads dock’s ⚙ menu, choose **Media view → Stage** to browse one
-  saved file at a time with a filmstrip. The grid remains the default.
+  Selecting a file in the Downloads dock’s **Media** tab opens a resizable
+  stage above or beside the grid; press **Esc** or click the selected tile
+  again to return to the full grid.
 
 - **Booru sources and search watchers**
   AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and

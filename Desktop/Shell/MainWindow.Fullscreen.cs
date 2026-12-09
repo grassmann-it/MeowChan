@@ -938,6 +938,11 @@ public partial class MainWindow
                     e.Handled = true;
                     return;
                 }
+                if (TryDismissInspectorMediaStage())
+                {
+                    e.Handled = true;
+                    return;
+                }
                 if (_downloadsDetailsFullHeight && InspectorLayout.IsKeyboardFocusWithin && _downloadsWatcherRemovalTarget is null)
                 {
                     ToggleDownloadsDetailsFull();

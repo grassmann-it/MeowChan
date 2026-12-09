@@ -130,7 +130,6 @@ internal static class DownloadsInspectorScaleChecks
         Config config = window.SessionHost.Config;
         ThreadPreviewPlacement originalPlacement = config.ThreadPreviewPlacement;
         DetailsDockSize originalSize = config.DownloadsDetailsDockSize;
-        bool originalGridRight = config.InspectorPreferGridRight, originalGridBottom = config.InspectorPreferGridBottom;
         string originalTheme = config.Theme, originalLanguage = Texts.Language;
         Grid workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
         ColumnDefinition column = workspace.ColumnDefinitions[2];
@@ -140,6 +139,7 @@ internal static class DownloadsInspectorScaleChecks
         Button settings = window.FindControl<Button>("InspectorMediaSettings")!;
         Border header = window.FindControl<Border>("InspectorPreviewHeader")!;
         Grid stageHost = window.FindControl<Grid>("InspectorMediaStageHost")!;
+        PanelResizeGrip stageGrip = window.FindControl<PanelResizeGrip>("InspectorMediaStageGrip")!;
         try
         {
             await window.SessionHost.SaveViewPreferencesAsync(current => current.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
@@ -148,10 +148,9 @@ internal static class DownloadsInspectorScaleChecks
             tabs.SelectedItem = tab;
             await Program.WaitUntilAsync(() => Math.Abs(inspector.Bounds.Width - Config.DownloadsInspectorDockWidthMinimum) <= 1
                 && media.ItemCount == MediaCount);
-            Require(!stageHost.IsEffectivelyVisible && !media.SelectOnTap, "The right dock did not restore the grid preference.");
-            await window.SessionHost.SaveViewPreferencesAsync(current => current.InspectorPreferGridRight = current.InspectorPreferGridBottom = false);
-            tabs.SelectedItem = window.FindControl<TabItem>("InspectorPostTab")!;
-            tabs.SelectedItem = tab;
+            Require(!stageHost.IsEffectivelyVisible && !stageGrip.IsEffectivelyVisible && media.SelectedIndex < 0,
+                "The Media tab did not start unselected in the full grid.");
+            media.SelectAndReveal(0);
             await Program.WaitUntilAsync(() => window.InspectorMediaStage?.Shown != null);
 
             foreach (bool bottom in new[] { false, true })
@@ -166,13 +165,17 @@ internal static class DownloadsInspectorScaleChecks
                     await WorkViewCaptures.ResizeAsync(window, 1280, 960);
                 }
                 await Program.WaitUntilAsync(() => window.InspectorMediaStage?.IsEffectivelyVisible == true
-                    && Grid.GetColumn(media) == (bottom ? 1 : 0) && Grid.GetRow(media) == (bottom ? 0 : 1));
-                Require(media.ItemCount == MediaCount, "The stage strip dropped saved media.");
-                var strip = media.GetVisualDescendants().OfType<VirtualizingStackPanel>().Single();
-                Require(strip.Orientation == Avalonia.Layout.Orientation.Horizontal, "Stage media did not use a single horizontal row.");
+                    && stageGrip.IsEffectivelyVisible
+                    && Grid.GetColumn(media) == (bottom ? 2 : 0) && Grid.GetRow(media) == (bottom ? 0 : 2));
+                Require(media.ItemCount == MediaCount, "The media grid dropped saved media.");
+                Require(!media.GetVisualDescendants().OfType<VirtualizingStackPanel>().Any(),
+                    "Stage media switched back to a single-row filmstrip.");
+                MediaTilePanel panel = media.GetVisualDescendants().OfType<MediaTilePanel>().Single();
+                Require(panel.Columns >= 1 && media.Bounds.Height >= Config.InspectorStageMinimumPaneHeight - 1,
+                    "The media grid beside or below the stage did not fill its pane.");
                 media.SelectAndReveal(MediaCount - 1);
                 await Program.WaitUntilAsync(() => media.ContainerFromIndex(MediaCount - 1) is ListBoxItem);
-                Require(media.GetRealizedContainers().Count() < 100, "The stage strip realized offscreen tiles.");
+                Require(media.GetRealizedContainers().Count() < 100, "The media grid realized offscreen tiles.");
                 Require(media.SelectedIndex == MediaCount - 1, "The last saved media could not be selected.");
                 foreach (string theme in new[] { "Dark", "Light" })
                 {
@@ -194,23 +197,39 @@ internal static class DownloadsInspectorScaleChecks
                             $"The Media tooltip or accessible name lost the count in {language}/{theme}.");
                         Require(Within(settings, header) && BoundsIn(tab, header).Right <= BoundsIn(settings, header).Left + 1,
                             "Settings overlapped the Media tab.");
-                        Require(Within(stageHost, inspector) && Within(media, inspector), "The stage or strip overflowed the dock.");
-                        Rect stageBounds = BoundsIn(stageHost, inspector), stripBounds = BoundsIn(media, inspector);
-                        Require(bottom ? stageBounds.Right <= stripBounds.Left + 1 : stageBounds.Bottom <= stripBounds.Top + 1,
-                            "The stage and strip overlap.");
+                        Require(Within(stageHost, inspector) && Within(stageGrip, inspector) && Within(media, inspector),
+                            "The stage, divider or grid overflowed the dock.");
+                        Rect stageBounds = BoundsIn(stageHost, inspector);
+                        Rect gripBounds = BoundsIn(stageGrip, inspector);
+                        Rect gridBounds = BoundsIn(media, inspector);
+                        Require(bottom
+                                ? stageBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= gridBounds.Left + 1
+                                : stageBounds.Bottom <= gripBounds.Top + 1 && gripBounds.Bottom <= gridBounds.Top + 1,
+                            "The stage, divider and grid overlap.");
+                        Control position = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaPosition");
+                        Control openGallery = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "ReaderMediaSidebarOpen");
+                        Control closeStage = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaStageClose");
+                        Require(Within(position, stageHost) && Within(openGallery, stageHost) && Within(closeStage, stageHost),
+                            $"The stage navigation controls overflowed the stage in {language}/{theme} (bottom={bottom}).");
+                        Rect positionBounds = BoundsIn(position, stageHost);
+                        Rect openBounds = BoundsIn(openGallery, stageHost);
+                        Rect closeBounds = BoundsIn(closeStage, stageHost);
+                        Require(positionBounds.Right <= openBounds.Left + 1 && openBounds.Right <= closeBounds.Left + 1,
+                            $"The stage navigation controls overlapped in {language}/{theme} (bottom={bottom}).");
                         if (language == "en")
                             Program.CaptureWindow(window, $"downloads-inspector-stage-{(bottom ? "bottom" : "right")}-{theme.ToLowerInvariant()}.png");
                     }
                 }
             }
+
+            window.CloseInspectorMediaStage();
+            await Program.WaitUntilAsync(() => !stageHost.IsEffectivelyVisible && !stageGrip.IsEffectivelyVisible && media.SelectedIndex < 0);
         }
         finally
         {
             Texts.SetLanguage(originalLanguage);
             await window.SessionHost.SaveViewPreferencesAsync(current =>
             {
-                current.InspectorPreferGridRight = originalGridRight;
-                current.InspectorPreferGridBottom = originalGridBottom;
                 current.ThreadPreviewPlacement = originalPlacement;
                 current.DownloadsDetailsDockSize = originalSize;
             });

@@ -451,7 +451,6 @@ internal static partial class SmokeScenarios
             Configure = config =>
             {
                 config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
-                config.InspectorPreferGridRight = true;
             }
         },
         ["downloads-inspector-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsInspectorScaleChecks.RunAsync)
@@ -462,7 +461,6 @@ internal static partial class SmokeScenarios
             {
                 config.InspectorStartupTab = InspectorDetailTab.Posts;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
-                config.InspectorPreferGridRight = true;
             }
         },
         ["downloads-bottom-dock-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsBottomDockScaleChecks.RunAsync)
@@ -473,7 +471,6 @@ internal static partial class SmokeScenarios
             {
                 config.InspectorStartupTab = InspectorDetailTab.Media;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
-                config.InspectorPreferGridBottom = true;
             }
         },
         ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),

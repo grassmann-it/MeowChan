@@ -16,6 +16,7 @@ namespace MeowChan.Desktop.Controls.Docking;
 internal class PanelResizeGrip : GridSplitter
 {
     private double? _dragOrigin;
+    private Orientation _orientation = Orientation.Horizontal;
 
     public PanelResizeGrip()
     {
@@ -26,21 +27,34 @@ internal class PanelResizeGrip : GridSplitter
         {
             [!Border.BackgroundProperty] = new TemplateBinding(BackgroundProperty)
         });
-        AttachedToVisualTree += (_, _) =>
-        {
-            if (Cursor != null) return;
-            try
-            {
-                Cursor = new Cursor(Orientation == Orientation.Horizontal
-                    ? StandardCursorType.SizeNorthSouth : StandardCursorType.SizeWestEast);
-            }
-            catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
-        };
+        AttachedToVisualTree += (_, _) => ApplyCursor();
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
         ThemeRuntime.FollowApplied(this, InvalidateVisual);
     }
 
-    public Orientation Orientation { get; set; } = Orientation.Horizontal;
+    public Orientation Orientation
+    {
+        get => _orientation;
+        set
+        {
+            if (_orientation == value) return;
+            _orientation = value;
+            if (this.IsAttachedToVisualTree()) ApplyCursor(force: true);
+            else Cursor = null;
+            InvalidateVisual();
+        }
+    }
+
+    private void ApplyCursor(bool force = false)
+    {
+        if (!force && Cursor != null) return;
+        try
+        {
+            Cursor = new Cursor(_orientation == Orientation.Horizontal
+                ? StandardCursorType.SizeNorthSouth : StandardCursorType.SizeWestEast);
+        }
+        catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
+    }
     internal bool AllowShiftDrag { get; set; }
     internal bool ShiftDown { get; private set; }
     internal Action? ResizeStarted { get; set; }

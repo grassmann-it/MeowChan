@@ -185,14 +185,25 @@ internal static class VideoGalleryChecks
             await Program.WaitUntilAsync(() => grid.ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } tile
                 && tile.GetVisualDescendants().OfType<VideoPlayMarkView>().Any(mark => mark.IsEffectivelyVisible));
             var origin = (ListBoxItem)grid.ContainerFromIndex(index)!;
-            DownloadsInspectorChecks.Tap(origin);
-            if (twice) DownloadsInspectorChecks.Tap(origin, twice: true);
-            else if (grid.SelectOnTap)
+            if (twice)
             {
+                DownloadsInspectorChecks.Tap(origin, twice: true);
+            }
+            else
+            {
+                if (!Equals(grid.SelectedItem, selected)) DownloadsInspectorChecks.Tap(origin);
                 Require(Equals(grid.SelectedItem, selected) && !host.IsVisible,
-                    "The stage strip did not select the tapped video in place.");
-                Click(window.GetVisualDescendants().OfType<Button>().Single(button =>
-                    button.Name == "ReaderMediaSidebarOpen" && button.IsEffectivelyVisible));
+                    "Tapping the media tile did not select the video in place.");
+                if (window.InspectorMediaStage?.IsEffectivelyVisible == true)
+                {
+                    Click(window.GetVisualDescendants().OfType<Button>().Single(button =>
+                        button.Name == "ReaderMediaSidebarOpen" && button.IsEffectivelyVisible));
+                }
+                else
+                {
+                    origin.Focus();
+                    origin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = origin });
+                }
             }
             await Program.WaitUntilAsync(() => host.IsVisible && host.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey
                 && viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any());
