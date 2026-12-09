@@ -111,6 +111,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly BooruPreviewPresentation _presentation;
     private readonly Panel _playbackPicture = new();
     private BooruInlinePlayback? _playback;
+    private Control? _stageVideoTransport;
     internal Func<BooruPostView, BooruPreviewTreatment>? Treatment { get; set; }
     private BooruResultRowView? CurrentRow => _rows.FirstOrDefault(row => row.Post.Identity == _currentPost);
     internal Func<BooruPostView, bool>? AllowsMedia { get; set; }
@@ -163,7 +164,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly IconGlyph _endCardForwardIcon = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
     private int _endCardDirection;
     private bool _stageOverlays;
-    // Pointer zones at the stage's edges (56 DIP, full height): a click or tap moves to the neighbouring post of this page. They are not
+    // Pointer zones at the stage's edges (56 DIP, above the video transport): a click or tap moves to the neighbouring post of this page. They are not
     // keyboard stops and not in the automation tree (Left/Right and the toolbar reach the same), and they turn no page.
     internal const double EdgeZoneWidth = 56;
     private const double HairlineBorder = 1;
@@ -428,6 +429,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     {
         _playback = new(_stage, _playbackPicture, null, search, options, decoding, playing =>
         {
+            TrackStageVideoTransport();
             UpdatePlaybackPicture(playing);
             if (CurrentRow is { } row) DescribeStage(row);
             StageChanged?.Invoke();
@@ -452,6 +454,24 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _image.IsVisible = !presenting;
         _placeholder.IsVisible = !presenting && _picture == BooruGalleryPicture.None
             && _presentation.Treatment != BooruPreviewTreatment.Hide;
+    }
+
+    private void TrackStageVideoTransport()
+    {
+        if (_stageVideoTransport is { } previous) previous.SizeChanged -= OnStageVideoTransportSizeChanged;
+        _stageVideoTransport = _playback?.ActiveVideoTransport;
+        if (_stageVideoTransport is { } current) current.SizeChanged += OnStageVideoTransportSizeChanged;
+        SetStageTransportInset(_stageVideoTransport?.Bounds.Height ?? 0);
+    }
+
+    private void OnStageVideoTransportSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        SetStageTransportInset(e.NewSize.Height);
+
+    private void SetStageTransportInset(double height)
+    {
+        _previousZone.Margin = _nextZone.Margin = new Thickness(0, 0, 0, height);
+        double space = WorkspaceMetrics.Space8;
+        _sampleWarning.Margin = new Thickness(space, space, space, space + height);
     }
 
     /// <summary>An opaque E4 surface with a crisp border and the control radius, for small overlays over arbitrary artwork.</summary>

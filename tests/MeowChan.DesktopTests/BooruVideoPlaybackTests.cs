@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -50,6 +51,50 @@ public sealed class BooruVideoPlaybackTests
             window.Close();
             await playback.Slot.Cleanup;
             Assert.False(File.Exists(entry.Asset.Path));
+        });
+    }
+
+    [Fact]
+    public async Task GalleryEdgeZonesLeaveRoomForTheVideoTransportAndRecoverTheirHeightAfterPlayback()
+    {
+        byte[] webm = Fixture("gallery-playback-vp8.webm");
+        using DanbooruStub stub = new();
+        DanbooruStubPost previous = stub.Add(new(1004));
+        DanbooruStubPost video = stub.Add(new(1003, OriginalVideo: webm, SampleVideo: webm));
+        DanbooruStubPost next = stub.Add(new(1002));
+        stub.Publish("cat", previous.Id, video.Id, next.Id);
+        await WithPage(stub, async (view, window) =>
+        {
+            view.RestoreMediaSidebar(false);
+            var started = Started(Stage(view));
+            await Search(view);
+            Assert.True(view.OpenGallery(video.PostId));
+            var (player, _) = await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Control transport = player.TransportControl;
+            VerifyZonesAboveTransport();
+            double initialHeight = transport.Bounds.Height;
+            transport.MinHeight = initialHeight + 20;
+            VerifyZonesAboveTransport();
+            Assert.True(transport.Bounds.Height > initialHeight);
+
+            view.Gallery.Move(1);
+            ContextGestures.Settle(window);
+            Assert.Equal(next.PostId, view.Gallery.CurrentPostId);
+            Assert.Equal(0d, view.Gallery.PreviousEdgeZone.Margin.Bottom);
+            Assert.Equal(0d, view.Gallery.NextEdgeZone.Margin.Bottom);
+
+            void VerifyZonesAboveTransport()
+            {
+                ContextGestures.Settle(window);
+                Assert.True(transport.Bounds.Height > 0);
+                Point top = Assert.IsType<Point>(transport.TranslatePoint(default, window));
+                foreach (Control zone in new[] { view.Gallery.PreviousEdgeZone, view.Gallery.NextEdgeZone })
+                {
+                    Assert.True(zone.IsEffectivelyVisible && zone.Bounds.Height > 0);
+                    Point bottom = Assert.IsType<Point>(zone.TranslatePoint(new Point(0, zone.Bounds.Height), window));
+                    Assert.InRange(top.Y - bottom.Y, -1, 1);
+                }
+            }
         });
     }
 
