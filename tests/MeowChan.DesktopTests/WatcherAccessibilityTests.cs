@@ -32,6 +32,20 @@ public sealed class WatcherAccessibilityTests : IDisposable
     }
 
     [Fact]
+    public void KoreanWatcherTabKeepsTheSameLabelWhenTheCountAppears()
+    {
+        Texts.SetLanguage("ko");
+        string title = Texts.T("downloads.watcher.tab");
+        Assert.Equal("Booru 자동 검색", title);
+        foreach (int count in new[] { 0, 1, 12 })
+        {
+            string counted = Texts.Count("downloads.watcher.tabCount", count);
+            Assert.Equal($"{title} {count}개", counted);
+            Assert.Equal("Booru " + Texts.Count("booru.ui.tab.watchers", count), counted);
+        }
+    }
+
+    [Fact]
     public void DownloadsWatcherRowAccessibleNameFormatsWithAndWithoutNextCheck()
     {
         Assert.Equal("cat_ears · Danbooru · Active · Next check: 5m",

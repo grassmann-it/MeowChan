@@ -39,6 +39,7 @@ public partial class AboutWindow
         {
             string label = source switch
             {
+                "Highlights" => Texts.T("about.whatsNew.highlights"),
                 "Added" => Texts.T("about.whatsNew.added"),
                 "Improved" => Texts.T("about.whatsNew.improved"),
                 "Fixed" => Texts.T("about.whatsNew.fixed"),

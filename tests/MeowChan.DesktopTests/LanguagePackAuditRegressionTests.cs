@@ -9,6 +9,18 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
     public LanguagePackAuditRegressionTests() => Texts.Initialize();
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
+    [Fact]
+    public void SettingsWorkViewHintNamesTheSharedFooterTabsInEveryLanguage()
+    {
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            string hint = Assert.IsType<string>(Texts.Own("settings.modeHint"));
+            foreach (string key in new[] { "nav.downloads", "nav.archive", "nav.media", "nav.settings" })
+                Assert.Contains(Texts.T(key), hint, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
     public void BooruDefaultsAndBuildRecoveryHavePackTranslations(string code)

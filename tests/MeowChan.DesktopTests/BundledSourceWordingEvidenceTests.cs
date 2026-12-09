@@ -154,6 +154,8 @@ public sealed class BundledSourceWordingEvidenceTests : IDisposable
                         unclassified++;
                         Assert.Equal(string.Empty, SourceWording.RowStatusText(actual));
                         Assert.Equal(string.Empty, SourceWording.DetailNote(actual));
+                        Assert.Equal("Type: Plugin · Maintenance: MeowChan · Status: Active",
+                            SourceWording.DescribeMeta(SourceWording.Badges(actual, isActive: true, isBuiltIn: false)));
                         break;
                     case SourceWordingMaturity.Beta:
                         beta++;

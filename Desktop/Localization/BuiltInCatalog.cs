@@ -555,7 +555,7 @@ internal static class BuiltInCatalog
         ("settings.invalidNumbers", "Enter valid numbers for the timer, bandwidth and parallel downloads.", "Gültige Zahlen für Prüfintervall, Bandbreite und parallele Downloads eingeben."),
         ("settings.positiveInteger", "{0} must be a positive whole number.", "{0} muss eine positive ganze Zahl sein."),
         ("settings.saveFailed", "Could not save and apply settings: {0}", "Einstellungen konnten nicht gespeichert und übernommen werden: {0}"),
-        ("settings.modeHint", "All views keep downloads, boards and settings available.", "Downloads, Boards und Einstellungen sind in allen Ansichten verfügbar."),
+        ("settings.modeHint", "Downloads, Archive, Media and Settings are available in all views.", "Downloads, Archiv, Medien und Einstellungen sind in allen Ansichten verfügbar."),
         ("settings.unavailableLanguage", "{0} (English fallback)", "{0} (Englisch als Ersatz)"),
         ("settings.languagePacks", "Built-in preview languages load when you select them. Additional JSON language packs can be placed in the profile's LanguagePacks folder. Missing translations use English.", "Mitgelieferte Vorschau-Sprachen werden erst bei Auswahl geladen. Zusätzliche JSON-Sprachpakete können im Ordner LanguagePacks des Profils abgelegt werden. Fehlende Übersetzungen erscheinen auf Englisch."),
         ("notification.error", "Error", "Fehler"),

@@ -16,7 +16,8 @@ internal enum SourceBadgeKind { Type, Maintenance, Maturity, Status }
 
 /// <summary>One fact of a source. <paramref name="Value"/> is the one-word value for the meta line; <paramref name="ChipText"/> is
 /// what the list chip says, and the chip exists only when <paramref name="Deviates"/>. <paramref name="Warning"/> picks the warning tone.</summary>
-internal sealed record SourceBadge(SourceBadgeKind Kind, string Value, string ChipText, bool Deviates, bool Warning);
+internal sealed record SourceBadge(SourceBadgeKind Kind, string Value, string ChipText, bool Deviates, bool Warning,
+    bool ShowInDetails = true);
 
 /// <summary>Presentation-only wording. Maintenance, delivery and maturity are independent and grant no execution authority.</summary>
 internal sealed record SourceWordingClassification(
@@ -118,7 +119,7 @@ internal static class SourceWording
     /// <summary>
     /// The four facts of a source as one-word values: type, maintenance, maturity, status, in that order.
     /// The Sources list shows a chip only where a source deviates from the norm (<see cref="SourceBadge.Deviates"/>);
-    /// the detail view always shows all four. No classification means unverified and unclassified, never a guess.
+    /// the detail view shows all known facts and leaves unclassified maturity unlabelled.
     /// Presentation only: none of this grants execution authority.
     /// </summary>
     internal static IReadOnlyList<SourceBadge> Badges(SourceWordingClassification? classification, bool isActive, bool isBuiltIn)
@@ -141,16 +142,24 @@ internal static class SourceWording
                 unverified ? Texts.T("sources.maintenance.unverified") : maintenanceValue, unverified, false),
             // Stable and Unclassified are the quiet cases; Beta and Experimental are neutral properties, never warnings.
             new SourceBadge(SourceBadgeKind.Maturity, maturityValue, maturityValue,
-                maturity is SourceWordingMaturity.Beta or SourceWordingMaturity.Experimental, false),
+                maturity is SourceWordingMaturity.Beta or SourceWordingMaturity.Experimental, false,
+                ShowInDetails: maturity != SourceWordingMaturity.Unclassified),
             new SourceBadge(SourceBadgeKind.Status, Texts.T(isActive ? "sources.badge.status.active" : "sources.badge.status.inactive"),
                 Texts.T("sources.badge.status.inactive"), !isActive, false)
         });
     }
 
-    /// <summary>The full meta line of the detail view: type, maintenance, maturity and status, always all four.</summary>
-    internal static string DescribeMeta(IReadOnlyList<SourceBadge> badges) => Texts.T("sources.metaLine",
-        badges.Single(badge => badge.Kind == SourceBadgeKind.Type).Value, badges.Single(badge => badge.Kind == SourceBadgeKind.Maintenance).Value,
-        badges.Single(badge => badge.Kind == SourceBadgeKind.Maturity).Value, badges.Single(badge => badge.Kind == SourceBadgeKind.Status).Value);
+    /// <summary>The detail meta line shows type, maintenance, known maturity and status.</summary>
+    internal static string DescribeMeta(IReadOnlyList<SourceBadge> badges)
+    {
+        string type = badges.Single(badge => badge.Kind == SourceBadgeKind.Type).Value;
+        string maintenance = badges.Single(badge => badge.Kind == SourceBadgeKind.Maintenance).Value;
+        SourceBadge maturity = badges.Single(badge => badge.Kind == SourceBadgeKind.Maturity);
+        string status = badges.Single(badge => badge.Kind == SourceBadgeKind.Status).Value;
+        return maturity.ShowInDetails
+            ? Texts.T("sources.metaLine", type, maintenance, maturity.Value, status)
+            : Texts.T("sources.metaLineWithoutMaturity", type, maintenance, status);
+    }
 
     /// <summary>The maturity sort of the Sources list: stable first, then unclassified, beta, experimental last.</summary>
     internal static int MaturityRank(SourceWordingClassification? classification) => classification?.Maturity switch

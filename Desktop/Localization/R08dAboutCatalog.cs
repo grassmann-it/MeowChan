@@ -11,6 +11,7 @@ internal static class R08dAboutCatalog
         ("about.whatsNewUnavailable", "No local notes are available for this version.", "Für diese Version sind keine lokalen Versionshinweise verfügbar."),
         ("about.whatsNew.open", "What's new", "Neu in dieser Version"),
         ("about.whatsNewEnglishOnly", "Release notes are available in English only.", "Die Versionshinweise liegen nur auf Englisch vor."),
+        ("about.whatsNew.highlights", "Highlights", "Das Wichtigste"),
         ("about.whatsNew.added", "New", "Neu"),
         ("about.whatsNew.improved", "Improved", "Verbessert"),
         ("about.whatsNew.fixed", "Fixed", "Behoben"),

@@ -221,7 +221,7 @@ public sealed class SourceWordingTests : IDisposable
 
         IReadOnlyList<SourceBadge> unknown = SourceWording.Badges(null, isActive: false, isBuiltIn: true);
         Assert.Equal(["Built-in", "unverified", "Unclassified", "Not activated"], unknown.Select(badge => badge.Value));
-        // Unverified maintenance and an inactive plugin are chips; an unclassified maturity is not (the detail view says it).
+        // Only unverified maintenance and inactive status appear as chips.
         Assert.Equal(["Maintenance unverified", "Not activated"], unknown.Where(badge => badge.Deviates).Select(badge => badge.ChipText));
         Assert.DoesNotContain(unknown, badge => badge.Warning);
 
@@ -232,7 +232,7 @@ public sealed class SourceWordingTests : IDisposable
     }
 
     [Fact]
-    public void BadgeValuesAreOneWordGermanAndTheMetaLineIsAlwaysComplete()
+    public void MetaLineShowsKnownMaturityAndOmitsUnclassifiedMaturityInEveryLanguage()
     {
         Texts.SetLanguage("de");
         IReadOnlyList<SourceBadge> badges = SourceWording.Badges(
@@ -240,10 +240,21 @@ public sealed class SourceWordingTests : IDisposable
         Assert.Equal(["Plugin", "ungeprüft", "Experimentell", "Nicht aktiviert"], badges.Select(badge => badge.Value));
         Assert.Equal("Pflege ungeprüft", badges.Single(badge => badge.Kind == SourceBadgeKind.Maintenance).ChipText);
         Assert.Equal("Typ: Plugin · Pflege: ungeprüft · Reife: Experimentell · Status: Nicht aktiviert", SourceWording.DescribeMeta(badges));
-        foreach (string language in new[] { "en", "es", "fr", "ru" })
+        Assert.Equal("Typ: Eingebaut · Pflege: ungeprüft · Status: Aktiv",
+            SourceWording.DescribeMeta(SourceWording.Badges(null, isActive: true, isBuiltIn: true)));
+        foreach (LanguageInfo language in Texts.Languages)
         {
-            Texts.SetLanguage(language);
-            string meta = SourceWording.DescribeMeta(SourceWording.Badges(null, true, true));
+            Texts.SetLanguage(language.Code);
+            string format = Assert.IsType<string>(Texts.Own("sources.metaLineWithoutMaturity"));
+            string type = Texts.T("sources.badge.type.builtin");
+            string maintenance = Texts.T("sources.maintenance.unverifiedDetail");
+            string status = Texts.T("sources.badge.status.active");
+            string meta = SourceWording.DescribeMeta(SourceWording.Badges(null, isActive: true, isBuiltIn: true));
+            Assert.Equal(string.Format(format, type, maintenance, status), meta);
+            Assert.Contains(type, meta, StringComparison.Ordinal);
+            Assert.Contains(maintenance, meta, StringComparison.Ordinal);
+            Assert.Contains(status, meta, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("sources.maturity.unclassified"), meta, StringComparison.Ordinal);
             Assert.DoesNotContain("{", meta, StringComparison.Ordinal);
             Assert.NotEqual("sources.metaLine", meta);
         }
