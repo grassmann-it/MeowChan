@@ -498,6 +498,36 @@ public sealed class RuntimeProcessTests
     }
 
     [Fact]
+    public async Task WindowsExplicitRetryAfterCrashPreservesRestartDeadline()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using Workspace workspace = new();
+        int starts = 0;
+        TaskCompletionSource<long> retryPreparing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using PluginWorkerManager manager = new(new() { MaximumAutomaticRestarts = 0 })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                if (Interlocked.Increment(ref starts) == 2) retryPreparing.TrySetResult(Stopwatch.GetTimestamp());
+                return Task.FromResult(artifact);
+            }
+        };
+        await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        using Process process = Process.GetProcessById(Assert.IsType<int>(worker.Snapshot.ProcessId));
+        long crash = Stopwatch.GetTimestamp();
+        process.Kill();
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", HangGuard);
+
+        await worker.RetryAsync().WaitAsync(HangGuard);
+
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(crash, await retryPreparing.Task.WaitAsync(HangGuard));
+        Assert.True(elapsed >= TimeSpan.FromSeconds(1), $"Explicit retry was admitted {elapsed.TotalMilliseconds:0.0} ms after the crash.");
+        Assert.Equal(2, Volatile.Read(ref starts));
+        Assert.Equal("ready", worker.Snapshot.State);
+    }
+
+    [Fact]
     public async Task ShutdownCancelsManualRetryWaitingForProcessCapacity()
     {
         using Workspace workspace = new();
@@ -663,11 +693,14 @@ public sealed class RuntimeProcessTests
     {
         using Workspace workspace = new();
         int starts = 0;
+        long[] restartPreparations = new long[3];
         await using PluginWorkerManager manager = new(new() { MaximumAutomaticRestarts = maximumRestarts, RestartWindowMinutes = windowMinutes })
         {
             PrepareArtifactForStartAsync = (artifact, _) =>
             {
-                Interlocked.Increment(ref starts);
+                int attempt = Interlocked.Increment(ref starts) - 2;
+                if (attempt >= 0 && attempt < restartPreparations.Length)
+                    restartPreparations[attempt] = Stopwatch.GetTimestamp();
                 return Task.FromResult(artifact);
             }
         };
@@ -676,10 +709,23 @@ public sealed class RuntimeProcessTests
         await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
         arguments.Clear();
         arguments.AddRange(Launch(workspace.Path, "version").Arguments);
+        long crash = Stopwatch.GetTimestamp();
         await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
         // The real 1s/5s/30s backoff includes three failed handshakes, without help from a caller.
         await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", TimeSpan.FromSeconds(90));
         Assert.Equal(4, Volatile.Read(ref starts));
+        if (OperatingSystem.IsWindows())
+        {
+            int[] minimumSeconds = [1, 5, 30];
+            long previous = crash;
+            for (int attempt = 0; attempt < minimumSeconds.Length; attempt++)
+            {
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(previous, restartPreparations[attempt]);
+                Assert.True(elapsed >= TimeSpan.FromSeconds(minimumSeconds[attempt]),
+                    $"Worker restart {attempt + 1} was admitted after {elapsed.TotalMilliseconds:0.0} ms.");
+                previous = restartPreparations[attempt];
+            }
+        }
         Assert.Equal(0L, worker.Snapshot.RecoveryCount);
         PluginWorkerException blocked = await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread(), Operation));
         Assert.Equal("restart-limit", blocked.Code);
@@ -961,12 +1007,15 @@ public sealed class RuntimeProcessTests
     {
         using Workspace workspace = new();
         PluginArtifact firstArtifact = Artifact();
+        PluginArtifact queuedArtifact = Artifact();
         int firstStarts = 0;
+        TaskCompletionSource<long> takingOver = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<long> restarting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using PluginWorkerManager manager = new(new() { MaximumProductionWorkers = 1 })
         {
             PrepareArtifactForStartAsync = (artifact, _) =>
             {
+                if (ReferenceEquals(artifact, queuedArtifact)) takingOver.TrySetResult(Stopwatch.GetTimestamp());
                 if (ReferenceEquals(artifact, firstArtifact) && Interlocked.Increment(ref firstStarts) == 2)
                     restarting.TrySetResult(Stopwatch.GetTimestamp());
                 return Task.FromResult(artifact);
@@ -979,15 +1028,18 @@ public sealed class RuntimeProcessTests
         Task<ThreadReadResult> active = first.ReadThreadAsync(Thread("http"), Operation);
         await http.Started.Task.WaitAsync(HangGuard);
         // The contender is already queued when the crash releases the only process slot.
-        Task<IPluginWorkerClient> queued = manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        Task<IPluginWorkerClient> queued = manager.StartAsync(Launch(workspace.Path), queuedArtifact, Configuration, new Services());
         Assert.False(queued.IsCompleted);
         long crash = Stopwatch.GetTimestamp();
         process.Kill();
         await Assert.ThrowsAsync<PluginWorkerException>(() => active.WaitAsync(HangGuard));
         await using IPluginWorkerClient second = await queued.WaitAsync(HangGuard);
 
-        // Measure the background attempt at start preparation, before verification and the handshake add time.
-        TimeSpan recoveryAge = Stopwatch.GetElapsedTime(crash, await restarting.Task.WaitAsync(HangGuard));
+        // Measure preparation before verification and the handshake add time.
+        long contenderStart = await takingOver.Task.WaitAsync(HangGuard);
+        long recoveryStart = await restarting.Task.WaitAsync(HangGuard);
+        Assert.True(contenderStart < recoveryStart);
+        TimeSpan recoveryAge = Stopwatch.GetElapsedTime(crash, recoveryStart);
         Assert.True(recoveryAge >= TimeSpan.FromSeconds(1), $"Worker restart was admitted {recoveryAge.TotalMilliseconds:0.0} ms after the crash.");
         await WaitUntilAsync(() => first.Snapshot.RecoveryCount == 1, HangGuard);
         Assert.Equal("idle", second.Snapshot.State);
