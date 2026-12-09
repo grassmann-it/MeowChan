@@ -431,7 +431,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             UpdatePlaybackPicture(playing);
             if (CurrentRow is { } row) DescribeStage(row);
             StageChanged?.Invoke();
-        }, current: current, fullscreen: _toolbar.ToggleFullscreen);
+        }, current: current, fullscreen: _toolbar.ToggleFullscreen, preview: _image);
         _playbackPicture.Children.Add(_playback.Slot.PlayButton!);
         _presentation.PictureExposureChanged += RefreshPlayback;
     }

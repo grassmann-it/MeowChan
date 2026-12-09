@@ -70,8 +70,7 @@ internal sealed partial class GalleryViewer
     /// <summary>The scene of the shown medium, or null while there is nothing to place (no decode yet, no video frame yet).</summary>
     private GalleryViewGeometry? CurrentGeometry => MediaSize is { } size
         ? new GalleryViewGeometry(size.Width, size.Height, ViewportSize.Width, ViewportSize.Height, DisplayScale,
-            // Fit enlargement is limited for images only; a video has always filled its area.
-            IsVideoView ? null : FitUpscaleCap, _maxZoomPercent, _rotation, _flipped, EffectiveFitMode)
+            IsVideoView && !_booruPlayback ? null : FitUpscaleCap, _maxZoomPercent, _rotation, _flipped, EffectiveFitMode)
         : null;
 
     private GalleryViewPlacement Placement => new(_zoom, _panX, _panY, _manualZoom, _actualZoom);

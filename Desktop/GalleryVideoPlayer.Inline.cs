@@ -37,6 +37,15 @@ internal sealed partial class GalleryVideoPlayer
         _softwareVideo.Stretch = crop ? Stretch.UniformToFill : Stretch.Uniform;
     }
 
+    internal void FitBooruPicture(StretchDirection direction = StretchDirection.Both)
+    {
+        _fitBooruPicture = true;
+        FitInlineFrame(crop: false);
+        _softwareHost.MinHeight = 0;
+        _softwareVideo.StretchDirection = direction;
+        _root.Background = null;
+    }
+
     /// <summary>
     /// Replaces the full transport (time row, buttons, volume, status line) by the minimal bar. Call once, before the transport is hosted.
     /// <paramref name="open"/> is the optional "Open in gallery" icon button of the owner.
