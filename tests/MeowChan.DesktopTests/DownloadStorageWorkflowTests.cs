@@ -1,8 +1,10 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -18,6 +20,11 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class DownloadStorageWorkflowTests
 {
+    private const BindingFlags DialogState = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static readonly FieldInfo ReadingStatus = typeof(DownloadStorageWindow).GetField("_reading", DialogState)!;
+    private static readonly FieldInfo RunningCommand = typeof(DownloadStorageWindow).GetField("_busy", DialogState)!;
+    private static readonly FieldInfo CommittingSettings = typeof(DownloadStorageWindow).GetField("_committingSettings", DialogState)!;
+
     [Fact]
     public void SettingsDefaultPersistsOnlyTheNewDestinationAndDownloadsReadsTheActualStatus() => DownloadWindowFixture.Run(async fixture =>
     {
@@ -41,28 +48,38 @@ public sealed class DownloadStorageWorkflowTests
         Assert.Equal(target.Path, editor.DownloadPath);
 
         Click(editor.FindControl<Button>("SaveSettingsButton")!);
-        var cancelled = (DownloadStorageWindow)await OwnedAsync(window, "DownloadStorageWindow");
-        Assert.True(Find<RadioButton>(cancelled, "DownloadStorageNewOnly").IsChecked);
-        Assert.Equal(previous, window.SessionHost.Config.DownloadPath);
-        cancelled.Close();
+        DownloadStorageWindow cancelled = await FindStorageAsync(window);
+        try
+        {
+            Assert.True(Find<RadioButton>(cancelled, "DownloadStorageNewOnly").IsChecked);
+            Assert.Equal(previous, window.SessionHost.Config.DownloadPath);
+        }
+        finally { await CloseStorageAsync(cancelled); }
         await BooruTestSupport.WaitAsync(() => !editor.IsBusy, "cancelled destination choice");
         Assert.Equal(previous, Config.LoadConfig(profile).DownloadPath);
         Assert.True(editor.HasUnsavedChanges);
 
         Click(editor.FindControl<Button>("ManageDownloadStorageButton")!);
-        Window savedStorage = await OwnedAsync(window, "DownloadStorageWindow");
-        Assert.Contains(savedStorage.GetVisualDescendants().OfType<TextBlock>(),
-            text => text.Text == Texts.T("downloadStorage.target", previous));
-        savedStorage.Close();
+        DownloadStorageWindow savedStorage = await FindStorageAsync(window);
+        try
+        {
+            Assert.Contains(savedStorage.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == Texts.T("downloadStorage.target", previous));
+        }
+        finally { await CloseStorageAsync(savedStorage); }
         await BooruTestSupport.WaitAsync(() => window.IsEnabled, "return to the settings draft");
         Assert.Equal(target.Path, editor.DownloadPath);
 
         Click(editor.FindControl<Button>("SaveSettingsButton")!);
-        var choice = (DownloadStorageWindow)await OwnedAsync(window, "DownloadStorageWindow");
-        Button save = Find<Button>(choice, "DownloadStorageSave");
-        await BooruTestSupport.WaitAsync(() => save.IsEffectivelyEnabled, "recorded transfer state before saving");
-        Click(save);
-        await BooruTestSupport.WaitAsync(() => !editor.IsBusy, "saved destination");
+        DownloadStorageWindow choice = await FindStorageAsync(window);
+        try
+        {
+            Button save = Find<Button>(choice, "DownloadStorageSave");
+            await BooruTestSupport.WaitAsync(() => save.IsEffectivelyEnabled, "recorded transfer state before saving");
+            Click(save);
+            await BooruTestSupport.WaitAsync(() => !editor.IsBusy, "saved destination");
+        }
+        finally { await CloseStorageAsync(choice); }
         Assert.False(editor.HasError, editor.ErrorMessage);
         Assert.Equal(target.Path, Config.LoadConfig(profile).DownloadPath);
         Assert.Equal(target.Path, window.SessionHost.Config.DownloadPath);
@@ -81,7 +98,7 @@ public sealed class DownloadStorageWorkflowTests
         var menu = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
         MenuItem storage = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "DownloadsManageStorage");
         storage.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Window management = await OwnedAsync(window, "DownloadStorageWindow");
+        DownloadStorageWindow management = await FindStorageAsync(window);
         try
         {
             await BooruTestSupport.WaitAsync(() => Find<TextBlock>(management, "DownloadStorageStatus").Text == Texts.T("downloadStorage.noOperation"), "real journal status");
@@ -99,7 +116,7 @@ public sealed class DownloadStorageWorkflowTests
                 Find<TextBlock>(management, "DownloadStoragePreview").Text ?? string.Empty);
             Assert.False(Find<Button>(management, "DownloadStorageCopy").IsVisible);
         }
-        finally { management.Close(); }
+        finally { await CloseStorageAsync(management); }
     });
 
     [Theory]
@@ -114,7 +131,6 @@ public sealed class DownloadStorageWorkflowTests
             MainWindow window = fixture.Window;
             DesktopSessionHost host = window.SessionHost;
             Directory.CreateDirectory(host.Config.DownloadPath);
-            ProfileLease lease = host.ProfileLeaseForTests;
             BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
             const string hiddenId = "793482125";
             string hiddenPath = Path.Combine(source.Path, "danbooru", hiddenId);
@@ -124,7 +140,7 @@ public sealed class DownloadStorageWorkflowTests
             await SeedAsync(hiddenPath, hiddenId, BooruPostClaimRating.Explicit, "e");
             await SeedAsync(visiblePath, "109", BooruPostClaimRating.General, "g");
             if (!present) Directory.Delete(hiddenPath, recursive: true);
-            SetCeiling(BooruPostClaimRating.Explicit);
+            SetCeiling(host, BooruPostClaimRating.Explicit);
 
             Click(fixture.Find<Button>("SettingsNavigationButton"));
             SettingsEditor editor = window.SettingsEditor;
@@ -132,9 +148,10 @@ public sealed class DownloadStorageWorkflowTests
             Click(Assert.Single(categories.Children.OfType<ToggleButton>(), button => Equals(button.Tag, "settings.downloads")));
             editor.FindControl<TextBox>("DownloadPathInput")!.Text = target.Path;
             editor.FindControl<NumericUpDown>("ReserveInput")!.Value = 0;
-            fixture.Layout();
+            BooruComponentDispatcher.RecordPhase("arranging the download storage settings draft");
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background, BooruComponentDispatcher.Cancellation);
             Click(editor.FindControl<Button>("SaveSettingsButton")!);
-            Window management = await OwnedAsync(window, "DownloadStorageWindow");
+            DownloadStorageWindow management = await FindStorageAsync(window);
             try
             {
                 RadioButton all = Find<RadioButton>(management, "DownloadStorageAllManaged");
@@ -150,7 +167,7 @@ public sealed class DownloadStorageWorkflowTests
                 Assert.Contains(visiblePath, summary.Text);
 
                 if (unconfirmed) catalog.MarkContentUnconfirmed(BooruPostKey.FromLegacy("danbooru", hiddenId), BooruPostClaimPresence.Rating);
-                else SetCeiling(BooruPostClaimRating.General);
+                else SetCeiling(host, BooruPostClaimRating.General);
                 await BooruTestSupport.WaitAsync(() => summary.Text == null && preview.IsEffectivelyEnabled, "the stale preview to clear");
                 Click(preview);
                 string hidden = Texts.T("downloadStorage.finding.contentHidden");
@@ -164,7 +181,11 @@ public sealed class DownloadStorageWorkflowTests
                 Assert.Equal(Path.Combine(hiddenPath, "original.png"), catalog.Read().TryGetPost("danbooru", hiddenId)?.LocalPath);
                 Assert.False(File.Exists(Path.Combine(host.ProfileDirectory, StorageRelocationJournal.FileName)));
             }
-            finally { management.Close(); }
+            finally
+            {
+                try { await CloseStorageAsync(management); }
+                finally { await BooruTestSupport.WaitAsync(() => !editor.IsBusy, "the dismissed storage settings save"); }
+            }
 
             async Task SeedAsync(string directory, string id, BooruPostClaimRating rating, string rawRating)
             {
@@ -174,13 +195,6 @@ public sealed class DownloadStorageWorkflowTests
                 catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: rawRating), DateTimeOffset.UtcNow);
                 catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
             }
-
-            void SetCeiling(BooruPostClaimRating maximum)
-            {
-                var store = new BooruContentProfileStore(lease);
-                using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
-                host.LocalMediaContent.Publish(store.SaveAdmitted(new(maximum, string.Empty, []), store.Load().Revision, writer));
-            }
         });
 
     [Fact]
@@ -189,7 +203,6 @@ public sealed class DownloadStorageWorkflowTests
         {
             using TempDirectory source = new();
             DesktopSessionHost host = fixture.Window.SessionHost;
-            ProfileLease lease = host.ProfileLeaseForTests;
             BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
             string explicitPath = Path.Combine(source.Path, "danbooru", "501");
             string generalPath = Path.Combine(source.Path, "danbooru", "502");
@@ -197,7 +210,7 @@ public sealed class DownloadStorageWorkflowTests
             string sha256 = Convert.ToHexString(SHA256.HashData(bytes));
             await SeedAsync(explicitPath, "501", BooruPostClaimRating.Explicit, "e");
             await SeedAsync(generalPath, "502", BooruPostClaimRating.General, "g");
-            SetCeiling(BooruPostClaimRating.Explicit);
+            SetCeiling(host, BooruPostClaimRating.Explicit);
 
             int scansBefore = host.StorageBooruVisibilityScansForTests;
             var first = await host.ReadStorageBooruVisibilityAsync([], [], default);
@@ -209,7 +222,7 @@ public sealed class DownloadStorageWorkflowTests
             Assert.Equal(scansBefore + 1, host.StorageBooruVisibilityScansForTests);
 
             // Lowering the ceiling invalidates the cached scan and then caches the stricter result.
-            SetCeiling(BooruPostClaimRating.General);
+            SetCeiling(host, BooruPostClaimRating.General);
             var tightened = await host.ReadStorageBooruVisibilityAsync([], [], default);
             var tightenedAgain = await host.ReadStorageBooruVisibilityAsync([], [], default);
             Assert.Contains(explicitPath, tightened!.Value.HiddenDirectories);
@@ -241,13 +254,6 @@ public sealed class DownloadStorageWorkflowTests
                 catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: rawRating), DateTimeOffset.UtcNow);
                 catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
             }
-
-            void SetCeiling(BooruPostClaimRating maximum)
-            {
-                var store = new BooruContentProfileStore(lease);
-                using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
-                host.LocalMediaContent.Publish(store.SaveAdmitted(new(maximum, string.Empty, []), store.Load().Revision, writer));
-            }
         });
 
     [Fact]
@@ -276,9 +282,8 @@ public sealed class DownloadStorageWorkflowTests
         }
         finally
         {
-            dialog.Close();
-            await shown;
-            owner.Close();
+            try { await CloseStorageAsync(dialog, shown); }
+            finally { owner.Close(); }
         }
     });
 
@@ -302,9 +307,9 @@ public sealed class DownloadStorageWorkflowTests
         Window owner = new() { Width = 900, Height = 750 };
         owner.Show();
         using var dialog = new DownloadStorageWindow(destination, actions, () => { commands.Add("save"); return Task.CompletedTask; });
+        Task shown = dialog.ShowDialog(owner);
         try
         {
-            Task shown = dialog.ShowDialog(owner);
             await BooruTestSupport.WaitAsync(() => Find<RadioButton>(dialog, "DownloadStorageSelectedThreads").IsEnabled, "read status");
             Find<RadioButton>(dialog, "DownloadStorageSelectedThreads").IsChecked = true;
             Click(Find<Button>(dialog, "DownloadStoragePreview"));
@@ -341,7 +346,11 @@ public sealed class DownloadStorageWorkflowTests
             Click(Find<Button>(dialog, "DownloadStorageClose"));
             await shown;
         }
-        finally { owner.Close(); }
+        finally
+        {
+            try { await CloseStorageAsync(dialog, shown); }
+            finally { owner.Close(); }
+        }
     });
 
     [Fact]
@@ -387,9 +396,9 @@ public sealed class DownloadStorageWorkflowTests
         Window owner = new() { Width = 900, Height = 750 };
         owner.Show();
         using var dialog = new DownloadStorageWindow(destination, actions);
+        Task shown = dialog.ShowDialog(owner);
         try
         {
-            Task shown = dialog.ShowDialog(owner);
             await BooruTestSupport.WaitAsync(() => Find<RadioButton>(dialog, "DownloadStorageAllManaged").IsEnabled, "read status");
             Find<RadioButton>(dialog, "DownloadStorageAllManaged").IsChecked = true;
             Click(Find<Button>(dialog, "DownloadStoragePreview"));
@@ -416,33 +425,49 @@ public sealed class DownloadStorageWorkflowTests
             Click(Find<Button>(dialog, "DownloadStoragePause"));
             await BooruTestSupport.WaitAsync(() => statusText.Text?.Contains(Texts.T("downloadStorage.phase.Paused"), StringComparison.Ordinal) == true,
                 "recorded paused state");
-            dialog.Close();
-            await shown;
+            await CloseStorageAsync(dialog, shown);
 
             using var reopened = new DownloadStorageWindow(destination, actions);
-            shown = reopened.ShowDialog(owner);
-            Button resume = Find<Button>(reopened, "DownloadStorageResume");
-            await BooruTestSupport.WaitAsync(() => resume.IsVisible && resume.IsEffectivelyEnabled, "recorded request after reopening");
-            Click(resume);
-            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(reopened, "DownloadStorageStatus").Text?
-                .Contains(Texts.T("downloadStorage.phase.Blocked"), StringComparison.Ordinal) == true,
-                "recorded blocked status after resume");
-            Button end = Find<Button>(reopened, "DownloadStorageEnd");
-            Assert.True(end.IsVisible && end.IsEffectivelyEnabled);
-            Click(end);
-            Click(Find<Button>(await OwnedAsync(reopened, "DownloadStorageEndConfirm"), "DownloadStorageEndConfirm.accept"));
-            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(reopened, "DownloadStorageStatus").Text?
-                .Contains(Texts.T("downloadStorage.finding.StoppedByUser"), StringComparison.Ordinal) == true,
-                "ended transfer unblocks new operations");
-            Assert.True(Find<RadioButton>(reopened, "DownloadStorageAllManaged").IsEnabled);
-            reopened.Close();
-            await shown;
+            Task reopenedShown = reopened.ShowDialog(owner);
+            try
+            {
+                Button resume = Find<Button>(reopened, "DownloadStorageResume");
+                await BooruTestSupport.WaitAsync(() => resume.IsVisible && resume.IsEffectivelyEnabled, "recorded request after reopening");
+                Click(resume);
+                await BooruTestSupport.WaitAsync(() => Find<TextBlock>(reopened, "DownloadStorageStatus").Text?
+                    .Contains(Texts.T("downloadStorage.phase.Blocked"), StringComparison.Ordinal) == true,
+                    "recorded blocked status after resume");
+                Button end = Find<Button>(reopened, "DownloadStorageEnd");
+                Assert.True(end.IsVisible && end.IsEffectivelyEnabled);
+                Click(end);
+                Click(Find<Button>(await OwnedAsync(reopened, "DownloadStorageEndConfirm"), "DownloadStorageEndConfirm.accept"));
+                await BooruTestSupport.WaitAsync(() => Find<TextBlock>(reopened, "DownloadStorageStatus").Text?
+                    .Contains(Texts.T("downloadStorage.finding.StoppedByUser"), StringComparison.Ordinal) == true,
+                    "ended transfer unblocks new operations");
+                Assert.True(Find<RadioButton>(reopened, "DownloadStorageAllManaged").IsEnabled);
+            }
+            finally { await CloseStorageAsync(reopened, reopenedShown); }
         }
-        finally { owner.Close(); }
+        finally
+        {
+            try { await CloseStorageAsync(dialog, shown); }
+            finally { owner.Close(); }
+        }
     });
 
     private static DownloadStorageThread Thread(string id) => new(new("test", "b", id), "Thread " + id,
         "https://fixture.invalid/b/thread/" + id, 1, 10);
+
+    private static void SetCeiling(DesktopSessionHost host, BooruPostClaimRating maximum)
+    {
+        ProfileLease lease = host.ProfileLeaseForTests;
+        var store = new BooruContentProfileStore(lease);
+        CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
+        BooruContentProfileSnapshot snapshot;
+        using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter(cancellation))
+            snapshot = store.SaveAdmitted(new(maximum, string.Empty, []), store.Load().Revision, writer, cancellation);
+        host.LocalMediaContent.Publish(snapshot);
+    }
 
     private static DownloadStoragePreview Preview(IReadOnlyList<DownloadStorageThread> threads,
         Func<bool, CancellationToken, Task> start, bool canMove = false) =>
@@ -457,6 +482,22 @@ public sealed class DownloadStorageWorkflowTests
 
     private static T Find<T>(Control parent, string id) where T : Control => Assert.Single(parent.GetVisualDescendants().OfType<T>(),
         control => AutomationProperties.GetAutomationId(control) == id);
+
+    private static async Task<DownloadStorageWindow> FindStorageAsync(Window owner) =>
+        Assert.IsType<DownloadStorageWindow>(await OwnedAsync(owner, "DownloadStorageWindow"));
+
+    private static async Task CloseStorageAsync(DownloadStorageWindow dialog, Task? shown = null)
+    {
+        foreach (Window child in dialog.OwnedWindows.Reverse().ToArray())
+            if (child.PlatformImpl != null) child.Close();
+        await BooruTestSupport.WaitAsync(() => !(bool)CommittingSettings.GetValue(dialog)!, "the storage settings commit");
+        if (dialog.PlatformImpl != null) dialog.Close();
+        if (shown != null) await shown;
+        // Closing cancels reads, but their continuations still own the dialog's status and preview state.
+        await BooruTestSupport.WaitAsync(() => dialog.PlatformImpl == null
+            && !(bool)ReadingStatus.GetValue(dialog)! && !(bool)RunningCommand.GetValue(dialog)!,
+            "the closed storage dialog and its pending work");
+    }
 
     private static async Task<Window> OwnedAsync(Window owner, string id)
     {

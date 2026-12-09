@@ -7,6 +7,7 @@ using MeowChan.Desktop;
 namespace MeowChan.DesktopTests;
 
 // Contrast checks use the dictionary hex values. Dynamic sizing roles also have a hosted resource check.
+[Collection("Avalonia global state")]
 public sealed class ReaderPostSurfaceTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
@@ -389,7 +390,7 @@ public sealed class ReaderPostSurfaceTests
                 Assert.Equal(Assert.IsType<double>(token), tab.Height);
                 Assert.Equal(tab.Height, tab.MinHeight);
                 host.Resources["Workspace.Size.Input"] = 48d;
-                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.DrainJobs(DispatcherPriority.Render);
                 Assert.Equal(48, tab.Height);
                 Assert.Equal(48, tab.MinHeight);
             }
