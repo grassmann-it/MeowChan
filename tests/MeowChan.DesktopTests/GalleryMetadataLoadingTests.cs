@@ -189,7 +189,7 @@ public sealed class GalleryMetadataLoadingTests
                 sidebar.SetTags(["old tag"], null);
                 window.UpdateLayout();
                 ToggleButton tagCount = Find<ToggleButton>(sidebar, "ReaderMediaSidebarTagsToggle");
-                if (tagCount.IsEffectivelyVisible) ContextGestures.Click(tagCount);
+                if (tagCount.IsEffectivelyVisible && tagCount.IsChecked != true) ContextGestures.Click(tagCount);
                 ContextGestures.Settle(window);
                 Rect priorDetails = sidebar.Details.Bounds, priorFrame = sidebar.Frame.Bounds, priorHeader = sidebar.HeaderRow.Bounds;
                 Assert.True(priorDetails.Height > 0);

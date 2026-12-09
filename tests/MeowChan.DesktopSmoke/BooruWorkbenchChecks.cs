@@ -771,6 +771,22 @@ internal static partial class BooruWorkbenchChecks
                         "The Booru sidebar did not show the fixture sample.");
                     await SettleAsync(window);
                     Capture(window, shots, stem + "-sample");
+
+                    Button info = FindById<Button>(page, "BooruMediaInfo");
+                    Control header = FindById<Control>(page, "BooruMediaInfoHeader");
+                    Control facts = FindById<Control>(page, "BooruMediaFacts");
+                    Control content = FindById<Control>(page, "BooruMediaContentScroll");
+                    Require(!facts.IsEffectivelyVisible, $"{stem}: the Info dock should start collapsed.");
+                    Click(info);
+                    await SettleAsync(window);
+                    Require(facts.IsEffectivelyVisible && facts.Bounds.Height > 0
+                        && SearchLayoutBounds(content, window).Bottom <= SearchLayoutBounds(header, window).Top + 1
+                        && SearchLayoutBounds(header, window).Bottom <= SearchLayoutBounds(facts, window).Top + 1,
+                        $"{stem}: the Info header did not separate the scrollable post from its facts.");
+                    Capture(window, shots, stem + "-info-open");
+                    Click(info);
+                    await SettleAsync(window);
+                    Require(!facts.IsEffectivelyVisible, $"{stem}: the Info dock did not collapse.");
                 }
             }
         }

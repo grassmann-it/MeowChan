@@ -68,7 +68,7 @@ public sealed class ReaderMediaPanelDecisionTests
             Assert.True(sidebar.FavoriteButton.IsChecked);
             Control tags = SidePanelDesignTests.ById<StackPanel>(sidebar, "ReaderMediaSidebarTags");
             ToggleButton tagCount = SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarTagsToggle");
-            if (tagCount.IsEffectivelyVisible) ContextGestures.Click(tagCount);
+            if (tagCount.IsEffectivelyVisible && tagCount.IsChecked != true) ContextGestures.Click(tagCount);
             ContextGestures.Settle(window);
             Assert.Contains(tags.GetVisualDescendants().OfType<TextBlock>(), block => block.IsEffectivelyVisible && block.Text == "sample");
             Assert.False(facts.IsEffectivelyVisible);

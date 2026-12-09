@@ -583,7 +583,7 @@ public sealed class ReaderInlineVideoTests : IDisposable
     }
 
     [Fact]
-    public async Task CloseForShutdownSealsYieldingAndSubsequentStartsAndJoinsLiveDisposal()
+    public void CloseForShutdownSealsYieldingAndSubsequentStartsAndJoinsLiveDisposal() => BooruComponentDispatcher.Run(async () =>
     {
         ReaderInlineVideoController controller = await Controller(On(2));
         using SlowPlayer live = new();
@@ -606,7 +606,7 @@ public sealed class ReaderInlineVideoTests : IDisposable
         await shutdown;
         Assert.Equal(0, controller.LiveCount);
         Assert.True(controller.WhenReleasedAsync().IsCompleted);
-    }
+    });
 
     [Fact]
     public void SlotAndControllerShutdownCancelsAndJoinsPendingManifestActivation() => BooruComponentDispatcher.Run(() =>

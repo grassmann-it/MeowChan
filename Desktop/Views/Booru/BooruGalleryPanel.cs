@@ -251,7 +251,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             _previousZone.PointerPressed += (_, e) => MoveByZone(e, -1, _previousZone);
             _nextZone.PointerPressed += (_, e) => MoveByZone(e, 1, _nextZone);
             ApplyOverlaySurface(_sampleWarning);
-            _sampleWarning.Child = new TextBlock { Text = "!", FontWeight = FontWeight.Bold, Classes = { "workspace-warning" },
+            _sampleWarning.Child = new TextBlock { Text = "!", Classes = { "workspace-warning" },
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Width = 16, TextAlignment = TextAlignment.Center };
             AutomationProperties.SetAutomationId(_sampleWarning, _sampleWarning.Name);
             AutomationProperties.SetAutomationId(_sampleProgress, _sampleProgress.Name);
