@@ -39,8 +39,17 @@ public sealed partial class MediaPage
 
     private bool SoundFilterActive => HasField(MediaFilterField.Sound);
 
-    private string? AudioCachePath => _cacheFile?.Path is not { } cachePath ? null
-        : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cachePath))!, MediaAudioCache.FileName);
+    private string? AudioCachePath
+    {
+        get
+        {
+            if (_cacheFile?.Path is { } cachePath)
+                return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cachePath))!, MediaAudioCache.FileName);
+            return ArchiveIndex is { } archive
+                ? Path.Combine(Path.GetDirectoryName(archive.DatabasePath)!, "cache", MediaAudioCache.FileName)
+                : null;
+        }
+    }
 
     internal Func<bool>? ShouldDeferAudioProbe { get; init; }
 
@@ -65,11 +74,11 @@ public sealed partial class MediaPage
         _audioProgress = null;
         UpdateAudioNote();
         if (_snapshot is { } snapshot && _providerEntries > 0)
-            StartAudioProbe(snapshot);
+            StartAudioProbe(snapshot, reconcileCache: true);
     }
 
     /// <summary>Starts (or restarts, for a newer index) the low-priority sound check of the videos in the index.</summary>
-    private void StartAudioProbe(MediaLibrarySnapshot snapshot)
+    private void StartAudioProbe(MediaLibrarySnapshot snapshot, bool reconcileCache = false)
     {
         // A superseded save/build or a hidden page with background work deferred cannot start a scan.
         if (!ReferenceEquals(_snapshot, snapshot) || ShouldDeferAudioProbe?.Invoke() == true) return;
@@ -87,7 +96,8 @@ public sealed partial class MediaPage
         Func<BooruContentProfileSnapshot>? readProfile = checkBoundary ? ReadContentProfile : null;
         Func<BooruCatalogSnapshot?>? readCatalog = checkBoundary ? ReadBooruCatalog : null;
         // Asynchronous throughout: no thread is held while a manifest or a video file is opened.
-        Task work = Task.Run(() => RunAudioScanAsync(snapshot, current, cachePath, scan, checkBoundary, readProfile, readCatalog), scan.Token);
+        Task work = Task.Run(() => RunAudioScanAsync(snapshot, current, cachePath, scan,
+            checkBoundary, readProfile, readCatalog, reconcileCache), scan.Token);
         AudioScanTask = work.ContinueWith(_ =>
         {
             lock (_audioScanLock)
@@ -127,7 +137,7 @@ public sealed partial class MediaPage
     // Runs on the thread pool without blocking it; everything it shows goes through the dispatcher.
     private async Task RunAudioScanAsync(MediaLibrarySnapshot snapshot, MediaAudioMap current, string? cachePath,
         CancellationTokenSource scan, bool checkBoundary,
-        Func<BooruContentProfileSnapshot>? readProfile, Func<BooruCatalogSnapshot?>? readCatalog)
+        Func<BooruContentProfileSnapshot>? readProfile, Func<BooruCatalogSnapshot?>? readCatalog, bool reconcileCache)
     {
         void Post(MediaAudioMap map, MediaAudioScanProgress? progress) =>
             Dispatcher.UIThread.Post(() => OnAudioUpdate(scan, map, progress));
@@ -147,15 +157,15 @@ public sealed partial class MediaPage
             if (checkBoundary) snapshot = SoundProbeSnapshot(snapshot, readProfile, readCatalog);
             scan.Token.ThrowIfCancellationRequested();
             using IntegrityReadMeter.Scope? readBudget = MeasureBackgroundReads?.Invoke();
-            // The stored results are one small read and are shown at once; only opening the video files waits for the first previews.
-            if (current.Count == 0 && cachePath != null
-                && await MediaAudioCache.LoadAsync(cachePath, scan.Token).ConfigureAwait(false) is { } stored)
-            { current = stored; Post(stored, null); }
+            // The scanner filters cached results before reporting them. Opening videos waits for the first previews.
+            MediaAudioMap known = current;
+            if (known.Count == 0 && cachePath != null)
+                known = await MediaAudioCache.LoadAsync(cachePath, scan.Token).ConfigureAwait(false) ?? current;
             MediaAudioCacheLimits? limits = AudioCacheLimits?.Invoke();
             scan.Token.ThrowIfCancellationRequested();
             bool waited = false;
             RecentManifestViews manifests = new(_manifests);
-            MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, current, async (entry, token) =>
+            MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, known, async (entry, token) =>
             {
                 if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }
                 return await OpenForAudioProbeAsync(manifests, entry, token).ConfigureAwait(false);
@@ -163,7 +173,7 @@ public sealed partial class MediaPage
             {
                 AudioScanProgressForTests?.Invoke(map, progress);
                 Post(map, progress);
-            }, cachePath, scan.Token, limits, PublishCache).ConfigureAwait(false);
+            }, cachePath, scan.Token, limits, PublishCache, reconcileCache).ConfigureAwait(false);
             Post(result, null);
         }
         catch (OperationCanceledException) { }
