@@ -8,6 +8,7 @@ using MeowChan.Desktop.Theming;
 namespace MeowChan.DesktopTests;
 
 // TH2: Config.ThemeOverrides – normalizing, clone/copy/save/load, damaged values, settings export and re-import.
+[Collection("Avalonia global state")]
 public sealed class ThemeOverridesConfigTests
 {
     private static Color C(string hex) => ThemeCustomization.ParseHex(hex);
@@ -64,7 +65,7 @@ public sealed class ThemeOverridesConfigTests
     }
 
     [Fact]
-    public void LegacyDarkColorsStaySavedWhenTheOledBaseFailsTheTextContrastGate()
+    public void LegacyDarkColorsStaySavedWhenTheOledBaseFailsTheTextContrastGate() => BooruComponentDispatcher.Run(() =>
     {
         using TempDirectory directory = new();
         const string overlay = "Workspace.Overlay";
@@ -90,7 +91,7 @@ public sealed class ThemeOverridesConfigTests
         Assert.Equal(legacyOverlay, loaded.ThemeOverrides.Dark[overlay]);
         loaded.SaveConfig(directory.Path);
         Assert.Equal(legacyOverlay, Config.LoadConfig(directory.Path).ThemeOverrides.Dark[overlay]);
-    }
+    });
 
     [Theory]
     [InlineData("null", "{}", "{}")]

@@ -174,7 +174,7 @@ public sealed class MotionPolicyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void MotionBudgetOnlyNamesAllowedPropertiesAndDurations(bool dark)
+    public void MotionBudgetOnlyNamesAllowedPropertiesAndDurations(bool dark) => BooruComponentDispatcher.Run(() =>
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         string[] allowed = { "Background", "BorderBrush", "Foreground", "Opacity" };
@@ -225,7 +225,7 @@ public sealed class MotionPolicyTests
         }
 
         static string ResourceKey(string value) => value["{DynamicResource ".Length..^1];
-    }
+    });
 
     [Fact]
     public void TheToastCarriesItsMotionClassAndTheInstallHookIsWired()

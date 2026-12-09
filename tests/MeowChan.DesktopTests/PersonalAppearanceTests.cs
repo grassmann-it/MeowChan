@@ -208,7 +208,7 @@ public sealed class PersonalAppearanceTests
     }
 
     [Fact]
-    public void WithAppearanceAndResolverPropagateAllThreeFontFamiliesAndReaderTypographyAcrossThemes()
+    public void WithAppearanceAndResolverPropagateAllThreeFontFamiliesAndReaderTypographyAcrossThemes() => BooruComponentDispatcher.Run(() =>
     {
         ThemeTokenDocument themeA = Theme("""
             "shape":{"scale":0},"density":{"preset":"compact"},
@@ -281,7 +281,7 @@ public sealed class PersonalAppearanceTests
         Assert.Equal((0.7, 0.9, 20d, 1.7),
             (afterFontReset.Shape.Scale, afterFontReset.Layout.DensityScale,
              afterFontReset.Typography.ReaderFontDip, afterFontReset.Typography.ReaderLineHeightScale));
-    }
+    });
 
     [Fact]
     public void ReaderFontsPublishesAllThreePersonalFamiliesWithFallbackChainsAndRejectsInjectedSyntax()

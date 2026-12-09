@@ -24,9 +24,11 @@ public sealed class GlobalChromeStyleQuickWinTests
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ScrollBarsUseThinSixDipThumbsAndHoverPressedTokensInBothThemes(bool dark) => BooruComponentDispatcher.Run(() =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ScrollBarsUseThinSixDipThumbsAndHoverPressedTokensInBothThemes(bool dark, bool highContrast) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ScrollViewer viewer = new()
@@ -38,6 +40,7 @@ public sealed class GlobalChromeStyleQuickWinTests
         Window window = CreateWindow(dark, 300, 200, viewer);
         try
         {
+            if (highContrast) ApplyHighContrast(window);
             window.Show();
             Settle(window);
 
@@ -67,16 +70,21 @@ public sealed class GlobalChromeStyleQuickWinTests
                     $"{window.ActualThemeVariant}/{bar.Orientation}/{thumb.Name}: thumb {thumb.Bounds}, bar {bar.Bounds}, clip {bar.ClipToBounds}");
                 Assert.Equal(new CornerRadius(3), thumb.CornerRadius);
                 Assert.NotNull(thumb.Cursor);
+                Border thumbFace = Assert.Single(thumb.GetVisualChildren().OfType<Border>());
+                Assert.Equal(new CornerRadius(3), thumbFace.CornerRadius);
                 Assert.Equal(rest, ColorOf(thumb.Background));
+                Assert.Equal(rest, ColorOf(thumbFace.Background));
 
                 IPseudoClasses state = (IPseudoClasses)thumb.Classes;
                 state.Set(":pointerover", true);
                 Settle(window);
                 Assert.Equal(hover, ColorOf(thumb.Background));
+                Assert.Equal(hover, ColorOf(thumbFace.Background));
 
                 state.Set(":pressed", true);
                 Settle(window);
                 Assert.Equal(pressed, ColorOf(thumb.Background));
+                Assert.Equal(pressed, ColorOf(thumbFace.Background));
             }
         }
         finally { window.Close(); }
@@ -219,9 +227,11 @@ public sealed class GlobalChromeStyleQuickWinTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ExpanderHeaderChevronHoverAndDisabledStatesMatchAcrossThemes(bool dark) => BooruComponentDispatcher.Run(() =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ExpanderHeaderChevronHoverAndDisabledStatesMatchAcrossThemes(bool dark, bool highContrast) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Expander active = new() { Header = "Active section", Content = new TextBlock { Text = "Content" } };
@@ -229,6 +239,7 @@ public sealed class GlobalChromeStyleQuickWinTests
         Window window = CreateWindow(dark, 420, 280, new StackPanel { Children = { active, disabled } });
         try
         {
+            if (highContrast) ApplyHighContrast(window);
             window.Show();
             Settle(window);
 
@@ -245,10 +256,9 @@ public sealed class GlobalChromeStyleQuickWinTests
                 icon => icon.Name == "WorkspaceExpanderChevron");
 
             Assert.Equal(text, ColorOf(activeHeader.Foreground));
-            Assert.Equal(muted, ColorOf(activeChevron.Foreground));
             Assert.Equal("chevron-right", activeGlyph.Role);
             Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(activeGlyph));
-            Assert.Equal(muted, ColorOf(activeGlyph.Foreground));
+            AssertGlyphColor(activeGlyph, muted);
             double slot = Assert.IsType<double>(window.FindResource(window.ActualThemeVariant, "Workspace.Icon.Slot.Chevron"));
             Assert.True(Math.Abs(activeGlyph.Bounds.Width - slot) <= 0.5 && Math.Abs(activeGlyph.Bounds.Height - slot) <= 0.5,
                 $"{window.ActualThemeVariant}/{activeGlyph.Role}: glyph {activeGlyph.Bounds}, header {activeHeader.Bounds}, clip {activeHeader.ClipToBounds}");
@@ -257,15 +267,15 @@ public sealed class GlobalChromeStyleQuickWinTests
             Settle(window);
             Assert.Equal(hover, ColorOf(activeHeader.Background));
             Assert.Equal(text, ColorOf(activeHeader.Foreground));
-            Assert.Equal(muted, ColorOf(activeChevron.Foreground));
-            Assert.Equal(muted, ColorOf(activeGlyph.Foreground));
+            AssertGlyphColor(activeGlyph, muted);
 
             ContextGestures.Click(activeHeader);
             Assert.True(active.IsExpanded);
             Assert.Equal("chevron-down", activeGlyph.Role);
+            AssertGlyphColor(activeGlyph, muted);
             Assert.True(Assert.IsType<TextBlock>(active.Content).IsEffectivelyVisible);
 
-            Assert.Equal(0.75, disabled.Opacity, 0.001);
+            Assert.Equal(highContrast ? 1 : 0.75, disabled.Opacity, 0.001);
             Assert.Equal(muted, ColorOf(disabled.Foreground));
             ToggleButton disabledHeader = Assert.Single(disabled.GetVisualDescendants().OfType<ToggleButton>(),
                 toggle => toggle.Name == "ExpanderHeader");
@@ -274,18 +284,23 @@ public sealed class GlobalChromeStyleQuickWinTests
             IconGlyph disabledGlyph = Assert.Single(disabledChevron.GetVisualDescendants().OfType<IconGlyph>(),
                 icon => icon.Name == "WorkspaceExpanderChevron");
             Assert.Equal(muted, ColorOf(disabledHeader.Foreground));
-            Assert.Equal(muted, ColorOf(disabledChevron.Foreground));
-            Assert.Equal(muted, ColorOf(disabledGlyph.Foreground));
+            AssertGlyphColor(disabledGlyph, muted);
 
             ((IPseudoClasses)disabled.Classes).Set(":pointerover", true);
             ((IPseudoClasses)disabledHeader.Classes).Set(":pointerover", true);
             Settle(window);
-            Assert.Equal(muted, ColorOf(disabledChevron.Foreground));
-            Assert.Equal(muted, ColorOf(disabledGlyph.Foreground));
+            AssertGlyphColor(disabledGlyph, muted);
             Assert.Equal(Colors.Transparent, ColorOf(disabledHeader.Background));
         }
         finally { window.Close(); }
     });
+
+    private static void AssertGlyphColor(IconGlyph glyph, Color color)
+    {
+        Assert.Equal(color, ColorOf(glyph.Foreground));
+        var path = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
+        Assert.Equal(color, ColorOf(path.Stroke));
+    }
 
     [Theory]
     [InlineData(false)]
@@ -346,6 +361,15 @@ public sealed class GlobalChromeStyleQuickWinTests
         Classes = { MotionPolicy.OffClass },
         Content = content
     };
+
+    private static void ApplyHighContrast(Window window)
+    {
+        var host = new ThemeRuntimeHost(window.Resources,
+            ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        Assert.True(host.TryApplyConfiguration(null, ThemeColorOverrides.Empty, PersonalDesignOverrides.Empty,
+            new SystemDesignSignals(HighContrast: true), out _));
+        window.Classes.Add(ThemeRuntime.HighContrastClass);
+    }
 
     private static Color ResourceColor(Window window, string key) =>
         ColorOf(window.FindResource(window.ActualThemeVariant, key));

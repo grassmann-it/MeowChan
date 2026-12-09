@@ -360,6 +360,7 @@ internal sealed class ThemePalette
         Color.FromArgb(top.A, Channel(top.R * amount + under.R * (1 - amount)), Channel(top.G * amount + under.G * (1 - amount)),
             Channel(top.B * amount + under.B * (1 - amount)));
 
+    // The base colours are pinned in XAML. Overriding AccentSurface derives a tinted fill that keeps white text readable.
     private static Color ToolbarToggleSurface(Color surface)
     {
         // Keep invalid input available to the preview's contrast gate, which reports the seed that must be opaque.

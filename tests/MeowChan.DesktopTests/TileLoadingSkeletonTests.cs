@@ -91,10 +91,10 @@ public sealed class TileLoadingSkeletonTests
             Assert.False(skeleton.IsShimmerActive);
             Assert.False(Shimmer.GetIsActive(skeleton));
 
-            // Re-enabling motion resumes Shimmer live.
+            // Re-enabling motion resumes on the quiet-period poll.
             MotionPolicy.SetSetting(MotionPolicy.On);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsShimmerActive);
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "tile loading shimmer resumes after motion is enabled");
             Assert.True(Shimmer.GetIsActive(skeleton));
 
             // Window-level motion-off class also suppresses Shimmer live.
@@ -104,8 +104,8 @@ public sealed class TileLoadingSkeletonTests
             Assert.False(skeleton.IsShimmerActive);
 
             window.Classes.Remove(MotionPolicy.OffClass);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsShimmerActive);
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "tile loading shimmer resumes after motion-off class is removed");
 
             // Theme changes update Shimmer's base and highlight colors from workspace tokens.
             window.RequestedThemeVariant = ThemeVariant.Light;
