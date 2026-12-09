@@ -422,17 +422,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     internal Size MeasureMore()
     {
         if (More == null) return default;
-        // Hidden toggles have zero DesiredSize. Measure their actual content instead;
-        // no label-, language-, theme- or scale-specific width constants.
-        if (More.Content is Control content)
-        {
-            content.Measure(Size.Infinity);
-            return new Size(MoreSlot(content.DesiredSize.Width + More.Padding.Left + More.Padding.Right
-                + More.BorderThickness.Left + More.BorderThickness.Right, More.MinWidth, More.Margin),
-                Math.Max(More.MinHeight, content.DesiredSize.Height + More.Padding.Top + More.Padding.Bottom
-                    + More.BorderThickness.Top + More.BorderThickness.Bottom) + More.Margin.Top + More.Margin.Bottom);
-        }
-        return More.DesiredSize;
+        // Both the More glyph and the lone-action glyph use the same icon slot.
+        // The fit can change the icon, so the current presentation cannot size that fit.
+        double icon = WorkspaceMetrics.IconNormal;
+        return new Size(MoreSlot(icon + More.Padding.Left + More.Padding.Right
+            + More.BorderThickness.Left + More.BorderThickness.Right, More.MinWidth, More.Margin),
+            Math.Max(More.MinHeight, icon + More.Padding.Top + More.Padding.Bottom
+                + More.BorderThickness.Top + More.BorderThickness.Bottom) + More.Margin.Top + More.Margin.Bottom);
     }
 
     /// <summary>The slot of "More" on the bar: the toggle (at least its minimum width) and its margins, the leading item gap included.</summary>
@@ -558,12 +554,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             _singleOverflowAction = action;
             RefreshOverflowLabel();
         }
-        if (!hasItems && _popup != null) _popup.IsOpen = false;
-        if (leavingMore)
+        if (!hasItems)
         {
-            more!.IsChecked = false;
-            QueueAvailableActionFocus(focusTarget ?? more, WorkspaceFocusInput.ForTransfer(more));
+            more?.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
+            if (_popup != null) _popup.IsOpen = false;
         }
+        if (leavingMore)
+            QueueAvailableActionFocus(focusTarget ?? more, WorkspaceFocusInput.ForTransfer(more));
     }
 
     internal bool Moving(Control control, bool toOverflow)
@@ -855,7 +852,7 @@ public sealed class ActionToolBarPanel : StackPanel
         // Grid can probe a different width during dismissal. Use the actual arranged slot
         // as the resize signal and keep the last rendered plan inside the dead band.
         double margin = owner.UsesLabelPlan || owner.HasLegacyLabelItems
-            ? ToolbarLabelTiers.LabelReturnRoom : owner.OverflowHysteresis;
+            ? ToolbarLabelTiers.LabelReturnRoom : Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
         return Math.Abs(_arrangedWidth - previousWidth) > Math.Max(SlotTolerance, margin);
     }
 
@@ -1157,7 +1154,7 @@ public sealed class ActionToolBarPanel : StackPanel
         return finalSize;
     }
 
-    private const double SlotTolerance = 0.5;
+    internal const double SlotTolerance = 0.5;
 
     private bool NeedsSlotCorrection() =>
         _lastFit is { } fit && Owner is { } owner

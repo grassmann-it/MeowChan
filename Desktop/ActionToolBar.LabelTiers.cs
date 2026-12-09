@@ -263,7 +263,8 @@ public sealed partial class ActionToolBar
             double actual = item.DesiredSize.Width;
             ActionWidth old = widths[i];
             double difference = actual - FittedActionWidth(item, old);
-            if (includeNarrower ? actual <= 0 || Math.Abs(difference) <= 0.5 : difference <= 0) continue;
+            if (actual <= 0 || Math.Abs(difference) <= ActionToolBarPanel.SlotTolerance
+                || !includeNarrower && difference < 0) continue;
             bool icon = old.Adaptive && IsCompactLabel(item);
             // Once an inline variant has supplied a smaller width, retain later increases until
             // the natural widths are invalidated. Alternating templates cannot refit indefinitely.

@@ -234,7 +234,8 @@
         <!-- Keep the opaque canvas outside the scrolling trees. Only the Settings page can expose material here. -->
         <Border x:Name="WorkspacePageBackdrop" Grid.Row="1" Background="{DynamicResource Workspace.Background}"
                 IsHitTestVisible="False" />
-        <Grid x:Name="WorkspacePages" Grid.Row="1" RowDefinitions="Auto,Auto,*" ClipToBounds="True">
+        <Grid x:Name="WorkspacePages" Grid.Row="1" RowDefinitions="Auto,Auto,*" ClipToBounds="True"
+              Focusable="True" IsTabStop="False">
         <controls:WorkspaceBanner Grid.Row="0" x:Name="ShellActionErrorBanner" Type="Error" ShowSeverityIcon="True" IsVisible="False" Margin="12,8,12,0">
             <Grid ColumnDefinitions="*,Auto">
                 <Grid x:Name="ShellFeedbackLayout" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
@@ -337,55 +338,60 @@
                         <StackPanel x:Name="DownloadsResultsHeader">
                         <Border x:Name="DownloadsListHeader" Padding="8,4"
                                 BorderThickness="0,0,0,1">
-                            <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
-                                <TabControl x:Name="DownloadsTabs" Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
-                                    <TabItem x:Name="ThreadsTab" Header="Threads" />
-                                    <TabItem x:Name="BoardsTab" Header="Boards" />
-                                    <TabItem x:Name="BooruWatchersTab" AutomationProperties.AutomationId="DownloadsBooruWatchersTab" IsVisible="False" />
-                                </TabControl>
+                            <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*,Auto">
+                                <!-- The tabs and the action row measure in separate slots, including in compact mode. -->
+                                <Border>
+                                    <TabControl x:Name="DownloadsTabs" Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
+                                        <TabItem x:Name="ThreadsTab" Header="Threads" />
+                                        <TabItem x:Name="BoardsTab" Header="Boards" />
+                                        <TabItem x:Name="BooruWatchersTab" AutomationProperties.AutomationId="DownloadsBooruWatchersTab" IsVisible="False" />
+                                    </TabControl>
+                                </Border>
                                 <!-- Search and filters lead. Copy URLs, Columns and Details form the trailing group. -->
-                                <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="1" PrioritizedOverflow="True"
-                                            HorizontalAlignment="Stretch" VerticalAlignment="Center">
-                                    <desktop:ActionToolBar.Styles>
-                                        <Style Selector="Button:not(:in-overflow)">
-                                            <Setter Property="Padding" Value="12,4" />
-                                        </Style>
-                                    </desktop:ActionToolBar.Styles>
-                                    <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                    <Button x:Name="DownloadFilterButton" AutomationProperties.AutomationId="DownloadFilterButton"
-                                            IsVisible="False" ursa:ToolBar.OverflowMode="Never"
-                                            Classes="toolbar-toggle surface-toggle" FontSize="{DynamicResource Workspace.Text.Meta}">
-                                        <Button.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft" PlacementConstraintAdjustment="FlipY, SlideX, SlideY, ResizeX, ResizeY"
-                                                    FlyoutPresenterTheme="{StaticResource Workspace.ChoiceFlyout}">
-                                                <StackPanel x:Name="DownloadStatusFilterBar" AutomationProperties.AutomationId="DownloadStatusFilterBar"
-                                                            MinWidth="144" KeyboardNavigation.TabNavigation="Cycle">
-                                                    <RadioButton x:Name="DownloadStatusFilterAll" AutomationProperties.AutomationId="DownloadStatusFilterAll" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.All}" />
-                                                    <RadioButton x:Name="DownloadStatusFilterActive" AutomationProperties.AutomationId="DownloadStatusFilterActive" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.Active}" />
-                                                    <RadioButton x:Name="DownloadStatusFilterWaiting" AutomationProperties.AutomationId="DownloadStatusFilterWaiting" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.Waiting}" />
-                                                    <RadioButton x:Name="DownloadStatusFilterProblems" AutomationProperties.AutomationId="DownloadStatusFilterProblems" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.Problems}" />
-                                                </StackPanel>
-                                            </Flyout>
-                                        </Button.Flyout>
-                                        <StackPanel x:Name="DownloadFilterButtonContent" Orientation="Horizontal"
-                                                    Spacing="{DynamicResource Workspace.Layout.Space.IconText}" HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                            <TextBlock x:Name="DownloadFilterButtonLabel" VerticalAlignment="Center" />
-                                            <Border x:Name="DownloadFilterBadge" Classes="chip-badge chip-compact" IsVisible="False" VerticalAlignment="Center">
-                                                <TextBlock x:Name="DownloadFilterBadgeText" Classes="chip-label tnum" VerticalAlignment="Center" />
-                                            </Border>
-                                            <controls:IconGlyph Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="CopyListUrlsButton" AutomationProperties.AutomationId="CopyListUrlsButton"
-                                            desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.copy-urls"
-                                            FontSize="{DynamicResource Workspace.Text.Meta}" ursa:ToolBar.OverflowMode="AsNeeded" ToolTip.ShowOnDisabled="True" />
-                                    <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                    <controls:SidebarToggleGroup x:Name="DownloadsSidebarToggles" desktop:ActionToolBar.Group="2"
-                                                                 desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never">
-                                        <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="details-toggle" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                    </controls:SidebarToggleGroup>
-                                </desktop:ActionToolBar>
+                                <Border Grid.Column="1">
+                                    <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" PrioritizedOverflow="True"
+                                                HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                                        <desktop:ActionToolBar.Styles>
+                                            <Style Selector="Button:not(:in-overflow)">
+                                                <Setter Property="Padding" Value="12,4" />
+                                            </Style>
+                                        </desktop:ActionToolBar.Styles>
+                                        <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                        <Button x:Name="DownloadFilterButton" AutomationProperties.AutomationId="DownloadFilterButton"
+                                                IsVisible="False" ursa:ToolBar.OverflowMode="Never"
+                                                Classes="toolbar-toggle surface-toggle" FontSize="{DynamicResource Workspace.Text.Meta}">
+                                            <Button.Flyout>
+                                                <Flyout Placement="BottomEdgeAlignedLeft" PlacementConstraintAdjustment="FlipY, SlideX, SlideY, ResizeX, ResizeY"
+                                                        FlyoutPresenterTheme="{StaticResource Workspace.ChoiceFlyout}">
+                                                    <StackPanel x:Name="DownloadStatusFilterBar" AutomationProperties.AutomationId="DownloadStatusFilterBar"
+                                                                MinWidth="144" KeyboardNavigation.TabNavigation="Cycle">
+                                                        <RadioButton x:Name="DownloadStatusFilterAll" AutomationProperties.AutomationId="DownloadStatusFilterAll" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.All}" />
+                                                        <RadioButton x:Name="DownloadStatusFilterActive" AutomationProperties.AutomationId="DownloadStatusFilterActive" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.Active}" />
+                                                        <RadioButton x:Name="DownloadStatusFilterWaiting" AutomationProperties.AutomationId="DownloadStatusFilterWaiting" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.Waiting}" />
+                                                        <RadioButton x:Name="DownloadStatusFilterProblems" AutomationProperties.AutomationId="DownloadStatusFilterProblems" Theme="{StaticResource Workspace.FilterChoice}" Click="OnDownloadStatusFilterClick" Tag="{x:Static desktop:DownloadStatusFilter.Problems}" />
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                            <StackPanel x:Name="DownloadFilterButtonContent" Orientation="Horizontal"
+                                                        Spacing="{DynamicResource Workspace.Layout.Space.IconText}" HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
+                                                <TextBlock x:Name="DownloadFilterButtonLabel" VerticalAlignment="Center" />
+                                                <Border x:Name="DownloadFilterBadge" Classes="chip-badge chip-compact" IsVisible="False" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="DownloadFilterBadgeText" Classes="chip-label tnum" VerticalAlignment="Center" />
+                                                </Border>
+                                                <controls:IconGlyph Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="CopyListUrlsButton" AutomationProperties.AutomationId="CopyListUrlsButton"
+                                                desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.copy-urls"
+                                                FontSize="{DynamicResource Workspace.Text.Meta}" ursa:ToolBar.OverflowMode="AsNeeded" ToolTip.ShowOnDisabled="True" />
+                                        <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                        <controls:SidebarToggleGroup x:Name="DownloadsSidebarToggles" desktop:ActionToolBar.Group="2"
+                                                                     desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never">
+                                            <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="details-toggle" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                        </controls:SidebarToggleGroup>
+                                    </desktop:ActionToolBar>
+                                </Border>
                                 <Button x:Name="DownloadsWatcherBrowse" Grid.Column="2" Classes="localized"
                                         Tag="downloads.watcher.setup" Margin="4,0,0,0" VerticalAlignment="Center" IsVisible="False" />
                             </Grid>
