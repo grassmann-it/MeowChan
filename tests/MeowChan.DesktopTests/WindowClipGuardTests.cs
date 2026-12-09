@@ -833,7 +833,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
     }, timeout: CaseDeadline);
 
-    private static async Task WithSeededShellAsync(int width, string language,
+    internal static async Task WithSeededShellAsync(int width, string language,
         Func<MainWindow, ArchivedThreadView, MediaAssetSnapshot, Task> exercise, bool withPostLinks = false, string toolbarLayouts = "")
     {
         BooruComponentDispatcher.RecordPhase($"seeded shell ({width} DIP, {language}): creating media fixture");
@@ -1178,7 +1178,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void Layout(Window window, string? step = null)
+    internal static void Layout(Window window, string? step = null)
     {
         string prefix = string.IsNullOrEmpty(step) ? "window layout" : step;
         BooruComponentDispatcher.RecordPhase($"{prefix} · draining UI jobs (1)");
