@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia;
@@ -173,6 +174,109 @@ internal sealed class MediaNativeInput : IDisposable
             await Task.Delay(70);
         }, InputElement.PointerMovedEvent);
         return pixel;
+    }
+
+    internal async Task MoveInMacFullscreenAsync(Control target, Point? point = null, bool requireHitTest = true)
+    {
+        if (!OperatingSystem.IsMacOS() || _owner.WindowState != WindowState.FullScreen
+            || !ReferenceEquals(TopLevel.GetTopLevel(target), _owner) || _heldButton != 0)
+            throw new InvalidOperationException("The fullscreen motion probe requires the macOS fullscreen owner and a free pointer.");
+
+        await Program.WaitUntilAsync(() => IsNativeGeometryReady(target, requireEnabled: true)
+            && HasInputFocus(_owner), TimeSpan.FromSeconds(2),
+            () => $"fullscreen target={target.Name}; bounds={target.Bounds}; ownerActive={_owner.IsActive}");
+
+        Point targetPoint = point ?? new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
+        Point windowPoint = target.TranslatePoint(targetPoint, _owner)
+            ?? throw new InvalidOperationException("The fullscreen pointer target has no window coordinate.");
+        // A preflight hit cannot tell whether Cocoa delivers the move at this point.
+        // Record both hit tests and require the routed target at the submitted coordinate.
+        PixelPoint pixel = PointerPixel(target, targetPoint, requireEnabled: true, requireHitTest: false);
+        string? windowHit = DescribeVisual(_owner.InputHitTest(windowPoint));
+        string? targetHit = DescribeVisual(target.InputHitTest(targetPoint));
+        var screen = _owner.Screens.All.Single();
+        PixelPoint windowOrigin = _owner.PointToScreen(default);
+        double scaling = _owner.RenderScaling;
+        double tolerance = 1 / scaling;
+        bool activeAtPost = _owner.IsActive;
+        PixelPoint? cursorBefore = CursorPixel();
+        DateTimeOffset submitted = DateTimeOffset.UtcNow;
+        Stopwatch elapsed = new();
+        TaskCompletionSource<bool> arrival = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        object? lastMove = null;
+        object? matchingMove = null;
+        int moveCount = 0;
+
+        void Observe(object? sender, PointerEventArgs e)
+        {
+            if (!elapsed.IsRunning || e.Pointer.Type != PointerType.Mouse) return;
+            Point actual = e.GetPosition(_owner);
+            Visual[] path = (e.Source as Visual)?.GetSelfAndVisualAncestors().ToArray() ?? [];
+            bool matches = Math.Abs(actual.X - windowPoint.X) <= tolerance
+                && Math.Abs(actual.Y - windowPoint.Y) <= tolerance;
+            lastMove = new
+            {
+                elapsedMs = elapsed.Elapsed.TotalMilliseconds,
+                e.Timestamp,
+                windowPoint = actual.ToString(),
+                screenPixel = PointerEventPixel(_owner, e),
+                source = DescribeVisual(e.Source),
+                path = path.Select(DescribeVisual).ToArray(),
+                capture = DescribeVisual(e.Pointer.Captured),
+                ownerActive = _owner.IsActive
+            };
+            moveCount++;
+            if (matches && !arrival.Task.IsCompleted)
+            {
+                matchingMove = lastMove;
+                arrival.TrySetResult(!requireHitTest || path.Contains(target));
+            }
+        }
+
+        _owner.AddHandler(InputElement.PointerMovedEvent, Observe, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try
+        {
+            EnsureOwnActiveWindow();
+            elapsed.Start();
+            PostMacMotion(pixel);
+            _pointerTarget = target;
+            _lastMacPointerRoot = _owner;
+            if (!await arrival.Task.WaitAsync(TimeSpan.FromSeconds(2)))
+                throw new InvalidOperationException($"Native fullscreen motion reached a different control at {target.Name}.");
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"No native fullscreen motion reached the window coordinate for {target.Name}.", error);
+        }
+        finally
+        {
+            _owner.RemoveHandler(InputElement.PointerMovedEvent, Observe);
+            Console.WriteLine("SMOKE macOS fullscreen motion " + JsonSerializer.Serialize(new
+            {
+                target = DescribeVisual(target),
+                targetPoint = targetPoint.ToString(),
+                windowPoint = windowPoint.ToString(),
+                screenPixel = pixel.ToString(),
+                windowOrigin = windowOrigin.ToString(),
+                screenBounds = screen.Bounds.ToString(),
+                workingArea = screen.WorkingArea.ToString(),
+                scale = scaling,
+                screenScale = screen.Scaling,
+                quartzPoint = _macPoint,
+                windowHit,
+                targetHit,
+                submitted,
+                elapsedMs = elapsed.Elapsed.TotalMilliseconds,
+                activeAtPost,
+                activeAtEnd = _owner.IsActive,
+                cursorBefore = cursorBefore?.ToString(),
+                cursorAfter = CursorPixel()?.ToString(),
+                target.IsPointerOver,
+                moveCount,
+                matchingMove,
+                lastMove
+            }));
+        }
     }
 
     internal async Task DragToReceiverAsync(Control source, PixelPoint destination, System.Diagnostics.Process receiver, long receiverHandle, Func<bool> receiverSawCopy)

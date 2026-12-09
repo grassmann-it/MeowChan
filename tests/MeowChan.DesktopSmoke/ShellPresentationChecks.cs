@@ -43,6 +43,7 @@ internal static class ShellPresentationChecks
     private static async Task CheckFullscreenHeaderNativeAsync(MainWindow window, MediaNativeInput native)
     {
         await Program.WaitUntilAsync(native.OwnerHasInputFocus);
+        bool mac = OperatingSystem.IsMacOS();
         Grid pages = window.FindControl<Grid>("WorkspacePages")!;
         Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
         Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
@@ -50,6 +51,11 @@ internal static class ShellPresentationChecks
         await native.MoveAsync(pages, pagePoint, requireHitTest: false);
         await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
         Rect pageBounds = pages.Bounds;
+        Control? contentFocus = window.FocusManager?.GetFocusedElement() as Control;
+        Task Move(Control target, Point? point = null, bool requireHitTest = true) => mac
+            ? native.MoveInMacFullscreenAsync(target, point, requireHitTest)
+            : native.MoveAsync(target, point, requireHitTest: requireHitTest);
+
         List<bool> visibility = [];
         void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
@@ -58,26 +64,40 @@ internal static class ShellPresentationChecks
         frame.PropertyChanged += Observe;
         try
         {
-            // Cocoa owns the outermost screen pixels for its menu bar.
-            await native.MoveAsync(strip, new Point(strip.Bounds.Width / 2, OperatingSystem.IsMacOS() ? 3 : 0));
+            // Approach from the client and exercise the strip inside Cocoa's fullscreen menu-bar edge.
+            await Move(strip, new Point(strip.Bounds.Width / 2, mac ? 3 : 0));
             await Program.WaitUntilAsync(() => Arranged(frame));
             foreach (string name in new[] { "BrandAboutButton", "WorkspaceMenuItem", "FullscreenButton" })
             {
                 Control target = window.FindControl<Control>(name)!;
-                await native.MoveAsync(target);
+                await Move(target);
                 Require(target.IsPointerOver, $"The fullscreen header did not receive native hover on {name}.");
             }
             await Task.Delay(window.SessionHost.Config.FullscreenHeaderHideDelayMs + 50);
             Require(visibility.SequenceEqual(new[] { true }) && pages.Bounds == pageBounds,
                 "The fullscreen header oscillated under the pointer or moved the page.");
             var departure = System.Diagnostics.Stopwatch.StartNew();
-            await native.MoveAsync(pages, pagePoint, requireHitTest: false);
+            await Move(pages, pagePoint, requireHitTest: false);
             await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
             Require(visibility.SequenceEqual(new[] { true, false })
                 && departure.ElapsedMilliseconds >= window.SessionHost.Config.FullscreenHeaderHideDelayMs - 20,
                 "The fullscreen header did not hide once after its configured delay.");
         }
         finally { frame.PropertyChanged -= Observe; }
+
+        if (mac)
+        {
+            Require(contentFocus is { IsEffectivelyVisible: true }
+                && ReferenceEquals(window.FocusManager?.GetFocusedElement(), contentFocus),
+                "Native fullscreen hover did not preserve content focus.");
+            Control about = window.FindControl<Control>("BrandAboutButton")!;
+            Press(contentFocus!, Key.F10);
+            Require(about.IsFocused && frame.IsVisible, "F10 did not move focus into the fullscreen header.");
+            Press(about, Key.F10);
+            Require(contentFocus!.IsFocused, "F10 did not restore focus from the fullscreen header.");
+            await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
+            Require(pages.Bounds == pageBounds, "The fullscreen header changed page geometry during the focus round trip.");
+        }
     }
 
     internal static async Task CheckBooruSettingsAsync(MainWindow owner)
