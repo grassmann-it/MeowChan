@@ -96,34 +96,28 @@ In the **Gallery**, the heart and five stars mark this cat portrait as a favouri
 
 [Earlier captures](docs/screenshots/) · [1.2.0 gallery plan](Assets/screenshots/1.2.0/README.md) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
 
-<!-- RELEASE-GALLERY-1.2.0:START:readme -->
-<!--
+<!-- Publish this section after the four final release screenshots are in place.
+
 ## Take a look around · 1.2.0
 
-All 1.2.0 captures use a fixed 1600×1000 window over a neutral SFW demo profile in light and dark themes. [All 1.2.0 screenshots and capture notes](Assets/screenshots/1.2.0/README.md)
+[Full 1.2.0 gallery](Assets/screenshots/1.2.0/README.md#release-screenshots)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/downloads-details-en-dark.png">
-  <img src="Assets/screenshots/1.2.0/downloads-details-en-light.png" alt="MeowChan 1.2.0 — Downloads workspace with docked Details inspector">
-</picture>
+<a href="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png" alt="Downloads shows a saved cat photo with the reply expanded underneath."></a>
 
-| Thread Reader | Media & Gallery |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/reader-en-dark.png"><img src="Assets/screenshots/1.2.0/reader-en-light.png" alt="MeowChan 1.2.0 — Offline Thread Reader with quotes, replies, and media sidebar"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/media-gallery-en-dark.png"><img src="Assets/screenshots/1.2.0/media-gallery-en-light.png" alt="MeowChan 1.2.0 — Media and Gallery viewer with filmstrip and ratings"></picture> |
+*Read the reply right below the cat photo while you stay in Downloads.*
 
-| Tagging | Booru Gallery |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/tagging-en-dark.png"><img src="Assets/screenshots/1.2.0/tagging-en-light.png" alt="MeowChan 1.2.0 — Tagging queue with stamp set and quick-tag panel"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/booru-gallery-en-dark.png"><img src="Assets/screenshots/1.2.0/booru-gallery-en-light.png" alt="MeowChan 1.2.0 — Booru search and inline gallery over SFW demo posts"></picture> |
+<a href="Assets/screenshots/1.2.0/rc-02-booru-danbooru-gallery-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-02-booru-danbooru-gallery-en-dark.png" alt="A large Danbooru cat image sits beside its source tags and the current page’s thumbnails."></a>
 
-| Booru Watchers | Sources & Plugins |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/booru-watchers-en-dark.png"><img src="Assets/screenshots/1.2.0/booru-watchers-en-light.png" alt="MeowChan 1.2.0 — Booru watchers overview and status indicators"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/plugins-en-dark.png"><img src="Assets/screenshots/1.2.0/plugins-en-light.png" alt="MeowChan 1.2.0 — Merged Sources and Plugins page"></picture> |
+*One Danbooru post up close, with its source tags and the rest of the page beside it.*
 
-| Settings | Status & Performance |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/settings-en-dark.png"><img src="Assets/screenshots/1.2.0/settings-en-light.png" alt="MeowChan 1.2.0 — Settings editor with category navigation and search"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/status-performance-en-dark.png"><img src="Assets/screenshots/1.2.0/status-performance-en-light.png" alt="MeowChan 1.2.0 — Status page with Statistics, Performance diagnostics, and Diagnostics"></picture> |
+<a href="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png" alt="A night photo from the Recent Photo Thread fills the Gallery above its filmstrip."></a>
+
+*Open a photo from Media and browse the saved shots in the filmstrip.*
+
+<a href="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png"><img src="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png" alt="A narrow German Downloads window shows the post and photo side by side below the download list."></a>
+
+*At 900 pixels wide, the photo and its replies sit below the download list.*
 -->
-<!-- RELEASE-GALLERY-1.2.0:END -->
 
 ## Quick start
 
