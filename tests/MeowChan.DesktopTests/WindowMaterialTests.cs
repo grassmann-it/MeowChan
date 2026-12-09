@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -504,7 +505,7 @@ public sealed class WindowMaterialEditorTests
             DownloadPath = Path.Combine(temp.Path, "downloads"), DownloadsPaused = true, FirstRunSetupVersion = 1,
             Language = "en", AutomaticUpdateChecks = false, WorkspaceMode = "Advanced",
             WindowMaterial = "Automatic", WindowMaterialZones = "TitleBar", WindowMaterialGrain = false,
-            DisableEffectsOnBatteryOrRdp = false,
+            WindowMaterialPauseDuringActivity = false, DisableEffectsOnBatteryOrRdp = false,
         }.SaveConfig(profile);
         await using var host = new DesktopSessionHost(profile, [],
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
@@ -512,11 +513,20 @@ public sealed class WindowMaterialEditorTests
         {
             ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json"), Classes = { MotionPolicy.OffClass },
         };
+        // Keep the presentation owned by MainWindow and supply a neutral environment to its existing test seam.
+        const BindingFlags instancePrivate = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo presentationField = typeof(MainWindow).GetField("_windowMaterial", instancePrivate)!;
+        var material = Assert.IsType<WindowMaterialPresentation>(presentationField.GetValue(main));
+        Func<bool, WindowMaterialEnvironment> readEnvironment = static _ => default;
+        typeof(WindowMaterialPresentation).GetProperty(nameof(WindowMaterialPresentation.ReadEnvironment), instancePrivate)!
+            .SetValue(material, readEnvironment);
+
         main.Show();
         main.PlatformImpl!.Activated?.Invoke();
         await main.StartupTimingRestoreTask.WaitAsync(TimeSpan.FromSeconds(10));
 
         main.Resources["Workspace.Background"] = Brushes.Black;
+        main.Resources["Workspace.Panel"] = Brushes.Black;
         main.Resources["Workspace.Text"] = Brushes.White;
         main.Resources["Workspace.Muted"] = Brushes.White;
         main.Resources["Workspace.Accent"] = Brushes.White;
@@ -581,6 +591,7 @@ public sealed class WindowMaterialEditorTests
         void AssertOpaque()
         {
             Assert.True(title.IsEffectivelyVisible);
+            Assert.Equal(new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.Video), material.State);
             Assert.Equal([WindowTransparencyLevel.None], main.TransparencyLevelHint);
             Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(root.Background).Color.A);
         }
@@ -591,7 +602,10 @@ public sealed class WindowMaterialEditorTests
             main.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
             Dispatcher.UIThread.RunJobs();
             Assert.True(title.IsEffectivelyVisible);
-            Assert.Equal(WindowTransparencyLevel.Mica, main.TransparencyLevelHint[0]);
+            Assert.Equal(new WindowMaterialState(WindowTransparencyLevel.AcrylicBlur, Fallback: true), material.State);
+            // Automatic requests this chain on every platform, regardless of optional native capabilities.
+            Assert.Equal([WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur],
+                main.TransparencyLevelHint);
             Assert.InRange(Assert.IsType<SolidColorBrush>(title.Background).Color.A, (byte)204, (byte)254);
             Assert.Same(Brushes.Transparent, root.Background);
         }
