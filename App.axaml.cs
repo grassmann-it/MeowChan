@@ -11,6 +11,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
 using MeowChan.Persistence;
+using MeowChan.PluginHost.Http;
 using Serilog;
 using System;
 using System.Globalization;
@@ -90,6 +91,8 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            if (GetType() == typeof(App) && SmokeMainWindowFactory is null)
+                OpenActions.Start(static () => Task.Run(BooruPlaybackTempDirectory.CleanupOrphans), "booru.playback-temp-cleanup");
             // D1: every window that opens follows the motion policy (class motion-off); the saved setting arrives with the main window.
             MeowChan.Desktop.Motion.MotionPolicy.Install();
             // FX-11: opt-in elevation shadows and focus/hover glow (off by default, suppressed on battery/RDP/high-contrast/fullscreen).
