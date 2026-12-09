@@ -21,3 +21,8 @@
 /tests/MeowChan.DesktopTests/Fixtures/Themes/LICENSE.tinted-theming.txt -text
 /tests/MeowChan.DesktopTests/Fixtures/Themes/base16/*.yaml -text
 /tests/MeowChan.DesktopTests/Fixtures/Themes/base24/*.yaml -text
+# The published square-compact pack is compared byte for byte with these sources.
+/docs/theming/examples/square-compact/LICENSE.txt -text
+/docs/theming/examples/square-compact/manifest.json -text
+/docs/theming/examples/square-compact/mascots/square-cat/mascot.json -text
+/docs/theming/examples/square-compact/theme.json -text
