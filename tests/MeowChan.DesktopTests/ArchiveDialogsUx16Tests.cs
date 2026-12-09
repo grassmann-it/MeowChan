@@ -61,10 +61,16 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         string active = new('a', 64), candidate = new('b', 64);
         MediaConflictRow row = new(candidate, new ResourceId("4chan", "g", "100"), active, candidate,
             100, 200, MediaConflictUserStatus.Open);
+        MediaConflictPage populatedPage = new(1, [row]);
         TaskCompletionSource<MediaConflictActionOutcome> decideGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<MediaConflictPage> reloadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int reloads = 0, decides = 0;
         MediaConflictsDialog populated = new(
-            (_, _, _) => { reloads++; return Task.FromResult(new MediaConflictPage(1, [row])); },
+            (_, _, _) =>
+            {
+                reloads++;
+                return reloads == 1 ? Task.FromResult(populatedPage) : reloadGate.Task;
+            },
             (_, _, _) => { decides++; return decideGate.Task; },
             _ => Task.FromResult(new MediaReclaimSummary(2, 4096)),
             _ => Task.FromResult(new MediaReclaimSummary(2, 4096)));
@@ -73,6 +79,8 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         {
             WaitUntil(populated, () => reloads == 1 && populated.RowsForTests.Children.Count == 1, "populated conflict row");
             Assert.False(Find<WorkspaceEmptyState>(populated, "MediaConflictsEmpty").IsVisible);
+            Button close = Find<Button>(populated, "MediaConflictsClose");
+            Assert.True(close.IsEnabled);
 
             Button discard = Find<Button>(populated, "MediaConflictDiscard");
             Assert.DoesNotContain("danger", discard.Classes);
@@ -91,11 +99,16 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.False(promote.IsEnabled);
             Assert.False(confirmDiscard.IsEnabled);
             Assert.False(reclaim.IsEnabled);
+            Assert.False(close.IsEnabled);
 
             decideGate.SetResult(MediaConflictActionOutcome.NotAllowed);
+            WaitUntil(populated, () => reloads == 2, "reload started after conflict decision failure");
+            Assert.False(close.IsEnabled);
+            reloadGate.SetResult(populatedPage);
             WaitUntil(populated, () => reloads >= 2 && reclaim.IsEnabled
                 && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.action"),
                 "conflict decision failure in ErrorStrip");
+            Assert.True(close.IsEnabled);
             Control errorStrip = Find<Control>(populated, DialogFrame.ErrorStripName);
             Assert.True(errorStrip.IsVisible);
             Assert.Equal(string.Empty, Find<TextBlock>(populated, "MediaConflictsStatus").Text);
@@ -104,8 +117,14 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Click(reclaim);
             WaitUntil(populated, () => reclaim.Classes.Contains("danger"), "reclaim confirmation danger style");
             Assert.True(reclaim.IsEnabled);
+            Assert.True(close.IsEnabled);
         }
-        finally { populated.Close(); }
+        finally
+        {
+            decideGate.TrySetResult(MediaConflictActionOutcome.NotAllowed);
+            reloadGate.TrySetResult(populatedPage);
+            populated.Close();
+        }
     });
 
     [Theory]
@@ -140,9 +159,11 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
 
                 loadGate.SetResult(new MediaConflictPage(0, []));
                 WaitUntil(dialog, () => close.IsEnabled, "load settled and closing re-enabled");
+                Assert.True(close.IsEffectivelyEnabled);
                 Assert.False(operationToken.IsCancellationRequested);
-                dialog.Close();
-                WaitUntil(dialog, () => closed, "idle dialog closes");
+                if (useWindowClose) dialog.Close();
+                else Click(close);
+                WaitUntil(dialog, () => closed && !dialog.IsVisible, "idle dialog closes");
                 Assert.True(operationToken.IsCancellationRequested);
             }
             finally
@@ -176,6 +197,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         try
         {
             WaitUntil(dialog, () => reloads == 1 && dialog.RowsForTests.Children.Count == 1, "initial conflict row");
+            Button close = Find<Button>(dialog, "MediaConflictsClose");
 
             // When idle, Escape withdraws a pending confirmation without closing the dialog.
             Click(Find<Button>(dialog, "MediaConflictDiscard"));
@@ -215,6 +237,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             WaitUntil(dialog, () => reloads >= 2 && Find<Button>(dialog, "MediaConflictsReclaim").IsEnabled,
                 "confirmed discard settled");
             Assert.DoesNotContain("danger", Find<Button>(dialog, "MediaConflictDiscard").Classes);
+            Assert.True(close.IsEnabled);
 
             // While a confirmed reclaim is in flight, Escape must likewise keep the dialog open and the token active.
             Button reclaim = Find<Button>(dialog, "MediaConflictsReclaim");
@@ -222,6 +245,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             WaitUntil(dialog, () => reclaim.Classes.Contains("danger") && reclaim.IsEnabled, "reclaim confirmation armed");
             Click(reclaim);
             WaitUntil(dialog, () => reclaims == 1 && !reclaim.IsEnabled, "confirmed reclaim in flight");
+            Assert.False(close.IsEnabled);
 
             KeyEventArgs escapeWhileReclaiming = PressEscape(dialog);
             Dispatcher.UIThread.RunJobs();
@@ -240,11 +264,14 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             reclaimGate.SetResult(new MediaReclaimSummary(2, 4096));
             WaitUntil(dialog, () => reclaim.IsEnabled && !reclaim.Classes.Contains("danger"),
                 "confirmed reclaim settled");
+            Assert.True(close.IsEnabled);
+            Assert.False(reclaimToken.IsCancellationRequested);
 
             // Once idle with no pending confirmation, Escape closes the dialog.
             KeyEventArgs escapeWhenIdle = PressEscape(dialog);
             WaitUntil(dialog, () => closed && !dialog.IsVisible, "escape closes idle dialog");
             Assert.True(escapeWhenIdle.Handled);
+            Assert.True(reclaimToken.IsCancellationRequested);
         }
         finally
         {
@@ -276,6 +303,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             WaitUntil(emptyDialog, () => initialLoadCalls == 1 && reclaim.IsEnabled
                 && emptyDialog.ErrorForTests.Text == Texts.T("transfer.conflicts.error.read"),
                 "initial load internal cancellation recovery");
+            Assert.True(Find<Button>(emptyDialog, "MediaConflictsClose").IsEnabled);
             Assert.False(empty.IsVisible);
             Assert.True(Find<Control>(emptyDialog, DialogFrame.ErrorStripName).IsVisible);
         }
@@ -313,6 +341,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         populated.Show();
         try
         {
+            Button close = Find<Button>(populated, "MediaConflictsClose");
             Button more = Find<Button>(populated, "MediaConflictsMore");
             Button reclaim = Find<Button>(populated, "MediaConflictsReclaim");
             WaitUntil(populated, () => loadCalls == 1 && populated.RowsForTests.Children.Count == 1 && more.IsVisible && more.IsEnabled,
@@ -323,6 +352,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             WaitUntil(populated, () => loadCalls == 2 && more.IsEnabled && reclaim.IsEnabled
                 && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.read"),
                 "paging load internal cancellation recovery");
+            Assert.True(close.IsEnabled);
             Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
 
             // DecideAsync throws an internal OperationCanceledException while dialog stays open.
@@ -330,6 +360,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             WaitUntil(populated, () => decideCalls == 1 && loadCalls == 3 && more.IsEnabled && reclaim.IsEnabled
                 && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.action"),
                 "decide internal cancellation recovery");
+            Assert.True(close.IsEnabled);
             Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
 
             // ReclaimAsync preview throws an internal OperationCanceledException while dialog stays open.
@@ -338,6 +369,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
                 && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.reclaim.error"),
                 "reclaim preview internal cancellation recovery");
             Assert.DoesNotContain("danger", reclaim.Classes);
+            Assert.True(close.IsEnabled);
             Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
 
             // ReclaimAsync confirmed execution throws an internal OperationCanceledException while dialog stays open.
@@ -348,6 +380,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             WaitUntil(populated, () => reclaimCalls == 1 && reclaim.IsEnabled && !reclaim.Classes.Contains("danger")
                 && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.reclaim.error"),
                 "reclaim execution internal cancellation recovery");
+            Assert.True(close.IsEnabled);
             Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
         }
         finally { populated.Close(); }
