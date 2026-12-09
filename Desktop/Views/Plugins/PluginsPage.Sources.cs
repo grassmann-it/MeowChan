@@ -97,7 +97,7 @@ public partial class PluginsPage
                 if (!save.IsEnabled || !save.Focus()) C<Button>("PluginDiscard").Focus();
                 return true;
             }
-            return TryNavigateBack();
+            return C<Button>("PluginBack").IsEffectivelyVisible && TryNavigateBack();
         }
         return false;
     }

@@ -284,7 +284,12 @@ public partial class PluginsPage
             }
             menu.Item(labelKey, Texts.T(labelKey), () =>
             {
-                if (controlName == "PluginsReviewRepairs") OpenActions.Start(() => RunRepairReviewAsync(null, origin), "plugins.bundled.review");
+                if (controlName == "PluginsReviewRepairs")
+                {
+                    // The review admits input only after the menu has released the owner window.
+                    ClosePluginSurfaceMenu();
+                    OpenActions.Start(() => RunRepairReviewAsync(null, origin), "plugins.bundled.review");
+                }
                 else CommandBindings.InvokeAction(button);
             },
                 Reason() == null, Reason(), () => Reason() == null, Reason, icon: icon);

@@ -45,6 +45,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     [InlineData("PluginsMoreButton")]
     public void WorkspaceMoreSupportsItsKeyboardRouteAndClosesOnTheSecondPointerClickAndEscape(string id) => OnUi(async () =>
     {
+        using TempDirectory? temp = id == "PluginsMoreButton" ? new() : null;
         await using RulesPage rules = new() { IsAvailable = true };
         using DiagnosticsPage diagnostics = new();
         SettingsEditor settings = new(new Config());
@@ -61,6 +62,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         rules.EditScope(MediaRuleScope.Global);
         diagnostics.ApplyWorkView(WorkView.Barebones);
         plugins.ApplyWorkView(WorkView.Barebones, true);
+        if (temp != null) plugins.Attach(await TwoSourcePluginAsync(temp.Path));
         Control page = id switch
         {
             "RulesMoreButton" => rules,
@@ -83,14 +85,28 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             {
                 Assert.False(plugins.FindControl<Button>("PluginsRefresh")!.IsEffectivelyVisible);
                 Assert.False(plugins.FindControl<Button>("PluginsFolder")!.IsEffectivelyVisible);
-                string[] expected = ["plugins.list.filter", "plugins.list.selection", "plugins.refresh", "plugins.folder", "plugins.repair.review"];
-                Assert.Equal(expected, menu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetAutomationId(item)));
-                foreach (string command in expected)
+                const string repairId = "plugins.repair.review";
+                string[] commands = ["plugins.list.filter", "plugins.list.selection", "plugins.refresh", "plugins.folder"];
+                Assert.Equal(commands.Append(repairId), menu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetAutomationId(item)));
+                foreach (string command in commands)
                 {
                     MenuItem item = Find<MenuItem>(menu, command);
                     Assert.True(item.IsEffectivelyVisible);
                     Assert.Equal(CommandCatalog.Get(command).Icon, MenuIcons.KeyOf(item));
                 }
+                MenuItem repair = Find<MenuItem>(menu, repairId);
+                Assert.True(repair.IsEffectivelyVisible && repair.IsEffectivelyEnabled);
+                Control icon = Assert.IsAssignableFrom<Control>(repair.Icon);
+                Assert.True(icon.IsAttachedToVisualTree() && icon.IsEffectivelyVisible);
+                Assert.Equal("check", MenuIcons.KeyOf(icon));
+                Assert.True(repair.Focus(NavigationMethod.Directional));
+                PressAtFocus(window, Key.Enter);
+                Assert.False(menu.IsOpen);
+                await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(dialog => dialog.IsVisible), "the bundled repair review");
+                Window review = Assert.Single(window.OwnedWindows, dialog => dialog.IsVisible);
+                Assert.Equal(Texts.T(repairId), review.Title);
+                review.Close();
+                await BooruTestSupport.WaitAsync(() => !plugins.IsBusy, "the plugin page after closing the repair review");
             }
             else if (id == "DiagnosticMoreButton")
             {
@@ -923,15 +939,14 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(MenuOpen() && ReferenceEquals(plugins.PluginActionMenu!.PlacementTarget, more), State());
             PressAtFocus(window, Key.Escape);
             Assert.False(MenuOpen(), State());
-            Assert.True(more.Focus(NavigationMethod.Tab));
+            Assert.True(more.IsFocused, State());
             PressAtFocus(window, Key.Tab, RawInputModifiers.Shift);
             Assert.True(watches.IsFocused);
             PressAtFocus(window, Key.Enter);
             Assert.Same(watches, plugins.PluginActionMenu!.PlacementTarget);
             PressAtFocus(window, Key.Escape);
             Assert.False(MenuOpen(), State());
-            Assert.True(watches.IsFocused);
-            Assert.True(more.IsFocused, State());
+            Assert.True(watches.IsFocused, State());
 
             void VerifyThreeClicks(Button opener, Action? verifyMenu = null, bool focusable = true)
             {
@@ -1111,7 +1126,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Layout(window);
             Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
 
-            PluginSelectionList list = Find<PluginSelectionList>(window, "PluginList");
+            PluginSelectionList list = Assert.IsType<PluginSelectionList>(plugins.FindControl<PluginSelectionList>("PluginCards"));
+            Assert.True(list.IsEffectivelyVisible);
             ListBoxItem rowB = Assert.IsType<ListBoxItem>(list.Realized("plugin:toggle.one-source"));
             Point point = rowB.TranslatePoint(new Rect(rowB.Bounds.Size).Center, window)!.Value;
             window.MouseMove(point);
@@ -1121,6 +1137,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 
             ContextMenu menu = Assert.IsType<ContextMenu>(plugins.PluginActionMenu);
             Assert.True(menu.IsOpen);
+            Assert.Same(rowB, menu.PlacementTarget);
             Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
             MenuItem watches = Assert.Single(menu.Items.OfType<MenuItem>(),
                 item => AutomationProperties.GetAutomationId(item) == "plugins.watches");
@@ -1267,7 +1284,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal(Texts.T("sources.overview.allGood", 1, 1), attention.Text);
             Assert.Empty(activeActions.Children);
 
-            // The collision on source A blocks both plugins. The first is switched on and has four other sources.
+            // Both plugins have a collision on source A. Only the plugin with B, D, E and F is switched on.
             var services = await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true, addActiveIssues: true);
             plugins.Attach(services);
             await sources.ActivateAsync();
@@ -1277,32 +1294,39 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.InRange(list.Bounds.Width, 359, 360);
             // f83a77f0e removed the 820 dip cap so the overview/detail pane uses the remaining window width.
             Assert.True(panel.Bounds.Width > 820, $"Expected overview pane to use window width (> 820 dip), got {panel.Bounds.Width}.");
+            string[] activeIds = SourceIds("b", "d", "e", "f"), inactiveIds = SourceIds("a", "c");
+            string[] issueIds = activeIds.Concat(inactiveIds).Order(StringComparer.Ordinal).ToArray();
+            var problemRows = list.Matches.Where(row => row.Warning).ToArray();
+            Assert.Equal(issueIds, problemRows.Select(row => row.Id).Order(StringComparer.Ordinal));
+            Assert.All(problemRows, row => Assert.Equal(activeIds.Contains(row.Id), row.Enabled ?? row.Active));
             Assert.Equal(Texts.Count("sources.overview.attentionActive", 4), attention.Text);
-            Assert.Equal(4, activeActions.Children.Count);
-            Assert.Equal(2, inactiveActions.Children.Count);
+            AssertIssueRows(activeActions, activeIds);
+            AssertIssueRows(inactiveActions, inactiveIds);
             Assert.False(inactive.IsExpanded);
 
             var profile = await services.ProfileStore.ReadAsync();
-            string disabledId = Assert.Single(profile.Plugins, plugin => plugin.Enabled).PluginId;
-            await services.ProfileStore.SetEnabledAsync(disabledId, false, profile.Revision);
-            await sources.ActivateAsync();
+            string enabledId = Assert.Single(profile.Plugins, plugin => plugin.Enabled).PluginId;
+            await services.ProfileStore.SetEnabledAsync(enabledId, false, profile.Revision);
+            await plugins.RefreshAsync();
             Layout(window);
             Assert.Equal(Texts.Count("sources.overview.attentionOff", 6), attention.Text);
             Assert.Equal(Texts.Count("sources.overview.attentionOff", 6),
                 sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text![3..]);
             Assert.DoesNotContain(" · ", sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text, StringComparison.Ordinal);
+            Assert.Empty(activeActions.Children);
+            AssertIssueRows(inactiveActions, issueIds);
 
             var disabledProfile = await services.ProfileStore.ReadAsync();
-            await services.ProfileStore.SetEnabledAsync(disabledId, true, disabledProfile.Revision);
-            await sources.ActivateAsync();
+            await services.ProfileStore.SetEnabledAsync(enabledId, true, disabledProfile.Revision);
+            await plugins.RefreshAsync();
             Layout(window);
-            Assert.Equal(4, activeActions.Children.Count);
+            AssertIssueRows(activeActions, activeIds);
 
             Assert.True(search.Focus());
             window.KeyTextInput(firstId);
             Layout(window);
             Assert.Equal(firstId, Assert.Single(list.Matches).Id);
-            Assert.Equal(4, activeActions.Children.Count);
+            AssertIssueRows(activeActions, activeIds);
 
             var header = Assert.Single(inactive.GetVisualDescendants().OfType<ToggleButton>());
             Assert.True(header.Focus());
@@ -1350,12 +1374,29 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(list.IsEffectivelyVisible && list.Realized(firstId)?.IsFocused == true);
             Assert.True(disclosure.IsEffectivelyVisible);
             Assert.False(heading.IsEffectivelyVisible);
+
+            void AssertIssueRows(StackPanel panel, string[] ids)
+            {
+                Assert.Equal(ids.Length, panel.Children.Count);
+                Assert.Equal(ids, panel.Children.Select(SourceIdOf).Order(StringComparer.Ordinal));
+
+                string SourceIdOf(Control child)
+                {
+                    var row = Assert.IsAssignableFrom<Panel>(Assert.IsType<Border>(child).Child);
+                    string? name = Assert.IsType<TextBlock>(row.Children[0]).Text;
+                    string sourceId = Assert.Single(problemRows, problem => problem.Name == name).Id;
+                    Assert.All(row.Children.OfType<Button>(), action => Assert.Equal(sourceId, action.Tag));
+                    return sourceId;
+                }
+            }
         }
         finally
         {
             window.Close();
             sources.EndLifetime();
         }
+
+        static string[] SourceIds(params string[] suffixes) => suffixes.Select(suffix => TwoSourcePluginSource + "-" + suffix).ToArray();
     });
 
     [Fact]
@@ -1523,7 +1564,6 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         bool ambiguousSource = false, bool addActiveIssues = false)
     {
         Directory.CreateDirectory(root);
-        PluginProfileStore store = new(root);
         SettingsSchema empty = new("1", Array.Empty<SettingDefinition>());
         SourceDescription Source(string suffix)
         {
@@ -1536,6 +1576,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         PluginDescription description = new("toggle.two-sources", "Two fixture sources", "1.0.0", SdkContract.Version,
             "Reads two fixture sites.", new[] { Source("a"), Source("b") }, Array.Empty<FilterDescription>(), empty,
             Array.Empty<InformationEntry>());
+        PluginProfileStore store = new(root, pluginId => !addActiveIssues || pluginId == description.PluginId);
         List<PluginCandidateObservation> observations = [];
         List<PluginInstallationCandidate> installations = [];
         Add(TwoSourcePluginKey, addActiveIssues
@@ -1545,8 +1586,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Add(OneSourcePluginKey, description with {
                 PluginId = "toggle.one-source", Name = "One fixture source", Sources = ambiguousSource ? [Source("a"), Source("c")] : [Source("c")]
             }, 'b');
-        var snapshot = await store.ApplyStartupAsync(observations, 0);
-        if (addActiveIssues) await store.SetEnabledAsync(description.PluginId, true, snapshot.Revision);
+        await store.ApplyStartupAsync(observations, 0);
         return new(store, new UnusedCompiler(), new FixedInventory(installations.ToArray()),
             root, (_, _) => throw new InvalidOperationException("The menu test described a worker."),
             (_, _, _) => throw new InvalidOperationException("The menu test started a worker."),
