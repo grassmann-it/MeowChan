@@ -8,6 +8,8 @@ namespace MeowChan.DesktopSmoke;
 
 internal static class AboutLinkChecks
 {
+    internal const int BrowserHandoffLines = 6;
+
     internal static async Task RunAsync(MainWindow window)
     {
         if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") != "1")
@@ -27,7 +29,7 @@ internal static class AboutLinkChecks
         string browser = Path.Combine(fixture, "firefox");
         await File.WriteAllTextAsync(browser, """
             #!/bin/sh
-            printf '%s\n' "$#" "$1" "$2" "${GIO_MODULE_DIR-unset}" "${GTK_PATH-unset}" "${XDG_DATA_DIRS-unset}" "${LD_LIBRARY_PATH-unset}" >> "$MEOWCHAN_ABOUT_CAPTURE"
+            printf '%s\n' "$#" "$1" "${GIO_MODULE_DIR-unset}" "${GTK_PATH-unset}" "${XDG_DATA_DIRS-unset}" "${LD_LIBRARY_PATH-unset}" >> "$MEOWCHAN_ABOUT_CAPTURE"
             """ + "\n");
         File.SetUnixFileMode(browser, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
@@ -68,7 +70,7 @@ internal static class AboutLinkChecks
             about.Close();
             about = null;
             await UpdateGuiChecks.RunAsync(window, capture);
-            Console.WriteLine("SMOKE About support, contribution, issue and translation buttons handed exact new-window URLs to the selected fake Firefox with sanitized Snap paths.");
+            Console.WriteLine("SMOKE About support, contribution, issue and translation buttons handed exact URLs to the selected fake Firefox with sanitized Snap paths.");
         }
         finally
         {
@@ -121,10 +123,11 @@ internal static class AboutLinkChecks
 
     private static async Task VerifyBrowserHandoffAsync(string capture, int clickIndex, string expectedUrl)
     {
-        await Program.WaitUntilAsync(() => File.Exists(capture) && File.ReadAllLines(capture).Length >= (clickIndex + 1) * 7);
+        int expectedLines = (clickIndex + 1) * BrowserHandoffLines;
+        await Program.WaitUntilAsync(() => File.Exists(capture) && File.ReadAllLines(capture).Length >= expectedLines);
         string[] values = File.ReadAllLines(capture);
-        string[] expected = ["2", "--new-window", expectedUrl, "unset", "/custom/gtk", "/usr/share:/var/lib/snapd/desktop", "/usr/lib"];
-        if (values.Length != (clickIndex + 1) * 7 || !values.Skip(clickIndex * 7).SequenceEqual(expected))
+        string[] expected = ["1", expectedUrl, "unset", "/custom/gtk", "/usr/share:/var/lib/snapd/desktop", "/usr/lib"];
+        if (values.Length != expectedLines || !values.Skip(clickIndex * BrowserHandoffLines).SequenceEqual(expected))
             throw new InvalidOperationException($"Link {clickIndex + 1} reached the launcher with incorrect URL or runtime environment: {string.Join(" | ", values)}");
     }
 }

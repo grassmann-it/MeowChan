@@ -16,17 +16,17 @@ public sealed class ExternalLauncherTests
     [InlineData("brave-browser.desktop", "brave-browser")]
     [InlineData("microsoft-edge.desktop", "microsoft-edge")]
     [InlineData("vivaldi.desktop", "vivaldi")]
-    public async Task SelectedKnownBrowserOpensExactUrlInNewWindow(string desktopId, string executable)
+    public async Task FailedDesktopAssociationPassesOnlyTheExactUrlToTheSelectedBrowser(string desktopId, string executable)
     {
         if (!OperatingSystem.IsLinux()) return;
-        using LauncherFixture fixture = new(desktopId, executable);
+        using LauncherFixture fixture = new(desktopId, executable, fallbackExitCode: 5);
         const string url = "https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ&note='literal';value";
 
         await ExternalLauncher.OpenAsync(url).WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Equal(new[] { "2", "--new-window", url, "unset", "/custom/gtk", "/usr/share:/var/lib/snapd/desktop" },
+        Assert.Equal(new[] { "1", url, "unset", "/custom/gtk", "/usr/share:/var/lib/snapd/desktop" },
             File.ReadAllLines(fixture.BrowserCapture));
-        Assert.False(File.Exists(fixture.FallbackCapture));
+        Assert.Equal(url, File.ReadAllLines(fixture.FallbackCapture)[1]);
     }
 
     [Theory]
@@ -67,16 +67,15 @@ public sealed class ExternalLauncherTests
     }
 
     [Fact]
-    public async Task FailedSelectedBrowserReportsItsExitCode()
+    public async Task KnownBrowserIsBypassedWhenTheDesktopAssociationSucceeds()
     {
         if (!OperatingSystem.IsLinux()) return;
         using LauncherFixture fixture = new("firefox.desktop", "firefox", browserExitCode: 4);
 
-        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => ExternalLauncher.OpenAsync("https://example.invalid/").WaitAsync(TimeSpan.FromSeconds(10)));
+        await ExternalLauncher.OpenAsync("http://example.invalid/").WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Contains("code 4", error.Message);
-        Assert.False(File.Exists(fixture.FallbackCapture));
+        Assert.Equal("http://example.invalid/", File.ReadAllLines(fixture.FallbackCapture)[1]);
+        Assert.False(File.Exists(fixture.BrowserCapture));
     }
 
     [Fact]
@@ -106,7 +105,33 @@ public sealed class ExternalLauncherTests
         if (desktopExitCode == 0)
             Assert.False(File.Exists(fixture.BrowserCapture));
         else
-            Assert.Equal(url, File.ReadAllLines(fixture.BrowserCapture)[2]);
+            Assert.Equal(new[] { "1", url, "unset", "/custom/gtk", "/usr/share:/var/lib/snapd/desktop" },
+                File.ReadAllLines(fixture.BrowserCapture));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("relative/path")]
+    [InlineData("/tmp/meowchan-folder")]
+    [InlineData("file:///tmp/meowchan-folder")]
+    [InlineData("mailto:someone@example.invalid")]
+    [InlineData("ftp://example.invalid/")]
+    [InlineData(" https://example.invalid/")]
+    public async Task BrowserLinkRejectsTargetsThatAreNotAbsoluteHttpUrls(string target)
+    {
+        ArgumentException error = await Assert.ThrowsAsync<ArgumentException>(() => ExternalLauncher.OpenBrowserAsync(target));
+        Assert.Equal("target", error.ParamName);
+    }
+
+    [Fact]
+    public async Task DesktopHandoffWaitHonorsItsDeadline()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        ProcessStartInfo info = new("/bin/sleep", "3") { UseShellExecute = false };
+        using CancellationTokenSource deadline = new(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ExternalLauncher.StartAsync(info, deadline.Token).WaitAsync(TimeSpan.FromSeconds(2)));
     }
 
     [Fact]
@@ -188,7 +213,7 @@ public sealed class ExternalLauncherTests
                 WriteScript("xdg-settings", $"#!/bin/sh\nprintf '%s\\n' '{desktopId}'\n");
             WriteScript("xdg-open", "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$1\" \"${GIO_MODULE_DIR-unset}\" \"${GTK_PATH-unset}\" \"${XDG_DATA_DIRS-unset}\" > \"$MEOWCHAN_FALLBACK_CAPTURE\"\nexit " + fallbackExitCode + "\n");
             if (browserExecutable != null)
-                WriteScript(browserExecutable, "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$1\" \"$2\" \"${GIO_MODULE_DIR-unset}\" \"${GTK_PATH-unset}\" \"${XDG_DATA_DIRS-unset}\" > \"$MEOWCHAN_BROWSER_CAPTURE\"\nexit " + browserExitCode + "\n");
+                WriteScript(browserExecutable, "#!/bin/sh\n[ -f \"$MEOWCHAN_FALLBACK_CAPTURE\" ] || exit 99\nprintf '%s\\n' \"$#\" \"$1\" \"${GIO_MODULE_DIR-unset}\" \"${GTK_PATH-unset}\" \"${XDG_DATA_DIRS-unset}\" > \"$MEOWCHAN_BROWSER_CAPTURE\"\nexit " + browserExitCode + "\n");
             Environment.SetEnvironmentVariable("PATH", _directory);
             Environment.SetEnvironmentVariable("MEOWCHAN_BROWSER_CAPTURE", BrowserCapture);
             Environment.SetEnvironmentVariable("MEOWCHAN_FALLBACK_CAPTURE", FallbackCapture);

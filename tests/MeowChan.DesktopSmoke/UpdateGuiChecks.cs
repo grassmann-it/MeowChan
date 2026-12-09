@@ -145,12 +145,12 @@ internal static class UpdateGuiChecks
             Capture(about, "smoke-updates-manual-error-de.png");
             int handoffLines = File.ReadAllLines(browserCapture).Length;
             about.FindControl<Button>("UpdateReleaseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + 7);
+            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + AboutLinkChecks.BrowserHandoffLines);
             about.FindControl<Button>("UpdateDownloadButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + 14);
+            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + 2 * AboutLinkChecks.BrowserHandoffLines);
             string[] retainedHandoffs = File.ReadAllLines(browserCapture);
-            Require(retainedHandoffs[handoffLines + 2] == Handler.ReleaseUrl
-                && retainedHandoffs[handoffLines + 9] == Handler.DownloadUrl,
+            Require(retainedHandoffs[handoffLines + 1] == Handler.ReleaseUrl
+                && retainedHandoffs[handoffLines + AboutLinkChecks.BrowserHandoffLines + 1] == Handler.DownloadUrl,
                 "A failed check changed the retained release or download action target.");
             await CheckRetainedUpdateGeometryAsync(about);
             Texts.SetLanguage("en");

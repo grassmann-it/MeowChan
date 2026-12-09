@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace MeowChan.Desktop;
@@ -14,23 +15,38 @@ internal static class ExternalLauncher
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
         if (OperatingSystem.IsLinux() && Uri.TryCreate(target, UriKind.Absolute, out Uri? uri)
-            && (uri.Scheme is "http" or "https")
-            && await TryOpenSelectedBrowserAsync(target).ConfigureAwait(false))
+            && uri.Scheme is "http" or "https")
+        {
+            await OpenBrowserAsync(target).ConfigureAwait(false);
             return;
+        }
         await StartAsync(CreateStartInfo(target)).ConfigureAwait(false);
     }
 
     internal static async Task OpenBrowserAsync(string target)
     {
+        if (!Uri.TryCreate(target, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https")
+            || !uri.IsWellFormedOriginalString())
+            throw new ArgumentException("An absolute HTTP or HTTPS URL is required.", nameof(target));
+
         // Use the system's URL association first. The desktop opener can report failure after Process.Start succeeds.
         ProcessStartInfo info = CreateStartInfo(target);
         if (OperatingSystem.IsMacOS())
         {
-            info = new ProcessStartInfo { FileName = "open", UseShellExecute = false, CreateNoWindow = true };
+            info = new ProcessStartInfo { FileName = "/usr/bin/open", UseShellExecute = false, CreateNoWindow = true };
             info.ArgumentList.Add(target);
         }
 
-        try { await StartAsync(info).ConfigureAwait(false); }
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(2));
+        try { await StartAsync(info, deadline.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (OperatingSystem.IsLinux())
+        {
+            // xdg-open can run the browser in the foreground. A second handoff could open the URL twice.
+        }
+        catch (OperationCanceledException error) when (OperatingSystem.IsMacOS())
+        {
+            throw new TimeoutException("The desktop launcher timed out while opening the link.", error);
+        }
         catch (Exception desktopError) when (OperatingSystem.IsLinux() && IsLaunchFailure(desktopError))
         {
             try
@@ -55,7 +71,6 @@ internal static class ExternalLauncher
         if (executable == null || TryFindExecutable(executable) is not { } path) return false;
 
         ProcessStartInfo info = NewLinuxStartInfo(path);
-        info.ArgumentList.Add("--new-window");
         info.ArgumentList.Add(target);
         await StartBrowserAsync(info).ConfigureAwait(false);
         return true;
@@ -90,7 +105,7 @@ internal static class ExternalLauncher
         {
             using Process? process = Process.Start(info);
             if (process == null) return null;
-            using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             try
             {
                 string output = await process.StandardOutput.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
@@ -149,7 +164,7 @@ internal static class ExternalLauncher
             throw new InvalidOperationException("The selected browser could not be started.");
         // Browsers may stay alive after opening the URL. Observe quick launcher failures
         // without waiting for or terminating the user's browser process.
-        using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(750));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(750));
         try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         if (process.ExitCode != 0)
@@ -178,7 +193,7 @@ internal static class ExternalLauncher
         }
     }
 
-    internal static async Task StartAsync(ProcessStartInfo info)
+    internal static async Task StartAsync(ProcessStartInfo info, CancellationToken cancellationToken = default)
     {
         using Process? process = Process.Start(info);
         // Shell handoff can succeed without creating a process (for example when
@@ -190,7 +205,7 @@ internal static class ExternalLauncher
         // Starting a desktop opener is not proof of successful handoff. In particular, a missing
         // default application is reported by its exit code, not by Process.Start.
         // Await asynchronously and never terminate the user's browser/file manager.
-        await process.WaitForExitAsync().ConfigureAwait(false);
+        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"The desktop launcher exited with code {process.ExitCode}.");
     }
