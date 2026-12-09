@@ -102,13 +102,13 @@ public sealed class WorkChangeAndHostRecoveryTests
 
         for (int second = 1; second < 60; second++)
         {
-            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await backlog.AdvanceToAdmissionAsync(second);
             await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"one send per second under recovery (t={second})");
         }
         Assert.True(backlog.Host.Recovering);
 
         // The first admissible send after 60 error-free seconds normalizes the host: the rest follow without spacing.
-        backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+        await backlog.AdvanceToAdmissionAsync(60);
         await TestWait.UntilAsync(() => backlog.Sends.Count == 100, "the waiting queue to drain at normal pace");
         await backlog.CompleteAsync();
         (int Index, TimeSpan At)[] sends = backlog.Sends.ToArray();
@@ -123,24 +123,36 @@ public sealed class WorkChangeAndHostRecoveryTests
     {
         Backlog backlog = new(quiet: TimeSpan.FromSeconds(60));
         backlog.Policy.RecordFailure(backlog.Host, null, attempt: 1);
+        Assert.True(backlog.Host.Recovering);
+        Assert.Equal(TimeSpan.FromSeconds(60).Ticks, backlog.Host.RecoveredAt);
         backlog.Start(150);
         for (int second = 1; second <= 30; second++)
         {
-            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await backlog.AdvanceToAdmissionAsync(second);
             await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"recovery pace before the new 429 (t={second})");
         }
 
+        // The second failure wakes a head already waiting for t=31. Its old timer cannot drive the next step.
+        await backlog.Clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(31));
+        int timersBeforeFailure = backlog.Clock.TimerCount;
         backlog.Policy.RecordFailure(backlog.Host, null, attempt: 1); // a new 429 at t=30: recovery now at t=90
+        Assert.True(backlog.Host.Recovering);
+        Assert.Equal(TimeSpan.FromSeconds(31).Ticks, backlog.Host.CooldownUntil);
+        Assert.Equal(TimeSpan.FromSeconds(90).Ticks, backlog.Host.RecoveredAt);
         for (int second = 31; second < 90; second++)
         {
-            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await backlog.AdvanceToAdmissionAsync(second, timersBeforeFailure);
             await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"recovery pace after the new 429 (t={second})");
         }
         Assert.True(backlog.Host.Recovering);
-        backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+        await backlog.AdvanceToAdmissionAsync(90, timersBeforeFailure);
         await TestWait.UntilAsync(() => backlog.Sends.Count == 150, "normal pace 60 s after the last failure");
         await backlog.CompleteAsync();
-        Assert.All(backlog.Sends.Skip(90), send => Assert.Equal(TimeSpan.FromSeconds(90), send.At));
+        (int Index, TimeSpan At)[] sends = backlog.Sends.ToArray();
+        Assert.Equal(Enumerable.Range(0, 150), sends.Select(send => send.Index));
+        Assert.Equal(Enumerable.Range(1, 89).Select(second => TimeSpan.FromSeconds(second)), sends.Take(89).Select(send => send.At));
+        Assert.All(sends.Skip(89), send => Assert.Equal(TimeSpan.FromSeconds(90), send.At));
+        Assert.False(backlog.Host.Recovering);
     }
 
     [Fact]
@@ -150,15 +162,18 @@ public sealed class WorkChangeAndHostRecoveryTests
         backlog.Policy.RecordFailure(backlog.Host, new RetryConditionHeaderValue(TimeSpan.FromSeconds(120)), attempt: 1);
         backlog.Start(20);
 
+        await backlog.Clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(120));
         backlog.Clock.Advance(TimeSpan.FromSeconds(119));
-        await Task.Delay(50);
+        Assert.True(backlog.Clock.HasTimerAt(TimeSpan.FromSeconds(120)));
         Assert.Empty(backlog.Sends);
         Assert.True(backlog.Host.Recovering);
+        Assert.Equal(TimeSpan.FromSeconds(120).Ticks, backlog.Host.RecoveredAt);
 
-        backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+        await backlog.AdvanceToAdmissionAsync(120);
         await TestWait.UntilAsync(() => backlog.Sends.Count == 20, "the queue after the provider cooldown");
         await backlog.CompleteAsync();
         Assert.All(backlog.Sends, send => Assert.Equal(TimeSpan.FromSeconds(120), send.At));
+        Assert.False(backlog.Host.Recovering);
     }
 
     [Fact]
@@ -169,7 +184,7 @@ public sealed class WorkChangeAndHostRecoveryTests
         backlog.Start(10);
         for (int second = 1; second <= 10; second++)
         {
-            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await backlog.AdvanceToAdmissionAsync(second);
             await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"API spacing (t={second})");
         }
         await backlog.CompleteAsync();
@@ -321,6 +336,14 @@ public sealed class WorkChangeAndHostRecoveryTests
         internal void Start(int count)
         {
             for (int index = 0; index < count; index++) _dispatches.Add(DispatchAsync(index));
+        }
+
+        internal async Task AdvanceToAdmissionAsync(int second, int after = 0)
+        {
+            // A recorded send precedes the next FIFO head registering its admission timer.
+            TimeSpan due = TimeSpan.FromSeconds(second);
+            await Clock.WaitForTimerAtAsync(due, after);
+            Clock.Advance(due - TimeSpan.FromTicks(Clock.GetTimestamp()));
         }
 
         internal Task CompleteAsync() => Task.WhenAll(_dispatches).WaitAsync(TestWait.Timeout);
