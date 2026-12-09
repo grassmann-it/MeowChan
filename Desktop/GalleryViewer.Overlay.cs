@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -451,6 +452,22 @@ internal sealed partial class GalleryViewer
         KeyboardNavigation.SetTabNavigation(_nativeVideoOverlay, KeyboardNavigationMode.Cycle);
         ActualThemeVariantChanged += (_, _) => ApplyOverlayBackgrounds();
         MeowChan.Desktop.Theming.ThemeRuntime.FollowApplied(this, ApplyOverlayBackgrounds);
+        TopLevel? themeOwner = null;
+        void OnThemeOwnerClassesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (_overlayHighContrast != VideoPlayMark.IsHighContrast(this)) ApplyOverlayBackgrounds();
+        }
+        AttachedToVisualTree += (_, _) =>
+        {
+            themeOwner = TopLevel.GetTopLevel(this);
+            if (themeOwner != null) themeOwner.Classes.CollectionChanged += OnThemeOwnerClassesChanged;
+            ApplyOverlayBackgrounds();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (themeOwner != null) themeOwner.Classes.CollectionChanged -= OnThemeOwnerClassesChanged;
+            themeOwner = null;
+        };
         _overlayFooter.Children.Add(_overlayTransportHost);
         _overlayFooter.SizeChanged += (_, _) =>
         {
@@ -618,7 +635,8 @@ internal sealed partial class GalleryViewer
         Color tone = this.TryFindResource("Workspace.Overlay", ActualThemeVariant, out object? resource) && resource is ISolidColorBrush brush
             ? brush.Color : light ? Color.FromRgb(239, 236, 230) : Color.FromRgb(27, 30, 34);
         _footerSurfaceOpaque = FooterSurfaceOpaque;
-        byte alpha = OverlaySurfaceAlpha(light, _footerSurfaceOpaque, VideoPlayMark.IsHighContrast(this));
+        _overlayHighContrast = VideoPlayMark.IsHighContrast(this);
+        byte alpha = OverlaySurfaceAlpha(light, _footerSurfaceOpaque, _overlayHighContrast);
         var background = new SolidColorBrush(Color.FromArgb(alpha, tone.R, tone.G, tone.B));
         SetOverlayBackground(_chrome, OverlayControlsEffective, background);
         // V2: docked, the info line stands on the dock without a plate of its own; over the picture it keeps the translucent plate.
@@ -647,6 +665,7 @@ internal sealed partial class GalleryViewer
         highContrast ? (byte)255 : OverlaySurfaceAlpha(light, panelDocked);
 
     private bool _footerSurfaceOpaque;
+    private bool _overlayHighContrast;
 
     /// <summary>The footer is an overlay and the side panel is docked beside the picture (open, not laid over it).</summary>
     private bool FooterSurfaceOpaque => OverlayControlsEffective && _contextOpen && !_contextOverPicture && !IsPictureOnlySlideshow;
@@ -740,7 +759,11 @@ internal sealed partial class GalleryViewer
     private bool RevealForKeyboard(KeyEventArgs e)
     {
         _keyboardInteraction = true;
-        if (_hoverContextOpen && !_contextPanel.IsKeyboardFocusWithin && !HasGalleryPopup)
+        // Keep the hovered panel open until its toggle handles the key. Dismissing it
+        // on key down would make the button's subsequent click open it again.
+        if (_hoverContextOpen && !_contextPanel.IsKeyboardFocusWithin && !HasGalleryPopup
+            && !(_contextToggle.IsKeyboardFocusWithin && e.Key is (Key.Space or Key.Enter))
+            && !CommandBindings.Matches(e, "gallery.context-toggle"))
             SetContextOpen(false, notify: false, hover: true);
         // This is an observation, never an input gate. The first command and every
         // repeat must reach the existing gallery/native-control routing immediately.

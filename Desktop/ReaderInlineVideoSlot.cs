@@ -506,8 +506,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 
     private async Task ResumeAsync(ReaderInlineVideoController controller, bool focus)
     {
-        await controller.PlayAsync(this);
-        if (focus) FocusTransport();
+        if (await controller.PlayAsync(this) && focus) FocusTransport();
     }
 
     private async Task CreateAsync(ReaderInlineVideoController controller, CancellationTokenSource activation, bool muted, bool focus)
@@ -526,7 +525,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             if (entry.Kind != SavedMediaKind.Video) { ShowError(Texts.T("reader.sidebar.unavailable")); return; }
             if (ReaderInlineVideoRules.LimitReason(controller.Options, entry.Asset.Length, _name) is { } reason) { ShowError(reason); return; }
             ReaderInlineVideoOptions options = controller.Options;
-            await controller.PlayAsync(this, () =>
+            bool playing = await controller.PlayAsync(this, () =>
             {
                 // The controller yields before creating a player, so a release may have cancelled this activation.
                 activation.Token.ThrowIfCancellationRequested();
@@ -545,9 +544,13 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                 _player = player;
                 _playerKey = key;
                 UpdatePresentation();
-                if (focus) Dispatcher.UIThread.Post(FocusTransport, DispatcherPriority.Loaded);
                 return player;
             }, canCreate: Current);
+            if (playing && focus && Current() && _player is { } started)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (ReferenceEquals(_player, started) && !_startsBlocked) FocusTransport();
+                }, DispatcherPriority.Loaded);
         }
         catch (OperationCanceledException) { }
         catch (ArchiveAttachmentNotSavedException error)

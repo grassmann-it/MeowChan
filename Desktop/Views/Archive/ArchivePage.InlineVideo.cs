@@ -23,6 +23,7 @@ public partial class ArchivePage
 {
     private readonly ReaderInlineVideoController _inlineVideo = new();
     private ReaderInlineVideoSlot? _sidebarVideo;
+    private string? _sidebarVideoUnavailablePoster;
     private DispatcherTimer? _sidebarVideoAutoplay;
     private string? _sidebarVideoAutoplayKey;
     private bool _suppressSidebarTabAutoplay;
@@ -88,13 +89,14 @@ public partial class ArchivePage
     internal Task ReleaseInlineVideosForShutdown()
     {
         _inlineVideoStopping = true;
+        Task reader = _inlineVideo.CloseForShutdownAsync();
         CloseQuotePreview();
         _sidebarVideoAutoplay?.Stop();
         _sidebarVideoAutoplayKey = null;
         Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;
         Task preview = _quotePreviewMedia?.CloseForShutdownAsync() ?? Task.CompletedTask;
         Task sidebar = _sidebarVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;
-        return Task.WhenAll(_inlineVideo.CloseForShutdownAsync(), hover, preview, sidebar);
+        return Task.WhenAll(reader, hover, preview, sidebar);
     }
 
     /// <summary>Every inline video pauses (gallery over the reader, window minimised); pending sidebar starts are cancelled.</summary>
@@ -267,7 +269,12 @@ public partial class ArchivePage
     {
         if (_inlineVideoStopping || _sidebarVideo is not { } slot) return;
         bool offered = key != null;
-        slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open, posterKey: _mediaSidebar?.DescribedMediumKey);
+        string? posterKey = _mediaSidebar?.DescribedMediumKey;
+        // The sidebar presents the offer at selection time and checks it again
+        // when the saved entry resolves. An unchanged absence is already published.
+        bool unchangedAbsence = !offered && posterKey != null && posterKey == _sidebarVideoUnavailablePoster;
+        _sidebarVideoUnavailablePoster = offered ? null : posterKey;
+        if (!unchangedAbsence) slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open, posterKey: posterKey);
         if (_suppressSidebarTabAutoplay)
         {
             _suppressSidebarTabAutoplay = false;

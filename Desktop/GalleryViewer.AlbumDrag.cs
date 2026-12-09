@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -103,7 +102,8 @@ internal sealed partial class GalleryViewer
     private void WireDestination(Button source, Button target, string operation, Func<Func<GalleryEntry, Task>?> action, bool inMenu = false)
     {
         bool Current(GalleryEntry entry) => !_terminalRetirement && !_viewerInteractionStopped && !_navigationPending
-            && IsEffectivelyVisible && ReferenceEquals(_entry, entry) && action() != null && AlbumDragKey(entry) != null;
+            && IsEffectivelyVisible && (!inMenu || _overflowFlyout.IsOpen)
+            && ReferenceEquals(_entry, entry) && action() != null && AlbumDragKey(entry) != null;
 
         void Open(GalleryEntry entry)
         {
@@ -115,7 +115,11 @@ internal sealed partial class GalleryViewer
 
         source.Click += (_, _) => { if (_entry is { } entry) Open(entry); };
         WorkspaceDrag.Source(source, (e, _) => e.KeyModifiers == KeyModifiers.None && _entry is { } entry && Current(entry)
-            ? new(new GalleryMediaDrag(source, entry), () => Current(entry), visible => target.IsVisible = visible) : null);
+            ? new(new GalleryMediaDrag(source, entry), () => Current(entry), visible =>
+            {
+                target.IsVisible = visible;
+                if (visible && inMenu) target.BringIntoView();
+            }) : null);
         WorkspaceDrag.Target(target, (value, _) => value is GalleryMediaDrag drag && drag.Source == source && Current(drag.Entry)
             ? new(target, () => Open(drag.Entry)) : null);
     }

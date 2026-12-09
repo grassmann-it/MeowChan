@@ -108,6 +108,7 @@ internal sealed partial class GalleryViewer
             CoupleTaggingPanel(parked, parkedController);
             if (expandThreadSection) _threadDock?.SetExpanded(true);
             if (!_detailsPending) RefreshTagPanelInfo(entry);
+            parked.FocusOnAttach = focusField && !focusThreadSection;
             PresentTagPanel(parked);
             if (focusThreadSection) FocusThreadDockTarget();
             else if (focusField) parked.FocusFieldWithoutScrolling();
@@ -237,6 +238,9 @@ internal sealed partial class GalleryViewer
         CancelMarkedDecisionsRead();
         _filmstrip.SetTaggingViewOpen(false);
         _sidePanel.Segment = GallerySidePanelSegment.Post;
+        // Keep the queue's editor and undo state. When Tags returns, mount the editor
+        // again so its normal attach path restores focus after the field is realized.
+        _sidePanel.TagContent = null;
         _contextDirty = true;
         ApplyChrome();
     }

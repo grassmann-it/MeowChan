@@ -1527,7 +1527,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_video is { } video)
         {
             video.IsVisible = false;
-            _ = video.StopAsync();
+            OpenActions.Start(video.StopAsync, "booru.viewer.stop");
         }
     }
 
