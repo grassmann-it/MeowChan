@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using MeowChan.Desktop.Localization;
 using MeowChan.Rules;
 
@@ -241,6 +242,20 @@ public sealed class RulesOverviewTests
         // The read-only defaults are one quiet card with a small heading and static chips.
         Assert.Matches(@"<Border x:Name=""RulesOverviewDefaults""[^>]*Classes=""workspace-card""", xaml);
         Assert.Matches(@"x:Name=""RulesOverviewDefaultsTitle"" Classes=""workspace-field-label""", xaml);
+    }
+
+    [Fact]
+    public void EffectiveTypeAndSizeRowsFollowPreviewValidity()
+    {
+        XElement page = XElement.Parse(ReadSource("Desktop/Views/Rules/RulesPage.axaml"));
+        foreach (var (value, origin) in new[] { ("EffectiveTypesLabel", "TypesOriginLabel"), ("EffectiveSizeLabel", "SizeOriginLabel") })
+        {
+            XElement chip = Assert.Single(page.Descendants(), element => (string?)element.Attribute("Text") == $"{{Binding {value}}}");
+            XElement row = Assert.IsType<XElement>(chip.Parent?.Parent);
+            Assert.Equal("WrapPanel", row.Name.LocalName);
+            Assert.Equal("{Binding HasPreview}", (string?)row.Attribute("IsVisible"));
+            Assert.Contains(row.Elements(), element => (string?)element.Attribute("Text") == $"{{Binding {origin}}}");
+        }
     }
 
     [Fact]

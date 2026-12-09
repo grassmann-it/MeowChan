@@ -17,12 +17,13 @@ public partial class MainWindow
     {
         if (!ReferenceEquals(_gallery, owner) || _isClosing) return;
         CloseGalleryLayoutToast();
-        string modeName = Texts.T(mode == GalleryChromeMode.Tag ? "gallery.mode.tag" : "gallery.mode.view");
+        string modeKey = mode == GalleryChromeMode.Tag ? "gallery.mode.tag" : "gallery.mode.view";
         FeedbackToastContent? content = null;
-        content = ShowTransientActionNotification(Texts.T("gallery.layout.button"), Texts.T("gallery.layout.resetDone", modeName),
+        content = ShowTransientActionNotification(() => (Texts.T("gallery.layout.button"),
+            Texts.T("gallery.layout.resetDone", Texts.T(modeKey))),
             TimeSpan.FromSeconds(_config.GetFeedbackLimitOptions().Clamped().ToastActionSeconds),
             [
-                new FeedbackToastAction(Texts.T("watch.undo"), () =>
+                new FeedbackToastAction(() => Texts.T("watch.undo"), () =>
                 {
                     // Only while nothing else was chosen for the mode since: an undo must not overwrite a newer choice.
                     if (ReferenceEquals(_gallery, owner) && !_isClosing && owner.LayoutChoice(mode) == GalleryLayoutChoice.Default)

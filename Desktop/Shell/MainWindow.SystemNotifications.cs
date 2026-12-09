@@ -110,7 +110,7 @@ public partial class MainWindow
         Dispatcher.UIThread.VerifyAccess();
         if (!_hasOpened || _allowClose || _isClosing) return false;
         TrackFeedbackReturnFocus();
-        RefreshToastPlacement();
+        WorkspaceToasts.Configure(_config);
         WorkspaceToasts.Show(request.Title, request.Message, null, request.FallbackType,
             ToastDuration.For(request.FallbackType, request.Title.Length + request.Message.Length, hasAction: false),
             () => new FeedbackToastContent(request.Title, request.Message, null, toast =>

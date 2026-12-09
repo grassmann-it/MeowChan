@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
@@ -9,6 +10,8 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Rules;
 
 namespace MeowChan.DesktopTests;
 
@@ -86,6 +89,137 @@ public sealed class ToastHostTests
 
         Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
         static void Near(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FirstTransientToastClearsTheWholePageFooterBeforeDispatcherJobs(bool rules) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", ToastPosition = ToastPosition.BottomRight
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 800, Height = 620, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        window.FindControl<Button>(rules ? "RulesNavigationButton" : "SettingsNavigationButton")!
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Border footer;
+        if (rules)
+        {
+            Assert.Equal(MainWindow.WorkspacePage.Rules, window.SelectedPage);
+            window.RulesPage.EditScope(MediaRuleScope.Global);
+            footer = window.RulesPage.FindControl<Border>("RulesFooterBar")!;
+        }
+        else
+        {
+            Assert.True(window.SettingsPageVisible);
+            footer = Assert.IsType<Border>(window.SettingsEditor.FindControl<Grid>("SettingsFooter")!.Parent);
+        }
+        window.CloseAllNotifications();
+        Settle(window);
+        Assert.True(footer.IsEffectivelyVisible);
+        Assert.True(footer.Bounds.Height > 0);
+
+        var host = window.FindControl<ToastHost>("WorkspaceToasts")!;
+        Assert.False(host.HasNotices);
+        var publish = typeof(MainWindow).GetMethod("ShowTransientActionNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Func<(string Title, string Message)> text = () => ("Appearance", "The work view has changed.");
+        FeedbackToastAction[] actions = [new("Undo", () => Task.CompletedTask)];
+        Action onClose = () => { };
+        int discoveries = window.ToastChromeDiscoveries;
+        Assert.IsType<FeedbackToastContent>(publish.Invoke(window, [text, TimeSpan.FromMinutes(1), actions, onClose, "fixture.toast"]));
+        Assert.Equal(discoveries + 1, window.ToastChromeDiscoveries);
+        window.UpdateLayout();
+        AssertPlacement();
+        Settle(window);
+        AssertPlacement();
+
+        void AssertPlacement()
+        {
+            var card = Assert.Single(host.GetVisualDescendants().OfType<NotificationCard>());
+            double toastBottom = card.TranslatePoint(new Point(0, card.Bounds.Height), window)!.Value.Y;
+            double footerTop = footer.TranslatePoint(default, window)!.Value.Y;
+            Assert.InRange(toastBottom, footerTop - WorkspaceMetrics.ToastInset - 1, footerTop - WorkspaceMetrics.ToastInset + 1);
+        }
+    });
+
+    [Fact]
+    public void LanguageChangeRefreshesAnActiveToastInPlaceAndInOverflow() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previous = Texts.Language;
+        ToastHost host = new();
+        host.Configure(new Config { ToastVisibleCount = 1 });
+        Window window = new() { Content = host, Width = 800, Height = 650, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show();
+            DiffSummary diff = WorkViewPolicy.Diff(WorkView.Advanced, WorkView.Barebones);
+            var (title, message) = GetText();
+            int undoRuns = 0, closed = 0;
+            FeedbackToastContent toast = new(title, message, null, host.Close,
+                [
+                    new(() => Texts.T("workview.switch.undo"), () => { undoRuns++; return Task.CompletedTask; }, "rotate-ccw"),
+                    new(() => Texts.T("workview.switch.details"), () => Task.CompletedTask, "info")
+                ], getText: GetText);
+            host.Show(toast, NotificationType.Information, null, onClose: () => closed++);
+            Settle(window);
+            NotificationCard card = Assert.Single(host.GetVisualDescendants().OfType<NotificationCard>());
+            Button undoButton = toast.ActionButtons[0];
+            Assert.Equal("Undo", undoButton.Content);
+
+            Texts.SetLanguage("de");
+            Assert.Same(card, Assert.Single(host.GetVisualDescendants().OfType<NotificationCard>()));
+            Assert.Same(undoButton, toast.ActionButtons[0]);
+            Assert.Equal("Rückgängig", undoButton.Content);
+            Assert.Equal("Rückgängig", AutomationProperties.GetName(undoButton));
+            Assert.Equal("Arbeitsansicht gewechselt", toast.Title);
+            Assert.Equal(WorkViewSwitchCatalog.CompactSummary(diff), toast.Message);
+            Assert.Equal(FeedbackToastContent.AccessibleName(toast.Title, toast.Message), AutomationProperties.GetName(toast));
+
+            FeedbackToastContent newer = new("A newer notice", "A message.", null, host.Close);
+            host.Show(newer, NotificationType.Information, null);
+            Settle(window);
+            Button overflow = Assert.Single(host.GetVisualDescendants().OfType<Button>(), button => button.Name == "ToastOverflow");
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+            menu.ShowAt(overflow);
+            PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, overflow);
+            Assert.StartsWith("Arbeitsansicht gewechselt.", OverflowLabel());
+
+            Texts.SetLanguage("en");
+            Assert.StartsWith("Work view changed.", OverflowLabel());
+            menu.Hide();
+            host.Close(newer);
+            Settle(window);
+            Assert.Same(toast, Assert.Single(host.GetVisualDescendants().OfType<FeedbackToastContent>()));
+            Assert.Equal("Undo", undoButton.Content);
+            Assert.Equal(0, closed);
+            await toast.RunActionAsync();
+            Assert.Equal(1, undoRuns);
+            Assert.Equal(1, closed);
+            Assert.False(host.HasNotices);
+
+            (string, string) GetText() => (Texts.T("workview.switch.title"), WorkViewSwitchCatalog.CompactSummary(diff));
+            string? OverflowLabel() => Assert.IsType<TextBlock>(Assert.IsType<MenuItem>(Assert.Single(menu.Items)).Header).Text;
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
     });
 
     [Fact]

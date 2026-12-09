@@ -195,7 +195,7 @@
                                 <StackPanel Grid.Column="1" Classes="workspace-field">
                                     <ComboBox x:Name="RuleTypesModeInput" AutomationProperties.Name="{Binding TypesLabel}" ItemsSource="{Binding TypesModeChoices}" SelectedIndex="{Binding TypesMode, Mode=TwoWay}" HorizontalAlignment="Stretch" />
                                     <!-- The inherited or own value as a quiet chip, its origin as a muted line beside it. -->
-                                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                    <WrapPanel IsVisible="{Binding HasPreview}" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                         <Border Classes="chip chip-badge chip-neutral" VerticalAlignment="Center"><TextBlock Text="{Binding EffectiveTypesLabel}" Classes="chip-label" TextWrapping="Wrap" /></Border>
                                         <TextBlock Text="{Binding TypesOriginLabel}" Classes="workspace-help" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     </WrapPanel>
@@ -220,7 +220,7 @@
                                 <StackPanel Grid.Column="1" Classes="workspace-field">
                                     <ComboBox x:Name="RuleSizeModeInput" AutomationProperties.Name="{Binding SizeLabel}" ItemsSource="{Binding SizeModeChoices}" SelectedIndex="{Binding SizeMode, Mode=TwoWay}" HorizontalAlignment="Stretch" />
                                     <!-- The inherited or own value as a quiet chip, its origin as a muted line beside it. -->
-                                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                    <WrapPanel IsVisible="{Binding HasPreview}" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                         <Border Classes="chip chip-badge chip-neutral" VerticalAlignment="Center"><TextBlock Text="{Binding EffectiveSizeLabel}" Classes="chip-label" TextWrapping="Wrap" /></Border>
                                         <TextBlock Text="{Binding SizeOriginLabel}" Classes="workspace-help" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     </WrapPanel>
@@ -310,7 +310,7 @@
       </Grid>
         <!-- The footer bar (the Settings footer pattern) shows while the editor is open and on the overview only while it has
              something to say: saving, a confirmation, an error. The idle "n saved rules" line repeated the list's own heading. -->
-        <Border x:Name="RulesFooterBar" Grid.Row="1" Classes="workspace-dialog-footer" IsVisible="{Binding HasFooter}">
+        <Border x:Name="RulesFooterBar" Grid.Row="1" Classes="workspace-dialog-footer toast-bottom-bar" IsVisible="{Binding HasFooter}">
             <controls:DialogFooterRow x:Name="RulesFooter" HorizontalSpacing="{StaticResource Workspace.Space.BarGap}"
                                        HorizontalAlignment="Center">
                 <WrapPanel x:Name="RulesFooterActions" Classes="workspace-actions" DockPanel.Dock="Right" VerticalAlignment="Center" IsVisible="{Binding IsWizardOpen}">

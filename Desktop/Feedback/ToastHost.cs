@@ -46,8 +46,8 @@ internal sealed class ToastHost : Panel
     private sealed class Notice(string title, string message, SessionFeedback? entry, NotificationType type,
         Func<FeedbackToastContent> create, bool essential, Action<FeedbackToastContent?>? onClose)
     {
-        internal readonly string Title = title;
-        internal readonly string Message = message;
+        internal string Title => Content?.Title ?? title;
+        internal string Message => Content?.Message ?? message;
         internal readonly SessionFeedback? Entry = entry;
         internal readonly NotificationType Type = type;
         internal readonly Func<FeedbackToastContent> Create = create;
@@ -300,8 +300,18 @@ internal sealed class ToastHost : Panel
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        if (Dispatcher.UIThread.CheckAccess()) RefreshOverflowLabel();
-        else Dispatcher.UIThread.Post(RefreshOverflowLabel);
+        if (Dispatcher.UIThread.CheckAccess()) RefreshLanguage();
+        else Dispatcher.UIThread.Post(RefreshLanguage);
+    }
+
+    private void RefreshLanguage()
+    {
+        int count = _active.Count;
+        foreach (Notice notice in _active) notice.Content?.RefreshText();
+        TrimOrdinary();
+        if (_active.Count != count) RefreshStack();
+        else RefreshOverflowLabel();
+        if (_overflowMenu.IsOpen) PopulateOverflow();
     }
 
     private Rect AvailableArea(Size size)
