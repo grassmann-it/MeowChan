@@ -66,7 +66,7 @@ internal sealed partial class GalleryViewer
             bool hadFocus = _collectionDragSource.IsKeyboardFocusWithin;
             _collectionDragSource.IsVisible = visible;
             _collectionMenuSource.IsVisible = _collectionAvailable && !visible;
-            if (hadFocus && !visible) Dispatcher.UIThread.Post(FocusGallerySurface);
+            if (hadFocus && !visible) Dispatcher.Post(FocusGallerySurface);
         }, () => _collectionDrop.IsVisible);
 
         WireDestination(_albumDragSource, _albumDrop, "gallery.albums.add", () => AddGalleryEntryToAlbum);
