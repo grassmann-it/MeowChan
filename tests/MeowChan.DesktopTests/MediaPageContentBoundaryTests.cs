@@ -41,6 +41,7 @@ public sealed class MediaPageContentBoundaryTests
         await using MainWindow window = await ShowWindowAsync(session);
         ResourceId thread = entries[1].Key.Thread;
         BooruContentProfileSnapshot published = session.LocalMediaContent.Snapshot;
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
 
         Assert.Equal(BooruPreviewTreatment.Show, await Read());
         Assert.Equal(BooruPreviewTreatment.Show, await Read());
@@ -53,7 +54,7 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Equal(BooruPreviewTreatment.Hide, await Read());
 
         Task<BooruPreviewTreatment> Read() => Task.Run(() => session.ReadInspectorBooruTreatment(
-            thread, published, privacy: false, BooruComponentDispatcher.Cancellation));
+            thread, published, privacy: false, deadline));
     });
 
     [Fact]
@@ -102,6 +103,8 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Null(borrowed.Source);
 
         session.LocalMediaContent.Publish(before with { Filter = new(before.Revision + 2, before.Settings) });
+        await BooruTestSupport.WaitAsync(() => target.CurrentThumbnailTreatment == BooruPreviewTreatment.Show,
+            "the restored Booru preview policy to be prepared");
         Assert.Equal(BooruPreviewTreatment.Show, target.CurrentThumbnailTreatment);
         await BooruTestSupport.WaitAsync(() => target.HasThumbnail, "the admitted thumbnail after restoring its policy");
         Move(4);
@@ -180,8 +183,10 @@ public sealed class MediaPageContentBoundaryTests
         }
     }
 
-    [Fact]
-    public void ThumbnailPublicationWaitsOffDispatcherAndRechecksTheContentBoundary() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThumbnailPublicationWaitsOffDispatcherAndRechecksTheContentBoundary(bool tightenCeiling) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temporary = new();
@@ -218,12 +223,20 @@ public sealed class MediaPageContentBoundaryTests
         };
         ProfileLease lease = session.ProfileLeaseForTests;
         TaskCompletionSource acquired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tileContent = Assert.IsType<MeowChan.Desktop.Controls.MediaTileView>(target.Content);
+        Action? onAssigned = tileContent.ThumbnailAssigned;
+        tileContent.ThumbnailAssigned = () =>
+        {
+            onAssigned?.Invoke();
+            publication.TrySetResult();
+        };
         using ManualResetEventSlim unlock = new();
         Task writer = Task.Run(() => lease.RunExclusive(() =>
         {
             acquired.SetResult();
             Assert.True(unlock.Wait(TimeSpan.FromSeconds(10), deadline), "The thumbnail blocked the dispatcher behind the profile lease.");
-            SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General);
+            if (tightenCeiling) SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General);
             return true;
         }));
         try
@@ -240,8 +253,19 @@ public sealed class MediaPageContentBoundaryTests
             unlock.Set();
             await writer;
         }
-        await discarded.Task.WaitAsync(deadline);
-        Assert.False(target.HasThumbnail);
+        if (tightenCeiling)
+        {
+            await discarded.Task.WaitAsync(deadline);
+            Assert.False(target.HasThumbnail);
+            Assert.False(publication.Task.IsCompleted);
+        }
+        else
+        {
+            await publication.Task.WaitAsync(deadline);
+            Assert.True(target.HasThumbnail);
+            Assert.Equal("102", Assert.IsType<MediaLibraryTileRow>(target.DataContext).Entry.BooruPostId);
+            Assert.False(discarded.Task.IsCompleted);
+        }
     });
 
     [Fact]
@@ -440,9 +464,12 @@ public sealed class MediaPageContentBoundaryTests
         GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Sensitive, BooruPostClaimRating.General);
         await using DesktopSessionHost session = CreateSession(temporary.Path);
         await using MainWindow window = await ShowWindowAsync(session);
+        await session.LoadTagQueueAsync();
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
         ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await page.BuildTask;
+        await page.PresentTask;
+        await BooruTestSupport.WaitAsync(() => page.QueueChangesApplied > 0, "the initial queue projection");
         await page.PresentTask;
         window.UpdateLayout();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -638,11 +665,12 @@ public sealed class MediaPageContentBoundaryTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temporary = new();
         ConfigureWindow(temporary.Path);
-        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Sensitive, BooruPostClaimRating.Explicit);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
         await using DesktopSessionHost session = CreateSession(temporary.Path);
         await using MainWindow window = await ShowWindowAsync(session);
         TagQueueItem[] queued = entries.Select(entry => Assert.IsType<TagQueueItem>(TagQueueItem.From(entry, DateTimeOffset.UnixEpoch))).ToArray();
         await session.EnqueueTagQueueAsync(walk ? queued.Reverse().ToArray() : queued);
+        await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Sensitive, ""));
         ContentControl host = ById<ContentControl>(window, "GalleryHost");
 
         if (walk) await window.OpenTagQueueGalleryAsync();
@@ -741,6 +769,69 @@ public sealed class MediaPageContentBoundaryTests
             }
         }
         Assert.Equal(2, session.GetTagQueue()!.Count);
+    });
+
+    [Theory]
+    [InlineData("allowed")]
+    [InlineData("ceiling")]
+    [InlineData("relinked")]
+    public void HeldQueueAddRechecksItsFrozenOccurrenceAfterTheProfileWrite(string change) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        ClickNavigation(window, "Media");
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaLibraryTileRow other = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.BooruPostId == "101");
+        MediaLibraryTileRow selected = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.BooruPostId == "102");
+        Assert.Equal(other.Entry.Name, selected.Entry.Name);
+        page.Grid.SelectedItem = selected;
+        TagQueueItem expected = Assert.IsType<TagQueueItem>(TagQueueItem.From(selected.Entry, DateTimeOffset.UnixEpoch));
+        TagQueueSnapshot before = await session.LoadTagQueueAsync();
+
+        ProfileLease lease = session.ProfileLeaseForTests;
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        TaskCompletionSource acquired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim unlock = new();
+        Task writer = Task.Run(() => lease.RunExclusive(() =>
+        {
+            acquired.SetResult();
+            Assert.True(unlock.Wait(TimeSpan.FromSeconds(10), deadline));
+            if (change == "ceiling") SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General);
+            if (change == "relinked")
+                new BooruCatalogStore(session.ProfileDirectory, lease).LinkLocalAsset("danbooru", "102", entries[1].Asset.AssetId, entries[0].Asset.Path);
+            return true;
+        }));
+        Task? add = null;
+        try
+        {
+            await acquired.Task.WaitAsync(deadline);
+            add = page.AddSelectionToQueueAsync();
+            Assert.False(add.IsCompleted);
+            page.Grid.SelectedItem = other;
+            Assert.Same(other, page.Grid.SelectedItem);
+            Assert.Empty(session.GetTagQueue()!.Items);
+        }
+        finally
+        {
+            unlock.Set();
+            await writer;
+            if (add != null) await add.WaitAsync(deadline);
+        }
+
+        var stored = new TagQueueStore(session.ProfileDirectory, lease).Read();
+        if (change == "allowed")
+            Assert.Equal(expected.Key, Assert.Single(stored.Items).Key);
+        else
+        {
+            Assert.Equal(before.Revision, stored.Revision);
+            Assert.Empty(stored.Items);
+        }
     });
 
     [Fact]
@@ -856,7 +947,8 @@ public sealed class MediaPageContentBoundaryTests
                 ListBox grid = ById<ListBox>(page, "MediaGrid");
                 Assert.Empty(grid.Items);
                 await page.SelectExactEntryAsync(_ => true, "Target hidden by the content boundary", () => true);
-                TextBlock navigationNote = ById<TextBlock>(page, "MediaSelectionNote");
+                TextBlock navigationNote = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
+                    note => note.Name == "MediaSelectionNote");
                 Assert.True(navigationNote.IsEffectivelyVisible);
                 Assert.Equal("Target hidden by the content boundary", navigationNote.Text);
                 Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(navigationNote));
@@ -898,7 +990,7 @@ public sealed class MediaPageContentBoundaryTests
                     ListBox largest = ById<ListBox>(overview, "MediaSizeLargest");
                     Assert.Contains("poster.png", Assert.IsType<string>(Assert.Single(largest.Items)));
                     largest.SelectedIndex = 0;
-                    TextBlock details = ById<TextBlock>(overview, "MediaSizeDetails");
+                    SelectableTextBlock details = ById<SelectableTextBlock>(overview, "MediaSizeDetails");
                     TextBlock totals = ById<TextBlock>(overview, "MediaSizeTotals");
                     Assert.Contains("poster.png", details.Text);
 
@@ -944,7 +1036,10 @@ public sealed class MediaPageContentBoundaryTests
         await page.PresentTask;
         Assert.Contains("media.toolbar.albums", page.HeaderMoreIds);
         page.Grid.Selection.Select(0);
+        window.UpdateLayout();
         Button addToAlbum = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaSelectionAddToAlbum");
+        await BooruTestSupport.WaitAsync(() => addToAlbum.IsEffectivelyVisible || page.SelectionMoreIds.Contains("media.selection.album-add"),
+            "the album action to be placed in the selection toolbar");
         Assert.True(addToAlbum.IsEffectivelyVisible ^ page.SelectionMoreIds.Contains("media.selection.album-add"));
         MediaLibraryEntry[] ordered = page.ShownEntries.OrderByDescending(entry => entry.BooruPostId, StringComparer.Ordinal).ToArray();
         Assert.Equal(2, ordered.Length);
@@ -976,10 +1071,11 @@ public sealed class MediaPageContentBoundaryTests
         ConfigureWindow(temporary.Path);
         await SeedPostsAsync(temporary.Path, BooruPostClaimRating.General, BooruPostClaimRating.General);
         ResourceId thread = new("4chan", "g", "42");
-        string directory = Path.Combine(temporary.Path, "downloads", "local");
+        string downloads = Path.Combine(temporary.Path, "downloads");
+        string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
         await ArchiveCleanupFixtures.AssetsAsync(directory,
             new ArchiveCleanupFixtures.Asset("local", "original", "local.png", "local.png", BooruUiFixtures.Png(41)));
-        await ArchiveCleanupFixtures.RegisterAsync(temporary.Path, Path.Combine(temporary.Path, "downloads"), thread);
+        await ArchiveCleanupFixtures.RegisterAsync(temporary.Path, downloads, thread);
         await using DesktopSessionHost session = CreateSession(temporary.Path);
         await using MainWindow window = await ShowWindowAsync(session);
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
@@ -1003,7 +1099,8 @@ public sealed class MediaPageContentBoundaryTests
         await BooruTestSupport.WaitAsync(() => albumMembers.ItemCount == members.Length && dialog.HasOnlyLocalDraft == !mixed,
             "the resolved album draft");
 
-        SetCeiling(new BooruContentProfileStore(session.ProfileLeaseForTests), session.ProfileLeaseForTests, BooruPostClaimRating.Sensitive);
+        await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Sensitive, ""));
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Normal);
         if (mixed) await BooruTestSupport.WaitAsync(() => !dialog.IsVisible, "the mixed draft to close");
         else Assert.True(dialog.IsVisible);
     });
@@ -1070,7 +1167,8 @@ public sealed class MediaPageContentBoundaryTests
             Assert.True(Assert.IsType<MediaAudioMap>(MediaAudioCache.Load(audioCachePath)).WasProbed(staleKey));
 
             // The old worker already has a result. Let the replacement persist its cleanup before the old worker resumes.
-            SetCeiling(new BooruContentProfileStore(session.ProfileLeaseForTests), session.ProfileLeaseForTests, BooruPostClaimRating.General);
+            await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.General, ""));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Normal);
             page.RefreshContentBoundary();
             Task replacementScan = page.AudioScanTask;
             Assert.NotSame(firstScan, replacementScan);
@@ -1084,7 +1182,8 @@ public sealed class MediaPageContentBoundaryTests
             Assert.Empty(Assert.IsType<MediaAudioMap>(MediaAudioCache.Load(audioCachePath)).Entries);
 
             // Re-admitting Explicit media restarts probing and records the now-allowed video.
-            SetCeiling(new BooruContentProfileStore(session.ProfileLeaseForTests), session.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
+            await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Explicit, ""));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Normal);
             page.RefreshContentBoundary();
             await page.AudioScanTask.WaitAsync(deadline);
             await BooruTestSupport.WaitAsync(() => page.AudioResults.WasProbed(videoKey), "re-admitted Booru video audio probe");

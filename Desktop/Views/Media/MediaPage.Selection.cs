@@ -650,7 +650,9 @@ public sealed partial class MediaPage
         if (!_selTag.IsEnabled || TagServices is not { } services) { ExplainSelectionUnavailable(); return; }
         if (_grid.Selection.Count == 1 && SelectedRow is { } row)
         {
-            bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
+            long query = _queryVersion, boundary = _stampBoundaryVersion, selection = _selectionStamp;
+            bool Current() => SingleTagScopeIsCurrent(query, boundary) && selection == _selectionStamp
+                && SamePanelTagTarget(row.Entry, SelectedRow?.Entry);
             await OpenRateAndTagAsync(row.Entry, row, anchor ?? (_selTag.IsEffectivelyVisible ? _selTag : _grid), Current, initialFocus);
             return;
         }
@@ -707,7 +709,7 @@ public sealed partial class MediaPage
         bool showColorLabelOccurrence = false)
     {
         if (tiles.Count == 0 || _selectionBusy) return;
-        long boundary = _stampBoundaryVersion;
+        long boundary = _stampBoundaryVersion, selection = _selectionStamp;
         bool matches = matchQuery.CanBeCanceled;
         Func<bool> personScope = CaptureMediaPersonScope(trackSelection: !matches && !sidebarToken.CanBeCanceled);
         bool PersonCurrent() => personScope() && (!sidebarToken.CanBeCanceled || singleCurrent?.Invoke() == true);
@@ -735,7 +737,8 @@ public sealed partial class MediaPage
         bool confirmStamp = false;
         static bool Usable(Control? control) => control != null && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
         Control host = Usable(anchor) ? anchor! : Usable(_selTag) ? _selTag : scopeLabel == null && Usable(_selMore) ? _selMore : _grid;
-        if (singleCurrent != null) services = GuardTagWrites(services, singleCurrent, sidebarToken);
+        if (singleCurrent != null)
+            services = GuardTagWrites(services, () => singleCurrent() && (sidebarToken.CanBeCanceled || selection == _selectionStamp), sidebarToken);
         using CancellationTokenSource writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, matchQuery);
         MediaSelectionTagSession session = NewSelectionTagSession(tiles,
             matches ? GuardTagWrites(services, MatchesCurrent, writeLifetime.Token) : services);

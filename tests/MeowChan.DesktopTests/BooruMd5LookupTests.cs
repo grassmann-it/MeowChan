@@ -232,12 +232,16 @@ public sealed class BooruMd5LookupTests
         Assert.Equal("thread draft", filteredThread.Input.Text);
         Assert.Equal(0, filteredSurface.MarkedCount);
         Assert.False(filteredSurface.Session.IsSelection);
+        Assert.False(filteredController.WriteToken.IsCancellationRequested);
+        Assert.Equal(filteredController.WriteToken, filteredSurface.WriteToken);
         Assert.Equal(allowed.EntryKey, Assert.Single(filteredController.DecisionTargets()).EntryKey);
         Assert.Single(filteredSurface.Session.UndoSteps);
         Assert.Equal(allowed.EntryKey, Assert.Single(Assert.Single(filteredController.Decisions!.UndoSteps).Changes).Entry.EntryKey);
         await filteredSurface.UndoAsync();
         Assert.Null(session.GetMediaRating(allowedRating));
         Assert.Equal(2, session.GetMediaRating(blockedRating));
+        Assert.Empty(filteredController.Decisions!.UndoSteps);
+        Assert.Single(filteredSurface.Session.UndoSteps);
         await filteredSurface.UndoAsync();
         Assert.Empty(filteredSurface.Session.UndoSteps);
         PrivateTagStoreSnapshot afterUndo = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);

@@ -77,6 +77,7 @@ public sealed class GalleryFilmstripInteractionTests
         Assert.Equal(first.EntryKey, oldController.Entry.EntryKey);
         QuickTagSurface oldSurface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
         Assert.True(oldSurface.IsEffectivelyVisible && oldSurface.IsAttachedToVisualTree());
+        Assert.True(viewer.Bounds.Width > 0 && viewer.Bounds.Width < GalleryViewer.CompactPostWidth);
         Assert.True(viewer.IsContextOverPicture);
         Assert.True(oldController.Session.Ready);
         CancellationToken oldWriteToken = oldController.WriteToken;
@@ -144,8 +145,12 @@ public sealed class GalleryFilmstripInteractionTests
             "Focus must move into the reopened tag input after placement.");
 
         // Writing a tag now targets ONLY Medium 2, never Medium 1, and does not advance any queue.
+        await BooruTestSupport.WaitAsync(() => newSurface.Session.Ready && !newSurface.AwaitingFirstTarget
+            && newSurface.CanEditTarget?.Invoke() == true,
+            "the reopened tag input's target");
         string tagName = useKeyboard ? "quick_tag_key_second" : "quick_tag_mouse_second";
-        await newSurface.Session.AddAsync(tagName, newWriteToken);
+        newSurface.Input.Text = tagName;
+        Assert.True(await newSurface.CommitTypedAsync());
         Settle(main);
 
         PrivateTagStoreSnapshot snapshot = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
@@ -167,6 +172,8 @@ public sealed class GalleryFilmstripInteractionTests
                 FirstRunSetupVersion = 1,
                 Language = "en",
                 WorkspaceMode = "Advanced",
+                WindowWidth = width,
+                WindowHeight = height,
                 DownloadsPaused = true,
                 SaveUrlsOnExit = false
             }.SaveConfig(profile.Path);

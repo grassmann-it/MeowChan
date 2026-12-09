@@ -50,7 +50,7 @@ public sealed partial class MediaPage
         if (CommandBindings.Matches(e, "media.queue.add"))
         {
             e.Handled = true;
-            if (!IndexActionsBlocked && TagQueueActions.BlockedReason(entry) == null)
+            if (!IndexActionsBlocked && PanelOccurrenceIsCurrent(row) && TagQueueActions.BlockedReason(entry) == null)
                 OpenActions.Start(() => AddEntryToQueueAsync(entry), "media.panel.queue");
             return true;
         }
@@ -82,9 +82,14 @@ public sealed partial class MediaPage
         && left.IsDifferentSavedVersion == right.IsDifferentSavedVersion && left.HasSavedVersionChoices == right.HasSavedVersionChoices
         && left.ImportItemId == right.ImportItemId && left.FolderItemId == right.FolderItemId;
 
+    private bool PanelOccurrenceIsCurrent(MediaLibraryTileRow row) =>
+        _panelShown && !_panelObscured && SamePanelTagTarget(row.Entry, _panelRow?.Entry)
+        && SamePanelTagTarget(row.Entry, (_pendingPanelSelection ?? _panelWanted)?.Entry);
+
     private Task OpenPanelTagsAsync(MediaLibraryTileRow row, Avalonia.Controls.Control anchor, CancellationToken token)
     {
-        if (_lifetime.IsCancellationRequested || _selectionBusy || PanelShowsAlternateVersion(row)) return Task.CompletedTask;
+        if (_lifetime.IsCancellationRequested || _selectionBusy || !PanelOccurrenceIsCurrent(row) || PanelShowsAlternateVersion(row))
+            return Task.CompletedTask;
         if (IndexActionsBlocked) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
         // While a different filtered representative is loading, the preview is not a tag target of the new view.
@@ -92,7 +97,7 @@ public sealed partial class MediaPage
             return Task.CompletedTask;
         long query = _queryVersion, boundary = _stampBoundaryVersion;
         bool Current() => !token.IsCancellationRequested && SingleTagScopeIsCurrent(query, boundary)
-            && _panelShown && !_panelObscured && anchor.IsEffectivelyVisible && SamePanelTagTarget(row.Entry, _panelRow?.Entry)
+            && anchor.IsEffectivelyVisible && PanelOccurrenceIsCurrent(row)
             && !PanelShowsAlternateVersion(row);
         // The sidebar shows one verified file, even when its tile groups several occurrences.
         MediaLibraryTileRow target = shown.Tile.IsGroup ? shown with { Tile = shown.Tile with { Occurrences = [shown.Entry] } } : shown;
