@@ -192,7 +192,7 @@ internal sealed class BooruInlinePlayback : IDisposable
         {
             player.IsVisible = false;
             player.TransportControl.IsVisible = false;
-            _ = player.StopAsync();
+            OpenActions.Start(player.StopAsync, "booru.inline.stop");
         }
         _gif?.SetActive(false);
         _gifToggle.IsVisible = _animation.IsVisible = false;

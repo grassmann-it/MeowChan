@@ -171,6 +171,9 @@ internal sealed partial class GalleryViewer
     {
         InitializeFitModeMenu();
         _overflowButton.Content = OverflowGlyph();
+        // The collection source and target need the same pointer root throughout
+        // the drag, including on platforms that use a native window for popups.
+        _overflowFlyout.Popup.ShouldUseOverlayLayer = true;
         _overflowFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
         _overflowFlyout.Content = new ScrollViewer
         {
@@ -478,7 +481,9 @@ internal sealed partial class GalleryViewer
     // Arrow keys move through the outer rows. The native menu handles keys inside each submenu.
     private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (CascadingMenu.OwnsKey(e) || ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;
+        // A key routed inside the open flyout belongs to it. The shell still uses
+        // the close grace for Escape delivered after native submenu teardown.
+        if (CascadingMenu.OwnsKey(e)) return;
         if (!e.Handled && _layoutSection.IsVisible && TryToggleLayoutFromMenu(e, _overflowFlyout)) return;
         OnMenuKeyDown(e, _overflowPanel, _overflowFlyout);
     }
