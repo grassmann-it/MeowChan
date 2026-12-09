@@ -305,7 +305,10 @@ internal sealed partial class ThemeColorsDialog : Window
         return new PresetButton(preset, button, light, dark, caption);
     }
 
-    private void OnColorChosen(ThemeColorRow row, Color color) => _model.SetRole(_theme, row.Role.Id, color);
+    private void OnColorChosen(ThemeColorRow row, Color color)
+    {
+        if (!_closed) _model.SetRole(_theme, row.Role.Id, color);
+    }
 
     private void OnResetRequested(ThemeColorRow row) => _model.ResetRole(_theme, row.Role.Id);
 

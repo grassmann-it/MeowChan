@@ -577,9 +577,11 @@ public partial class ArchivePage
 
     private void OnMediaSelectionClearClick(object? sender, RoutedEventArgs e)
     {
+        Control? target = SelectedMediaFocusTarget();
         ClearMediaSelection();
-        // The button is gone with the selection: focus goes back to the list the files are in.
-        VisibleMediaList.Focus();
+        // Clearing the selection hides the button but leaves the file under keyboard focus.
+        if (target is not { IsEffectivelyVisible: true } || !target.Focus())
+            VisibleMediaList.Focus();
     }
 
     private async Task RunMediaSelectionButtonAsync(Button button, Control? origin,

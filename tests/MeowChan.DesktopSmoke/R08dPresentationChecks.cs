@@ -219,7 +219,8 @@ internal static class R08dPresentationChecks
                     window.UpdateLayout();
                     return PresentationChecks.MatchesRequestedSize(window, 760, 500)
                         && FitsWindowOrNoOverflow(window, readerBar) && FitsWindow(window, back);
-                });
+                }, () => $"Narrow reader: client {window.ClientSize}, toolbar {readerBar.Bounds}, "
+                    + $"More {readerBar.More?.Bounds}, Back {back.Bounds} (visible {back.IsEffectivelyVisible}).");
                 Program.CaptureWindow(window, "smoke-r08d-reader-narrow.png");
                 Click(fixture.FindControl<Button>("ArchiveBackButton")!);
                 await Program.WaitUntilAsync(() => threads.IsEffectivelyVisible);

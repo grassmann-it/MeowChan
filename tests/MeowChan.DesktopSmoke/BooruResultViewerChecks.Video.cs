@@ -194,19 +194,30 @@ internal static partial class BooruResultViewerChecks
 
     private static async Task<GalleryVideoPlayer> FindPlayingVideoAsync(Control root, bool withAudio)
     {
-        GalleryVideoPlayer? found = null;
-        await Program.WaitUntilAsync(() =>
-        {
-            found = root.GetVisualDescendants().OfType<GalleryVideoPlayer>().SingleOrDefault(player => player.IsEffectivelyVisible);
-            return found is not null;
-        }, () => "No Booru player was visible.");
-        GalleryVideoPlayer video = found!;
+        GalleryVideoPlayer? CurrentPlayer() => root.GetVisualDescendants().OfType<GalleryVideoPlayer>()
+            .SingleOrDefault(player => player.IsEffectivelyVisible);
+
+        await Program.WaitUntilAsync(() => CurrentPlayer() is not null, () => "No Booru player was visible.");
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
-        while (true)
+        GalleryVideoPlayer.PlaybackEvidence? evidence = null;
+        try
         {
-            GalleryVideoPlayer.PlaybackEvidence evidence = await video.InspectPlaybackAsync(cancellationToken: deadline.Token);
-            if (evidence is { State: "Playing", SurfaceFrames: > 0 } && (!withAudio || evidence.AudioTracks > 0)) return video;
-            await Task.Delay(50, deadline.Token);
+            while (true)
+            {
+                // A result-view change can retire the visible player while its replacement starts.
+                if (CurrentPlayer() is { } player)
+                {
+                    evidence = await player.InspectPlaybackAsync(cancellationToken: deadline.Token);
+                    if (evidence is { State: "Playing", SurfaceFrames: > 0, Disposed: false }
+                        && (!withAudio || evidence.AudioTracks > 0) && ReferenceEquals(player, CurrentPlayer()))
+                        return player;
+                }
+                await Task.Delay(50, deadline.Token);
+            }
+        }
+        catch (OperationCanceledException error) when (deadline.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"No visible Booru player reached playback in {root.GetType().Name}. Last observation: {evidence}", error);
         }
     }
 

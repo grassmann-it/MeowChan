@@ -85,11 +85,12 @@ public sealed class DockPrototypeTests
         Press(window, Key.Up, PhysicalKey.ArrowUp); // At the responsive limit: no preference write.
         Assert.Equal(tallFilm, host.GetWish(DockEdge.Bottom));
 
-        Resize(window, 340, 200);
+        double lowHeight = DockPlan.MinImageHeight + DockPlan.Minimum(DockEdge.Top) - 1;
+        Resize(window, 340, lowHeight);
         Assert.Equal(DockMode.AutoHide, host.Plan.Right.Mode);
         Assert.Equal(DockMode.Hidden, host.Plan.Bottom.Mode);
         Assert.Equal(DockMode.AutoHide, host.Plan.Top.Mode);
-        Assert.Equal(new Rect(0, 0, 340, 200), image.Bounds);
+        Assert.Equal(new Rect(0, 0, 340, lowHeight), image.Bounds);
         Assert.Same(image, window.FocusManager!.GetFocusedElement());
         Button inspector = Find<Button>(host, "DockRightTrigger");
         Border right = Find<Border>(host, "DockRight");

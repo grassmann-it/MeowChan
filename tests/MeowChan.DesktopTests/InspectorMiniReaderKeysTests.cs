@@ -1245,7 +1245,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the split image");
         var pane = downloads.Find<Grid>("InspectorSplitPane");
         ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
-        Assert.InRange(pane.RowDefinitions[0].ActualHeight - sidebar.Frame.Bounds.Height, 0, 2);
+        Assert.InRange(Math.Abs(pane.RowDefinitions[0].ActualHeight - sidebar.Bounds.Height), 0, 2);
+        Control frameSlot = Assert.IsAssignableFrom<Control>(sidebar.Frame.GetVisualParent());
+        double chrome = sidebar.Padding.Top + sidebar.Padding.Bottom
+            + sidebar.BorderThickness.Top + sidebar.BorderThickness.Bottom + frameSlot.Margin.Top + frameSlot.Margin.Bottom;
+        Assert.InRange(Math.Abs(sidebar.Bounds.Height - chrome - sidebar.Frame.Bounds.Height), 0, 2);
         ActionLabelRow actions = Assert.Single(pane.Children.OfType<ActionLabelRow>());
         Assert.True(actions.IsEffectivelyVisible);
         Assert.True(actions.Bounds.Top >= sidebar.Bounds.Bottom);

@@ -1009,7 +1009,7 @@
     "media.toolbar.booruTip": "Открыть Booru, не изменяя медиабиблиотеку и не отправляя запрос.",
     "nav.booru": "Booru",
     "command.navigation.booru": "Booru",
-    "command.navigation.booru.tip": "Искать в источниках Booru и управлять отслеживаемыми запросами",
+    "command.navigation.booru.tip": "Поиск по Booru и управление отслеживаемыми запросами",
     "workview.page.booru": "Booru",
     "workview.booru.show": "Показывать Booru",
     "workview.booru.showHint": "Показывать или скрывать страницы и действия Booru. Источники, наблюдатели и загрузки продолжают работу.",

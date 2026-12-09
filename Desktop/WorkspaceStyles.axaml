@@ -1423,14 +1423,13 @@
         <Thickness x:Key="Workspace.ListCard.SelectionBar">3,0,0,0</Thickness>
         <!-- Avalonia installs the focus adorner for :focus-visible (Tab or directional navigation). -->
         <Template x:Key="Workspace.FocusAdorner">
-            <controls:WorkspaceFocusRing Classes="workspace-focus-ring" BorderBrush="{DynamicResource Workspace.Accent}"
-                    BorderThickness="1" Opacity="0.8" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}"
+            <controls:WorkspaceFocusRing Classes="workspace-focus-ring" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}"
                     Margin="-1" AdornerLayer.IsClipEnabled="False" IsHitTestVisible="False" />
         </Template>
         <!-- For scroll surfaces, keep the same stroke within the viewport and control bounds. -->
         <Template x:Key="Workspace.InsetViewportFocusAdorner">
-            <controls:WorkspaceFocusRing Classes="workspace-inset-focus-ring" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="1"
-                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False" />
+            <controls:WorkspaceFocusRing Classes="workspace-inset-focus-ring" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}"
+                    AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False" />
         </Template>
     </Styles.Resources>
     <Style Selector="Window">
@@ -4535,6 +4534,14 @@
     <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
     <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
     <Style Selector=":is(TopLevel).effects-elevation-glow controls|GalleryFilmstrip Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+
+    <Style Selector="Border.workspace-focus-ring, Border.workspace-inset-focus-ring">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.workspace-focus-ring">
+        <Setter Property="Opacity" Value="0.8" />
+    </Style>
 
     <!-- System High-Contrast mode (r36-lightmode-core): restore crisp borders on frame-diet sections,
          strengthen focus rings to opaque 2-DIP outlines and prevent opacity dimming of disabled controls. -->

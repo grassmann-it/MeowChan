@@ -937,7 +937,7 @@ public sealed class ActionToolBarPanel : StackPanel
                 previous = item;
             }
             double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(_overflow.Count > 0, inlineWidth, _moreSlot);
-            if (canFit && owner.RecordInlineActionWidths(width)) QueueFitCorrection();
+            if (canFit && owner.RecordInlineActionWidths(width, measuredWidth > width + SlotTolerance)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
             _measuredHeight = height;
             double desiredWidth = double.IsFinite(_measureWidth) ? _measureWidth : canFit ? width : measuredWidth;

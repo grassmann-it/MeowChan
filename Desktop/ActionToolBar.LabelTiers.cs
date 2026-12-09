@@ -273,7 +273,7 @@ public sealed partial class ActionToolBar
 
     // Measure newly attached templates before settling the projection. Each estimate can
     // queue one correction, including when a previous correction just brought it inline.
-    internal bool RecordInlineActionWidths(double slot)
+    internal bool RecordInlineActionWidths(double slot, bool exceedsSlot)
     {
         if (_actionWidths is not { } widths || DirectHost is not { } host) return false;
         bool changed = false, correctedEstimate = false;
@@ -303,7 +303,9 @@ public sealed partial class ActionToolBar
         }
         if (!changed) return false;
         _spacePlanKey = null;
-        if (!correctedEstimate && _inlineCorrection == (LayoutRevision, slot)) return false;
+        // A later template or visibility change can make the current row wider than its slot.
+        // Refit when a measured width changed again and the current projection would clip.
+        if (!correctedEstimate && !exceedsSlot && _inlineCorrection == (LayoutRevision, slot)) return false;
         _inlineCorrection = (++LayoutRevision, slot);
         return true;
     }

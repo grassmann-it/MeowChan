@@ -472,8 +472,10 @@ public sealed class InspectorMiniReaderHeaderTests
                 if (total == 2518) Assert.False(fixture.Find<TextBlock>("InspectorSource").IsEffectivelyVisible);
                 Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
                 Assert.True(favorite.IsEffectivelyVisible);
-                Assert.True(fixture.Find<SelectableTextBlock>("InspectorTitle").Bounds.Width
-                    + favorite.Bounds.Width + favorite.Margin.Right >= 120);
+                Control title = fixture.Find<SelectableTextBlock>("InspectorTitle");
+                Assert.True(title.Bounds.Width + favorite.Bounds.Width + favorite.Margin.Right >= 120,
+                    $"Title {title.Bounds.Width}, favorite {favorite.Bounds.Width}, row {fixture.Find<Grid>("InspectorTitleRow").Bounds.Width}, "
+                    + $"pill {pill.Bounds.Width} DIP ({language}).");
             }
             else
             {

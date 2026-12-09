@@ -549,8 +549,11 @@ internal static class ReaderToolbarChecks
     private static ActionToolBar Bar(ArchivePage page) => page.FindControl<ActionToolBar>("ReaderToolbar")!;
     private static Button Named(ArchivePage page, string name) => page.FindControl<Button>(name)!;
 
-    private static bool OnBar(ActionToolBar bar, Control item) =>
-        bar.DirectHost?.Children.Contains(item) == true && item.IsVisible && item.IsEffectivelyVisible && item.Bounds.Width > 0;
+    private static bool OnBar(ActionToolBar bar, Control item)
+    {
+        Control slot = item.GetVisualParent() is SidebarToggleGroup group ? group : item;
+        return bar.DirectHost?.Children.Contains(slot) == true && item.IsEffectivelyVisible && item.Bounds.Width > 0;
+    }
 
     private static bool UnderMore(ActionToolBar bar, Control item) => bar.IsInOverflow(item);
 
@@ -687,11 +690,16 @@ internal static class ReaderToolbarChecks
 
         Require(more.Focus(), $"Could not focus More in {describe()}.");
         more.IsChecked = true;
-        await Program.WaitUntilAsync(() => overflow.All(item => item.IsEffectivelyVisible && item.Bounds.Width > 0),
-            () => $"An action was not shown in the open More in {describe()}.");
-        if (overflow.Contains(thread)) checkThreadChevron();
+        Control[] targets = overflow.Select(bar.OverflowPresentation)
+            .Select(presentation => presentation is CascadingMenu cascade ? cascade.Row : presentation).ToArray();
+        await Program.WaitUntilAsync(() => targets.All(item => item.IsEffectivelyVisible && item.Bounds.Width > 0),
+            () => $"An action was not shown in the open More in {describe()}: "
+                + string.Join(", ", targets.Where(item => !item.IsEffectivelyVisible || item.Bounds.Width <= 0).Select(item => item.Name)));
+        if (overflow.Contains(thread))
+            Require(bar.OverflowPresentation(thread) is CascadingMenu { Row.HasSubMenu: true },
+                $"The Thread menu has no submenu in More in {describe()}.");
         Control? focused = null;
-        foreach (Control item in overflow.Where(item => item.IsEffectivelyEnabled))
+        foreach (Control item in targets.Where(item => item.IsEffectivelyEnabled))
         {
             Require(item.Focusable && item.Focus(NavigationMethod.Directional) && item.IsFocused,
                 $"The enabled overflow action {item.Name} cannot receive keyboard focus in {describe()}.");
@@ -868,8 +876,8 @@ internal static class ReaderToolbarChecks
                 ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, bar, Describe);
                 CheckSeparators(bar, Named(page, "ArchiveOpenGallery"), Describe);
                 Require(media.Content is "Multimedia" && OnBar(bar, media), "The translated Media action is missing in " + Describe());
-                Require(media.Parent is SidebarToggleGroup group && (width == 500 ? !group.ShowLabels : group.ShowLabels),
-                    "The sidebar group did not switch between icons and labels in " + Describe());
+                Require(media.Parent is SidebarToggleGroup { ShowLabels: false },
+                    "The fixed sidebar controls did not remain icon-only in " + Describe());
                 CheckRightEdge(page, Describe());
                 if (width == 500) Program.CaptureWindow(window, "smoke-reader-toolbar-500-advanced-pl.png");
             }

@@ -30,7 +30,7 @@ internal static partial class BooruWorkbenchChecks
         BooruWorkbenchServices services = new(fixture.Search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock) { Content = content };
         using BooruPage page = new(services);
         page.View.AttachSearchMemory(store);
-        Window window = new() { Content = page, Width = 1920, Height = 750, MinWidth = 340, ShowInTaskbar = false };
+        Window window = new() { Content = page, Width = 1280, Height = 750, MinWidth = 340, ShowInTaskbar = false };
         try
         {
             window.Show(owner);
@@ -38,15 +38,15 @@ internal static partial class BooruWorkbenchChecks
             await page.ActivateAsync();
             TextBox search = FindById<TextBox>(page, BooruWorkbenchView.InputName);
             Button submit = FindById<Button>(page, BooruWorkbenchView.SubmitName);
-            Button history = FindById<Button>(page, "BooruSearchHistory");
-            Button pins = FindById<Button>(page, "BooruPinnedSearchTags");
+            Button options = FindById<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            MenuFlyout menu = (MenuFlyout)options.Flyout!;
             search.Text = "landscape";
-            await Program.WaitUntilAsync(() => submit.IsEnabled && history.IsEffectivelyVisible && pins.IsEffectivelyVisible);
+            await Program.WaitUntilAsync(() => submit.IsEnabled && options.IsEffectivelyVisible);
             SmokeActionClick.Execute(submit);
             await Program.WaitUntilAsync(() => page.Model.Search.View.ExecutedQuery == "landscape" && !page.Model.Search.View.IsBusy);
             int requests = fixture.ProviderRequests;
 
-            SmokeActionClick.Execute(pins);
+            await OpenMemoryAsync("BooruPinnedSearchTagsOverflow");
             Window pinDialog = await DialogAsync("BooruPinnedSearchTagsDialog");
             TextBox tag = FindById<TextBox>(pinDialog, "BooruPinnedSearchTagsTag");
             tag.Text = "red_fox";
@@ -61,14 +61,21 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => !pinDialog.IsVisible && search.Text == "landscape red_fox");
             Require(fixture.ProviderRequests == requests, "Pin management or using a pin dispatched a provider request.");
 
-            SmokeActionClick.Execute(history);
+            await OpenMemoryAsync("BooruSearchHistoryOverflow");
             Window historyDialog = await DialogAsync("BooruSearchHistoryDialog");
             ListBox entries = FindById<ListBox>(historyDialog, "BooruSearchHistoryList");
             await Program.WaitUntilAsync(() => Equals(entries.SelectedItem, "landscape"));
             await NativeFeatureCheckpoint.HoldAsync("booru-search-history", historyDialog, null, entries,
                 FindById<Button>(historyDialog, "BooruSearchHistoryUse"), FindById<Button>(historyDialog, "BooruSearchHistoryClear"));
             content.SetPreviewPrivacy(true);
-            await Program.WaitUntilAsync(() => !historyDialog.IsVisible && !history.IsEffectivelyVisible && !pins.IsEffectivelyVisible);
+            await Program.WaitUntilAsync(() => !historyDialog.IsVisible);
+            menu.ShowAt(options);
+            try
+            {
+                Require(!menu.Items.OfType<MenuItem>().Any(item => item.Name is "BooruSearchHistoryOverflow" or "BooruPinnedSearchTagsOverflow"),
+                    "The search options exposed memory actions in privacy mode.");
+            }
+            finally { menu.Hide(); }
             search.Text = "private_fixture";
             await Program.WaitUntilAsync(() => submit.IsEnabled);
             SmokeActionClick.Execute(submit);
@@ -77,14 +84,7 @@ internal static partial class BooruWorkbenchChecks
             content.SetPreviewPrivacy(false);
             window.Width = 400;
             await SettleAsync(window);
-            Button overflow = FindById<Button>(page, BooruWorkbenchView.SearchOverflowName);
-            await Program.WaitUntilAsync(() => overflow.IsEffectivelyVisible && !history.IsEffectivelyVisible);
-            MenuFlyout menu = (MenuFlyout)overflow.Flyout!;
-            menu.ShowAt(overflow);
-            MenuItem localHistory = menu.Items.OfType<MenuItem>().Single(item => item.Name == "BooruSearchHistoryOverflow");
-            await Program.WaitUntilAsync(() => localHistory.IsEffectivelyVisible);
-            SmokeActionClick.Execute(localHistory);
-            menu.Hide();
+            await OpenMemoryAsync("BooruSearchHistoryOverflow");
             historyDialog = await DialogAsync("BooruSearchHistoryDialog");
             entries = FindById<ListBox>(historyDialog, "BooruSearchHistoryList");
             await Program.WaitUntilAsync(() => entries.ItemsSource is string[]);
@@ -113,6 +113,22 @@ internal static partial class BooruWorkbenchChecks
             Program.CaptureWindow(window, "smoke-booru-preview-hidden.png");
             Require(page.Model.Search.View.Rows.Length == 2 && fixture.ProviderRequests == requests + 1,
                 "Preview treatments changed the rating permission or submitted another source request.");
+
+            async Task OpenMemoryAsync(string itemName)
+            {
+                menu.ShowAt(options);
+                try
+                {
+                    MenuItem? item = null;
+                    await Program.WaitUntilAsync(() =>
+                    {
+                        item = menu.Items.OfType<MenuItem>().SingleOrDefault(entry => entry.Name == itemName);
+                        return item is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true };
+                    }, () => $"The search options did not expose {itemName}.");
+                    SmokeActionClick.Execute(item!);
+                }
+                finally { menu.Hide(); }
+            }
         }
         finally { window.Close(); }
         Console.WriteLine("SMOKE Booru search memory: ordinary completion, draft-only pinned tag, privacy hides and skips history, compact overflow and Enter restore the public draft.");

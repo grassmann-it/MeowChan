@@ -1052,8 +1052,7 @@
                                             </Border>
                                         </Grid>
 
-                                        <Border x:Name="InspectorInfoExcerptSection" Classes="dialog-section-card" IsVisible="False"
-                                                MaxWidth="{Binding #InspectorInfoContent.Bounds.Width}">
+                                        <Border x:Name="InspectorInfoExcerptSection" Classes="dialog-section-card" IsVisible="False">
                                             <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                                 <controls:MinLineWrapPanel AlignPairToEdges="True" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                                     <TextBlock x:Name="InspectorInfoExcerptHeading" Classes="localized card-title" Tag="detail.infoOpeningPost"

@@ -22,8 +22,9 @@ public sealed class FocusSelectionStyleTests
     {
         XElement ring = FocusRing(key);
         Assert.Equal("WorkspaceFocusRing", ring.Name.LocalName);
-        Assert.Equal("{DynamicResource Workspace.Accent}", (string?)ring.Attribute("BorderBrush"));
-        Assert.Equal("1", (string?)ring.Attribute("BorderThickness"));
+        const string rings = "Border.workspace-focus-ring, Border.workspace-inset-focus-ring";
+        Assert.Equal("{DynamicResource Workspace.Accent}", Setting(rings, "BorderBrush"));
+        Assert.Equal("1", Setting(rings, "BorderThickness"));
         Assert.Equal(margin, (string?)ring.Attribute("Margin"));
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", (string?)ring.Attribute("CornerRadius"));
         Assert.Equal("False", (string?)ring.Attribute("IsHitTestVisible"));
@@ -35,7 +36,7 @@ public sealed class FocusSelectionStyleTests
     [Theory, InlineData("Dark"), InlineData("Light")]
     public void TheRenderedFocusStrokeReadsOnWorkspaceSurfaces(string theme)
     {
-        double opacity = double.Parse((string)FocusRing("Workspace.FocusAdorner").Attribute("Opacity")!, CultureInfo.InvariantCulture);
+        double opacity = double.Parse(Setting("Border.workspace-focus-ring", "Opacity")!, CultureInfo.InvariantCulture);
         Assert.InRange(opacity, 0.01, 0.99);
         foreach (string surface in new[] { "Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Overlay", "Workspace.AccentSurface" })
         {

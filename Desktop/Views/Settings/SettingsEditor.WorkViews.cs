@@ -230,6 +230,8 @@ public partial class SettingsEditor
     {
         NumericUpDown number => number.Value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
         TextBox text => text.Text ?? string.Empty,
+        ComboBox { SelectedItem: SettingsChoice choice } => "value:" + choice.Value,
+        ComboBox { SelectedItem: LanguageInfo language } => "language:" + language.Code,
         ComboBox box => box.SelectedIndex.ToString(CultureInfo.InvariantCulture),
         ToggleButton toggle => ToggleValue(toggle.IsChecked),
         Slider slider => slider.Value.ToString(CultureInfo.InvariantCulture),

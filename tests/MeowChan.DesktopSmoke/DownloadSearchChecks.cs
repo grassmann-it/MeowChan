@@ -419,7 +419,9 @@ internal static class DownloadSearchChecks
             Require(Math.Abs(firstTab.Bounds.Height - control.Bounds.Height) <= 1,
                 $"The Downloads header control {control.Name} has a different height from the tabs ({control.Bounds.Height} vs {firstTab.Bounds.Height}).");
             if (control is Button { Content: StackPanel label })
-                Require(label.Spacing == 8, $"The icon and label in {control.Name} are too close.");
+                Require(label.TryFindResource("Workspace.Layout.Space.IconText", label.ActualThemeVariant, out object? token)
+                    && token is double gap && label.Spacing >= gap,
+                    $"The icon and label in {control.Name} are only {label.Spacing} DIP apart.");
         }
     }
 

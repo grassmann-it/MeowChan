@@ -122,8 +122,12 @@ public partial class ArchivePage
 
         TextBlock optionsLabel = ExportName(new TextBlock(), "ArchiveExportOptionsLabel");
         Button webCopy = ExportName(new Button(), "ArchiveExportWebCopy");
-        CheckBox media = ExportName(new CheckBox { IsChecked = true, Content = new TextBlock { TextWrapping = TextWrapping.Wrap } },
-            "ArchiveExportMedia");
+        CheckBox media = ExportName(new CheckBox
+        {
+            IsChecked = true,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = new TextBlock { TextWrapping = TextWrapping.Wrap }
+        }, "ArchiveExportMedia");
         StackPanel extras = new() { Spacing = WorkspaceMetrics.Space8 };
         TextBlock historyLabel = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportHistoryLabel");
         historyLabel.Classes.Add("workspace-field-label");
