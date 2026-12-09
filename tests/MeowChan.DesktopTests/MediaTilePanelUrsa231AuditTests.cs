@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Threading;
@@ -35,6 +36,39 @@ public sealed class MediaTilePanelUrsa231AuditTests
         foreach (string method in new[] { "MeasureOverride", "ArrangeOverride", "OnItemsChanged", "ScrollIntoView", "GetControl" })
             Assert.NotNull(typeof(MediaTilePanel).GetMethod(method, DeclaredInstance));
     }
+
+    [Fact]
+    public void ArrangeSkipsAnAnchorOutsideThePresenterDuringAPanelChange() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ListBox list = CreateGridList(["First", "Second"], () => new MediaTilePanel());
+        Window window = new() { Width = 835, Height = 590, Content = list, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            Settle(window);
+            MediaTilePanel panel = Assert.Single(list.GetVisualDescendants().OfType<MediaTilePanel>());
+            Control tile = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
+            FieldInfo anchorProvider = typeof(MediaTilePanel).GetField("_scrollAnchors", DeclaredInstance)!;
+            FieldInfo viewport = typeof(MediaTilePanel).GetField("_viewport", DeclaredInstance)!;
+            ScrollContentPresenter current = Assert.IsAssignableFrom<ScrollContentPresenter>(anchorProvider.GetValue(panel));
+            ScrollContentPresenter former = new();
+            Assert.True(current.IsVisualAncestorOf(tile));
+            Assert.True(tile.IsVisible);
+            Assert.True(Assert.IsType<Rect>(viewport.GetValue(panel)).Intersects(tile.Bounds));
+            Assert.Throws<InvalidOperationException>(() => ((IScrollAnchorProvider)former).RegisterAnchorCandidate(tile));
+
+            // Recreate the stale provider seen if arrange runs across a panel change.
+            anchorProvider.SetValue(panel, former);
+            try
+            {
+                typeof(MediaTilePanel).GetMethod("ArrangeOverride", DeclaredInstance)!.Invoke(panel, [panel.Bounds.Size]);
+            }
+            finally { anchorProvider.SetValue(panel, current); }
+            Assert.Same(tile, list.ContainerFromIndex(0));
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void Ursa231VirtualizingUniformGridStillSticksPendingScrollFlagWhileMediaTilePanelRealizesRepeatedJumps() => BooruComponentDispatcher.Run(() =>

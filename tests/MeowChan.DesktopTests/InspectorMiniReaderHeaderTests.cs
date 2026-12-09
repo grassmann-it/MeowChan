@@ -158,7 +158,6 @@ public sealed class InspectorMiniReaderHeaderTests
         TextBlock problemLabel = fixture.Find<TextBlock>("InspectorProblemsTabLabel");
         TextBlock problemCount = fixture.Find<TextBlock>("InspectorProblemsTabCount");
         Control settings = fixture.Find<Control>("InspectorMediaSettings");
-        Control stageToggle = fixture.Find<Control>("InspectorMediaLayoutToggle");
         void AssertSegments(TabItem selected, TabItem[] tabs)
         {
             fixture.Layout();
@@ -168,8 +167,7 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.Equal(tabs[0].Bounds.Width, tabs[index].Bounds.Width, 1);
                 Assert.Equal(In(tabs[index - 1]).Right, In(tabs[index]).Left, 1);
             }
-            Control firstAction = stageToggle.IsEffectivelyVisible ? stageToggle : settings;
-            Assert.InRange(In(firstAction).Left - In(tabs[^1]).Right, 0, 4);
+            Assert.InRange(In(settings).Left - In(tabs[^1]).Right, 0, 4);
             foreach (TabItem tab in tabs)
             {
                 Rect segment = In(tab);
@@ -228,6 +226,72 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(Texts.T("detail.openRecentPost"), open.Content);
         Assert.Equal(Texts.T("detail.openRecentPost"), AutomationProperties.GetName(open));
         return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(320, ThreadPreviewPlacement.Right)]
+    [InlineData(540, ThreadPreviewPlacement.Right)]
+    [InlineData(1200, ThreadPreviewPlacement.Right)]
+    [InlineData(320, ThreadPreviewPlacement.Bottom)]
+    [InlineData(540, ThreadPreviewPlacement.Bottom)]
+    [InlineData(1200, ThreadPreviewPlacement.Bottom)]
+    public void DetailTabPositionsStayStableAcrossInfoPostsAndMedia(int width, ThreadPreviewPlacement placement) => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        await window.SessionHost.SaveViewPreferencesAsync(config =>
+        {
+            config.ThreadPreviewPlacement = placement;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        });
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        DesktopThreadEntry failed = Thread(2);
+        fixture.ShowThreads([Thread(1), failed with
+        {
+            Snapshot = failed.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") }
+        }]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Border dock = fixture.Find<Border>("WorkspaceInspector");
+        Grid workspace = fixture.Find<Grid>("WorkspaceContentGrid");
+        bool bottom = placement == ThreadPreviewPlacement.Bottom;
+        Assert.Same(bottom ? fixture.Find<Grid>("WorkspaceBody") : workspace, dock.GetVisualParent());
+        if (bottom) dock.MaxWidth = width;
+        else workspace.ColumnDefinitions[2].Width = new GridLength(width);
+        fixture.Layout();
+        Assert.InRange(dock.Bounds.Width, width - 1, width + 1);
+
+        Grid row = fixture.Find<Grid>("InspectorTabsLayout");
+        Assert.Equal(new[] { "InspectorPreviewTabs", "InspectorTabStatistics", "InspectorTabProblemActions", "InspectorMediaSettings" },
+            row.Children.Select(child => child.Name));
+        Assert.DoesNotContain(row.GetVisualDescendants().OfType<Control>(), child => child.Name == "InspectorMediaLayoutToggle");
+        TabItem info = fixture.Find<TabItem>("InspectorInfoTab");
+        TabItem posts = fixture.Find<TabItem>("InspectorPostTab");
+        TabItem media = fixture.Find<TabItem>("InspectorMediaTab");
+        TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
+        Control settings = fixture.Find<Control>("InspectorMediaSettings");
+        Rect InDock(Control control) => new(control.TranslatePoint(default, dock)!.Value, control.Bounds.Size);
+
+        foreach (bool withProblems in new[] { false, true })
+        {
+            fixture.Select(withProblems ? 2 : 1);
+            fixture.SelectInspectorTab("InspectorInfoTab");
+            Assert.Equal(withProblems, problems.IsEffectivelyVisible);
+            Control[] controls = withProblems ? [info, problems, posts, media, settings] : [info, posts, media, settings];
+            Rect[] initial = controls.Select(InDock).ToArray();
+            foreach (string tab in new[] { "InspectorPostTab", "InspectorMediaTab", "InspectorInfoTab" })
+            {
+                fixture.SelectInspectorTab(tab);
+                for (int index = 0; index < controls.Length; index++)
+                {
+                    Rect actual = InDock(controls[index]);
+                    Assert.InRange(Math.Abs(actual.X - initial[index].X), 0, 1);
+                    Assert.InRange(Math.Abs(actual.Y - initial[index].Y), 0, 1);
+                    Assert.InRange(Math.Abs(actual.Width - initial[index].Width), 0, 1);
+                }
+            }
+        }
     });
 
     [Theory]

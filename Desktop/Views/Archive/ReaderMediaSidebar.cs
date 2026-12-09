@@ -628,7 +628,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         DetachedFromVisualTree += (_, _) => { _decisionPresses.Clear(); InvalidateDecisionTarget(); };
         Open.PropertyChanged += (_, e) => { if (e.Property == IsEnabledProperty) UpdateFrameCursor(); };
-        _header = new MediaCompactHeader(_heading, _positionPill, _headerFavorite, InfoToggle, Open, SettingsButton, Close, keyboardActions)
+        _header = new MediaCompactHeader(_heading, _positionPill, _headerFavorite, InfoToggle,
+            frameOnly ? null : Open, SettingsButton, Close, keyboardActions)
             { Name = "ReaderMediaSidebarHeaderRow" };
         _header.ReserveCloseSpace(Close);
         foreach (Control control in new Control[] { _header, _heading, _header.Meta, _headerFavorite, InfoToggle, Open, SettingsButton,

@@ -233,7 +233,12 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
                     if (ContainerFromIndex(index) is not { } child) continue;
                     Rect rect = CellRect(index, layoutScale);
                     child.Arrange(rect);
-                    if (child.IsVisible && _viewport.Intersects(rect)) _scrollAnchors?.RegisterAnchorCandidate(child);
+                    // A panel change can leave a realized container outside the presenter's visual tree.
+                    if (_scrollAnchors is not { } anchors) continue;
+                    if (anchors is not Visual presenter || !presenter.IsVisualAncestorOf(child))
+                        anchors.UnregisterAnchorCandidate(child);
+                    else if (child.IsVisible && _viewport.Intersects(rect))
+                        anchors.RegisterAnchorCandidate(child);
                 }
                 if (_focusedOutsideViewport is int focused && ContainerFromIndex(focused) is { } focusedChild)
                     focusedChild.Arrange(CellRect(focused, layoutScale));

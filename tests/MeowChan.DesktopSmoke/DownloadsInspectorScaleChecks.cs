@@ -7,6 +7,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -128,32 +130,39 @@ internal static class DownloadsInspectorScaleChecks
         Config config = window.SessionHost.Config;
         ThreadPreviewPlacement originalPlacement = config.ThreadPreviewPlacement;
         DetailsDockSize originalSize = config.DownloadsDetailsDockSize;
-        bool originalGridPreference = config.InspectorPreferGridRight;
+        bool originalGridRight = config.InspectorPreferGridRight, originalGridBottom = config.InspectorPreferGridBottom;
         string originalTheme = config.Theme, originalLanguage = Texts.Language;
         Grid workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
         ColumnDefinition column = workspace.ColumnDefinitions[2];
         GridLength originalWidth = column.Width;
         TabItem tab = window.FindControl<TabItem>("InspectorMediaTab")!;
-        ToggleButton toggle = window.FindControl<ToggleButton>("InspectorMediaLayoutToggle")!;
+        TrimTipTextBlock label = window.FindControl<TrimTipTextBlock>("InspectorMediaTabLabel")!;
+        Button settings = window.FindControl<Button>("InspectorMediaSettings")!;
+        Border header = window.FindControl<Border>("InspectorPreviewHeader")!;
         Grid stageHost = window.FindControl<Grid>("InspectorMediaStageHost")!;
         try
         {
-            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            await window.SessionHost.SaveViewPreferencesAsync(current => current.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
             await WorkViewCaptures.ResizeAsync(window, 1280, 920);
             column.Width = new GridLength(Config.DownloadsInspectorDockWidthMinimum);
             tabs.SelectedItem = tab;
-            await Program.WaitUntilAsync(() => toggle.IsEffectivelyVisible && toggle.IsEnabled && media.ItemCount == MediaCount);
-            Require(toggle.IsChecked == false, "The right dock did not restore the grid preference.");
-            SmokeActionClick.Execute(toggle);
-            await Program.WaitUntilAsync(() => toggle.IsChecked == true && Config.LoadConfig(window.SessionHost.ProfileDirectory).InspectorPreferGridRight == false
-                && window.InspectorMediaStage?.Shown != null);
+            await Program.WaitUntilAsync(() => Math.Abs(inspector.Bounds.Width - Config.DownloadsInspectorDockWidthMinimum) <= 1
+                && media.ItemCount == MediaCount);
+            Require(!stageHost.IsEffectivelyVisible && !media.SelectOnTap, "The right dock did not restore the grid preference.");
+            await window.SessionHost.SaveViewPreferencesAsync(current => current.InspectorPreferGridRight = current.InspectorPreferGridBottom = false);
+            tabs.SelectedItem = window.FindControl<TabItem>("InspectorPostTab")!;
+            tabs.SelectedItem = tab;
+            await Program.WaitUntilAsync(() => window.InspectorMediaStage?.Shown != null);
 
             foreach (bool bottom in new[] { false, true })
             {
                 if (bottom)
                 {
-                    config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
-                    config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+                    await window.SessionHost.SaveViewPreferencesAsync(current =>
+                    {
+                        current.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+                        current.DownloadsDetailsDockSize = DetailsDockSize.Large;
+                    });
                     await WorkViewCaptures.ResizeAsync(window, 1280, 960);
                 }
                 await Program.WaitUntilAsync(() => window.InspectorMediaStage?.IsEffectivelyVisible == true
@@ -172,14 +181,19 @@ internal static class DownloadsInspectorScaleChecks
                     {
                         Texts.SetLanguage(language);
                         await NextFrameAsync(window);
-                        var label = window.FindControl<TextBlock>("InspectorMediaLayoutLabel")!;
-                        var count = window.FindControl<TextBlock>("InspectorMediaTabCount")!;
-                        Border header = window.FindControl<Border>("InspectorPreviewHeader")!;
-                        Require(label.Text == Texts.T("detail.stage") && TextFits(label) && Within(label, toggle) && Within(toggle, header),
-                            $"The stage toggle was clipped in {language}/{theme}.");
-                        Require(count.IsEffectivelyVisible && TextFits(count) && Within(count, tab)
-                            && AutomationProperties.GetName(tab) == Texts.T("detail.mediaCount", MediaCount.ToString("N0", Texts.Culture)),
-                            $"The stage count was clipped or out of sync in {language}/{theme}.");
+                        string fullLabel = Texts.T("detail.mediaCount", MediaCount.ToString("N0", Texts.Culture));
+                        double available = tab.Bounds.Width - tab.Padding.Left - tab.Padding.Right;
+                        var typeface = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+                        using TextLayout fullText = new(fullLabel, typeface, label.FontSize, foreground: null,
+                            flowDirection: label.FlowDirection, letterSpacing: label.LetterSpacing, fontFeatures: label.FontFeatures);
+                        string expected = Math.Ceiling(fullText.Width) <= available ? fullLabel : Texts.T("detail.mediaTab");
+                        Require(label.Text == expected && label.TextLayout.TextLines.Count == 1
+                            && !label.IsTrimmed && TextFits(label) && Within(label, tab),
+                            $"The Media label was clipped or did not match the available width in {language}/{theme}.");
+                        Require(Equals(ToolTip.GetTip(tab), fullLabel) && AutomationProperties.GetName(tab) == fullLabel,
+                            $"The Media tooltip or accessible name lost the count in {language}/{theme}.");
+                        Require(Within(settings, header) && BoundsIn(tab, header).Right <= BoundsIn(settings, header).Left + 1,
+                            "Settings overlapped the Media tab.");
                         Require(Within(stageHost, inspector) && Within(media, inspector), "The stage or strip overflowed the dock.");
                         Rect stageBounds = BoundsIn(stageHost, inspector), stripBounds = BoundsIn(media, inspector);
                         Require(bottom ? stageBounds.Right <= stripBounds.Left + 1 : stageBounds.Bottom <= stripBounds.Top + 1,
@@ -193,9 +207,13 @@ internal static class DownloadsInspectorScaleChecks
         finally
         {
             Texts.SetLanguage(originalLanguage);
-            await window.SessionHost.SaveViewPreferencesAsync(current => current.InspectorPreferGridRight = originalGridPreference);
-            config.ThreadPreviewPlacement = originalPlacement;
-            config.DownloadsDetailsDockSize = originalSize;
+            await window.SessionHost.SaveViewPreferencesAsync(current =>
+            {
+                current.InspectorPreferGridRight = originalGridRight;
+                current.InspectorPreferGridBottom = originalGridBottom;
+                current.ThreadPreviewPlacement = originalPlacement;
+                current.DownloadsDetailsDockSize = originalSize;
+            });
             await WorkViewCaptures.ResizeAsync(window, 1280, 720);
             column.Width = originalWidth;
             await WorkViewCaptures.SetThemeAsync(window, originalTheme);
