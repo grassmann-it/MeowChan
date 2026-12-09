@@ -195,7 +195,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
                     archive.ArchiveThreadListHiddenPreference = false;
                     ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                     await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
-                    archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar });
+                    archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar, SidebarAlways = sidebar });
                     var deadline = TimeSpan.FromSeconds(15);
                     await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread)
                         .WaitAsync(deadline, BooruComponentDispatcher.Cancellation);

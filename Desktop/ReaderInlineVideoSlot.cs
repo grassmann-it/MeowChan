@@ -55,7 +55,11 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
         };
         _hoverPixels = hoverPixels;
         _silentPreview = silentPreview;
-        if (silentPreview) Player.Focusable = false;
+        if (silentPreview)
+        {
+            Player.Focusable = false;
+            Player.TransportControl.IsVisible = false;
+        }
         Player.ShortcutContext = shortcutContext;
         if (fixedFrame) Player.FitInlineFrame(crop: !silentPreview);
         _area = area;

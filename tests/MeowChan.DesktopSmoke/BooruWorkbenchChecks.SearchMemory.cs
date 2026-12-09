@@ -30,7 +30,7 @@ internal static partial class BooruWorkbenchChecks
         BooruWorkbenchServices services = new(fixture.Search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock) { Content = content };
         using BooruPage page = new(services);
         page.View.AttachSearchMemory(store);
-        Window window = new() { Content = page, Width = 1280, Height = 750, MinWidth = 340, ShowInTaskbar = false };
+        Window window = new() { Content = page, Width = 1920, Height = 750, MinWidth = 340, ShowInTaskbar = false };
         try
         {
             window.Show(owner);

@@ -545,10 +545,11 @@ public sealed class DownloadsWatcherPolishTests
                     AutomationProperties.GetName(newRowContainer));
 
                 Color darkAccent = ApplyThemeAndReadBrush(window, ThemeVariant.Dark, "Workspace.Accent");
-                Assert.Equal(darkAccent, Assert.IsAssignableFrom<ISolidColorBrush>(newMark.Foreground).Color);
+                var dot = Assert.Single(newMark.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>());
+                Assert.Equal(darkAccent, Assert.IsAssignableFrom<ISolidColorBrush>(dot.Fill).Color);
 
                 Color lightAccent = ApplyThemeAndReadBrush(window, ThemeVariant.Light, "Workspace.Accent");
-                Assert.Equal(lightAccent, Assert.IsAssignableFrom<ISolidColorBrush>(newMark.Foreground).Color);
+                Assert.Equal(lightAccent, Assert.IsAssignableFrom<ISolidColorBrush>(dot.Fill).Color);
                 Assert.NotEqual(darkAccent, lightAccent);
 
                 ContentControl filterIcon = window.FindControl<ContentControl>("DownloadsWatcherNewFindingsIcon")!;
@@ -703,6 +704,7 @@ public sealed class DownloadsWatcherPolishTests
                 Assert.False(listHeader.IsVisible);
                 Assert.False(filters.IsVisible);
                 Assert.True(double.IsPositiveInfinity(browse.MaxWidth));
+                BooruReviewTestPlatform.Resize(window, 1340);
                 window.UpdateLayout();
                 Rect setupAnchor = BoundsIn(browse, tabsHeader);
                 CheckSetupLayout();

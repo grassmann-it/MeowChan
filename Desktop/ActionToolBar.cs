@@ -854,13 +854,14 @@ public sealed class ActionToolBarPanel : StackPanel
 
     internal bool KeepsActionFit => _lastFit is { } fit && Owner is { } owner
         && (owner.FitToArrangedWidth
-            ? owner.HoldsActionProjection && fit.Width == _arrangedWidth
+            ? owner.HoldsInlineActionAnchor || owner.HoldsActionProjection && fit.Width == _arrangedWidth
             : owner.HoldsActionProjection || _popupFit != null && !NeedsPopupRefit(owner));
 
     private bool NeedsPopupRefit(ActionToolBar owner)
     {
         if (_popupFit is not { } fit) return false;
-        if (owner.FitToArrangedWidth) return !owner.HoldsActionProjection || _lastFit?.Width != _arrangedWidth;
+        if (owner.FitToArrangedWidth) return !owner.HoldsInlineActionAnchor
+            && (!owner.HoldsActionProjection || _lastFit?.Width != _arrangedWidth);
         if (owner.HoldsActionProjection) return false;
         return fit.InputsRevision != owner.ActionInputsRevision || PopupWidthChanged(owner, fit.Width);
     }

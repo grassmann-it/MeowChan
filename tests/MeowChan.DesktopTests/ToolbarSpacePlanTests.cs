@@ -128,12 +128,12 @@ public sealed class ToolbarSpacePlanTests
             if (!labelled.SequenceEqual(previous)) transitions.Add((width, labelled[0], labelled[1]));
             labelled.CopyTo(previous, 0);
         }
-        Assert.Equal([(108, false, true), (176, true, false), (204, true, true)], transitions);
+        Assert.Equal([(116, false, true), (184, true, false), (212, true, true)], transitions);
 
         // A label added out of order gets the same dead band as a prefix label.
-        plan.Project(0, 98, shown, labelled, previousLabels: [false, true]);
+        plan.Project(0, 108, shown, labelled, previousLabels: [false, true]);
         Assert.Equal([false, true], labelled);
-        plan.Project(0, 98, shown, labelled, previousLabels: [false, false]);
+        plan.Project(0, 108, shown, labelled, previousLabels: [false, false]);
         Assert.Equal([false, false], labelled);
     }
 

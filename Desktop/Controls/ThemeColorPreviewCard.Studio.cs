@@ -20,7 +20,8 @@ internal sealed partial class ThemeColorPreviewCard
 {
     // Role radii of the design direction (UIX-01/02): small parts, controls, cards, popups and dialogs.
     internal const double RadiusSmall = 2, RadiusControl = 4, RadiusCard = 6, RadiusPopup = 8;
-    internal const double RowCompact = 28, RowNormal = 32, RowComfortable = 40, BaseFontSize = 13;
+    internal const double RowCompact = 28, RowNormal = 32, RowComfortable = 40;
+    internal static double BaseFontSize => DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark).Typography.Body.SizeDip;
 
     private readonly Border _focusButton = new() { Name = "ThemeColorPreviewFocus", Padding = new Thickness(12, 4), BorderThickness = new Thickness(2) };
     private readonly TextBlock _focusText = new();

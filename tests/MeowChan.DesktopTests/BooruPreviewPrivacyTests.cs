@@ -279,16 +279,17 @@ public sealed class BooruPreviewPrivacyTests
                 await page.Model.Search.SubmitAsync();
                 if (gallery) Assert.True(page.View.OpenGallery("101"));
                 BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
-                BooruPreviewPresentation large = gallery ? page.View.Gallery.Presentation
-                    : Assert.Single(sidebar.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+                BooruPreviewPresentation? FindLargePreview() => gallery ? page.View.Gallery.Presentation
+                    : sidebar.GetVisualDescendants().OfType<BooruPreviewPresentation>().SingleOrDefault();
                 string hitPrefix = gallery ? "BooruGalleryHit:" : "BooruResult:";
                 await BooruTestSupport.WaitAsync(() =>
                 {
                     ContextGestures.Settle(window);
                     return HitPreview("101") is { Bounds.Width: > 4, Bounds.Height: > 4 }
                         && HitPreview("102") is { Bounds.Width: > 4, Bounds.Height: > 4 }
-                        && large.IsEffectivelyVisible && large.Bounds.Width > 4 && large.Bounds.Height > 4;
+                        && FindLargePreview() is { IsEffectivelyVisible: true, Bounds.Width: > 4, Bounds.Height: > 4 };
                 }, "both hits and the larger preview");
+                var large = Assert.IsType<BooruPreviewPresentation>(FindLargePreview());
                 Assert.Equal(Texts.T("booru.ui.post.title", "101"), SidePanelDesignTests.ById<TextBlock>(sidebar, "BooruMediaTitle").Text);
                 var hit = Assert.IsType<BooruPreviewPresentation>(HitPreview("101"));
                 var otherHit = Assert.IsType<BooruPreviewPresentation>(HitPreview("102"));

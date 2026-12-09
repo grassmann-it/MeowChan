@@ -723,26 +723,28 @@
                             <StackPanel x:Name="InspectorSelection" IsVisible="False">
                                 <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
                                       VerticalAlignment="Top">
-                                    <DockPanel x:Name="InspectorTitleRow" Grid.ColumnSpan="3" LastChildFill="True">
-                                        <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip status-pill status-neutral" DockPanel.Dock="Right"
-                                                Margin="4,0,0,0" VerticalAlignment="Center">
-                                            <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                 HorizontalAlignment="Center" TextAlignment="Center"
-                                                                 Height="{DynamicResource Workspace.LineHeight.Small}" />
-                                        </Border>
-                                        <TextBlock x:Name="InspectorSource" Classes="workspace-meta" DockPanel.Dock="Right" Margin="4,0,0,0"
-                                                   MaxWidth="112" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                   Height="{DynamicResource Workspace.LineHeight.Small}" VerticalAlignment="Center"
-                                                   AutomationProperties.HelpText="{Binding #InspectorInfoBoard.Text}" />
-                                        <Grid ColumnDefinitions="Auto,*" HorizontalAlignment="Left">
-                                            <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite"
-                                                        AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
-                                                        IsVisible="False" Margin="0,0,4,0" />
-                                            <SelectableTextBlock x:Name="InspectorTitle" Grid.Column="1" Classes="card-title" TextWrapping="NoWrap" MaxLines="1"
-                                                                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                                 LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
-                                        </Grid>
-                                    </DockPanel>
+                                    <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3">
+                                        <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
+                                            <Border x:Name="InspectorStatusChip" Grid.Column="2" Classes="workspace-status-chip status-pill status-neutral"
+                                                    Margin="4,0,0,0" VerticalAlignment="Center">
+                                                <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                     HorizontalAlignment="Center" TextAlignment="Center"
+                                                                     Height="{DynamicResource Workspace.LineHeight.Small}" />
+                                            </Border>
+                                            <TextBlock x:Name="InspectorSource" Grid.Column="1" Classes="workspace-meta" Margin="4,0,0,0"
+                                                       MaxWidth="112" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                       Height="{DynamicResource Workspace.LineHeight.Small}" VerticalAlignment="Center"
+                                                       AutomationProperties.HelpText="{Binding #InspectorInfoBoard.Text}" />
+                                            <Grid ColumnDefinitions="Auto,*" HorizontalAlignment="Left">
+                                                <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite"
+                                                            AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
+                                                            IsVisible="False" Margin="0,0,4,0" />
+                                                <SelectableTextBlock x:Name="InspectorTitle" Grid.Column="1" Classes="card-title" TextWrapping="NoWrap" MaxLines="1"
+                                                                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                                     LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
+                                          </Grid>
+                                      </Grid>
+                                    </Grid>
                                     <TextBlock x:Name="InspectorInfoBoard" Classes="localized" Tag="detail.infoBoardSource" IsVisible="False" />
                                     <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />
                                     <Panel x:Name="InspectorBarStatistics" Grid.Row="1" Grid.Column="2" Margin="4,0,0,0" VerticalAlignment="Center">
@@ -1050,7 +1052,8 @@
                                             </Border>
                                         </Grid>
 
-                                        <Border x:Name="InspectorInfoExcerptSection" Classes="dialog-section-card" IsVisible="False">
+                                        <Border x:Name="InspectorInfoExcerptSection" Classes="dialog-section-card" IsVisible="False"
+                                                MaxWidth="{Binding #InspectorInfoContent.Bounds.Width}">
                                             <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                                 <controls:MinLineWrapPanel AlignPairToEdges="True" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                                     <TextBlock x:Name="InspectorInfoExcerptHeading" Classes="localized card-title" Tag="detail.infoOpeningPost"

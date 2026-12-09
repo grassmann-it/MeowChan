@@ -271,19 +271,20 @@ public sealed partial class ActionToolBar
     private static Control LabelTarget(Control item) =>
         item is SidebarToggleGroup { Children: [var button] } && GetPanelSlot(item) == ToolBarPanelSlot.None ? button : item;
 
-    // Refresh estimates as soon as the real inline templates are available. A correction can
-    // update the cache again, but only the first change for this revision and slot queues layout.
+    // Measure newly attached templates before settling the projection. Each estimate can
+    // queue one correction, including when a previous correction just brought it inline.
     internal bool RecordInlineActionWidths(double slot)
     {
         if (_actionWidths is not { } widths || DirectHost is not { } host) return false;
-        bool changed = false;
+        bool changed = false, correctedEstimate = false;
         for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || !host.Children.Contains(item) || !item.IsAttachedToVisualTree()) continue;
             ActionWidth old = widths[i];
+            bool wasEstimated = _estimatedWidths![i];
             ActionWidth actual;
-            if (_estimatedWidths![i])
+            if (wasEstimated)
             {
                 actual = MeasureInlineVariants(item, old.Adaptive);
                 _estimatedWidths[i] = false;
@@ -298,10 +299,11 @@ public sealed partial class ActionToolBar
                 && Math.Abs(actual.Icon - old.Icon) <= ActionToolBarPanel.SlotTolerance) continue;
             widths[i] = actual;
             changed = true;
+            correctedEstimate |= wasEstimated;
         }
         if (!changed) return false;
         _spacePlanKey = null;
-        if (_inlineCorrection == (LayoutRevision, slot)) return false;
+        if (!correctedEstimate && _inlineCorrection == (LayoutRevision, slot)) return false;
         _inlineCorrection = (++LayoutRevision, slot);
         return true;
     }

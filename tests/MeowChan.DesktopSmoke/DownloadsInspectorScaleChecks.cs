@@ -118,8 +118,8 @@ internal static class DownloadsInspectorScaleChecks
         Require(reads.ExcerptReads == excerpts, "Opening Details on Media read a post excerpt.");
         Console.WriteLine(FormattableString.Invariant(
             $"Downloads Details 1000/3000: posts first={postsOpen:F1} ms, frames={postsFrame:F1} ms; media first={mediaOpen:F1} ms, frames={mediaFrame:F1} ms."));
-        await CheckLayoutMatrixAsync(window, tabs, posts, inspector);
         await CheckMediaStageAsync(window, tabs, (InspectorMediaGrid)media, inspector);
+        await CheckLayoutMatrixAsync(window, tabs, posts, inspector);
         await CheckArchiveRecyclingAsync(window);
         Require(postsOpen <= 100 && mediaOpen <= 100, "Cold first-image latency exceeded 100 ms.");
         Require(postsFrame <= 50 && mediaFrame <= 50, "A scrolling frame gap exceeded 50 ms.");

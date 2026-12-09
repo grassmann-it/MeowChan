@@ -437,8 +437,14 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(problems.IsEffectivelyVisible);
         Assert.Equal("31", fixture.Find<TextBlock>("InspectorProblemsTabCount").Text);
         Assert.Equal(Texts.T("detail.problemsTab", 31), AutomationProperties.GetName(problems));
-        Assert.Equal(Texts.T("detail.mediaCount", saved.ToString("N0", Texts.Culture)),
-            fixture.Find<TextBlock>("InspectorMediaTabLabel").Text);
+        TabItem mediaTab = fixture.Find<TabItem>("InspectorMediaTab");
+        TextBlock mediaLabel = fixture.Find<TextBlock>("InspectorMediaTabLabel");
+        string mediaCount = Texts.T("detail.mediaCount", saved.ToString("N0", Texts.Culture));
+        double labelWidth = mediaTab.Bounds.Width - mediaTab.Padding.Left - mediaTab.Padding.Right;
+        Assert.Equal(Math.Ceiling(NaturalWidth(mediaLabel, mediaCount)) <= labelWidth
+            ? mediaCount : Texts.T("detail.mediaTab"), mediaLabel.Text);
+        Assert.Equal(mediaCount, AutomationProperties.GetName(mediaTab));
+        Assert.Equal(mediaCount, ToolTip.GetTip(mediaTab));
         foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
         {
             window.RequestedThemeVariant = variant;
@@ -532,7 +538,7 @@ public sealed class InspectorMiniReaderHeaderTests
             else Assert.Contains(progress.Text, new[] { string.Join(" · ", phrases.Take(2)), full });
         }
 
-        static double NaturalWidth(TextBlock block) => new FormattedText(block.Text!, Texts.Culture, block.FlowDirection,
+        static double NaturalWidth(TextBlock block, string? text = null) => new FormattedText(text ?? block.Text!, Texts.Culture, block.FlowDirection,
             new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch), block.FontSize, Brushes.Transparent).Width;
     }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
 

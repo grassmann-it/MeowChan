@@ -761,6 +761,7 @@ internal static partial class BooruWorkbenchChecks
                     await SettleAsync(window);
                     Require(Math.Abs(window.ClientSize.Width - width) <= 1, $"The sidebar capture is not {width} DIP wide.");
                     Image image = FindById<Image>(page, "BooruMediaPreview");
+                    await Program.WaitUntilAsync(() => image.Source != null, () => $"the sidebar preview for {mode} at {width} DIP");
                     IImage preview = image.Source ?? throw new InvalidOperationException("The sidebar preview did not arrive.");
                     string stem = $"booru-sidebar-{width}-{mode}-{theme}".ToLowerInvariant();
                     Capture(window, shots, stem + "-preview");

@@ -485,13 +485,10 @@ public sealed class PhotoHashSessionTests
             Assert.Equal(source.AssetId, entry.AssetId);
             PixelDecodeAdmission pixels = PixelDecodeAdmission.Shared;
             Task<IDisposable> thumbnail = pixels.AcquireAsync(pixels.BudgetBytes, deadline.Token);
-            bool waited = !thumbnail.IsCompleted;
+            Assert.False(thumbnail.IsCompleted);
             host.NoteFolderSourceActivity();
-            bool cancelled = background.IsCancellationRequested;
-            release.TrySetResult();
             using IDisposable lease = await thumbnail;
-            Assert.True(waited);
-            Assert.True(cancelled);
+            Assert.True(background.IsCancellationRequested);
         }
         finally { release.TrySetResult(); }
     }

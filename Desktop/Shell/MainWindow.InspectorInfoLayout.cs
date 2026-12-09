@@ -13,10 +13,6 @@ public partial class MainWindow
     private void OnInspectorInfoSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (!e.WidthChanged) return;
-        // The excerpt can measure wider than the viewport when the scroll
-        // presenter reuses a previous width during a dock placement change.
-        InspectorInfoExcerptSection.MaxWidth = System.Math.Max(0,
-            e.NewSize.Width - InspectorInfoContent.Margin.Left - InspectorInfoContent.Margin.Right);
         UpdateInspectorInfoMetricsLayout();
     }
 

@@ -324,7 +324,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Rect headerPosition = In(header, sidebar);
         Assert.Equal(headerPosition.Bottom, In(facts, sidebar).Top, precision: 0);
         Assert.InRange(sidebar.Bounds.Height - headerPosition.Top, headerPosition.Height + 1, sidebar.Bounds.Height * 0.4 + 1);
-        facts.Offset = new Vector(0, facts.Extent.Height - facts.Viewport.Height);
+        window.MouseWheel(In(facts, window).Center, new Vector(0, -1), RawInputModifiers.None);
         Settle(window);
         Assert.True(facts.Offset.Y > 0);
         Assert.Equal(headerPosition, In(header, sidebar));

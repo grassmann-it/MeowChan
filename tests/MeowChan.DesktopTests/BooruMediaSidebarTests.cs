@@ -87,19 +87,22 @@ public sealed class BooruMediaSidebarTests
         Assert.True(ById<Button>(sidebar, "BooruMediaClose").IsTabStop);
         Assert.True(ById<ToggleButton>(sidebar, "BooruMediaInfo").IsTabStop);
         IFocusManager focus = window.FocusManager!;
-        bool reached = false;
-        for (int i = 0; i < 80 && !reached; i++)
+        string? reachedPost = null;
+        for (int i = 0; i < 80 && reachedPost is null; i++)
         {
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
             Settle(window);
-            reached = ReferenceEquals(focus.GetFocusedElement(), download);
+            if (view.CursorPostId is { } cursor && focus.GetFocusedElement() is Button focused
+                && sidebar.IsVisualAncestorOf(focused)
+                && AutomationProperties.GetAutomationId(focused) == "BooruPanelBooruLoad:" + cursor)
+                reachedPost = cursor;
         }
-        Assert.True(reached, "Tab reaches the download in the Details panel.");
+        Assert.NotNull(reachedPost);
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Settle(window);
         Assert.False(sidebar.IsVisible);
-        Assert.True(Hit(view, "101").IsFocused);
+        Assert.True(Hit(view, reachedPost).IsFocused);
 
         ContextGestures.Click(ById<ToggleButton>(view, "BooruMediaToggle"));
         Assert.True(view.OpenGallery("102"));

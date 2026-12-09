@@ -106,7 +106,7 @@ internal static class IconRuntime
         try
         {
             foreach (var presenter in Presentations.ToArray())
-                presenter.Value.Refresh();
+                if (presenter.Key.CheckAccess()) presenter.Value.Refresh();
         }
         finally
         {

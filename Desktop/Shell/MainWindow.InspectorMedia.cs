@@ -305,6 +305,8 @@ public partial class MainWindow
                 return;
             }
             if (InspectorRecentPosts.IsEffectivelyVisible && InspectorRecentList.FocusPosts()) _inspectorFocusPosts = false;
+            else if (DetailsToggleButton.IsKeyboardFocusWithin && FocusInspectorPreviewTabs())
+                _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
         }, DispatcherPriority.Loaded);
     }
 

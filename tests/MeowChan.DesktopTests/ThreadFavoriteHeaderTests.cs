@@ -40,7 +40,7 @@ public sealed class ThreadFavoriteHeaderTests
 
             var inspector = fixture.Find<ArchiveThreadFavoriteButton>("InspectorThreadFavorite");
             var inspectorTitle = fixture.Find<SelectableTextBlock>("InspectorTitle");
-            var inspectorHeader = fixture.Find<DockPanel>("InspectorTitleRow");
+            var inspectorHeader = fixture.Find<Control>("InspectorTitleRow");
             Assert.Equal(Config.DownloadsInspectorDockWidthMinimum, fixture.Find<Border>("WorkspaceInspector").Bounds.Width, 1);
             Assert.Null(fixture.WindowField<ArchivePage?>("_archivePage"));
             AssertHeart(inspector, marked: true);

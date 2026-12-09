@@ -906,9 +906,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Null(media.SelectedItem);
 
         ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
-        DesktopThreadEntry entry = Assert.Single(window.SessionHost.Projection.View.Threads, item => item.WatchId == row.WatchId);
-        row.UpdateSnapshot(entry with { Snapshot = entry.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") } });
         config.SetInspectorGridPreference(bottom, grid: false);
+        downloads.ShowThreads(window.SessionHost.Projection.View.Threads.Select(entry => entry.WatchId == row.WatchId
+            ? entry with { Snapshot = entry.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") } }
+            : entry).ToArray(), row.WatchId);
         downloads.CallWindow("RefreshWorkspaceInspector");
 
         ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);

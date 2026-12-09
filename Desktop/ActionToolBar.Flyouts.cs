@@ -86,6 +86,10 @@ public sealed partial class ActionToolBar
         || _overflowMenus.Any(entry => entry.Value is { IsEffectivelyVisible: true, Row.IsSubMenuOpen: true }
             && !IsOmitted(entry.Key));
 
+    internal bool HoldsInlineActionAnchor => DirectHost is { } host
+        && _openActionPopups.Any(entry => entry.Key.IsOpen && entry.Value.IsEffectivelyVisible
+            && host.Children.Contains(entry.Value) && !IsOmitted(entry.Value));
+
     private void CloseActionPopups()
     {
         _pressedFlyoutAction = null;

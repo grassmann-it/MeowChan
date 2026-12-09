@@ -53,6 +53,9 @@ internal static partial class BooruResultViewerChecks
             await page.ActivateAsync();
             page.ShowQuery("cat");
             await view.Model.Search.SubmitAsync();
+            view.RestoreMediaSidebar(true);
+            await Program.WaitUntilAsync(() => view.MediaSidebarForTests.IsEffectivelyVisible,
+                () => "the Booru details column for the video result");
             GalleryVideoPlayer details = await FindPlayingVideoAsync(view.MediaSidebarForTests);
             var initial = await details.InspectPlaybackAsync();
             Require(initial.Muted && initial.LoopEnabled && initial.Volume == 47 && initial.AudioTracks > 0,
