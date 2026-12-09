@@ -423,17 +423,7 @@ internal sealed class GalleryTagPanelController : IDisposable
     {
         public int Steps => owner.Decisions!.UndoSteps.Count;
         public bool CanUndo => owner.Decisions!.CanUndo;
-        public bool IsNewest
-        {
-            get
-            {
-                GalleryDecisionSession decisions = owner.Decisions!;
-                if (decisions.UndoSteps.Count == 0) return false;
-                IReadOnlyList<TagDialogChange> tags = owner.Session.UndoSteps;
-                if (tags.Count == 0) return true;
-                return decisions.NewestStamp > owner.StampOf(tags[^1]);
-            }
-        }
+        public bool IsNewest => owner.Decisions!.NewestStamp > owner.NewestTagStamp;
         public async Task<string?> UndoAsync()
         {
             GalleryDecisionStatus status = await owner.Decisions!.UndoAsync(owner.WriteToken);

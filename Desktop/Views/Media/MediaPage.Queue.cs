@@ -30,6 +30,7 @@ public sealed partial class MediaPage
     private readonly WrapPanel _queueAsk = new() { Name = "MediaQueueConfirm", ItemSpacing = 8, LineSpacing = 8, IsVisible = false };
     private IReadOnlyList<MediaLibraryEntry>? _queuePending;
     private bool _queueAskFromSelection;
+    private long _queueAskQuery, _queueAskBoundary, _queueAskSelection;
 
     /// <summary>Adds the media index entries to the tagging queue and returns the sentence for the status line; null disables every queue action.</summary>
     internal Func<IReadOnlyList<MediaLibraryEntry>, Task<string>>? AddToTagQueue { get; set; }
@@ -210,6 +211,7 @@ public sealed partial class MediaPage
 
     private void UpdateQueueActions(bool ready, string? reason)
     {
+        if (_queuePending != null && !QueueConfirmationIsCurrent()) DismissQueueAsk();
         bool wired = AddToTagQueue != null;
         SetAction(_selQueue, ready && wired, reason, wired, "media.selection.queue.hint", command: "media.queue.add");
         string? allReason = !MatchProjectionReady ? Texts.T("media.selection.reason.building")
@@ -249,6 +251,9 @@ public sealed partial class MediaPage
         {
             _queuePending = entries;
             _queueAskFromSelection = fromSelection;
+            _queueAskQuery = _queryVersion;
+            _queueAskBoundary = _stampBoundaryVersion;
+            _queueAskSelection = _selectionStamp;
             _queueAskText.Text = Texts.Count("queue.ask", entries.Count, entries.Count.ToString("N0", Texts.Culture));
             _queueAsk.IsVisible = true;
             // Let the overflow close and restore its anchor before focusing Cancel.
@@ -264,9 +269,14 @@ public sealed partial class MediaPage
     private async Task ConfirmQueueAsync()
     {
         IReadOnlyList<MediaLibraryEntry>? entries = _queuePending;
+        bool current = QueueConfirmationIsCurrent();
         DismissQueueAsk();
-        if (entries != null && MatchProjectionReady) await RunQueueAddAsync(entries);
+        if (entries != null && current && MatchProjectionReady && !_selectionBusy) await RunQueueAddAsync(entries);
     }
+
+    private bool QueueConfirmationIsCurrent() => !_lifetime.IsCancellationRequested && IsEffectivelyVisible
+        && _queueAskQuery == _queryVersion && _queueAskBoundary == _stampBoundaryVersion
+        && (!_queueAskFromSelection || _queueAskSelection == _selectionStamp);
 
     /// <summary>Adds one occurrence (the tile a menu was opened on) to the tagging queue.</summary>
     internal Task AddEntryToQueueAsync(MediaLibraryEntry entry) =>
@@ -318,12 +328,13 @@ public sealed partial class MediaPage
     private async Task RunQueueAddAsync(IReadOnlyList<MediaLibraryEntry> entries, string? groupId = null)
     {
         Func<IReadOnlyList<MediaLibraryEntry>, Task<string>>? add = groupId == null ? AddToTagQueue
-            : AddToTagQueueInGroup == null ? null : values => AddToTagQueueInGroup(values, groupId);
+            : AddToTagQueueInGroup is { } addToGroup ? values => addToGroup(values, groupId) : null;
         if (add is not { } addEntries) return;
+        MediaLibraryEntry[] frozen = entries.ToArray();
         _selectionBusy = true;
         UpdateSelectionBar();
         string? message = null;
-        try { message = await addEntries(entries); }
+        try { message = await addEntries(frozen); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally
         {

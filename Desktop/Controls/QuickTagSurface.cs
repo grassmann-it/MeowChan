@@ -442,6 +442,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private bool _refreshQueued;
     internal bool AwaitingFirstTarget { get; set; }
     internal Func<bool>? CanEditTarget { get; set; }
+    internal Func<bool>? CanUndoTarget { get; set; }
     private bool MayEditTarget => !AwaitingFirstTarget && CanEditTarget?.Invoke() != false && IsEnabled;
 
     internal QuickTagSurface(QuickTagSession session, QuickTagOptions? options = null, string name = "QuickTag", ShortcutPlatform? platform = null)
@@ -1588,7 +1589,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             return;
         }
         await _session.UndoAsync(WriteToken);
-    }, "tags.quick.undo");
+    }, "tags.quick.undo", CanUndoTarget);
 
     private void OnMarkedClear(object? sender, RoutedEventArgs e) => MarksClearRequested?.Invoke();
 
@@ -1677,14 +1678,17 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void OnClose(object? sender, RoutedEventArgs e) => CloseRequested?.Invoke();
     private void OnMore(object? sender, RoutedEventArgs e) => _input.ToggleExplicitList();
 
-    private async Task<bool> Guard(Func<Task> action, string context)
+    private async Task<bool> Guard(Func<Task> action, string context, Func<bool>? canUseTarget = null)
     {
         bool completed = false;
+        CancellationToken token = WriteToken;
+        bool Current() => !_disposed && !token.IsCancellationRequested && token == WriteToken
+            && (canUseTarget == null ? MayEditTarget : IsEnabled && !AwaitingFirstTarget && canUseTarget());
         try
         {
             IQuickTagTarget target = _session.Target;
-            if (!MayEditTarget || VerifyBeforeWriteAsync is { } verify && !await verify(WriteToken)
-                || _disposed || !MayEditTarget || !ReferenceEquals(target, _session.Target)) return false;
+            if (!Current() || VerifyBeforeWriteAsync is { } verify && !await verify(token)
+                || !Current() || !ReferenceEquals(target, _session.Target)) return false;
             await action();
             completed = true;
         }

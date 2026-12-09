@@ -66,9 +66,8 @@ public sealed partial class MediaPage
         if (!_available || !_selTrash.IsEnabled || _moveTrash is not { } move) return;
         var entries = SelectedTiles.Select(tile => tile.Entry).ToArray();
         if (entries.Length == 0) return;
-        long revision = _queryVersion, selection = _selectionStamp;
-        bool Current() => _available && !_lifetime.IsCancellationRequested
-            && revision == _queryVersion && selection == _selectionStamp;
+        long query = _queryVersion, boundary = _stampBoundaryVersion, selection = _selectionStamp;
+        bool Current() => _available && SingleTagScopeIsCurrent(query, boundary) && selection == _selectionStamp;
         OpenActions.Start(() => move(entries, Current, _lifetime), "media-trash.move");
     }
 

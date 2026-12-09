@@ -176,8 +176,12 @@ internal sealed partial class GalleryViewer
         }
         _tagController = controller;
         _tagSurface = surface;
-        surface.CanEditTarget = () => ReferenceEquals(_tagSurface, surface) && _tagPanelOpen && !_detailsPending && _entry is { } current
-            && controller.Entry.EntryKey == current.EntryKey && AllowsMedia?.Invoke(current) != false;
+        bool IsCurrentPanel() => ReferenceEquals(_tagSurface, surface) && _tagPanelOpen && !_metadataSuspended
+            && _entry is { } current && controller.Entry.EntryKey == current.EntryKey && AllowsMedia?.Invoke(current) != false;
+        surface.CanEditTarget = () => IsCurrentPanel() && !_detailsPending;
+        // Undo already has frozen write targets. A refresh of the current medium's metadata (including after a rating undo)
+        // must not block it. The panel and the saved targets still have to pass their own admission checks.
+        surface.CanUndoTarget = IsCurrentPanel;
         if (_tagging != null) CoupleTaggingPanel(surface, controller); // the tagging mode's undo and stamp (PT3)
         if (!_detailsPending) ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
@@ -323,6 +327,7 @@ internal sealed partial class GalleryViewer
         if (!_tagPanelOpen || _tagController is not { } controller || _tagSurface is not { } surface) return;
 
         surface.ResetWriteContext(controller.WriteToken);
+        if (ReferenceEquals(_taggingSurface, surface)) CoupleTaggingPanel(surface, controller);
         if (_detailsPending) return;
         _decisionRow?.SetError(null);
         GalleryTagPanelFrame frame = controller.Frame(current);

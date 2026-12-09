@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,13 +21,15 @@ namespace MeowChan
         private int _boundaryHidden;
         private long _stampBoundaryVersion;
         private LocalBooruPreviewPolicy? _booruPreviewPolicy;
+        private LocalBooruPreviewPolicy? _preparedBooruPreviewPolicy;
 
         internal Func<BooruContentProfileSnapshot>? ReadContentProfile { get; set; }
         internal Func<BooruContentProfileSnapshot>? ReadPublishedContentProfile { get; set; }
         internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? TileThumbnailDecoder { get; set; }
 
         private BooruPreviewTreatment BooruPreviewTreatmentForTile(MediaLibraryTile tile) =>
-            _booruPreviewPolicy?.ForTile(tile, publishedOnly: true) ?? BooruPreviewTreatment.Show;
+            // A prepared policy reads preview privacy live and rejects changed profile revisions or catalog ratings itself.
+            (_preparedBooruPreviewPolicy ?? _booruPreviewPolicy)?.ForTile(tile, publishedOnly: true) ?? BooruPreviewTreatment.Show;
 
         internal void SetBooruPreviewPolicy(LocalBooruPreviewPolicy policy)
         {
@@ -46,10 +49,14 @@ namespace MeowChan
             _preparingBooruPolicy = policy;
             OpenActions.Start(async () =>
             {
-                await policy.PrepareAsync();
+                try { await policy.PrepareAsync(); }
+                finally
+                {
+                    if (ReferenceEquals(policy, _preparingBooruPolicy)) _preparingBooruPolicy = null;
+                }
                 if (!_lifetime.IsCancellationRequested && ReferenceEquals(policy, _booruPreviewPolicy))
                 {
-                    _preparingBooruPolicy = null;
+                    _preparedBooruPreviewPolicy = policy;
                     RefreshBooruPreviewTiles();
                 }
             }, "media.preview.prepare");
@@ -89,6 +96,7 @@ namespace MeowChan
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
             if (_activeAlbumDialog?.HasOnlyLocalDraft != true) _albumLifetime?.Cancel();
+            DismissQueueAsk();
             DismissStampAsk();
             _mediaStampWrite?.Cancel();
             _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
@@ -116,18 +124,26 @@ namespace MeowChan
         {
             if (_lifetime.IsCancellationRequested) return false;
             if (!tile.Occurrences.Any(IsProviderThumbnail)) return true;
-            if (!waitForProfile && ReadPublishedContentProfile != null)
-                return BooruPreviewTreatmentForTile(tile) != BooruPreviewTreatment.Hide;
-            return Check();
-
-            bool Check()
+            // The shell binds the saved profile reader directly to its session. The dispatcher can check the
+            // prepared policy under that lease without waiting for a writer or reading the catalog on the UI thread.
+            try
             {
-                if (!waitForProfile && BooruPreviewTreatmentForTile(tile) == BooruPreviewTreatment.Hide) return false;
+                if (ReadContentProfile?.Target is DesktopSessionHost host)
+                    return waitForProfile ? host.ReadMediaPreviewPermission(CheckSavedProfile)
+                        : host.TryReadMediaPreviewPermission(() => BooruPreviewTreatmentForTile(tile) != BooruPreviewTreatment.Hide);
+                if (!waitForProfile && ReadPublishedContentProfile != null)
+                    return BooruPreviewTreatmentForTile(tile) != BooruPreviewTreatment.Hide;
+                return CheckSavedProfile();
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+            { return false; }
+
+            bool CheckSavedProfile()
+            {
+                if (_lifetime.IsCancellationRequested || BooruPreviewTreatmentForTile(tile) == BooruPreviewTreatment.Hide) return false;
                 MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
-                return tile.Occurrences.All(entry => !BooruMediaIdentity.IsProviderNamespace(entry.Thread)
-                    ? boundary.Allows(entry)
-                    : BooruMediaIdentity.TryGetPostKey(entry.Thread, out BooruPostKey post)
-                        && boundary.ReasonFor(post) == BooruContentReason.Allowed && boundary.Allows(entry));
+                return tile.Occurrences.All(entry => !IsProviderThumbnail(entry)
+                    || BooruMediaIdentity.TryGetPostKey(entry.Thread, out _) && boundary.Allows(entry));
             }
         }
     }
@@ -145,6 +161,11 @@ namespace MeowChan.Desktop
 
         internal MediaContentBoundary ReadLocalMediaBoundary() =>
             new(ReadLocalMediaContentProfile().Filter, ReadBooruCatalog);
+
+        internal bool ReadMediaPreviewPermission(Func<bool> check) => _profileLease.RunExclusive(check);
+
+        internal bool? TryReadMediaPreviewPermission(Func<bool> check) =>
+            _profileLease.TryRunExclusive(check, out bool allowed) ? allowed : null;
 
         internal bool InspectorProfileHeld => _profileLease.IsHeld;
         internal long InspectorProfileGeneration => BooruContentProfileStore.WriteGeneration(_profileLease);

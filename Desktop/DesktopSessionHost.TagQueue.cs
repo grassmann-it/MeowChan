@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Tags;
@@ -102,16 +104,31 @@ internal sealed partial class DesktopSessionHost
         TagQueueItem[] frozen = items.ToArray();
         return TagQueueCommandAsync(nameof(EnqueueTagQueueAsync), store => _profileLease.RunExclusive(() =>
         {
+            token.ThrowIfCancellationRequested();
             // The add and the content decision share one profile exclusion: a post held or withdrawn at the write
             // never lands in tag-queue.json and is never reported as added. Read the boundary once for the batch.
-            if (frozen.Any(item => item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread)))
+            if (frozen.Any(IsProviderItem))
             {
-                MediaContentBoundary boundary = ReadLocalMediaBoundary();
-                if (frozen.Any(item => !boundary.Allows(item.ToLibraryEntry())))
+                BooruCatalogSnapshot? catalog = ReadBooruCatalog();
+                MediaContentBoundary boundary = new(ReadLocalMediaContentProfile().Filter, () => catalog);
+                if (frozen.Any(item => IsProviderItem(item) && !CanQueueProviderItem(item, boundary, catalog)))
                     throw new InvalidOperationException("The medium is outside the current content boundary.");
             }
             return store.Add(frozen, token);
         }), token, result => result.Snapshot, result => result.Changed);
+
+        static bool IsProviderItem(TagQueueItem item) => item.BooruPost != null || BooruMediaIdentity.IsProviderNamespace(item.Thread);
+
+        static bool CanQueueProviderItem(TagQueueItem item, MediaContentBoundary boundary, BooruCatalogSnapshot? catalog)
+        {
+            if (!BooruMediaIdentity.TryGetPostKey(item.Thread, out BooruPostKey post) || !boundary.Allows(item.ToLibraryEntry()))
+                return false;
+            // A new local original must keep the saved link it was queued for. Older records can omit the local slot.
+            BooruPostRecord? record = catalog?.TryGetPost(post);
+            if (item.Variant != "original") return true;
+            if (record?.LocalAssetId == null) return item.LocalSlot == null;
+            return record.LocalAssetId == item.AssetId && BooruMediaProjection.DirectoryOf(record) == item.Directory;
+        }
     }
 
     internal Task<TagQueueSnapshot> RemoveFromTagQueueAsync(IReadOnlyCollection<TagQueueKey> keys, CancellationToken token = default)
