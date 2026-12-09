@@ -14,6 +14,27 @@ public sealed class DanbooruSourceTests
     private static readonly BooruPostId Seven = new("danbooru", "7");
     private const string SearchBase = "https://danbooru.donmai.us/posts.json?tags=";
 
+    [Theory]
+    [InlineData("cdn.donmai.us", true)]
+    [InlineData("other.example", false)]
+    public async Task UgoiraUsesOnlyAnOfferedNonOriginalVideoVariant(string host, bool playable)
+    {
+        BooruPost post = await PostFrom($$"""
+            "file_ext":"zip","file_url":"https://cdn.donmai.us/original.zip",
+            "large_file_url":"https://cdn.donmai.us/poster.jpg",
+            "media_asset":{"variants":[
+                {"type":"original","file_ext":"webm","url":"https://cdn.donmai.us/original.webm"},
+                {"type":"720x720","file_ext":"webm","url":"https://{{host}}/sample.webm","width":720,"height":480}
+            ]}
+            """);
+        BooruMediaVariant sample = Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Sample);
+        Assert.Equal(playable ? "/sample.webm" : "/poster.jpg", sample.Url!.AbsolutePath);
+        Assert.Equal(playable ? 720 : null, sample.Width);
+        if (playable)
+            Assert.Equal("/poster.jpg", Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Preview).Url!.AbsolutePath);
+        Assert.Equal(".zip", Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Original).Extension);
+    }
+
     // ---- description -------------------------------------------------------------------------------
 
     [Fact]

@@ -23,6 +23,20 @@ internal enum BooruOriginalAccess
     Restricted
 }
 
+internal sealed record BooruPlaybackMedia(BooruMediaRole Role, Uri Url, string Extension, long? ExpectedSize,
+    int? Width, int? Height, string? ExpectedMd5)
+{
+    internal static BooruPlaybackMedia? From(BooruMediaVariant? variant)
+    {
+        if (variant?.Url is not { IsAbsoluteUri: true } url) return null;
+        string pathExtension = System.IO.Path.GetExtension(url.AbsolutePath).ToLowerInvariant();
+        string extension = variant.Extension?.ToLowerInvariant() ?? pathExtension;
+        if (extension is not (".webm" or ".mp4" or ".gif")
+            || (pathExtension.Length > 0 && pathExtension != extension)) return null;
+        return new(variant.Role, url, extension, variant.ExpectedSize, variant.Width, variant.Height, variant.ExpectedMd5);
+    }
+}
+
 /// <summary>
 /// UI-facing, immutable projection of one validated provider post. <see cref="Post"/> keeps the
 /// host-validated SDK post so the queue port can admit it without a second provider read.
@@ -48,6 +62,7 @@ internal sealed record BooruPostView
     internal Uri? PreviewUrl { get; private init; }
     /// <summary>The reduced-size version the provider offers (Danbooru's large file), when it differs from the original; null otherwise.</summary>
     internal Uri? SampleUrl { get; private init; }
+    internal BooruPlaybackMedia? Playback { get; private init; }
     internal BooruRating Rating { get; private init; }
     internal string? RawRating { get; private init; }
     internal int? Score { get; private init; }
@@ -84,6 +99,10 @@ internal sealed record BooruPostView
             PostUrl = post.PostUrl,
             PreviewUrl = DisplayUrl(preview, original?.Url),
             SampleUrl = DisplayUrl(sample, original?.Url),
+            Playback = withdrawn || original is { Url: null } ? null
+                : BooruPlaybackMedia.From(DistinctVariant(sample, original?.Url))
+                    ?? BooruPlaybackMedia.From(DistinctVariant(preview, original?.Url))
+                    ?? BooruPlaybackMedia.From(original),
             Rating = fields.HasFlag(BooruFieldPresence.Rating) ? post.Rating : BooruRating.Unknown,
             RawRating = fields.HasFlag(BooruFieldPresence.Rating) ? post.RawRating : null,
             Score = fields.HasFlag(BooruFieldPresence.Score) ? post.Score : null,
@@ -127,8 +146,16 @@ internal sealed record BooruPostView
     internal BooruPostView WithPresentedRating(BooruRating rating, string? rawRating) =>
         Rating == rating && RawRating == rawRating ? this : this with { Rating = rating, RawRating = rawRating };
 
-    private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original) =>
-        variant?.Url is { } url && url != original ? url : null;
+    private static BooruMediaVariant? DistinctVariant(BooruMediaVariant? variant, Uri? original) =>
+        variant?.Url is { IsAbsoluteUri: true } url && url != original ? variant : null;
+
+    private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original)
+    {
+        if (DistinctVariant(variant, original)?.Url is not { } url) return null;
+        string extension = System.IO.Path.GetExtension(url.AbsolutePath).ToLowerInvariant();
+        return extension is ".webm" or ".mp4" or ".zip"
+            || variant?.Extension?.ToLowerInvariant() is ".webm" or ".mp4" or ".zip" ? null : url;
+    }
 }
 
 /// <summary>Where a "Load original" request comes from; the queue adapter keeps the provenance.</summary>

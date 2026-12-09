@@ -571,7 +571,23 @@ internal static class E621Parser
         bool sampleDisabled = nested
             ? hasMeta && meta.TryGetProperty("has_sample", out JsonElement has) && BoolOrNull(has) == false
             : hasSample && sample.TryGetProperty("has", out has) && BoolOrNull(has) == false;
-        if (hasSample && !sampleDisabled) AddPreview(sample, BooruMediaRole.Sample);
+        if (hasSample && !sampleDisabled)
+        {
+            Uri? direct = nested ? null : CdnUri(profile, Text(sample, "url"));
+            BooruMediaVariant? alternate = nested || (direct != original && VideoExtension(direct) is not null)
+                ? null : FindVideoSample(profile, sample, original);
+            if (alternate is not null)
+            {
+                variants.Add(alternate);
+                if ((!hasPreview || string.IsNullOrEmpty(Text(preview, "url"))) && direct != original
+                    && direct is not null && Path.GetExtension(direct.AbsolutePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp")
+                {
+                    variants.Add(new(BooruMediaRole.Preview, direct));
+                    hasPreview = false;
+                }
+            }
+            else AddPreview(sample, BooruMediaRole.Sample);
+        }
         if (hasPreview) AddPreview(preview, BooruMediaRole.Preview);
         return variants.AsReadOnly();
 
@@ -589,6 +605,46 @@ internal static class E621Parser
                 variants.Add(new BooruMediaVariant(role, uri));
         }
     }
+
+    private static BooruMediaVariant? FindVideoSample(Profile profile, JsonElement sample, Uri? original)
+    {
+        if (!sample.TryGetProperty("alternates", out JsonElement alternates) || alternates.ValueKind != JsonValueKind.Object)
+            return null;
+        BooruMediaVariant? best = null;
+        long bestPixels = long.MaxValue;
+        foreach (JsonProperty property in alternates.EnumerateObject().Take(24))
+        {
+            JsonElement alternate = property.Value;
+            if (property.Name.Equals("original", StringComparison.OrdinalIgnoreCase)
+                || alternate.ValueKind != JsonValueKind.Object
+                || !alternate.TryGetProperty("urls", out JsonElement urls) || urls.ValueKind != JsonValueKind.Array) continue;
+            int? width = Dimension(alternate, "width"), height = Dimension(alternate, "height");
+            if (height is null && property.Name.EndsWith('p') && int.TryParse(property.Name.AsSpan(0, property.Name.Length - 1),
+                NumberStyles.None, CultureInfo.InvariantCulture, out int resolution) && resolution > 0) height = resolution;
+            long pixels = height is { } h ? (long)(width ?? h) * h : long.MaxValue;
+            if (best is not null && pixels >= bestPixels) continue;
+            foreach (JsonElement candidate in urls.EnumerateArray().Take(8))
+            {
+                if (candidate.ValueKind != JsonValueKind.String || CdnUri(profile, candidate.GetString()) is not { } uri
+                    || uri == original || VideoExtension(uri) is not { } extension) continue;
+                best = new(BooruMediaRole.Sample, uri, extension, Width: width, Height: height);
+                bestPixels = pixels;
+                break;
+            }
+        }
+        return best;
+    }
+
+    private static string? VideoExtension(Uri? uri) => uri is null ? null : Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() switch
+    {
+        ".webm" => ".webm",
+        ".mp4" => ".mp4",
+        _ => null
+    };
+
+    private static int? Dimension(JsonElement element, string key) =>
+        element.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out int number) && number > 0 ? number : null;
 
     // A media section is an object; null counts as absent, anything else is malformed.
     private static bool Section(JsonElement element, string name, ref JsonElement section)

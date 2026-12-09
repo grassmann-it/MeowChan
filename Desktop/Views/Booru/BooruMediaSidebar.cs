@@ -373,12 +373,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _placeholder.Text = BooruText.PreviewPlaceholder(_previewDisplayState ?? row.Preview);
 
         string? extension = post.Original?.Extension?.TrimStart('.');
-        string? kind = extension?.ToLowerInvariant() switch
-        {
-            "gif" => Texts.T("media.tile.kind.gif"),
-            "mp4" or "webm" or "zip" => Texts.T("media.tile.kind.video"),
-            _ => null
-        };
+        string? kind = BooruText.PreviewKind(post);
         _kind.IsVisible = kind is not null;
         ((TextBlock)_kind.Child!).Text = kind;
         int? width = post.Original?.Width;
