@@ -6,13 +6,16 @@ using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Import;
@@ -20,6 +23,7 @@ using MeowChan.Interop.Links;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Taggers;
 using MeowChan.Persistence;
+using MeowChan.Rules;
 using MeowChan.Tags;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -527,7 +531,22 @@ public sealed class HelpDocumentationTests
         });
         string video = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
         Assert.Contains("ArchivePosts.SetValue(ArchiveAttachmentView.InlineVideoProperty, _inlineVideo);", video, StringComparison.Ordinal);
-        Assert.Contains("return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview, previewGif, sidebar);", video, StringComparison.Ordinal);
+        SyntaxNode inlineVideo = CSharpSource.Parse(video);
+        string release = inlineVideo.Method(nameof(ArchivePage.ReleaseInlineVideos)).ToString();
+        Assert.Contains("CloseQuotePreview();", release, StringComparison.Ordinal);
+        Assert.Contains("Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
+        Assert.Contains("Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
+        Assert.Contains("Task previewGif = _quotePreviewMedia?.WhenGifReleasedAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
+        Assert.Contains("Task sidebar = _sidebarVideo?.ReleaseAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
+        Assert.Contains("return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), hover, preview, previewGif, sidebar);", release, StringComparison.Ordinal);
+        string shutdown = inlineVideo.Method(nameof(ArchivePage.ReleaseInlineVideosForShutdown)).ToString();
+        Assert.Contains("Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;", shutdown, StringComparison.Ordinal);
+        Assert.Contains("Task preview = _quotePreviewMedia?.CloseForShutdownAsync() ?? Task.CompletedTask;", shutdown, StringComparison.Ordinal);
+        Assert.Contains("Task sidebar = _sidebarVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;", shutdown, StringComparison.Ordinal);
+        Assert.Contains("return Task.WhenAll(_inlineVideo.CloseForShutdownAsync(), hover, preview, sidebar);", shutdown, StringComparison.Ordinal);
+        string hoverRelease = CSharpSource.Parse(Read("Desktop/ReaderHoverEnlarge.cs")).Method("CloseAndJoinAsync").ToString();
+        Assert.Contains("Close();", hoverRelease, StringComparison.Ordinal);
+        Assert.Contains("return Task.WhenAll(_videoWork, _playbackRelease);", hoverRelease, StringComparison.Ordinal);
         Assert.Contains("return _sidebarVideo is { ActivationTask.IsCompleted: false } starting", video, StringComparison.Ordinal);
         Assert.Contains("? Task.WhenAll(starting.ReleaseAsync(), _inlineVideo.PauseAllAsync())", video, StringComparison.Ordinal);
         Assert.Contains(": _inlineVideo.PauseAllAsync();", video, StringComparison.Ordinal);
@@ -843,15 +862,95 @@ public sealed class HelpDocumentationTests
         Assert.Contains("you stay in the editor and see the reason", rules, StringComparison.Ordinal);
         Assert.Contains("Drafts stay on the overview when you switch pages", rules, StringComparison.Ordinal);
 
-        // Static source seams (no page is constructed): the Save button runs the return path and a refusal keeps the wizard open.
+        // The Save button runs the return path and a refusal keeps the wizard open.
         string page = Read("Desktop/Views/Rules/RulesPage.axaml.cs");
         Assert.Contains("OnSaveRule(object? sender, RoutedEventArgs e) => await SaveAndReturnToOverviewAsync()", page, StringComparison.Ordinal);
-        Assert.Contains("public bool CanSave => IsEditable && _draft.Dirty && !_draft.Stale;", page, StringComparison.Ordinal);
+        Assert.Contains("public bool CanSave => CanPersistRules && _draft.Dirty && !_draft.Stale;", page, StringComparison.Ordinal);
         string wizard = Read("Desktop/Views/Rules/RulesPage.Wizard.cs");
         Assert.Contains("if (!saved || _ended || !_wizard.IsOpen || _draft.Scope != scope) return saved;", wizard, StringComparison.Ordinal);
         Assert.Contains("_overviewStatus = (\"rules.overview.saved\", FormatScope(scope));", wizard, StringComparison.Ordinal);
         Assert.Contains("_wizardReturnScope = scope;", wizard, StringComparison.Ordinal);
         Assert.DoesNotContain("Save rule stays available while a field is invalid", Read(Help), StringComparison.Ordinal);
+
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            string profile = Path.Combine(temp.Path, "profile");
+            HelpTestConfig(temp.Path).SaveConfig(profile);
+            MediaRuleScope scope = MediaRuleScope.ForBoard("4chan", "g");
+            MediaRuleSet savedRules;
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+            {
+                MediaRuleStore store = new(profile, lease);
+                MediaRuleLoadResult initial = await store.LoadAsync();
+                savedRules = await store.SaveAsync([new MediaRule(scope, enabled: true,
+                    types: new MediaTypeSelection(MediaTypeSelectionMode.Selected, ["png"]))], initial.RuleSet.Revision);
+            }
+            string rulesFile = Path.Combine(profile, "media_rules.json");
+            byte[] savedBytes = await File.ReadAllBytesAsync(rulesFile);
+
+            TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+            await using DesktopSessionHost host = new(profile, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            host.AfterCatalogReadableForTests = token =>
+            {
+                entered.TrySetResult();
+                return release.Task.WaitAsync(token);
+            };
+            await using MainWindow window = new(host)
+            {
+                Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+            };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await entered.Task.WaitAsync(deadline);
+                await host.WaitForEarlyLocalReadsAsync().WaitAsync(deadline);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Equal(DesktopSessionState.Starting, host.State);
+                Assert.True(host.RulesReadable);
+
+                window.FindControl<Button>("RulesNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(MainWindow.WorkspacePage.Rules, window.SelectedPage);
+                RulesPage editor = Assert.IsType<RulesPage>(window.FindControl<ContentControl>("RulesPageHost")!.Content);
+                Assert.True(editor.IsEditable);
+                Assert.False(editor.CanPersistRules);
+                editor.EditScope(scope);
+                Assert.Equal(".png", editor.ExtensionsText);
+                editor.ExtensionsText = "webp";
+
+                Button review = editor.FindControl<Button>("RuleWizardNextButton")!;
+                Assert.True(review.IsEffectivelyVisible);
+                Assert.True(review.IsEffectivelyEnabled);
+                review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Button save = editor.FindControl<Button>("SaveRuleButton")!;
+                Assert.True(save.IsEffectivelyVisible);
+                Assert.False(save.IsEffectivelyEnabled);
+                Assert.False(editor.CanSave);
+                Assert.False(await editor.SaveAndReturnToOverviewAsync());
+                Assert.True(editor.IsWizardOpen);
+                Assert.Equal("webp", editor.ExtensionsText);
+                TextBlock status = editor.FindControl<TextBlock>("RuleStatusText")!;
+                Assert.True(status.IsEffectivelyVisible);
+                Assert.Equal(RulesPluginsEarlyCatalog.T("rules.early.saveWhenReady"), status.Text);
+                Assert.Equal(savedRules.Revision, host.TryGetConfirmedMediaRules()?.Revision);
+                Assert.Equal(savedBytes, await File.ReadAllBytesAsync(rulesFile));
+
+                release.TrySetResult();
+                await window.StartupTimingRestoreTask.WaitAsync(deadline);
+                Assert.Equal(DesktopSessionState.Ready, host.State);
+                Assert.True(editor.CanPersistRules);
+                Assert.True(editor.CanSave);
+                Assert.True(save.IsEffectivelyEnabled);
+                Assert.Equal("webp", editor.ExtensionsText);
+            }
+            finally { release.TrySetResult(); }
+        });
     }
 
     [Fact]
@@ -1463,10 +1562,61 @@ public sealed class HelpDocumentationTests
                 ShortcutGesture.Parse(id == "navigation.statistics" ? "Primary+9" : "Primary+Shift+7"), Assert.Single(saved.For(id)), platform));
         Assert.Equal(MainWindow.WorkspacePage.Sources, MainWindow.PageFor("navigation.plugins"));
         string shell = Read("Desktop/Shell/MainWindow.Fullscreen.cs");
-        Assert.Contains("_sourcesPage?.ActivateAsync(SourcesPluginsFilter.AllPlugins)", shell, StringComparison.Ordinal);
+        IfStatementSyntax pluginsRoute = Assert.Single(CSharpSource.Parse(shell).Method("OnShellKeyDown")
+            .DescendantNodes().OfType<IfStatementSyntax>(),
+            statement => statement.Condition.ToString() == "CommandBindings.Matches(e, \"navigation.plugins\")");
+        Assert.Contains("e.Handled = NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins);",
+            pluginsRoute.Statement.ToString(), StringComparison.Ordinal);
         Assert.Contains("ShowStatus(segment)", shell, StringComparison.Ordinal);
         Assert.Contains("CanExecuteShellPowerCommand(e)", shell, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SavedPluginsShortcutSelectsTheDocumentedAnyTypeFilter() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        ShortcutGesture shortcut = ShortcutGesture.Parse("Primary+6");
+        Config config = HelpTestConfig(temp.Path);
+        config.ShortcutBindings = new ShortcutBindingsSection().Set("navigation.plugins", [shortcut]);
+        config.SaveConfig(profile);
+
+        await using DesktopSessionHost host = new(profile, [],
+            updateSessionFactory: (path, settings) => new UpdateSession(path, settings, disableEnvironment: () => "1"));
+        await using MainWindow window = new(host)
+        {
+            Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+
+        window.FindControl<Button>("SourcesNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ContentControl sourcesHost = window.FindControl<ContentControl>("SourcesPageHost")!;
+        SourcesPage sources = Assert.IsType<SourcesPage>(sourcesHost.Content);
+        Assert.Equal(SourcesPluginsFilter.Sources, sources.PluginManagement.Filter);
+        window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+
+        KeyGesture resolved = shortcut.Resolve(ShortcutService.Current.Platform);
+        KeyEventArgs key = new()
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Source = window,
+            Key = resolved.Key, KeyModifiers = resolved.KeyModifiers, KeySymbol = shortcut.Symbol
+        };
+        window.RaiseEvent(key);
+
+        Assert.True(key.Handled);
+        Assert.Equal(MainWindow.WorkspacePage.Sources, window.SelectedPage);
+        Assert.True(sourcesHost.IsEffectivelyVisible);
+        Assert.Same(sources, sourcesHost.Content);
+        Assert.Equal(SourcesPluginsFilter.AllPlugins, sources.PluginManagement.Filter);
+        ComboBox category = sources.PluginManagement.FindControl<ComboBox>("PluginCategory")!;
+        Assert.Equal(BuiltInCatalog.English["plugins.list.type.All"], Assert.IsType<string>(category.SelectedItem));
+    });
 
     [Fact]
     public void BooruDisplayHelpMatchesTheSavedPresentationSwitchAndItsHideScopes()
@@ -2110,6 +2260,17 @@ public sealed class HelpDocumentationTests
         }
         if (document == Help) Assert.True(localLinks > 0, "Help's local navigation was not parsed.");
     }
+
+    private static Config HelpTestConfig(string root) => new()
+    {
+        DownloadPath = Path.Combine(root, "downloads"),
+        DownloadsPaused = true,
+        FirstRunSetupVersion = 1,
+        Language = "en",
+        SaveUrlsOnExit = false,
+        WorkspaceMode = "Advanced",
+        AutomaticUpdateChecks = false
+    };
 
     private static string[][] LimitRows() => TableRows("Storage and limits");
 
