@@ -21,7 +21,8 @@ public sealed partial class MediaPage
     {
         if (e.Handled || ShortcutService.IsCapturing || _lifetime.IsCancellationRequested || !_panelShown || _panel is not { } panel || _panelRow is not { } row
             || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
-        if (CommandBindings.Matches(e, "gallery.open"))
+        bool Matches(string id) => ShortcutService.Current.Matches(e, id, "media");
+        if (Matches("gallery.open"))
         {
             e.Handled = true;
             StartOpenPanelMedia();
@@ -29,31 +30,31 @@ public sealed partial class MediaPage
         }
         if (e.Key is Key.Enter or Key.Space or Key.Escape or Key.Tab) return false;
         MediaLibraryEntry entry = PanelEntry(row);
-        if (CommandBindings.Matches(e, "gallery.show-in-thread"))
+        if (Matches("gallery.show-in-thread"))
         {
             e.Handled = true;
             if (entry.PostId != null && ShowInThread is { } show) OpenActions.Start(() => show(entry), "media.panel.thread");
             return true;
         }
-        if (CommandBindings.Matches(e, "rules.edit-scope"))
+        if (Matches("rules.edit-scope"))
         {
             e.Handled = true;
             if (!IndexActionsBlocked && HasThreadRules(entry)) EditThreadRules?.Invoke(entry);
             return true;
         }
-        if (CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId))
+        if (Matches(PhotoSimilarityMenu.CommandId))
         {
             e.Handled = true;
             TryFindSimilarOnEntry(entry, several: false, explain: true);
             return true;
         }
-        if (CommandBindings.Matches(e, "media.queue.add"))
+        if (Matches("media.queue.add"))
         {
             e.Handled = true;
             OpenActions.Start(() => AddPanelEntryToQueueAsync(panel, row), "media.panel.queue");
             return true;
         }
-        if (CommandBindings.Matches(e, "media.tags.edit"))
+        if (Matches("media.tags.edit"))
         {
             e.Handled = true;
             OpenActions.Start(panel.EditTagsFromShortcutAsync, "media.panel.tags");
@@ -61,7 +62,7 @@ public sealed partial class MediaPage
         }
         foreach (string id in MediaShortcutCommands)
         {
-            if (!CommandBindings.Matches(e, id)) continue;
+            if (!Matches(id)) continue;
             e.Handled = true;
             if (id == "media.rating.edit") OpenActions.Start(panel.EditTagsFromShortcutAsync, "media.panel.tags");
             else OpenActions.Start(() => RunMediaCommandOnPanelAsync(id, panel, row), "media.panel.key");
@@ -85,7 +86,7 @@ public sealed partial class MediaPage
     private bool PanelOccurrenceIsCurrent(MediaLibraryTileRow row) =>
         CanRunPanel && !_panelObscured && _panelRow is { } shown && !PanelShowsAlternateVersion(shown)
         && SamePanelTagTarget(row.Entry, shown.Entry)
-        && SamePanelTagTarget(row.Entry, (_pendingPanelSelection ?? _panelWanted)?.Entry);
+        && SamePanelTagTarget(row.Entry, (PendingPanelSelection ?? _panelWanted)?.Entry);
 
     private Task OpenPanelTagsAsync(MediaLibraryTileRow row, Avalonia.Controls.Control anchor, CancellationToken token)
     {
@@ -131,6 +132,6 @@ public sealed partial class MediaPage
         int revision = panel.DecisionTargetRevision;
         return () => !_selectionBusy && row.Entry.Presence == MediaLibraryPresence.Present
             && SingleTagScopeIsCurrent(query, boundary) && ReferenceEquals(panel, _panel)
-            && revision == panel.DecisionTargetRevision && PanelOccurrenceIsCurrent(row);
+            && revision == panel.DecisionTargetRevision && !panel.IsShowingStalePicture && PanelOccurrenceIsCurrent(row);
     }
 }

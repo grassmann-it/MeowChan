@@ -659,8 +659,13 @@ internal sealed class MediaAlbumsDialog : Window
 
     private void FocusAlbums()
     {
-        if (_albums.IsEnabled && _albums.ItemCount > 0) _albums.Focus();
-        else if (_reload.IsVisible && _reload.IsEnabled) _reload.Focus();
+        if (_albums.IsEffectivelyEnabled && _albums.IsEffectivelyVisible && SelectedAlbum is { } album)
+        {
+            _albums.ScrollIntoView(album);
+            _albums.UpdateLayout();
+            if (_albums.ContainerFromItem(album)?.Focus(NavigationMethod.Tab) == true || _albums.Focus(NavigationMethod.Tab)) return;
+        }
+        if (_reload.IsVisible && _reload.IsEnabled) _reload.Focus();
         else if (_create.IsEnabled) _create.Focus();
         else if (_close.IsEnabled) _close.Focus();
     }
