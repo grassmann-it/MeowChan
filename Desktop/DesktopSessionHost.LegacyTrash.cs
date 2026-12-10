@@ -81,6 +81,14 @@ internal sealed partial class DesktopSessionHost
     private bool AllowsLegacyTrashOccurrence(MediaLibraryEntry occurrence) =>
         LegacyTrashSelection.IsAllowedByContentBoundary(occurrence, ReadLocalMediaBoundary());
 
+    internal bool AllowsLegacyTrashPreview(LegacyTrashEntry entry, CancellationToken token)
+    {
+        if (!LegacyTrashSelection.TryReadOwner(entry, out LegacyTrashOwner? owner)) return false;
+        MediaLibraryEntry occurrence = owner!.Occurrence;
+        return (occurrence.BooruPostId == null || occurrence.BooruIdentity != null)
+            && AllowsClearMediaDialogPreview(occurrence.Thread, token);
+    }
+
     internal Task<IReadOnlySet<string>> ReadVisibleTrashReservationDirectoriesAsync(string[] directories,
         CancellationToken token) => Task.Run<IReadOnlySet<string>>(() =>
     {

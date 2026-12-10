@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Storage;
 
 namespace MeowChan;
@@ -33,7 +34,8 @@ public partial class MainWindow
                     {
                         var moved = await _session.ParkLegacyTrashAsync(preview, token, key);
                         if (!_isClosing) RefreshTrashMediaViews([moved]);
-                    }), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory)));
+                    }), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory),
+                LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), _session.AllowsLegacyTrashPreview));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
             finally

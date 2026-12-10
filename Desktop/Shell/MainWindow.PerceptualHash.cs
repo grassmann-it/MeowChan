@@ -34,6 +34,7 @@ public partial class MainWindow
         Func<bool> AllowsSource);
 
     private SimilarPhotosWindow? _similarPhotosWindow;
+    private volatile bool _similarPhotosPreviewProtected;
     [SuppressMessage("Usage", "CA2213", Justification = "Non-owning reference to the active using scope in CompareSimilarMatchAsync; closed on boundary revocation and window close.")]
     private MediaComparisonDialog? _similarComparisonDialog;
 
@@ -143,7 +144,19 @@ public partial class MainWindow
         _similarPhotosWindow?.RefreshContentBoundary();
     }
 
-    private void RefreshSimilarPhotosPreviewPresentation() => _similarPhotosWindow?.RefreshPreviewPresentation();
+    private void RefreshSimilarPhotosLocalPreviewPrivacy()
+    {
+        bool active = LocalMediaPreviewPrivacy.IsActive(LocalPreviewArea.Media);
+        if (active == _similarPhotosPreviewProtected) return;
+        _similarPhotosPreviewProtected = active;
+        RefreshSimilarPhotosPreviewPresentation();
+    }
+
+    private void RefreshSimilarPhotosPreviewPresentation()
+    {
+        CloseSimilarComparisonDialog();
+        _similarPhotosWindow?.RefreshPreviewPresentation();
+    }
 
     private void CloseSimilarComparisonDialog()
     {
@@ -177,7 +190,8 @@ public partial class MainWindow
     private bool IsSimilarEntryAllowed(MediaLibraryEntry entry)
     {
         if (_isClosing) return false;
-        if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return true;
+        if (!SimilarPhotoPresentationPolicy.IsBooru(entry)) return true;
+        if (entry.BooruIdentity == null) return false;
         return entry.Kind == SavedMediaKind.Video ? _session.AllowsCurrentPhotoBooruOccurrence(entry) : _session.ReadLocalMediaBoundary().Allows(entry);
     }
 
@@ -197,7 +211,8 @@ public partial class MainWindow
 
         BooruPreviewTreatment? ReadTreatment(MediaLibraryEntry entry)
         {
-            if (!SimilarPhotoPresentationPolicy.IsBooru(entry)) return BooruPreviewTreatment.Show;
+            if (!SimilarPhotoPresentationPolicy.IsBooru(entry))
+                return _similarPhotosPreviewProtected ? BooruPreviewTreatment.Blur : BooruPreviewTreatment.Show;
             var (_, profile, catalog) = inputs.Value;
             if (entry.BooruIdentity is not { } identity || profile == null || catalog?.TryGetPost(identity) is not { } post
                 || post.LocalAssetId != entry.AssetId || BooruMediaProjection.DirectoryOf(post) != entry.Directory
@@ -205,7 +220,7 @@ public partial class MainWindow
 
             BooruPreviewTreatment treatment = post.Post.Rating == BooruPostClaimRating.General
                 ? BooruPreviewTreatment.Show : profile.Settings.SensitivePreviewTreatment;
-            return _session.LocalMediaContent.PreviewPrivacyEnabled && treatment == BooruPreviewTreatment.Show
+            return (_similarPhotosPreviewProtected || _session.LocalMediaContent.PreviewPrivacyEnabled) && treatment == BooruPreviewTreatment.Show
                 ? BooruPreviewTreatment.Blur : treatment;
         }
 
@@ -573,14 +588,25 @@ public partial class MainWindow
         if (_isClosing || token.IsCancellationRequested || _similarComparisonDialog != null)
             return;
 
-        bool Current() => !_isClosing
+        bool ContentIsCurrent() => !_isClosing
             && !token.IsCancellationRequested
             && _session.PhotoHashContentGeneration == expectedGeneration
             && source.AllowsSource()
             && IsSimilarEntryAllowed(match);
-        if (!Current()) return;
+        if (!ContentIsCurrent()) return;
 
         MediaLibraryEntry[] pair = BuildSimilarComparisonPair(source.DisplayEntry, match);
+        SimilarPhotoPresentationPolicy policy = CreateSimilarPresentationPolicy();
+        bool ClearPreviewsAllowed() => !_similarPhotosPreviewProtected && pair.All(entry => policy.ReadTreatment(entry) == BooruPreviewTreatment.Show
+            && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy.IsCurrent?.Invoke() == true));
+        bool Current() => ContentIsCurrent() && ClearPreviewsAllowed();
+        bool allowed = await Task.Run(ClearPreviewsAllowed, token);
+        if (!ContentIsCurrent() || _similarComparisonDialog != null) return;
+        if (!allowed)
+        {
+            _similarPhotosWindow?.ShowComparisonPreviewHidden();
+            return;
+        }
 
         async Task<IReadOnlyList<GalleryEntry>> ResolvePairAsync(CancellationToken dialogToken)
         {

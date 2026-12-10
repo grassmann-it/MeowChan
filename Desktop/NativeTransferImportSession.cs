@@ -72,6 +72,8 @@ internal sealed class NativeTransferImportSession : IAsyncDisposable
 
     internal Task<MediaConflictPage> ListMediaConflictsAsync(int offset, int limit, CancellationToken token)
         => _host.ListMediaConflictsAsync(offset, limit, token);
+    internal bool AllowsMediaConflictPreview(ResourceId resource, CancellationToken token)
+        => _host.AllowsClearMediaDialogPreview(resource, token);
     /// <summary>Rows the conflicts dialog loads per page, from the profile's dialog page limits.</summary>
     internal int MediaConflictsPageSize => _host.Config.GetDialogPageLimitOptions().Clamped().MediaConflictsPageSize;
     internal Task<MediaConflictActionOutcome> DecideMediaConflictAsync(string id, MediaConflictUserAction action,

@@ -46,6 +46,7 @@ internal sealed partial class LegacyTrashWindow
         Loading,
         Image,
         VideoPoster,
+        Hidden,
         Missing,
         Unavailable,
         VideoUnavailable
@@ -144,6 +145,7 @@ internal sealed partial class LegacyTrashWindow
     [SuppressMessage("Usage", "CA2213", Justification = "Leased from MediaTileThumbnails.Cache and released via MediaTileThumbnails.Release in ReleasePreviewBitmap.")]
     private Bitmap? _previewBitmap;
     private Task _previewTask = Task.CompletedTask;
+    private readonly List<Task> _previewReads = [];
     private PreviewKey? _previewKey;
     private long _previewRequest;
     private PreviewStatus _previewStatus = PreviewStatus.None;
@@ -228,6 +230,11 @@ internal sealed partial class LegacyTrashWindow
         _detailHeader.IsVisible = true;
         PreviewKey key = KeyFor(entry);
         if (key == _previewKey) return;
+        if (_busy)
+        {
+            ClearPreview();
+            return;
+        }
 
         CancelInFlightPreview();
         ReleasePreviewBitmap();
@@ -236,6 +243,11 @@ internal sealed partial class LegacyTrashWindow
         _previewKind = SavedMediaTypes.Classify(_previewFileName);
         _previewDuration = null;
         AutomationProperties.SetName(_previewHost, Texts.T("legacyTrash.preview", _previewFileName));
+        if (_actions.LocalPreview?.IsActive == true)
+        {
+            ShowHiddenPreview();
+            return;
+        }
         ShowPreviewPlaceholder(PreviewStatus.Loading, PlaceholderIconFor(_previewKind), Texts.T("legacyTrash.previewLoading"));
 
         long now = _previewClock.ElapsedMilliseconds;
@@ -249,6 +261,20 @@ internal sealed partial class LegacyTrashWindow
         timer.Stop();
         timer.Interval = TimeSpan.FromMilliseconds(_previewThrottle.Remaining(now));
         timer.Start();
+    }
+
+    private void RefreshPreviewPrivacy()
+    {
+        if (_closed) return;
+        ClearPreview();
+        ResumePreviewIfNeeded();
+    }
+
+    internal void RefreshBooruPreviewPrivacy()
+    {
+        if (Selected is { } entry && LegacyTrashSelection.TryReadOwner(entry, out LegacyTrashOwner? owner)
+            && owner != null && (owner.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(owner.Entry.Thread)))
+            RefreshPreviewPrivacy();
     }
 
     private DispatcherTimer CreatePreviewFollowTimer()
@@ -269,13 +295,15 @@ internal sealed partial class LegacyTrashWindow
     private void StartPreviewLoad(LegacyTrashEntry entry, PreviewKey key)
     {
         CancelInFlightPreview();
-        if (_closed || _disposed) return;
+        if (_closed || _disposed || _busy) return;
         long request = ++_previewRequest;
         string? posterCacheDirectory = _actions.PosterCacheDirectory;
         Func<Stream, string?, CancellationToken, Task<byte[]?>>? customVideoDecoder = VideoPosterDecoderForTests;
         _previewTask = OpenActions.StartObserved(
             () => LoadPreviewAsync(entry, key, request, posterCacheDirectory, customVideoDecoder),
             "legacy-trash.preview");
+        _previewReads.RemoveAll(static task => task.IsCompleted);
+        if (!_previewTask.IsCompleted) _previewReads.Add(_previewTask);
     }
 
     private async Task LoadPreviewAsync(
@@ -290,8 +318,24 @@ internal sealed partial class LegacyTrashWindow
         PreviewResult result = default;
         try
         {
-            result = await Task.Run(() =>
-                LoadPreviewCoreAsync(entry, posterCacheDirectory, customVideoDecoder, cts.Token), cts.Token);
+            result = await Task.Run(async () =>
+            {
+                bool Allowed() => _actions.AllowsPreview?.Invoke(entry, cts.Token) != false;
+                if (!Allowed()) return new PreviewResult(PreviewStatus.Hidden);
+                PreviewResult loaded = await LoadPreviewCoreAsync(entry, posterCacheDirectory, customVideoDecoder, cts.Token)
+                    .ConfigureAwait(false);
+                if (loaded.Bitmap is not { } bitmap) return loaded;
+                bool publish = false;
+                try
+                {
+                    publish = !cts.IsCancellationRequested && Allowed();
+                    return publish ? loaded : new PreviewResult(PreviewStatus.Hidden);
+                }
+                finally
+                {
+                    if (!publish) MediaTileThumbnails.Release(bitmap);
+                }
+            }, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -337,6 +381,9 @@ internal sealed partial class LegacyTrashWindow
         ReleasePreviewBitmap();
         switch (result.Status)
         {
+            case PreviewStatus.Hidden:
+                ShowHiddenPreview();
+                break;
             case PreviewStatus.Missing:
                 ShowPreviewPlaceholder(PreviewStatus.Missing, "x-circle", Texts.T("legacyTrash.previewMissing"));
                 break;
@@ -348,6 +395,9 @@ internal sealed partial class LegacyTrashWindow
                 break;
         }
     }
+
+    private void ShowHiddenPreview() =>
+        ShowPreviewPlaceholder(PreviewStatus.Hidden, PlaceholderIconFor(_previewKind), Texts.T("booru.previewPrivacy.hidden"));
 
     private void ShowPreviewPlaceholder(PreviewStatus status, string iconKey, string text)
     {
@@ -412,16 +462,11 @@ internal sealed partial class LegacyTrashWindow
 
     private async Task DrainPreviewReadAsync(CancellationToken token)
     {
-        bool hadPendingLoad = _previewStatus == PreviewStatus.Loading || !_previewTask.IsCompleted;
-        if (!hadPendingLoad) return;
         CancelInFlightPreview();
-        _previewKey = null;
-        Task running = _previewTask;
-        if (running.IsCompleted) return;
-        try { await running.WaitAsync(TimeSpan.FromMilliseconds(500), token); }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
-        catch (TimeoutException) { }
-        catch (Exception error) when (error is not OutOfMemoryException) { }
+        if (_previewStatus == PreviewStatus.Loading) _previewKey = null;
+        // A superseded request can still own a payload handle while its decoder unwinds.
+        await Task.WhenAll(_previewReads).WaitAsync(TimeSpan.FromSeconds(15), token);
+        _previewReads.Clear();
     }
 
     private void ResumePreviewIfNeeded()
@@ -786,99 +831,72 @@ internal sealed partial class LegacyTrashWindow
         if (!await VideoPosterCache.Admission.TryEnterAsync(token).ConfigureAwait(false))
             return new PreviewResult(PreviewStatus.VideoUnavailable);
 
-        Task<PreviewResult> operation = Task.Run(async () =>
+        // LoadPreviewCoreAsync already runs off the UI thread. Keep this request alive until
+        // the decoder has joined native teardown and released its verified input stream.
+        long durationMs = 0;
+        try
         {
-            long durationMs = 0;
+            using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
+            bounded.CancelAfter(TimeSpan.FromSeconds(12));
+            await VideoPosterCache.NativeDecodeGate.WaitAsync(bounded.Token).ConfigureAwait(false);
+            byte[]? png;
             try
             {
-                using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
-                bounded.CancelAfter(TimeSpan.FromSeconds(12));
-                await VideoPosterCache.NativeDecodeGate.WaitAsync(bounded.Token).ConfigureAwait(false);
-                byte[]? png;
-                try
-                {
-                    bounded.Token.ThrowIfCancellationRequested();
-                    if (MediaTileThumbnails.Cache.TryAcquire(posterKey) is { } warm)
-                        return new PreviewResult(PreviewStatus.VideoPoster, warm);
+                bounded.Token.ThrowIfCancellationRequested();
+                if (MediaTileThumbnails.Cache.TryAcquire(posterKey) is { } warm)
+                    return new PreviewResult(PreviewStatus.VideoPoster, warm);
 
 #pragma warning disable CA2000 // Ownership transfers to VideoPosterDecoder.DecodeAsync once it returns a Task; finally disposes otherwise.
-                    FileStream? video = OpenRegularPayload(payloadPath, out bool missing);
+                FileStream? video = OpenRegularPayload(payloadPath, out bool missing);
 #pragma warning restore CA2000
-                    if (video == null)
-                        return missing ? MissingOrUnavailable(entry, SavedMediaKind.Video) : new PreviewResult(PreviewStatus.VideoUnavailable);
+                if (video == null)
+                    return missing ? MissingOrUnavailable(entry, SavedMediaKind.Video) : new PreviewResult(PreviewStatus.VideoUnavailable);
 
-                    try
+                try
+                {
+                    if (!await VerifyPayloadStreamAsync(payloadPath, video, entry.Snapshot.Evidence, bounded.Token).ConfigureAwait(false))
+                        return new PreviewResult(PreviewStatus.VideoUnavailable);
+
+                    if (customVideoDecoder != null)
                     {
-                        if (!await VerifyPayloadStreamAsync(payloadPath, video, entry.Snapshot.Evidence, bounded.Token).ConfigureAwait(false))
-                            return new PreviewResult(PreviewStatus.VideoUnavailable);
-
-                        if (customVideoDecoder != null)
-                        {
-                            png = await customVideoDecoder(video, entry.Snapshot.Original.Name, bounded.Token).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            Task<byte[]> decoding = VideoPosterDecoder.DecodeAsync(video, entry.Snapshot.Original.Name,
-                                diagnostics: null, bounded.Token,
-                                durationObserved: length => Interlocked.Exchange(ref durationMs, length));
-                            video = null;
-                            png = await decoding.ConfigureAwait(false);
-                        }
+                        png = await customVideoDecoder(video, entry.Snapshot.Original.Name, bounded.Token).ConfigureAwait(false);
                     }
-                    finally
+                    else
                     {
-                        if (video != null) await video.DisposeAsync().ConfigureAwait(false);
+                        Task<byte[]> decoding = VideoPosterDecoder.DecodeAsync(video, entry.Snapshot.Original.Name,
+                            diagnostics: null, bounded.Token,
+                            durationObserved: length => Interlocked.Exchange(ref durationMs, length));
+                        video = null;
+                        png = await decoding.ConfigureAwait(false);
                     }
                 }
                 finally
                 {
-                    VideoPosterCache.NativeDecodeGate.Release();
+                    if (video != null) await video.DisposeAsync().ConfigureAwait(false);
                 }
-
-                if (png == null || !VideoPosterCache.Valid(png))
-                    return new PreviewResult(PreviewStatus.VideoUnavailable);
-
-                Bitmap? bitmap = await DecodeAndCachePosterPngAsync(png, assetId, posterKey, bounded.Token).ConfigureAwait(false);
-                if (bitmap == null) return new PreviewResult(PreviewStatus.VideoUnavailable);
-                long observed = Interlocked.Read(ref durationMs);
-                return new PreviewResult(PreviewStatus.VideoPoster, bitmap, observed > 0 ? TimeSpan.FromMilliseconds(observed) : null);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception error) when (error is not OutOfMemoryException)
-            {
-                Log.Debug(error, "Could not decode local video poster for legacy trash preview.");
-                return new PreviewResult(PreviewStatus.VideoUnavailable);
             }
             finally
             {
-                VideoPosterCache.Admission.Exit();
+                VideoPosterCache.NativeDecodeGate.Release();
             }
-        }, CancellationToken.None);
 
-        try
-        {
-            return await operation.WaitAsync(TimeSpan.FromSeconds(14), token).ConfigureAwait(false);
+            if (png == null || !VideoPosterCache.Valid(png))
+                return new PreviewResult(PreviewStatus.VideoUnavailable);
+
+            Bitmap? bitmap = await DecodeAndCachePosterPngAsync(png, assetId, posterKey, bounded.Token).ConfigureAwait(false);
+            if (bitmap == null) return new PreviewResult(PreviewStatus.VideoUnavailable);
+            long observed = Interlocked.Read(ref durationMs);
+            return new PreviewResult(PreviewStatus.VideoPoster, bitmap, observed > 0 ? TimeSpan.FromMilliseconds(observed) : null);
         }
-        catch (TimeoutException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            _ = operation.ContinueWith(static task =>
-            {
-                if (task.IsCompletedSuccessfully && task.Result.Bitmap is { } late) MediaTileThumbnails.Release(late);
-                else _ = task.Exception;
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            return new PreviewResult(PreviewStatus.VideoUnavailable);
-        }
-        catch (OperationCanceledException)
-        {
-            _ = operation.ContinueWith(static task =>
-            {
-                if (task.IsCompletedSuccessfully && task.Result.Bitmap is { } late) MediaTileThumbnails.Release(late);
-                else _ = task.Exception;
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             throw;
         }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Debug(error, "Could not decode local video poster for legacy trash preview.");
+            return new PreviewResult(PreviewStatus.VideoUnavailable);
+        }
+        finally { VideoPosterCache.Admission.Exit(); }
     }
 }

@@ -117,6 +117,111 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         };
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaConflictPreviewReadsOnlyWhenPrivacyAllowsClearPixels(bool booru) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using LocalPreviewScope privacy = new();
+        privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = !booru, LocalMediaPreviewPrivacyArchive = true });
+        int reads = 0;
+        bool allowBooru = false;
+        ResourceId resource = booru ? BooruMediaIdentity.Thread("100") : new("4chan", "g", "100");
+        MediaConflictRow row = new("conflict", resource, new string('a', 64), new string('b', 64), 100, 200, MediaConflictUserStatus.Open)
+        {
+            ReadPreviews = _ =>
+            {
+                reads++;
+                return Task.FromResult<(MediaConflictPreview?, MediaConflictPreview?)>((null, null));
+            }
+        };
+        MediaConflictsDialog dialog = new((_, _, _) => Task.FromResult(new MediaConflictPage(1, [row])),
+            (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied), localPreview: privacy.For(LocalPreviewArea.Archive),
+            allowsBooruPreview: (_, _) => Volatile.Read(ref allowBooru));
+        dialog.Show();
+        try
+        {
+            TextBlock active = Find<TextBlock>(dialog, "MediaConflictActivePlaceholder");
+            TextBlock candidate = Find<TextBlock>(dialog, "MediaConflictCandidatePlaceholder");
+            await BooruTestSupport.WaitAsync(() => active.Text == Texts.T("booru.previewPrivacy.hidden"), "conflict preview hidden");
+            Assert.Equal(active.Text, candidate.Text);
+            Assert.Equal(0, reads);
+
+            if (booru)
+            {
+                Volatile.Write(ref allowBooru, true);
+                dialog.RefreshBooruPreviewPrivacy();
+            }
+            else privacy.ToggleSession(LocalPreviewArea.Archive);
+            await BooruTestSupport.WaitAsync(() => reads == 1, "conflict preview allowed to read");
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaConflictMutationWaitsForSupersededPreviewToFinish(bool reclaim) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken firstRead = default;
+        bool firstFinished = false;
+        int mutations = 0;
+        MediaConflictRow first = new("first", new("4chan", "g", "100"), new string('a', 64), new string('b', 64),
+            100, 200, MediaConflictUserStatus.Open)
+        {
+            ReadPreviews = async token =>
+            {
+                firstRead = token;
+                await release.Task;
+                firstFinished = true;
+                return (null, null);
+            }
+        };
+        MediaConflictRow second = first with { Id = "second", ReadPreviews = null };
+        MediaConflictsDialog dialog = new((_, _, _) => Task.FromResult(new MediaConflictPage(2, [first, second])),
+            (_, action, _) =>
+            {
+                Assert.Equal(MediaConflictUserAction.Promote, action);
+                Assert.True(firstFinished);
+                mutations++;
+                return Task.FromResult(MediaConflictActionOutcome.Applied);
+            }, _ => Task.FromResult(new MediaReclaimSummary(1, 200)), _ =>
+            {
+                Assert.True(firstFinished);
+                mutations++;
+                return Task.FromResult(new MediaReclaimSummary(1, 200));
+            });
+        dialog.Show();
+        try
+        {
+            await BooruTestSupport.WaitAsync(() => firstRead.CanBeCanceled, "first conflict preview started");
+            Control row = dialog.RowsForTests.Children[0];
+            Assert.True(row.Focus(NavigationMethod.Tab));
+            row.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            Assert.True(firstRead.IsCancellationRequested);
+            Button ActionButton() => reclaim ? Find<Button>(dialog, "MediaConflictsReclaim")
+                : dialog.RowsForTests.Children[1].GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MediaConflictPromote");
+
+            object? initialText = ActionButton().Content;
+            Click(ActionButton());
+            await BooruTestSupport.WaitAsync(() => !Equals(initialText, ActionButton().Content), "conflict action confirmation shown");
+            Click(ActionButton());
+            Assert.Equal(0, mutations);
+            Assert.False(Find<Button>(dialog, "MediaConflictsClose").IsEnabled);
+            release.TrySetResult();
+            await BooruTestSupport.WaitAsync(() => mutations == 1 && Find<Button>(dialog, "MediaConflictsClose").IsEnabled,
+                "conflict action after preview teardown");
+        }
+        finally
+        {
+            release.TrySetResult();
+            dialog.Close();
+        }
+    });
+
     [Fact]
     public void MediaConflictsDialogGatesActionsWhileBusyRoutesFailuresToErrorStripAndShowsEmptyState() => BooruComponentDispatcher.Run(() =>
     {

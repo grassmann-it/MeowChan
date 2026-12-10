@@ -47,13 +47,16 @@ internal sealed class NativeTransferImportDialog : Window
     private bool _closed, _pickerPending, _readPending, _applyPending;
     private string? _fileName;
     private Task? _cleanupTask;
+    private readonly LocalPreviewPolicy? _localPreview;
+    private MediaConflictsDialog? _conflictsDialog;
 
     internal NativeTransferImportDialog(NativeTransferImportSession session, Func<Task<string?>> chooseFile,
-        Func<string, string>? label = null)
+        Func<string, string>? label = null, LocalPreviewPolicy? localPreview = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _chooseFile = chooseFile ?? throw new ArgumentNullException(nameof(chooseFile));
         _label = label ?? (key => Texts.T(key));
+        _localPreview = localPreview;
         _display = session.Current;
         Name = "NativeTransferImportDialog";
         // Modals plan MD2: a modal form step (M, no maximize: the content is a short summary); the title stands in the title bar only.
@@ -392,12 +395,20 @@ internal sealed class NativeTransferImportDialog : Window
     // Conflicts are archive state, not import state: the list is available whenever the dialog is open.
     private async Task OnOpenConflictsAsync()
     {
-        if (_closed) return;
+        if (_closed || _conflictsDialog != null) return;
         MediaConflictsDialog dialog = new(_session.ListMediaConflictsAsync, _session.DecideMediaConflictAsync,
-            _session.PreviewMediaReclaimAsync, _session.ReclaimMediaAsync, _session.MediaConflictsPageSize);
-        if (ConflictsShowForTests is { } show) await show(dialog);
-        else await dialog.ShowDialog(this);
+            _session.PreviewMediaReclaimAsync, _session.ReclaimMediaAsync, _session.MediaConflictsPageSize,
+            _localPreview, _session.AllowsMediaConflictPreview);
+        _conflictsDialog = dialog;
+        try
+        {
+            if (ConflictsShowForTests is { } show) await show(dialog);
+            else await dialog.ShowDialog(this);
+        }
+        finally { _conflictsDialog = null; }
     }
+
+    internal void RefreshBooruConflictPreview() => _conflictsDialog?.RefreshBooruPreviewPrivacy();
 
     private async Task OnRecheckAsync()
     {

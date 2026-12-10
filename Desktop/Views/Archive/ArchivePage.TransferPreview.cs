@@ -99,7 +99,7 @@ public partial class ArchivePage
                 finally { foreach (IStorageFile file in files) file.Dispose(); }
             });
             dialog = TransferImportDialogFactoryForTests?.Invoke(session, chooseFile)
-                ?? new NativeTransferImportDialog(session, chooseFile);
+                ?? new NativeTransferImportDialog(session, chooseFile, localPreview: _archiveLocalPreview);
             dialog.ImportCompleted += OnTransferImportCompleted;
             _transferImportDialog = dialog;
             _transferPreviewOpening = false;
@@ -143,6 +143,8 @@ public partial class ArchivePage
             }
         }
     }
+
+    internal void RefreshBooruConflictPreview() => _transferImportDialog?.RefreshBooruConflictPreview();
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
         Justification = "The dialog disposes its session through TerminateAsync. The finally block disposes any session that was not transferred.")]

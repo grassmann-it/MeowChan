@@ -1130,6 +1130,43 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         Assert.Single(Assert.Single(ByName<ListBox>(window, "SimilarPhotosRows").GetVisualDescendants().OfType<BooruPreviewPresentation>())
             .GetVisualDescendants().OfType<Image>());
 
+    [Fact]
+    public void LocalPrivacyBlursSimilarPhotoRowsAndStageAndPreventsClearComparison() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            MediaPage media = await ImportAndShowPhotoAsync(host, shell);
+            MediaLibraryEntry match = Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem).Entry;
+            MediaLibraryEntry source = ChanPhoto("source", "source.jpg", "1", "1");
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(shell, source, _ => Task.FromResult(new PhotoHashSearchResult(
+                PhotoHashSearchStatus.Ready, host.PhotoHashContentGeneration, [new PhotoHashMatch(match, 1, 1)], 1, 1)));
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => window.DisplayedRowCount == 1, "similar photo result displayed");
+                ByName<ListBox>(window, "SimilarPhotosRows").SelectedIndex = 0;
+                var stage = ByName<Control>(window, "SimilarPhotosStage");
+                BooruPreviewPresentation stagePreview = Assert.Single(stage.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+                await BooruTestSupport.WaitAsync(() => window.DecodedPreviewCount == 1 && stagePreview.Treatment == BooruPreviewTreatment.Blur,
+                    "local privacy applied to the row and selected stage");
+                Assert.Equal(BooruPreviewTreatment.Blur, window.RowPreviewTreatmentForTests(0));
+                Assert.False(stagePreview.IsPictureExposed);
+                Assert.NotNull(ShellPhotoPreview(window).Source);
+
+                ByName<Button>(window, "SimilarPhotoCompare").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => ByName<TextBlock>(window, "SimilarPhotosActionStatus").Text
+                    == Texts.T("booru.previewPrivacy.hidden"), "clear comparison withheld while privacy is active");
+                Assert.Empty(window.OwnedWindows.OfType<MediaComparisonDialog>());
+
+                shell.LocalMediaPreviewPrivacy.ToggleSession(LocalPreviewArea.Media);
+                await BooruTestSupport.WaitAsync(() => window.DecodedPreviewCount == 1 && stagePreview.Treatment == BooruPreviewTreatment.Show
+                    && window.RowPreviewTreatmentForTests(0) == BooruPreviewTreatment.Show, "live privacy change refreshes both surfaces");
+            }
+            finally { window.Close(); }
+        }, configure: config =>
+        {
+            config.LocalMediaPreviewPrivacyEnabled = true;
+            config.LocalMediaPreviewPrivacyMedia = true;
+        });
+
     private static void WithShellBooruPhoto(
         Func<DesktopSessionHost, MainWindow, DiskPhotoFixture, Action<bool>, Task> test) =>
         HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>

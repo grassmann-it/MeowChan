@@ -13,6 +13,8 @@ public partial class MainWindow
     private void InitializeLocalMediaPreviewPrivacy()
     {
         LocalMediaPreviewPrivacy.Apply(_config);
+        RefreshSimilarPhotosLocalPreviewPrivacy();
+        LocalMediaPreviewPrivacy.Changed += RefreshSimilarPhotosLocalPreviewPrivacy;
         LocalMediaPreviewPrivacy.TrackInput(this);
         Closed += OnLocalMediaPreviewPrivacyClosed;
     }
@@ -22,6 +24,7 @@ public partial class MainWindow
     private void DisposeLocalMediaPreviewPrivacy()
     {
         Closed -= OnLocalMediaPreviewPrivacyClosed;
+        LocalMediaPreviewPrivacy.Changed -= RefreshSimilarPhotosLocalPreviewPrivacy;
         _inspectorPrivacyRoot?.Dispose();
         _inspectorPrivacyRoot = null;
         LocalMediaPreviewPrivacy.Dispose();
