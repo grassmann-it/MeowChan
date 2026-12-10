@@ -257,17 +257,57 @@ public sealed class ToolbarLayoutTests : IDisposable
     // ---- The dialog's rows ----
 
     [Fact]
-    public void TheDialogOffersOnlyMovableActionsAndStartsFromTheEffectivePlacement()
+    public void TheDialogOffersOnlyMovableActionsAndStartsFromTheEffectivePlacement() => BooruComponentDispatcher.Run(() =>
     {
-        // No controls needed: the rows come from (id, control) pairs, so a pair per policy row is enough for the filter itself.
-        string[] ids = ["reader.toolbar.fullscreen", "reader.toolbar.find", "reader.toolbar.thread-info", "reader.toolbar.find", "not.a.row"];
-        IEnumerable<(string, Avalonia.Controls.Control)> pairs = ids.Select(id => (id, (Avalonia.Controls.Control)null!));
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string find = "reader.toolbar.find", info = "reader.toolbar.thread-info";
+        Button findButton = new() { Content = "Find in thread" };
+        Button infoButton = new() { Content = "Thread info" };
+        ActionToolBar.SetGroup(infoButton, 2);
+        (string Id, Control Control)[] actions =
+        [
+            ("reader.toolbar.fullscreen", new Button()), (find, findButton), (info, infoButton),
+            (find, new Button()), ("not.a.row", new Button())
+        ];
+        IReadOnlyList<ToolbarCustomizeRow> defaults = ToolbarCustomizer.Rows(WorkView.Simple, actions, ToolbarLayoutSet.Empty);
+        Assert.False(Assert.Single(defaults, row => row.Id == info).OnBar);
         ToolbarLayoutSet set = ToolbarLayoutSet.Empty.With("ReaderToolbar", Layout(items:
-        [new ToolbarItemChoice("reader.toolbar.thread-info", ToolbarPlacement.Bar, true)]));
-        Assert.Equal(["reader.toolbar.find"], ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Take(2), ToolbarLayoutSet.Empty));
-        Assert.Equal(["reader.toolbar.find", "reader.toolbar.thread-info"],
-            ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Where(p => p.Item1 != "reader.toolbar.fullscreen"), set));
-    }
+        [new(find, ToolbarPlacement.Menu, false), new(info, ToolbarPlacement.Bar, true, ToolbarItemLabel.Icon)]));
+        IReadOnlyList<ToolbarCustomizeRow> rows = ToolbarCustomizer.Rows(WorkView.Simple, actions, set, control => ReferenceEquals(control, infoButton));
+        Assert.Collection(rows,
+            row =>
+            {
+                Assert.Equal(find, row.Id);
+                Assert.Equal("Find in thread", row.Label);
+                Assert.True(row.DefaultOnBar);
+                Assert.False(row.OnBar);
+                Assert.False(row.Pinned);
+            },
+            row =>
+            {
+                Assert.Equal(info, row.Id);
+                Assert.Equal("Thread info", row.Label);
+                Assert.False(row.DefaultOnBar);
+                Assert.True(row.OnBar);
+                Assert.True(row.Pinned);
+                Assert.Equal(2, row.Group);
+                Assert.True(row.SupportsLabel);
+                Assert.Equal(ToolbarItemLabel.Icon, row.LabelPreference);
+            });
+
+        ToolbarCustomizeDialog dialog = new("Reader", rows, [find, info], ToolbarLabels.Text, labelsOffered: true, pinsOffered: true);
+        try
+        {
+            dialog.Show();
+            ContextGestures.Settle(dialog);
+            Grid[] offered = dialog.GetVisualDescendants().OfType<Grid>()
+                .Where(row => row.IsEffectivelyVisible && row.Name?.StartsWith("ToolbarCustomizeRow_", StringComparison.Ordinal) == true).ToArray();
+            Assert.Equal(["ToolbarCustomizeRow_" + find, "ToolbarCustomizeRow_" + info], offered.Select(row => row.Name));
+            Assert.False(offered[0].Children.OfType<CheckBox>().First().IsChecked);
+            Assert.True(offered[1].Children.OfType<CheckBox>().First().IsChecked);
+        }
+        finally { dialog.Close(); }
+    });
 
     [Fact]
     public void ARowMovesWithAltOrThePrimaryKeyAndNotWithAPlainArrow()
@@ -364,12 +404,18 @@ public sealed class ToolbarLayoutTests : IDisposable
 
             ToolbarCustomization.Save = _ => Task.FromException(new IOException("profile write failed"));
             await Assert.ThrowsAsync<IOException>(() => ToolbarCustomization.SetLayout("ReaderToolbar", ToolbarLayout.Default));
+            Assert.True(ToolbarCustomization.Current.For("ReaderToolbar").IsDefault);
             Assert.False(ToolbarLayoutSet.Parse(profile.ToolbarLayouts).For("ReaderToolbar").IsDefault);
-            ToolbarCustomization.Save = text => { profile.ToolbarLayouts = text; return Task.CompletedTask; };
+            string[] remainingKeys = bars.Where(bar => bar.Key != "ReaderToolbar").Select(bar => bar.Key).Order().ToArray();
+            Assert.Equal(remainingKeys, ToolbarCustomization.Current.BarKeys.Order());
+            List<string> writes = [];
+            ToolbarCustomization.Save = text => { writes.Add(text); profile.ToolbarLayouts = text; return Task.CompletedTask; };
             await ToolbarCustomization.SetLayout("ReaderToolbar", ToolbarLayout.Default);
+            Assert.Equal(ToolbarCustomization.Current.Format(), Assert.Single(writes));
             ToolbarCustomization.Load(profile.Clone().ToolbarLayouts);
             Assert.True(ToolbarCustomization.Current.For("ReaderToolbar").IsDefault);
-            Assert.Equal(7, ToolbarCustomization.Current.BarKeys.Count());
+            Assert.Equal(remainingKeys, ToolbarCustomization.Current.BarKeys.Order());
+            foreach (string key in remainingKeys) Assert.True(set.For(key).SameAs(ToolbarCustomization.Current.For(key)));
         }
         finally
         {
@@ -405,7 +451,8 @@ public sealed class ToolbarLayoutTests : IDisposable
         Window window = new() { Width = 800, Height = 240, Content = bar };
         try
         {
-            ToolbarCustomization.Save = _ => Task.CompletedTask;
+            string? persisted = null;
+            ToolbarCustomization.Save = text => { persisted = text; return Task.CompletedTask; };
             ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With(barKey, Layout(ToolbarLabels.Icons, items:
             [new ToolbarItemChoice(pinId, ToolbarPlacement.Bar, true), new ToolbarItemChoice(menuId, ToolbarPlacement.Menu, false)])).Format());
             WorkViewPresenter.ApplyToolBar(bar, WorkView.Advanced);
@@ -421,23 +468,30 @@ public sealed class ToolbarLayoutTests : IDisposable
                 Assert.True(bar.More!.IsVisible);
             }
 
-            Assert.True(bar.More!.Focus(NavigationMethod.Tab));
+            var more = bar.More!;
+            Assert.True(more.Focus(NavigationMethod.Tab));
             ContextMenu menu = Assert.IsType<ContextMenu>(bar.ContextMenu);
-            menu.Open(bar);
-            Dispatcher.UIThread.RunJobs();
+            ContextGestures.MenuKey(more);
             Assert.True(menu.IsOpen);
+            Assert.Contains(menu.Items.OfType<MenuItem>(), item => item.Name == "ToolbarCustomizeShowLabels" && item.IsEffectivelyVisible);
             menu.Close();
-            Dispatcher.UIThread.RunJobs();
-            Assert.Same(bar.More, window.FocusManager!.GetFocusedElement());
+            ContextGestures.Settle(window);
+            Assert.Same(more, window.FocusManager!.GetFocusedElement());
 
-            menu.Open(bar);
+            ContextGestures.MenuKey(more);
             MenuItem showLabels = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "ToolbarCustomizeShowLabels");
-            showLabels.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Texts.T("toolbar.customize.showLabels"), showLabels.Header);
+            ContextGestures.ClickMenuItem(showLabels, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(showLabels)));
+            ContextGestures.Settle(window);
             ToolbarLayout changed = ToolbarCustomization.Current.For(barKey);
             Assert.Equal(ToolbarLabels.Text, changed.Labels);
             Assert.True(changed.Choice(pinId)!.Pinned);
             Assert.Equal(ToolbarPlacement.Menu, changed.Choice(menuId)!.Placement);
+            Assert.Equal(ToolbarCustomization.Current.Format(), persisted);
+            Assert.Same(more, window.FocusManager!.GetFocusedElement());
+            ContextGestures.MenuKey(more);
+            Assert.True(menu.IsOpen);
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => item.Name == "ToolbarCustomizeShowLabels");
         }
         finally
         {
@@ -620,14 +674,18 @@ public sealed class ToolbarLayoutTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             StackPanel titleActions = page.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "MediaHeaderActions");
-            string[] Visible() => titleActions.Children.Where(control => control.IsEffectivelyVisible).Select(control => control.Name!).ToArray();
-            Assert.Equal(new[] { "MediaCollections", "MediaToolbarEnd" }, Visible());
+            StackPanel end = titleActions.Children.OfType<StackPanel>().Single(panel => panel.Name == "MediaToolbarEnd");
+            IEnumerable<Button> InlineActions() => titleActions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible);
+            Button inlineCollections = Assert.Single(InlineActions());
+            Assert.Equal("MediaCollections", inlineCollections.Name);
             Assert.DoesNotContain(collections, page.HeaderMoreIds);
             Assert.Equal(new[] { sizes, refresh }, page.HeaderMoreIds.Where(id => id == refresh || id == sizes));
             Assert.DoesNotContain(retiredRatings, page.HeaderMoreIds);
             Assert.IsType<ContextMenu>(page.ToolbarRow.ContextMenu);
 
-            var more = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
+            Button more = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
+            AssertHeader();
+            Assert.True(inlineCollections.TranslatePoint(default, window)!.Value.X < end.TranslatePoint(default, window)!.Value.X);
             var menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
             menu.ShowAt(more);
             Assert.True(menu.IsOpen);
@@ -638,9 +696,23 @@ public sealed class ToolbarLayoutTests : IDisposable
             ToolbarCustomization.Load(null);
             page.ApplyToolbarLayouts();
             window.UpdateLayout();
-            Assert.Equal(new[] { "MediaMore" }, Visible());
+            Assert.False(inlineCollections.IsEffectivelyVisible);
+            Assert.Empty(InlineActions());
+            AssertHeader();
             Assert.Contains(collections, page.HeaderMoreIds);
             Assert.Equal(new[] { refresh, sizes }, page.HeaderMoreIds.Where(id => id == refresh || id == sizes));
+            menu.ShowAt(more);
+            Assert.True(menu.IsOpen);
+            Assert.Contains(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaCollectionsOverflow");
+            Assert.Equal(new[] { "MediaRefresh", "MediaFormatsAndSizes" }, menu.Items.OfType<MenuItem>()
+                .Where(item => item.Name is "MediaFormatsAndSizes" or "MediaRefresh").Select(item => item.Name));
+            menu.Hide();
+
+            void AssertHeader()
+            {
+                Assert.True(end.IsEffectivelyVisible && more.IsEffectivelyVisible);
+                Assert.True(end.TranslatePoint(default, window)!.Value.X + end.Bounds.Width <= more.TranslatePoint(default, window)!.Value.X);
+            }
         }
         finally
         {
@@ -687,29 +759,74 @@ public sealed class ToolbarLayoutTests : IDisposable
     }
 
     [Fact]
-    public void IconsOnlyHidesTheTextBesideTheIconOnTheBarAndNeverUnderMore()
+    public void IconsOnlyHidesTheTextBesideTheIconOnTheBarAndNeverUnderMore() => BooruComponentDispatcher.Run(() =>
     {
-        string styles = Read("Desktop/WorkspaceStyles.axaml");
-        Assert.Contains("Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock", styles);
-        Assert.Contains("Button).bar-icons-only:not(:in-overflow) controls|IconLabel > TextBlock", styles);
-        string presenter = Read("Desktop/WorkViews/ToolbarBarPresenter.cs");
-        Assert.Contains("button.Content is IconLabel", presenter);
-        Assert.Contains("button.Content is string && button.ContentTemplate != null && IconButtons.KeyOf(button) != null", presenter);
-        BooruComponentDispatcher.Run(() =>
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string barKey = "WorkspaceListActions";
+        const string copyId = "downloads.toolbar.copy-urls", findId = "reader.toolbar.find";
+        const string copyText = "Copy result URLs", findText = "Find in thread";
+        string previous = ToolbarCustomization.Current.Format();
+        Button copy = new() { Content = new IconLabel(CommandBindings.ButtonIcon("copy", 16, byKey: true), new TextBlock { Text = copyText }) };
+        Button find = new() { Content = findText };
+        CommandBindings.EnsureIconBeforeText(find, "search");
+        Button plain = new() { Content = "Text action" };
+        WorkViewElement.SetId(copy, copyId);
+        WorkViewElement.SetId(find, findId);
+        ActionToolBar bar = new() { Name = barKey, Items = { copy, find, plain } };
+        Window window = new() { Content = bar, Width = 1000, Height = 240 };
+        try
         {
-            using IDisposable platform = BooruReviewTestPlatform.Enter();
-            const string text = "Copy result URLs";
-            Button button = new() { Content = new IconLabel(new Border(), new TextBlock { Text = text }) };
-            Assert.True(ToolbarBarPresenter.UpdateIconOnlyName(button, true));
+            window.Show();
+            Apply(Layout(ToolbarLabels.Icons, items: [new(copyId, ToolbarPlacement.Bar, false), new(findId, ToolbarPlacement.Bar, false)]));
+            Assert.Contains(copy, bar.DirectHost!.Children);
+            Assert.Contains(find, bar.DirectHost.Children);
+            Assert.False(bar.More!.IsVisible);
+            AssertFace(copy, copyText, labelVisible: false);
+            AssertFace(find, findText, labelVisible: false);
+            Assert.Contains(plain.GetVisualDescendants().OfType<TextBlock>(), label => label.IsEffectivelyVisible && label.Text == "Text action");
+
+            Apply(Layout(ToolbarLabels.Icons, items: [new(copyId, ToolbarPlacement.Menu, false), new(findId, ToolbarPlacement.Menu, false)]));
+            Assert.True(bar.IsInOverflow(copy));
+            Assert.True(bar.IsInOverflow(find));
+            ContextGestures.Click(bar.More!);
+            Assert.True(bar.More!.IsChecked);
+            AssertFace(copy, copyText, labelVisible: true);
+            AssertFace(find, findText, labelVisible: true);
+            ContextGestures.Click(bar.More);
+
+            AutomationProperties.SetName(copy, copyText);
+            ToolTip.SetTip(copy, copyText);
+            Apply(Layout(ToolbarLabels.Text, items: [new(copyId, ToolbarPlacement.Bar, false), new(findId, ToolbarPlacement.Bar, false)]));
+            Assert.Contains(copy, bar.DirectHost.Children);
+            AssertFace(copy, copyText, labelVisible: true);
+            Assert.True(Face(find).Label.IsEffectivelyVisible);
+            Assert.False(bar.More.IsVisible);
+
+            void Apply(ToolbarLayout layout)
+            {
+                ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With(barKey, layout).Format());
+                WorkViewPresenter.ApplyToolBar(bar, WorkView.Advanced);
+                ContextGestures.Settle(window);
+            }
+        }
+        finally
+        {
+            window.Close();
+            ToolbarCustomization.Load(previous);
+        }
+
+        static IconLabel Face(Button button) => Assert.Single(button.GetVisualDescendants().OfType<IconLabel>());
+
+        static void AssertFace(Button button, string text, bool labelVisible)
+        {
+            IconLabel face = Face(button);
+            Assert.True(face.Icon.IsEffectivelyVisible);
+            Assert.Equal(labelVisible, face.Label.IsEffectivelyVisible);
+            Assert.Equal(text, face.Label.Text);
             Assert.Equal(text, AutomationProperties.GetName(button));
             Assert.Equal(text, ToolTip.GetTip(button));
-            AutomationProperties.SetName(button, text);
-            ToolTip.SetTip(button, text);
-            ToolbarBarPresenter.UpdateIconOnlyName(button, false);
-            Assert.Equal(text, AutomationProperties.GetName(button));
-            Assert.Equal(text, ToolTip.GetTip(button));
-        });
-    }
+        }
+    });
     // ---- Astra review (Misc, wave 2) ----
 
     [Fact]
