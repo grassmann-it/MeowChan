@@ -260,10 +260,11 @@ internal static partial class DialogFrameChecks
             await CollectionsAtMinimumAsync(shown, () => VerifyFrameAsync(shown, "media tags minimum", "collections-media-tags-min"));
 
             media.Input.Text = "bad\tname";
-            media.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => !media.Session.Busy && media.Status.Text == Texts.T("tags.error.invalidName"));
             await VerifyErrorStripAsync(media, "media tags invalid name", Texts.T("tags.error.invalidName"));
             Require(media.Input.Text == "bad\tname", "media tags: refused draft was not kept.");
+            Require(!media.AddButton.IsEnabled && media.Surface.Empty.Text == Texts.T("tags.dialog.noMatchOnly", "bad\tname"),
+                "media tags: the invalid draft still offers an Add action or its Enter hint.");
             Capture(media, "collections-media-tags-error");
             await CollectionsAtMinimumAsync(shown, () => VerifyErrorStripAsync(shown, "media tags invalid name minimum", Texts.T("tags.error.invalidName")));
 

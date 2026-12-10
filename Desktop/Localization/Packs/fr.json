@@ -4545,6 +4545,7 @@
     "tags.dialog.summaryFiltered": "Étiquettes correspondantes de ce fichier : {0}",
     "tags.dialog.empty": "Aucune étiquette personnelle pour l’instant. Saisissez un nom ci-dessus et appuyez sur Entrée pour en créer une.",
     "tags.dialog.noMatch": "Aucune étiquette personnelle ne contient « {0} ». Entrée l’ajoute comme nouvelle étiquette.",
+    "tags.dialog.noMatchOnly": "Aucune étiquette personnelle ne contient « {0} ».",
     "tags.dialog.added": "« {0} » ajoutée.",
     "tags.dialog.removed": "« {0} » retirée.",
     "tags.dialog.addedMany": "« {0} » ajoutée à {1} occurrences.",

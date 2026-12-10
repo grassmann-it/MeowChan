@@ -90,6 +90,10 @@
         <ScrollViewer MaxHeight="96"><TextBlock x:Name="PluginPageError" TextWrapping="Wrap" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
       </controls:WorkspaceBanner>
     </StackPanel>
+    <controls:WorkspaceEmptyState x:Name="PluginServicesError" Grid.Row="2" IsVisible="False">
+      <TextBlock Classes="workspace-empty-text workspace-error" AutomationProperties.LiveSetting="Assertive" />
+      <Button x:Name="PluginRetryServices" Click="OnRetryServicesClick" />
+    </controls:WorkspaceEmptyState>
     <Grid x:Name="PluginSplit" Grid.Row="2" Margin="{StaticResource Workspace.Inset.Top8}" ColumnSpacing="{StaticResource Workspace.Space.Card}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="360" />

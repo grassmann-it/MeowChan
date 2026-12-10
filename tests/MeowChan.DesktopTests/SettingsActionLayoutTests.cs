@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -12,6 +14,44 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class SettingsActionLayoutTests
 {
+    [Fact]
+    public void WorkViewTableGainsTheAvailableHeightAndKeepsItsOwnScrollbar() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+        Window window = new() { Width = 1280, Height = 600, Content = editor };
+        try
+        {
+            window.Show();
+            editor.SelectCategory("settings.workviews");
+            ContextGestures.Settle(window);
+            DataGrid table = Assert.Single(editor.GetVisualDescendants().OfType<DataGrid>(),
+                grid => grid.Name == "WorkViewOverviewTable");
+            ScrollViewer scroll = editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
+            double smallTableHeight = table.Bounds.Height;
+            double smallViewport = scroll.Viewport.Height;
+            Assert.True(smallTableHeight > 0);
+
+            window.Height = 850;
+            window.PlatformImpl!.Resize(new Size(1280, 850), WindowResizeReason.User);
+            ContextGestures.Settle(window);
+            double growth = scroll.Viewport.Height - smallViewport;
+            Assert.True(growth > 200);
+            Assert.InRange(table.Bounds.Height - smallTableHeight, growth - 1, growth + 1);
+            Assert.Equal(ScrollBarVisibility.Disabled, scroll.VerticalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Auto, table.VerticalScrollBarVisibility);
+            Assert.InRange(scroll.Extent.Height - scroll.Viewport.Height, -1, 1);
+
+            editor.SelectCategory("settings.interface");
+            ContextGestures.Settle(window);
+            Assert.False(table.IsEffectivelyVisible);
+            Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+            Assert.True(scroll.Viewport.Height > 0);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(800)]
     [InlineData(1280)]

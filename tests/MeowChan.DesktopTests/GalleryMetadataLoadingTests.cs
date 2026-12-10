@@ -228,8 +228,11 @@ public sealed class GalleryMetadataLoadingTests
                 window.UpdateLayout();
                 Assert.Contains(Texts.T("tags.unavailable"), VisibleText(sidebar.Details));
                 AssertNoLoading(sidebar.Details);
-                Assert.Equal(priorDetails, sidebar.Details.Bounds);
-                Assert.Equal(priorFrame, sidebar.Frame.Bounds);
+                ScrollViewer slot = Find<ScrollViewer>(sidebar, "ReaderMediaSidebarMetadataSlot");
+                Assert.InRange(slot.Extent.Height - slot.Viewport.Height, -1, 1);
+                Assert.Equal(priorDetails.Bottom, sidebar.Details.Bounds.Bottom, 1);
+                Assert.Equal(priorDetails.Height + priorFrame.Height,
+                    sidebar.Details.Bounds.Height + sidebar.Frame.Bounds.Height, 1);
                 Assert.Equal(priorHeader, sidebar.HeaderRow.Bounds);
             }
             finally

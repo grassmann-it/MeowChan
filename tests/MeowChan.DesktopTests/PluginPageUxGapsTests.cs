@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Plugins;
@@ -26,6 +27,45 @@ public sealed class PluginPageUxGapsTests
 {
     private const string PluginId = "fixture.ux.gaps";
 
+    [Theory]
+    [InlineData(760)]
+    [InlineData(1380)]
+    public void MissingServicesCenterTheRetryAndRestoreTheSplitWhenServicesReturn(int width) => OnUiAsync(async () =>
+    {
+        using TempDirectory temp = new();
+        PluginProfileStore store = new(temp.Path);
+        using PluginsPage page = new();
+        Window window = Show(page, width);
+        try
+        {
+            await page.ActivateMergedAsync(SourcesPluginsFilter.AllPlugins);
+            Layout(window);
+            WorkspaceEmptyState state = page.FindControl<WorkspaceEmptyState>("PluginServicesError")!;
+            Grid split = page.FindControl<Grid>("PluginSplit")!;
+            Button retry = Assert.IsType<Button>(state.Action);
+            Assert.False(split.IsEffectivelyVisible);
+            Assert.False(page.FindControl<Control>("PluginErrorBanner")!.IsEffectivelyVisible);
+            Assert.True(state.IsEffectivelyVisible && retry.IsFocused);
+            Assert.Equal(Texts.T("plugins.unavailable"), state.Sentence!.Text);
+            Assert.Equal(Texts.T("detail.infoRetry"), retry.Content);
+            Point center = state.TranslatePoint(new Point(state.Bounds.Width / 2, state.Bounds.Height / 2), page)!.Value;
+            Assert.InRange(center.X, page.Bounds.Width / 2 - 1, page.Bounds.Width / 2 + 1);
+
+            int attempts = 0;
+            page.GetManagementServices = () => ++attempts == 1 ? null : CreatePassiveServices(store, temp.Path);
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(retry.IsFocused && state.IsEffectivelyVisible);
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => page.HasPluginInventory, "the restored plugin inventory");
+            Layout(window);
+            Assert.Equal(2, attempts);
+            Assert.True(split.IsEffectivelyVisible);
+            Assert.False(state.IsEffectivelyVisible);
+            Control focus = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+            Assert.True(focus.IsEffectivelyVisible && page.IsVisualAncestorOf(focus));
+        }
+        finally { window.Close(); }
+    });
     [Fact]
     public void StatusCardUsesTruthfulBuildFactsAndOriginsForActiveOlderDisabledAndMarketplaceBuilds() => OnUi(() =>
     {

@@ -4545,6 +4545,7 @@
     "tags.dialog.summaryFiltered": "Etiquetas coincidentes en este archivo: {0}",
     "tags.dialog.empty": "Aún no hay etiquetas propias. Escriba un nombre arriba y pulse Intro para crear una.",
     "tags.dialog.noMatch": "Ninguna etiqueta propia contiene «{0}». Intro la añade como etiqueta nueva.",
+    "tags.dialog.noMatchOnly": "Ninguna etiqueta propia contiene «{0}».",
     "tags.dialog.added": "Se añadió «{0}».",
     "tags.dialog.removed": "Se quitó «{0}».",
     "tags.dialog.addedMany": "Se añadió «{0}» a {1} apariciones.",

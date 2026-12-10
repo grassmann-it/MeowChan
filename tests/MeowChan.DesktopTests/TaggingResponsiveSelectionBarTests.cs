@@ -23,6 +23,23 @@ namespace MeowChan.DesktopTests;
 [Collection("Gallery viewer construction")]
 public sealed class TaggingResponsiveSelectionBarTests
 {
+    [Fact]
+    public void ReturningToOneSelectionRemovesTheCombinedTaggingAccent() => WithConfiguredPage((page, window, _, _) =>
+    {
+        page.ShownList.Selection.Select(0);
+        page.ShownList.Selection.Select(1);
+        Settle(window);
+        Assert.Equal(2, page.SelectedCount);
+        Assert.Contains("primary", page.SelectionTagButton.Classes);
+
+        page.ShownList.Selection.Deselect(1);
+        Settle(window);
+        Assert.Equal(1, page.SelectedCount);
+        Assert.True(page.SelectionTagButton.IsEffectivelyEnabled && page.SelectionTagButton.IsEffectivelyVisible);
+        Assert.Equal(CommandLabel("media.tags.edit"), Assert.IsAssignableFrom<IconLabel>(page.SelectionTagButton.Content).Text);
+        Assert.DoesNotContain("primary", page.SelectionTagButton.Classes);
+    });
+
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
@@ -50,11 +67,12 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.Null(page.SelectionMenuModel());
         Assert.True(page.StartButton.Classes.Contains("primary"));
 
-        // Single selection: tagging leads, suggestions and similarity live in the selection/row menus rather than directly on the bar.
+        // Single selection: editing is secondary and suggestions and similarity live in the selection/row menus.
         page.ShownList.Selection.Select(0);
         Assert.True(page.SelectionBar.IsVisible);
         Assert.False(page.StartButton.Classes.Contains("primary"));
-        Assert.True(page.SelectionTagButton.Classes.Contains("primary"));
+        Assert.Contains("bar-button", page.SelectionTagButton.Classes);
+        Assert.DoesNotContain("primary", page.SelectionTagButton.Classes);
         Assert.False(page.SelectionDoneButton.Classes.Contains("primary"));
         Assert.False(page.SelectionStampButton.IsVisible);
         Assert.Equal(CommandLabel("media.tags.edit"), Assert.IsAssignableFrom<IconLabel>(page.SelectionTagButton.Content).Text);

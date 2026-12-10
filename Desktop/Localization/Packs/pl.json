@@ -5475,6 +5475,7 @@
     "tags.dialog.summaryFiltered": "Pasujące tagi tego pliku: {0}",
     "tags.dialog.empty": "Brak jeszcze własnych tagów. Wpisz nazwę powyżej i naciśnij Enter, aby utworzyć tag.",
     "tags.dialog.noMatch": "Żaden własny tag nie zawiera „{0}”. Enter doda go jako nowy tag.",
+    "tags.dialog.noMatchOnly": "Żaden własny tag nie zawiera „{0}”.",
     "tags.dialog.added": "Dodano „{0}”.",
     "tags.dialog.removed": "Usunięto „{0}”.",
     "tags.dialog.addedMany": "Dodano „{0}” do {1} wystąpień.",

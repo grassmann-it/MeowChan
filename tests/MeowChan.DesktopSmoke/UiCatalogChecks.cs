@@ -143,14 +143,17 @@ internal static partial class UiCatalogChecks
     }
 
     /// <summary>Standard-size image of the window and, when asked, the narrow one (the page may relayout and is re-entered after each resize).</summary>
-    internal static async Task PageAsync(MainWindow window, string key, string note = "", bool narrow = true, Func<Task>? reenter = null)
+    internal static async Task PageAsync(MainWindow window, string key, string note = "", bool narrow = true, Func<Task>? reenter = null,
+        Action<bool>? verify = null)
     {
         await Settle(window, 250);
+        verify?.Invoke(false);
         UiCatalog.Record(window, key, Standard, note);
         if (!narrow) return;
         await WorkViewCaptures.ResizeAsync(window, Math.Max(NarrowWidth, Math.Ceiling(window.MinWidth)), Math.Max(NarrowHeight, Math.Ceiling(window.MinHeight)));
         if (reenter != null) await reenter();
         await Settle(window, 450);
+        verify?.Invoke(true);
         UiCatalog.Record(window, key, Narrow, note);
         await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
         if (reenter != null) await reenter();
@@ -202,14 +205,18 @@ internal static partial class UiCatalogChecks
     }
 
     /// <summary>Opens a context menu the keyboard way (no pointer position), renders it as its own surface and closes it again.</summary>
-    internal static async Task MenuAsync(MainWindow window, Control origin, string key, string note = "")
+    internal static async Task MenuAsync(MainWindow window, Control origin, string key, string note = "", Action<ContextMenu>? verify = null)
     {
         origin.RaiseEvent(new ContextRequestedEventArgs());
         ContextMenu? menu = null;
         await UntilAsync(() => (menu = origin.ContextMenu) is { IsOpen: true } && menu.Bounds.Width > 0 && menu.Bounds.Height > 0, key + ": the menu did not open", 6);
         await Settle(window, 200);
-        UiCatalog.RecordSurface(menu!, key, "context menu", note);
-        menu!.Close();
+        try
+        {
+            verify?.Invoke(menu!);
+            UiCatalog.RecordSurface(menu!, key, "context menu", note);
+        }
+        finally { menu!.Close(); }
         await Settle(window, 120);
     }
 

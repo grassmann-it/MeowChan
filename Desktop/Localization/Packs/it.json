@@ -5433,6 +5433,7 @@
     "tags.dialog.summaryFiltered": "Tag corrispondenti su questo file: {0}",
     "tags.dialog.empty": "Ancora nessun tag personale. Digita un nome qui sopra e premi Invio per crearne uno.",
     "tags.dialog.noMatch": "Nessun tag personale contiene «{0}». Invio lo aggiunge come nuovo tag.",
+    "tags.dialog.noMatchOnly": "Nessun tag personale contiene «{0}».",
     "tags.dialog.added": "Aggiunto «{0}».",
     "tags.dialog.removed": "Rimosso «{0}».",
     "tags.dialog.addedMany": "Aggiunto «{0}» a {1} occorrenze.",

@@ -42,6 +42,7 @@ public partial class MainWindow
     private void InitializePluginPage()
     {
         _pluginsPage = _sourcesPage!.PluginManagement;
+        _pluginsPage.GetManagementServices = CreatePluginManagementServices;
         _pluginsPage.AttachSplitStore(ReadSplitPreference, SaveSplitPreferenceAsync);
         _pluginsPage.GetEditorOptions = () => new PluginEditorOptions(_config.PluginEditorExecutable, _config.PluginEditorArguments);
         _pluginsPage.SaveEditorOptionsAsync = options => _session.SaveViewPreferencesAsync(config =>

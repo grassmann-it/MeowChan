@@ -85,6 +85,7 @@ public partial class PluginsPage : UserControl, IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly IDisposable _keyContext;
     internal Func<PluginEditorOptions>? GetEditorOptions { get; set; }
+    internal Func<PluginManagementServices?>? GetManagementServices { get; set; }
     internal Func<PluginEditorOptions, Task>? SaveEditorOptionsAsync { get; set; }
     internal Action<string>? OpenSourceWatches { get; set; }
     internal event EventHandler? BusyChanged;
@@ -247,9 +248,11 @@ public partial class PluginsPage : UserControl, IDisposable
     /// </summary>
     internal void FocusListOrFilter()
     {
+        Button retry = C<Button>("PluginRetryServices");
+        if (retry.IsEffectivelyVisible && retry.Focus()) return;
         if (SourceContent != null && Filter == SourcesPluginsFilter.Sources && FocusSourceCard?.Invoke() == true) return;
         if (PluginList.IsEffectivelyEnabled && PluginList.FocusCursor()) return;
-        if (!C<ComboBox>("PluginCategory").Focus() && !C<TextBox>("PluginListSearch").Focus())
+        if (!C<ComboBox>("PluginCategory").Focus() && !C<TextBox>("PluginListSearch").Focus() && !C<Button>("PluginsMoreButton").Focus())
             C<Button>("PluginCancel").Focus();
     }
     private void FitStatusRow()
@@ -288,6 +291,9 @@ public partial class PluginsPage : UserControl, IDisposable
     }
     private void Localize()
     {
+        Button retry = C<Button>("PluginRetryServices");
+        retry.Content = Texts.T("detail.infoRetry");
+        CommandBindings.EnsureIconBeforeText(retry, "refresh-cw");
         string pageName = Texts.T("nav.sources");
         C<PageHeader>("PluginsPageHeader").PageName = pageName;
         AutomationProperties.SetName(this, pageName);
@@ -611,6 +617,7 @@ public partial class PluginsPage : UserControl, IDisposable
             _sourcePluginPaneVisible = showingSourcePlugin;
             SourcePluginPaneChanged?.Invoke(this, EventArgs.Empty);
         }
+        RenderError();
     }
     private void OnPageSizeChanged(object? sender, SizeChangedEventArgs e)
     {
@@ -685,6 +692,17 @@ public partial class PluginsPage : UserControl, IDisposable
         if (Filter == SourcesPluginsFilter.Sources) SourceOverviewRequested?.Invoke(this, EventArgs.Empty);
     }
     private async void OnRefreshClick(object? sender, RoutedEventArgs e) => await RefreshAsync();
+    private async void OnRetryServicesClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended || _services != null) return;
+        if (GetManagementServices?.Invoke() is { } services)
+        {
+            bool restoreFocus = C<Button>("PluginRetryServices").IsFocused;
+            Attach(services);
+            if (restoreFocus) FocusListOrFilter();
+        }
+        await RefreshAsync();
+    }
     private async void OnFolderClick(object? sender, RoutedEventArgs e)
     { try { if (_services != null) await ExternalLauncher.OpenAsync(_services.PluginDirectory); } catch (Exception error) { if (!_ended) ErrorFailure("plugins.error.folder", error); } }
     private void OnWatchesClick(object? sender, RoutedEventArgs e)
@@ -739,6 +757,14 @@ public partial class PluginsPage : UserControl, IDisposable
     private void RenderError()
     {
         string? text = _errorState?.Render();
+        // The Sources filter can still show sources registered independently of the plugin inventory.
+        bool servicesUnavailable = _services == null && _errorState?.Key == "plugins.unavailable"
+            && (SourceContent == null || Filter != SourcesPluginsFilter.Sources);
+        var state = C<WorkspaceEmptyState>("PluginServicesError");
+        if (servicesUnavailable) state.Show(text!, C<Button>("PluginRetryServices"));
+        state.IsVisible = servicesUnavailable;
+        C<Grid>("PluginSplit").IsVisible = !servicesUnavailable;
+        if (servicesUnavailable) text = null;
         TextBlock summary = C<TextBlock>("PluginPageError");
         summary.Text = text;
         string? detail = _errorState?.Detail;

@@ -334,9 +334,9 @@ public sealed partial class TaggingPage
         if (_selectionStampOffered) UpdateSelectionStampAction(context);
         _selectionMenuAllowed = allowed || HasLocalPreviewSessionItem;
 
-        // One primary goal per state: walkthrough leads without selection, tagging leads when rows are selected.
+        // The walkthrough leads without selection, and combined tagging leads for multiple entries.
         _start.Classes.Set("primary", _emptyKind == TaggingEmptyKind.None && !hasSelection);
-        _selTag.Classes.Set("primary", hasSelection && _selTag.IsEnabled);
+        _selTag.Classes.Set("primary", count > 1 && _selTag.IsEnabled);
         _selDone.Classes.Set("primary", false);
         _selStamp.Classes.Set("primary", false);
 

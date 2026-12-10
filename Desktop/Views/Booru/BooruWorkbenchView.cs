@@ -1139,7 +1139,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _statusText.Text += Environment.NewLine + summary;
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
-        _retry.Content = Texts.T(view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
+        bool restoredSearch = view.Status == BooruSearchStatus.Idle && view.NeedsLoad;
+        _retry.Content = Texts.T(restoredSearch ? "booru.ui.search" : view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
+        string retryIcon = restoredSearch ? "search" : CardMenuIcons.Retry;
+        if (IconButtons.KeyOf(_retry) != retryIcon) CommandBindings.ShowIconBeforeText(_retry, retryIcon);
         // Searching again before the restart fails the same way, so the repair route replaces retry.
         _retry.IsVisible = view.CanRetry && !repairShown;
         _retry.IsEnabled = !paused;
