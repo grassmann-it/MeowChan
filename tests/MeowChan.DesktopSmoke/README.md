@@ -1,5 +1,15 @@
 # Desktop smoke harness
 
+Run `scripts/ci-local-gate.sh` from a clean checkout to verify HEAD with the
+restore and build commands from [the desktop workflow's `validate` job](../../.github/workflows/dotnet-desktop.yml)
+for the local OS and architecture. Use Bash (Git Bash on Windows), Python 3, the
+SDK pinned in `global.json`, and Git history containing the pinned 1.0.2 revision.
+The gate builds DesktopSmoke with the repository's analyzers, verifies the
+desktop and smoke plugin payloads, and checks `--list-scenarios` without opening a
+window. It also builds the 1.0.2 replay projects. It stops at the first failure
+with a nonzero exit code. The HEAD SHA, plugin reports, and scenario registry
+are written to `artifacts/build-evidence/`.
+
 Linux GUI checks run in a private Xvfb display, Openbox window manager and DBus
 session. Install `xvfb`, `xauth`, `openbox`, `x11-utils`, `dbus-daemon` and
 `libdbus-1-3` on Ubuntu. A missing tool fails the run without starting a process;
