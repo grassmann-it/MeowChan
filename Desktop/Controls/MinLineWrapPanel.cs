@@ -22,7 +22,18 @@ internal class MinLineWrapPanel : Panel
     public static readonly StyledProperty<double> MinLineHeightProperty =
         AvaloniaProperty.Register<MinLineWrapPanel, double>(nameof(MinLineHeight));
 
-    static MinLineWrapPanel() => AffectsMeasure<MinLineWrapPanel>(ItemSpacingProperty, LineSpacingProperty, MinLineHeightProperty);
+    /// <summary>Whether an item expands to absorb unused width on its line after wrapping is determined.</summary>
+    public static readonly AttachedProperty<bool> FillProperty =
+        AvaloniaProperty.RegisterAttached<MinLineWrapPanel, Control, bool>("Fill");
+
+    public static bool GetFill(Control control) => control.GetValue(FillProperty);
+    public static void SetFill(Control control, bool value) => control.SetValue(FillProperty, value);
+
+    static MinLineWrapPanel()
+    {
+        AffectsMeasure<MinLineWrapPanel>(ItemSpacingProperty, LineSpacingProperty, MinLineHeightProperty);
+        FillProperty.Changed.AddClassHandler<Control>((item, _) => (item.Parent as MinLineWrapPanel)?.InvalidateMeasure());
+    }
 
     /// <summary>Places a pair on opposite edges when they share one line.</summary>
     public bool AlignPairToEdges { get; set; }
@@ -72,17 +83,71 @@ internal class MinLineWrapPanel : Panel
 
     private readonly List<Control> _shown = new();
     private readonly List<Size> _sizes = new();
+    private readonly List<bool> _fills = new();
+    private bool _hasFill;
 
     private void CollectShown()
     {
         _shown.Clear();
         _sizes.Clear();
+        _fills.Clear();
+        _hasFill = false;
         foreach (Control child in Children)
         {
             if (!child.IsVisible) continue;
             _shown.Add(child);
             _sizes.Add(child.DesiredSize);
+            bool fill = GetFill(child);
+            _fills.Add(fill);
+            _hasFill |= fill;
         }
+    }
+
+    private double[] FillLineWidths(Line line, double rowWidth)
+    {
+        int count = line.Last - line.First + 1;
+        double[] widths = new double[count];
+        int fillCount = 0;
+        for (int k = 0; k < count; k++)
+        {
+            int idx = line.First + k;
+            widths[k] = _sizes[idx].Width;
+            if (_fills[idx]) fillCount++;
+        }
+        double extra = double.IsFinite(rowWidth) ? Math.Max(0, rowWidth - line.Width) : 0;
+        if (fillCount == 0 || extra <= 0.01) return widths;
+
+        bool[] capped = new bool[count];
+        int open = fillCount;
+        while (open > 0 && extra > 0.01)
+        {
+            double share = extra / open;
+            double consumed = 0;
+            int nextOpen = 0;
+            for (int k = 0; k < count; k++)
+            {
+                int idx = line.First + k;
+                if (!_fills[idx] || capped[k]) continue;
+                double max = _shown[idx].MaxWidth;
+                double room = double.IsFinite(max) ? Math.Max(0, max - widths[k]) : double.PositiveInfinity;
+                if (room <= share)
+                {
+                    widths[k] += room;
+                    consumed += room;
+                    capped[k] = true;
+                }
+                else
+                {
+                    widths[k] += share;
+                    consumed += share;
+                    nextOpen++;
+                }
+            }
+            if (consumed <= 0.01) break;
+            extra -= consumed;
+            open = nextOpen;
+        }
+        return widths;
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -94,38 +159,96 @@ internal class MinLineWrapPanel : Panel
             second.Measure(item);
             double remaining = item.Width - ItemSpacing - second.DesiredSize.Width;
             first.Measure(remaining >= first.MinWidth ? item.WithWidth(remaining) : item);
+            CollectShown();
         }
         else
         {
-            foreach (Control child in Children) child.Measure(item);
+            _shown.Clear();
+            _sizes.Clear();
+            _fills.Clear();
+            _hasFill = false;
+            foreach (Control child in Children)
+            {
+                if (!child.IsVisible)
+                {
+                    child.Measure(item);
+                    continue;
+                }
+                bool fill = GetFill(child);
+                _shown.Add(child);
+                _fills.Add(fill);
+                _hasFill |= fill;
+                if (fill)
+                {
+                    double minWidth = double.IsFinite(child.MinWidth) && child.MinWidth > 0 ? child.MinWidth : 0;
+                    double baseMeasureWidth = minWidth > 0
+                        ? (double.IsFinite(availableSize.Width) ? Math.Min(availableSize.Width, minWidth) : minWidth)
+                        : availableSize.Width;
+                    child.Measure(new Size(baseMeasureWidth, double.PositiveInfinity));
+                    double baseWidth = minWidth > 0 ? baseMeasureWidth : child.DesiredSize.Width;
+                    _sizes.Add(new Size(baseWidth, child.DesiredSize.Height));
+                }
+                else
+                {
+                    child.Measure(item);
+                    _sizes.Add(child.DesiredSize);
+                }
+            }
         }
-        CollectShown();
         List<Line> lines = Lines(_sizes, LineWidth(availableSize.Width), ItemSpacing, MinLineHeight);
         double width = 0, height = 0;
         for (int i = 0; i < lines.Count; i++)
         {
-            width = Math.Max(width, lines[i].Width);
-            height += lines[i].Height + (i > 0 ? LineSpacing : 0);
+            Line line = lines[i];
+            double lineWidth = line.Width;
+            double lineHeight = line.Height;
+            if (_hasFill && double.IsFinite(availableSize.Width) && availableSize.Width > lineWidth)
+            {
+                double[] widths = FillLineWidths(line, availableSize.Width);
+                double expandedWidth = 0;
+                for (int j = line.First; j <= line.Last; j++)
+                {
+                    double itemWidth = widths[j - line.First];
+                    if (j > line.First) expandedWidth += ItemSpacing;
+                    expandedWidth += itemWidth;
+                    if (_fills[j] && Math.Abs(itemWidth - _sizes[j].Width) > 0.01)
+                    {
+                        _shown[j].Measure(new Size(itemWidth, double.PositiveInfinity));
+                        lineHeight = Math.Max(lineHeight, _shown[j].DesiredSize.Height);
+                    }
+                }
+                lineWidth = expandedWidth;
+            }
+            width = Math.Max(width, lineWidth);
+            height += lineHeight + (i > 0 ? LineSpacing : 0);
         }
         return new Size(width, height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        CollectShown();
+        if (!_hasFill) CollectShown();
         double y = 0;
         foreach (Line line in Lines(_sizes, LineWidth(finalSize.Width), ItemSpacing, MinLineHeight))
         {
+            double[]? fillWidths = _hasFill ? FillLineWidths(line, finalSize.Width) : null;
+            double lineHeight = line.Height;
+            if (fillWidths != null)
+            {
+                for (int i = line.First; i <= line.Last; i++)
+                    if (_fills[i]) lineHeight = Math.Max(lineHeight, _shown[i].DesiredSize.Height);
+            }
             double x = 0;
             for (int i = line.First; i <= line.Last; i++)
             {
                 if (AlignPairToEdges && _shown.Count == 2 && line.First == 0 && i == 1)
                     x = finalSize.Width - _sizes[i].Width;
-                double itemWidth = Math.Min(_sizes[i].Width, Math.Max(0, finalSize.Width - x));
-                _shown[i].Arrange(new Rect(x, y, itemWidth, line.Height));
-                x += _sizes[i].Width + ItemSpacing;
+                double planned = fillWidths != null ? fillWidths[i - line.First] : _sizes[i].Width;
+                double itemWidth = Math.Min(planned, Math.Max(0, finalSize.Width - x));
+                _shown[i].Arrange(new Rect(x, y, itemWidth, lineHeight));
+                x += itemWidth + ItemSpacing;
             }
-            y += line.Height + LineSpacing;
+            y += lineHeight + LineSpacing;
         }
         return finalSize;
     }

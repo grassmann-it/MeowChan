@@ -8716,6 +8716,8 @@
     "emptyState.details.watcherDescription": "Vyberte sledování, jehož podrobnosti chcete zobrazit.",
     "emptyState.booru.searchTitle": "Hledat v Booru",
     "emptyState.booru.emptyTitle": "Žádné výsledky",
+    "emptyState.booru.restoredTitle": "Hledání ještě není načteno",
+    "emptyState.booru.restoredDescription": "Spusťte hledání, aby se načetly výsledky pro tuto obnovenou kartu.",
     "emptyState.tagging.title": "Fronta štítkování je prázdná",
     "emptyState.tagging.reviewedTitle": "Fronta je zkontrolována",
     "emptyState.tagging.groupTitle": "Skupina je prázdná",

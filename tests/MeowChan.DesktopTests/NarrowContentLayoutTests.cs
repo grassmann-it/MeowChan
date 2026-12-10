@@ -96,6 +96,38 @@ public sealed class NarrowContentLayoutTests
         Assert.Equal(32 + 2 + 32, row.DesiredSize.Height, 3);
     }
 
+    [Fact]
+    public void MinLineWrapPanelFillExpandsUpToTrailingControlsAndWrapsCleanly()
+    {
+        Border leading = Box(170, 32);
+        Border field = new() { MinWidth = 280, Height = 32, VerticalAlignment = VerticalAlignment.Center };
+        MinLineWrapPanel.SetFill(field, true);
+        Border firstSwitch = Box(110, 24), secondSwitch = Box(110, 24);
+        MinLineWrapPanel row = new()
+        {
+            ItemSpacing = 8, LineSpacing = 8, MinLineHeight = 32,
+            Children = { leading, field, firstSwitch, secondSwitch }
+        };
+
+        Layout(row, 1000);
+        Assert.Equal(32, row.DesiredSize.Height, 3);
+        Assert.Equal(178, field.Bounds.Left, 3);
+        Assert.Equal(1000 - 170 - 110 - 110 - 3 * 8, field.Bounds.Width, 3);
+        Assert.Equal(field.Bounds.Right + 8, firstSwitch.Bounds.Left, 3);
+        Assert.Equal(1000, secondSwitch.Bounds.Right, 3);
+
+        Layout(row, 520);
+        Assert.Equal(32 + 8 + 32, row.DesiredSize.Height, 3);
+        Assert.Equal(178, field.Bounds.Left, 3);
+        Assert.Equal(520 - 170 - 8, field.Bounds.Width, 3);
+        Assert.Equal(0, firstSwitch.Bounds.Left, 3);
+        Assert.True(firstSwitch.Bounds.Top >= 40 - 0.5);
+
+        Layout(row, 1000);
+        Assert.Equal(32, row.DesiredSize.Height, 3);
+        Assert.Equal(1000, secondSwitch.Bounds.Right, 3);
+    }
+
     // ---- the fixes on the pages (source contracts; the layout itself is checked by the central captures) ---------------------------
 
     [Fact]

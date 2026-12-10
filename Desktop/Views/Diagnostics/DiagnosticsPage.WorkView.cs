@@ -135,6 +135,7 @@ public partial class DiagnosticsPage
         ApplyFiltersExpansion(viewChanged);
         WorkViewPresenter.ApplyExpander(this.FindControl<Expander>("DiagnosticPlatformSection")!, _workView, viewChanged);
         WorkViewPresenter.ApplyExpander(this.FindControl<Expander>("SessionFeedbackSection")!, _workView, viewChanged);
+        SyncDiagnosticsSectionHosts();
         // Free buttons: the gate hides what the view moved, the More menu lists it.
         bool selectionRetryVisible = this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible;
         foreach (Button button in ReducibleActions)

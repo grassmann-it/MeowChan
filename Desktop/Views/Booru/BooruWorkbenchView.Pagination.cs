@@ -173,6 +173,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_resultSelectionCount, name);
         AutomationProperties.SetName(_resultSelection, name);
         ToolTip.SetTip(_resultSelection, name);
+        SyncToolbarTrailingSlots();
     }
 
     /// <summary>

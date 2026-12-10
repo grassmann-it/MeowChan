@@ -158,6 +158,7 @@ public partial class DiagnosticsPage
         Expander section = this.FindControl<Expander>("DiagnosticPlatformSection")!;
         section.IsVisible = _visiblePlatform.Count > 0;
         section.Header = DiagnosticGroupHeading(Texts.T("diagnostics.platform"), _visiblePlatform.Count);
+        SyncDiagnosticsSectionHosts();
     }
 
     // The table is empty when nothing is current (the healthy state) or when the filters hide everything; the text says which.

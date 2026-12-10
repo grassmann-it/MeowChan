@@ -8494,6 +8494,8 @@
     "emptyState.details.watcherDescription": "세부 정보를 볼 감시 항목을 선택하세요.",
     "emptyState.booru.searchTitle": "Booru 검색",
     "emptyState.booru.emptyTitle": "검색 결과 없음",
+    "emptyState.booru.restoredTitle": "검색이 아직 로드되지 않았습니다",
+    "emptyState.booru.restoredDescription": "복원된 이 탭의 결과를 불러오려면 검색을 시작하세요.",
     "emptyState.tagging.title": "태그 지정 대기열이 비어 있습니다",
     "emptyState.tagging.reviewedTitle": "대기열 검토 완료",
     "emptyState.tagging.groupTitle": "그룹이 비어 있습니다",

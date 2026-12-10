@@ -161,6 +161,13 @@ public sealed class SplitMemoryTests
 
             PanelResizeGrip grip = first.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
             Grid split = first.FindControl<Grid>("DiagnosticSplit")!;
+            Border detail = first.FindControl<Border>("DiagnosticDetailPane")!;
+            Assert.False(detail.IsVisible);
+            Assert.False(grip.IsVisible);
+            Assert.Equal(0, split.ColumnDefinitions[1].Width.Value, 1);
+            SelectFirstDiagnostic(first);
+            Layout(firstWindow);
+            Assert.True(detail.IsVisible);
             Assert.True(grip.IsVisible);
             Assert.Equal(Orientation.Vertical, grip.Orientation);
             Assert.Equal(360, split.ColumnDefinitions[1].Width.Value, 1);
@@ -219,6 +226,11 @@ public sealed class SplitMemoryTests
 
             Grid restoredSplit = second.FindControl<Grid>("DiagnosticSplit")!;
             PanelResizeGrip restoredGrip = second.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+            Assert.False(restoredGrip.IsVisible);
+            Assert.Equal(0, restoredSplit.ColumnDefinitions[1].Width.Value, 1);
+            SelectFirstDiagnostic(second);
+            Layout(secondWindow);
+            Assert.True(restoredGrip.IsVisible);
             Assert.Equal(392, restoredSplit.ColumnDefinitions[1].Width.Value, 1);
 
             // Reset via Enter restores default width and clears the stored override.
@@ -309,6 +321,8 @@ public sealed class SplitMemoryTests
             using DiagnosticsPage page = CreateDiagnosticsPage(null, null);
             window = new Window { Width = 1400, Height = 820, Content = page };
             window.Show();
+            Layout(window);
+            SelectFirstDiagnostic(page);
             Layout(window);
 
             PanelResizeGrip grip = page.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
@@ -523,6 +537,12 @@ public sealed class SplitMemoryTests
         page.Refresh(new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), available: true,
             snapshot: new DiagnosticsSnapshot(0, 0, 0, 1, [problem]));
         return page;
+    }
+
+    private static void SelectFirstDiagnostic(DiagnosticsPage page)
+    {
+        DataGrid grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+        grid.SelectedItem = grid.ItemsSource!.Cast<DiagnosticEntry>().First();
     }
 
     private static void ResizeWindow(Window window, double width, double height)

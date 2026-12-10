@@ -30,6 +30,19 @@ internal sealed partial class BooruWorkbenchView
         host.TryFindResource(WorkspaceTokens.SizeControl, out object? token) && token is double height
             ? height : WorkspaceMetrics.InputHeight;
 
+    private bool HasVisibleResultTools => _viewBar.IsVisible || _pager.IsVisible || _resultSelection.IsVisible;
+
+    private void SyncToolbarTrailingSlots()
+    {
+        bool search = _searchHead.IsVisible;
+        bool hasResultTools = HasVisibleResultTools;
+        bool hasRefresh = _refresh.IsVisible;
+        _resultSlots.IsVisible = search && hasResultTools;
+        _refreshSlot.IsVisible = search && hasRefresh;
+        if (_searchHead.Parent is SearchHeaderLayout header)
+            header.SyncTrailingSlots(hasResultTools, hasRefresh);
+    }
+
     private void SetSearchCaption(ToolbarLabel label, string text)
     {
         if (label.Text == text) return;
@@ -175,6 +188,8 @@ internal sealed partial class BooruWorkbenchView
         private int _actionTier = -1;
         private int _searchTier = ShortSourceTier;
         private bool _wrap;
+        private bool _hasResultTools;
+        private bool _hasRefresh;
         private double _height;
         private double _tabBudget;
         private double _resultsWidth;
@@ -185,12 +200,19 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruPageToolbar";
             _view = view;
-            view._refreshSlot.Bind(IsVisibleProperty, view._searchHead.GetObservable(IsVisibleProperty));
             Children.AddRange([view._title, view._tabRow, view._pageActions, view._searchHead, view._refreshSlot, view._resultSlots]);
         }
 
         internal int SearchTier => _searchTier;
         internal bool Wraps => _wrap;
+
+        internal void SyncTrailingSlots(bool hasResultTools, bool hasRefresh)
+        {
+            if (_hasResultTools == hasResultTools && _hasRefresh == hasRefresh) return;
+            _hasResultTools = hasResultTools;
+            _hasRefresh = hasRefresh;
+            InvalidateMeasure();
+        }
 
         protected override Size MeasureOverride(Size availableSize)
         {
@@ -215,19 +237,24 @@ internal sealed partial class BooruWorkbenchView
             _view._tabRow.Measure(new Size(_tabBudget, _height));
 
             bool search = _view._searchHead.IsVisible;
+            bool hasResultTools = _view.HasVisibleResultTools;
+            bool hasRefresh = _view._refresh.IsVisible;
+            _hasResultTools = hasResultTools;
+            _hasRefresh = hasRefresh;
             if (search)
             {
-                MeasureSearch(width);
+                MeasureSearch(width, hasResultTools, hasRefresh);
                 _view._searchHead.Measure(new Size(SearchWidth(width), _height));
-                _view._refreshSlot.Measure(new Size(_view._refreshSlot.Width, _height));
-                _view._resultSlots.Measure(new Size(_resultsWidth, _height));
+                if (hasRefresh) _view._refreshSlot.Measure(new Size(_view._refreshSlot.Width, _height));
+                if (hasResultTools) _view._resultSlots.Measure(new Size(_resultsWidth, _height));
             }
             _view._title.Measure(new Size(width, 0));
-            double rows = search ? (_wrap ? 3 : 2) : 1;
+            bool secondSearchRow = _wrap && (hasRefresh || hasResultTools);
+            double rows = search ? (secondSearchRow ? 3 : 2) : 1;
             return new Size(width, rows * _height + (rows - 1) * WorkspaceTokens.Space(8));
         }
 
-        private void MeasureSearch(double width)
+        private void MeasureSearch(double width, bool hasResultTools, bool hasRefresh)
         {
             double scale = LayoutHelper.GetLayoutScale(this);
             double Snap(double value) => UseLayoutRounding ? LayoutHelper.RoundLayoutValue(value, scale) : value;
@@ -280,12 +307,16 @@ internal sealed partial class BooruWorkbenchView
             }
             _searchTier = ToolbarLabelTiers.Resolve(width, _searchTier, needs);
             Slots narrowest = SlotsFor(ShortSourceTier);
-            _wrap = page < WrapPage || width < narrowest.Fixed - (hasSource ? narrowest.Source - h : 0) + CompactFieldMinimum;
+            _wrap = hasResultTools
+                ? page < WrapPage || width < narrowest.Fixed - (hasSource ? narrowest.Source - h : 0) + CompactFieldMinimum
+                : page < WrapPage;
             Slots slots = SlotsFor(_searchTier);
             if (_searchTier >= ShortSourceTier && hasSource)
             {
-                double searchWidth = _wrap ? width : width - slots.ResultWidth - slots.Gap - _itemGap - slots.Refresh;
-                double queryMinimum = page < NarrowPage && !_wrap ? CompactFieldMinimum : MinimumQueryWidth;
+                double trailing = (hasRefresh ? _itemGap + slots.Refresh : 0)
+                    + (hasResultTools ? slots.Gap + slots.ResultWidth : 0);
+                double searchWidth = _wrap ? width : width - trailing;
+                double queryMinimum = page < NarrowPage && !_wrap && hasResultTools ? CompactFieldMinimum : MinimumQueryWidth;
                 double sourceBudget = Snap(searchWidth - queryMinimum - slots.Submit - slots.Filter - 3 * _itemGap);
                 slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(h, slots.Source), slots.Source) };
             }
@@ -320,7 +351,7 @@ internal sealed partial class BooruWorkbenchView
             _view._selectionSlot.Width = slots.Chip;
             _view._viewBar.Spacing = slots.Gap;
             _view._viewSlot.Width = slots.View + slots.Gap + slots.Details;
-            _resultsWidth = slots.ResultWidth;
+            _resultsWidth = hasResultTools ? slots.ResultWidth : 0;
             for (int i = 0; i < segments.Length; i++)
             {
                 segments[i].Label.ShowLabel = _searchTier < IconViewTier;
@@ -343,8 +374,13 @@ internal sealed partial class BooruWorkbenchView
                 + ItemGap + Filter + ItemGap + Refresh + Gap + ResultWidth;
         }
 
-        private double SearchWidth(double width) =>
-            _wrap ? width : Math.Max(0, width - _itemGap - _view._refreshSlot.Width - _groupGap - _resultsWidth);
+        private double SearchWidth(double width)
+        {
+            if (_wrap) return width;
+            double trailing = (_hasRefresh ? _itemGap + _view._refreshSlot.Width : 0)
+                + (_hasResultTools ? _groupGap + _resultsWidth : 0);
+            return Math.Max(0, width - trailing);
+        }
 
         private double NaturalSourceWidth()
         {
@@ -373,18 +409,25 @@ internal sealed partial class BooruWorkbenchView
                 double searchWidth = SearchWidth(finalSize.Width);
                 double refreshWidth = _view._refreshSlot.Width;
                 _view._searchHead.Arrange(new Rect(0, row, searchWidth, _height));
-                double results = Math.Min(_resultsWidth, finalSize.Width);
+                double results = _hasResultTools ? Math.Min(_resultsWidth, finalSize.Width) : 0;
                 if (_wrap)
                 {
-                    double resultsLeft = finalSize.Width - results;
-                    double refreshLeft = Math.Max(0, resultsLeft - _groupGap - refreshWidth);
-                    _view._refreshSlot.Arrange(new Rect(refreshLeft, 2 * row, refreshWidth, _height));
-                    _view._resultSlots.Arrange(new Rect(resultsLeft, 2 * row, results, _height));
+                    if (_hasResultTools)
+                    {
+                        double resultsLeft = finalSize.Width - results;
+                        double refreshLeft = Math.Max(0, resultsLeft - _groupGap - refreshWidth);
+                        if (_hasRefresh) _view._refreshSlot.Arrange(new Rect(refreshLeft, 2 * row, refreshWidth, _height));
+                        _view._resultSlots.Arrange(new Rect(resultsLeft, 2 * row, results, _height));
+                    }
+                    else if (_hasRefresh)
+                    {
+                        _view._refreshSlot.Arrange(new Rect(Math.Max(0, finalSize.Width - refreshWidth), 2 * row, refreshWidth, _height));
+                    }
                 }
                 else
                 {
-                    _view._refreshSlot.Arrange(new Rect(searchWidth + _itemGap, row, refreshWidth, _height));
-                    _view._resultSlots.Arrange(new Rect(finalSize.Width - results, row, results, _height));
+                    if (_hasRefresh) _view._refreshSlot.Arrange(new Rect(searchWidth + _itemGap, row, refreshWidth, _height));
+                    if (_hasResultTools) _view._resultSlots.Arrange(new Rect(finalSize.Width - results, row, results, _height));
                 }
             }
             return finalSize;

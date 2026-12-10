@@ -92,27 +92,37 @@
              already carries the title, the hint and the counts, so the segment starts with its filters. The fixed action row
              below owns the remaining space; the scroll content must not claim that same viewport a second time. -->
         <ScrollViewer x:Name="DiagnosticsContentScroll" KeyboardNavigation.TabNavigation="Local" TabIndex="0" HorizontalScrollBarVisibility="Disabled" SizeChanged="OnDiagnosticScrollSizeChanged">
-            <Grid x:Name="DiagnosticsContentRoot" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
+            <Grid x:Name="DiagnosticsContentRoot" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
                 <!-- Work views: Barebones starts with the filters closed (an active filter opens them, R6); the data and the default values are the same in every view. -->
                 <Expander x:Name="DiagnosticFiltersSection" AutomationProperties.AutomationId="DiagnosticFiltersSection" wv:WorkViewElement.Id="diagnostics.filters" IsExpanded="True"
                           HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <WrapPanel Classes="workspace-toolbar">
-                        <ComboBox x:Name="DiagnosticSourceFilter" Width="170" SelectionChanged="OnDiagnosticFilterChanged" />
-                        <!-- Wide enough for its placeholder ("Filter source, board, thread or message" and its German twin): at 180 it was cut mid-word. -->
-                        <controls:SearchBox x:Name="DiagnosticTextFilter" AutomationProperties.AutomationId="DiagnosticTextFilter" Width="340" TextChanged="OnDiagnosticFilterChanged" />
-                        <CheckBox x:Name="DiagnosticProblemsOnly" IsCheckedChanged="OnDiagnosticFilterChanged" />
-                        <CheckBox x:Name="DiagnosticIncludeWaiting" IsChecked="False"
+                    <controls:MinLineWrapPanel x:Name="DiagnosticFiltersBar"
+                                               ItemSpacing="{StaticResource Workspace.Space.8}"
+                                               LineSpacing="{StaticResource Workspace.Space.8}"
+                                               MinLineHeight="{DynamicResource Workspace.Size.Control}">
+                        <ComboBox x:Name="DiagnosticSourceFilter" Width="170" VerticalAlignment="Center" SelectionChanged="OnDiagnosticFilterChanged" />
+                        <!-- Grows up to the trailing switches while keeping its placeholder readable and wrapping cleanly on narrow views. -->
+                        <controls:SearchBox x:Name="DiagnosticTextFilter" AutomationProperties.AutomationId="DiagnosticTextFilter"
+                                            controls:MinLineWrapPanel.Fill="True" MinWidth="280"
+                                            HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                            TextChanged="OnDiagnosticFilterChanged" />
+                        <CheckBox x:Name="DiagnosticProblemsOnly" VerticalAlignment="Center" IsCheckedChanged="OnDiagnosticFilterChanged" />
+                        <CheckBox x:Name="DiagnosticIncludeWaiting" IsChecked="False" VerticalAlignment="Center"
                                   IsCheckedChanged="OnDiagnosticFilterChanged">
                             <TextBlock Tag="diagnostics.includeWaiting" Classes="localized" TextWrapping="NoWrap" />
                         </CheckBox>
-                        <Button x:Name="DiagnosticClearFilters" IsEnabled="False" Click="OnClearDiagnosticFilters" />
-                        <controls:HelpButton x:Name="DiagnosticCountsHelpButton" HelpKey="help.diagnosticCounts" ShowFlyoutChevron="True" />
-                    </WrapPanel>
+                        <Button x:Name="DiagnosticClearFilters" VerticalAlignment="Center" IsEnabled="False" Click="OnClearDiagnosticFilters" />
+                        <controls:HelpButton x:Name="DiagnosticCountsHelpButton" VerticalAlignment="Center" HelpKey="help.diagnosticCounts" ShowFlyoutChevron="True" />
+                    </controls:MinLineWrapPanel>
                 </Expander>
-                <!-- Row counts and actionable targets describe the same filtered scope. -->
-                <TextBlock x:Name="DiagnosticFilterSummary" wv:WorkViewElement.Id="diagnostics.filter-summary" Grid.Row="1" Classes="workspace-help" TextWrapping="Wrap"
-                           IsVisible="False" AutomationProperties.LiveSetting="Polite" />
-                <Grid x:Name="DiagnosticSplit" Grid.Row="2" ColumnDefinitions="*,0" RowDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.12}">
+                <StackPanel x:Name="DiagnosticStatusMessages" Grid.Row="1" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                    <!-- Row counts and actionable targets describe the same filtered scope. -->
+                    <TextBlock x:Name="DiagnosticFilterSummary" wv:WorkViewElement.Id="diagnostics.filter-summary" Classes="workspace-help" TextWrapping="Wrap"
+                               IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="DiagnosticSelectionHint" Classes="workspace-help" TextWrapping="Wrap"
+                               IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+                <Grid x:Name="DiagnosticSplit" Grid.Row="2" ColumnDefinitions="*,0" RowDefinitions="*,Auto" RowSpacing="0">
                     <!-- Keep the table header above the empty result area and the grid available for keyboard navigation. -->
                     <Grid RowDefinitions="Auto,*">
                         <Border x:Name="DiagnosticListPane" wv:WorkViewElement.Id="diagnostics.table" Classes="workspace-section-flush"
@@ -133,44 +143,11 @@
                             <TextBlock x:Name="DiagnosticsEmpty" Classes="workspace-empty-text" />
                         </controls:WorkspaceEmptyState>
                     </Grid>
+                    <!-- Appears only when a diagnostic or platform row is selected so the table and empty state use the full width at rest. -->
                     <Border x:Name="DiagnosticDetailPane" wv:WorkViewElement.Id="diagnostics.details" Grid.Row="1" Classes="workspace-section"
-                            VerticalAlignment="Top" ClipToBounds="True">
-                        <!-- Platform rows can still supply details when the main table is empty. -->
-                        <Border.IsVisible>
-                            <MultiBinding Converter="{x:Static BoolConverters.Or}">
-                                <Binding Path="!#DiagnosticsEmptyState.IsVisible" />
-                                <Binding Path="#DiagnosticDetails.IsVisible" />
-                            </MultiBinding>
-                        </Border.IsVisible>
+                            VerticalAlignment="Top" ClipToBounds="True" IsVisible="False">
                         <ScrollViewer x:Name="DiagnosticDetailScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <StackPanel Classes="workspace-section-header">
-                            <TextBlock x:Name="DiagnosticSelectionHint" Classes="workspace-help" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                            <Expander x:Name="DiagnosticOverviewSection" IsExpanded="True"
-                                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                                <Expander.Header>
-                                    <TextBlock Tag="diagnostics.overview" Classes="localized section-title" TextWrapping="Wrap" />
-                                </Expander.Header>
-                                <ScrollViewer MaxHeight="280" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl x:Name="DiagnosticOverview">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Spacing="{StaticResource Workspace.Space.2}" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="local:DiagnosticOverviewRow">
-                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}"
-                                                      Background="Transparent" ToolTip.Tip="{Binding FullText}">
-                                                    <TextBlock Classes="workspace-meta" Text="{Binding Label}" TextWrapping="Wrap"
-                                                               MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Grid.Column="1" Classes="workspace-meta tnum" Text="{Binding CountLabel}"
-                                                               TextAlignment="Right" TextWrapping="NoWrap" />
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Expander>
                             <TextBlock x:Name="DiagnosticSelectionTitle" Classes="section-title" TextWrapping="Wrap" IsVisible="False" />
                             <TextBlock x:Name="DiagnosticSelectionContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
                             <TextBox x:Name="DiagnosticDetails" Classes="mono" IsReadOnly="True" TextWrapping="Wrap" MinHeight="50" MaxHeight="110" />
@@ -179,35 +156,63 @@
                     </Border>
                     <docking:PanelResizeGrip x:Name="DiagnosticSplitGrip" AutomationProperties.AutomationId="DiagnosticSplitGrip" IsVisible="False" />
                 </Grid>
-                <!-- Facts about this machine (always the same few rows): a closed group with its count, not rows in the table. -->
-                <Expander x:Name="DiagnosticPlatformSection" wv:WorkViewElement.Id="diagnostics.platform" Grid.Row="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <controls:RowFocusDataGrid x:Name="PlatformGrid" AutomationProperties.AutomationId="PlatformGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="180"
-                              SelectionMode="Single" GridLinesVisibility="None" CanUserReorderColumns="False"
-                              SelectionChanged="OnPlatformSelectionChanged">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Width="*" MinWidth="180" Binding="{Binding Summary, DataType=desktop:DiagnosticEntry}" />
-                        </DataGrid.Columns>
-                    </controls:RowFocusDataGrid>
-                </Expander>
-                <Expander x:Name="SessionFeedbackSection" wv:WorkViewElement.Id="diagnostics.session-messages" Grid.Row="4" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                        <TextBlock x:Name="SessionFeedbackEmpty" Tag="feedback.empty" Classes="muted localized" TextWrapping="Wrap" />
-                        <controls:RowFocusDataGrid x:Name="SessionFeedbackGrid" AutomationProperties.AutomationId="SessionFeedbackGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="80" MaxHeight="160"
-                                  SelectionMode="Single" GridLinesVisibility="None" SelectionChanged="OnFeedbackSelectionChanged">
+                <StackPanel x:Name="DiagnosticLowerSections" Grid.Row="3" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                    <Expander x:Name="DiagnosticOverviewSection" IsExpanded="True" IsVisible="False"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <Expander.Header>
+                            <TextBlock Tag="diagnostics.overview" Classes="localized section-title" TextWrapping="Wrap" />
+                        </Expander.Header>
+                        <ScrollViewer MaxHeight="280" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="DiagnosticOverview">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="{StaticResource Workspace.Space.2}" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="local:DiagnosticOverviewRow">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                                              Background="Transparent" ToolTip.Tip="{Binding FullText}">
+                                            <TextBlock Classes="workspace-meta" Text="{Binding Label}" TextWrapping="Wrap"
+                                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Classes="workspace-meta tnum" Text="{Binding CountLabel}"
+                                                       TextAlignment="Right" TextWrapping="NoWrap" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Expander>
+                    <!-- Facts about this machine (always the same few rows): a closed group with its count, not rows in the table. -->
+                    <Expander x:Name="DiagnosticPlatformSection" wv:WorkViewElement.Id="diagnostics.platform" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <controls:RowFocusDataGrid x:Name="PlatformGrid" AutomationProperties.AutomationId="PlatformGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="180"
+                                  SelectionMode="Single" GridLinesVisibility="None" CanUserReorderColumns="False"
+                                  SelectionChanged="OnPlatformSelectionChanged">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Width="130" Binding="{Binding TimeLabel, DataType=feedback:SessionFeedback}" />
-                                <DataGridTextColumn Width="100" Binding="{Binding CategoryLabel, DataType=feedback:SessionFeedback}" />
-                                <DataGridTextColumn Width="*" MinWidth="160" Binding="{Binding Description, DataType=feedback:SessionFeedback}" />
+                                <DataGridTextColumn Width="*" MinWidth="180" Binding="{Binding Summary, DataType=desktop:DiagnosticEntry}" />
                             </DataGrid.Columns>
                         </controls:RowFocusDataGrid>
-                        <TextBox x:Name="SessionFeedbackDetails" Classes="mono" IsReadOnly="True" TextWrapping="Wrap" MinHeight="{DynamicResource Workspace.Size.Input}" MaxHeight="90" />
-                        <WrapPanel Classes="workspace-toolbar">
-                            <Button x:Name="CopySessionFeedbackButton" Click="OnCopyFeedback" />
-                            <Button x:Name="DismissSessionFeedbackButton" Click="OnDismissFeedback" />
-                            <Button x:Name="ClearSessionFeedbackButton" Click="OnClearFeedback" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Expander>
+                    </Expander>
+                    <Expander x:Name="SessionFeedbackSection" wv:WorkViewElement.Id="diagnostics.session-messages" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <TextBlock x:Name="SessionFeedbackEmpty" Tag="feedback.empty" Classes="muted localized" TextWrapping="Wrap" />
+                            <controls:RowFocusDataGrid x:Name="SessionFeedbackGrid" AutomationProperties.AutomationId="SessionFeedbackGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="80" MaxHeight="160"
+                                      SelectionMode="Single" GridLinesVisibility="None" SelectionChanged="OnFeedbackSelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Width="130" Binding="{Binding TimeLabel, DataType=feedback:SessionFeedback}" />
+                                    <DataGridTextColumn Width="100" Binding="{Binding CategoryLabel, DataType=feedback:SessionFeedback}" />
+                                    <DataGridTextColumn Width="*" MinWidth="160" Binding="{Binding Description, DataType=feedback:SessionFeedback}" />
+                                </DataGrid.Columns>
+                            </controls:RowFocusDataGrid>
+                            <TextBox x:Name="SessionFeedbackDetails" Classes="mono" IsReadOnly="True" TextWrapping="Wrap" MinHeight="{DynamicResource Workspace.Size.Input}" MaxHeight="90" />
+                            <WrapPanel Classes="workspace-toolbar">
+                                <Button x:Name="CopySessionFeedbackButton" Click="OnCopyFeedback" />
+                                <Button x:Name="DismissSessionFeedbackButton" Click="OnDismissFeedback" />
+                                <Button x:Name="ClearSessionFeedbackButton" Click="OnClearFeedback" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
             </Grid>
         </ScrollViewer>
     </DockPanel>

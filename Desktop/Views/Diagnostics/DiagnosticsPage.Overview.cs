@@ -20,6 +20,7 @@ public partial class DiagnosticsPage
         Expander section = this.FindControl<Expander>("DiagnosticOverviewSection")!;
         ItemsControl body = this.FindControl<ItemsControl>("DiagnosticOverview")!;
         section.IsVisible = !hasSelection && _visibleDiagnostics.Count > 0;
+        SyncDiagnosticsSectionHosts();
         if (!section.IsVisible) return;
 
         DiagnosticOverviewRow[] rows = _visibleDiagnostics

@@ -262,6 +262,47 @@ internal sealed partial class BooruWorkbenchView
         return _emptySearchResults;
     }
 
+    private Control BuildRestoredSearchState()
+    {
+        _restoredState = WorkspaceEmptyState.Create(RestoredStateName, string.Empty);
+        _restoredState.IsVisible = false;
+        AutomationProperties.SetAutomationId(_restoredState, RestoredStateName);
+        return _restoredState;
+    }
+
+    /// <summary>Shows a themed empty state for a restored search tab that has not been loaded yet.</summary>
+    private bool RenderRestoredSearchState(BooruSearchView view, bool otherState)
+    {
+        bool show = !otherState && !IsWatchersTabSelected && view.Status == BooruSearchStatus.Idle
+            && view.NeedsLoad && view.CanRetry && !BooruText.SearchShowsRepair(view, _repair);
+        bool hadFocus = !show && _restoredState.IsVisible && _restoredState.IsKeyboardFocusWithin && !IsWatchersTabSelected;
+        _restoredState.IsVisible = show;
+        if (show)
+        {
+            _retry.Classes.Set("stretch-action", false);
+            _retry.Classes.Set("primary", true);
+            _retry.HorizontalAlignment = HorizontalAlignment.Center;
+            _restoredState.Show(Texts.T("emptyState.booru.restoredDescription"), _retry, Texts.T("emptyState.booru.restoredTitle"));
+            return true;
+        }
+        if (ReferenceEquals(_restoredState.Action, _retry))
+            _restoredState.Show(string.Empty, action: null);
+        if (!ReferenceEquals(_retry.Parent, _statusStack))
+        {
+            if (_retry.Parent is Panel previous) previous.Children.Remove(_retry);
+            _statusStack.Children.Insert(1, _retry);
+        }
+        _retry.Classes.Set("primary", false);
+        _retry.Classes.Set("stretch-action", true);
+        _retry.ClearValue(HorizontalAlignmentProperty);
+        if (hadFocus)
+        {
+            if (_cancel.IsEffectivelyVisible) _cancel.Focus(NavigationMethod.Tab);
+            else if (_input.IsEffectivelyVisible) FocusSearchInput();
+        }
+        return false;
+    }
+
     /// <summary>
     /// Empty results are a state in the viewport. Populated results say nothing under themselves: the load-filter and content-rule summary
     /// heads the page menu when present. The navigation keeps the status as help text, and a paused search uses the notice band.
@@ -289,10 +330,12 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_pausedText, _pausedText.Text);
         _pausedHost.IsVisible = paused;
         if (paused) ApplyTone(_pausedHost, BooruNoticeKind.Warning);
-        // A running search shows Cancel in the Search slot and no extra sentence; a new tab shows its own centred state.
+        // A running search shows Cancel in the Search slot and no extra sentence; new and restored tabs show centred empty states.
         bool searching = view.Status == BooruSearchStatus.Searching;
-        bool newTab = RenderNewTabState(view, below || searching || _disabledSourceHost.IsVisible);
-        WorkViewElement.SetStateVisible(_statusHost, !below && !searching && !newTab && !_disabledSourceHost.IsVisible);
+        bool otherState = below || searching || _disabledSourceHost.IsVisible;
+        bool newTab = RenderNewTabState(view, otherState);
+        bool restored = RenderRestoredSearchState(view, otherState || newTab);
+        WorkViewElement.SetStateVisible(_statusHost, !otherState && !newTab && !restored);
         string? details = below && !empty ? BooruText.SearchStatus(view, paused: false) : null;
         string help = string.Join(Environment.NewLine, new[] { details, summary }.OfType<string>());
         _pageStepper.PresentSummary(_canPage && help.Length > 0 ? help : null);
@@ -722,7 +765,8 @@ internal sealed partial class BooruWorkbenchView
             _inputIssue.IsVisible = false;
         }
         // The result slots of row 2 leave the focus and reading order with the search on the watcher tab.
-        SearchContent.IsVisible = _searchHead.IsVisible = _resultSlots.IsVisible = !showWatchers;
+        SearchContent.IsVisible = _searchHead.IsVisible = !showWatchers;
+        SyncToolbarTrailingSlots();
         _watchersContent.IsVisible = showWatchers;
         WatchersTabChanged?.Invoke();
     }

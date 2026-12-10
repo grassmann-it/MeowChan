@@ -227,41 +227,19 @@ internal static class StorageConfirmationSurfaceChecks
             ]), "Diagnostics overview did not group storage confirmations and blank/long messages cleanly: "
                 + string.Join(" | ", rows.Select(r => r.FullText)));
 
-            // Layout stability at 1414 (side-by-side), 1920 (side-by-side when display fits) and 800 (stacked).
+            // Without a selection the table uses the full width while the overview keeps 2-line ellipsis and full tooltips.
             Grid split = page.FindControl<Grid>("DiagnosticSplit")!;
             Border listPane = page.FindControl<Border>("DiagnosticListPane")!;
             Border detailPane = page.FindControl<Border>("DiagnosticDetailPane")!;
-            foreach ((double width, double height, bool sideBySide) in new[] { (1414d, 860d, true), (1920d, 960d, true), (800d, 700d, false) })
-            {
-                if (width > 1440 && !FitsWorkingArea(window, width, height)) continue;
-                await WorkViewCaptures.ResizeAsync(window, width, height);
-                await Program.WaitUntilAsync(() =>
-                {
-                    window.UpdateLayout();
-                    return split.Bounds.Width > 0 && listPane.Bounds.Width > 0 && detailPane.Bounds.Width > 0;
-                }, () => $"Diagnostics layout did not settle at {width}x{height}.");
-                Require(Math.Abs(listPane.Bounds.Top) <= 1,
-                    $"Diagnostics table shifted vertically away from top at {width} dip: top={listPane.Bounds.Top}.");
-                if (sideBySide)
-                {
-                    Require(Math.Abs(detailPane.Bounds.Width - 360) <= 3,
-                        $"Diagnostics overview column broke its 360 dip bound at {width} dip: width={detailPane.Bounds.Width}.");
-                    Require(Math.Abs(detailPane.Bounds.Top - listPane.Bounds.Top) <= 1,
-                        $"Diagnostics overview did not align with table top at {width} dip.");
-                    Require(listPane.Bounds.Width >= split.Bounds.Width - 360 - split.ColumnSpacing - 4,
-                        $"Diagnostics table was squeezed at {width} dip: list={listPane.Bounds.Width}, split={split.Bounds.Width}.");
-                }
-                else
-                {
-                    Require(detailPane.Bounds.Top >= listPane.Bounds.Bottom - 1,
-                        $"At {width} dip, diagnostics overview did not stack cleanly beneath the table.");
-                }
-                if (width == 1414)
-                    Program.CaptureWindow(window, "smoke-diagnostics-grouped-1414.png");
-            }
-
-            // Long overview entry wraps with 2-line ellipsis and keeps the full message in its tooltip.
+            DataGrid diagnosticsGrid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
             await WorkViewCaptures.ResizeAsync(window, 1414, 860);
+            await Program.WaitUntilAsync(() =>
+            {
+                window.UpdateLayout();
+                return split.Bounds.Width > 0 && listPane.Bounds.Width > 0 && !detailPane.IsVisible;
+            }, () => "Diagnostics unselected layout did not settle at 1414x860.");
+            Require(Math.Abs(listPane.Bounds.Top) <= 1 && Math.Abs(listPane.Bounds.Width - split.Bounds.Width) <= 3,
+                $"Unselected diagnostics table did not use the full split width: list={listPane.Bounds}, split={split.Bounds}.");
             await SmokeDispatcher.SettleAsync(2);
             window.UpdateLayout();
             string fullLong = $"Media error · {long404} × 19";
@@ -270,6 +248,37 @@ internal static class StorageConfirmationSurfaceChecks
             TextBlock longLabel = (TextBlock)longRow.Children[0];
             Require(longLabel.MaxLines == 2 && longLabel.TextTrimming == TextTrimming.CharacterEllipsis,
                 "Diagnostics long overview label lost 2-line ellipsis clamping.");
+            Program.CaptureWindow(window, "smoke-diagnostics-grouped-1414.png");
+
+            // Selecting an entry opens the detail pane at 1414 (side-by-side), 1920 (side-by-side when display fits) and 800 (stacked).
+            diagnosticsGrid.SelectedItem = diagnosticsGrid.ItemsSource!.Cast<DiagnosticEntry>().First();
+            foreach ((double width, double height, bool sideBySide) in new[] { (1414d, 860d, true), (1920d, 960d, true), (800d, 700d, false) })
+            {
+                if (width > 1440 && !FitsWorkingArea(window, width, height)) continue;
+                await WorkViewCaptures.ResizeAsync(window, width, height);
+                await Program.WaitUntilAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return split.Bounds.Width > 0 && listPane.Bounds.Width > 0 && detailPane.IsVisible && detailPane.Bounds.Width > 0;
+                }, () => $"Diagnostics layout did not settle at {width}x{height}.");
+                Require(Math.Abs(listPane.Bounds.Top) <= 1,
+                    $"Diagnostics table shifted vertically away from top at {width} dip: top={listPane.Bounds.Top}.");
+                if (sideBySide)
+                {
+                    Require(Math.Abs(detailPane.Bounds.Width - 360) <= 3,
+                        $"Diagnostics detail column broke its 360 dip bound at {width} dip: width={detailPane.Bounds.Width}.");
+                    Require(Math.Abs(detailPane.Bounds.Top - listPane.Bounds.Top) <= 1,
+                        $"Diagnostics detail pane did not align with table top at {width} dip.");
+                    Require(listPane.Bounds.Width >= split.Bounds.Width - 360 - split.ColumnSpacing - 4,
+                        $"Diagnostics table was squeezed at {width} dip: list={listPane.Bounds.Width}, split={split.Bounds.Width}.");
+                }
+                else
+                {
+                    Require(detailPane.Bounds.Top >= listPane.Bounds.Bottom - 1,
+                        $"At {width} dip, diagnostics detail pane did not stack cleanly beneath the table.");
+                }
+            }
+            diagnosticsGrid.SelectedItem = null;
 
             page.ShowStorageConfirmation(visible: false, enabled: false, message: null, cancelable: false);
             Require(!confirmButton.IsVisible && !cancelButton.IsVisible && !statusLine.IsVisible,

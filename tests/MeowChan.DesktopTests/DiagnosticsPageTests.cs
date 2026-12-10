@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -365,6 +366,150 @@ public sealed class DiagnosticsPageTests
             Assert.True(escape.Handled);
             Assert.False(filters.IsExpanded);
             Assert.True(grid.IsKeyboardFocusWithin);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Theory]
+    [InlineData(WorkView.Simple)]
+    [InlineData(WorkView.Advanced)]
+    public void UnselectedDiagnosticsUsesFullWidthCentersEmptyStateGrowsFilterSearchAndOpensDetailsOnSelection(WorkView workView) => BooruComponentDispatcher.Run(() =>
+    {
+        string previousLanguage = Texts.Language;
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+
+        using DiagnosticsPage page = new();
+        page.ApplyWorkView(workView);
+        Window window = new() { Width = 1280, Height = 800, Content = page };
+        try
+        {
+            DesktopSessionView session = new([], [], [], DesktopSessionState.Ready, null);
+            page.Refresh(session, available: true, snapshot: new DiagnosticsSnapshot(0, 0, 0, 0, []));
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+
+            void Settle()
+            {
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                }
+            }
+
+            void ResizeTo(double width, double height)
+            {
+                window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+                Settle();
+            }
+
+            static Rect BoundsIn(Control control, Control ancestor) =>
+                new(control.TranslatePoint(default, ancestor)!.Value, control.Bounds.Size);
+
+            Settle();
+
+            Grid split = page.FindControl<Grid>("DiagnosticSplit")!;
+            Border listPane = page.FindControl<Border>("DiagnosticListPane")!;
+            Border detailPane = page.FindControl<Border>("DiagnosticDetailPane")!;
+            PanelResizeGrip grip = page.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+            WorkspaceEmptyState empty = page.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
+            MinLineWrapPanel filterBar = page.FindControl<MinLineWrapPanel>("DiagnosticFiltersBar")!;
+            SearchBox textFilter = page.FindControl<SearchBox>("DiagnosticTextFilter")!;
+            CheckBox problemsOnly = page.FindControl<CheckBox>("DiagnosticProblemsOnly")!;
+            Control helpButton = page.FindControl<Control>("DiagnosticCountsHelpButton")!;
+            DataGrid grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+            TextBox details = page.FindControl<TextBox>("DiagnosticDetails")!;
+
+            // Empty diagnostics: full width table header, centered empty state across the whole area, no reserved detail column.
+            Assert.False(detailPane.IsVisible);
+            Assert.False(grip.IsVisible);
+            Assert.Equal(0, split.ColumnDefinitions[1].Width.Value, 1);
+            Assert.Equal(0, split.ColumnSpacing, 1);
+            Assert.InRange(Math.Abs(BoundsIn(listPane, split).Width - split.Bounds.Width), 0, 1);
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.InRange(Math.Abs(BoundsIn(empty, split).Center.X - split.Bounds.Width / 2), 0, 1);
+
+            // Filter row: search box grows up to the trailing switches and stays on one line even with long text.
+            Rect searchRect = BoundsIn(textFilter, filterBar);
+            Rect problemsRect = BoundsIn(problemsOnly, filterBar);
+            Rect helpRect = BoundsIn(helpButton, filterBar);
+            Assert.True(searchRect.Width > 340, $"Expected growing search filter, measured {searchRect.Width} DIP.");
+            Assert.InRange(problemsRect.Left - searchRect.Right, 7, 9);
+            Assert.InRange(Math.Abs(filterBar.Bounds.Width - helpRect.Right), 0, 1);
+            Assert.InRange(Math.Abs(searchRect.Center.Y - problemsRect.Center.Y), 0, 1);
+
+            textFilter.Text = new string('x', 120);
+            Settle();
+            Assert.InRange(Math.Abs(BoundsIn(textFilter, filterBar).Width - searchRect.Width), 0, 1);
+            Assert.InRange(Math.Abs(BoundsIn(problemsOnly, filterBar).Center.Y - BoundsIn(textFilter, filterBar).Center.Y), 0, 1);
+            textFilter.Text = string.Empty;
+            Settle();
+
+            // Narrow width with open filters wraps cleanly inside the bar without clipping, then recovers at 1280.
+            page.FindControl<Expander>("DiagnosticFiltersSection")!.IsExpanded = true;
+            ResizeTo(640, 520);
+            foreach (Control child in filterBar.Children.OfType<Control>())
+                Assert.True(BoundsIn(child, filterBar).Right <= filterBar.Bounds.Width + 1,
+                    $"{child.Name} overflowed {filterBar.Bounds.Width} DIP at 640: {BoundsIn(child, filterBar)}");
+            ResizeTo(1280, 800);
+            Assert.InRange(Math.Abs(filterBar.Bounds.Width - BoundsIn(helpButton, filterBar).Right), 0, 1);
+
+            // Populated table without selection keeps full width until an entry is selected.
+            DiagnosticEntry problem = new("check:55", "Check", "/g/55", "Timeout", "HTTP 504 details",
+                new DiagnosticTarget(DiagnosticTargetKind.Thread, 55))
+            {
+                Kind = DiagnosticKind.Check,
+                ResourceId = new ResourceId("4chan", "g", "55")
+            };
+            page.Refresh(session, available: true, snapshot: new DiagnosticsSnapshot(0, 0, 0, 1, [problem]));
+            Settle();
+            Assert.False(detailPane.IsVisible);
+            Assert.False(grip.IsVisible);
+            Assert.InRange(Math.Abs(BoundsIn(listPane, split).Width - split.Bounds.Width), 0, 1);
+
+            // Selection opens the detail pane on the right; Escape from details closes it and returns focus to the grid.
+            grid.SelectedItem = problem;
+            Settle();
+            Assert.True(detailPane.IsVisible);
+            Assert.True(grip.IsVisible);
+            Assert.Equal(360, detailPane.Bounds.Width, 1);
+            Assert.InRange(Math.Abs(BoundsIn(listPane, split).Width - (split.Bounds.Width - 360 - split.ColumnSpacing)), 0, 1);
+            Assert.True(details.Focus(NavigationMethod.Tab));
+            Assert.True(details.IsKeyboardFocusWithin);
+            KeyEventArgs closeDetail = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = details };
+            details.RaiseEvent(closeDetail);
+            Settle();
+            Assert.True(closeDetail.Handled);
+            Assert.False(detailPane.IsVisible);
+            Assert.False(grip.IsVisible);
+            Assert.True(grid.IsKeyboardFocusWithin);
+            Assert.InRange(Math.Abs(BoundsIn(listPane, split).Width - split.Bounds.Width), 0, 1);
+
+            // Platform selection on an empty table also opens the right detail pane and closes cleanly on Escape.
+            page.Refresh(session, available: true, snapshot: new DiagnosticsSnapshot(0, 0, 0, 0, []));
+            Expander platformSection = page.FindControl<Expander>("DiagnosticPlatformSection")!;
+            platformSection.IsExpanded = true;
+            Settle();
+            DataGrid platformGrid = page.FindControl<DataGrid>("PlatformGrid")!;
+            platformGrid.SelectedItem = platformGrid.ItemsSource!.Cast<DiagnosticEntry>().First();
+            Settle();
+            Assert.True(detailPane.IsVisible);
+            Assert.Equal(360, detailPane.Bounds.Width, 1);
+            Assert.True(details.Focus(NavigationMethod.Tab));
+            KeyEventArgs closePlatform = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = details };
+            details.RaiseEvent(closePlatform);
+            Settle();
+            Assert.True(closePlatform.Handled);
+            Assert.False(detailPane.IsVisible);
+            Assert.True(platformGrid.IsKeyboardFocusWithin);
+            Assert.InRange(Math.Abs(BoundsIn(empty, split).Center.X - split.Bounds.Width / 2), 0, 1);
         }
         finally
         {

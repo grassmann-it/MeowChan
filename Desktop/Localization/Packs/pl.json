@@ -8716,6 +8716,8 @@
     "emptyState.details.watcherDescription": "Wybierz obserwację, aby zobaczyć jej szczegóły.",
     "emptyState.booru.searchTitle": "Szukaj w Booru",
     "emptyState.booru.emptyTitle": "Brak wyników",
+    "emptyState.booru.restoredTitle": "Wyszukiwanie nie zostało jeszcze załadowane",
+    "emptyState.booru.restoredDescription": "Uruchom wyszukiwanie, aby załadować wyniki dla tej przywróconej karty.",
     "emptyState.tagging.title": "Kolejka tagowania jest pusta",
     "emptyState.tagging.reviewedTitle": "Kolejka przejrzana",
     "emptyState.tagging.groupTitle": "Grupa jest pusta",

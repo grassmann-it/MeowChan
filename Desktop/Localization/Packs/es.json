@@ -8637,6 +8637,8 @@
     "emptyState.details.watcherDescription": "Selecciona una vigilancia para ver sus detalles.",
     "emptyState.booru.searchTitle": "Buscar en Booru",
     "emptyState.booru.emptyTitle": "Sin resultados",
+    "emptyState.booru.restoredTitle": "Búsqueda aún no cargada",
+    "emptyState.booru.restoredDescription": "Inicia la búsqueda para cargar los resultados de esta pestaña restaurada.",
     "emptyState.tagging.title": "La cola de etiquetado está vacía",
     "emptyState.tagging.reviewedTitle": "Cola revisada",
     "emptyState.tagging.groupTitle": "El grupo está vacío",

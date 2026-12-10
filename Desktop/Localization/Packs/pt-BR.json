@@ -8643,6 +8643,8 @@
     "emptyState.details.watcherDescription": "Selecione um monitoramento para ver seus detalhes.",
     "emptyState.booru.searchTitle": "Pesquisar no Booru",
     "emptyState.booru.emptyTitle": "Nenhum resultado",
+    "emptyState.booru.restoredTitle": "Pesquisa ainda não carregada",
+    "emptyState.booru.restoredDescription": "Inicie a pesquisa para carregar os resultados desta aba restaurada.",
     "emptyState.tagging.title": "A fila de tags está vazia",
     "emptyState.tagging.reviewedTitle": "Fila revisada",
     "emptyState.tagging.groupTitle": "O grupo está vazio",

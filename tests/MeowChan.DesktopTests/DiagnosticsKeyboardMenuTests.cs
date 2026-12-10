@@ -287,12 +287,34 @@ public sealed class DiagnosticsKeyboardMenuTests
             var split = page.FindControl<Grid>("DiagnosticSplit")!;
             var list = page.FindControl<Border>("DiagnosticListPane")!;
             var detail = page.FindControl<Border>("DiagnosticDetailPane")!;
+            var grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
             Rect shortLayout = list.Bounds;
+            Assert.False(detail.IsVisible);
+            Assert.Equal(split.Bounds.Width, list.Bounds.Width, 3);
 
             Refresh(Entries(index => index <= 19 ? longMessage : $"Other failure {index}: {longMessage}"));
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.Equal(shortLayout, list.Bounds);
+            Assert.Equal(0d, list.Bounds.Top);
+            Assert.False(detail.IsVisible);
+            Assert.Equal(split.Bounds.Width, list.Bounds.Width, 3);
+
+            ItemsControl overview = page.FindControl<ItemsControl>("DiagnosticOverview")!;
+            ScrollViewer overviewScroll = overview.GetVisualAncestors().OfType<ScrollViewer>().First();
+            Assert.InRange(overviewScroll.Bounds.Height, 1, 280);
+            string fullMessage = $"Media error · {longMessage} × 19";
+            var row = Assert.Single(overview.GetVisualDescendants().OfType<Grid>(), candidate => Equals(ToolTip.GetTip(candidate), fullMessage));
+            var label = Assert.IsType<TextBlock>(row.Children[0]);
+            Assert.Equal(2, label.MaxLines);
+            Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
+            Assert.Contains(label.TextLayout.TextLines, line => line.HasCollapsed);
+            Assert.Equal("× 19", Assert.IsType<TextBlock>(row.Children[1]).Text);
+
+            grid.SelectedItem = grid.ItemsSource!.Cast<DiagnosticEntry>().First();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(detail.IsVisible);
             Assert.Equal(0d, list.Bounds.Top);
             Assert.Equal(sideBySide ? 360 : split.Bounds.Width, detail.Bounds.Width, 3);
             if (sideBySide)
@@ -305,17 +327,6 @@ public sealed class DiagnosticsKeyboardMenuTests
                 Assert.True(detail.Bounds.Top > list.Bounds.Bottom);
                 Assert.Equal(split.Bounds.Width, list.Bounds.Width, 3);
             }
-
-            ItemsControl overview = page.FindControl<ItemsControl>("DiagnosticOverview")!;
-            ScrollViewer overviewScroll = overview.GetVisualAncestors().OfType<ScrollViewer>().First();
-            Assert.InRange(overviewScroll.Bounds.Height, 1, 280);
-            string fullMessage = $"Media error · {longMessage} × 19";
-            var row = Assert.Single(overview.GetVisualDescendants().OfType<Grid>(), grid => Equals(ToolTip.GetTip(grid), fullMessage));
-            var label = Assert.IsType<TextBlock>(row.Children[0]);
-            Assert.Equal(2, label.MaxLines);
-            Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
-            Assert.Contains(label.TextLayout.TextLines, line => line.HasCollapsed);
-            Assert.Equal("× 19", Assert.IsType<TextBlock>(row.Children[1]).Text);
         }
         finally { window.Close(); }
     });

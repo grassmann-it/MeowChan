@@ -8494,6 +8494,8 @@
     "emptyState.details.watcherDescription": "选择一项监视以查看其详情。",
     "emptyState.booru.searchTitle": "搜索 Booru",
     "emptyState.booru.emptyTitle": "没有结果",
+    "emptyState.booru.restoredTitle": "搜索尚未加载",
+    "emptyState.booru.restoredDescription": "开始搜索以加载此已恢复标签页的结果。",
     "emptyState.tagging.title": "标签队列为空",
     "emptyState.tagging.reviewedTitle": "队列已检查",
     "emptyState.tagging.groupTitle": "分组为空",
