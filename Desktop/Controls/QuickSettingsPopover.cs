@@ -336,7 +336,8 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
             button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             AutomationProperties.SetName(button, title);
             button.Click += OnTabClick;
-            _tabGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            // Width follows the title within limits: three equal thirds cut "Ansicht & Text" off while "Medien" had room to spare.
+            _tabGrid.ColumnDefinitions.Add(new ColumnDefinition(Math.Clamp(title.Length, 8, 16), GridUnitType.Star));
             _tabGrid.Children.Add(button); Grid.SetColumn(button, _tabs.Count);
             _tabs.Add((tab, button));
         }
@@ -641,7 +642,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
             line.Children.Add(shortcut); Grid.SetColumn(shortcut, 1);
             return line;
         }
-        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*," + EditorWidth.ToString(CultureInfo.InvariantCulture)), ColumnSpacing = 16 };
+        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*," + EditorWidth.ToString(CultureInfo.InvariantCulture)), ColumnSpacing = 8 }; // 8, not 16: the label column needs the room for "Leseschriftgröße" on one line
         grid.Children.Add(row.Label);
         Control placed = row.Visual ?? row.Editor;
         grid.Children.Add(placed); Grid.SetColumn(placed, 1);
