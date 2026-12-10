@@ -14,6 +14,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -144,6 +145,8 @@ public partial class ArchivePage
     private Control WrapLargeReader(Grid pane)
     {
         Grid frame = _largeReaderFrame ??= CreateLargeReaderFrame();
+        ReleaseLargeReaderPreviewRoot();
+        _largeReaderPreviewRoot = _readerLocalPreview?.AttachTo(frame);
         if (_largeReader) ReaderHostingStep("wrap.01");
         // From the archive view's pane (hidden first); the pane's columns give the posts card its whole width back.
         MoveMediaSidebarTo(frame);
@@ -169,6 +172,7 @@ public partial class ArchivePage
         if (_largeReaderFrame is { } frame && ReferenceEquals(content, frame))
         {
             frame.Children.Remove(pane);
+            ReleaseLargeReaderPreviewRoot();
             Grid.SetColumn(pane, _paneSplitColumn);
             _frameTabScope?.Dispose();
             _frameTabScope = null;
@@ -270,6 +274,16 @@ public partial class ArchivePage
         sidebar.PictureActivated += (_, _) => OnMediaSidebarPictureActivated();
         sidebar.GalleryRequested += (_, _) => OpenMediaSidebarMedia();
         CreateSidebarVideo(sidebar);
+        sidebar.LocalPictureExposureChanged = () =>
+        {
+            sidebar.SingleClickActs = _sidebarVideo?.IsOffered == true;
+            if (sidebar.IsLocalPictureExposed) ScheduleSidebarVideoAutoplay();
+            else
+            {
+                _sidebarVideoAutoplay?.Stop();
+                _sidebarVideo?.Player?.DismissScrubPreview();
+            }
+        };
         ScrollViewer postDetail = CreateSidebarPostDetail();
         sidebar.FrameArea.Children.Add(postDetail);
         sidebar.Close.Click += (_, e) => { e.Handled = true; CloseMediaSidebar(); };
@@ -1179,6 +1193,11 @@ public partial class ArchivePage
             {
                 if (!IsSelectedSidebarMedium(shown) || _obscuredByGallery || !_mediaSidebarShown || _ended) return;
                 row.ChooseSavedVersion(selected);
+                if (LocalPreviewPolicy.Get(sidebar)?.IsActive == true)
+                {
+                    CancelSidebarStripLoad();
+                    sidebar.ClearStrip();
+                }
                 InvalidateSidebarMediaMenu();
                 RefreshMediaSidebar();
             });
@@ -1216,10 +1235,12 @@ public partial class ArchivePage
             bool threadLoading = (_thread == null && _selectedThread != null && _busy) || (_thread != null && Projection == null);
             bool noPosts = _thread != null && Projection is { Count: 0 };
             string keyForState = ReaderMediaSidebarRules.EmptyTextKey(threadLoading, noPosts);
-            if (threadLoading) sidebar.ShowThreadLoading(Texts.T(keyForState)); // the previous picture stays until the new post is known
+            if (threadLoading && LocalPreviewPolicy.Get(sidebar)?.IsActive != true)
+                sidebar.ShowThreadLoading(Texts.T(keyForState)); // the previous picture stays until the new post is known
             else
             {
                 sidebar.ShowEmpty(keyForState, noPosts ? "reader.sidebar.title" : null);
+                sidebar.BindLocalPicture(null);
                 ScheduleSidebarAnnouncement(Texts.T(noPosts ? keyForState : "reader.sidebar.regionEmpty"));
             }
             return;
@@ -1230,6 +1251,7 @@ public partial class ArchivePage
             CancelSidebarStripLoad();
             sidebar.ClearStrip();
             OfferSidebarVideo(null, null);
+            sidebar.BindLocalPicture(null);
             sidebar.Describe(post.NumberLabel, string.Empty, string.Empty, false);
             sidebar.ConfigureFavorite(null);
             sidebar.SetPostWithoutMedia(true);
@@ -1259,6 +1281,8 @@ public partial class ArchivePage
         ArchiveAssetRow? selected = _thread is { } thread ? FindMatchingAsset(thread.Summary.Id, post.Id, row.Attachment, _assets) : null;
         string mediumKey = selected == null ? SidebarMediumKey(post, row)
             : string.Join("\n", SidebarMediumKey(post, row), selected.Manifest.Directory, selected.Asset.AssetId, selected.Asset.Sha256);
+        if (LocalPreviewPolicy.Get(sidebar)?.IsActive == true && sidebar.Load.HasPicture && sidebar.Load.ShownKey != mediumKey)
+            sidebar.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
         (double Width, double Height) target = MediaSidebarTarget(sidebar);
         ReaderMediaLoadTicket ticket = sidebar.Load.Begin(mediumKey, target);
         sidebar.BeginMetadataLoad();
@@ -1269,6 +1293,8 @@ public partial class ArchivePage
         GalleryTagPanelPosition? position = media != null && number is int at ? new(at, media.Count, false) : null;
         SetDisplayedSidebarMedium(_thread, post, row);
         sidebar.Describe(postLine, file.Name, string.Empty, row.OpenPreview != null, position, mediumKey: mediumKey);
+        if (!ticket.SameMedium)
+            sidebar.BindLocalPicture(new(default, BooruPreviewTreatment.Show, () => false), _sidebarVideo);
         if (ticket.SameMedium && _sidebarShownDetail.Length > 0) sidebar.SetDetail(_sidebarShownDetail);
         RefreshMediaSidebarDecisions();
         UpdateSidebarStrip(sidebar, post, samePost);
@@ -1445,6 +1471,10 @@ public partial class ArchivePage
                 Bitmap? bitmap = await load(ReaderMediaMultiRules.ThumbnailDecodeWidth, ReaderMediaMultiRules.ThumbnailDecodeHeight, token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested || _ended || !_mediaSidebarShown) { MediaTileThumbnails.Release(bitmap); return; }
+                ArchiveAttachmentRow row = post.Attachments[index];
+                sidebar.Filmstrip.BindLocalPicture(index, new(LocalPreviewIdentity.FromEntry(row.DisplayEntry), BooruPreviewTreatment.Show,
+                    () => !_ended && _mediaSidebarShown && !_obscuredByGallery && ReferenceEquals(ArchivePosts.SelectedItem, post)
+                        && post.ShowsMedia && !row.Shown.IsDeleted));
                 sidebar.SetStripPicture(index, bitmap, MediaTileThumbnails.Release);
             }
             catch (OperationCanceledException) { }
@@ -1504,6 +1534,14 @@ public partial class ArchivePage
             }
             if (IsCurrentSidebarRequest(ticket.Request))
             {
+                sidebar.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
+                    () => !_ended && _mediaSidebarShown && !_obscuredByGallery && sidebar.DescribedMediumKey == key
+                    && !sidebar.IsShowingStalePicture && !row.Shown.IsDeleted
+                    && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } current && current.Id == post.Id
+                    && (uint)_sidebarIndex < (uint)current.Attachments.Count
+                    && current.Attachments[_sidebarIndex].Attachment.Position == row.Attachment.Position
+                    && (current.Attachments[_sidebarIndex].DisplayEntry ?? row.DisplayEntry) is { } shown
+                    && shown.Key == entry.Key && shown.Asset == entry.Asset), _sidebarVideo);
                 RefreshPostMediaSidebarDecisions();
                 OfferSidebarVideo(post, row);
             }

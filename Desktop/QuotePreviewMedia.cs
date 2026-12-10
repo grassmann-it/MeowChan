@@ -14,6 +14,8 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
@@ -244,6 +246,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false
     };
     private readonly Image _picture = new() { Name = "QuotePreviewMediaPicture", Stretch = Stretch.Uniform };
+    private LocalPreviewPresentation? _localPreview;
     private readonly TextBlock _status = new()
     {
         Name = "QuotePreviewMediaStatus", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -257,13 +260,17 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     private readonly ReaderInlineVideoController _videos = new();
     private readonly List<Task> _loads = new();
     private CancellationTokenSource? _loading;
+    private CancellationTokenSource? _motionLoading;
+    private ReaderInlineVideoOptions _readerVideo;
     private Bitmap? _bitmap;
     private GalleryGifPlayback? _gif;
     private Task _gifRetirement = Task.CompletedTask;
     private Size _box;
     private int _request;
+    private int _exposureRevision;
     private bool _stopping;
     private ArchiveAttachmentRow? _medium;
+    private GalleryEntry? _pictureEntry;
     internal bool IsMediaMenuOpen => _frame.ContextMenu?.IsOpen == true;
     internal Func<GalleryEntry, bool>? AllowsMedia { get; set; }
     internal Func<GalleryEntry, Control, Task>? OpenGalleryAsync { get; set; }
@@ -288,6 +295,10 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _frame.Children.Add(_count);
         View = new StackPanel { Name = "QuotePreviewMedia", Spacing = 4, Children = { _frame, _note } };
         _frame.Focusable = true;
+        _frame.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == LocalPreviewPolicy.ActiveProperty) RefreshLocalPreview();
+        };
         ContextMenuHost.InstallForMedia(_frame, BuildMediaMenu);
         _frame.PointerPressed += (_, e) =>
         {
@@ -371,6 +382,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         int request = _request;
         _box = box;
         _medium = row;
+        _readerVideo = readerVideo;
         Kind = QuotePreviewMediaRules.Classify(row.Attachment);
         SetFrame(QuotePreviewMediaRules.Provisional(row.Attachment, box));
         _frame.IsVisible = true;
@@ -407,29 +419,13 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
             if (!IsCurrent(request, loading)) { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
             if (bitmap == null) { Unavailable(request, Texts.T("archive.notSaved")); return; }
             _bitmap = bitmap;
+            _pictureEntry = row.DisplayEntry;
+            RefreshLocalPreview();
             _picture.Source = bitmap;
             // The decode is bounded by the box at the render scaling; one at its own size is never shown larger than its pixels.
             SetFrame(QuotePreviewMediaRules.Fit(bitmap.PixelSize.Width, bitmap.PixelSize.Height, box));
             _status.IsVisible = false;
-            if (!Autoplay || Kind is not (QuotePreviewMediaKind.Gif or QuotePreviewMediaKind.Video) || row.ResolveEntry is not { } resolve) return;
-            GalleryEntry? entry = await resolve(token);
-            if (!IsCurrent(request, loading) || entry == null) return;
-            string name = row.Attachment.OriginalFileName ?? row.Attachment.MediaId ?? string.Empty;
-            if (entry.Kind == SavedMediaKind.Video)
-            {
-                if (ReaderInlineVideoRules.LimitReason(QuotePreviewMediaRules.VideoOptions(readerVideo, Muted), entry.Asset.Length, name) is { } reason) { SetNote(reason); return; }
-                Func<GalleryEntry, ReaderInlineVideoOptions, bool, string, IReaderInlineVideoPlayer> make = CreatePlayer ?? CreateGalleryPlayer;
-                await PlayVideoAsync(request, (options, muted) => make(entry, options, muted, name), readerVideo);
-            }
-            else if (Kind == QuotePreviewMediaKind.Gif)
-            {
-                // A GIF that cannot animate (too large for the bounded canvas, damaged) keeps its still picture without a note.
-                try { await AnimateGifAsync(entry, request, loading); }
-                catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
-                {
-                    Serilog.Log.Debug(error, "The GIF of a quote preview could not animate");
-                }
-            }
+            await StartMotionAsync(row, request, loading, readerVideo);
         }
         catch (OperationCanceledException) { }
         catch (ArchiveAttachmentNotSavedException error) when (error.Key == "mediaTrash.inTrash")
@@ -452,18 +448,108 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         }
     }
 
+    private async Task StartMotionAsync(ArchiveAttachmentRow row, int request, CancellationTokenSource loading, ReaderInlineVideoOptions readerVideo)
+    {
+        if (!IsLocalPreviewExposed || !Autoplay || Kind is not (QuotePreviewMediaKind.Gif or QuotePreviewMediaKind.Video)
+            || row.ResolveEntry is not { } resolve) return;
+        int exposure = _exposureRevision;
+        bool Current() => IsCurrent(request, loading) && exposure == _exposureRevision && IsLocalPreviewExposed;
+        GalleryEntry? entry = await resolve(loading.Token);
+        if (!Current() || entry == null) return;
+        if (LocalPreviewPolicy.Get(View)?.IsActive == true
+            && (_pictureEntry is not { } still || still.Key != entry.Key || still.Asset != entry.Asset)) return;
+        string name = row.Attachment.OriginalFileName ?? row.Attachment.MediaId ?? string.Empty;
+        if (entry.Kind == SavedMediaKind.Video)
+        {
+            if (ReaderInlineVideoRules.LimitReason(QuotePreviewMediaRules.VideoOptions(readerVideo, Muted), entry.Asset.Length, name) is { } reason)
+            {
+                SetNote(reason);
+                return;
+            }
+            Func<GalleryEntry, ReaderInlineVideoOptions, bool, string, IReaderInlineVideoPlayer> make = CreatePlayer ?? CreateGalleryPlayer;
+            await PlayVideoAsync(request, (options, muted) => make(entry, options, muted, name), readerVideo, Current);
+        }
+        else if (Kind == QuotePreviewMediaKind.Gif)
+        {
+            try { await AnimateGifAsync(entry, Current, loading.Token); }
+            catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+            {
+                Serilog.Log.Debug(error, "The GIF of a quote preview could not animate");
+            }
+        }
+    }
+
+    private bool IsLocalPreviewExposed => _localPreview?.IsPictureExposed != false;
+
+    private void RefreshLocalPreview()
+    {
+        bool wasExposed = IsLocalPreviewExposed;
+        LocalPreviewPolicy? privacy = LocalPreviewPolicy.Get(_frame);
+        LocalPreviewBinding? binding = privacy != null && (_bitmap != null || _gif != null) && _medium is { } row
+            ? new(LocalPreviewIdentity.FromEntry(_pictureEntry), BooruPreviewTreatment.Show,
+                () => !_stopping && ReferenceEquals(_medium, row) && !row.Shown.IsDeleted
+                    && (_pictureEntry is not { } entry || AllowsMedia?.Invoke(entry) != false))
+            : null;
+        if (_localPreview is not null) _localPreview.PictureExposureChanged -= OnLocalExposureChanged;
+        _localPreview = LocalPreviewPresentation.Bind(_localPreview, privacy, binding, _frame, _picture, _frame, _frame,
+            BooruPreviewHint.Badge, mediaName: _medium?.Label);
+        if (_localPreview is not null) _localPreview.PictureExposureChanged += OnLocalExposureChanged;
+        if (wasExposed != IsLocalPreviewExposed) OnLocalExposureChanged();
+    }
+
+    private void OnLocalExposureChanged()
+    {
+        bool exposed = IsLocalPreviewExposed;
+        _gif?.SetActive(exposed);
+        if (!exposed)
+        {
+            ++_exposureRevision;
+            _motionLoading?.Cancel();
+            HideVideo();
+            return;
+        }
+        if (_medium is not { } row || _bitmap == null || !Autoplay
+            || _loading != null || _motionLoading != null || _gif != null || _videos.IsLive(this)) return;
+        int request = _request;
+        ReaderInlineVideoOptions options = _readerVideo;
+        var loading = _motionLoading = new CancellationTokenSource();
+        Task work = OpenActions.StartObserved(async () =>
+        {
+            try { await StartMotionAsync(row, request, loading, options); }
+            catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
+            finally
+            {
+                if (ReferenceEquals(_motionLoading, loading)) _motionLoading = null;
+                loading.Dispose();
+            }
+        }, "reader.quotePreview.reveal-motion");
+        _loads.RemoveAll(task => task.IsCompletedSuccessfully);
+        if (!work.IsCompletedSuccessfully) _loads.Add(work);
+    }
+
+    private void HideVideo()
+    {
+        foreach (GalleryVideoPlayer player in _frame.Children.OfType<GalleryVideoPlayer>())
+        {
+            player.DismissScrubPreview();
+            player.IsVisible = false;
+        }
+        OpenActions.Start(() => _videos.ReleaseAllAsync(), "reader.quotePreview.video.release");
+    }
+
     /// <summary>Plays the shown video in the preview's own player (made by <paramref name="create"/> with the preview's options and mute). False when nothing plays.</summary>
     internal Task<bool> PlayVideoAsync(Func<ReaderInlineVideoOptions, bool, IReaderInlineVideoPlayer> create, ReaderInlineVideoOptions readerVideo) =>
         PlayVideoAsync(_request, create, readerVideo);
 
-    private async Task<bool> PlayVideoAsync(int request, Func<ReaderInlineVideoOptions, bool, IReaderInlineVideoPlayer> create, ReaderInlineVideoOptions readerVideo)
+    private async Task<bool> PlayVideoAsync(int request, Func<ReaderInlineVideoOptions, bool, IReaderInlineVideoPlayer> create,
+        ReaderInlineVideoOptions readerVideo, Func<bool>? allowed = null)
     {
-        if (_stopping || request != _request) return false;
+        bool Current() => !_stopping && request == _request && IsLocalPreviewExposed && allowed?.Invoke() != false;
+        if (!Current()) return false;
         bool muted = Muted;
         await _videos.ConfigureAsync(QuotePreviewMediaRules.VideoOptions(readerVideo, muted));
-        if (_stopping || request != _request) return false;
-        return await _videos.PlayAsync(this, () => create(_videos.Options, muted),
-            canCreate: () => !_stopping && request == _request);
+        if (!Current()) return false;
+        return await _videos.PlayAsync(this, () => create(_videos.Options, muted), canCreate: Current);
     }
 
     // The gallery's inline player (the reader's R10 wrapper), its picture under the loading text and the count; its bar goes nowhere.
@@ -477,13 +563,13 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         return player;
     }
 
-    private async Task AnimateGifAsync(GalleryEntry entry, int request, CancellationTokenSource loading)
+    private async Task AnimateGifAsync(GalleryEntry entry, Func<bool> current, CancellationToken token)
     {
-        GalleryGifPlayback? gif = await GalleryGifPlayback.OpenAsync(entry, _picture, loading.Token);
+        GalleryGifPlayback? gif = await GalleryGifPlayback.OpenAsync(entry, _picture, token);
         if (gif == null) return; // not a GIF after all: the still picture stays
         try
         {
-            if (!IsCurrent(request, loading))
+            if (!current())
             {
                 await gif.DisposeAsync();
                 return;
@@ -524,6 +610,10 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         CancellationTokenSource? loading = _loading;
         _loading = null;
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
+        _motionLoading?.Cancel();
+        _motionLoading = null;
+        _medium = null;
+        _pictureEntry = null;
         GalleryGifPlayback? gif = _gif;
         _gif = null;
         if (gif != null)
@@ -532,14 +622,17 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
             _gifRetirement = _gifRetirement.IsCompleted ? retirement : Task.WhenAll(_gifRetirement, retirement);
         }
         // A player whose native cleanup still runs stays in the frame until it returned (the gallery's contract), but is not seen meanwhile.
-        foreach (Control child in _frame.Children)
-            if (!ReferenceEquals(child, _picture) && !ReferenceEquals(child, _status) && !ReferenceEquals(child, _count)) child.IsVisible = false;
-        OpenActions.Start(() => _videos.ReleaseAllAsync(), "reader.quotePreview.video.release");
+        HideVideo();
         _picture.Source = null;
+        if (_localPreview is { } preview)
+        {
+            preview.PictureExposureChanged -= OnLocalExposureChanged;
+            preview.Dispose();
+            _localPreview = null;
+        }
         Bitmap? bitmap = _bitmap;
         _bitmap = null;
         if (bitmap != null) MediaTileThumbnails.Release(bitmap);
-        _medium = null;
         _frame.ContextMenu?.Close();
         Kind = QuotePreviewMediaKind.None;
         _frame.IsVisible = false;

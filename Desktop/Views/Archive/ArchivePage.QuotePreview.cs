@@ -42,6 +42,7 @@ public partial class ArchivePage
     private readonly QuotePreviewHoverState _quotePreviewHover = new();
     private DispatcherTimer? _quotePreviewCloseTimer;
     private QuotePreviewMedia? _quotePreviewMedia;
+    private IDisposable? _quotePreviewPrivacyRoot;
     // The last pointer position over the posts or the references (relative to that list), so leaving a reference can tell whether the pointer
     // is on its way to the preview. Forgotten when a preview opens: only a move after that counts.
     private Visual? _quotePreviewPointerHost;
@@ -394,6 +395,8 @@ public partial class ArchivePage
         _quotePreviewHover.Reset();
         HideQuoteHighlight();
         _quotePreviewMedia?.Clear();
+        _quotePreviewPrivacyRoot?.Dispose();
+        _quotePreviewPrivacyRoot = null;
         if (QuotePreviewPopup.IsOpen) QuotePreviewPopup.IsOpen = false;
         _quotePreviewRow = null;
         _quotePreviewTarget = null;
@@ -529,6 +532,7 @@ public partial class ArchivePage
         ArchiveAttachmentRow row = CreateAttachmentRow(_thread.Summary.Id, first, post, _mediaRead);
         media.Autoplay = QuotePreviewVideoAutoplay;
         media.Muted = QuotePreviewVideoMuted;
+        _quotePreviewPrivacyRoot ??= _readerLocalPreview?.AttachTo(media.View);
         media.Show(row, attachments.Count, placed.Box, top.RenderScaling, _inlineVideo.Options);
     }
 

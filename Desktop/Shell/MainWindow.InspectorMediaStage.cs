@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -306,6 +307,10 @@ public partial class MainWindow
             PictureActivated = () => OpenInspectorStageGallery(view), PointerPlayFocus = () => view.Focus(NavigationMethod.Pointer)
         };
         view.VideoRow.Children.Add(video.Below);
+        view.LocalPictureExposureChanged = () =>
+        {
+            if (view.IsLocalPictureExposed) PlayInspectorStageVideo();
+        };
         view.Open.Classes.Add(WorkspaceIcons.SquareClass);
         CommandBindings.Apply(view.Open, "gallery.open", iconOnly: true);
 
@@ -393,6 +398,8 @@ public partial class MainWindow
             view.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
             string key = InspectorSplitKey(entry);
             view.Describe(string.Empty, InspectorSplitFileName(entry), string.Empty, canOpen: true, mediumKey: key);
+            view.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
+                () => ReferenceEquals(_inspectorStagedEntry, entry) && CanPresentInspectorStage(entry)), video);
             view.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
                 ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
                 : null, reservedTransportHeight: entry.Asset.PreviewOnly ? 0 : ReaderInlineVideoSlot.ReservedTransportHeight);
@@ -553,7 +560,7 @@ public partial class MainWindow
         if (MotionPolicy.Reduced || ReaderMotion.Reduced || VideoPosterDecoder.NativeReleaseFailed
             || _inspectorVideoHover != null || _inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)
             || ReferenceEquals(entry, _inspectorStageTrashEntry)
-            || InspectorMediaStage is not { Frame.Bounds: { Width: > 0, Height: > 0 } }
+            || InspectorMediaStage is not { IsLocalPictureExposed: true, Frame.Bounds: { Width: > 0, Height: > 0 } }
             || InspectorMediaStageVideo is not { IsOffered: true, IsLive: false } video) return;
         OpenActions.Start(() => video.PlayAsync(muted: true), "inspector.stage-video");
     }
@@ -578,6 +585,7 @@ public partial class MainWindow
         InspectorMediaStageVideo?.WithdrawPreview();
         InspectorMediaStage?.SetVideoFrameAspect(null);
         InspectorMediaStage?.ShowEmpty();
+        InspectorMediaStage?.BindLocalPicture(null);
         if (_inspectorMediaPosition is { } position) position.IsVisible = false;
     }
 
@@ -655,6 +663,8 @@ public partial class MainWindow
         _inspectorVideoHoverTarget = null;
         if (_inspectorVideoHover is not { } hover) return;
         _inspectorVideoHover = null;
+        if (LocalPreviewPolicy.Get(InspectorMediaGrid)?.IsActive == true)
+            hover.Host.IsVisible = false;
         Task release = ReleaseAsync();
         _inspectorVideoHoverRelease = _inspectorVideoHoverRelease.IsCompletedSuccessfully
             ? release : Task.WhenAll(_inspectorVideoHoverRelease, release);

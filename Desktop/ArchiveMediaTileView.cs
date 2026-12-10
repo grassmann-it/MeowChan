@@ -13,8 +13,10 @@ using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
+using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 
@@ -135,6 +137,11 @@ public sealed class ArchiveMediaTileView : UserControl
             Reset(); RefreshFavorite(); RefreshRating();
             ArchiveAssetRow? row = DataContext as ArchiveAssetRow;
             _tile.Title.Text = row?.Name; _status.Text = row?.TileSummary;
+            _tile.BindLocalThumbnail(row is { Thread: { } thread }
+                ? new(new LocalPreviewIdentity(new GalleryAssetKey(thread, row.Manifest.Directory, row.Asset.AssetId),
+                    new(row.Asset.Sha256, row.Asset.Length)), BooruPreviewTreatment.Show,
+                    () => _visible && ReferenceEquals(DataContext, row) && _bitmap != null)
+                : null);
             ToolTip.SetTip(_status, row == null ? null : row.Size + Environment.NewLine + row.VersionDetail);
             UpdateDescription();
             if (_visible && IsEffectivelyVisible) _ = LoadAsync();
