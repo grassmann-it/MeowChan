@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -7,6 +9,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Storage;
 
@@ -28,6 +31,91 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         Texts.Initialize();
         Texts.SetLanguage(_previousLanguage);
     }
+
+    [Theory]
+    [InlineData("de", true)]
+    [InlineData("ru", false)]
+    [InlineData("ko", true)]
+    public void MediaConflictsComparisonFollowsArrowsResizesAndKeepsMetadataWhenOneFileIsMissing(string language, bool light)
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        Texts.SetLanguage(language);
+        Assert.Equal(language, Texts.Language);
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
+        byte[] secondPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
+        ResourceId resource = new("4chan", "g", "100");
+        DateTimeOffset savedAt = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+        MediaConflictPreview active = Preview("active.png", png, true, 17, 11);
+        MediaConflictPreview candidate = Preview("candidate.png", secondPng, true, 8, 8);
+        MediaConflictPreview missing = Preview("missing.png", secondPng, false, 2560, 1440);
+        int decisions = 0;
+        MediaConflictRow[] rows = [Row(candidate, 'a'), Row(missing, 'b')];
+        MediaConflictsDialog dialog = new((_, _, _) => Task.FromResult(new MediaConflictPage(rows.Length, rows)),
+            (_, _, _) => { decisions++; return Task.FromResult(MediaConflictActionOutcome.Applied); })
+        {
+            RequestedThemeVariant = light ? Avalonia.Styling.ThemeVariant.Light : Avalonia.Styling.ThemeVariant.Dark
+        };
+        dialog.Show();
+        try
+        {
+            BooruReviewTestPlatform.Resize(dialog, 900);
+            Canvas left = Find<Canvas>(dialog, "MediaConflictActive");
+            Canvas right = Find<Canvas>(dialog, "MediaConflictCandidate");
+            Image leftImage = Assert.IsType<Image>(Assert.Single(left.Children));
+            Image rightImage = Assert.IsType<Image>(Assert.Single(right.Children));
+            WaitUntil(dialog, () => leftImage.Source != null && rightImage.Source != null, "both preview files decoded");
+            Assert.Equal(Texts.T("transfer.conflicts.compare.active"), AutomationProperties.GetName(left));
+            Assert.Equal(Texts.T("transfer.conflicts.compare.candidate"), AutomationProperties.GetName(right));
+            Assert.Contains("17 × 11", Find<TextBlock>(dialog, "MediaConflictActiveMetadata").Text);
+            Assert.Contains("8 × 8", Find<TextBlock>(dialog, "MediaConflictCandidateMetadata").Text);
+            Assert.Equal(1, Grid.GetColumn(Find<Grid>(dialog, "MediaConflictComparison").Children[1]));
+
+            Control first = dialog.RowsForTests.Children[0];
+            Control second = dialog.RowsForTests.Children[1];
+            Assert.True(first.Focus(NavigationMethod.Tab));
+            first.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            Assert.Same(second, dialog.FocusManager?.GetFocusedElement());
+            TextBlock placeholder = Find<TextBlock>(dialog, "MediaConflictCandidatePlaceholder");
+            TextBlock metadata = Find<TextBlock>(dialog, "MediaConflictCandidateMetadata");
+            WaitUntil(dialog, () => leftImage.Source != null && placeholder.Text == Texts.T("transfer.conflicts.compare.missing"),
+                "the selected row has one readable file and one placeholder");
+            Assert.Null(rightImage.Source);
+            Assert.Contains("2560 × 1440", metadata.Text);
+            Assert.Contains(SizeText.Format(secondPng.Length), metadata.Text);
+            Assert.Contains(savedAt.ToLocalTime().ToString("g", Texts.Culture), metadata.Text);
+
+            BooruReviewTestPlatform.Resize(dialog, 899);
+            Grid comparison = Find<Grid>(dialog, "MediaConflictComparison");
+            Assert.Equal(1, Grid.GetRow(Find<ScrollViewer>(dialog, "MediaConflictComparisonScroll")));
+            Assert.Equal(1, Grid.GetRow(comparison.Children[1]));
+            Assert.Same(second, dialog.FocusManager?.GetFocusedElement());
+            second.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            WaitUntil(dialog, () => rightImage.Source != null, "Up restores the preceding comparison");
+            Assert.Same(first, dialog.FocusManager?.GetFocusedElement());
+            Assert.Equal(0, decisions);
+        }
+        finally { dialog.Close(); }
+
+        MediaConflictPreview Preview(string name, byte[] bytes, bool exists, int width, int height)
+        {
+            string path = Path.Combine(folder.Path, name);
+            if (exists) File.WriteAllBytes(path, bytes);
+            MediaAssetReference asset = new(name, "100", "original", name, path, bytes.Length,
+                Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), string.Empty, name, true)
+            { Md5 = Convert.ToBase64String(MD5.HashData(bytes)) };
+            MediaAssetSnapshot manifest = new(folder.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
+            return new(new GalleryEntry(new(resource, folder.Path, name), manifest, asset, null, null, false, true),
+                null, width, height, savedAt);
+        }
+
+        MediaConflictRow Row(MediaConflictPreview other, char id) => new(new string(id, 64), resource, active.Original!.Asset.Sha256,
+            other.Original!.Asset.Sha256, png.Length, secondPng.Length, MediaConflictUserStatus.Open)
+        {
+            ReadPreviews = _ => Task.FromResult<(MediaConflictPreview?, MediaConflictPreview?)>((active, other))
+        };
+    });
 
     [Fact]
     public void MediaConflictsDialogGatesActionsWhileBusyRoutesFailuresToErrorStripAndShowsEmptyState() => BooruComponentDispatcher.Run(() =>
