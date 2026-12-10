@@ -175,8 +175,11 @@ public partial class ArchivePage
     /// A5 (polish plan 04.12.2026, rule 2.6): the docked footer under the list only stands while it shows something (the pager of more
     /// than one page or the selection summary). An empty or one-page list ends without an empty bordered strip.
     /// </summary>
-    private void UpdateArchiveResultsBar() =>
+    private void UpdateArchiveResultsBar()
+    {
         ArchiveResultsBar.IsVisible = ShowsArchiveResultsBar(ArchiveResultsPagination.IsVisible, ArchiveSelectionSummary.IsVisible);
+        InvalidateFilterResultsReserve();
+    }
 
     internal static bool ShowsArchiveResultsBar(bool pagerShown, bool selectionSummaryShown) => pagerShown || selectionSummaryShown;
 

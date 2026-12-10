@@ -19,6 +19,7 @@ public partial class ArchivePage
     {
         ShapeFilterSurface();
         ArchiveFilterLayout.ReserveResultsHeight = ReserveFilterResultsHeight;
+        ArchiveResultsBar.SizeChanged += (_, e) => { if (e.HeightChanged) InvalidateFilterResultsReserve(); };
         PopupToggle.Prepare(ArchiveFilters);
         ArchiveFilters.Classes.Add("surface-toggle");
         ArchiveSourceFilter.ReleaseEscape = true;
@@ -31,6 +32,12 @@ public partial class ArchivePage
     }
 
     internal const double FilterSurfaceMinWidth = 300, FilterSurfaceMaxHeight = 560;
+
+    private void InvalidateFilterResultsReserve()
+    {
+        // The results grid can absorb footer and row changes inside its scrolling row.
+        if (IsFilterSurfaceOpen) ArchiveFilterLayout.InvalidateMeasure();
+    }
 
     private void ShapeFilterSurface()
     {
