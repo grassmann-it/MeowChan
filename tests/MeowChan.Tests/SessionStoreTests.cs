@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using MeowChan.Persistence;
 
@@ -9,8 +10,6 @@ public sealed class SessionStoreTests
     private const string ThreadUrl = "https://boards.4chan.org/g/thread/123";
     private const string BoardUrl = "https://boards.4chan.org/g/";
     private const string SuppressedUrl = "https://boards.4chan.org/g/thread/456";
-    private const string ProbeProfileVariable = "MEOWCHAN_SESSION_LEASE_PROBE_PATH";
-    private const string ProbeAvailableVariable = "MEOWCHAN_SESSION_LEASE_PROBE_AVAILABLE";
 
     [Fact]
     public async Task MissingSessionLoadsEmptyWithoutCreatingSessionFiles()
@@ -474,71 +473,59 @@ public sealed class SessionStoreTests
     [Fact]
     public async Task LeaseIsExclusiveAcrossProcessesAndReleasesOnDispose()
     {
-        using TempDirectory directory = new TempDirectory();
-        ProfileLease lease = ProfileLease.Acquire(directory.Path);
-        try
+        await using CoreProcessProbe probe = new(typeof(SessionStoreTests), nameof(ProfileLeaseChildProbe));
+        string profile = Path.Combine(probe.Root, "profile");
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
-            await RunLeaseProbeAsync(directory.Path, expectedAvailable: false);
+            await probe.RunAsync(LeaseProbeRequest.Held, "lease while held by parent");
         }
-        finally
-        {
-            lease.Dispose();
-        }
-
-        await RunLeaseProbeAsync(directory.Path, expectedAvailable: true);
+        await probe.RunAsync(LeaseProbeRequest.Available, "lease after parent Dispose");
+        using ProfileLease reacquired = ProfileLease.Acquire(profile);
     }
 
     [Fact]
-    public void ProfileLeaseChildProbe()
+    public async Task ProcessWatchdogReapsAChildThatBlocksInsideTheOperation()
     {
-        string? profile = Environment.GetEnvironmentVariable(ProbeProfileVariable);
-        if (profile == null)
-            return;
+        string root;
+        await using (CoreProcessProbe probe = new(typeof(SessionStoreTests), nameof(ProfileLeaseChildProbe),
+            operationLimit: TimeSpan.FromSeconds(1)))
+        {
+            root = probe.Root;
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                probe.RunAsync(LeaseProbeRequest.Block, "deliberately blocked child"));
+            var timeout = Assert.IsType<TimeoutException>(failure.InnerException);
+            Assert.Contains("timed out while inside the operation", timeout.Message);
+        }
+        Assert.False(Directory.Exists(root));
+    }
 
-        bool available = Environment.GetEnvironmentVariable(ProbeAvailableVariable) == "true";
-        if (available)
+    private enum LeaseProbeRequest { Held, Available, Block }
+
+    [ProfileLeaseProbeFact]
+    public Task ProfileLeaseChildProbe() => CoreProcessProbe.ServeAsync<LeaseProbeRequest>((root, _, request, steps) =>
+    {
+        string profile = Path.Combine(root, "profile");
+        steps.EnterOperation();
+        if (request == LeaseProbeRequest.Block)
+        {
+            using ManualResetEventSlim blocked = new();
+            blocked.Wait();
+        }
+        else if (request == LeaseProbeRequest.Available)
         {
             using ProfileLease lease = ProfileLease.Acquire(profile);
+            steps.OperationReturned();
         }
         else
         {
-            Assert.ThrowsAny<IOException>(() => ProfileLease.Acquire(profile));
+            Assert.Equal(LeaseProbeRequest.Held, request);
+            IOException error = Assert.ThrowsAny<IOException>(() => { using ProfileLease conflicting = ProfileLease.Acquire(profile); });
+            Assert.True(ProfileLease.IsLockConflict(error));
             using ProfileLease independent = ProfileLease.Acquire(Path.Combine(profile, "independent-child-profile"));
+            steps.OperationReturned();
         }
-    }
-
-    private static async Task RunLeaseProbeAsync(string profile, bool expectedAvailable)
-    {
-        ProcessStartInfo start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        start.ArgumentList.Add("vstest");
-        start.ArgumentList.Add(typeof(SessionStoreTests).Assembly.Location);
-        start.ArgumentList.Add("--TestCaseFilter:FullyQualifiedName=MeowChan.Tests.SessionStoreTests.ProfileLeaseChildProbe");
-        start.Environment[ProbeProfileVariable] = profile;
-        start.Environment[ProbeAvailableVariable] = expectedAvailable ? "true" : "false";
-
-        using Process child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the profile lease subprocess.");
-        Task<string> output = child.StandardOutput.ReadToEndAsync();
-        Task<string> errors = child.StandardError.ReadToEndAsync();
-        using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try
-        {
-            await child.WaitForExitAsync(timeout.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            if (!child.HasExited)
-                child.Kill(entireProcessTree: true);
-            await child.WaitForExitAsync();
-            throw new TimeoutException($"The profile lease subprocess timed out. {await output} {await errors}");
-        }
-
-        Assert.True(child.ExitCode == 0, $"Profile lease subprocess failed. {await output} {await errors}");
-    }
+        return Task.CompletedTask;
+    });
 
     [MeowChan.Tests.PersistenceCorruption.SymbolicLinkTheory]
     [InlineData(false)]
@@ -625,4 +612,307 @@ public sealed class SessionStoreTests
     }
 
     private static string SessionPath(TempDirectory directory) => Path.Combine(directory.Path, "saved_urls.json");
+}
+
+public sealed class ProfileLeaseProbeFactAttribute : FactAttribute
+{
+    public ProfileLeaseProbeFactAttribute()
+    {
+        if (!CoreProcessProbe.IsChild(typeof(SessionStoreTests), nameof(SessionStoreTests.ProfileLeaseChildProbe)))
+            Skip = "Child entry point for the profile lease process test.";
+    }
+}
+
+// The launcher and testhost are distinct processes. Keep their lifetime separate from
+// the watchdog for the product call, and only remove the workspace after both exit.
+internal sealed class CoreProcessProbe(Type testClass, string childMethod, TimeSpan? operationLimit = null) : IAsyncDisposable
+{
+    private const string RootVariable = "MEOWCHAN_CORE_PROCESS_PROBE_ROOT";
+    private const string TestVariable = "MEOWCHAN_CORE_PROCESS_PROBE_TEST";
+    private static readonly TimeSpan StartupLimit = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan SetupLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ReapLimit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(2);
+
+    private readonly TempDirectory _workspace = new();
+    private readonly string _test = TestName(testClass, childMethod);
+    private readonly TimeSpan _operationLimit = operationLimit ?? TimeSpan.FromSeconds(30);
+    private Process? _launcher;
+    private Process? _testHost;
+    private Task<string[]>? _output;
+    private Exception? _failure;
+    private int _requestNumber;
+    private bool _joined;
+    private bool _disposed;
+
+    internal string Root => _workspace.Path;
+
+    private static string TestName(Type testClass, string method) => $"{testClass.FullName}.{method}";
+
+    internal static bool IsChild(Type testClass, string method) =>
+        Environment.GetEnvironmentVariable(TestVariable) == TestName(testClass, method);
+
+    internal static async Task RunOnceAsync<T>(Type testClass, string method, T request, string description)
+    {
+        await using CoreProcessProbe probe = new(testClass, method);
+        await probe.RunAsync(request, description);
+    }
+
+    internal async Task RunAsync<T>(T request, string description)
+    {
+        if (_failure != null || _joined || _disposed)
+            throw new InvalidOperationException("The probe process is no longer available.", _failure);
+        try
+        {
+            if (_launcher == null) await StartAsync();
+            string directory = RequestDirectory(Root, ++_requestNumber);
+            Directory.CreateDirectory(Path.Combine(directory, "workspace"));
+            Publish(Path.Combine(directory, "request"), JsonSerializer.Serialize(request));
+
+            using CancellationTokenSource setup = new(SetupLimit);
+            long entered = ReadTimestamp(await WaitForSignalAsync(Path.Combine(directory, "entered"),
+                "preparing the operation", setup.Token));
+
+            // Charge the operation from the child's timestamp even if the parent is
+            // descheduled between publication and observing that it entered the call.
+            TimeSpan remaining = _operationLimit - Stopwatch.GetElapsedTime(entered);
+            using CancellationTokenSource operation = new(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+            await WaitForSignalAsync(Path.Combine(directory, "returned"), "inside the operation", operation.Token);
+            long completed = ReadTimestamp(await WaitForSignalAsync(Path.Combine(directory, "completed"),
+                "verifying results or disposing the operation's resources", operation.Token));
+            if (Stopwatch.GetElapsedTime(entered, completed) > _operationLimit)
+                throw new TimeoutException($"The operation and its cleanup exceeded the {_operationLimit} watchdog.");
+        }
+        catch (Exception failure)
+        {
+            throw await FailAndReapAsync(description, failure);
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        start.ArgumentList.Add("vstest"); // Use the existing assembly without restore or build.
+        start.ArgumentList.Add(typeof(CoreProcessProbe).Assembly.Location);
+        start.ArgumentList.Add("--TestCaseFilter:FullyQualifiedName=" + _test);
+        start.ArgumentList.Add("--ResultsDirectory:" + Path.Combine(Root, "results"));
+        start.Environment[TestVariable] = _test;
+        start.Environment[RootVariable] = Root;
+        _launcher = Process.Start(start) ?? throw new InvalidOperationException("Could not start the probe launcher.");
+        _output = Task.WhenAll(_launcher.StandardOutput.ReadToEndAsync(), _launcher.StandardError.ReadToEndAsync());
+
+        using CancellationTokenSource startup = new(StartupLimit);
+        await WaitForSignalAsync(Path.Combine(Root, "ready"), "starting the testhost and waiting for readiness", startup.Token);
+        AttachTestHost();
+        if (_testHost == null) throw new InvalidOperationException("The ready testhost has already exited.");
+    }
+
+    private async Task<string> WaitForSignalAsync(string path, string phase, CancellationToken cancellation)
+    {
+        try
+        {
+            while (!File.Exists(path))
+            {
+                if (_launcher is { HasExited: true } || _testHost is { HasExited: true })
+                {
+                    // The marker may have been published between the first check and exit.
+                    if (File.Exists(path)) break;
+                    throw new InvalidOperationException($"The probe exited while {phase}.");
+                }
+                await Task.Delay(25, cancellation);
+            }
+            return File.ReadAllText(path);
+        }
+        catch (OperationCanceledException error) when (cancellation.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The probe timed out while {phase}.", error);
+        }
+    }
+
+    private void AttachTestHost()
+    {
+        string ready = Path.Combine(Root, "ready");
+        if (_testHost != null || !File.Exists(ready)) return;
+        string[] identity = File.ReadAllText(ready).Split(' ');
+        int pid = int.Parse(identity[0], CultureInfo.InvariantCulture);
+        Process? host = null;
+        try
+        {
+            host = Process.GetProcessById(pid);
+            if (ProcessStartIdentity(host) != identity[1]) return;
+            _testHost = host;
+            host = null;
+        }
+        catch (ArgumentException) { } // The published PID has already exited.
+        catch (IOException) when (host is { HasExited: true }) { }
+        catch (InvalidOperationException) when (host is { HasExited: true }) { }
+        finally { host?.Dispose(); }
+    }
+
+    private static string ProcessStartIdentity(Process process)
+    {
+        if (!OperatingSystem.IsLinux()) return process.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
+
+        // On Linux Process.StartTime uses a boot-time estimate per .NET process.
+        // The kernel starttime field is identical for the sender and receiver.
+        string stat = File.ReadAllText(FormattableString.Invariant($"/proc/{process.Id}/stat"));
+        string[] fieldsAfterCommand = stat[(stat.LastIndexOf(')') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        const int startTimeAfterCommand = 19;
+        return fieldsAfterCommand[startTimeAfterCommand];
+    }
+
+    private async Task<Exception> FailAndReapAsync(string description, Exception failure)
+    {
+        try { await JoinAsync(kill: true); }
+        catch (Exception cleanup) { failure = new AggregateException(failure, cleanup); }
+
+        string diagnostics = "";
+        if (_output != null)
+        {
+            try { diagnostics = string.Join(Environment.NewLine, await _output.WaitAsync(ReapLimit)); }
+            catch (Exception capture) { diagnostics = $"Could not collect launcher output: {capture.Message}"; }
+        }
+        string exit = _launcher is { HasExited: true } launcher ? $"exit code {launcher.ExitCode}" : "no launcher exit";
+        string cleanupStatus = _joined ? "processes joined" : "process join unconfirmed";
+        _failure = new InvalidOperationException($"{_test}: {description}. Launcher PID {_launcher?.Id}, testhost PID {_testHost?.Id}, " +
+            $"{exit}, {cleanupStatus}. {failure.Message}\n{diagnostics}", failure);
+        return _failure;
+    }
+
+    private async Task JoinAsync(bool kill)
+    {
+        if (_launcher == null || _joined) return;
+        if (!kill)
+        {
+            await WaitForProcessesAsync(ExitLimit);
+            return;
+        }
+
+        try
+        {
+            AttachTestHost();
+            if (_testHost != null)
+            {
+                // Give vstest a chance to reap its own testhost before terminating
+                // the launcher tree. This also covers a host whose launcher already exited.
+                Kill(_testHost);
+                try { await WaitForProcessesAsync(TimeSpan.FromSeconds(2)); }
+                catch (OperationCanceledException)
+                {
+                    // Finish termination under the separate reap budget below.
+                }
+            }
+        }
+        finally
+        {
+            if (!_joined)
+            {
+                try { Kill(_launcher); }
+                finally { await WaitForProcessesAsync(ReapLimit); }
+            }
+        }
+    }
+
+    private async Task WaitForProcessesAsync(TimeSpan limit)
+    {
+        using CancellationTokenSource timeout = new(limit);
+        await Task.WhenAll(_launcher!.WaitForExitAsync(timeout.Token),
+            _testHost?.WaitForExitAsync(timeout.Token) ?? Task.CompletedTask);
+        _joined = true;
+    }
+
+    private static void Kill(Process? process)
+    {
+        if (process == null || process.HasExited) return;
+        try { process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) when (process.HasExited) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            if (_launcher == null) return;
+            if (_failure != null)
+            {
+                try { await JoinAsync(kill: true); }
+                catch (Exception cleanup) { throw new AggregateException(_failure, cleanup); }
+                return;
+            }
+            try
+            {
+                Publish(Path.Combine(Root, "stop"), "");
+                await JoinAsync(kill: false);
+                Assert.Equal(0, _launcher.ExitCode);
+            }
+            catch (Exception failure)
+            {
+                throw await FailAndReapAsync("waiting for testhost and launcher exit after completion", failure);
+            }
+        }
+        finally
+        {
+            if (_launcher == null || _joined)
+            {
+                _disposed = true;
+                _testHost?.Dispose();
+                _launcher?.Dispose();
+                _workspace.Dispose();
+            }
+        }
+    }
+
+    internal static async Task ServeAsync<T>(Func<string, string, T, Steps, Task> execute)
+    {
+        string root = Environment.GetEnvironmentVariable(RootVariable)
+            ?? throw new InvalidOperationException("Missing parent-owned probe workspace.");
+        using (Process self = Process.GetCurrentProcess())
+        {
+            Publish(Path.Combine(root, "ready"), FormattableString.Invariant($"{self.Id} {ProcessStartIdentity(self)}"));
+        }
+        string stop = Path.Combine(root, "stop");
+        for (int requestNumber = 1; ; requestNumber++)
+        {
+            string directory = RequestDirectory(root, requestNumber);
+            string request = Path.Combine(directory, "request");
+            using CancellationTokenSource idle = new(IdleLimit);
+            while (!File.Exists(request))
+            {
+                if (File.Exists(stop)) return;
+                await Task.Delay(25, idle.Token);
+            }
+
+            T input = JsonSerializer.Deserialize<T>(File.ReadAllText(request))!;
+            await execute(root, Path.Combine(directory, "workspace"), input, new Steps(directory));
+            WriteTimestamp(Path.Combine(directory, "completed"));
+        }
+    }
+
+    private static string RequestDirectory(string root, int number) =>
+        Path.Combine(root, "request-" + number.ToString(CultureInfo.InvariantCulture));
+
+    // Both sides see either a complete receipt or no receipt, on the same physical volume.
+    private static void Publish(string path, string text)
+    {
+        string pending = path + ".pending";
+        File.WriteAllText(pending, text);
+        File.Move(pending, path);
+    }
+
+    private static long ReadTimestamp(string value) => long.Parse(value, CultureInfo.InvariantCulture);
+
+    private static void WriteTimestamp(string path) => Publish(path, Stopwatch.GetTimestamp().ToString(CultureInfo.InvariantCulture));
+
+    internal sealed class Steps(string directory)
+    {
+        internal void EnterOperation() => WriteTimestamp(Path.Combine(directory, "entered"));
+        internal void OperationReturned() => WriteTimestamp(Path.Combine(directory, "returned"));
+    }
 }

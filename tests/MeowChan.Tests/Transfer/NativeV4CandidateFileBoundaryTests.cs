@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -17,8 +16,6 @@ namespace MeowChan.Tests.Transfer;
 // No profile activation, SQL, network connections, personal directories, or fixture files.
 public sealed class NativeV4CandidateFileBoundaryTests
 {
-    internal const string FifoProbeVariable = "MEOWCHAN_V4_CANDIDATE_FIFO_PROBE";
-    private const string FifoRootVariable = "MEOWCHAN_V4_CANDIDATE_FIFO_ROOT";
     private const string JournalName = ".meowchan-import-candidate.json";
     private static readonly Guid Operation = Guid.Parse("32b232b2-aca2-4a42-b222-000000000002");
     private static readonly DateTimeOffset At = new(2026, 11, 8, 9, 0, 0, TimeSpan.Zero);
@@ -110,48 +107,13 @@ public sealed class NativeV4CandidateFileBoundaryTests
     [InlineData("original")]
     [InlineData("derived")]
     [InlineData("temporary")]
-    public async Task NoWriterFifoRejectsInSeparateProcessWithParentWatchdog(string slot)
-    {
-        string root = TemporaryWorkspacePaths.CreateDirectory("w32b-fifo-");
-        ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-        { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add("vstest");
-        start.ArgumentList.Add(typeof(NativeV4CandidateFileBoundaryTests).Assembly.Location);
-        start.ArgumentList.Add("--TestCaseFilter:FullyQualifiedName=MeowChan.Tests.Transfer.NativeV4CandidateFileBoundaryTests.FifoChildProbe");
-        start.Environment[FifoProbeVariable] = slot;
-        start.Environment[FifoRootVariable] = root;
-        using Process child = Process.Start(start) ?? throw new InvalidOperationException("Could not start FIFO probe.");
-        Task<string> output = child.StandardOutput.ReadToEndAsync(), errors = child.StandardError.ReadToEndAsync();
-        TimeSpan reap = TimeSpan.FromSeconds(10);
-        try
-        {
-            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
-            try { await child.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException)
-            {
-                if (!child.HasExited) child.Kill(entireProcessTree: true);
-                await child.WaitForExitAsync().WaitAsync(reap);
-                Assert.Fail($"Journal2 FIFO child exceeded 30s; process tree killed.\n{await output.WaitAsync(reap)}\n{await errors.WaitAsync(reap)}");
-            }
-            Assert.True(child.ExitCode == 0, $"Journal2 FIFO probe failed.\n{await output.WaitAsync(reap)}\n{await errors.WaitAsync(reap)}");
-            Assert.Equal(slot, await File.ReadAllTextAsync(Path.Combine(root, "completed")));
-        }
-        finally
-        {
-            if (!child.HasExited)
-            { child.Kill(entireProcessTree: true); await child.WaitForExitAsync().WaitAsync(reap); }
-            Directory.Delete(root, recursive: true);
-        }
-    }
+    public Task NoWriterFifoRejectsInSeparateProcessWithParentWatchdog(string slot) =>
+        CoreProcessProbe.RunOnceAsync(typeof(NativeV4CandidateFileBoundaryTests), nameof(FifoChildProbe), slot, $"Journal2 FIFO {slot}");
 
     [NativeV4CandidateFifoProbeFact]
-    public async Task FifoChildProbe()
+    public Task FifoChildProbe() => CoreProcessProbe.ServeAsync<string>(async (_, workspace, slot, steps) =>
     {
-        string root = Environment.GetEnvironmentVariable(FifoRootVariable)
-            ?? throw new InvalidOperationException("Missing parent-owned FIFO workspace.");
-        string slot = Environment.GetEnvironmentVariable(FifoProbeVariable)
-            ?? throw new InvalidOperationException("Missing FIFO slot.");
-        await using var fixture = await Fixture.CreateAsync(ownedRoot: Path.Combine(root, "fixture"));
+        await using var fixture = await Fixture.CreateAsync(ownedRoot: Path.Combine(workspace, "fixture"));
         string directory = await fixture.CreateCandidateAsync(copying: slot == "temporary");
         string pattern = slot switch
         {
@@ -163,13 +125,13 @@ public sealed class NativeV4CandidateFileBoundaryTests
         Assert.True(MkFifo(path, 0x180) == 0, $"mkfifo errno={Marshal.GetLastPInvokeError()}.");
         var before = Files.Capture(directory, path);
         long[] stamp = FifoStamp(path);
-        // No writer/rescue handle. If any inspected path opens this FIFO, the outer
-        // parent kills the whole vstest/testhost tree, not merely an await timeout.
+        // There is no writer/rescue handle. A blocking open is terminated by the parent.
+        steps.EnterOperation();
         await AssertInspectionAsync(directory, PassiveMediaCandidateStatus.Invalid);
+        steps.OperationReturned();
         before.AssertUnchanged(directory, path);
         Assert.Equal(stamp, FifoStamp(path));
-        await File.WriteAllTextAsync(Path.Combine(root, "completed"), slot);
-    }
+    });
 
     private static long[] FifoStamp(string path)
     {
@@ -429,7 +391,7 @@ public sealed class NativeV4CandidateFifoProbeFactAttribute : FactAttribute
     public NativeV4CandidateFifoProbeFactAttribute()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) Skip = "FIFO child requires Linux/macOS.";
-        else if (Environment.GetEnvironmentVariable(NativeV4CandidateFileBoundaryTests.FifoProbeVariable) == null)
+        else if (!CoreProcessProbe.IsChild(typeof(NativeV4CandidateFileBoundaryTests), nameof(NativeV4CandidateFileBoundaryTests.FifoChildProbe)))
             Skip = "Watchdog child entry point; exercised by the three parent FIFO theories.";
     }
 }
