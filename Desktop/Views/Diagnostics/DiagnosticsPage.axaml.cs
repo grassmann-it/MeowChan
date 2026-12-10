@@ -80,7 +80,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         // Every key of the Status page's diagnostics segment runs in the "diagnostics" context (S3 P2-4): a default that a saved binding took away only
         // elsewhere (a partial yield, Shift+F10 after a saved archive command) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "diagnostics");
-        InitializeComponent(); InitializeSplit(); InitializeContextMenu(); InitializeRowInteraction(); InitializeDiagnosticGroups(); _diagnosticFiltersReady = true;
+        InitializeComponent(); InitializeNarrowFilters(); InitializeSplit(); InitializeContextMenu(); InitializeRowInteraction(); InitializeDiagnosticGroups(); _diagnosticFiltersReady = true;
         WorkViewMoreSurface.PrepareKeyboardToggle(MoreButton);
         // A page that is shown before its first session refresh still carries its labels and headers.
         ApplyStaticLabels();
@@ -346,6 +346,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     {
         // Both panes stay mounted: resizing never replaces a selected target,
         // changes its command context or hides the focused details editor.
+        SyncNarrowFilters(e.NewSize.Width);
         bool wide = ResolveSideBySide(e.NewSize.Width, _sideBySide);
         bool orientationChanged = _sideBySide != wide;
         if (orientationChanged)

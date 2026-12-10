@@ -8,6 +8,21 @@
     <UserControl.Styles>
         <Style Selector="DataGridCell TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
         <Style Selector="DataGridRow.stats-total-row DataGridCell"><Setter Property="BorderBrush" Value="{DynamicResource Workspace.DividerStrong}" /><Setter Property="BorderThickness" Value="0,1,0,0" /></Style>
+        <Style Selector="UniformGrid#CurrentRates > Border.workspace-card > StackPanel">
+            <Setter Property="Spacing" Value="{StaticResource Workspace.Space.8}" />
+        </Style>
+        <Style Selector="UniformGrid#CurrentRates Grid.stats-rate-pair">
+            <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.24}" />
+        </Style>
+        <Style Selector="UniformGrid#CurrentRates.stats-card-compact > Border.workspace-card">
+            <Setter Property="Padding" Value="{StaticResource Workspace.Inset.MediaCard}" />
+        </Style>
+        <Style Selector="UniformGrid#CurrentRates.stats-card-compact > Border.workspace-card > StackPanel">
+            <Setter Property="Spacing" Value="{StaticResource Workspace.Space.4}" />
+        </Style>
+        <Style Selector="UniformGrid#CurrentRates.stats-card-compact Grid.stats-rate-pair">
+            <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" />
+        </Style>
     </UserControl.Styles>
     <Grid>
     <ScrollViewer x:Name="StatisticsScroll" HorizontalScrollBarVisibility="Disabled">
@@ -27,12 +42,12 @@
                     <UniformGrid x:Name="CurrentRates" Columns="1" SizeChanged="OnCurrentRatesSizeChanged"
                                  ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.8}">
                         <Border x:Name="NetworkRates" Classes="workspace-card">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <StackPanel>
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <ContentControl x:Name="NetworkRatesIcon" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                     <TextBlock x:Name="NetworkRatesTitle" Grid.Column="1" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </Grid>
-                                <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="stats-rate-pair" ColumnDefinitions="Auto,Auto">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                                         <TextBlock x:Name="NetCaption" Classes="workspace-meta" TextAlignment="Left" />
                                         <controls:ReservedTextBlock x:Name="NetValue" Classes="stats-value" TextAlignment="Left" />
@@ -45,12 +60,12 @@
                             </StackPanel>
                         </Border>
                         <Border x:Name="DiskRates" Classes="workspace-card">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <StackPanel>
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <ContentControl x:Name="DiskRatesIcon" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                     <TextBlock x:Name="DiskRatesTitle" Grid.Column="1" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </Grid>
-                                <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="stats-rate-pair" ColumnDefinitions="Auto,Auto">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                                         <TextBlock x:Name="DiskReadCaption" Classes="workspace-meta" TextAlignment="Left" />
                                         <controls:ReservedTextBlock x:Name="DiskReadValue" Classes="stats-value" TextAlignment="Left" />
@@ -63,7 +78,7 @@
                             </StackPanel>
                         </Border>
                         <Border x:Name="RequestRate" Classes="workspace-card">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <StackPanel>
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <ContentControl x:Name="RequestRateIcon" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                     <TextBlock x:Name="RequestsTitle" Grid.Column="1" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
