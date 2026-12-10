@@ -101,8 +101,11 @@ public sealed class DesignLintTests
     {
         _ = Lint.Violations; // forces the scan
         System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
-        DesignLintScanner.ScanRepository(RepositoryRoot());
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(12), $"Design lint scan took {sw.Elapsed.TotalSeconds:F1} s");
+        DesignLintScanner.DesignLintScanStats stats = DesignLintScanner.ScanRepositoryWithStats(RepositoryRoot());
+        TimeSpan elapsed = sw.Elapsed;
+        Assert.Equal(Lint.Violations, stats.Violations);
+        Assert.True(elapsed < TimeSpan.FromSeconds(12),
+            $"Design lint scan took {elapsed.TotalSeconds:F1} s (enumerate {stats.EnumerateElapsed.TotalMilliseconds:F0} ms, readIo {stats.ReadElapsed.TotalMilliseconds:F0} ms, scan {stats.ScanElapsed.TotalMilliseconds:F0} ms, files {stats.Files}, chars {stats.Chars}, violations {stats.Violations.Count})");
     }
 
     [Fact]

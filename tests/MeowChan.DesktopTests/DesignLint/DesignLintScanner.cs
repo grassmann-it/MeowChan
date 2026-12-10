@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Reflection;
@@ -187,21 +188,58 @@ internal static class DesignLintScanner
 
     // ---- enumeration ------------------------------------------------------------------------------------------------
 
-    public static IReadOnlyList<DesignViolation> ScanRepository(string repositoryRoot)
+    internal sealed record DesignLintScanStats(
+        IReadOnlyList<DesignViolation> Violations,
+        int Files,
+        long Chars,
+        TimeSpan EnumerateElapsed,
+        TimeSpan ReadElapsed,
+        TimeSpan ScanElapsed);
+
+    public static IReadOnlyList<DesignViolation> ScanRepository(string repositoryRoot) =>
+        ScanRepositoryWithStats(repositoryRoot).Violations;
+
+    internal static DesignLintScanStats ScanRepositoryWithStats(string repositoryRoot)
     {
         string desktop = Path.Combine(repositoryRoot, "Desktop");
+        long started = Stopwatch.GetTimestamp();
+        (string Path, string Relative)[] files = Directory.EnumerateFiles(desktop, "*.*", SearchOption.AllDirectories)
+            .Where(p => p.EndsWith(".axaml", StringComparison.Ordinal) || p.EndsWith(".cs", StringComparison.Ordinal))
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .Select(p => (Path: p, Relative: Path.GetRelativePath(repositoryRoot, p).Replace('\\', '/')))
+            .Where(item => !item.Relative.Contains("/obj/", StringComparison.Ordinal) && !item.Relative.Contains("/bin/", StringComparison.Ordinal))
+            .ToArray();
+        TimeSpan enumerateElapsed = Stopwatch.GetElapsedTime(started);
+
+        started = Stopwatch.GetTimestamp();
         double[] scale = ReadTypeScale(Path.Combine(repositoryRoot, StylesFile));
-        List<DesignViolation> all = new();
-        foreach (string path in Directory.EnumerateFiles(desktop, "*.*", SearchOption.AllDirectories)
-                     .Where(p => p.EndsWith(".axaml", StringComparison.Ordinal) || p.EndsWith(".cs", StringComparison.Ordinal))
-                     .OrderBy(p => p, StringComparer.Ordinal))
+        string? pluginManagementText = files.Any(item => item.Relative == MergedSourcesFile)
+            ? File.ReadAllText(Path.Combine(repositoryRoot, PluginManagementFile)) : null;
+        string[] contents = new string[files.Length];
+        long totalChars = 0;
+        for (int i = 0; i < files.Length; i++)
         {
-            string relative = Path.GetRelativePath(repositoryRoot, path).Replace('\\', '/');
-            if (relative.Contains("/obj/") || relative.Contains("/bin/")) continue;
-            string? insetOwner = relative == MergedSourcesFile ? File.ReadAllText(Path.Combine(repositoryRoot, PluginManagementFile)) : null;
-            all.AddRange(ScanFile(relative, File.ReadAllText(path), scale, insetOwner));
+            string text = File.ReadAllText(files[i].Path);
+            contents[i] = text;
+            totalChars += text.Length;
         }
-        return all;
+        TimeSpan readElapsed = Stopwatch.GetElapsedTime(started);
+
+        // Materialize the live structural key set on the caller thread before parallel scanning.
+        _ = LiveStructuralKeys.Value;
+
+        started = Stopwatch.GetTimestamp();
+        IReadOnlyList<DesignViolation>[] perFile = new IReadOnlyList<DesignViolation>[files.Length];
+        Parallel.For(0, files.Length, i =>
+        {
+            string relative = files[i].Relative;
+            string? insetOwner = relative == MergedSourcesFile ? pluginManagementText : null;
+            perFile[i] = ScanFile(relative, contents[i], scale, insetOwner);
+        });
+        List<DesignViolation> all = new();
+        for (int i = 0; i < perFile.Length; i++) all.AddRange(perFile[i]);
+        TimeSpan scanElapsed = Stopwatch.GetElapsedTime(started);
+        return new DesignLintScanStats(all, files.Length, totalChars, enumerateElapsed, readElapsed, scanElapsed);
     }
 
     /// <summary>Reads Workspace.Text.* sizes from the token file so the scale follows the design system.</summary>
@@ -245,18 +283,30 @@ internal static class DesignLintScanner
         string text = xaml ? StripXamlComments(content) : StripCodeComments(content);
         LineIndex lines = new(text);
         List<DesignViolation> found = new();
+        SyntaxNode? syntaxRoot = null;
+        XDocument? xamlDoc = null;
+        SyntaxNode ParseSyntax() => syntaxRoot ??= CSharpSyntaxTree.ParseText(text).GetRoot();
+        XDocument ParseXaml()
+        {
+            if (xamlDoc != null) return xamlDoc;
+            try { return xamlDoc = XDocument.Parse(text, LoadOptions.SetLineInfo); }
+            catch (System.Xml.XmlException ex)
+            {
+                throw new InvalidDataException("Design lint cannot parse " + relativePath + ": " + ex.Message, ex);
+            }
+        }
 
         ScanFontSize(relativePath, text, xaml, lines, typeScale, found);
-        ScanColors(relativePath, text, xaml, lines, found);
+        ScanColors(relativePath, text, xaml, lines, found, ParseSyntax);
         ScanSpacing(relativePath, text, xaml, lines, found);
-        ScanGlyphs(relativePath, text, xaml, lines, found);
+        ScanGlyphs(relativePath, text, xaml, lines, found, ParseSyntax);
         ScanChevronGeometry(relativePath, text, lines, found);
-        ScanHeights(relativePath, text, xaml, lines, found);
+        ScanHeights(relativePath, text, xaml, lines, found, ParseXaml);
         ScanRadiusLiterals(relativePath, text, xaml, lines, found);
         ScanLegacyRadiusKeys(relativePath, text, lines, found);
         if (xaml) ScanStaticStructuralTokens(relativePath, text, lines, found);
-        ScanPanelTextStyles(relativePath, text, xaml, lines, found);
-        if (xaml) ScanPageInset(relativePath, text, found, mergedInsetOwner);
+        ScanPanelTextStyles(relativePath, text, xaml, lines, found, ParseSyntax, ParseXaml);
+        if (xaml) ScanPageInset(relativePath, text, found, mergedInsetOwner, ParseXaml);
         else if (CodePageFiles.Contains(relativePath, StringComparer.Ordinal)) ScanCodePageInset(relativePath, text, found);
 
         if (!xaml) ApplyLayoutContracts(relativePath, text, lines, found, contracts);
@@ -396,7 +446,8 @@ internal static class DesignLintScanner
             found.Add(new DesignViolation(DesignRules.LegacyRadiusKey, file, lines.LineOf(m.Index), m.Value));
     }
 
-    private static void ScanPanelTextStyles(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
+    private static void ScanPanelTextStyles(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found,
+        Func<SyntaxNode> parseSyntax, Func<XDocument> parseXaml)
     {
         string name = Path.GetFileNameWithoutExtension(file);
         bool gallery = name == "GalleryViewer";
@@ -408,7 +459,7 @@ internal static class DesignLintScanner
         {
             try
             {
-                foreach (XElement block in XDocument.Parse(text, LoadOptions.SetLineInfo).Descendants()
+                foreach (XElement block in parseXaml().Descendants()
                     .Where(element => IsPanelTextType(element.Name.LocalName)))
                 {
                     if (block.Attribute("Classes") is { Value.Length: > 0 }
@@ -420,7 +471,7 @@ internal static class DesignLintScanner
             return;
         }
 
-        SyntaxNode root = CSharpSyntaxTree.ParseText(text).GetRoot();
+        SyntaxNode root = parseSyntax();
         foreach (BaseObjectCreationExpressionSyntax creation in root.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
         {
             if (gallery && creation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText != "AddContext") continue;
@@ -509,7 +560,8 @@ internal static class DesignLintScanner
 
     // ---- colour -----------------------------------------------------------------------------------------------------
 
-    private static void ScanColors(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
+    private static void ScanColors(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found,
+        Func<SyntaxNode> parseSyntax)
     {
         MatchCollection hexMatches = HexColor.Matches(text);
         if (xaml)
@@ -522,7 +574,7 @@ internal static class DesignLintScanner
 
         MatchCollection apiMatches = ColorCodeApi.Matches(text);
         if (hexMatches.Count == 0 && apiMatches.Count == 0) return;
-        SyntaxNode root = CSharpSyntaxTree.ParseText(text).GetRoot();
+        SyntaxNode root = parseSyntax();
         foreach (Match match in hexMatches)
         {
             SyntaxToken token = root.FindToken(match.Index);
@@ -708,7 +760,8 @@ internal static class DesignLintScanner
 
     // ---- glyph icons ------------------------------------------------------------------------------------------------
 
-    private static void ScanGlyphs(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
+    private static void ScanGlyphs(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found,
+        Func<SyntaxNode> parseSyntax)
     {
         if (xaml)
         {
@@ -724,15 +777,13 @@ internal static class DesignLintScanner
             }
             return;
         }
-        SyntaxNode? root = null;
         foreach (Match m in CodeString.Matches(text))
         {
             string value = UnescapeCode(m.Groups["s"].Value);
             if (!IsGlyphLiteral(value)) continue;
             if (value is "⋯" or "␣")
             {
-                root ??= CSharpSyntaxTree.ParseText(text).GetRoot();
-                if (root.FindToken(m.Index).Parent is LiteralExpressionSyntax literal && IsNonRenderingGlyph(file, literal, value))
+                if (parseSyntax().FindToken(m.Index).Parent is LiteralExpressionSyntax literal && IsNonRenderingGlyph(file, literal, value))
                     continue;
             }
             found.Add(new DesignViolation(DesignRules.GlyphIcon, file, lines.LineOf(m.Index), Visible(value)));
@@ -814,27 +865,19 @@ internal static class DesignLintScanner
 
     // ---- heights ----------------------------------------------------------------------------------------------------
 
-    private static void ScanHeights(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
+    private static void ScanHeights(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found,
+        Func<XDocument> parseXaml)
     {
         MatchCollection rows = (xaml ? RowHeightXaml : RowHeightCode).Matches(text);
         foreach (Match m in rows)
             found.Add(new DesignViolation(DesignRules.RowHeightLiteral, file, lines.LineOf(m.Index), "RowHeight=" + (xaml ? "\"" + m.Groups["v"].Value + "\"" : m.Groups["v"].Value)));
 
-        if (xaml) ScanXamlControlHeights(file, text, found);
+        if (xaml) ScanXamlControlHeights(file, parseXaml(), found);
         else ScanCodeControlHeights(file, text, lines, found);
     }
 
-    private static void ScanXamlControlHeights(string file, string text, List<DesignViolation> found)
+    private static void ScanXamlControlHeights(string file, XDocument doc, List<DesignViolation> found)
     {
-        XDocument doc;
-        try
-        {
-            doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
-        }
-        catch (System.Xml.XmlException ex)
-        {
-            throw new InvalidDataException("Design lint cannot parse " + file + ": " + ex.Message, ex);
-        }
         foreach (XElement element in doc.Descendants())
         {
             string name = element.Name.LocalName;
@@ -901,23 +944,25 @@ internal static class DesignLintScanner
 
     // ---- page inset -------------------------------------------------------------------------------------------------
 
-    private static void ScanPageInset(string file, string text, List<DesignViolation> found, string? mergedInsetOwner = null)
+    private static void ScanPageInset(string file, string text, List<DesignViolation> found, string? mergedInsetOwner = null,
+        Func<XDocument>? parseXaml = null)
     {
         if (file == MergedSourcesFile)
         {
-            ScanMergedSourcesInset(text, mergedInsetOwner, found);
+            ScanMergedSourcesInset(parseXaml != null ? parseXaml() : XDocument.Parse(text, LoadOptions.SetLineInfo), mergedInsetOwner, found);
             return;
         }
         PageRoot[] roots = PageRoots.Where(r => r.File == file).ToArray();
         if (roots.Length == 0) return;
         XDocument doc;
-        try
+        if (parseXaml != null) doc = parseXaml();
+        else
         {
-            doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
-        }
-        catch (System.Xml.XmlException ex)
-        {
-            throw new InvalidDataException("Design lint cannot parse " + file + ": " + ex.Message, ex);
+            try { doc = XDocument.Parse(text, LoadOptions.SetLineInfo); }
+            catch (System.Xml.XmlException ex)
+            {
+                throw new InvalidDataException("Design lint cannot parse " + file + ": " + ex.Message, ex);
+            }
         }
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         foreach (PageRoot root in roots)
@@ -942,9 +987,8 @@ internal static class DesignLintScanner
 
     // Sources no longer owns a second page inset: its payload inherits the management control's inset. Validate both
     // files and the actual embedding, not an exemption for a missing locator. A single-file scan without the owner fails closed.
-    private static void ScanMergedSourcesInset(string text, string? ownerText, List<DesignViolation> found)
+    private static void ScanMergedSourcesInset(XDocument source, string? ownerText, List<DesignViolation> found)
     {
-        XDocument source = XDocument.Parse(text, LoadOptions.SetLineInfo);
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         static XElement? Only(IEnumerable<XElement>? elements)
         {
