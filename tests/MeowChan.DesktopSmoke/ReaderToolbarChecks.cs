@@ -32,11 +32,23 @@ internal static class ReaderToolbarChecks
 
     internal static async Task RunAsync(MainWindow owner)
     {
-        ThemeVariant? theme = Application.Current!.RequestedThemeVariant;
         string profile = Path.Combine(TemporaryWorkspacePaths.TempRoot, "meowchan-reader-toolbar-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
-        ProfileLease lease = ProfileLease.Acquire(profile);
-        ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        try
+        {
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+            await CheckToolbarAsync(owner, profile, catalog);
+        }
+        finally
+        {
+            Directory.Delete(profile, recursive: true);
+        }
+    }
+
+    private static async Task CheckToolbarAsync(MainWindow owner, string profile, ArchiveCatalog catalog)
+    {
+        ThemeVariant? theme = Application.Current!.RequestedThemeVariant;
         ResourceId id = new("4chan", "g", ThreadId);
         Window? window = null;
         ArchivePage? page = null;
@@ -120,9 +132,6 @@ internal static class ReaderToolbarChecks
             Application.Current!.RequestedThemeVariant = theme;
             page?.EndLifetime();
             window?.Close();
-            await catalog.DisposeAsync();
-            lease.Dispose();
-            Directory.Delete(profile, recursive: true);
         }
     }
 
