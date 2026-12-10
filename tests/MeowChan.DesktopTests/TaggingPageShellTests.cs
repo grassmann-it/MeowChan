@@ -924,6 +924,7 @@ public sealed class TaggingPageShellTests
     public void ShutdownKeepsTheProfileUntilTheTaggingPlayerReleasesIt() => WithTaggingPage(true, async (window, session, _) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        await WaitAsync(window, () => page.PanelVideo != null, "the Tagging sidebar video slot");
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
         HeldPlayer player = new();
         Assert.True(await page.PanelVideoController.PlayAsync(slot, () => player));
