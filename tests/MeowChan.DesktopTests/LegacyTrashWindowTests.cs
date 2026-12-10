@@ -1056,6 +1056,64 @@ public sealed class LegacyTrashWindowTests
     });
 
     [Fact]
+    public void RecheckWaitsForSupersededVideoHandleToClose() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        LegacyTrashEntry video = ParkedEntryOnDisk(temp.Path, "drain.mp4", Guid.NewGuid().ToByteArray());
+        LegacyTrashEntry interrupted = ParkedEntryOnDisk(temp.Path, "interrupted.png", [1],
+            deletedAt: video.DeletedAt.AddMinutes(-1), writePayload: false) with { Phase = LegacyTrashPhase.Parking };
+        TaskCompletionSource<Stream> opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource canceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool recovered = false;
+        var actions = ReadOnly(() => [video, interrupted]) with
+        {
+            Recover = _ =>
+            {
+                Assert.False(opened.Task.Result.CanRead);
+                recovered = true;
+                return Task.FromResult<IReadOnlyList<LegacyTrashEntry>>([interrupted]);
+            }
+        };
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(actions)
+        {
+            VideoPosterDecoderForTests = async (stream, _, token) =>
+            {
+                using var registration = token.Register(() => canceled.TrySetResult());
+                opened.TrySetResult(stream);
+                await release.Task;
+                token.ThrowIfCancellationRequested();
+                return null;
+            }
+        };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Find<ListBox>(dialog, "LegacyTrashEntries").SelectedItem = interrupted;
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Unavailable,
+                "the replacement preview has finished");
+            Button recheck = Find<Button>(dialog, "LegacyTrashRecheck");
+            Click(recheck);
+            await Task.Delay(650); // The former 500 ms drain would let recovery run while this handle is open.
+            Assert.False(recovered);
+            Assert.False(recheck.IsEnabled);
+            release.TrySetResult();
+            await BooruTestSupport.WaitAsync(() => recovered && recheck.IsEnabled, "recovery after the video handle closes");
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally
+        {
+            release.TrySetResult();
+            owner.Close();
+        }
+    });
+
+    [Fact]
     public void ParkedVideoEntryShowsCachedPosterWithoutPlayerAndFallsBackWhenPosterUnavailable() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

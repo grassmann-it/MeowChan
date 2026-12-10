@@ -90,6 +90,7 @@ internal sealed class MediaConflictsDialog : Window
     private bool _closed;
     private int _selectedIndex = -1;
     private MediaConflictRow? _previewRow;
+    private readonly List<Task> _previewReads = [];
     private CancellationTokenSource? _previewLoad;
     private long? _previewStarted;
     private MediaComparisonView _view = MediaComparisonView.Fit;
@@ -233,6 +234,7 @@ internal sealed class MediaConflictsDialog : Window
         SetBusy(true);
         try
         {
+            await DrainPreviewReadsAsync();
             MediaConflictActionOutcome outcome = await _decide(row.Id, action, _lifetime.Token);
             _statusBoard.DecisionRecorded();
             if (outcome is not (MediaConflictActionOutcome.Applied or MediaConflictActionOutcome.AlreadyApplied))
@@ -260,10 +262,10 @@ internal sealed class MediaConflictsDialog : Window
             }
             else
             {
+                await DrainPreviewReadsAsync();
                 var done = await _doReclaim(_lifetime.Token);
                 _reclaimQuote = null;
                 _statusBoard.Reclaim(MediaConflictStatus.Reclaimed(done.Bytes));
-                _previewRow = null; // Re-read the selected file after reclaim removed unreferenced roots.
             }
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
@@ -528,6 +530,14 @@ internal sealed class MediaConflictsDialog : Window
         ResetPreview(_candidate);
     }
 
+    private async Task DrainPreviewReadsAsync()
+    {
+        StopPreview();
+        _previewRow = null;
+        await Task.WhenAll(_previewReads).WaitAsync(_lifetime.Token);
+        _previewReads.Clear();
+    }
+
     private static void ResetPreview(PreviewPane pane)
     {
         Bitmap? bitmap = pane.Image.Source as Bitmap;
@@ -540,7 +550,7 @@ internal sealed class MediaConflictsDialog : Window
 
     private void SetPreview(MediaConflictRow? row)
     {
-        if (ReferenceEquals(_previewRow, row)) return;
+        if (_busy || ReferenceEquals(_previewRow, row)) return;
         StopPreview();
         _previewRow = row;
         _view = MediaComparisonView.Fit;
@@ -552,7 +562,9 @@ internal sealed class MediaConflictsDialog : Window
         if (row.ReadPreviews == null) return;
         CancellationTokenSource request = new();
         _previewLoad = request;
-        OpenActions.Start(() => LoadPreviewAsync(row, request), "media.conflicts.preview");
+        Task running = OpenActions.StartObserved(() => LoadPreviewAsync(row, request), "media.conflicts.preview");
+        _previewReads.RemoveAll(static task => task.IsCompleted);
+        if (!running.IsCompleted) _previewReads.Add(running);
     }
 
     private async Task LoadPreviewAsync(MediaConflictRow row, CancellationTokenSource request)
