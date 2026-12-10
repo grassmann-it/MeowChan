@@ -17,6 +17,8 @@ internal sealed partial class ReaderMediaSidebar
     private bool _localPicturePublished;
 
     internal bool IsLocalPictureExposed => _localPicture?.IsPictureExposed != false;
+    private bool IsPictureVisiblyExposed => (_localPicture?.IsPictureExposed ?? !ShouldMaskLocalPicture())
+        && _booruPicturePresentation?.IsPictureExposed != false;
     internal Action? LocalPictureExposureChanged { get; set; }
 
     /// <summary>Called before a picture or player is offered for a new medium. The source loader still decides whether it may publish.</summary>
@@ -48,6 +50,7 @@ internal sealed partial class ReaderMediaSidebar
         {
             if (_booruPicturePresentation is { } old)
             {
+                old.PictureExposureChanged -= _gif.Refresh;
                 LocalPreviewPresentation.Unwrap(_frame, old, _image);
                 _booruPicturePresentation = null;
             }
@@ -96,9 +99,11 @@ internal sealed partial class ReaderMediaSidebar
             int index = _frame.Children.IndexOf(_image);
             _frame.Children.RemoveAt(index);
             _booruPicturePresentation = new(_image, () => _canRevealBooruPicture?.Invoke() != false, shortcutContext: "reader");
+            _booruPicturePresentation.SetTreatment(treatment, resetReveal);
+            _booruPicturePresentation.PictureExposureChanged += _gif.Refresh;
             _frame.Children.Insert(index, _booruPicturePresentation);
         }
-        _booruPicturePresentation?.SetTreatment(treatment, resetReveal);
+        else _booruPicturePresentation?.SetTreatment(treatment, resetReveal);
         if (removedLocal) SyncLocalPictureExposure();
         else if (_localPictureBinding.HasValue) RefreshLocalPicture();
     }

@@ -555,7 +555,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _bottomDetailsOnly = bottomDetails;
         _bottomColorLabelOnly = bottomColorLabel && !colorLabelActions;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
-        _gif = new(_image, () => !PictureIsStale && IsLocalPictureExposed);
+        _gif = new(_image, () => !PictureIsStale && IsPictureVisiblyExposed);
         Name = "ReaderMediaSidebar";
         this[!PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaCard");
         PropertyChanged += (_, change) =>
