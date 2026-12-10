@@ -73,6 +73,10 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 - ⚡ **Loading no longer blocks you.** Every main page is there from the first frame while your profile loads in the background.
 - 🔋 **About 90% less background CPU** than our early 1.2.0 builds, measured on Linux.
 
+<a href="Assets/screenshots/1.2.0/rc-13-downloads-media-stage-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-13-downloads-media-stage-en-dark.png" alt="A selected cat photo sits large on the stage above the grid of the thread’s saved photos."></a>
+
+*Select a tile to see it large on the stage while the grid stays below.*
+
 ### Your media, up front
 
 - **Mini reader in Downloads.** Select a thread and read it on the spot. Expand saved photos, open replies under the post they answer and jump to the full Reader when you want more room. [Downloads and mini reader](docs/releases/v1.2.0.md#downloads-and-mini-reader)
@@ -81,7 +85,7 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 - **Gallery in every theme.** The Gallery, filmstrip and media controls follow the active theme, Light included. In the Reader and the mini reader, hovering over a saved video can play a muted loop. [Reader and workflow](docs/releases/v1.2.0.md#reader-and-workflow)
 - **Booru gallery with the whole page in view.** Gallery keeps one image large with its source tags, and the rest of the page sits in the **Posts** dock as tiles or a list. Step between images and pages separately, or play supported clips in the preview. [Booru setup](docs/Help.md#set-up-booru) · [Source tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
 
-### Faster and calmer
+### Startup and background work
 
 - **Start working from the first frame.** All main pages are available as soon as the main window appears. On a warm start, Downloads shows your saved list until the live rows arrive.
 - **Easier on CPU and disk.** MeowChan now keeps its archive index and file checks across restarts, starts watches staggered instead of all at once and caps background reads (64 MiB/min by default). The 90% compares the finished work with an early internal 1.2.0 build on Linux; we have not measured 1.1.3. [Performance measurements](docs/releases/v1.2.0.md#performance)
@@ -99,48 +103,31 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 Earlier highlights: 1.1.3 added side-by-side reading of text-only posts, animated GIFs in the media sidebars, picture look-ups with SauceNAO, IQDB or Google Lens, and background cycling with **B** in the Gallery. [1.1.3 release notes](docs/releases/v1.1.3.md)
 
-## Take a look around · 1.1.3 captures
-
-In the **Gallery**, the heart and five stars mark this cat portrait as a favourite. Choose another photo from the filmstrip below. [All 12 screenshots and capture notes](docs/screenshots/1.1.3/README.md)
-
-[![Five-star favourite beneath pink flowers, with a filmstrip of saved photos below](docs/screenshots/1.1.3/gallery-overview.png)](docs/screenshots/1.1.3/gallery-overview.png)
-
-| Reader · meet Pirate | Media · sort by rating |
-| --- | --- |
-| [![Pirate curled up in a blanket, with the original post beside the photo](docs/screenshots/1.1.3/reader-pirate.png)](docs/screenshots/1.1.3/reader-pirate.png) | [![Cat photos sorted by rating with the selected portrait in the light sidebar](docs/screenshots/1.1.3/media-rating-sort-de.png)](docs/screenshots/1.1.3/media-rating-sort-de.png) |
-
-| Booru · resize the sidebar | Tagging · queue and ratings |
-| --- | --- |
-| [![A widened Danbooru preview beside the search results, with a tooltip on the divider](docs/screenshots/1.1.3/booru-sidebar-divider.png)](docs/screenshots/1.1.3/booru-sidebar-divider.png) | [![A five-star favourite selected in a grid of cat photos queued for tagging](docs/screenshots/1.1.3/tagging-grid.png)](docs/screenshots/1.1.3/tagging-grid.png) |
-
-| Archive · favourite threads | Gallery · transparency |
-| --- | --- |
-| [![Hearts beside saved threads with Pirate’s post open in the Reader](docs/screenshots/1.1.3/archive-favourite-hearts.png)](docs/screenshots/1.1.3/archive-favourite-hearts.png) | [![A checkerboard behind the cat’s ears and whiskers with the background menu open](docs/screenshots/1.1.3/gallery-checkerboard.png)](docs/screenshots/1.1.3/gallery-checkerboard.png) |
-
-[Earlier captures](docs/screenshots/) · [1.2.0 gallery plan](Assets/screenshots/1.2.0/README.md) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
-
-<!-- Publish this section after the four final release screenshots are in place.
-
 ## Take a look around · 1.2.0
 
-[Full 1.2.0 gallery](Assets/screenshots/1.2.0/README.md#release-screenshots)
+[1.2.0 screenshots and capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
 
 <a href="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png" alt="Downloads shows a saved cat photo with the reply expanded underneath."></a>
 
 *Read the reply right below the cat photo while you stay in Downloads.*
 
-<a href="Assets/screenshots/1.2.0/rc-02-booru-danbooru-gallery-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-02-booru-danbooru-gallery-en-dark.png" alt="A large Danbooru cat image sits beside its source tags and the current page’s thumbnails."></a>
+<a href="Assets/screenshots/1.2.0/rc-05-downloads-thread-media-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-05-downloads-thread-media-en-dark.png" alt="The Downloads Media tab shows a grid of saved cat photos next to the selected watch."></a>
 
-*One Danbooru post up close, with its source tags and the rest of the page beside it.*
+*The Media tab gathers the photos from this cat thread in one grid.*
 
-<a href="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png" alt="A night photo from the Recent Photo Thread fills the Gallery above its filmstrip."></a>
+<a href="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png" alt="A cat portrait fills the Gallery above the filmstrip of the thread’s saved photos."></a>
 
-*Open a photo from Media and browse the saved shots in the filmstrip.*
+*Open a photo in the Gallery and browse the saved shots in the filmstrip.*
 
-<a href="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png"><img src="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png" alt="A narrow German Downloads window shows the post and photo side by side below the download list."></a>
+<a href="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png"><img src="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png" alt="A narrow German Downloads window shows the photo and its post with the reply side by side below the download list."></a>
 
 *At 900 pixels wide, the photo and its replies sit below the download list.*
--->
+
+### 1.1.3 captures
+
+[![Five-star favourite beneath pink flowers, with a filmstrip of saved photos below](docs/screenshots/1.1.3/gallery-overview.png)](docs/screenshots/1.1.3/gallery-overview.png)
+
+[All 12 screenshots from 1.1.3](docs/screenshots/1.1.3/README.md) · [Earlier captures](docs/screenshots/) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
 
 ## Quick start
 

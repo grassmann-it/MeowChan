@@ -2,27 +2,16 @@
 
 ## Release screenshots
 
-Capture the scenes below on the final release candidate in **Dark** mode at 1×.
-The README uses scenes 1–4, the release notes use 1–8, and this gallery uses 1–12.
-Use an isolated capture profile with visually reviewed, safe-for-work subjects.
-Use 1920 × 1080 for the app window, except for scene 4 at 900 × 920.
+These five scenes were captured on the final release candidate in **Dark** mode at 1×. The app window is 1920 × 1080 with the English UI, except scene 4 at 900 × 920 in German.
+They come from an isolated capture profile with visually reviewed, safe-for-work subjects.
 
 | Scene | Window contents | UI | PNG |
 | --- | --- | --- | --- |
 | 1 | Downloads → Details → Posts | EN | `rc-01-downloads-inline-reply-en-dark.png` |
-| 2 | Danbooru → Gallery → Details and Posts | EN | `rc-02-booru-danbooru-gallery-en-dark.png` |
-| 3 | Media → Gallery → View | EN | `rc-03-media-gallery-filmstrip-en-dark.png` |
-| 4 | Downloads → Details → Posts in the bottom dock | DE | `rc-04-downloads-bottom-dock-de-dark.png` |
 | 5 | Downloads → Details → Media | EN | `rc-05-downloads-thread-media-en-dark.png` |
-| 6 | Media → Cats and cameras → Grid | EN | `rc-06-media-album-grid-en-dark.png` |
-| 7 | Gallery → Tag | DE | `rc-07-gallery-tagging-de-dark.png` |
-| 8 | Plugins → Sources → Boorus | EN | `rc-08-plugins-booru-sources-en-dark.png` |
-| 9 | e926 → Grid → Details | EN | `rc-09-booru-e926-grid-en-dark.png` |
-| 10 | Archive → Reader → Find in thread | EN | `rc-10-archive-reader-find-en-dark.png` |
-| 11 | Downloads → Booru Watchers → Findings | EN | `rc-11-downloads-aibooru-watcher-en-dark.png` |
-| 12 | Media → Find similar → Compare | EN | `rc-12-media-photo-similarity-en-dark.png` |
-
-<!-- Publish this gallery after the twelve final release screenshots are in place.
+| 13 | Downloads → Details → Media with the stage | EN | `rc-13-downloads-media-stage-en-dark.png` |
+| 3 | Downloads → Details → Media → Gallery → View | EN | `rc-03-media-gallery-filmstrip-en-dark.png` |
+| 4 | Downloads → Details → Posts beside media in the bottom dock | DE | `rc-04-downloads-bottom-dock-de-dark.png` |
 
 [![Downloads shows a saved cat photo with the reply expanded underneath.](rc-01-downloads-inline-reply-en-dark.png)](rc-01-downloads-inline-reply-en-dark.png)
 
@@ -30,72 +19,29 @@ Use 1920 × 1080 for the app window, except for scene 4 at 900 × 920.
 
 *Die Antwort steht direkt unter dem Katzenfoto in der Downloadliste.*
 
-[![A large Danbooru cat image sits beside its source tags and the current page’s thumbnails.](rc-02-booru-danbooru-gallery-en-dark.png)](rc-02-booru-danbooru-gallery-en-dark.png)
-
-*One Danbooru post up close, with its source tags and the rest of the page beside it.*
-
-*Ein Danbooru-Bild in Großansicht. Daneben stehen seine Quell-Tags und die übrigen Treffer der Seite.*
-
-[![A night photo from the Recent Photo Thread fills the Gallery above its filmstrip.](rc-03-media-gallery-filmstrip-en-dark.png)](rc-03-media-gallery-filmstrip-en-dark.png)
-
-*Open a photo from Media and browse the saved shots in the filmstrip.*
-
-*Ein Foto aus der Medienseite öffnen und im Filmstreifen durch die gespeicherten Aufnahmen blättern.*
-
-[![A narrow German Downloads window shows the post and photo side by side below the download list.](rc-04-downloads-bottom-dock-de-dark.png)](rc-04-downloads-bottom-dock-de-dark.png)
-
-*At 900 pixels wide, the photo and its replies sit below the download list.*
-
-*Bei 900 Pixeln Breite stehen Foto und Antworten unter der Downloadliste.*
-
 [![The Downloads Media tab shows a grid of saved cat photos next to the selected watch.](rc-05-downloads-thread-media-en-dark.png)](rc-05-downloads-thread-media-en-dark.png)
 
 *The Media tab gathers the photos from this cat thread in one grid.*
 
 *Der Medien-Reiter zeigt die Fotos dieses Katzenthreads in einem Raster.*
 
-[![The Media grid for Cats and cameras shows cat portraits and shots from the photography board.](rc-06-media-album-grid-en-dark.png)](rc-06-media-album-grid-en-dark.png)
+[![A selected cat photo sits large on the stage above the grid of the thread’s saved photos.](rc-13-downloads-media-stage-en-dark.png)](rc-13-downloads-media-stage-en-dark.png)
 
-*One local album brings together cat photos and shots from the photography board.*
+*Select a tile to see it large on the stage while the grid stays below.*
 
-*Ein lokales Album vereint Katzenbilder und Aufnahmen vom Fotografie-Board.*
+*Eine gewählte Kachel erscheint groß auf der Bühne, das Raster bleibt darunter.*
 
-[![A cat portrait stays visible beside the German tag panel, with Katze and Porträt tags and a favorite heart.](rc-07-gallery-tagging-de-dark.png)](rc-07-gallery-tagging-de-dark.png)
+[![A cat portrait fills the Gallery above the filmstrip of the thread’s saved photos.](rc-03-media-gallery-filmstrip-en-dark.png)](rc-03-media-gallery-filmstrip-en-dark.png)
 
-*Tag a cat portrait and mark it as a favorite while it stays in view.*
+*Open a photo in the Gallery and browse the saved shots in the filmstrip.*
 
-*Das Katzenporträt bleibt beim Taggen und Favorisieren im Blick.*
+*Ein Foto in der Galerie öffnen und im Filmstreifen durch die gespeicherten Aufnahmen blättern.*
 
-[![The Booru sources list shows Gelbooru.com switched off with its Beta notice.](rc-08-plugins-booru-sources-en-dark.png)](rc-08-plugins-booru-sources-en-dark.png)
+[![A narrow German Downloads window shows the photo and its post with the reply side by side below the download list.](rc-04-downloads-bottom-dock-de-dark.png)](rc-04-downloads-bottom-dock-de-dark.png)
 
-*Browse Booru sources and check the support level for each one.*
+*At 900 pixels wide, the photo and its replies sit below the download list.*
 
-*Die Quellenliste zeigt, welche Boorus verfügbar sind und welchen Reifestand sie haben.*
-
-[![An e926 grid shows a safe-rated cat search in a tab beside Danbooru.](rc-09-booru-e926-grid-en-dark.png)](rc-09-booru-e926-grid-en-dark.png)
-
-*A safe-rated cat search on e926 opens in its own tab.*
-
-*Die Safe-Katzensuche auf e926 hat ihren eigenen Reiter.*
-
-[![The Reader highlights a search result in a reply about a night photo.](rc-10-archive-reader-find-en-dark.png)](rc-10-archive-reader-find-en-dark.png)
-
-*A word from the critique leads back to the reply about the night photo.*
-
-*Ein Wort aus der Fotokritik führt zurück zur Antwort auf die Nachtaufnahme.*
-
-[![A paused AIBooru cat watcher shows the saved findings.](rc-11-downloads-aibooru-watcher-en-dark.png)](rc-11-downloads-aibooru-watcher-en-dark.png)
-
-*Revisit the cat posts found by an AIBooru watcher.*
-
-*Die Suchbeobachtung zeigt die auf AIBooru gefundenen Katzenbilder.*
-
-[![Two files of the same cat photo appear beside each other with different pixel dimensions.](rc-12-media-photo-similarity-en-dark.png)](rc-12-media-photo-similarity-en-dark.png)
-
-*Compare two sizes of the same cat photo side by side.*
-
-*Dasselbe Katzenfoto in zwei Auflösungen direkt nebeneinander vergleichen.*
--->
+*Bei 900 Pixeln Breite stehen Foto und Antworten unter der Downloadliste.*
 
 ## Documentation smoke captures
 
