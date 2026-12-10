@@ -148,7 +148,7 @@
                         <StackPanel x:Name="LicenseFeedback" DockPanel.Dock="Top" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                             <TextBlock x:Name="LicenseHintText" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"/>
                             <Button x:Name="LicenseRetryButton" AutomationProperties.AutomationId="about.license-retry"
-                                    HorizontalAlignment="Left" IsVisible="False" Click="OnRetryLicensesClick"/>
+                                    Classes="stretch-action" IsVisible="False" Click="OnRetryLicensesClick"/>
                         </StackPanel>
                         <Grid x:Name="LicenseLayout" ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}"
                               RowSpacing="{StaticResource Workspace.Space.8}">

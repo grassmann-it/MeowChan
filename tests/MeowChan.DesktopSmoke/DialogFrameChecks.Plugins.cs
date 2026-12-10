@@ -187,7 +187,14 @@ internal static partial class DialogFrameChecks
         Require(!modal.GetVisualDescendants().OfType<TextBlock>()
             .Any(block => block.IsEffectivelyVisible && (block.Text == Texts.T("wizard.intro")
                 || block.Text == Texts.T("wizard.clearTextRulesHint"))), label + ": permanent explanatory text remained inline.");
-        if (failing) return;
+        if (failing)
+        {
+            Rect retry = BoundsIn(Part<Button>(modal, "BoardAdmissionRetry", label), modal);
+            Rect status = BoundsIn(Part<TextBlock>(modal, "BoardAdmissionStatus", label), modal);
+            Require(retry.Width > 0 && Math.Abs(retry.Left - status.Left) <= 1 && Math.Abs(retry.Right - status.Right) <= 1,
+                label + ": Retry must fill the row below the status.");
+            return;
+        }
         ListBox preview = Part<ListBox>(modal, "BoardAdmissionPreview", label);
         Rect listBounds = BoundsIn(preview, modal);
         int visibleRows = preview.GetVisualDescendants().OfType<CheckBox>()

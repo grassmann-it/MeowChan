@@ -35,6 +35,7 @@ internal sealed class ArchiveCleanupDialog : Window
     private readonly WrapPanel _selectionBar = new() { ItemSpacing = 8, LineSpacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _errorReason = new() { Classes = { "workspace-error" }, IsVisible = false };
     private readonly MeowChan.Desktop.Controls.SearchBox _search = new();
     private readonly ComboBox _filter = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ListBox _list = new();
@@ -48,10 +49,11 @@ internal sealed class ArchiveCleanupDialog : Window
     private readonly TextBlock _candidatesHeading = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _selectedHeading = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ScrollViewer _statusHost;
-    private readonly Button _refresh = new(), _selectShown = new(), _clear = new();
+    private readonly Button _refresh = new(), _clear = new();
+    private readonly Button _selectShown = new() { Classes = { "stretch-action" } };
     private readonly Button _inspectSelection = new();
     private readonly Button _back = new(), _cancel = new(), _close = new();
-    private readonly Button _folder = new() { MaxWidth = 300 };
+    private readonly Button _folder = new() { Classes = { "stretch-action" } };
     private CancellationTokenSource? _operation;
     private bool _busy, _closed, _closeWhenIdle, _localizing;
     private bool _inspectingSelection;
@@ -99,6 +101,7 @@ internal sealed class ArchiveCleanupDialog : Window
         T Named<T>(T control, string suffix) where T : Control
         { string name = "ArchiveCleanup" + suffix; control.Name = name; names.Register(name, control); return control; }
         Named(_scope, "Scope"); Named(_selectionSummary, "SelectionSummary"); Named(_status, "Status"); Named(_error, "Error");
+        Named(_errorReason, "ErrorReason");
         Named(_search, "Search"); Named(_filter, "Filter"); Named(_list, "List"); Named(_details, "Details");
         Named(_empty, "Empty"); Named(_resetFilters, "ResetFilters");
         Named(_refresh, "Refresh");
@@ -152,7 +155,11 @@ internal sealed class ArchiveCleanupDialog : Window
                     directory = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(directory)) ?? directory;
                 _openFolder?.Invoke(directory);
             }
-            catch (Exception error) { _error.Text = Texts.T("archive.cleanup.error.openFolder") + "\n" + Texts.T("error.detail", UserFacingError.Report(error, "Opening an archive folder")); }
+            catch (Exception error)
+            {
+                SetError(Texts.T("archive.cleanup.error.openFolder"),
+                    UserFacingError.Report(error, "Opening an archive folder"));
+            }
         };
         Named(_hint, "Hint");
         // Fixed header: task, protection rules and archive scope stay in view while the inventory scrolls.
@@ -162,7 +169,6 @@ internal sealed class ArchiveCleanupDialog : Window
         _inventoryControls.Children.Add(_search);
         _inventoryControls.Children.Add(_filter);
         _inventoryControls.Children.Add(_selectShown);
-        _selectShown.HorizontalAlignment = HorizontalAlignment.Left;
         StackPanel detailsContent = new() { Spacing = 8 };
         detailsContent.Children.Add(_details); detailsContent.Children.Add(_folder);
         _detailsSection.Content = detailsContent;
@@ -183,7 +189,8 @@ internal sealed class ArchiveCleanupDialog : Window
         body.Children.Add(_empty); Grid.SetRow(_empty, 1);
         body.Children.Add(bottom); Grid.SetRow(bottom, 2);
         _list.MinHeight = 100;
-        DialogWindow.Frame(this, DialogFrame.Build(header, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
+        DialogWindow.Frame(this, DialogFrame.Build(header, DialogFrame.Body(body), footer,
+            DialogFrame.ErrorStrip(_error, reason: _errorReason), fillBody: true), modal: true);
         names.Complete();
         Localize();
         // Escape cancels the running operation or returns to the inventory before closing the dialog.
@@ -232,6 +239,7 @@ internal sealed class ArchiveCleanupDialog : Window
         finally { _localizing = false; }
         _refresh.Content = Texts.T("archive.cleanup.refresh");
         _selectShown.Content = Texts.T("archive.cleanup.selectShown");
+        AutomationProperties.SetName(_selectShown, (string)_selectShown.Content);
         _clear.Content = Texts.T("archive.cleanup.clearSelection");
         _inspectSelection.Content = Texts.T("archive.cleanup.selection.inspect");
         _back.Content = Texts.T("archive.cleanup.back");
@@ -379,10 +387,18 @@ internal sealed class ArchiveCleanupDialog : Window
 
     private void UpdateStatusVisibility() => _statusHost.IsVisible = !_inspectingSelection && !string.IsNullOrEmpty(_status.Text);
 
+    private void SetError(string summary, string? reason = null)
+    {
+        _errorReason.Text = reason == null ? null : Texts.T("error.detail", reason);
+        _errorReason.IsVisible = reason != null;
+        AutomationProperties.SetHelpText(_error, _errorReason.Text);
+        _error.Text = summary;
+    }
+
     private CancellationTokenSource BeginOperation()
     {
         ++_focusGeneration;
-        _busy = true; _error.Text = "";
+        _busy = true; SetError("");
         _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); UpdateActions();
         return _operation;
     }
@@ -408,7 +424,7 @@ internal sealed class ArchiveCleanupDialog : Window
             if (_closed || generation != _generation) return;
             operation.Token.ThrowIfCancellationRequested();
             _selection.Load(preview); RenderRows();
-            _error.Text = string.Join("\n", preview.Errors);
+            SetError(string.Join("\n", preview.Errors));
             _status.Text = preview.IsStale ? ArchiveCleanupText.Stale : string.Empty;
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested)
@@ -418,8 +434,8 @@ internal sealed class ArchiveCleanupDialog : Window
             if (!_closed)
             {
                 _status.Text = string.Empty;
-                _error.Text = Texts.T("archive.cleanup.error.inventory") + "\n"
-                    + Texts.T("error.detail", UserFacingError.Report(error, "Reading the archive cleanup inventory"));
+                SetError(Texts.T("archive.cleanup.error.inventory"),
+                    UserFacingError.Report(error, "Reading the archive cleanup inventory"));
             }
         }
         finally

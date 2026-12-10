@@ -48,11 +48,13 @@ public sealed class InterruptedTransfersDialogTests : IDisposable
             Assert.False(confirmDiscard.IsEffectivelyVisible);
             Assert.False(confirmDiscard.IsEnabled);
             Assert.False(dialog.Decision.IsCompleted);
+            Rect discardRect = new(discard.TranslatePoint(default, dialog)!.Value, discard.Bounds.Size);
 
-            // First click arms the separate confirmation section and disables the original Discard button.
+            // First click arms the separate confirmation and removes the original Discard from the footer.
             Click(discard);
             Layout(dialog);
             Assert.False(discard.IsEnabled);
+            Assert.False(discard.IsEffectivelyVisible);
             Assert.Equal(Texts.T("transfer.interrupted.discard"), discard.Content);
             Assert.True(confirmPanel.IsVisible);
             Assert.True(confirmDiscard.IsEffectivelyVisible);
@@ -62,7 +64,6 @@ public sealed class InterruptedTransfersDialogTests : IDisposable
             Assert.True(dialog.IsVisible);
 
             // The separate confirmation button must not overlap the original Discard button's hit area.
-            Rect discardRect = new(discard.TranslatePoint(default, dialog)!.Value, discard.Bounds.Size);
             Rect confirmRect = new(confirmDiscard.TranslatePoint(default, dialog)!.Value, confirmDiscard.Bounds.Size);
             Assert.True(discardRect.Width > 0 && discardRect.Height > 0);
             Assert.True(confirmRect.Width > 0 && confirmRect.Height > 0);
@@ -104,8 +105,8 @@ public sealed class InterruptedTransfersDialogTests : IDisposable
                 Assert.Contains(expectedTotal, expected, StringComparison.Ordinal);
                 Assert.Equal(expected, confirmText.Text);
                 Assert.True(confirmDiscard.IsEffectivelyVisible);
-                Assert.Equal(expected, confirmDiscard.Content);
-                Assert.Equal(expected, AutomationProperties.GetName(confirmDiscard));
+                Assert.Equal("Discard", confirmDiscard.Content);
+                Assert.Equal("Discard", AutomationProperties.GetName(confirmDiscard));
                 Assert.Equal(Texts.T("action.cancel"), cancelConfirm.Content);
                 Assert.Equal(Texts.T("action.cancel"), AutomationProperties.GetName(cancelConfirm));
 
@@ -306,21 +307,21 @@ public sealed class InterruptedTransfersDialogTests : IDisposable
             Assert.True(confirmPanel.IsVisible);
             Assert.False(discard.IsEnabled);
             Assert.Equal(englishConfirm, confirmText.Text);
-            Assert.Equal(englishConfirm, confirmDiscard.Content);
-            Assert.Equal(englishConfirm, AutomationProperties.GetName(confirmDiscard));
+            Assert.Equal("Discard", confirmDiscard.Content);
+            Assert.Equal("Discard", AutomationProperties.GetName(confirmDiscard));
             Assert.Equal("Cancel", cancelConfirm.Content);
             Assert.Equal("Cancel", AutomationProperties.GetName(cancelConfirm));
 
             Texts.SetLanguage("de");
             Layout(dialog);
 
-            string germanConfirm = "Bestätigen: unterbrochene Operationen verwerfen (1) und 1,5 KiB löschen";
+            string germanConfirm = "Unterbrochene Operationen (1) verwerfen und 1,5 KiB löschen?";
             Assert.True(confirmPanel.IsVisible);
             Assert.False(discard.IsEnabled);
             Assert.False(dialog.Decision.IsCompleted);
             Assert.Equal(germanConfirm, confirmText.Text);
-            Assert.Equal(germanConfirm, confirmDiscard.Content);
-            Assert.Equal(germanConfirm, AutomationProperties.GetName(confirmDiscard));
+            Assert.Equal("Verwerfen", confirmDiscard.Content);
+            Assert.Equal("Verwerfen", AutomationProperties.GetName(confirmDiscard));
             Assert.Equal("Abbrechen", cancelConfirm.Content);
             Assert.Equal("Abbrechen", AutomationProperties.GetName(cancelConfirm));
             Assert.Equal("Unterbrochenen Import verwerfen…", discard.Content);
@@ -337,6 +338,56 @@ public sealed class InterruptedTransfersDialogTests : IDisposable
         }
         finally { if (dialog.IsVisible) dialog.Close(); }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConfirmationFitsWithEqualButtonsAndOneQuestionEvenForManyTransfers(bool minimum) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.SetLanguage("de");
+            InterruptedNativeMediaOperation[] operations = Enumerable.Range(0, 6)
+                .SelectMany(_ => SampleOperations(2048, 2048)).ToArray();
+            InterruptedTransfersDialog dialog = new(operations);
+            if (minimum)
+            {
+                dialog.Width = dialog.MinWidth;
+                dialog.Height = dialog.MinHeight;
+            }
+            try
+            {
+                ShowActivated(dialog);
+                Button discard = Find<Button>(dialog, "InterruptedTransfersDiscard");
+                Click(discard);
+                Layout(dialog);
+
+                TextBlock question = Find<TextBlock>(dialog, "InterruptedTransfersConfirmText");
+                Button cancel = Find<Button>(dialog, "InterruptedTransfersCancelConfirm");
+                Button confirm = Find<Button>(dialog, "InterruptedTransfersConfirmDiscard");
+                ScrollViewer body = Find<ScrollViewer>(dialog, "DialogFrameBody");
+                Assert.Equal(Texts.T("transfer.interrupted.confirmWithSize", 12, "24 KiB"), question.Text);
+                Assert.False(Find<StackPanel>(dialog, "InterruptedTransfersRows").IsEffectivelyVisible);
+                Assert.False(discard.IsEffectivelyVisible);
+                Assert.True(Find<Button>(dialog, "InterruptedTransfersKeep").IsEffectivelyVisible);
+                Assert.True(body.Extent.Height <= body.Viewport.Height + 0.5);
+                Assert.True(cancel.Bounds.Width > 0 && cancel.Bounds.Height > 0);
+                Assert.Equal(cancel.Bounds.Width, confirm.Bounds.Width, 1);
+                Assert.Equal(cancel.Bounds.Height, confirm.Bounds.Height, 1);
+                Assert.Equal(cancel.Bounds.Top, confirm.Bounds.Top, 1);
+                Assert.True(cancel.Bounds.Right < confirm.Bounds.Left);
+                Assert.True(question.TranslatePoint(default, dialog)!.Value.Y + question.Bounds.Height
+                    < cancel.TranslatePoint(default, dialog)!.Value.Y);
+                Assert.Same(cancel, dialog.FocusManager!.GetFocusedElement());
+                PressKey(dialog, Key.Tab, PhysicalKey.Tab, null);
+                Assert.Same(confirm, dialog.FocusManager.GetFocusedElement());
+                PressKey(dialog, Key.Escape, PhysicalKey.Escape, null);
+                Assert.True(Find<StackPanel>(dialog, "InterruptedTransfersRows").IsEffectivelyVisible);
+                Assert.True(discard.IsEffectivelyVisible);
+                Assert.False(dialog.Decision.IsCompleted);
+            }
+            finally { if (dialog.IsVisible) dialog.Close(); }
+        });
 
     private static InterruptedNativeMediaOperation[] SampleOperations(long firstBytes = 1536, long secondBytes = 1536)
     {

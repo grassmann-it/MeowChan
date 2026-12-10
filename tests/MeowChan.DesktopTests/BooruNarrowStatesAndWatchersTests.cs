@@ -133,6 +133,29 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Assert.True(Hit(view, "101").IsEffectivelyVisible);
     });
 
+    [Fact]
+    public void SearchFailureRetryFillsTheStatusCardAndCentersItsIconWithTheLabel() => InWindow((harness, model, view, window) =>
+    {
+        Resize(window, 700);
+        harness.Search.OnSearch = (_, _, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed));
+        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+        Settle(window);
+
+        Border status = ByName<Border>(view, BooruWorkbenchView.StatusName);
+        Button retry = ById<Button>(status, BooruWorkbenchView.RetryName);
+        IconLabel content = Assert.Single(retry.GetVisualDescendants().OfType<IconLabel>());
+        var cardBody = In(Assert.IsType<StackPanel>(status.Child), view);
+        var button = In(retry, view);
+        var mark = In(content.IconSlot, view);
+        var label = In(content.Label, view);
+        Assert.True(button.Width > 0 && retry.IsEffectivelyVisible);
+        Assert.InRange(Math.Abs(cardBody.Left - button.Left), 0, 1);
+        Assert.InRange(Math.Abs(cardBody.Right - button.Right), 0, 1);
+        Assert.True(mark.Width > 0 && label.Width > 0 && mark.Right < label.Left);
+        Assert.InRange(Math.Abs(button.Center.X - (mark.Left + label.Right) / 2), 0, 1);
+        Assert.Equal(Texts.T("booru.ui.status.retry"), AutomationProperties.GetName(retry));
+    });
+
     private static T ByName<T>(Control root, string name) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 

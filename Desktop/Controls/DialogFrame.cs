@@ -112,8 +112,8 @@ internal static class DialogFrame
     /// text is non-empty. A height limit keeps long messages from pushing the footer away.
     /// Pass null for a short message that can remain in the frame's visual tree before it is shown.
     /// </summary>
-    internal static Border ErrorStrip(TextBlock error, double? maxHeight = 120)
-        => ErrorStripCore(error, maxHeight);
+    internal static Border ErrorStrip(TextBlock error, double? maxHeight = 120, TextBlock? reason = null)
+        => ErrorStripCore(error, maxHeight, reason: reason);
 
     internal static Border ErrorStrip(TextBlock error, out ErrorDetails details, Button? retry = null, double? maxHeight = 120)
     {
@@ -129,14 +129,17 @@ internal static class DialogFrame
         strip.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) host.IsVisible = strip.IsVisible; };
     }
 
-    private static Border ErrorStripCore(TextBlock error, double? maxHeight, ErrorDetails? details = null, Button? retry = null)
+    private static Border ErrorStripCore(TextBlock error, double? maxHeight, ErrorDetails? details = null, Button? retry = null,
+        TextBlock? reason = null)
     {
         if (!error.Classes.Contains("workspace-error")) error.Classes.Add("workspace-error");
         if (error.TextWrapping == TextWrapping.NoWrap) error.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
-        Control content = maxHeight is { } limit
-            ? new ScrollViewer { Content = error, MaxHeight = limit, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
-            : error;
+        Control content = error;
+        if (reason != null)
+            content = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { error, reason } };
+        if (maxHeight is { } limit)
+            content = new ScrollViewer { Content = content, MaxHeight = limit, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (details != null)
         {
             Grid layout = new()

@@ -1,4 +1,5 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -7,6 +8,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
@@ -57,17 +59,44 @@ internal static partial class DialogFrameChecks
         await Program.WaitUntilAsync(() => dialog.IsVisible && previews == 1 && refresh.IsEnabled);
         string expected = Texts.T("archive.cleanup.error.inventory") + "\n" + Texts.T("error.detail", Texts.T("error.cause.io"));
         await VerifyErrorStripAsync(dialog, "archive cleanup inventory failure", expected);
-        Require(dialog.FindControl<TextBlock>("ArchiveCleanupError")!.Text?.Contains(rawFailure, StringComparison.Ordinal) == false,
+        TextBlock summary = dialog.FindControl<TextBlock>("ArchiveCleanupError")!;
+        TextBlock reason = dialog.FindControl<TextBlock>("ArchiveCleanupErrorReason")!;
+        Require(summary.Text == Texts.T("archive.cleanup.error.inventory") && reason.IsEffectivelyVisible
+            && reason.Text == Texts.T("error.detail", Texts.T("error.cause.io"))
+            && AutomationProperties.GetHelpText(summary) == reason.Text
+            && BoundsIn(summary, dialog).Bottom < BoundsIn(reason, dialog).Top,
+            "Cleanup did not show the short failure above the separate reason.");
+        Require(summary.Text?.Contains(rawFailure, StringComparison.Ordinal) == false
+            && reason.Text?.Contains(rawFailure, StringComparison.Ordinal) == false,
             "Cleanup displayed the raw inventory error.");
+        VerifyCleanupSelectShownLayout(dialog);
         Capture(dialog, "archive-cleanup-error");
         Click(refresh);
         await Program.WaitUntilAsync(() => previews == 2 && refresh.IsEnabled);
-        Require(string.IsNullOrEmpty(dialog.FindControl<TextBlock>("ArchiveCleanupError")!.Text), "Cleanup kept a stale inventory error after a clean check.");
+        Require(string.IsNullOrEmpty(summary.Text) && string.IsNullOrEmpty(reason.Text) && !reason.IsEffectivelyVisible,
+            "Cleanup kept a stale inventory error after a clean check.");
         await VerifyFrameAsync(dialog, "archive cleanup", "archive-cleanup");
         await ResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
         await VerifyFrameAsync(dialog, "archive cleanup minimum", "archive-cleanup-min");
+        VerifyCleanupSelectShownLayout(dialog);
         Escape(dialog);
         await closed;
+    }
+
+    private static void VerifyCleanupSelectShownLayout(ArchiveCleanupDialog dialog)
+    {
+        Button select = dialog.FindControl<Button>("ArchiveCleanupSelectShown")!;
+        ComboBox filter = dialog.FindControl<ComboBox>("ArchiveCleanupFilter")!;
+        Rect button = BoundsIn(select, dialog), field = BoundsIn(filter, dialog);
+        Require(button.Width > 0 && Math.Abs(button.Left - field.Left) <= 1 && Math.Abs(button.Right - field.Right) <= 1,
+            "Cleanup selection must fill the same width as the filter.");
+        IconLabel content = select.GetVisualDescendants().OfType<IconLabel>().Single();
+        Rect mark = BoundsIn(content.IconSlot, dialog), label = BoundsIn(content.Label, dialog);
+        Require(mark.Width > 0 && label.Width > 0 && mark.Right < label.Left
+            && Math.Abs((mark.Left + label.Right) / 2 - button.Center.X) <= 1,
+            "Cleanup selection must center the icon and label together.");
+        Require(AutomationProperties.GetName(select) == Texts.T("archive.cleanup.selectShown"),
+            "Cleanup selection needs its full accessible name.");
     }
 
     private static async Task UrlTextFrameAsync(MainWindow owner, string root)

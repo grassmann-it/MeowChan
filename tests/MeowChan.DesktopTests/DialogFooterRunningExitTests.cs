@@ -284,6 +284,7 @@ public sealed class DialogFooterRunningExitTests
                     Assert.Contains(footer, apply.GetVisualAncestors());
                     Assert.False(cancelEdit.IsEffectivelyVisible);
                     Assert.False(confirmEdit.IsEffectivelyVisible);
+                    AssertSavedSearchActionGridAtBothWidths(dialog);
 
                     list.SelectedIndex = 0;
                     Dispatcher.UIThread.RunJobs();
@@ -328,6 +329,42 @@ public sealed class DialogFooterRunningExitTests
                 Texts.SetLanguage(previousLanguage);
             }
         });
+
+    private static void AssertSavedSearchActionGridAtBothWidths(SavedArchiveSearchesDialog dialog)
+    {
+        EqualWidthWrapPanel actions = dialog.FindControl<EqualWidthWrapPanel>("SavedSearchListActions")!;
+        Button[] buttons = actions.Children.Cast<Button>().ToArray();
+        Assert.Equal(4, buttons.Length);
+        double originalWidth = dialog.ClientSize.Width;
+        try
+        {
+            foreach ((double width, int columns) in new[] { (dialog.MinWidth, 2), (1440d, 4), (dialog.MinWidth, 2) })
+            {
+                BooruReviewTestPlatform.Resize(dialog, width);
+                Assert.Equal(columns, actions.Columns);
+                Assert.All(buttons, button =>
+                {
+                    Assert.True(button.IsEffectivelyVisible);
+                    Assert.InRange(Math.Abs(buttons[0].Bounds.Width - button.Bounds.Width), 0, 1);
+                    Assert.InRange(Math.Abs(buttons[0].Bounds.Height - button.Bounds.Height), 0, 1);
+                    Assert.Equal(button.Content, Avalonia.Automation.AutomationProperties.GetName(button));
+                    if (button.GetVisualDescendants().OfType<IconLabel>().SingleOrDefault() is { } iconLabel)
+                        Assert.DoesNotContain(iconLabel.Label.TextLayout.TextLines, line => line.HasCollapsed);
+                });
+                Assert.InRange(buttons[0].Bounds.Width, 1, actions.Bounds.Width);
+                Assert.Equal(actions.Bounds.Width, buttons[columns - 1].Bounds.Right, 0);
+                Assert.Equal(actions.Bounds.Width, buttons[^1].Bounds.Right, 0);
+                Assert.Equal(buttons[0].Bounds.Y, buttons[columns - 1].Bounds.Y);
+                if (columns == 2)
+                {
+                    Assert.True(buttons[2].Bounds.Top > buttons[0].Bounds.Bottom);
+                    Assert.Equal(buttons[0].Bounds.X, buttons[2].Bounds.X);
+                    Assert.Equal(buttons[1].Bounds.X, buttons[3].Bounds.X);
+                }
+            }
+        }
+        finally { BooruReviewTestPlatform.Resize(dialog, originalWidth); }
+    }
 
     private static string? FocusedName(Window window) => (window.FocusManager?.GetFocusedElement() as Control)?.Name;
 

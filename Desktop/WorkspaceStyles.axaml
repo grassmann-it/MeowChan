@@ -1525,12 +1525,12 @@
     <Style Selector="Grid.settings-actions">
         <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" />
     </Style>
-    <Style Selector="Grid.settings-actions > Button">
+    <Style Selector="Grid.settings-actions > Button, Button.stretch-action">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Button.settings-action-text">
+    <Style Selector="Button.settings-action-text, Button.wrap-action-text">
         <Setter Property="ContentTemplate">
             <DataTemplate x:DataType="x:String">
                 <TextBlock Text="{Binding}" TextAlignment="Center" TextWrapping="Wrap" />
