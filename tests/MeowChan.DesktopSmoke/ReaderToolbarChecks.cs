@@ -103,6 +103,7 @@ internal static class ReaderToolbarChecks
             Console.WriteLine("SMOKE reader-toolbar-order: actions and separators follow their groups, with Full screen and the sidebar switches docked at the right in all three views.");
             CheckReadIcon(page);
             Console.WriteLine("SMOKE reader-toolbar-read-icon: Large reader carries external-link; the gear, Tags and Thread carry their icons.");
+            await CheckPanelToggleStabilityAsync(page, window);
             await CheckLocalizedResizeAsync(page, window);
             await CheckSectionsAsync(page, config);
             Console.WriteLine("SMOKE reader-settings-sections: sections, session rows, media rows and the conditional side row passed.");
@@ -110,7 +111,6 @@ internal static class ReaderToolbarChecks
             Console.WriteLine("SMOKE reader-settings-session-dot: an active view filter marks the gear (dot, tip, accessible name), switching it off clears it.");
             await CheckNarrowAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-narrow: Find and Thread stay reachable, and the display popover opens from a saved menu slot.");
-            await CheckPanelToggleStabilityAsync(page, window);
             await CheckSidebarHostTransitionsAsync(page, window);
             await CheckResizeStabilityAsync(page, window);
             await CheckSidebarCollapseOnResizeAsync(page, window);
