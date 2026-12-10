@@ -3284,6 +3284,8 @@
     "reader.anchorUnavailable": "Předchozí příspěvek už v tomto uloženém zobrazení není. Zobrazuje se nejbližší místně uložený příspěvek.",
     "reader.liveHint": "Nově uložené příspěvky tohoto sledovaného vlákna zobrazí automaticky, bez kliknutí. Vyžaduje zachytávání příspěvků. Nespouští stahování ani kontroly zdroje.",
     "reader.live.stateOn": "Nové příspěvky se zobrazují automaticky",
+    "reader.download.progress": "Sledováno · {0} z {1}",
+    "reader.download.retryMedia": "Znovu stáhnout média",
     "reader.newPostsCount": "Nové uložené příspěvky: {0}",
     "reader.changes.title": "Zobrazit změny…",
     "reader.changes.unavailable": "V aktuálním zobrazení čtečky nelze změny zobrazit.",

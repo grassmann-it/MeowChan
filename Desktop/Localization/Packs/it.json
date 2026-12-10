@@ -3255,6 +3255,8 @@
     "reader.anchorUnavailable": "Il post precedente non è più in questa vista salvata. Viene mostrato il post salvato localmente più vicino.",
     "reader.liveHint": "Mostra automaticamente, senza clic, i nuovi post salvati di questo thread monitorato. Richiede l’acquisizione dei post. Non avvia download né controlli della fonte.",
     "reader.live.stateOn": "Nuovi post mostrati automaticamente",
+    "reader.download.progress": "Seguito · {0} di {1}",
+    "reader.download.retryMedia": "Scarica di nuovo i media",
     "reader.newPostsCount": "{0} nuovi post salvati",
     "reader.changes.title": "Esamina le modifiche…",
     "reader.changes.unavailable": "Non è possibile esaminare le modifiche nella vista attuale del lettore.",

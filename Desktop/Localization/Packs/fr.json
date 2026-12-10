@@ -3818,6 +3818,8 @@
     "reader.anchorUnavailable": "Le message précédent ne figure plus dans cette vue enregistrée. Le message enregistré localement le plus proche est affiché.",
     "reader.liveHint": "Affiche automatiquement, sans clic, les nouveaux messages enregistrés de ce fil surveillé. Nécessite la capture des messages. Ne lance aucun téléchargement ni vérification de source.",
     "reader.live.stateOn": "Affichage automatique des nouveaux messages",
+    "reader.download.progress": "Suivi · {0} sur {1}",
+    "reader.download.retryMedia": "Télécharger à nouveau les médias",
     "reader.newPostsCount": "{0} nouveaux messages enregistrés",
     "reader.changes.title": "Examiner les modifications…",
     "reader.changes.unavailable": "Impossible d’examiner les modifications dans la vue actuelle du lecteur.",

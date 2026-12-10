@@ -59,7 +59,8 @@ public partial class ArchivePage
     /// <summary>How the "Thread" menu is shown at its button (a test records it instead of opening a popup).</summary>
     internal Action<ContextMenu, Control> ShowThreadMenu { get; set; } = static (menu, origin) => menu.Open(origin);
 
-    private bool DismissReaderThreadMenu() => CloseReaderThreadMenu() || CloseReaderFindOptions(restoreFocus: true);
+    private bool DismissReaderThreadMenu() =>
+        CloseReaderDownloadMenu() || CloseReaderThreadMenu() || CloseReaderFindOptions(restoreFocus: true);
 
     private bool CloseReaderThreadMenu() => PopupToggle.Close(ReaderThreadOpen)
         || ReaderToolbar.More is { } more && PopupToggle.Close(more)
@@ -86,6 +87,35 @@ public partial class ArchivePage
 
     private bool OpenThreadIsWatched => _thread != null && CanRemoveWatch?.Invoke(_thread.Summary.Id) == true;
 
+    private void AddReaderThreadCommand(ContextMenuBuilder builder, Func<bool> isCurrent, string commandId, Action execute,
+        Func<bool>? eligible = null, Func<string?>? whyNot = null, Func<string>? label = null, bool showShortcut = false)
+    {
+        bool CanExecute() => isCurrent() && (eligible?.Invoke() ?? true);
+        string? Reason() => !isCurrent() ? ReaderThreadActionsReason ?? Texts.T("archive.command.busy")
+            : eligible?.Invoke() == false ? whyNot?.Invoke() : null;
+        builder.Command(commandId, execute, CanExecute(), Reason(), label?.Invoke(), showShortcut: showShortcut,
+            availableWhen: CanExecute, reasonWhen: Reason, labelWhen: label, keyContext: "reader");
+    }
+
+    private IReadOnlyList<Control> BuildReaderDownloadMenuItems(DesktopThreadEntry watch)
+    {
+        ResourceId id = watch.Snapshot.Id;
+        int tab = ArchiveContentTabs.SelectedIndex;
+        ContextMenuBuilder builder = new();
+        // A newly added watch of the same thread has its own identity.
+        bool IsCurrent() => ThreadMenuReady && tab == ArchiveContentTabs.SelectedIndex
+            && ReadReaderDownloadWatch(out _)?.WatchId == watch.WatchId;
+
+        AddReaderThreadCommand(builder, IsCurrent, "watch.check", () => _ = CheckThreadNowAsync(retry: false),
+            CanRunThreadWatchAction, () => NoWatchActionReason("archive.command.noCheck"));
+        AddReaderThreadCommand(builder, IsCurrent, "watch.retry-media", () => _ = CheckThreadNowAsync(retry: true),
+            CanRunThreadWatchAction, () => NoWatchActionReason("archive.command.noRetry"),
+            () => Texts.T("reader.download.retryMedia"));
+        AddReaderThreadCommand(builder, IsCurrent, "thread.details", () => SelectionDetailsRequested?.Invoke(id),
+            label: () => CommandCatalog.Label("watch.show-in-downloads"));
+        return builder.ComposeItems();
+    }
+
     internal ContextMenu BuildReaderThreadMenu() => BuildReaderThreadMenu(ReaderThreadOpen);
 
     private ContextMenu BuildReaderThreadMenu(Control anchor)
@@ -108,14 +138,8 @@ public partial class ArchivePage
         bool IsCurrent() => ThreadMenuReady && ReferenceEquals(thread, _thread) && tab == ArchiveContentTabs.SelectedIndex;
 
         void Add(string commandId, Action execute, Func<bool>? eligible = null, Func<string?>? whyNot = null,
-            Func<string>? label = null, bool showShortcut = false)
-        {
-            bool CanExecute() => IsCurrent() && (eligible?.Invoke() ?? true);
-            string? Reason() => !IsCurrent() ? ReaderThreadActionsReason ?? Texts.T("archive.command.busy")
-                : eligible?.Invoke() == false ? whyNot?.Invoke() : null;
-            builder.Command(commandId, execute, CanExecute(), Reason(), label?.Invoke(), showShortcut: showShortcut,
-                availableWhen: CanExecute, reasonWhen: Reason, labelWhen: label, keyContext: "reader");
-        }
+            Func<string>? label = null, bool showShortcut = false) =>
+            AddReaderThreadCommand(builder, IsCurrent, commandId, execute, eligible, whyNot, label, showShortcut);
 
         void OpenTool(Action action)
         {
@@ -197,6 +221,7 @@ public partial class ArchivePage
     // "Rules for this thread" there; the archive view's reader had no handler for either key (audit 16.11.2026: Alt+M claimed the reader and did nothing).
     private void InitializeReaderThreadKeys()
     {
+        InitializeReaderDownloadStatus();
         PopupToggle.Prepare(ReaderThreadOpen);
         ReaderThreadOpen.Focusable = true;
         ReaderToolbar.UseOverflowSubmenu(ReaderThreadOpen, () => Texts.T("reader.thread.menu"),
@@ -207,7 +232,9 @@ public partial class ArchivePage
         VisibleThreadProjectionChanged += (_, _) => CloseReaderThreadMenu();
         ArchiveContentTabs.SelectionChanged += (_, e) =>
         {
-            if (ReferenceEquals(e.Source, ArchiveContentTabs)) CloseReaderThreadMenu();
+            if (!ReferenceEquals(e.Source, ArchiveContentTabs)) return;
+            CloseReaderThreadMenu();
+            CloseReaderDownloadMenu();
         };
         ArchiveReaderPane.DetachedFromVisualTree += (_, _) => CloseReaderThreadMenu();
         ArchiveReaderPane.AddHandler(KeyDownEvent, (_, e) => TryRouteReaderThreadKey(e), RoutingStrategies.Bubble);
