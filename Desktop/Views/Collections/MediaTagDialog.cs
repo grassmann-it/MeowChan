@@ -112,8 +112,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
     }
 
     private void OnOpened(object? sender, EventArgs e) { _sources.Load(); _input.Focus(); }
-    private void OnInputTextChanged(object? sender, EventArgs e) => UpdateAddEmphasis();
-    private void UpdateAddEmphasis() => _add.Classes.Set("primary", _add.IsEnabled && !string.IsNullOrWhiteSpace(_input.Text));
+    private void OnInputTextChanged(object? sender, EventArgs e) => _surface.UpdateEntry(_add, _status, _session.MessageKey);
     private void OnSessionUpdated() => Dispatcher.UIThread.Post(Refresh);
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (!_closed) { Localize(); Refresh(); } });
 
@@ -122,12 +121,11 @@ internal sealed class MediaTagDialog : Window, IDisposable
     private async System.Threading.Tasks.Task AddTypedAsync()
     {
         string name = _input.Text ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(name)) return;
+        if (_closed || !_input.IsEnabled || string.IsNullOrWhiteSpace(name)) return;
         // Several tags in one entry ("piss pee cute anal", quotes, commas), each through the alias table.
         TagEntry entry = TagEntryParser.Parse(name, _session.Snapshot);
-        if (entry.TooMany) _session.Refuse("tags.entry.tooMany");
-        else if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name);
-        else if (entry.Invalid.Count > 0) await _session.AddAsync(entry.Invalid[0]);
+        if (TagToggleSurface.EntryError(entry) != null) return;
+        if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name);
         // One undo takes back every tag of the entry (the dialog's one-step undo).
         else await TagEntryParser.AddEachAsync(entry, text => _session.AddAsync(text), id => _session.AddExistingAsync(id), () => _session.MessageKey != null,
             () => _session.LastChange, _session.ReplaceLastChange);
@@ -202,12 +200,9 @@ internal sealed class MediaTagDialog : Window, IDisposable
         bool ready = _session.Snapshot != null && !_session.Busy;
         _surface.Sync(ready);
         _performers.IsEnabled = !_session.Busy && !_openingPerformers;
-        _input.IsEnabled = _add.IsEnabled = ready;
-        UpdateAddEmphasis();
+        _input.IsEnabled = ready;
+        _surface.UpdateEntry(_add, _status, _session.MessageKey);
         if (!ready) _input.Dismiss();
-        _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")
-            : _session.MessageKey != null ? Texts.T(_session.MessageKey) : string.Empty;
-        _status.IsVisible = _status.Text.Length > 0;
     }
 
     private void OnClosed(object? sender, EventArgs e)

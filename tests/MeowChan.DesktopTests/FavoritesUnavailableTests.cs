@@ -404,12 +404,26 @@ public sealed class FavoritesUnavailableTests : IDisposable
         string source = Source("Desktop/Views/Archive/ArchivePage.Favorites.cs");
         Assert.Contains("LatestWinsLoad scopeLoads = new(loading.Token);", source);
         Assert.Contains("await scopeLoads.RunAsync(async token =>", source);
-        Assert.Contains("DesktopSessionBusyException ? Texts.T(\"queue.error.busy\")", source);
+        Assert.Contains("DialogErrorText.FromException(key, failure);", source);
+        Assert.Contains("errorDetails.Update(presentation.Details);", source);
+        Assert.DoesNotContain("failure.Message", source);
         // A reload after Remove keeps the list; a scope change drops it at once.
         Assert.Contains("await LoadScopeAsync(scopeChanged: false);", source);
         Assert.DoesNotContain("++generation", source);
         // An unreadable file is refused with its sentence, not with an exception out of the click handler.
         Assert.Contains("catch (System.IO.InvalidDataException) { CaptureActionErrorReporter()(Texts.T(\"archive.favoritesUnreadable\")); return; }", source);
+    }
+
+    [Fact]
+    public void FavoriteOverviewLoadFailureKeepsTheFileDiagnosticOutOfTheSummary()
+    {
+        const string operation = "viewer.favorites.loadFailed";
+        const string raw = "ResolveFavoriteAssetsAsync could not open /fixture/файл.json";
+        var error = ArchivePage.FavoriteOverviewError(operation, new IOException(raw));
+        Assert.Equal(Texts.T(operation) + " " + Texts.T("dialog.error.fileAccess"), error.Render());
+        Assert.DoesNotContain("IOException", error.Render());
+        Assert.DoesNotContain("ResolveFavoriteAssetsAsync", error.Render());
+        Assert.Equal("IOException: " + raw, error.Details);
     }
 
     // ---- PF-02 ----

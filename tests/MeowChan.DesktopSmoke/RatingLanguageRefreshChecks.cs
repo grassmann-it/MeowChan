@@ -92,8 +92,10 @@ internal static class RatingLanguageRefreshChecks
                         .Any(panel => AutomationProperties.GetName(panel) == MediaRatingText.Row(entry)),
                         "Manager materialized row accessibility name is stale in " + language + ".");
                 }
-                Require(Need<TextBox>(manager, "MediaRatingsIdentity").Text == MediaRatingText.Row(selectedEntry),
-                    language + ": selected identity/row text is stale.");
+                Require(Need<TextBlock>(manager, "MediaRatingsIdentitySummary").Text == MediaRatingText.Summary(selectedEntry)
+                    && Need<TextBox>(manager, "MediaRatingsIdentity").Text == MediaRatingText.Checksum(selectedEntry.Key)
+                    && AutomationProperties.GetName(Need<Control>(manager, "MediaRatingsIdentityDetailsToggle")) == Texts.T("action.details"),
+                    language + ": selected identity summary/details text is stale.");
             }
             // Actual confirmation state, but deliberately never ConfirmAsync: this
             // manager API has no synthetic commit callback and must not write a host.
@@ -121,9 +123,11 @@ internal static class RatingLanguageRefreshChecks
                     && ReferenceEquals(Field(manager, "_confirmationOrigin").GetValue(manager), search)
                     && !list.IsEnabled && !search.IsEnabled && !IsBusy(manager),
                     language + ": refresh lost confirmation, selection, focus or enabled blocked input.");
-                Require(Need<TextBox>(manager, "MediaRatingsIdentity").Text
-                    == Texts.T("media.rating.confirmRemove") + "\n" + MediaRatingText.Row(selectedEntry),
-                    language + ": frozen confirmation identity is stale.");
+                Require(Need<TextBlock>(manager, "MediaRatingsIdentitySummary").Text
+                    == Texts.T("media.rating.confirmRemove") + "\n" + MediaRatingText.Summary(selectedEntry)
+                    && Need<TextBox>(manager, "MediaRatingsIdentity").Text == MediaRatingText.Checksum(selectedEntry.Key)
+                    && AutomationProperties.GetName(Need<Control>(manager, "MediaRatingsIdentityDetailsToggle")) == Texts.T("action.details"),
+                    language + ": frozen confirmation identity summary/details is stale.");
             }
             SmokeActionClick.Execute(Private<Button>(manager, "_cancel"));
             await SettleAsync(manager);

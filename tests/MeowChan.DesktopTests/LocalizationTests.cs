@@ -258,6 +258,8 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("shortcuts.window.keysHelp", "Ayuda de atajos")]
     [InlineData("downloads.watcher.counts", "{0} de {1}")]
     [InlineData("downloads.watcher.findingRow", "{0}: {1}")]
+    [InlineData("savedSearch.readonly", "Las búsquedas son de solo lectura: {0}")]
+    [InlineData("readerGroups.unavailable", "No se pueden cargar los grupos.\n{0}\n{1}")]
     public void PartialReleasedUserPackWithOnlyHistoricalKeysSurvivesTwoStarts(string key, string translation)
     {
         using TempDirectory directory = new();

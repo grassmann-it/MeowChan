@@ -67,6 +67,7 @@ public partial class ReaderGroupsDialog
         public string ThreadId => Identity(Item.Id);
         public string Title => string.IsNullOrWhiteSpace(Item.Title) ? ThreadId : Item.Title;
         public string Subtitle => Title == ThreadId ? "" : ThreadId;
+        public bool HasSubtitle => Subtitle.Length > 0;
         public string Status => _status;
         public string Position => _position;
         public string DragTip => _dragTip;
@@ -88,6 +89,7 @@ public partial class ReaderGroupsDialog
                 Item = current;
                 Notify(nameof(Title));
                 Notify(nameof(Subtitle));
+                Notify(nameof(HasSubtitle));
             }
             Set(ref _status, Texts.T(Item.HasLocalPosts ? "readerGroups.localPosts"
                 : Item.Watched ? "readerGroups.watchedNoPosts" : "readerGroups.unavailableLocally"), nameof(Status));
@@ -213,10 +215,12 @@ public partial class ReaderGroupsDialog
 
     internal static StackPanel ThreadLabel(MemberRow row)
     {
+        TextBlock subtitle = RowLabel(row, nameof(MemberRow.Subtitle), "caption", "muted");
+        subtitle.Bind(IsVisibleProperty, RowBinding(row, nameof(MemberRow.HasSubtitle)));
         StackPanel thread = new()
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { RowLabel(row, nameof(MemberRow.Title)), RowLabel(row, nameof(MemberRow.Subtitle), "caption", "muted") }
+            Children = { RowLabel(row, nameof(MemberRow.Title)), subtitle }
         };
         BindDescription(thread, row, nameof(DisplayRow.Display));
         return thread;
@@ -227,7 +231,7 @@ public partial class ReaderGroupsDialog
         Border pill = new()
         {
             Child = RowLabel(row, nameof(MemberRow.Status), "caption"), Classes = { "status-pill" },
-            MaxWidth = 128, VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center
         };
         void SyncTone()
         {

@@ -4,6 +4,8 @@ namespace MeowChan.Desktop.Updates;
 
 internal static class UpdatePresentation
 {
+    internal const string EnvironmentDisableAssignment = "MEOWCHAN_DISABLE_UPDATE_CHECK=1";
+
     internal static string Status(UpdateView view)
     {
         if (view.EnvironmentDisabled) return Texts.T("updates.disabled");

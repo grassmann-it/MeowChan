@@ -13,8 +13,9 @@ internal static class UrlTextExportCatalog
         ("urltext.export.board", "Board: {0}", "Board: {0}"),
         ("urltext.export.thread", "Thread ID: {0}", "Thread-ID: {0}"),
         ("urltext.export.url", "Page URL: {0}", "Seiten-URL: {0}"),
-        ("urltext.export.excluded", "Only the page URL is exported: no media, tags, favorites, notes, jobs or credentials.", "Exportiert wird nur die Seiten-URL: keine Medien, Tags, Favoriten, Notizen, Jobs oder Zugangsdaten."),
-        ("urltext.export.privacy", "A URL file can reveal your reading interests. Share it only with recipients you trust.", "Eine URL-Datei kann deine Leseinteressen offenlegen. Teile sie nur mit vertrauenswürdigen Empfängern."),
+        ("urltext.export.excluded", "Exports only this thread’s page URL as a text file: no media, tags, notes or credentials, and nothing is downloaded or launched.", "Exportiert nur die Seiten-URL dieses Threads als Textdatei: keine Medien, Tags, Notizen oder Zugangsdaten; es wird nichts heruntergeladen oder gestartet."),
+        ("urltext.export.privacy", "A URL file contains no offline content and can reveal your reading interests. Share it only with recipients you trust.", "Eine URL-Datei enthält keine Offlineinhalte und kann deine Leseinteressen offenlegen. Teile sie nur mit vertrauenswürdigen Empfängern."),
+        // Kept so existing language packs retain one key set; UrlTextExportDialog shows excluded and privacy.
         ("urltext.export.noClient", "MeowChan starts no client, creates no jobs and downloads nothing. The target program decides whether to accept the URL and how to authenticate or download.", "MeowChan startet keinen Client, erstellt keine Jobs und lädt nichts herunter. Das Zielprogramm entscheidet über URL-Annahme, Authentifizierung und Download."),
         ("urltext.export.availability", "This file contains no offline content and does not guarantee that the page is reachable or supported by the target program.", "Diese Datei enthält keine Offlineinhalte und garantiert weder die Erreichbarkeit der Seite noch deren Unterstützung durch das Zielprogramm."),
         ("urltext.export.save", "Save URL file…", "Linkdatei speichern…"),

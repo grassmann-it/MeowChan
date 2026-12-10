@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
@@ -266,21 +267,30 @@ internal static class LanguageSwitchFooterChecks
         string selected = ExpectedModeLabel(modes);
         Require(VisibleModeSelectionText(modes).SequenceEqual(new[] { selected }),
             $"The open workspace mode selection box was stale in {Texts.Language}: expected {selected}.");
+        string sameSession = Texts.T("mode.sameSession");
         foreach (ComboBoxItem item in modes.Items.OfType<ComboBoxItem>())
         {
             if (item.Tag is not string mode) throw new InvalidOperationException("A mode item has no tag.");
             string key = mode.ToLowerInvariant();
             string title = Texts.T("mode." + key);
             string description = Texts.T("workview.description." + key);
-            string sameSession = Texts.T("mode.sameSession");
             string[] lines = item.GetVisualDescendants().OfType<TextBlock>()
                 .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).OfType<string>().ToArray();
             Require(item.Content is string shortTitle && shortTitle == title
-                && lines.SequenceEqual(new[] { title, description, sameSession }),
-                $"Opened mode {mode} lost a detail in {Texts.Language}.");
-            Require(AutomationProperties.GetName(item) == title && AutomationProperties.GetHelpText(item) == description + "\n" + sameSession,
+                && lines.SequenceEqual(new[] { title, description }),
+                $"Opened mode {mode} lost a detail or repeated the footer note in {Texts.Language}.");
+            Require(AutomationProperties.GetName(item) == title && AutomationProperties.GetHelpText(item) == description,
                 $"Opened mode {mode} kept a stale accessible description in {Texts.Language}.");
         }
+        Require(ComboBoxPopup.GetFooterText(modes) == sameSession && AutomationProperties.GetHelpText(modes) == sameSession,
+            $"Workspace mode selector lost its single footer note in {Texts.Language}.");
+        Popup popup = modes.GetVisualDescendants().OfType<Popup>().Single(part => part.Name == "PART_Popup");
+        Avalonia.Visual popupContent = popup.Child as Avalonia.Visual
+            ?? throw new InvalidOperationException("The open workspace mode popup has no content.");
+        TextBlock[] footerMatches = popupContent.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && text.Text == sameSession).ToArray();
+        Require(footerMatches.Length == 1 && footerMatches[0].Name == "PART_PopupFooterText",
+            $"Expected one visible popup footer for mode.sameSession in {Texts.Language}; saw {footerMatches.Length}.");
         Require(modes.Items.OfType<ComboBoxItem>().Single(item => item.IsSelected) == modes.SelectedItem,
             "The popup did not mark the selected mode.");
     }

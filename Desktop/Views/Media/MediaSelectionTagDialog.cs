@@ -127,8 +127,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     }
 
     private void OnOpened(object? sender, EventArgs e) { _sources.Load(); _input.Focus(); }
-    private void OnInputTextChanged(object? sender, EventArgs e) => UpdateAddEmphasis();
-    private void UpdateAddEmphasis() => _add.Classes.Set("primary", _add.IsEnabled && !string.IsNullOrWhiteSpace(_input.Text));
+    private void OnInputTextChanged(object? sender, EventArgs e) => _surface.UpdateEntry(_add, _status, _session.MessageKey);
     private void OnSessionUpdated() => Dispatcher.UIThread.Post(Refresh);
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (!_closed) { Localize(); Refresh(); } });
 
@@ -141,11 +140,11 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     private async System.Threading.Tasks.Task AddTypedAsync()
     {
         string name = _input.Text ?? string.Empty;
-        if (_closed || string.IsNullOrWhiteSpace(name)) return;
+        if (_closed || !_input.IsEnabled || string.IsNullOrWhiteSpace(name)) return;
         // Several tags in one entry ("piss pee cute anal", quotes, commas), each through the alias table.
         TagEntry entry = TagEntryParser.Parse(name, _session.Snapshot);
-        if (entry.TooMany) _session.Refuse("tags.entry.tooMany");
-        else if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name, _lifetime.Token);
+        if (TagToggleSurface.EntryError(entry) != null) return;
+        if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name, _lifetime.Token);
         else await _session.AddEntryAsync(entry, _lifetime.Token);
         // Keep a rejected draft for correction; clear it once it became a tag on the chosen files.
         if (_session.MessageKey == null && !_closed) _input.Text = string.Empty;
@@ -302,12 +301,9 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         _surface.Sync(ready);
         _performers.IsEnabled = !_session.Busy;
 
-        _input.IsEnabled = _add.IsEnabled = ready && chosen;
-        UpdateAddEmphasis();
+        _input.IsEnabled = ready && chosen;
+        _surface.UpdateEntry(_add, _status, _session.MessageKey);
         if (!_input.IsEnabled) _input.Dismiss();
-        _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")
-            : _session.MessageKey != null ? Texts.T(_session.MessageKey) : string.Empty;
-        _status.IsVisible = _status.Text.Length > 0;
     }
 
     private void OnClosed(object? sender, EventArgs e)

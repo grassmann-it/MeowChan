@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -42,10 +43,13 @@ internal static partial class DialogFrameChecks
         try
         {
             await TransferWaitAsync(() => dialog.IsVisible);
+            Require(dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer import: idle footer must show Close without a disabled Cancel.");
             await VerifyFrameAsync(dialog, "transfer import", "transfer-import");
             await dialog.ChooseForTestsAsync();
             await TransferWaitAsync(() => !string.IsNullOrEmpty(dialog.ErrorText.Text));
-            Require(!dialog.ApplyButton.IsEnabled, "transfer import: Apply enabled for an unreadable package.");
+            Require(!dialog.ApplyButton.IsEnabled && dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer import: Apply enabled or Cancel left visible for an unreadable package.");
             await VerifyErrorStripAsync(dialog, "transfer import error", dialog.ErrorText.Text);
             Capture(dialog, "transfer-import-error");
             await TransferAtMinimumAsync(dialog, "transfer import minimum", "transfer-import-min");
@@ -70,9 +74,13 @@ internal static partial class DialogFrameChecks
         try
         {
             await TransferWaitAsync(() => dialog.IsVisible);
+            Require(dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer preview: idle footer must show Close without a disabled Cancel.");
             await VerifyFrameAsync(dialog, "transfer preview", "transfer-preview");
             await dialog.ChooseForTestsAsync();
             await TransferWaitAsync(() => !string.IsNullOrEmpty(dialog.ErrorText.Text));
+            Require(dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer preview: error footer left Cancel visible after inspection ended.");
             await VerifyErrorStripAsync(dialog, "transfer preview error", dialog.ErrorText.Text);
             Capture(dialog, "transfer-preview-error");
             await TransferAtMinimumAsync(dialog, "transfer preview minimum", "transfer-preview-min");
@@ -148,6 +156,7 @@ internal static partial class DialogFrameChecks
         {
             await TransferWaitAsync(() => dialog.IsVisible && dialog.RowsForTests.Children.Count == rows.Length);
             await VerifyFrameAsync(dialog, "media conflicts", "media-conflicts");
+            VerifyConflictCardLayout(dialog, "media conflicts");
             // A refused decision must survive the reload that follows it. Count the reloads so the
             // assertion cannot pass on the status written before the list was read again.
             next = MediaConflictActionOutcome.NotAllowed;
@@ -176,7 +185,8 @@ internal static partial class DialogFrameChecks
             await TransferWaitAsync(() => dialog.StatusForTests.Text == Texts.T("transfer.conflicts.reclaim.none"));
             Control footer = Part<Control>(dialog, MeowChan.Desktop.Controls.DialogFrame.FooterName, "media conflicts");
             Require(dialog.StatusForTests.GetVisualAncestors().Contains(footer), "media conflicts: status is not in the footer.");
-            await TransferAtMinimumAsync(dialog, "media conflicts minimum", "media-conflicts-min");
+            await TransferAtMinimumAsync(dialog, "media conflicts minimum", "media-conflicts-min",
+                () => VerifyConflictCardLayout(dialog, "media conflicts minimum"));
             dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             await TransferWaitAsync(() => !dialog.IsVisible);
         }
@@ -189,13 +199,37 @@ internal static partial class DialogFrameChecks
         return border.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
     }
 
-    private static async Task TransferAtMinimumAsync(Window dialog, string label, string capture)
+    private static void VerifyConflictCardLayout(MediaConflictsDialog dialog, string scene)
+    {
+        Control card = dialog.RowsForTests.Children.OfType<Control>().First();
+        Control info = card.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaConflictInfo");
+        Control actions = card.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaConflictActions");
+        TextBlock location = card.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaConflictLocation");
+        TextBlock status = card.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaConflictStatus");
+        Button keep = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
+        Button promote = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictPromote");
+        Button discard = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictDiscard");
+        Point infoOrigin = info.TranslatePoint(default, card) ?? throw new InvalidOperationException(scene + ": info not attached.");
+        Point actionsOrigin = actions.TranslatePoint(default, card) ?? throw new InvalidOperationException(scene + ": actions not attached.");
+        Require(actionsOrigin.X >= infoOrigin.X + info.Bounds.Width - 0.5,
+            scene + ": conflict card info and action column are not side by side.");
+        Require(keep.Bounds.Width > 0
+            && Math.Abs(keep.Bounds.Width - promote.Bounds.Width) <= 0.5
+            && Math.Abs(keep.Bounds.Width - discard.Bounds.Width) <= 0.5,
+            scene + $": conflict card buttons differ in width ({keep.Bounds.Width:0.#}, {promote.Bounds.Width:0.#}, {discard.Bounds.Width:0.#}).");
+        Require(!(location.Text ?? string.Empty).Contains("·", StringComparison.Ordinal)
+            && !string.IsNullOrWhiteSpace(status.Text),
+            scene + ": conflict heading still embeds status or hash instead of separating status onto its own line.");
+    }
+
+    private static async Task TransferAtMinimumAsync(Window dialog, string label, string capture, Action? atMinimum = null)
     {
         double width = dialog.Width, height = dialog.Height;
         dialog.Width = dialog.MinWidth;
         dialog.Height = dialog.MinHeight;
         await TransferWaitAsync(() => Math.Abs(dialog.Bounds.Width - dialog.MinWidth) < 1 && Math.Abs(dialog.Bounds.Height - dialog.MinHeight) < 1);
         await VerifyFrameAsync(dialog, label, capture);
+        atMinimum?.Invoke();
         dialog.Width = width;
         dialog.Height = height;
         await Settle();

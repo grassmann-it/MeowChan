@@ -10,10 +10,12 @@ using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Automation;
 using Avalonia.Controls.Templates;
+using Avalonia.Styling;
 using MeowChan.Gallery;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
@@ -71,12 +73,73 @@ public partial class ArchivePage
         TextBlock empty = emptyState.Sentence!;
         emptyState.IsVisible = empty.IsVisible = false;
         ListBox list = new() { Name = "FavoritesList", SelectionMode = SelectionMode.Single };
+        list.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
+        {
+            Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) }
+        });
+        HashSet<FavoriteAssetKey> expandedDetails = new();
         list.ItemTemplate = new FuncDataTemplate<FavoriteOverviewRow>((row, _) =>
         {
-            StackPanel item = new() { Spacing = 4, Margin = new Thickness(4, 8) };
-            item.Children.Add(new TextBlock { Text = row?.Label, TextWrapping = TextWrapping.Wrap });
-            TextBlock identity = new() { Text = row?.Identity, TextWrapping = TextWrapping.Wrap };
-            identity.Classes.Add("workspace-meta"); item.Children.Add(identity);
+            if (row == null) return new Panel();
+            bool open = expandedDetails.Contains(row.Entry.Key);
+            TextBlock label = new()
+            {
+                Name = "FavoriteRowLabel",
+                Text = row.Label,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            MeowChan.Desktop.Controls.IconGlyph chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron(
+                open ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronDown : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronRight,
+                compact: true);
+            string detailsText = Texts.T("action.details");
+            MeowChan.Desktop.Controls.DisclosureButton detailsToggle = new()
+            {
+                Name = "FavoriteRowDetailsToggle",
+                Classes = { "disclosure" },
+                IsChecked = open,
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = WorkspaceMetrics.Space4,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { new TextBlock { Text = detailsText, VerticalAlignment = VerticalAlignment.Center }, chevron }
+                }
+            };
+            AutomationProperties.SetName(detailsToggle, detailsText + ", " + row.Label);
+            SelectableTextBlock identity = new()
+            {
+                Name = "FavoriteRowDetails",
+                Text = row.Identity,
+                TextWrapping = TextWrapping.Wrap,
+                Focusable = true,
+                IsVisible = open,
+                Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0),
+                Classes = { "workspace-meta", "tnum" }
+            };
+            AutomationProperties.SetLabeledBy(identity, detailsToggle);
+            detailsToggle.PropertyChanged += (_, change) =>
+            {
+                if (change.Property != Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) return;
+                bool expanded = detailsToggle.IsChecked == true;
+                if (expanded) expandedDetails.Add(row.Entry.Key);
+                else expandedDetails.Remove(row.Entry.Key);
+                identity.IsVisible = expanded;
+                chevron.Role = expanded
+                    ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronDown
+                    : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronRight;
+            };
+            Grid headerRow = new()
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = WorkspaceMetrics.Space8,
+                Children = { label, detailsToggle }
+            };
+            Grid.SetColumn(detailsToggle, 1);
+            StackPanel item = new() { Margin = new Thickness(4, 4), Children = { headerRow, identity } };
+            AutomationProperties.SetName(item, row.Label);
+            ToolTip.SetTip(item, row.Identity);
             return item;
         });
         Button view = new() { Name = "FavoritesView", Content = Texts.T("viewer.favorites.view") };
@@ -92,10 +155,22 @@ public partial class ArchivePage
         SelectableTextBlock status = new() { Name = "FavoritesStatus", TextWrapping = TextWrapping.Wrap, Focusable = true };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
         TextBlock error = new() { Name = "FavoritesError", TextWrapping = TextWrapping.Wrap };
+        Button retry = new() { Name = "FavoritesReload", Content = Texts.T("action.reload"), IsVisible = false };
+        Border errorStrip = DialogFrame.ErrorStrip(error, out DialogFrame.ErrorDetails errorDetails, retry);
         // One message at a time, as before: failures in the local strip, notices in the footer.
-        void Notice(string text) { status.Text = text; error.Text = string.Empty; }
-        void Fail(string text) { status.Text = string.Empty; error.Text = text; }
-        void FailWith(Exception failure) => Fail(FavoriteOverviewError(failure));
+        void Notice(string text)
+        {
+            status.Text = text; error.Text = string.Empty;
+            errorDetails.Update(null);
+            retry.IsVisible = false;
+        }
+        void FailWith(string key, Exception failure, bool canReload = false)
+        {
+            DialogErrorText presentation = FavoriteOverviewError(key, failure);
+            status.Text = string.Empty; error.Text = presentation.Render();
+            errorDetails.Update(presentation.Details);
+            retry.IsVisible = canReload;
+        }
         Button export = CommandBindings.CreateButton("favorites.export-originals", () => { });
         export.Name = "FavoritesExportOriginals";
         MeowChan.Desktop.Controls.IconButtons.WithText(export, CommandCatalog.Get("favorites.export-originals").Icon);
@@ -121,7 +196,7 @@ public partial class ArchivePage
             statusAbove: true, leading: new Control[] { export });
         // Scope and search stay fixed; the list keeps its own virtualized scrolling and fills the body exactly (fillBody).
         Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header, MeowChan.Desktop.Controls.DialogFrame.Body(content), footer,
-            MeowChan.Desktop.Controls.DialogFrame.ErrorStrip(error), fillBody: true);
+            errorStrip, fillBody: true);
         MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, layout, modal: true);
         close.Click += (_, _) => dialog.Close();
         clearSearch.Click += (_, _) => { search.Text = string.Empty; search.Focus(); };
@@ -221,8 +296,14 @@ public partial class ArchivePage
                 Render();
             }
             catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-            catch (Exception ex) { FailWith(ex); scopeLoading = false; Render(); }
+            catch (Exception ex) { FailWith("viewer.favorites.loadFailed", ex, canReload: true); scopeLoading = false; Render(); }
         }
+        retry.Click += async (_, _) =>
+        {
+            if (!retry.IsVisible || scopeLoading || actionRunning || loading.IsCancellationRequested) return;
+            scope.Focus();
+            await TrackAsync(LoadScopeAsync(scopeChanged: false));
+        };
         scope.SelectionChanged += async (_, _) => await TrackAsync(LoadScopeAsync());
         search.PropertyChanged += (_, args) => { if (args.Property == TextBox.TextProperty) Render(); };
         export.Click += async (_, _) => await TrackAsync(ExportAsync());
@@ -239,7 +320,7 @@ public partial class ArchivePage
                 await OpenOriginalExportAsync(resolved.Available, export, resolved.Missing.Count, label);
             }
             catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-            catch (Exception ex) { FailWith(ex); }
+            catch (Exception ex) { FailWith("viewer.favorites.exportFailed", ex); }
             finally { actionRunning = false; RefreshActions(); }
         }
         remove.Click += async (_, _) => await TrackAsync(RemoveAsync());
@@ -252,11 +333,12 @@ public partial class ArchivePage
             try
             {
                 await RemoveFavoriteAsync(selected.Entry);
+                expandedDetails.Remove(selected.Entry.Key);
                 await LoadScopeAsync(scopeChanged: false);
                 if (list.ItemCount > 0) list.SelectedIndex = Math.Min(index, list.ItemCount - 1);
                 selection = (list.SelectedItem as FavoriteOverviewRow)?.Entry.Key;
             }
-            catch (Exception failure) { FailWith(failure); }
+            catch (Exception failure) { FailWith("viewer.favorites.removeFailed", failure); }
             finally { actionRunning = false; RefreshActions(); }
         }
         view.Click += async (_, _) => await TrackAsync(ViewAsync());
@@ -285,7 +367,7 @@ public partial class ArchivePage
                 dialog.Close();
             }
             catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-            catch (Exception failure) { FailWith(failure); }
+            catch (Exception failure) { FailWith("viewer.favorites.openFailed", failure); }
             finally { actionRunning = false; RefreshActions(); }
         }
         void RefreshOverview()
@@ -318,9 +400,8 @@ public partial class ArchivePage
     /// <summary>What one finished scope load publishes: the favorites in the scope and which of those have no intact original.</summary>
     private sealed record FavoriteScopeLoad(FavoriteEntry[] Scoped, HashSet<FavoriteAssetKey> Missing);
 
-    /// <summary>The overview's failure sentence: the host's English "busy" refusal becomes a localized one, any other message stays as it is.</summary>
-    private static string FavoriteOverviewError(Exception failure) =>
-        failure is DesktopSessionBusyException ? Texts.T("queue.error.busy") : failure.Message;
+    internal static DialogErrorText FavoriteOverviewError(string key, Exception failure) =>
+        DialogErrorText.FromException(key, failure);
 
     private async Task<HashSet<ResourceId>> FilteredFavoriteThreadsAsync(MeowChan.Archive.ArchiveSearchRequest query,
         IReadOnlySet<string>? eligibleUrls, CancellationToken token)

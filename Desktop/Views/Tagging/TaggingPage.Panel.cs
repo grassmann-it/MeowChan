@@ -783,11 +783,10 @@ public sealed partial class TaggingPage
     private GalleryTagPanelPosition DescribePanel(ReaderMediaSidebar panel, TaggingQueueRow row, MediaLibraryEntry entry, string key)
     {
         GalleryTagPanelPosition position = new(PanelIndex(row.Key) + 1, _rows.Count, More: false);
-        string? post = entry.PostId ?? entry.BooruPostId;
         PixelSize? source = panel.Load.ShownKey == key ? panel.Load.ShownSource : null;
         string? blocked = PanelTagBlocked(entry);
         panel.OpenTagsAsync = blocked == null ? (anchor, token) => TagRowAsync(row, anchor, token) : null;
-        panel.Describe(post != null ? Texts.T("reader.postNumber", post) : string.Empty, row.Name,
+        panel.Describe(string.Empty, row.Name,
             source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty, OpenGallery != null,
             threadPosition: position, savedBytes: entry.Length, mediumKey: key);
         panel.SetSourceFacts(row.SourceText, null, TimestampText.Detail(entry.PostedAt), entry.Length, null, null,

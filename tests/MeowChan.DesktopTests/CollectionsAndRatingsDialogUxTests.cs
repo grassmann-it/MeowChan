@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -277,6 +279,9 @@ public sealed class CollectionsAndRatingsDialogUxTests
 
                     WorkspaceEmptyState empty = emptyDialog.GetVisualDescendants().OfType<WorkspaceEmptyState>().Single(control => control.Name == "MediaRatingsEmpty");
                     ListBox list = emptyDialog.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "MediaRatingsList");
+                    Border identityCard = emptyDialog.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "MediaRatingsIdentityCard");
+                    TextBlock identitySummary = emptyDialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsIdentitySummary");
+                    DisclosureButton detailsToggle = emptyDialog.GetVisualDescendants().OfType<DisclosureButton>().Single(control => control.Name == "MediaRatingsIdentityDetailsToggle");
                     TextBox identity = emptyDialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "MediaRatingsIdentity");
                     Button remove = emptyDialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsRemove");
                     Button confirm = emptyDialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsConfirmRemove");
@@ -289,8 +294,11 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.Equal(MediaRatingText.Catalog("media.rating.noSaved"), empty.Sentence!.Text);
                     Assert.Null(empty.Action);
                     Assert.False(list.IsVisible);
+                    Assert.False(identityCard.IsVisible);
                     Assert.False(identity.IsVisible);
-                    Assert.Equal(MediaRatingText.LocalizedLabel, AutomationProperties.GetName(identity));
+                    Assert.Equal(MediaRatingText.LocalizedLabel, AutomationProperties.GetName(identitySummary));
+                    Assert.Equal(Texts.T("action.details"), AutomationProperties.GetName(detailsToggle));
+                    Assert.Equal(Texts.T("action.details"), AutomationProperties.GetName(identity));
                     Assert.Equal(new Control[] { remove }, leading.Children.ToArray());
                     Assert.Equal(new Control[] { close, cancel, confirm }, actions.Children.ToArray());
                     Assert.True(remove.IsVisible);
@@ -324,6 +332,9 @@ public sealed class CollectionsAndRatingsDialogUxTests
 
                     WorkspaceEmptyState empty = dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>().Single(control => control.Name == "MediaRatingsEmpty");
                     SearchBox search = dialog.GetVisualDescendants().OfType<SearchBox>().Single(control => control.Name == "MediaRatingsSearch");
+                    Border identityCard = dialog.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "MediaRatingsIdentityCard");
+                    TextBlock identitySummary = dialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsIdentitySummary");
+                    DisclosureButton detailsToggle = dialog.GetVisualDescendants().OfType<DisclosureButton>().Single(control => control.Name == "MediaRatingsIdentityDetailsToggle");
                     TextBox identity = dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "MediaRatingsIdentity");
                     Button remove = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsRemove");
                     Button confirm = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsConfirmRemove");
@@ -333,6 +344,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
 
                     Assert.False(empty.IsVisible);
                     Assert.True(list.IsVisible);
+                    Assert.False(identityCard.IsVisible);
                     Assert.False(identity.IsVisible);
 
                     // Filtered empty state offers a clear button that restores the list.
@@ -349,11 +361,21 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.False(empty.IsVisible);
                     Assert.True(list.IsVisible);
 
-                    // Selecting row 0 shows identity and enables Remove; confirmation hides Remove and Close.
+                    // Selecting row 0 shows the compact summary (checksum stays under Details) and enables Remove; confirmation hides Remove and Close.
                     list.SelectedIndex = 0;
                     Dispatcher.UIThread.RunJobs();
                     string removedText = list.SelectedItem!.ToString()!;
+                    Assert.True(identityCard.IsVisible);
+                    Assert.True(identitySummary.IsEffectivelyVisible);
+                    Assert.DoesNotContain(first.Sha256, identitySummary.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.False(identity.IsVisible);
+                    detailsToggle.IsChecked = true;
+                    Dispatcher.UIThread.RunJobs();
                     Assert.True(identity.IsVisible);
+                    Assert.Equal(MediaRatingText.Checksum(first), identity.Text);
+                    detailsToggle.IsChecked = false;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(identity.IsVisible);
                     Assert.True(remove.IsEnabled);
 
                     remove.Command!.Execute(remove.CommandParameter);
@@ -362,7 +384,9 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.False(close.IsVisible);
                     Assert.True(cancel.IsVisible);
                     Assert.True(confirm.IsVisible);
-                    Assert.True(identity.IsVisible);
+                    Assert.True(identityCard.IsVisible);
+                    Assert.Contains(MediaRatingText.Catalog("media.rating.confirmRemove"), identitySummary.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.False(identity.IsVisible);
 
                     // Confirming removes row 0, selects the neighboring row at index 0, and keeps keyboard focus in the list.
                     confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -377,8 +401,9 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.False(cancel.IsVisible);
                     Assert.Equal(0, list.SelectedIndex);
                     Assert.NotEqual(removedText, list.SelectedItem!.ToString());
-                    Assert.True(identity.IsVisible);
-                    Assert.Equal(list.SelectedItem.ToString(), identity.Text);
+                    Assert.True(identityCard.IsVisible);
+                    Assert.Contains("beta-media", identitySummary.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.Equal(MediaRatingText.Checksum(second), identity.Text);
                     Assert.True(list.IsKeyboardFocusWithin);
                     Assert.False(search.IsKeyboardFocusWithin);
                 }
@@ -438,6 +463,8 @@ public sealed class CollectionsAndRatingsDialogUxTests
 
                     WorkspaceEmptyState empty = dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>().Single(control => control.Name == "MediaRatingsEmpty");
                     SearchBox search = dialog.GetVisualDescendants().OfType<SearchBox>().Single(control => control.Name == "MediaRatingsSearch");
+                    Border identityCard = dialog.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "MediaRatingsIdentityCard");
+                    TextBlock identitySummary = dialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsIdentitySummary");
                     TextBox identity = dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "MediaRatingsIdentity");
                     TextBlock summary = dialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsSummary");
                     Button remove = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsRemove");
@@ -446,12 +473,14 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Button close = actions.Children.OfType<Button>().Single(button => Equals(button.Content, Texts.T("action.close")));
                     Button cancel = actions.Children.OfType<Button>().Single(button => Equals(button.Content, MediaRatingText.Catalog("media.rating.cancel")));
 
-                    // Start with a visible, selected Booru entry showing its identity and an active Remove action.
+                    // Start with a visible, selected Booru entry showing its identity summary and an active Remove action.
                     object explicitRow = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("booru-danbooru-42", StringComparison.Ordinal));
                     list.SelectedItem = explicitRow;
                     Dispatcher.UIThread.RunJobs();
-                    Assert.True(identity.IsVisible);
-                    Assert.Contains("booru-danbooru-42", identity.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.True(identityCard.IsVisible);
+                    Assert.Contains("booru-danbooru-42", identitySummary.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.False(identity.IsVisible);
+                    Assert.Equal(MediaRatingText.Checksum(explicitBooru), identity.Text);
                     Assert.True(remove.IsEnabled);
                     Assert.NotNull(remove.Command);
                     Assert.True(remove.Command.CanExecute(remove.CommandParameter));
@@ -465,12 +494,13 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.Null(list.SelectedItem);
                     Assert.False(list.IsEnabled);
                     Assert.False(search.IsEnabled);
+                    Assert.False(identityCard.IsVisible);
+                    Assert.Equal(string.Empty, identitySummary.Text);
                     Assert.False(identity.IsVisible);
                     Assert.Equal(string.Empty, identity.Text);
                     Assert.False(empty.IsVisible);
                     Assert.False(summary.IsVisible);
-                    Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), error.Text ?? string.Empty, StringComparison.Ordinal);
-                    Assert.Contains("Injected Booru boundary read failure", error.Text ?? string.Empty, StringComparison.Ordinal);
+                    VerifyDiagnostic(errorStrip, error);
                     Assert.True(remove.IsVisible);
                     Assert.False(remove.IsEnabled);
                     Assert.False(remove.Command.CanExecute(remove.CommandParameter));
@@ -491,11 +521,13 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     remove.Command.Execute(remove.CommandParameter);
                     Dispatcher.UIThread.RunJobs();
                     Assert.False(confirm.IsVisible);
+                    Assert.False(identityCard.IsVisible);
                     Assert.False(identity.IsVisible);
 
                     // A successful reload unlocks the list and actions again, then open confirmation for the Booru entry.
                     failBoundary = false;
-                    dialog.RefreshContentBoundary();
+                    Button retry = Assert.Single(errorStrip.GetVisualDescendants().OfType<Button>(), control => control.Name == "MediaRatingsReload");
+                    ContextGestures.KeyStroke(retry, Key.Space, PhysicalKey.Space);
                     ContextGestures.Settle(dialog);
 
                     Assert.Equal(string.Empty, error.Text);
@@ -503,6 +535,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.True(list.IsEnabled);
                     Assert.True(search.IsEnabled);
                     Assert.Equal(2, list.ItemCount);
+                    Assert.Same(search, dialog.FocusManager?.GetFocusedElement());
 
                     explicitRow = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("booru-danbooru-42", StringComparison.Ordinal));
                     list.SelectedItem = explicitRow;
@@ -515,8 +548,9 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.True(cancel.IsVisible);
                     Assert.False(remove.IsVisible);
                     Assert.False(close.IsVisible);
-                    Assert.True(identity.IsVisible);
-                    Assert.Contains("booru-danbooru-42", identity.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.True(identityCard.IsVisible);
+                    Assert.Contains("booru-danbooru-42", identitySummary.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.Equal(MediaRatingText.Checksum(explicitBooru), identity.Text);
 
                     // Failing the boundary re-read during an open deletion confirmation must dismiss it, clear list/identity, and lock actions.
                     failBoundary = true;
@@ -534,12 +568,13 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.Null(list.SelectedItem);
                     Assert.False(list.IsEnabled);
                     Assert.False(search.IsEnabled);
+                    Assert.False(identityCard.IsVisible);
+                    Assert.Equal(string.Empty, identitySummary.Text);
                     Assert.False(identity.IsVisible);
                     Assert.Equal(string.Empty, identity.Text);
                     Assert.False(empty.IsVisible);
                     Assert.False(summary.IsVisible);
-                    Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), error.Text ?? string.Empty, StringComparison.Ordinal);
-                    Assert.Contains("Injected Booru boundary read failure", error.Text ?? string.Empty, StringComparison.Ordinal);
+                    VerifyDiagnostic(errorStrip, error);
 
                     // Raising Click on the dismissed confirmation button must not remove any saved rating.
                     confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -560,7 +595,8 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.Contains("booru-danbooru-41", list.Items.Cast<object>().Single().ToString()!, StringComparison.Ordinal);
                     list.SelectedIndex = 0;
                     Dispatcher.UIThread.RunJobs();
-                    Assert.True(identity.IsVisible);
+                    Assert.True(identityCard.IsVisible);
+                    Assert.Contains("booru-danbooru-41", identitySummary.Text ?? string.Empty, StringComparison.Ordinal);
                     Assert.True(remove.IsEnabled);
                     Assert.True(remove.Command.CanExecute(remove.CommandParameter));
 
@@ -574,6 +610,33 @@ public sealed class CollectionsAndRatingsDialogUxTests
                         Assert.True(message.IsEffectivelyVisible);
                         Assert.True(message.Bounds.Width > 0 && message.Bounds.Height > 0);
                         return (strip, message);
+                    }
+
+                    void VerifyDiagnostic(Border strip, TextBlock message)
+                    {
+                        const string raw = "IOException: Injected Booru boundary read failure";
+                        Assert.Equal(Texts.T("media.rating.error.load") + " " + Texts.T("dialog.error.fileAccess"), message.Text);
+                        ToggleButton disclosure = Assert.Single(strip.GetVisualDescendants().OfType<ToggleButton>(),
+                            toggle => toggle.Name == "DialogErrorDetails");
+                        Assert.False(disclosure.IsChecked ?? false);
+                        ContextGestures.KeyStroke(disclosure, Key.Space, PhysicalKey.Space);
+                        Assert.True(disclosure.IsChecked ?? false);
+                        TextBlock diagnostic = Assert.Single(strip.GetVisualDescendants().OfType<TextBlock>(),
+                            control => control.Name == "DialogErrorDiagnostic");
+                        Assert.True(diagnostic.IsEffectivelyVisible);
+                        Assert.Equal(raw, diagnostic.Text);
+                        string previous = Texts.Language;
+                        Texts.SetLanguage(previous == "de" ? "en" : "de");
+                        ContextGestures.Settle(dialog);
+                        Assert.True(disclosure.IsChecked ?? false);
+                        Assert.Same(disclosure, dialog.FocusManager?.GetFocusedElement());
+                        Assert.Equal(Texts.T("action.details"), AutomationProperties.GetName(disclosure));
+                        Assert.Equal(Texts.T("media.rating.error.load") + " " + Texts.T("dialog.error.fileAccess"), message.Text);
+                        Assert.Equal(raw, diagnostic.Text);
+                        Texts.SetLanguage(previous);
+                        ContextGestures.KeyStroke(disclosure, Key.Space, PhysicalKey.Space);
+                        Assert.False(disclosure.IsChecked ?? false);
+                        Assert.Null(diagnostic.Text);
                     }
                 }
                 finally { if (dialog.IsVisible) dialog.Close(); }

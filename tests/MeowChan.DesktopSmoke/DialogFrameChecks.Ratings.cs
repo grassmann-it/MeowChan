@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -42,12 +43,27 @@ internal static partial class DialogFrameChecks
             await Settle();
             Require(Find<Control>(manager, DialogFrame.ErrorStripName) is { IsVisible: false },
                 "ratings manager: error strip visible without an error.");
+            TextBlock identitySummary = Part<TextBlock>(manager, "MediaRatingsIdentitySummary", "ratings manager");
+            TextBox identityDetails = Part<TextBox>(manager, "MediaRatingsIdentity", "ratings manager");
+            DisclosureButton detailsToggle = Part<DisclosureButton>(manager, "MediaRatingsIdentityDetailsToggle", "ratings manager");
+            Require(identitySummary.IsEffectivelyVisible
+                && !(identitySummary.Text ?? string.Empty).Contains(entries[0].Key.Sha256, StringComparison.Ordinal)
+                && !identityDetails.IsEffectivelyVisible,
+                "ratings manager: checksum appeared in the summary before Details was opened.");
             await VerifyFrameAsync(manager, "ratings/manager normal", "ratings-manager-normal");
             await RatingResizeAsync(manager, manager.MinWidth, manager.MinHeight);
             await VerifyFrameAsync(manager, "ratings/manager minimum", "ratings-manager-minimum");
-            Require(Part<TextBox>(manager, "MediaRatingsIdentity", "ratings manager").IsEffectivelyVisible
+            Require(identitySummary.IsEffectivelyVisible
+                && !identityDetails.IsEffectivelyVisible
                 && Part<Button>(manager, "MediaRatingsRemove", "ratings manager").IsEffectivelyVisible,
-                "ratings manager: identity or remove action hidden at minimum size.");
+                "ratings manager: identity summary or remove action hidden at minimum size.");
+            detailsToggle.IsChecked = true;
+            await Settle();
+            Require(identityDetails.IsEffectivelyVisible && identityDetails.Text == MediaRatingText.Checksum(entries[0].Key),
+                "ratings manager: Details toggle did not reveal the SHA-256 checksum.");
+            detailsToggle.IsChecked = false;
+            await Settle();
+            Require(!identityDetails.IsEffectivelyVisible, "ratings manager: closing Details did not hide the checksum.");
             RatingKey(manager, Key.Escape);
             await shown.WaitAsync(RatingDeadline);
         }
@@ -61,18 +77,31 @@ internal static partial class DialogFrameChecks
     private static async Task RatingsManagerLoadErrorFrameAsync(MainWindow owner)
     {
         // The inert host is marked disposed, so the open-time read fails without touching any store.
-        using MediaRatingsManagerDialog manager = new(RatingFrameHost(Array.Empty<MediaRatingEntry>(), disposed: true));
+        DesktopSessionHost host = RatingFrameHost(Array.Empty<MediaRatingEntry>(), disposed: true);
+        using MediaRatingsManagerDialog manager = new(host);
         Task shown = manager.ShowDialog(owner);
         try
         {
             await Program.WaitUntilAsync(() => manager.IsVisible
                 && !string.IsNullOrEmpty(Part<TextBlock>(manager, "MediaRatingsError", "ratings manager error").Text));
-            string label = Texts.T("media.rating.error.load");
+            string label = Texts.T("media.rating.error.load") + " " + Texts.T("dialog.error.sessionEnding");
             await VerifyErrorStripAsync(manager, "ratings/manager load error normal", label);
             Capture(manager, "ratings-manager-error");
             await RatingResizeAsync(manager, manager.MinWidth, manager.MinHeight);
             await VerifyErrorStripAsync(manager, "ratings/manager load error minimum", label);
-            RatingKey(manager, Key.Escape);
+            string raw = "ObjectDisposedException: " + new ObjectDisposedException(typeof(DesktopSessionHost).FullName).Message;
+            await VerifyErrorDetailsAsync(manager, "ratings/manager load error minimum", raw);
+            RatingFrameField(host, "_disposed").SetValue(host, false);
+            SmokeActionClick.Execute(Part<Button>(manager, "MediaRatingsReload", "ratings manager load error"));
+            await Program.WaitUntilAsync(() => !Part<Control>(manager, DialogFrame.ErrorStripName, "ratings manager").IsEffectivelyVisible
+                && Part<Control>(manager, "MediaRatingsSearch", "ratings manager").IsFocused);
+            RatingFrameField(host, "_disposed").SetValue(host, true);
+            manager.RefreshContentBoundary();
+            await Settle();
+            ToggleButton details = Part<ToggleButton>(manager, "DialogErrorDetails", "ratings manager load error");
+            details.IsChecked = true;
+            Require(details.Focus(), "ratings manager: details cannot receive keyboard focus.");
+            RatingKey(details, Key.Escape);
             await shown.WaitAsync(RatingDeadline);
         }
         finally

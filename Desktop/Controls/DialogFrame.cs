@@ -5,7 +5,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -72,12 +75,10 @@ internal static class DialogFrame
         {
             Border errorHost = new()
             {
-                Name = ErrorStripName, Child = errorStrip,
+                Name = ErrorStripName,
                 [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.DialogError")
             };
-            // The host follows the strip so a hidden strip leaves no blank band above the body.
-            errorHost.IsVisible = errorStrip.IsVisible;
-            errorStrip.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) errorHost.IsVisible = errorStrip.IsVisible; };
+            AttachErrorStrip(errorHost, errorStrip);
             Grid.SetRow(errorHost, 1); layout.Children.Add(errorHost);
         }
         Grid.SetRow(scroll, 2); layout.Children.Add(scroll);
@@ -112,16 +113,49 @@ internal static class DialogFrame
     /// Pass null for a short message that can remain in the frame's visual tree before it is shown.
     /// </summary>
     internal static Border ErrorStrip(TextBlock error, double? maxHeight = 120)
+        => ErrorStripCore(error, maxHeight);
+
+    internal static Border ErrorStrip(TextBlock error, out ErrorDetails details, Button? retry = null, double? maxHeight = 120)
+    {
+        details = new ErrorDetails();
+        return ErrorStripCore(error, maxHeight, details, retry);
+    }
+
+    internal static void AttachErrorStrip(Border host, Control strip)
+    {
+        host.Child = strip;
+        // The host follows the strip so a hidden strip leaves no blank band above the body.
+        host.IsVisible = strip.IsVisible;
+        strip.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) host.IsVisible = strip.IsVisible; };
+    }
+
+    private static Border ErrorStripCore(TextBlock error, double? maxHeight, ErrorDetails? details = null, Button? retry = null)
     {
         if (!error.Classes.Contains("workspace-error")) error.Classes.Add("workspace-error");
-        if (error.TextWrapping == Avalonia.Media.TextWrapping.NoWrap) error.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        if (error.TextWrapping == TextWrapping.NoWrap) error.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
-        Border strip = new()
+        Control content = maxHeight is { } limit
+            ? new ScrollViewer { Content = error, MaxHeight = limit, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+            : error;
+        if (details != null)
         {
-            Child = maxHeight is { } limit
-                ? new ScrollViewer { Content = error, MaxHeight = limit, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
-                : error
-        };
+            Grid layout = new()
+            {
+                RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = WorkspaceMetrics.Space8
+            };
+            StackPanel actions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, VerticalAlignment = VerticalAlignment.Top };
+            if (retry != null) actions.Children.Add(retry);
+            actions.Children.Add(details.Disclosure);
+            Grid.SetColumn(actions, 1);
+            Grid.SetRow(details.Content, 1);
+            Grid.SetColumnSpan(details.Content, 2);
+            layout.Children.Add(content);
+            layout.Children.Add(actions);
+            layout.Children.Add(details.Content);
+            content = layout;
+        }
+        Border strip = new() { Child = content };
         strip.Classes.Add("workspace-error");
         strip.IsVisible = !string.IsNullOrWhiteSpace(error.Text);
         error.PropertyChanged += (_, e) =>
@@ -129,5 +163,61 @@ internal static class DialogFrame
             if (e.Property == TextBlock.TextProperty) strip.IsVisible = !string.IsNullOrWhiteSpace(error.Text);
         };
         return strip;
+    }
+
+    internal sealed class ErrorDetails
+    {
+        internal const double DiagnosticMaxHeight = 48;
+        internal DisclosureButton Disclosure { get; } = new() { Name = "DialogErrorDetails", IsVisible = false };
+        internal Grid Content { get; }
+        private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _diagnostic = new() { Name = "DialogErrorDiagnostic", TextWrapping = TextWrapping.Wrap };
+        private readonly Button _copy = new() { Name = "DialogErrorCopy", VerticalAlignment = VerticalAlignment.Top };
+        private string? _raw;
+
+        internal ErrorDetails()
+        {
+            ScrollViewer scroll = new()
+            {
+                Content = _diagnostic, MaxHeight = DiagnosticMaxHeight,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            Content = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+                Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0), IsVisible = false, Children = { scroll, _copy }
+            };
+            Grid.SetColumn(_copy, 1);
+            IconGlyph chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+            Disclosure.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { _label, chevron }
+            };
+            Disclosure.PropertyChanged += (_, e) =>
+            {
+                if (e.Property != ToggleButton.IsCheckedProperty) return;
+                bool expanded = Disclosure.IsChecked == true;
+                _diagnostic.Text = expanded ? _raw : null;
+                Content.IsVisible = expanded;
+                chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
+            };
+            _copy.Click += async (_, _) =>
+            {
+                if (!Content.IsVisible || _raw is not { } raw || TopLevel.GetTopLevel(_copy)?.Clipboard is not { } clipboard) return;
+                try { await clipboard.SetTextAsync(raw); }
+                catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not copy dialog error details: {0}", error.Message); }
+            };
+        }
+
+        internal void Update(string? raw)
+        {
+            _label.Text = Texts.T("action.details");
+            AutomationProperties.SetName(Disclosure, _label.Text);
+            _copy.Content = Texts.T("diagnostics.copy");
+            if (string.Equals(_raw, raw, StringComparison.Ordinal)) return;
+            Disclosure.IsChecked = false;
+            _raw = raw;
+            Disclosure.IsVisible = !string.IsNullOrWhiteSpace(raw);
+        }
     }
 }

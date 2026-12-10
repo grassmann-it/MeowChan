@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -198,6 +199,193 @@ public sealed class ReaderGroupsDialogInteractionTests
         finally { await CloseAsync(dialog); }
     });
 
+    [Fact]
+    public void CappedAutoRowGridCapsMembersAtMostHalfOfRemainingHeight()
+    {
+        Assert.True(double.IsPositiveInfinity(CappedAutoRowGrid.ComputeCap(double.PositiveInfinity, 180, 0.5)));
+        Assert.Equal(129, CappedAutoRowGrid.ComputeCap(445, 187, 0.5));
+        Assert.Equal(173, CappedAutoRowGrid.ComputeCap(511, 165, 0.5));
+        Assert.Equal(0, CappedAutoRowGrid.ComputeCap(150, 200, 0.5));
+    }
+
+    [Fact]
+    public void EmptyStateHidesSidebarCreateActionAndFitsAtMinimumSizeInGerman() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        string previous = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("de");
+        try
+        {
+            new Config { DownloadPath = Path.Combine(fixture.Path, "downloads"), DownloadsPaused = true, SaveUrlsOnExit = false,
+                AutomaticUpdateChecks = false, MinimumFreeSpaceGiB = 0 }.SaveConfig(fixture.Path);
+            await using DesktopSessionHost host = new(fixture.Path, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+
+            ReaderGroupsDialog dialog = new(host);
+            try
+            {
+                dialog.Show();
+                dialog.PlatformImpl?.Activated?.Invoke();
+                WorkspaceEmptyState empty = dialog.FindControl<WorkspaceEmptyState>("GroupEmptyState")!;
+                Border listCard = dialog.FindControl<Border>("GroupListCard")!;
+                Border footer = dialog.FindControl<Border>("DialogFrameFooter")!;
+                await BooruTestSupport.WaitAsync(() => dialog.CanExecute("reader-groups.create") && empty.IsEffectivelyVisible, "empty reader groups dialog");
+                Resize(dialog, WorkspaceMetrics.DialogPreferredSize(DialogSize.L));
+
+                Button emptyCreate = Assert.IsType<Button>(empty.Action);
+                Button sidebarCreate = ButtonIn(dialog, "GroupCommand_create");
+                Assert.Equal("GroupEmptyCreate", emptyCreate.Name);
+                Assert.Same(emptyCreate, dialog.FocusManager?.GetFocusedElement());
+                Assert.False(listCard.IsVisible);
+                Assert.False(sidebarCreate.IsVisible);
+                Assert.False(sidebarCreate.IsEffectivelyVisible);
+                Button[] visibleCreates = dialog.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.IsEffectivelyVisible && button.Name is "GroupCommand_create" or "GroupEmptyCreate").ToArray();
+                Assert.Same(emptyCreate, Assert.Single(visibleCreates));
+
+                // At minimum size (480x400), the single empty-state button stays fully above the footer.
+                Resize(dialog, WorkspaceMetrics.DialogMinimumSize(DialogSize.L));
+                Assert.False(listCard.IsVisible);
+                Assert.False(sidebarCreate.IsEffectivelyVisible);
+                Point createPos = Assert.IsType<Point>(emptyCreate.TranslatePoint(default, dialog));
+                Point footerPos = Assert.IsType<Point>(footer.TranslatePoint(default, dialog));
+                Assert.True(createPos.Y >= 0);
+                Assert.True(createPos.Y + emptyCreate.Bounds.Height <= footerPos.Y + 0.5,
+                    $"Empty-state create button bottom ({createPos.Y + emptyCreate.Bounds.Height:0.##}) clipped at footer ({footerPos.Y:0.##}).");
+
+                // Creating the first group brings back the sidebar card and its create button.
+                ContextGestures.Click(emptyCreate);
+                Settle(dialog);
+                Assert.False(empty.IsVisible);
+                Assert.True(listCard.IsVisible);
+                Assert.True(sidebarCreate.IsVisible);
+                Assert.True(sidebarCreate.IsEffectivelyVisible);
+            }
+            finally { await CloseAsync(dialog); }
+        }
+        finally { Texts.Initialize(); Texts.SetLanguage(previous); }
+    });
+
+    [Fact]
+    public void MembersLayoutCentersSingleLineTitlesFitsStatusBadgesAndKeepsCandidatesVisible() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        string previous = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("de");
+        try
+        {
+            // Reactive HasSubtitle property: false when Title already shows ThreadId, true once a title arrives.
+            ReaderGroupsDialog.MemberRow previewRow = new(new ReaderGroupCandidate(Id(1), "", false));
+            previewRow.Refresh();
+            Assert.False(previewRow.HasSubtitle);
+            List<string?> changed = new();
+            previewRow.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+            previewRow.Refresh(new ReaderGroupCandidate(Id(1), "Fixture thread 1", true));
+            Assert.True(previewRow.HasSubtitle);
+            Assert.Contains(nameof(ReaderGroupsDialog.MemberRow.HasSubtitle), changed);
+            Assert.Equal("local/b/1", previewRow.Subtitle);
+
+            ResourceId[] localThreads = Enumerable.Range(1, 3).Select(Id).ToArray();
+            await SeedArchiveAsync(fixture.Path, localThreads);
+            await using DesktopSessionHost host = new(fixture.Path, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+
+            ReaderGroup small = new(Guid.NewGuid(), "Kleine Gruppe", [Id(91), Id(92)]);
+            ReaderGroup large = new(Guid.NewGuid(), "Große Gruppe", Enumerable.Range(81, 10).Select(Id).ToArray());
+            await host.SaveReaderGroupsAsync(new(1, 0, [small, large]), 0, BooruComponentDispatcher.Cancellation);
+
+            ReaderGroupsDialog dialog = new(host);
+            try
+            {
+                dialog.Show();
+                dialog.PlatformImpl?.Activated?.Invoke();
+                ListBox groups = dialog.FindControl<ListBox>("Groups")!;
+                ListBox members = dialog.FindControl<ListBox>("GroupMembers")!;
+                Grid membersHost = dialog.FindControl<Grid>("GroupMembersHost")!;
+                ListBox candidates = dialog.FindControl<ListBox>("GroupCandidates")!;
+                ScrollViewer editor = dialog.FindControl<ScrollViewer>("GroupEditorScroll")!;
+                Border footer = dialog.FindControl<Border>("DialogFrameFooter")!;
+
+                await BooruTestSupport.WaitAsync(
+                    () => dialog.CanExecute("reader-groups.read") && groups.ItemCount == 2 && members.ItemCount == 2 && candidates.ItemCount == 3,
+                    "loaded reader groups and candidates");
+                Resize(dialog, WorkspaceMetrics.DialogPreferredSize(DialogSize.L));
+
+                // With 2 members, the Auto members host yields space so all 3 candidates fit without clipping.
+                Assert.True(membersHost.Bounds.Height < candidates.Bounds.Height,
+                    $"Expected 2-member host ({membersHost.Bounds.Height:0.##}) to be shorter than candidates ({candidates.Bounds.Height:0.##}).");
+                ListBoxItem thirdCandidate = Assert.IsType<ListBoxItem>(candidates.ContainerFromIndex(2));
+                Point thirdPos = Assert.IsType<Point>(thirdCandidate.TranslatePoint(default, candidates));
+                Assert.True(thirdPos.Y + thirdCandidate.Bounds.Height <= candidates.Bounds.Height + 1,
+                    $"Third candidate bottom ({thirdPos.Y + thirdCandidate.Bounds.Height:0.##}) clipped in candidates ({candidates.Bounds.Height:0.##}).");
+                StackPanel thirdThread = thirdCandidate.GetVisualDescendants().OfType<StackPanel>().Single(panel =>
+                    panel.Children.Count == 2 && panel.Children[0] is TextBlock && panel.Children[1] is TextBlock);
+                ReaderGroupsDialog.MemberRow thirdRow = Assert.IsType<ReaderGroupsDialog.MemberRow>(candidates.Items[2]);
+                Assert.True(((TextBlock)thirdThread.Children[1]).IsVisible);
+                Assert.Equal(thirdRow.ThreadId, ((TextBlock)thirdThread.Children[1]).Text);
+
+                // Single-line member row centers its title vertically and keeps status badge text untruncated across languages.
+                ListBoxItem firstMember = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(0));
+                TextBlock position = firstMember.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Classes.Contains("tnum"));
+                StackPanel thread = firstMember.GetVisualDescendants().OfType<StackPanel>().Single(panel =>
+                    !panel.Classes.Contains("list-row-actions") && panel.Children.Count == 2
+                    && panel.Children[0] is TextBlock && panel.Children[1] is TextBlock);
+                TextBlock title = (TextBlock)thread.Children[0];
+                TextBlock subtitle = (TextBlock)thread.Children[1];
+                Border pill = firstMember.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("status-pill"));
+                TextBlock badgeText = Assert.IsType<TextBlock>(pill.Child);
+
+                Assert.False(subtitle.IsVisible);
+                double titleCenter = Assert.IsType<Point>(title.TranslatePoint(new Point(0, title.Bounds.Height / 2), firstMember)).Y;
+                double positionCenter = Assert.IsType<Point>(position.TranslatePoint(new Point(0, position.Bounds.Height / 2), firstMember)).Y;
+                Assert.True(Math.Abs(titleCenter - positionCenter) <= 2.5,
+                    $"Member title center ({titleCenter:0.##}) misaligned with row index center ({positionCenter:0.##}).");
+
+                Assert.True(double.IsPositiveInfinity(pill.MaxWidth));
+                foreach (string language in new[] { "de", "ru", "fr" })
+                {
+                    Texts.SetLanguage(language);
+                    Settle(dialog);
+                    Assert.Equal(Texts.T("readerGroups.unavailableLocally"), badgeText.Text);
+                    Assert.DoesNotContain(badgeText.TextLayout.TextLines, line => line.HasCollapsed);
+                    Assert.InRange(badgeText.TextLayout.WidthIncludingTrailingWhitespace, 1, badgeText.Bounds.Width + 1);
+                }
+                Texts.SetLanguage("de");
+                Settle(dialog);
+
+                // A 10-member group caps GroupMembersHost at half of the combined list height, keeping candidates usable.
+                groups.SelectedIndex = 1;
+                await BooruTestSupport.WaitAsync(() => members.ItemCount == 10, "switched to ten-member group");
+                Settle(dialog);
+                double combined = membersHost.Bounds.Height + candidates.Bounds.Height;
+                Assert.True(membersHost.Bounds.Height <= combined * 0.5 + 2,
+                    $"Members host ({membersHost.Bounds.Height:0.##}) exceeded half of combined list height ({combined:0.##}).");
+                Assert.True(candidates.Bounds.Height >= 96,
+                    $"Candidates list ({candidates.Bounds.Height:0.##}) shrank below minimum usable height.");
+
+                // At minimum size (480x400), the editor scrolls cleanly, candidates keep usable height, and Escape still dismisses candidates first.
+                Resize(dialog, WorkspaceMetrics.DialogMinimumSize(DialogSize.L));
+                Assert.Equal(ScrollBarVisibility.Auto, editor.VerticalScrollBarVisibility);
+                Assert.True(candidates.Bounds.Height >= 96);
+                Point footerPos = Assert.IsType<Point>(footer.TranslatePoint(default, dialog));
+                Assert.True(footerPos.Y + footer.Bounds.Height <= dialog.Bounds.Height + 0.5);
+
+                KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                dialog.RaiseEvent(escape);
+                Settle(dialog);
+                Assert.True(escape.Handled);
+                Assert.False(candidates.IsVisible);
+                Assert.True(dialog.IsVisible);
+            }
+            finally { await CloseAsync(dialog); }
+        }
+        finally { Texts.Initialize(); Texts.SetLanguage(previous); }
+    });
+
     private static ResourceId Id(int value) => new("local", "b", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private static async Task SeedArchiveAsync(string profile, IEnumerable<ResourceId> threads)
@@ -216,6 +404,14 @@ public sealed class ReaderGroupsDialogInteractionTests
     {
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    private static void Resize(Window window, Size size)
+    {
+        window.PlatformImpl!.Resize(size, WindowResizeReason.User);
+        Settle(window);
     }
 
     private static Button ButtonIn(Control root, string name) =>

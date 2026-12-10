@@ -1,14 +1,17 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 using Semi.Avalonia.DataGrid;
 
@@ -268,6 +271,100 @@ public sealed class DiagnosticsPageTests
                 Assert.Equal(TextWrapping.NoWrap, text.TextWrapping);
                 Assert.Equal(TextTrimming.CharacterEllipsis, text.TextTrimming);
             });
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void NarrowDiagnosticsCollapsesDefaultFiltersKeepsEmptyStateVisibleAndSuppressesEmptyHeaderFocusAdorner(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        string previousLanguage = Texts.Language;
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        Texts.Initialize();
+        Texts.SetLanguage(language);
+
+        using DiagnosticsPage page = new();
+        page.ApplyWorkView(WorkView.Simple);
+        Window window = new() { Width = 1380, Height = 730, Content = page };
+        try
+        {
+            page.Refresh(new DesktopSessionView([], [], [], DesktopSessionState.Ready, null),
+                available: true, snapshot: new DiagnosticsSnapshot(0, 0, 0, 0, []));
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+
+            void ResizeTo(double width, double height)
+            {
+                window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                }
+            }
+
+            Expander filters = page.FindControl<Expander>("DiagnosticFiltersSection")!;
+            DataGrid grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+            ScrollViewer scroll = page.FindControl<ScrollViewer>("DiagnosticsContentScroll")!;
+            WorkspaceEmptyState empty = page.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
+
+            // Wide Simple view keeps the filter section expanded by default.
+            ResizeTo(1380, 730);
+            Assert.True(filters.IsExpanded);
+
+            // Narrow viewport (760×368 segment inside a 760×500 MainWindow) collapses default filters so the empty state fits unclipped.
+            ResizeTo(760, 368);
+            Assert.False(filters.IsExpanded);
+            Assert.True(empty.IsVisible);
+            Assert.NotNull(empty.TitleText);
+            Assert.NotNull(empty.Sentence);
+            Point titleOrigin = empty.TitleText!.TranslatePoint(default, scroll)!.Value;
+            Point sentenceOrigin = empty.Sentence!.TranslatePoint(default, scroll)!.Value;
+            Assert.True(titleOrigin.Y >= 0 && titleOrigin.Y + empty.TitleText.Bounds.Height <= scroll.Bounds.Height + 1,
+                $"Empty state title clipped at 760×368 ({language}): origin={titleOrigin}, size={empty.TitleText.Bounds.Size}, viewport={scroll.Bounds.Size}");
+            Assert.True(sentenceOrigin.Y >= 0 && sentenceOrigin.Y + empty.Sentence.Bounds.Height <= scroll.Bounds.Height + 1,
+                $"Empty state sentence clipped at 760×368 ({language}): origin={sentenceOrigin}, size={empty.Sentence.Bounds.Size}, viewport={scroll.Bounds.Size}");
+
+            // Empty diagnostics header suppresses the focus adorner ring while keeping the grid keyboard-focusable.
+            Assert.Contains("diagnostics-empty", grid.Classes);
+            Assert.True(grid.Focusable);
+            Assert.True(grid.Focus(NavigationMethod.Tab));
+            Assert.True(grid.IsKeyboardFocusWithin);
+            Assert.Null(grid.FocusAdorner);
+
+            // Widening back to 1380 restores the Simple default when the user has not overridden it.
+            ResizeTo(1380, 730);
+            Assert.True(filters.IsExpanded);
+
+            // An active filter still expands the section even when narrow (R6).
+            ResizeTo(760, 368);
+            Assert.False(filters.IsExpanded);
+            page.SetProblemsOnly(true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(filters.IsExpanded);
+            page.SetProblemsOnly(false);
+            page.ApplyWorkView(WorkView.Advanced);
+            page.ApplyWorkView(WorkView.Simple);
+            Assert.False(filters.IsExpanded);
+
+            // A manual user toggle at narrow width is respected across narrow resizes, and Escape from the search box still closes filters.
+            filters.IsExpanded = true;
+            ResizeTo(700, 368);
+            Assert.True(filters.IsExpanded);
+            TextBox textFilter = page.FindControl<TextBox>("DiagnosticTextFilter")!;
+            Assert.True(textFilter.Focus(NavigationMethod.Tab));
+            KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = textFilter };
+            textFilter.RaiseEvent(escape);
+            Assert.True(escape.Handled);
+            Assert.False(filters.IsExpanded);
+            Assert.True(grid.IsKeyboardFocusWithin);
         }
         finally
         {

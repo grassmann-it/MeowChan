@@ -46,6 +46,10 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
         Assert.Equal(string.Format(expected["media.rating.accessibleValue"], expected["media.rating.label"], value),
             MediaRatingText.AccessibleValue(value));
         Assert.Equal(string.Format(expected["media.rating.summary"], 2, 7), MediaRatingText.Catalog("media.rating.summary", 2, 7));
+        string target = "4chan /g/ 42 · image · original";
+        Assert.Equal(target, MediaRatingText.Target(Key()));
+        Assert.Equal(string.Format(expected["media.rating.row"], target, value), MediaRatingText.Summary(new MediaRatingEntry(Key(), 4)));
+        Assert.Equal(Texts.T("archive.media.sha256", new string('a', 64)), MediaRatingText.Checksum(Key()));
         string identity = string.Format(expected["media.rating.identity"], "4chan", "g", "42", "image", "original", new string('a', 64));
         Assert.Equal(identity, MediaRatingText.LocalizedIdentity(Key()));
         Assert.Equal(string.Format(expected["media.rating.row"], identity, value), MediaRatingText.Row(new MediaRatingEntry(Key(), 4)));
@@ -54,7 +58,9 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
         {
             string error = expected[key] + "\n" + expected["media.rating.error.details"] + payload;
             Assert.Equal(error, MediaRatingText.FormatError(MediaRatingText.Catalog(key), payload));
-            Assert.Equal(error, MediaRatingText.LocalizedError(key, new Exception(payload)));
+            string summary = MediaRatingText.LocalizedError(key, new Exception(payload));
+            Assert.Equal(expected[key] + " " + Texts.T("dialog.error.retry"), summary);
+            Assert.DoesNotContain(payload, summary);
         }
 
     }
@@ -120,12 +126,12 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
         string apply = Between(source, "private void ApplyTexts()", "private void RefreshErrorText()");
         foreach (string required in new[] { "Title = CommandCatalog.Label", "_search.PlaceholderText = MediaRatingText.Catalog",
             "AutomationProperties.SetName(_search,", "_frozen is MediaRatingEntry entry", "CommandBindings.Apply(_remove,", "_confirm.Content = MediaRatingText.Catalog", "_cancel.Content = MediaRatingText.Catalog",
-            "_close.Content = Texts.T(\"action.close\")", "row.RefreshTexts()", "RefreshSummary();",
-            "MediaRatingText.Catalog(\"media.rating.confirmRemove\")", "(_list.SelectedItem as Row)?.ToString()", "RefreshErrorText();" })
+            "_close.Content = Texts.T(\"action.close\")", "Texts.T(\"action.details\")", "row.RefreshTexts()", "RefreshSummary();",
+            "MediaRatingText.Catalog(\"media.rating.confirmRemove\")", "MediaRatingText.Summary(", "MediaRatingText.Checksum(", "RefreshErrorText();" })
             Assert.Contains(required, apply);
         Assert.Contains("new Binding(nameof(Row.ValueText)) { Source = row }", source);
         Assert.Contains("new Binding(nameof(Row.AccessibleText)) { Source = row }", source);
-        Assert.Contains("MediaRatingText.FormatError(_errorLabel(), _errorDetails)", source);
+        Assert.Contains("_error.Text = _failure?.Render()", source);
     }
 
     [Fact]
@@ -156,9 +162,11 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
     {
         string source = ReadSource("MediaRatingsManagerDialog");
         Assert.DoesNotContain("MediaRatingText.Get(", source);
-        Assert.Contains("_errorDetails = error.Message;", source);
+        Assert.Contains("DialogErrorText.FromException(\"media.rating.error.load\", error)", source);
+        Assert.Contains("DialogErrorText.FromException(\"media.rating.error.remove\", error)", source);
         string refresh = Between(source, "private void RefreshErrorText()", "private void RefreshSummary()");
-        Assert.Contains("MediaRatingText.FormatError(_errorLabel(), _errorDetails)", refresh);
+        Assert.Contains("_error.Text = _failure?.Render()", refresh);
+        Assert.Contains("_errorDetails.Update(_failure?.Details)", refresh);
         Assert.DoesNotContain(".Message", refresh);
         Assert.DoesNotContain("Texts.T", refresh);
         Assert.DoesNotContain("MediaRatingText.Catalog", refresh);

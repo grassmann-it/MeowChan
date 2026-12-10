@@ -13,7 +13,9 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Data;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
@@ -45,6 +47,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         public required Button Clear;
         public Expander? RulesSection; // only where the view folds the text rules (Barebones)
         public required TextBlock Summary;
+        public required Grid MatchesRow;
         public required TextBlock Matches;
         public required Button Reinclude;
         public required TextBlock Status;
@@ -77,6 +80,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         // defaults) decide there is nothing to take back. The control keeps its place, only quiet and out of reach, so the
         // list does not jump when a choice is made or reset.
         public bool ShowReset => _reasonKey == "wizard.reason.manual";
+        public double ResetWidth => ShowReset ? double.NaN : 0;
         public double ResetOpacity => ShowReset ? 1 : 0;
         public AccessibilityView ResetAccessibility => ShowReset ? AccessibilityView.Default : AccessibilityView.Raw;
         public void RefreshTexts() => PropertyChanged?.Invoke(this, new(string.Empty));
@@ -115,31 +119,38 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         Title = Texts.T("wizard.title");
         // Modals plan MD3: a modal assistant on the XL step (size, centring, screen fit, no taskbar entry, no minimize).
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.XL, modal: true);
-        // Shared dialog frame: the task stays fixed (the title stands in the title bar only), the rules help and board tabs scroll,
-        // the batch summary and joint actions stay fixed. Catalog failures stay tab-local next
-        // to their Retry, so the frame's error strip is an empty slot.
-        var intro = new StackPanel { Spacing = 8 };
-        // No heading of its own: the window's title bar already names the dialog (UX round 3). HB2: the order in which rules and
-        // choices decide a thread is a help popover beside the introduction (it was a folded expander).
-        var introRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        var introText = Localized(Help(string.Empty), c => c.Text = Texts.T("wizard.intro"));
-        var selectionHelp = new HelpButton { Name = "BoardAdmissionHelpButton", HelpKey = "help.admissionRules", ShowFlyoutChevron = true, VerticalAlignment = VerticalAlignment.Top };
-        Grid.SetColumn(selectionHelp, 1);
-        introRow.Children.Add(introText);
-        introRow.Children.Add(selectionHelp);
-        intro.Children.Add(introRow);
-        var body = new StackPanel { Spacing = 12 };
-        var tabs = new TabControl { Name = "BoardAdmissionTabs" };
+        // Shared dialog frame with fillBody: the board controls at the top and the batch actions in the footer stay fixed;
+        // only the catalog preview list inside the active tab scrolls. Permanent prose lives in the "?" HelpPopover.
+        var selectionHelp = new HelpButton
+        {
+            Name = "BoardAdmissionHelpButton", HelpKey = "help.admissionRules",
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, TabIndex = 0
+        };
+        var body = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
+        var tabs = new TabControl
+        {
+            Name = "BoardAdmissionTabs", TabIndex = 1,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        tabs.Styles.Add(new Style(selector => selector.OfType<TabControl>().Template().OfType<ItemsPresenter>().Name("PART_ItemsPresenter"))
+        { Setters = { new Setter(Layoutable.MarginProperty, new Thickness(0, 0, WorkspaceMetrics.InputHeight + WorkspaceMetrics.Space8, 0)) } });
         var items = new List<TabItem>();
         foreach (string url in urls.Distinct(StringComparer.Ordinal))
         {
             var rulePanel = new StackPanel { Spacing = 8 };
             var summary = new TextBlock { Name = "BoardAdmissionSummary", Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
-            var matches = Help(string.Empty); matches.Name = "BoardAdmissionMatches"; matches.IsVisible = false;
-            var reinclude = new Button { Name = "BoardAdmissionReinclude", IsEnabled = false, IsVisible = false };
+            var matches = Help(string.Empty); matches.Name = "BoardAdmissionMatches"; matches.IsVisible = false; matches.VerticalAlignment = VerticalAlignment.Center;
+            var reinclude = new Button { Name = "BoardAdmissionReinclude", IsEnabled = false, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+            var matchesRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, IsVisible = false };
+            matchesRow.Children.Add(matches);
+            Grid.SetColumn(reinclude, 1);
+            matchesRow.Children.Add(reinclude);
             var status = Help(Texts.T("wizard.loading")); status.Name = "BoardAdmissionStatus";
-            var list = Localized(new ListBox { Name = "BoardAdmissionPreview", ItemTemplate = MakeTemplate(), MinHeight = 160, MaxHeight = 400 },
+            var list = Localized(new ListBox { Name = "BoardAdmissionPreview", ItemTemplate = MakeTemplate(), MinHeight = 64 },
                 c => AutomationProperties.SetName(c, Texts.T("wizard.previewTitle")));
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            list.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
+            { Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) } });
             var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left }, c => c.Content = Texts.T("wizard.retry"));
             var add = Localized(new Button { Name = "BoardAdmissionAddRule" }, c =>
             {
@@ -158,7 +169,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             IconButtons.WithText(clear, "x");
             BoardAdmissionPolicy initial = readPolicy(url);
             var draft = new Draft { Url = url, Initial = initial, RulePanel = rulePanel, Add = add, Clear = clear, Summary = summary,
-                Status = status, List = list, Matches = matches, Reinclude = reinclude, Retry = retry,
+                Status = status, List = list, MatchesRow = matchesRow, Matches = matches, Reinclude = reinclude, Retry = retry,
                 Suggestions = suggest == null ? null : CreateSuggestionPanel(), NarrowingWarning = CreateNarrowingWarning(alreadyWatching),
                 Watcher = CreateWatcherFields(initial, !alreadyWatching && ReferenceEquals(initial, BoardAdmissionPolicy.All), defaultWatcherInterval) };
             AutomationProperties.SetAutomationId(summary, "BoardAdmissionSummary");
@@ -168,22 +179,22 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             draft.Exceptions = new(draft.Initial.Exceptions, StringComparer.Ordinal);
             _drafts.Add(draft);
             var header = new StackPanel { Spacing = 8 };
-            header.Children.Add(new SelectableTextBlock { Text = url, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });
             if (draft.Suggestions is { } suggestions) header.Children.Add(suggestions.View);
             header.Children.Add(draft.NarrowingWarning);
             header.Children.Add(draft.Watcher.View);
-            // The rules block (title, add/clear, hint, rule rows). Where the view folds it, the title becomes the section header.
+            // The rules block (title + add/clear toolbar, rule rows). Where the view folds it, the title becomes the section header.
             var rulesBlock = new StackPanel { Spacing = 8 };
             bool foldRules = WorkViewPolicy.Resolve(RulesSectionId, _view) == Presence.Collapsed;
-            if (!foldRules)
-                header.Children.Add(Localized(new TextBlock { Classes = { "section-title" } }, c => c.Text = Texts.T("wizard.rulesTitle")));
             add.Click += (_, _) => AddRule(draft, new(ThreadTextField.TitleAndOpeningPost, ThreadTextAction.Exclude, string.Empty));
             clear.Click += (_, _) => ClearTextRules(draft);
             var ruleActions = new WrapPanel { Orientation = Orientation.Horizontal, Classes = { "workspace-toolbar" } };
+            if (!foldRules)
+                ruleActions.Children.Add(Localized(new TextBlock
+                {
+                    Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0)
+                }, c => c.Text = Texts.T("wizard.rulesTitle")));
             ruleActions.Children.Add(add); ruleActions.Children.Add(clear);
             rulesBlock.Children.Add(ruleActions);
-            rulesBlock.Children.Add(Localized(Help(string.Empty), c => c.Text = Texts.T("wizard.clearTextRulesHint")));
-            // The rules are a handful of rows: the frame body scrolls as a whole, so they need no scroll of their own.
             rulesBlock.Children.Add(rulePanel);
             if (foldRules)
             {
@@ -195,31 +206,49 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
                 header.Children.Add(section);
             }
             else header.Children.Add(rulesBlock);
-            var previewHeader = new StackPanel { Spacing = 8 };
-            previewHeader.Children.Add(Localized(new TextBlock { Classes = { "section-title" } }, c => c.Text = Texts.T("wizard.previewTitle")));
-            previewHeader.Children.Add(status); previewHeader.Children.Add(summary); previewHeader.Children.Add(matches); previewHeader.Children.Add(reinclude);
+            var previewHeader = new StackPanel { Spacing = 4 };
+            previewHeader.Children.Add(status); previewHeader.Children.Add(summary); previewHeader.Children.Add(matchesRow);
             retry.Click += async (_, _) =>
             {
                 await LoadAsync(draft);
                 await LoadSuggestionCatalogCountsAsync(draft);
             };
             previewHeader.Children.Add(retry);
-            var previewPanel = new StackPanel { Spacing = 8 };
-            previewPanel.Children.Add(previewHeader); previewPanel.Children.Add(list);
-            var content = new StackPanel { Spacing = 16, Margin = new Thickness(0, 12, 0, 0) };
-            content.Children.Add(header); content.Children.Add(previewPanel);
-            // The frame body is the single vertical scroll for the active board.
-            items.Add(new TabItem { Header = new Uri(url).Host + new Uri(url).AbsolutePath, Content = content });
+            var previewPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8 };
+            previewPanel.Children.Add(previewHeader);
+            Grid.SetRow(list, 1);
+            previewPanel.Children.Add(list);
+            var divider = new Border
+            {
+                Height = 1, IsHitTestVisible = false,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Divider")
+            };
+            var content = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(0, 8, 0, 0) };
+            content.Children.Add(header);
+            Grid.SetRow(divider, 1);
+            content.Children.Add(divider);
+            Grid.SetRow(previewPanel, 2);
+            content.Children.Add(previewPanel);
+            var tab = new TabItem
+            {
+                Header = new Uri(url).Host + new Uri(url).AbsolutePath, Content = content,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
+            };
+            ToolTip.SetTip(tab, url);
+            items.Add(tab);
             foreach (var rule in draft.Initial.Rules) AddRule(draft, rule);
         }
-        tabs.ItemsSource = items; body.Children.Add(tabs);
+        tabs.ItemsSource = items;
+        body.Children.Add(tabs);
+        body.Children.Add(selectionHelp);
         // The apply rules are the Apply button's accessible help (RefreshTotal); the footer shows only the joint total, so the dialog does
-        // not explain itself twice (UX round 3). The direct-future choice is an option of the task, so it belongs to the body.
-        _direct = Localized(new CheckBox { Name = "BoardAdmissionDirectFuture", IsChecked = !showWizard }, c =>
+        // not explain itself twice (UX round 3). The direct-future choice stays fixed below the preview.
+        _direct = Localized(new CheckBox { Name = "BoardAdmissionDirectFuture", IsChecked = !showWizard, TabIndex = 2 }, c =>
         {
             c.Content = Wrapped(Texts.T("wizard.directFuture"));
             AutomationProperties.SetName(c, Texts.T("wizard.directFuture"));
         });
+        Grid.SetRow(_direct, 1);
         body.Children.Add(_direct);
         var cancel = Localized(new Button { Name = "BoardAdmissionCancel" }, c =>
         {
@@ -238,9 +267,10 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         _apply.Classes.Add("primary"); _apply.Click += (_, _) => Accept();
         // Apply is the primary action right-most; the joint total keeps the full width above. Catalog failures stay tab-local next
         // to their Retry, so the frame needs no error strip of its own.
-        MeowChan.Desktop.Controls.DialogWindow.Frame(this, DialogFrame.Build(intro,
-            new Border { Child = body, Classes = { "workspace-dialog-body" } },
-            MeowChan.Desktop.Controls.DialogFooter.Build(_apply, new Control[] { cancel }, _total, statusAbove: true)), modal: true);
+        MeowChan.Desktop.Controls.DialogWindow.Frame(this, DialogFrame.Build(header: null,
+            DialogFrame.Body(body),
+            MeowChan.Desktop.Controls.DialogFooter.Build(_apply, new Control[] { cancel }, _total, statusAbove: true),
+            fillBody: true), modal: true);
         Opened += async (_, _) => await LoadPreviewsAsync();
         if (suggest != null) Opened += async (_, _) => await LoadSuggestionsAsync(suggest);
         Texts.Changed += OnTextsChanged;
@@ -331,20 +361,20 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
     private static FuncDataTemplate<PreviewRow> MakeTemplate() => new((row, _) =>
     {
         if (row == null) return new TextBlock();
-        var panel = new StackPanel { Spacing = 8, Margin = new Thickness(4, 8), DataContext = row };
+        var panel = new StackPanel { Spacing = 2, DataContext = row };
         var title = Wrapped(string.Empty);
         title.Bind(TextBlock.TextProperty, new Binding(nameof(PreviewRow.Title)));
-        var include = new CheckBox { Name = "BoardAdmissionInclude", Content = title };
+        var include = new CheckBox { Name = "BoardAdmissionInclude", Content = title, VerticalAlignment = VerticalAlignment.Center };
         include.Bind(AutomationProperties.NameProperty, new Binding(nameof(PreviewRow.Title)));
         include.Bind(ToggleButton.IsCheckedProperty, new Binding(nameof(PreviewRow.Included)) { Mode = BindingMode.TwoWay });
         var reason = Help(row.Reason);
         reason.Bind(TextBlock.TextProperty, new Binding(nameof(PreviewRow.Reason)));
-        var decision = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        var decision = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
         reason.VerticalAlignment = VerticalAlignment.Center;
-        decision.Children.Add(reason);
         var reset = new Button
         {
             Name = "BoardAdmissionResetChoice",
+            MinWidth = 0,
             Padding = new Thickness(8, 4),
             [!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
@@ -353,6 +383,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         reset.Bind(ContentControl.ContentProperty, new Binding(nameof(PreviewRow.ResetLabel)));
         reset.Bind(AutomationProperties.NameProperty, new Binding(nameof(PreviewRow.ResetName)));
         reset.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(PreviewRow.ResetHint)));
+        reset.Bind(Layoutable.WidthProperty, new Binding(nameof(PreviewRow.ResetWidth)));
         reset.Bind(Visual.OpacityProperty, new Binding(nameof(PreviewRow.ResetOpacity)));
         reset.Bind(InputElement.IsHitTestVisibleProperty, new Binding(nameof(PreviewRow.ShowReset)));
         reset.Bind(InputElement.FocusableProperty, new Binding(nameof(PreviewRow.ShowReset)));
@@ -366,13 +397,15 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             if (reset.IsKeyboardFocusWithin) include.Focus(Avalonia.Input.NavigationMethod.Tab);
             row.Reset();
         };
-        Grid.SetColumn(reset, 1); decision.Children.Add(reset);
-        panel.Children.Add(include); panel.Children.Add(decision);
+        decision.Children.Add(include);
+        Grid.SetColumn(reason, 1); decision.Children.Add(reason);
+        Grid.SetColumn(reset, 2); decision.Children.Add(reset);
+        panel.Children.Add(decision);
         if (!string.IsNullOrWhiteSpace(row.OpeningPost))
         {
             var openingPost = new TextBlock
             {
-                Text = row.OpeningPost, TextWrapping = TextWrapping.Wrap, MaxLines = 3,
+                Text = row.OpeningPost, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             ToolTip.SetTip(openingPost, row.Thread.OpeningPost);
@@ -492,8 +525,10 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         draft.Status.IsVisible = !(draft.Loaded && draft.Failure == null && draft.Rows.Count > 0);
         draft.Summary.Classes.Set("workspace-error", !valid);
         draft.Summary.IsVisible = !valid || draft.Loaded;
-        draft.Matches.IsVisible = valid && draft.Loaded;
-        draft.Reinclude.IsVisible = valid && draft.Loaded;
+        bool showMatches = valid && draft.Loaded;
+        draft.MatchesRow.IsVisible = showMatches;
+        draft.Matches.IsVisible = showMatches;
+        draft.Reinclude.IsVisible = showMatches;
         if (!valid) { draft.Summary.Text = Texts.T("wizard.invalid"); draft.Matches.Text = string.Empty; draft.Reinclude.IsEnabled = false; }
         else if (!draft.Loaded)
         {
@@ -559,6 +594,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
 
     private void ReincludeMatches(Draft draft)
     {
+        if (draft.Reinclude.IsKeyboardFocusWithin) draft.List.Focus(NavigationMethod.Tab);
         var rulesOnly = new BoardAdmissionPolicy(Policy(draft).Rules);
         foreach (var row in draft.Rows.Where(row => PreviouslyExcluded(draft, row)
             && rulesOnly.Evaluate(row.Thread, honorSuppression: false).Included))

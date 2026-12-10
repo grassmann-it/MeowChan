@@ -25,12 +25,17 @@ namespace MeowChan;
     Justification = "Closed disposes the lifetime, router, registrations and row menu at the end of the window lifetime.")]
 public partial class SavedArchiveSearchesDialog : Window
 {
+    internal const double ErrorSummaryMaxHeight = 64;
+
     private enum EditKind { None, Create, Rename, Replace, Delete, Apply, Recover, Discard }
     private readonly DesktopSessionHost _host;
     private readonly ArchivePage _page;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly List<IDisposable> _registrations = new();
     private readonly CommandRouter _router;
+    private readonly TextBlock _error;
+    private readonly DialogFrame.ErrorDetails _errorDetails;
+    private DialogErrorText? _failure;
     private SavedArchiveSearchSnapshot? _snapshot;
     private EditKind _edit;
     private Guid _target;
@@ -43,6 +48,7 @@ public partial class SavedArchiveSearchesDialog : Window
     private bool _closed;
     private bool _closingAccepted;
     private bool _discardCloses;
+    private bool? _footerBrowsing;
     private bool _initialFocusEligible = true;
     private bool _initialFocusQueued;
     private bool _initialFocusWasActive;
@@ -57,28 +63,26 @@ public partial class SavedArchiveSearchesDialog : Window
     internal SavedArchiveSearchesDialog(DesktopSessionHost host, ArchivePage page, ArchiveSearchSpec? initialDefinition = null)
     {
         InitializeComponent();
+        _error = this.FindControl<TextBlock>("SavedSearchError")!;
+        Border errorHost = this.FindControl<Border>("DialogFrameErrorStrip")!;
+        errorHost.Child = null;
+        DialogFrame.AttachErrorStrip(errorHost, DialogFrame.ErrorStrip(_error, out _errorDetails, maxHeight: ErrorSummaryMaxHeight));
         // I1b: the secondary tools carry a catalog icon before their text (Delete, Close and the name editor stay text).
         MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchRename"), "edit-2"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReplace"), "search"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReload"), "refresh-cw");
         IconButtons.WithText(Button("SavedSearchCreate"), CommandCatalog.Get("archive.saved-searches.save-current").Icon);
         IconButtons.WithText(Button("SavedSearchApply"), CommandCatalog.Get("archive.saved-searches.apply").Icon);
         IconButtons.WithText(Button("SavedSearchRecover"), "rotate-ccw");
-        // R15 modal pass: L-step modal dialog; list management sits above the list so the footer fits the standard step minimum.
+        // R15 modal pass + B6: L-step modal dialog; list management sits above the list, and the footer swaps between
+        // list actions (Reload/Recover + Close/Apply) and editor actions (Cancel/Confirm without a second Close).
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         DialogWindow.Wrap(this, modal: true);
-        DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchApply"),
-            [Button("SavedSearchClose")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true,
-            leading: [Button("SavedSearchReload"), Button("SavedSearchRecover")]);
-        WrapPanel editorActions = this.FindControl<WrapPanel>("SavedSearchEditorActions")!;
-        Button confirmButton = Button("SavedSearchConfirm"), cancelEditButton = Button("SavedSearchCancelEdit");
-        editorActions.Children.Clear();
-        foreach (Control action in DialogFooter.Order(confirmButton, [cancelEditButton])) editorActions.Children.Add(action);
+        UpdateFooter(browsing: true);
         AutomationProperties.SetLabeledBy(NameInput, this.FindControl<TextBlock>("SavedSearchNameLabel")!);
         _host = host; _page = page; _initialDefinition = initialDefinition;
         _router = new CommandRouter(this);
-        AutomationProperties.SetLiveSetting(this.FindControl<TextBlock>("SavedSearchError")!, AutomationLiveSetting.Assertive);
         List.ItemTemplate = new FuncDataTemplate<SavedArchiveSearch>((entry, _) =>
         {
-            string detail = entry == null ? "" : entry.Definition is { } spec ? SavedArchiveSearchDescription.Describe(spec, TagName) : Texts.T("savedSearch.unsupported") + " " + entry.UnsupportedReason;
+            string detail = entry == null ? "" : entry.Definition is { } spec ? SavedArchiveSearchDescription.Describe(spec, TagName) : Texts.T("savedSearch.unsupported");
             var label = new TextBlock { Text = entry?.Name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
             var panel = new StackPanel { Margin = new Avalonia.Thickness(4, 8), Children = { label } };
             AutomationProperties.SetName(panel, entry?.Name + ". " + detail);
@@ -293,11 +297,7 @@ public partial class SavedArchiveSearchesDialog : Window
     {
         if (snapshot == null) return null;
         if (!snapshot.CanWrite && suffix is not "apply")
-        {
-            string readOnly = Texts.T("savedSearch.readonly", snapshot.Error ?? snapshot.State.ToString());
-            return snapshot.State == SavedSearchStoreState.RecoveryAvailable
-                ? readOnly + " " + Texts.T("savedSearch.prompt.Recover") : readOnly;
-        }
+            return ReadOnlyError(snapshot).Render();
         bool needsCapture = suffix is "save-current" or "replace";
         bool needsSelection = suffix is not "save-current";
         if (needsSelection && !hasSelection) return Texts.T("savedSearch.choose");
@@ -401,7 +401,7 @@ public partial class SavedArchiveSearchesDialog : Window
                 if (definition == null) return;
                 bool applied = await _page.ApplySearchSpecAsync(definition, _lifetime.Token);
                 if (_closed || _lifetime.IsCancellationRequested || !Ready) return;
-                if (!applied) { _edit = EditKind.None; RenderEditor(); Status(Texts.T("savedSearch.applyFailed"), error: true); return; }
+                if (!applied) { _edit = EditKind.None; RenderEditor(); ShowFailure(new("savedSearch.applyFailed")); return; }
                 Applied = true; _closingAccepted = true; Close(); return;
             }
             SavedArchiveSearchSnapshot result = kind switch
@@ -422,13 +422,13 @@ public partial class SavedArchiveSearchesDialog : Window
         catch (SavedSearchRevisionException error)
         {
             if (_closed) return;
-            _snapshot = error.Current; Render(target); _conflict = true; RenderEditor(); Status(Texts.T("savedSearch.conflict"), error: true);
+            _snapshot = error.Current; Render(target); _conflict = true; RenderEditor();
+            ShowFailure(new("savedSearch.conflict", DialogErrorText.Diagnostic(error)));
             // Preserve frozen target/name/definition. Retry is explicitly against the reviewed revision.
             _revision = error.Current.Revision;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (ProfileBackupBlockedException blocked) { if (!_closed) Status(Texts.T("savedSearch.error", StoreBackupBlockedText.For(blocked)), error: true); }
-        catch (Exception error) { if (!_closed) Status(Texts.T("savedSearch.error", error.Message), error: true); }
+        catch (Exception error) { if (!_closed) ShowFailure(DialogErrorText.FromException("savedSearch.error", error)); }
         finally
         {
             if (!_closed)
@@ -454,11 +454,11 @@ public partial class SavedArchiveSearchesDialog : Window
             if (_closed || !Ready) return;
             _snapshot = result; Render(selected);
             // A clean load says nothing in the footer: the header already shows the hint, the footer repeated it word for word (polish 05.12.).
-            Status(result.Error == null ? "" : Texts.T("savedSearch.readonly", result.Error), error: result.Error != null);
+            if (result.CanWrite) Status("");
+            else ShowFailure(ReadOnlyError(result));
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (ProfileBackupBlockedException blocked) { if (!_closed) Status(Texts.T("savedSearch.error", StoreBackupBlockedText.For(blocked)), error: true); }
-        catch (Exception error) { if (!_closed) Status(Texts.T("savedSearch.error", error.Message), error: true); }
+        catch (Exception error) { if (!_closed) ShowFailure(DialogErrorText.FromException("savedSearch.loadFailed", error)); }
         finally { if (!_closed) { _working = false; Refresh(); } }
     }
     private void Render(Guid? selected = null, int previous = -1)
@@ -466,50 +466,97 @@ public partial class SavedArchiveSearchesDialog : Window
         List.ItemsSource = _snapshot?.Searches;
         List.SelectedItem = _snapshot?.Searches.FirstOrDefault(x => x.Id == selected);
         if (List.SelectedItem == null && List.ItemCount > 0 && previous >= 0) List.SelectedIndex = Math.Min(previous, List.ItemCount - 1);
-        Button("SavedSearchRecover").IsVisible = _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+        Button("SavedSearchRecover").IsVisible = _edit == EditKind.None && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+    }
+    private void UpdateFooter(bool browsing)
+    {
+        if (_footerBrowsing == browsing) return;
+        if (browsing)
+            DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchApply"),
+                [Button("SavedSearchClose")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true,
+                leading: [Button("SavedSearchReload"), Button("SavedSearchRecover")]);
+        else
+            DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchConfirm"),
+                [Button("SavedSearchCancelEdit")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true);
+        _footerBrowsing = browsing;
     }
     private void Refresh()
     {
-        this.FindControl<ScrollViewer>("SavedSearchEditorScroll")!.IsVisible = _edit != EditKind.None;
-        this.FindControl<Grid>("SavedSearchWorkspace")!.IsVisible = _edit == EditKind.None;
+        bool browsing = _edit == EditKind.None;
+        this.FindControl<ScrollViewer>("SavedSearchEditorScroll")!.IsVisible = !browsing;
+        this.FindControl<Grid>("SavedSearchWorkspace")!.IsVisible = browsing;
         ArrangeWorkspace();
+        UpdateFooter(browsing);
         this.FindControl<TextBlock>("SavedSearchSelectionName")!.Text = Selected?.Name ?? "";
         // Without a selection the detail pane says what to do next instead of staying blank.
         this.FindControl<TextBlock>("SavedSearchSelectionDefinition")!.Text = Selected is { } selected
-            ? selected.Definition is { } spec ? SavedArchiveSearchDescription.Describe(spec, TagName) : Texts.T("savedSearch.unsupported") + " " + selected.UnsupportedReason
+            ? selected.Definition is { } spec ? SavedArchiveSearchDescription.Describe(spec, TagName) : Texts.T("savedSearch.unsupported")
             // A store that cannot be read or written has no "save one here" advice: the error strip above already says why the list is empty.
             : _snapshot == null || (_snapshot.Searches.Count == 0 && !_snapshot.CanWrite) ? ""
             : Texts.T(_snapshot.Searches.Count == 0 ? "savedSearch.empty" : "savedSearch.choose");
         foreach (string id in new[] { "SavedSearchCreate", "SavedSearchApply", "SavedSearchRename", "SavedSearchReplace", "SavedSearchDelete" })
         {
-            Button(id).IsVisible = _edit == EditKind.None;
+            Button(id).IsVisible = browsing;
             CommandBindings.Refresh(Button(id));
         }
-        Button("SavedSearchReload").IsVisible = _edit == EditKind.None;
-        Button("SavedSearchRecover").IsVisible = _edit == EditKind.None && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+        Button("SavedSearchReload").IsVisible = browsing;
+        Button("SavedSearchRecover").IsVisible = browsing && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+        Button("SavedSearchClose").IsVisible = browsing;
+        Button("SavedSearchCancelEdit").IsVisible = !browsing;
+        Button("SavedSearchConfirm").IsVisible = !browsing;
         bool idle = !_working && Ready;
-        List.IsEnabled = idle && _edit == EditKind.None;
+        List.IsEnabled = idle && browsing;
         NameInput.IsEnabled = idle;
-        Button("SavedSearchReload").IsEnabled = idle && _edit == EditKind.None;
-        Button("SavedSearchRecover").IsEnabled = idle && _edit == EditKind.None;
-        Button("SavedSearchConfirm").IsEnabled = idle && _edit != EditKind.None && !TargetDeletedByConflict && (_edit == EditKind.Apply || _edit == EditKind.Discard || _snapshot?.CanWrite == true || _edit == EditKind.Recover && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable);
+        Button("SavedSearchReload").IsEnabled = idle && browsing;
+        Button("SavedSearchRecover").IsEnabled = idle && browsing;
+        Button("SavedSearchConfirm").IsEnabled = idle && !browsing && !TargetDeletedByConflict && (_edit == EditKind.Apply || _edit == EditKind.Discard || _snapshot?.CanWrite == true || _edit == EditKind.Recover && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable);
         Button("SavedSearchCancelEdit").Content = Texts.T(_working ? "savedSearch.cancelOperation" : _edit == EditKind.Discard ? "savedSearch.keepEditing" : "savedSearch.cancel");
+        UpdateErrorDetails();
         UpdateUnavailableHints();
     }
     // Failures go to the local error strip between header and body; SavedSearchStatus keeps the
     // same text for its existing readers, other outcomes stay in the footer status line.
-    private void Status(string text, bool error = false)
+    internal static DialogErrorText ReadOnlyError(SavedArchiveSearchSnapshot snapshot) =>
+        new("savedSearch.readonly", snapshot.Error, snapshot.State switch
+        {
+            SavedSearchStoreState.RecoveryAvailable => "savedSearch.readonly.recover",
+            SavedSearchStoreState.Unsupported => "savedSearch.readonly.newer",
+            _ => "savedSearch.readonly.reload"
+        });
+
+    private void Status(string text)
+    {
+        _failure = null;
+        RenderStatus(text);
+    }
+
+    private void ShowFailure(DialogErrorText failure)
+    {
+        _failure = failure;
+        RenderStatus(failure.Render());
+    }
+
+    private void RenderStatus(string text)
     {
         this.FindControl<TextBlock>("SavedSearchStatus")!.Text = text;
-        this.FindControl<TextBlock>("SavedSearchError")!.Text = error ? text : "";
-        this.FindControl<Border>("DialogFrameErrorStrip")!.IsVisible = error;
-        this.FindControl<ScrollViewer>("SavedSearchStatusHost")!.IsVisible = !error && text.Length > 0;
+        _error.Text = _failure == null ? "" : text;
+        UpdateErrorDetails();
+        this.FindControl<ScrollViewer>("SavedSearchStatusHost")!.IsVisible = _failure == null && text.Length > 0;
+    }
+
+    private void UpdateErrorDetails()
+    {
+        string? details = _failure?.Details;
+        if (_failure?.Key == "savedSearch.readonly" && Selected?.UnsupportedReason is { } reason)
+            details = details == null ? reason : details + "\n" + reason;
+        _errorDetails.Update(details);
     }
     private void OnPageStateChanged() => Dispatcher.UIThread.Post(() => { if (!_closed) Refresh(); });
     private void OnHostStateChanged() => Dispatcher.UIThread.Post(() => { if (!_closed) { if (!Ready) { CloseForLifetime(); } else Refresh(); } });
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (!_closed) { Localize(); Render(Selected?.Id); if (_edit != EditKind.None) RenderEditor(); } });
     private void Localize()
     {
+        if (_failure is { } failure) RenderStatus(failure.Render());
         Title = Texts.T("savedSearch.title");
         this.FindControl<TextBlock>("SavedSearchHint")!.Text = Texts.T("savedSearch.hint");
         this.FindControl<TextBlock>("SavedSearchNameLabel")!.Text = Texts.T("savedSearch.name");

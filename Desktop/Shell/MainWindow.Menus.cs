@@ -88,7 +88,7 @@ public partial class MainWindow
                 if (current == null) return;
                 frozen = current;
                 action();
-            }, CanExecute(), Reason(), label, availableWhen: CanExecute, reasonWhen: Reason);
+            }, CanExecute(), Reason(), label, availableWhen: CanExecute, reasonWhen: Reason, keyContext: "downloads");
         }
         void AddCheck(string id, DiagnosticTarget[] targets, bool retry)
         {
@@ -131,11 +131,14 @@ public partial class MainWindow
             Add("thread.read", () => OpenActions.Start(() => OpenFrozenReaderAsync(frozen, grid), "downloads.menu.read"),
                 frozen.Threads.Length == 1 && !NothingCaptured(LeadRowOf(frozen)));
             Add("gallery.open", () => OpenActions.Start(() => OpenGalleryAsync(frozen.Lead, origin: grid), "downloads.menu.gallery"));
+        }
+        Add("thread.details", () => OpenFrozenDetails(frozen));
+        if (!frozen.Boards)
+        {
             // A selection of several threads shows them all, as one thread set (QW-A #7 follow-up); one thread keeps its thread: chip.
             Add("thread.show-in-media", () => ShowSelectedThreadsInMedia(frozen.Threads, frozen.Lead,
                 _threadRows.TryGetValue(frozen.LeadWatch, out ThreadRow? leadRow) ? leadRow.Title : null), count: frozen.Threads.Length);
         }
-        Add("thread.details", () => OpenFrozenDetails(frozen));
         if (frozen.Boards) Add("board.filters", async () => { if (frozen.Board != null) await OpenBoardAdmissionAsync(frozen.Board); });
         if (frozen.Boards && _session.FindBoardArchive(frozen.Url, fromBoard: true) is { } archive)
             Add("board.browse-archive", () => OpenActions.Start(() => OpenBoardArchiveAsync(archive, grid), "board.browse-archive"));
@@ -168,6 +171,7 @@ public partial class MainWindow
         {
             details.ToggleType = MenuItemToggleType.CheckBox;
             details.IsChecked = ShowsDownloadDetails(frozen);
+            details.Classes.Add("menu-choice-icon");
         }
         foreach (MenuItem item in menu.Items.OfType<MenuItem>().Where(item => item.Tag is "priority.menuHigh" or "priority.menuNormal"))
             item.Icon = CommandBindings.Icon(Equals(item.Tag, "priority.menuHigh") ? "reader.previous-post" : "reader.next-post");

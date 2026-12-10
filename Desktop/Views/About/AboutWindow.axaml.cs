@@ -500,6 +500,9 @@ public partial class AboutWindow : Window
         UpdateStatusText.Text = UpdatePresentation.Status(view);
         UpdateStatusText.IsVisible = !string.IsNullOrEmpty(UpdateStatusText.Text);
         UpdateStatusText.Classes.Set("workspace-error", view.ManualResult?.Status == UpdateCheckStatus.Failed);
+        string? disabledTip = view.EnvironmentDisabled ? UpdatePresentation.EnvironmentDisableAssignment : null;
+        ToolTip.SetTip(UpdateStatusText, disabledTip);
+        AutomationProperties.SetHelpText(UpdateStatusText, disabledTip ?? string.Empty);
         LastUpdateCheckText.Text = view.LastCheckedUtc is { } checkedAt
             ? Texts.T("updates.lastChecked", TimestampText.Detail(checkedAt)) : string.Empty;
         LastUpdateCheckText.IsVisible = view.LastCheckedUtc != null;

@@ -771,6 +771,7 @@ public sealed class FavoriteOriginalContentBoundaryTests
             Assert.Equal(1, session.BooruCatalogReads - beforeShow);
 
             ListBox list = dialog.GetVisualDescendants().OfType<ListBox>().Single(c => c.Name == "MediaRatingsList");
+            TextBlock identitySummary = dialog.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "MediaRatingsIdentitySummary");
             TextBox identity = dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "MediaRatingsIdentity");
             Button remove = dialog.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "MediaRatingsRemove");
             Button confirm = dialog.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "MediaRatingsConfirmRemove");
@@ -781,7 +782,8 @@ public sealed class FavoriteOriginalContentBoundaryTests
             Assert.True(remove.Command.CanExecute(remove.CommandParameter));
             remove.Command.Execute(remove.CommandParameter);
             Assert.True(confirm.IsVisible);
-            Assert.Contains("booru-danbooru-42", identity.Text ?? string.Empty);
+            Assert.Contains("booru-danbooru-42", identitySummary.Text ?? string.Empty);
+            Assert.Equal(MediaRatingText.Checksum(blocked.Key), identity.Text);
 
             WriteContentCeiling(rulesPath, "general", 2);
             int beforeRefresh = session.BooruCatalogReads;
@@ -789,7 +791,8 @@ public sealed class FavoriteOriginalContentBoundaryTests
             Assert.Equal(1, session.BooruCatalogReads - beforeRefresh);
 
             Assert.False(confirm.IsVisible);
-            Assert.DoesNotContain("booru-danbooru-42", identity.Text ?? string.Empty);
+            Assert.DoesNotContain("booru-danbooru-42", identitySummary.Text ?? string.Empty);
+            Assert.Equal(string.Empty, identity.Text);
             Assert.Equal(2, list.ItemCount);
             Assert.DoesNotContain(list.Items.Cast<object>(), item => item.ToString()!.Contains("booru-danbooru-42", StringComparison.Ordinal));
         }

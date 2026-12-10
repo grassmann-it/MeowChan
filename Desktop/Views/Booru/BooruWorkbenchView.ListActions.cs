@@ -45,7 +45,7 @@ internal sealed partial class BooruWorkbenchView
             if (command.Action == ResultAction.FindSimilar || (saved && command.Action == ResultAction.Load)) continue;
             string label = command.Action switch
             {
-                ResultAction.Load => BooruResultActionRow.ShortLabel("load"),
+                ResultAction.Load => command.Label,
                 ResultAction.Retry when row.Load == BooruRowLoad.RefusalPending => command.Label,
                 ResultAction.Retry => BooruResultActionRow.ShortLabel("again"),
                 ResultAction.Cancel => BooruResultActionRow.ShortLabel("cancel"),
@@ -58,7 +58,7 @@ internal sealed partial class BooruWorkbenchView
             bool mainAction = primary && command.Action is ResultAction.Load or ResultAction.Retry or ResultAction.Cancel or ResultAction.ShowInMedia;
             Button button = new()
             {
-                Name = command.Prefix + postId, Classes = { mainAction ? "primary" : "ghost" },
+                Name = command.Prefix + postId, Classes = { mainAction ? "panel-action" : "ghost" },
                 IsEnabled = result.IsAvailable(command.Action, row)
             };
             AutomationProperties.SetAutomationId(button, button.Name);
@@ -140,7 +140,7 @@ internal sealed class BooruResultActionRow : Panel
         internal bool? LabelShown { get; set; }
     }
 
-    // Use the standard commands and the longest primary label even for a row with fewer commands.
+    // Reserve room for the longest lead action even for a row with fewer commands.
     internal sealed class LabelWidths
     {
         internal readonly record struct Font(Typeface Face, double Size, FlowDirection Direction, double Borders)
@@ -162,7 +162,8 @@ internal sealed class BooruResultActionRow : Panel
             {
                 _style = style;
                 _widths.Clear();
-                Primary = Math.Max(Width("load", _style.Primary), Math.Max(Width("again", _style.Primary), Width("cancel", _style.Primary)));
+                Primary = Math.Max(Measure(Texts.T("booru.ui.load"), _style.Primary),
+                    Math.Max(Width("again", _style.Primary), Width("cancel", _style.Primary)));
                 Primary = Math.Max(Primary, Measure(Texts.T("booru.ui.load.saveRefusal"), _style.Primary));
                 _all = Primary + Width("open", _style.Secondary) + Width("copy", _style.Secondary)
                     + Measure(Texts.T("booru.gallery.name"), _style.Secondary) + 3 * Gap;

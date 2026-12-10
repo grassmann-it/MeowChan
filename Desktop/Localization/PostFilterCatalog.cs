@@ -49,7 +49,7 @@ internal static class PostFilterCatalog
         ("postFilter.duplicate", "This rule already exists.", "Diese Regel gibt es schon."),
         ("postFilter.alreadyHidden", "This post is already hidden.", "Dieser Post ist schon ausgeblendet."),
         ("postFilter.unsupported", "Needs a newer version; kept unchanged.", "Braucht eine neuere Version; bleibt unverändert."),
-        ("postFilter.invalidPattern", "Enter 1 to 512 characters, not only spaces and without control characters.", "Gib 1 bis 512 Zeichen ein, nicht nur Leerzeichen und ohne Steuerzeichen."),
+        ("postFilter.invalidPattern", "Enter 1 to 512 characters, not only spaces and without special characters.", "Gib 1 bis 512 Zeichen ein, nicht nur Leerzeichen und ohne Sonderzeichen."),
         ("postFilter.invalidMd5", "An MD5 has 32 hex digits or 24 base64 characters.", "Eine MD5 hat 32 Hex-Ziffern oder 24 Base64-Zeichen."),
         ("postFilter.conflict", "The post filters were changed in the meantime. Check the list and try again.", "Die Postfilter wurden inzwischen geändert. Prüfe die Liste und versuche es erneut."),
         ("postFilter.failed", "The post filters could not be saved: {0}", "Die Postfilter konnten nicht gespeichert werden: {0}"),

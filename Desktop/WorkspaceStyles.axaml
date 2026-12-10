@@ -4156,7 +4156,7 @@
     <Style Selector="TextBox.inline-title-edit:focus-within /template/ Border#PART_ContentPresenterBorder">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="Grid#GroupMembersHost, ListBox#GroupCandidates">
+    <Style Selector="ListBox#GroupCandidates">
         <Setter Property="MinHeight" Value="96" />
     </Style>
     <Style Selector="Grid#GroupCandidateHeader">

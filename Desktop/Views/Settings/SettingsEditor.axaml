@@ -174,7 +174,14 @@
                 </StackPanel>
         <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" Background="{DynamicResource Workspace.Background}"
                       HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
-            <StackPanel x:Name="SettingsContent" MaxWidth="880" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}" Spacing="{StaticResource Workspace.Space.16}">
+            <Grid x:Name="SettingsContentLayout" MaxWidth="880" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}"
+                  RowDefinitions="*,Auto">
+            <Grid x:Name="SettingsWorkViewsPage" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}"
+                  IsVisible="False" IsEnabled="{Binding IsEditable}">
+                <TextBlock x:Name="SettingsWorkViewsHeading" Text="{Binding WorkViewsTitle}" Classes="section-title" TextWrapping="Wrap" />
+                <ContentControl x:Name="SettingsWorkViewOverviewHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            </Grid>
+            <StackPanel x:Name="SettingsContent" Grid.Row="1" Spacing="{StaticResource Workspace.Space.16}">
                 <StackPanel x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -2374,10 +2381,10 @@
                                 <Button x:Name="CheckDestinationButton" Grid.Column="1" Content="{Binding CheckDestinationLabel}" AutomationProperties.Name="{Binding CheckDestinationLabel}" Click="OnCheckDestinationClick" />
                             </Grid>
                         </Grid>
-                        <TextBlock x:Name="NormalizedDestinationPreview" Text="{Binding NormalizedDestination}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding DestinationScopeHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding DestinationPolicyHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock x:Name="DestinationCheckStatus" Text="{Binding DestinationStatusText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="NormalizedDestinationPreview" Text="{Binding NormalizedDestination}" IsVisible="{Binding ShowNormalizedDestinationPreview}" Classes="workspace-help" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DestinationScopeHintText" Text="{Binding DestinationScopeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DestinationPolicyHintText" Text="{Binding DestinationPolicyHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DestinationCheckStatus" Text="{Binding DestinationStatusText}" IsVisible="{Binding HasDestinationStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock Text="{Binding DestinationCleanupWarning}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                         <TextBlock x:Name="DownloadPathInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                         <Button x:Name="ManageDownloadStorageButton" AutomationProperties.AutomationId="ManageDownloadStorageButton"
@@ -4025,7 +4032,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" ToolTip.Tip="{Binding UpdateDisabledTooltip}" AutomationProperties.HelpText="{Binding UpdateDisabledTooltip}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -4535,10 +4542,6 @@
                         </Grid>
                     </Border>
                 </StackPanel>
-                <StackPanel x:Name="SettingsWorkViewsPage" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False" IsEnabled="{Binding IsEditable}">
-                    <TextBlock x:Name="SettingsWorkViewsHeading" Text="{Binding WorkViewsTitle}" Classes="section-title" TextWrapping="Wrap" />
-                    <ContentControl x:Name="SettingsWorkViewOverviewHost" HorizontalContentAlignment="Stretch" />
-                </StackPanel>
                 <commands:ShortcutEditor x:Name="ShortcutsEditor" IsVisible="False" IsEnabled="{Binding IsEditable}" />
                 <controls:WorkspaceBanner x:Name="SettingsErrorBanner" wv:WorkViewElement.Id="settings.error.banner" Type="Error" IsVisible="{Binding HasError}"><StackPanel Spacing="{StaticResource Workspace.Space.8}">
                     <TextBlock x:Name="SettingsError" Focusable="True" Text="{Binding ErrorMessage}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
@@ -4547,6 +4550,7 @@
                     </Expander>
                 </StackPanel></controls:WorkspaceBanner>
             </StackPanel>
+            </Grid>
         </ScrollViewer>
                 <Border Grid.Row="1" Height="1" VerticalAlignment="Top" IsHitTestVisible="False"
                         Background="{DynamicResource Workspace.Divider}" />

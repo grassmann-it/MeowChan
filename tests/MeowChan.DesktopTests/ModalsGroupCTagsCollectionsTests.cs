@@ -178,6 +178,7 @@ public sealed class ModalsGroupCTagsCollectionsTests
         Assert.Equal("workspace-field-label", (string?)Named(bookmarks, "NoteLabel").Attribute("Classes"));
         Assert.Equal("Disabled", (string?)Named(bookmarks, "DialogFrameBody").Attribute("VerticalScrollBarVisibility"));
         Assert.Null(Named(bookmarks, "Bookmarks").Attribute("MaxHeight"));
+        Assert.Equal("72", (string?)Named(bookmarks, "Note").Attribute("MinHeight"));
         string bookmarksCode = File.ReadAllText(Source("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs"));
         Assert.DoesNotContain("WithText(B(\"Remove\")", bookmarksCode);
         Assert.Contains("DialogPrompt.ConfirmAsync(", bookmarksCode);
@@ -195,12 +196,15 @@ public sealed class ModalsGroupCTagsCollectionsTests
         Assert.Null(memberList.Attribute("Height"));
         Assert.Null(candidates.Attribute("Height"));
         Assert.Equal("GroupMembersHost", (string?)memberList.Parent!.Attribute(X + "Name"));
-        Assert.Equal("Auto,Auto,3*,Auto,2*", (string?)candidates.Parent!.Attribute("RowDefinitions"));
+        Assert.Equal("Auto,Auto,Auto,Auto,*", (string?)candidates.Parent!.Attribute("RowDefinitions"));
+        Assert.Equal("2", (string?)candidates.Parent!.Attribute("CappedRow"));
         XDocument styles = XDocument.Load(Source("Desktop/WorkspaceStyles.axaml"));
         XElement listMinimum = styles.Descendants().Single(element =>
-            (string?)element.Attribute("Selector") == "Grid#GroupMembersHost, ListBox#GroupCandidates");
+            (string?)element.Attribute("Selector") == "ListBox#GroupCandidates");
         Assert.Contains(listMinimum.Elements(), setter =>
             (string?)setter.Attribute("Property") == "MinHeight" && (string?)setter.Attribute("Value") == "96");
+        Assert.DoesNotContain(styles.Descendants(), element =>
+            ((string?)element.Attribute("Selector") ?? string.Empty).Contains("Grid#GroupMembersHost", StringComparison.Ordinal));
 
         XDocument searches = XDocument.Load(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml"));
         Assert.Equal("dialog-subtitle", (string?)Named(searches, "SavedSearchHint").Attribute("Classes"));
@@ -214,8 +218,16 @@ public sealed class ModalsGroupCTagsCollectionsTests
             Assert.Contains(listActions.Descendants(), element => (string?)element.Attribute(X + "Name") == action);
             Assert.DoesNotContain(footer.Descendants(), element => (string?)element.Attribute(X + "Name") == action);
         }
+        XElement editor = Named(searches, "SavedSearchEditor");
+        Assert.DoesNotContain(editor.Descendants(), element => (string?)element.Attribute(X + "Name") == "SavedSearchEditorActions");
+        foreach (string editorAction in new[] { "SavedSearchCancelEdit", "SavedSearchConfirm" })
+        {
+            Assert.DoesNotContain(editor.Descendants(), element => (string?)element.Attribute(X + "Name") == editorAction);
+            Assert.Contains(footer.Descendants(), element => (string?)element.Attribute(X + "Name") == editorAction);
+        }
         string searchesCode = File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs"));
-        Assert.Contains("DialogFooter.Order(", searchesCode);
+        Assert.Contains("DialogFooter.Fill(this.FindControl<Border>(\"DialogFrameFooter\")!, Button(\"SavedSearchConfirm\"),", searchesCode);
+        Assert.Contains("[Button(\"SavedSearchCancelEdit\")]", searchesCode);
     }
 
     [Fact]
@@ -229,7 +241,7 @@ public sealed class ModalsGroupCTagsCollectionsTests
         {
             // MediaRatingsManagerDialog: fillBody via DialogFrame.Build, no post-build ScrollViewer hack.
             string ratingsSource = File.ReadAllText(Source("Desktop/MediaRatingsManagerDialog.cs"));
-            Assert.Contains("DialogFrame.Build(header, DialogFrame.Body(body), buttons, DialogFrame.ErrorStrip(_error), fillBody: true)", ratingsSource);
+            Assert.Contains("DialogFrame.Build(header, DialogFrame.Body(body), buttons, DialogFrame.ErrorStrip(_error, out _errorDetails, _retry), fillBody: true)", ratingsSource);
             Assert.DoesNotContain("frame.Children.OfType<ScrollViewer>()", ratingsSource);
 
             // MediaPersonEditor: SearchBox, DialogSize.L, workspace-field-label + LabeledBy, form in dialog-section-card.

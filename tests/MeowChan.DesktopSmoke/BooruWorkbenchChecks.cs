@@ -216,10 +216,11 @@ internal static partial class BooruWorkbenchChecks
             Require(Math.Abs(actionBounds.Bottom - previewBounds.Bottom) <= 1 && Math.Abs(actionBounds.Height - 24) <= 1,
                 $"The action row does not meet the bottom of the preview: row={actionBounds}, preview={previewBounds}.");
             double priorRight = actionBounds.Left;
-            foreach ((string prefix, string label) in new[] { (BooruWorkbenchView.LoadPrefix, Texts.T("booru.ui.result.short.load")),
+            foreach ((string prefix, string label) in new[] { (BooruWorkbenchView.LoadPrefix, Texts.T("booru.ui.load")),
                 ("BooruView:", CommandCatalog.Label("gallery.open")) })
             {
                 Button button = FindById<Button>(page, prefix + "101");
+                Require(!button.Classes.Contains("primary"), $"The list action {label} is primary.");
                 Rect bounds = SearchLayoutBounds(button, owner);
                 Require(button.IsEffectivelyVisible && button.Opacity > 0 && button.IsHitTestVisible
                     && bounds.Left >= priorRight - 1 && Math.Abs(bounds.Top - actionBounds.Top) <= 1
