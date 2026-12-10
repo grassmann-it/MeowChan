@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -58,16 +59,25 @@ internal sealed partial class GalleryViewer
         AddOverflowItem(_collectionMenuSource, "gallery.collections.check",
             label: () => Texts.T("drop.collection.check"), iconKey: "search");
         // Keep the drag pair in the visible part of the scrollable popup when More opens.
-        _overflowPanel.Children.Remove(_collectionMenuSource);
-        _overflowPanel.Children.Insert(0, _collectionMenuSource);
+        _overflowPanel.Children.Move(_overflowPanel.Children.IndexOf(_collectionMenuSource), 0);
         _overflowPanel.Children.Insert(1, _collectionMenuDrop);
+        _overflowFlyout.Opening += (_, _) =>
+        {
+            if (_collectionMenuSource.IsVisible && _overflowFlyout.Content is ScrollViewer scroll)
+                scroll.Offset = default;
+        };
+        _overflowFlyout.Closed += (_, _) =>
+        {
+            if (_collectionAvailable) _toolbar.InvalidateMeasure();
+        };
+        // Keep the open popup's source in place while the toolbar is measured again.
         _toolbar.ConfigureOptionalAction(_collectionDragSource, visible =>
         {
             bool hadFocus = _collectionDragSource.IsKeyboardFocusWithin;
             _collectionDragSource.IsVisible = visible;
             _collectionMenuSource.IsVisible = _collectionAvailable && !visible;
             if (hadFocus && !visible) Dispatcher.Post(FocusGallerySurface);
-        }, () => _collectionDrop.IsVisible);
+        }, () => _collectionDrop.IsVisible || _overflowFlyout.IsOpen && _collectionMenuSource.IsVisible);
 
         WireDestination(_albumDragSource, _albumDrop, "gallery.albums.add", () => AddGalleryEntryToAlbum);
         WireDestination(_collectionDragSource, _collectionDrop, "gallery.collections.check", () => CheckGalleryEntryInCollection);
@@ -102,7 +112,7 @@ internal sealed partial class GalleryViewer
     private void WireDestination(Button source, Button target, string operation, Func<Func<GalleryEntry, Task>?> action, bool inMenu = false)
     {
         bool Current(GalleryEntry entry) => !_terminalRetirement && !_viewerInteractionStopped && !_navigationPending
-            && IsEffectivelyVisible && (!inMenu || _overflowFlyout.IsOpen)
+            && IsEffectivelyVisible && source.IsEffectivelyVisible && (!inMenu || _overflowFlyout.IsOpen)
             && ReferenceEquals(_entry, entry) && action() != null && AlbumDragKey(entry) != null;
 
         void Open(GalleryEntry entry)
@@ -118,7 +128,12 @@ internal sealed partial class GalleryViewer
             ? new(new GalleryMediaDrag(source, entry), () => Current(entry), visible =>
             {
                 target.IsVisible = visible;
-                if (visible && inMenu) target.BringIntoView();
+                if (!visible || !inMenu) return;
+                // A just-revealed row has no arranged bounds for the scroll viewer yet.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (target.IsEffectivelyVisible && Current(entry)) target.BringIntoView();
+                }, DispatcherPriority.Loaded);
             }) : null);
         WorkspaceDrag.Target(target, (value, _) => value is GalleryMediaDrag drag && drag.Source == source && Current(drag.Entry)
             ? new(target, () => Open(drag.Entry)) : null);
