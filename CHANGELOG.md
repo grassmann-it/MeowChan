@@ -4,28 +4,24 @@
 
 ### Highlights
 
-- **Downloads mini reader**
-  Read posts beside large media, resize the preview or move it into the bottom
-  dock.
-
-  The Downloads mini reader in **Details** has a **Read + media** layout with
-  posts on the left and large media on the right. Resize or collapse the preview,
-  adjust the post-list share and set the excerpt length in **Preview settings**.
-  The details column ranges from 288 to 1200 px as space permits. Double-click
-  its edge to cycle through 320, 560 and 880 px. Automatic placement puts the
-  preview below Downloads under 1120 px of window width. Choose Right or Bottom
-  in **Preview settings**. The bottom dock remembers its height and has a
-  **Details** tab. The split plays saved videos inline and shows file details
-  and tags. Enter in the media grid jumps to the file’s post when the split fits.
-  Selecting a file in the Downloads dock’s **Media** tab opens a resizable
-  stage above or beside the grid; press **Esc** or click the selected tile
-  again to return to the full grid.
+- **Downloads dock and mini reader**
+  Read replies inline in **Posts**. **Media** always shows a grid of saved
+  files. Select a tile to open a resizable stage above or beside the grid for
+  photos and video playback. Press **Esc** or select the same tile again to
+  close the stage. **←** and **→** move across row boundaries. Right-click a
+  tile or the stage for the full media menu, including rating and tagging,
+  export, file and path copying, and opening the associated post when available.
+  The dock moves below Downloads in narrow windows. The redesigned **Info**
+  tab shows watch status, source and storage details. Thread Info gives direct
+  access to Gallery, Archive and HTML export. Board Info shows download rules,
+  and Booru watcher Info shows findings and the last check report.
 
 - **Booru sources and search watchers**
   AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and
   Gelbooru.com join Danbooru. Each search tab holds its source and instance.
-  A separate Experimental template can be configured for a private HTTPS
-  Szurubooru instance. Manage supported search watchers in Downloads.
+  A new tab shows available sources and their instances. A separate
+  Experimental template can be configured for a private HTTPS Szurubooru
+  instance. Manage supported search watchers in Downloads.
 
 - **Offline photo similarity**
   Find similar saved photos from Media or Gallery, with an optional local index.
@@ -33,10 +29,10 @@
   Find visually similar photos offline with **Find similar…** from the context
   menu of any locally saved original photo in **Media** or the
   **Gallery** (excluding animations, preview-only entries, missing files
-  and multi-selections). The non-modal **Similar photos** window ranks verified
-  matches by 64-bit perceptual DCT Hamming distance, shows distance, similarity
-  percentage, grouped occurrence counts and live indexing progress, and opens
-  matches in the Gallery or their thread. The **Local photo similarity index**
+  and multi-selections). **Similar photos** shows the selected match in a large
+  preview. Press **Enter** to compare it alongside the original. Results show
+  similarity, grouped occurrences and indexing progress, and can open in the
+  Gallery or their thread. The **Local photo similarity index**
   starts off under **Settings → Storage and limits** alongside eight tuning
   limits (bit distance 0–64 / default 8, max results 1–500 / default 100,
   background CPU target 5–100% / default 50%, concurrent jobs 1–2 / default 1,
@@ -130,8 +126,18 @@
 
 - **Recoverable trash for Gallery and Media**
   Review eligible originals before moving them to a private trash folder on
-  the same volume. Undo the move or restore the files from Trash when the
-  original path is free. Protected and multiply referenced files stay in place.
+  the same volume. Trash shows an image preview or an available video poster.
+  Undo the move or restore files when the original path is free. Protected
+  and multiply referenced files stay in place.
+
+- **Compare duplicate and conflicting imports**
+  Review the active file and the import candidate in a large image comparison
+  with linked zoom and pan. Dimensions, file size and date appear when available.
+
+- **Media Privacy for local previews**
+  Turn on **Blur local media previews** under **Settings → Reading & media**
+  and choose the areas to cover. Hover or hold **V** to reveal a preview
+  temporarily. The open Gallery image stays clear.
 
 - **Drag and drop across the app**
   Import files and links, copy originals out, and organize albums, tags or the
@@ -228,13 +234,14 @@
 - **First-frame navigation and Downloads warm start**
   Open any main page from the first main-window frame. Downloads can show
   cached rows while the profile is verified and live state is restored.
-  Controls that need verified profile data become available as it is ready.
-  The title bar shows when verification is in progress.
+  It retries when the profile is briefly busy, can use the previous valid
+  snapshot and keeps the preview until the live list appears. Controls that
+  need verified profile data become available when verification finishes.
 
 - **Redesigned startup dialog**
   A theme-aware mascot sits beside the app name, version and tagline. The
   dialog follows the startup phases, shows highlights from this changelog
-  and includes links to report a problem or support development.
+  and offers **Report a bug** and **Support development** (via PayPal).
 
 - **Calmer workspace layout**
   A clearer hierarchy for surfaces, type and bars leaves more room for content.
@@ -247,12 +254,10 @@
   Cancel on Windows and KDE, right elsewhere). **Use system accent color** and
   **Use system font** are opt-in.
 
-- **Inline replies and post filmstrips**
-  Details opens thread posts by default and keeps replies and quotes within
-  the post. Posts with multiple attachments show a large preview above a
-  scrollable filmstrip. Choose a tile to show that attachment in the large
-  view. The Reader sidebar and the post context in Gallery use the same
-  filmstrip controls. The Downloads Media tab has a responsive grid.
+- **Live watch status in the Reader**
+  The header shows **Watched · n of m** for saved and selected media. Open
+  the status to see the last and next check, run **Check now**, retry missing
+  media or jump to Downloads.
 
 - **Video hover in the Reader**
   Hover over a saved video in the full or mini reader to play a muted loop
@@ -261,17 +266,9 @@
   playback has priority over hover previews.
 
 - **Adaptive media bottom dock across Media, Reader, Tagging and Booru**
-  When a window is too narrow for the media or details sidebar beside the
-  Media grid, Reader posts, Tagging queue or Booru results, the same sidebar
-  docks below the content instead of disappearing or overlaying the list,
-  keeping active video playback, preview privacy, selection, focus and scroll
-  position intact.
-
-  In bottom-dock mode, the preview sits on the left with scrollable details,
-  tags and info beside it (and Booru Gallery's Posts dock beside Details), a
-  top grip resizes and remembers each page's bottom height independently, and
-  the sidebar or view menu offers **Automatic**, **Right** and **Bottom**
-  placement.
+  The sidebar docks below the content in narrow windows. File details such
+  as dimensions, size and duration appear next to the preview when available,
+  with tags and actions close at hand. Each page remembers its dock height.
 
 - **Booru image and page navigation**
   Step between results or change pages independently in the shared Booru
@@ -639,6 +636,10 @@
   correction.
 
 ### Platforms
+
+- **Windows and macOS validation**
+  Release validation on Windows and macOS uses automated checks. The macOS
+  packages are ad-hoc signed and require first-launch approval on some systems.
 
 - **Windows download read timeout and plugin restart delay**
   The first stalled download read honors its timeout. Plugin workers honor
