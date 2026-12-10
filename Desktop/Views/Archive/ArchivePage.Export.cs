@@ -303,6 +303,8 @@ public partial class ArchivePage
             if (ExportRequestIsCurrent(request) && ReferenceEquals(_exportCancellation, cancellation))
             {
                 if (cancellation.IsCancellationRequested) { ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelled")); return; }
+                // The failure replaces the progress line: "Preparing export…" must not stay under the error.
+                ExportStatus(string.Empty);
                 ExportError(ArchiveExportStatusText.Failed(exception.Message));
                 // An unsuccessful replacement can leave the old generation unavailable or
                 // restored elsewhere. Never keep offering the pre-attempt inspection.
