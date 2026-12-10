@@ -68,8 +68,9 @@ public sealed class ArchiveExportOriginFocusTests
                 Button origin = action;
                 if (overflow)
                 {
-                    Button pageMenu = Assert.IsType<Button>(page.FindControl<Button>(results ? "ArchivePageMenu" : "ArchiveReaderPageMenu"));
-                    origin = pageMenu.IsEffectivelyVisible ? pageMenu : Assert.IsAssignableFrom<Button>(bar.More);
+                    Assert.True(ActionToolBar.GetOmitted(action));
+                    Button menuHost = Assert.IsType<Button>(page.FindControl<Button>(results ? "ArchivePageMenu" : "ReaderThreadOpen"));
+                    origin = menuHost.IsEffectivelyVisible ? menuHost : Assert.IsAssignableFrom<Button>(bar.More);
                 }
                 else Assert.Contains(bar, action.GetVisualAncestors());
                 Assert.True(origin.IsEffectivelyVisible);

@@ -404,6 +404,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.IsReadable = true;
             FieldInfo largeField = typeof(ArchivePage).GetField("_largeReader", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Config saved = new()
             {
@@ -443,10 +444,14 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             try
             {
                 window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
                 await page.LoadThreadAsync(view.Summary.Id, true, view);
                 ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+                Assert.Equal(6, posts.ItemCount);
                 posts.SelectedIndex = 0;
                 Settle(window, 1920, 900);
+                await page.MediaLoadTask;
+                await page.MediaSidebarTask;
 
                 Assert.True(page.IsMediaSidebarShown);
                 Assert.False(page.IsMediaSidebarAtBottom);

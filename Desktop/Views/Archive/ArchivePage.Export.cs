@@ -379,7 +379,26 @@ public partial class ArchivePage
         EndExportDialog();
         UpdateActions();
         Action? closed = _exportClosed; _exportClosed = null;
-        if (closed != null) closed(); else ActionOriginFocusTarget(_exportOrigin)?.Focus();
+        if (closed != null) closed(); else RestoreExportCloseFocus();
+    }
+    private void RestoreExportCloseFocus()
+    {
+        Control? fallback = ActionOriginFocusTarget(_exportOrigin);
+        Control? preferred = ExportWorkItemFocusTarget();
+        if (preferred is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && preferred.Focus())
+            return;
+        fallback?.Focus();
+    }
+    private Control? ExportWorkItemFocusTarget()
+    {
+        if (_exportOrigin is not { } origin) return null;
+        if (ReferenceEquals(origin, ArchivePageMenu) || ReferenceEquals(origin, ArchiveResultActions.More))
+            return ActionOriginFocusTarget(ArchiveResultsExport);
+        if (ReferenceEquals(origin, ArchiveReaderPageMenu))
+            return ActionOriginFocusTarget(ArchiveListPane.IsVisible ? ArchiveResultsExport : ExportArchiveButton);
+        if (ReferenceEquals(origin, ReaderToolbar.More))
+            return ActionOriginFocusTarget(ExportArchiveButton);
+        return null;
     }
     private async void OnExportOpen(object? sender, RoutedEventArgs e)
     { if (ExportRequestIsCurrent(_exportRequest) && !_exportRunning && !_exportPicking && !_exportLoading && PublishedExportDirectory is string destination) await TryOpenExportFolderAsync(destination); }
