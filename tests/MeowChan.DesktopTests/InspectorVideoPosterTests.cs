@@ -224,7 +224,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void MediaTabClickOpensTheExactVideoWithoutCreatingAnInlinePlayer(bool doubleClick) => BooruComponentDispatcher.Run(async () =>
+    public void MediaTabClickSelectsAndDoubleClickOpensTheExactVideoWithoutCreatingAnInlinePlayer(bool doubleClick) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
@@ -253,8 +253,13 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             {
                 window.MouseDown(click, MouseButton.Left);
                 window.MouseUp(click, MouseButton.Left);
+                Assert.Equal(video.EntryKey, Assert.Single(opened));
             }
-            Assert.Equal(video.EntryKey, Assert.Single(opened));
+            else
+            {
+                Assert.Same(video, tiles.SelectedItem);
+                Assert.Empty(opened);
+            }
             Assert.DoesNotContain(tiles.GetVisualDescendants(), child => child is GalleryVideoPlayer
                 || child is Button { Name: "ReaderInlineVideoPlay" } || child is InlineVideoBarPanel);
         }

@@ -252,7 +252,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             tiles.ScrollIntoView(index);
             downloads.Layout();
             ListBoxItem tile = Assert.IsType<ListBoxItem>(tiles.ContainerFromIndex(index));
-            ContextGestures.RightClick(tile);
+            Point pointer = MediaPointer(window, tile);
+            window.MouseDown(pointer, MouseButton.Right);
+            window.MouseUp(pointer, MouseButton.Right);
+            downloads.Layout();
             ContextMenu context = Assert.IsType<ContextMenu>(tile.ContextMenu);
             Assert.True(context.IsOpen);
             IReadOnlyList<MenuProbe.Entry> options = MenuProbe.Entries(context);
@@ -271,7 +274,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             tiles.ScrollIntoView(index);
             downloads.Layout();
             tile = Assert.IsType<ListBoxItem>(tiles.ContainerFromIndex(index));
-            ContextGestures.RightClick(tile);
+            pointer = MediaPointer(window, tile);
+            window.MouseDown(pointer, MouseButton.Right);
+            window.MouseUp(pointer, MouseButton.Right);
+            downloads.Layout();
             MenuProbe.Entries(Assert.IsType<ContextMenu>(tile.ContextMenu))
                 .Single(entry => entry.Id == "gallery.show-in-thread").Activate();
             ContentControl reader = downloads.Find<ContentControl>("ReaderHost");
@@ -800,6 +806,20 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton").IsFocused);
     }
 
+    private static Point MediaPointer(MainWindow window, Control target)
+    {
+        ContextGestures.Settle(window);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+        Rect visible = PopupContentAssertions.VisibleBounds(target, window);
+        Assert.True(visible.Width > 0 && visible.Height > 0, $"Media target has no visible hit area: {target.Bounds}.");
+        Point point = visible.Center;
+        Visual? hit = window.InputHitTest(point) as Visual;
+        Assert.True(hit != null && hit.GetSelfAndVisualAncestors().Contains(target),
+            $"Media target {target.GetType().Name} at {point} was hit-tested as {hit?.GetType().Name}.");
+        return point;
+    }
+
     private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what) =>
         BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what);
 
@@ -911,7 +931,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     public Task ProblemsRefreshAndSelectionShowStageAlongsideMultiRowGridInBothDockPlacements(bool bottom) =>
         RunAsync(async (window, downloads, _) =>
         {
-            if (!bottom) downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(480);
             downloads.CallWindow("OpenWorkspaceDetails");
             downloads.SelectInspectorTab("InspectorMediaTab");
             InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
@@ -985,6 +1004,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         {
             config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.DownloadsInspectorDockWidth = 480;
             config.InspectorTileMinimumEdge = 180;
             config.InspectorTileMaximumEdge = 250;
         });
@@ -1312,7 +1332,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Point Center(Control control) => control.TranslatePoint(new Rect(control.Bounds.Size).Center, window)!.Value;
         ContextMenu RightClick(Control hit, Control menuOwner)
         {
-            Point point = Center(hit);
+            Point point = MediaPointer(window, hit);
             window.MouseDown(point, MouseButton.Right);
             ContextMenu menu = Assert.IsType<ContextMenu>(menuOwner.ContextMenu);
             Assert.True(menu.IsOpen);
@@ -1776,7 +1796,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
                 PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
                 InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
-                workspace.ColumnDefinitions[2].Width = new GridLength(Config.DownloadsInspectorDockWidthMinimum);
                 downloads.CallWindow("OpenWorkspaceDetails");
                 downloads.SelectInspectorTab("InspectorMediaTab");
                 await UntilAsync(downloads, () => media.ItemCount == 7
@@ -1866,6 +1885,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.DownloadsInspectorDockWidth = Config.DownloadsInspectorDockWidthMinimum;
             config.InspectorStageBottomPercent = Config.InspectorStagePercentMinimum;
         });
 

@@ -42,6 +42,7 @@ public partial class MainWindow
     private int _inspectorStagePendingVisit;
     private (int Index, double Offset)? _inspectorStagePendingAnchor;
     private bool _inspectorStagePendingReveal;
+    private bool _inspectorStagePendingFocus;
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The running picture load owns and disposes its request.")]
     private CancellationTokenSource? _inspectorStageLoad;
@@ -183,22 +184,22 @@ public partial class MainWindow
         else StopInspectorMediaStage();
 
         if (wasSplit != showStage)
-            QueueInspectorStageTransitionSync(scrollAnchor, revealSelection: showStage);
-        if (returnFocus && !InspectorMediaGrid.FocusCursorContainer(NavigationMethod.Tab))
-            FocusInspectorPreviewTabs();
+            QueueInspectorStageTransitionSync(scrollAnchor, revealSelection: showStage, returnFocus);
     }
 
     private void CancelInspectorStageTransitionSync()
     {
         _inspectorStagePendingAnchor = null;
         _inspectorStagePendingReveal = false;
+        _inspectorStagePendingFocus = false;
     }
 
-    private void QueueInspectorStageTransitionSync((int Index, double Offset)? anchor, bool revealSelection)
+    private void QueueInspectorStageTransitionSync((int Index, double Offset)? anchor, bool revealSelection, bool returnFocus)
     {
         _inspectorStagePendingVisit = _inspectorMediaVisit;
         if (anchor is not null) _inspectorStagePendingAnchor = anchor;
         _inspectorStagePendingReveal = revealSelection;
+        _inspectorStagePendingFocus = returnFocus;
         if (_inspectorStageTransitionQueued) return;
         _inspectorStageTransitionQueued = true;
         Dispatcher.UIThread.Post(() =>
@@ -207,9 +208,13 @@ public partial class MainWindow
             int pendingVisit = _inspectorStagePendingVisit;
             (int Index, double Offset)? pendingAnchor = _inspectorStagePendingAnchor;
             bool reveal = _inspectorStagePendingReveal;
-            _inspectorStagePendingAnchor = null;
-            _inspectorStagePendingReveal = false;
+            bool focus = _inspectorStagePendingFocus;
+            CancelInspectorStageTransitionSync();
             if (_isClosing || pendingVisit != _inspectorMediaVisit || !InspectorMediaGrid.IsEffectivelyVisible) return;
+            // The expanding raster can recycle the old tile during layout.
+            if (focus && ActiveInspectorTab == InspectorDetailTab.Media && !InspectorMediaStageHost.IsVisible
+                && !InspectorMediaGrid.IsKeyboardFocusWithin && !InspectorMediaGrid.FocusCursorContainer(NavigationMethod.Tab))
+                FocusInspectorPreviewTabs();
             if (pendingAnchor is { } saved && (saved.Index > 0 || saved.Offset < -0.5))
                 InspectorMediaGrid.RestoreScrollAnchor(saved);
             if (reveal && InspectorMediaStageHost.IsEffectivelyVisible)
@@ -266,12 +271,8 @@ public partial class MainWindow
     internal void CloseInspectorMediaStage()
     {
         if (InspectorMediaGrid.SelectedIndex < 0 && !InspectorMediaStageHost.IsVisible && !InspectorMediaStageGrip.IsVisible) return;
-        bool returnFocus = InspectorMediaStageHost.IsKeyboardFocusWithin || InspectorMediaStageGrip.IsFocused;
         InspectorMediaGrid.SelectPreviewIndex(-1);
         UpdateInspectorMediaLayout();
-        if (returnFocus && !InspectorMediaGrid.IsKeyboardFocusWithin
-            && !InspectorMediaGrid.FocusCursorContainer(NavigationMethod.Tab))
-            FocusInspectorPreviewTabs();
     }
 
     private void EnsureInspectorMediaStage()

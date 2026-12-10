@@ -662,6 +662,7 @@ internal static class ReaderThreadFindChecks
             async Task CheckMacFindLeavesReplyDraftAsync()
             {
                 ListBox posts = C<ListBox>("ArchivePosts");
+                await UntilAsync(() => posts.IsKeyboardFocusWithin);
                 ArchivePostRow post = posts.ItemsSource!.Cast<ArchivePostRow>().First();
                 MenuItem openDraft = page.BuildPostMenu(post, posts).Items.OfType<MenuItem>()
                     .Single(item => (string?)item.Tag == "post.open-reply-draft");

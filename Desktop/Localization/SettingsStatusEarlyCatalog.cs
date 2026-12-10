@@ -32,7 +32,7 @@ internal static class SettingsStatusEarlyCatalog
             "Änderungen an Medienordnern sind verfügbar, sobald die Sitzung bereit ist."),
         ("settings.early.marketplaceLoading",
             "Marketplace settings are available as soon as plugins are ready.",
-            "Marketplace-Einstellungen sind verfügbar, sobald die Plugins bereit ist."),
+            "Marktplatz-Einstellungen sind verfügbar, sobald die Plugins bereit sind."),
         ("settings.early.postFiltersLoading",
             "Active post filter count is loading…",
             "Anzahl aktiver Post-Filter wird geladen…"),

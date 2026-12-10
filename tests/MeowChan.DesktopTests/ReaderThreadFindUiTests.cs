@@ -100,7 +100,8 @@ public sealed class ReaderThreadFindUiTests
         Assert.Contains("ActivateThreadFindHit(ReaderFindResults.SelectedIndex);", find);
         Assert.Contains("result.Texts[result.Hits[cursor].TextIndex]", find);
         Assert.Contains("if (_threadFindProjection!.IsConcealed(hit.PostId)) return;", find);
-        Assert.Contains("ShowPost(hit.PostId, null, reveal: false)", find);
+        Assert.Contains("FocusPostAsync(hit.PostId, interactionRevision: null, restoreFocus: false", find);
+        Assert.Contains("stillRequested: () => _threadFindCursor == cursor && CanUseThreadFind(result)", find);
         Assert.Contains("ExpandPostForFind(hit.PostId)", find); // A folded post with a body hit opens (I6).
         Assert.Contains("request == _threadFindRequest", find);
         Assert.Contains("result.Matches(_thread.Summary.Id, _thread.Summary.Revision)", find);
