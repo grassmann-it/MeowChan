@@ -425,7 +425,8 @@ internal sealed class PostFilterDialog : Window
         text.Children.Add(enabled); text.Children.Add(details);
         MinLineWrapPanel row = new()
         {
-            KeepPairOnOneLine = true, ItemSpacing = WorkspaceMetrics.Space16, LineSpacing = WorkspaceMetrics.Space4,
+            // Edit and Remove stand on one right-hand edge for every rule, whatever the length of its text.
+            KeepPairOnOneLine = true, AlignPairToEdges = true, ItemSpacing = WorkspaceMetrics.Space16, LineSpacing = WorkspaceMetrics.Space4,
             Children = { text, buttons }
         };
         Grid grid = new() { Children = { row } };

@@ -76,7 +76,8 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     internal MediaRatingsManagerDialog(DesktopSessionHost host, Func<MediaContentBoundary>? readBoundary = null)
     {
         _host = host; _readBoundary = readBoundary ?? _host.ReadLocalMediaBoundary;
-        Title = CommandCatalog.Label("media.rating.manage"); Name = "MediaRatingsManager";
+        // A window title names the place, without the menu ellipsis of the command that opens it.
+        Title = CommandCatalog.Label("media.rating.manage").TrimEnd('…', '.'); Name = "MediaRatingsManager";
         // Modals plan MD2: a modal list dialog on the form step (fitted to the screen); the title stands in the title bar only.
         DialogWindow.Configure(this, DialogSize.M, modal: true);
         _remove = CommandBindings.CreateButton("media.rating.remove-selected", BeginRemove, CanRemoveSelected, RemoveUnavailableReason);
@@ -180,7 +181,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private void ApplyTexts()
     {
         if (Volatile.Read(ref _closed)) return;
-        Title = CommandCatalog.Label("media.rating.manage");
+        Title = CommandCatalog.Label("media.rating.manage").TrimEnd('…', '.');
         _search.PlaceholderText = MediaRatingText.Catalog("media.rating.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText);
         AutomationProperties.SetName(_list, Title);

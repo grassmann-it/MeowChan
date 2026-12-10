@@ -205,7 +205,8 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         // Failures go to the local error strip; progress and outcomes stay in the footer status.
         bool failed = _operation.StatusKey.StartsWith("urltext.export.error.", StringComparison.Ordinal);
         string message = Texts.T(_operation.StatusKey, _operation.LimitMiB);
-        _status.Text = failed ? string.Empty : message;
+        // Before the export starts the status would repeat the scope note of the body word for word; the footer stays empty until there is progress.
+        _status.Text = failed || _operation.StatusKey == "urltext.export.scope" ? string.Empty : message;
         _status.IsVisible = _status.Text.Length > 0;
         _error.Text = failed ? message : string.Empty;
     }

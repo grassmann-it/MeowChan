@@ -4104,6 +4104,8 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
         <Setter Property="TextWrapping" Value="Wrap" /><Setter Property="MaxWidth" Value="560" />
+        <!-- The readable measure starts at the left content edge; without this the capped line centres itself in wide dialogs. -->
+        <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
     <Style Selector="Border.dialog-section-card">
         <Setter Property="Background" Value="{DynamicResource Workspace.Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />

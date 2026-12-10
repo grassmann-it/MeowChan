@@ -477,7 +477,9 @@ public partial class SavedArchiveSearchesDialog : Window
         // Without a selection the detail pane says what to do next instead of staying blank.
         this.FindControl<TextBlock>("SavedSearchSelectionDefinition")!.Text = Selected is { } selected
             ? selected.Definition is { } spec ? SavedArchiveSearchDescription.Describe(spec, TagName) : Texts.T("savedSearch.unsupported") + " " + selected.UnsupportedReason
-            : _snapshot == null ? "" : Texts.T(_snapshot.Searches.Count == 0 ? "savedSearch.empty" : "savedSearch.choose");
+            // A store that cannot be read or written has no "save one here" advice: the error strip above already says why the list is empty.
+            : _snapshot == null || (_snapshot.Searches.Count == 0 && !_snapshot.CanWrite) ? ""
+            : Texts.T(_snapshot.Searches.Count == 0 ? "savedSearch.empty" : "savedSearch.choose");
         foreach (string id in new[] { "SavedSearchCreate", "SavedSearchApply", "SavedSearchRename", "SavedSearchReplace", "SavedSearchDelete" })
         {
             Button(id).IsVisible = _edit == EditKind.None;

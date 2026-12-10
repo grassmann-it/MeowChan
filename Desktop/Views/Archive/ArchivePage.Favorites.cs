@@ -102,8 +102,9 @@ public partial class ArchivePage
         Button close = new() { Content = Texts.T("action.close") };
         remove.Classes.Add("danger"); summary.Classes.Add("workspace-meta");
         ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        WrapPanel filters = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
-        filters.Children.Add(scope); filters.Children.Add(search);
+        // The search field takes the rest of the row up to the right column edge.
+        Grid filters = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        filters.Children.Add(scope); filters.Children.Add(search); Grid.SetColumn(search, 1);
         // Selection actions stay with the list; export always targets the shown set.
         WrapPanel selectionActions = new() { ItemSpacing = 8, LineSpacing = 8 };
         selectionActions.Children.Add(view); selectionActions.Children.Add(remove);
@@ -128,6 +129,12 @@ public partial class ArchivePage
 
         // Nothing is listed until the first scope has loaded: the restored scope's name must not stand over the full list.
         FavoriteEntry[] scoped = Array.Empty<FavoriteEntry>();
+        // A failed load is not an empty scope: the error strip stands alone, without the "no favorites" sentence under it.
+        error.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBlock.TextProperty && !string.IsNullOrEmpty(error.Text) && scoped.Length == 0)
+                emptyState.IsVisible = empty.IsVisible = clearSearch.IsVisible = false;
+        };
         FavoriteEntry[] visible = Array.Empty<FavoriteEntry>();
         bool scopeLoading = true;
         bool actionRunning = false;
@@ -156,7 +163,7 @@ public partial class ArchivePage
             FavoriteOverviewRow[] rows = visible.Select(entry => new FavoriteOverviewRow(entry, missing.Contains(entry.Key))).ToArray();
             list.ItemsSource = rows;
             list.SelectedItem = rows.FirstOrDefault(row => row.Entry.Key == selection);
-            emptyState.IsVisible = empty.IsVisible = !scopeLoading && rows.Length == 0;
+            emptyState.IsVisible = empty.IsVisible = !scopeLoading && rows.Length == 0 && (scoped.Length > 0 || string.IsNullOrEmpty(error.Text));
             empty.Text = Texts.T(term.Length == 0 ? "viewer.favorites.emptyScope" : "viewer.favorites.noResults");
             clearSearch.IsVisible = emptyState.IsVisible && term.Length > 0;
             list.IsVisible = !emptyState.IsVisible;
@@ -361,8 +368,8 @@ public partial class ArchivePage
         // One message at a time, as before: failures in the local strip, notices in the footer.
         void Notice(string text) { status.Text = text; error.Text = string.Empty; }
         void Fail(string text) { status.Text = string.Empty; error.Text = text; }
-        if (assets.Length == 0)
-            status.Text = missingCount > 0 ? Texts.Count("viewer.favorites.unavailable", missingCount) : Texts.T("viewer.export.empty");
+        // Unavailable originals are named once, in the warning banner; the footer only says when there is nothing at all to export.
+        if (assets.Length == 0 && missingCount == 0) status.Text = Texts.T("viewer.export.empty");
         Button browse = CommandBindings.CreateButton("export.browse-parent", () => { }, iconWithLabel: true);
         browse.Name = "OriginalExportBrowse";
         browse.IsEnabled = assets.Length > 0;

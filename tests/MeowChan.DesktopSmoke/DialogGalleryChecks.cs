@@ -10,8 +10,17 @@ namespace MeowChan.DesktopSmoke;
 // listed under "Not captured" and the run goes on. Closing is always Cancel/Escape/Close, never a confirmation.
 internal static partial class DialogGalleryChecks
 {
-    private static readonly (string Language, string Theme)[] Cells =
-        [("en", "Light"), ("en", "Dark"), ("de", "Light"), ("de", "Dark")];
+    // MEOWCHAN_DIALOG_GALLERY_CELLS="ru:Dark,ja:Dark" replaces the default cells, for length and glyph checks in other languages.
+    private static readonly (string Language, string Theme)[] Cells = ReadCells();
+
+    private static (string Language, string Theme)[] ReadCells()
+    {
+        string configured = Environment.GetEnvironmentVariable("MEOWCHAN_DIALOG_GALLERY_CELLS") ?? "";
+        (string, string)[] cells = [.. configured.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(cell => cell.Split(':', 2, StringSplitOptions.TrimEntries))
+            .Select(parts => (parts[0], parts.Length > 1 && parts[1].Equals("Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark"))];
+        return cells.Length > 0 ? cells : [("en", "Light"), ("en", "Dark"), ("de", "Light"), ("de", "Dark")];
+    }
 
     private static readonly (string Group, string Name, Func<MainWindow, Task> Run)[] Scenes = BuildScenes();
 

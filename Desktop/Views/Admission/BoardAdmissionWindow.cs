@@ -140,7 +140,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             var status = Help(Texts.T("wizard.loading")); status.Name = "BoardAdmissionStatus";
             var list = Localized(new ListBox { Name = "BoardAdmissionPreview", ItemTemplate = MakeTemplate(), MinHeight = 160, MaxHeight = 400 },
                 c => AutomationProperties.SetName(c, Texts.T("wizard.previewTitle")));
-            var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false }, c => c.Content = Texts.T("wizard.retry"));
+            var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left }, c => c.Content = Texts.T("wizard.retry"));
             var add = Localized(new Button { Name = "BoardAdmissionAddRule" }, c =>
             {
                 c.Content = Texts.T("wizard.ruleAdd");

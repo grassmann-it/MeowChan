@@ -231,7 +231,8 @@ internal sealed class FilenameSearchDialog : Window
         var header = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
         header.Children.Add(_label); header.Children.Add(inputRow);
         _select.Classes.Add("primary");
-        var footer = DialogFooter.Build(_select, new Control[] { _close }, status: _status, leading: new Control[] { _previous, _next });
+        // The result line keeps the full width above the buttons; between the pager and Close it wrapped into three short lines.
+        var footer = DialogFooter.Build(_select, new Control[] { _close }, status: _status, statusAbove: true, leading: new Control[] { _previous, _next });
         _results.ItemTemplate = new FuncDataTemplate<Row>((row, _) => new TextBlock
         { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4) });
         var list = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };

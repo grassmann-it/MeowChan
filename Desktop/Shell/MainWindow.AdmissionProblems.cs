@@ -33,7 +33,7 @@ public partial class MainWindow
             _admissionProblemsOnly = _admissionProblemsOnlyBox.IsChecked == true;
             RefreshAdmissionReport();
         };
-        _admissionPutBackButton = new Button { Name = "AdmissionPutBack", VerticalAlignment = VerticalAlignment.Center };
+        _admissionPutBackButton = new Button { Name = "AdmissionPutBack", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         _admissionPutBackButton.Classes.Add("subtle");
         _admissionPutBackButton.Click += (_, _) => PutRejectedBackIntoField();
         _admissionProblemTools = new StackPanel { Name = "AdmissionProblemTools", Spacing = 4, IsVisible = false };
