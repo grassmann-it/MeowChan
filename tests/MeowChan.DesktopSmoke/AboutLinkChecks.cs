@@ -58,7 +58,7 @@ internal static class AboutLinkChecks
             await ClickAndVerifyAsync(about.FindControl<Button>("ProjectLink")!, capture, 0,
                 "https://github.com/grassmann-it/MeowChan");
             await ClickAndVerifyAsync(about.FindControl<Button>("DonationLink")!, capture, 1,
-                "https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ");
+                "https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN");
             await ClickAndVerifyAsync(about.FindControl<Button>("ContributeLink")!, capture, 2,
                 "https://github.com/grassmann-it/MeowChan/pulls");
             await ClickAndVerifyAsync(about.FindControl<Button>("ReportIssueLink")!, capture, 3,

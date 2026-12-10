@@ -91,7 +91,7 @@
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="SupportTitle" Classes="section-title"/>
                                 <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
-                                        Tag="https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ" Click="OnLinkClick"/>
+                                        Tag="https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN" Click="OnLinkClick"/>
                             </StackPanel>
                         </Border>
                         <Border x:Name="CommunitySection" Classes="dialog-section-card">
