@@ -1,3 +1,4 @@
+using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using System;
 using System.Collections.Generic;
@@ -198,7 +199,7 @@ internal sealed partial class DesktopSessionHost
     // Non-async entry makes the cut synchronous before the Registry can start its drain.
     private Task CutAndDrainFinalWrites()
     {
-        Task uses; Task[] loops; FinalWriteFlushRegistration[] markers;
+        Task uses; Task[] loops; FinalWriteFlushRegistration[] markers; int watermarkEntries;
         lock (_lifecycle)
         lock (_finalWrites)
         {
@@ -211,6 +212,7 @@ internal sealed partial class DesktopSessionHost
                 FreezeWaitingFinalWrites();
             }
             var watermark = SnapshotFinalWriteWatermark();
+            watermarkEntries = watermark.Entries.Length;
             markers = _cutFlushRegistrations;
             foreach (var marker in markers) marker.Watermark ??= watermark;
             _cutFinalWriteEpoch = _finalWriteEpoch;
@@ -218,10 +220,64 @@ internal sealed partial class DesktopSessionHost
             uses = _finalWriteEpoch?.Close() ?? Task.CompletedTask;
             loops = _finalWriteLoops.Values.ToArray();
         }
+        PerformanceDiagnostics.Record("host.final-writes.cut", markers.Length > 0 ? "marked" : "unmarked",
+            epoch: _epoch, revision: markers.Length, value: watermarkEntries);
         foreach (var marker in markers) ObserveCommandFinalWriteFence(marker);
         // Save faults are in the immutable watermark, not evidence of a live owner.
         // Loop/use lifetime, unlike a Save task, must actually end before release.
         return Task.WhenAll(loops.Append(uses));
+    }
+
+    internal string DescribeFinalWriteFlushState()
+    {
+        int acceptedCommands, acceptedControls;
+        bool admissionClosed, flushCommandsClosed;
+        (FinalWriteFlushRegistration? Registration, bool CommandEnded, bool SegmentsEnded)[] flushes;
+        // Never nest _admission with product locks: snapshot admission slots first, then read watermarks under _finalWrites.
+        lock (_admission)
+        {
+            acceptedCommands = _acceptedCommands.Count;
+            acceptedControls = _acceptedControls.Count;
+            admissionClosed = _admissionClosed;
+            flushCommandsClosed = _finalWriteFlushCommandsClosed;
+            flushes = new (FinalWriteFlushRegistration?, bool, bool)[_acceptedFinalWriteFlushes.Length];
+            for (int index = 0; index < flushes.Length; index++)
+            {
+                FinalWriteFlushRegistration? registration = _acceptedFinalWriteFlushes[index];
+                flushes[index] = (registration, registration?.CommandEnded ?? false, registration?.SegmentsEnded ?? false);
+            }
+        }
+        string familyState;
+        int active, pending, failed, frozen, parked, loops;
+        bool hasEpoch;
+        string[] slotStates = new string[flushes.Length];
+        lock (_finalWrites)
+        {
+            familyState = _finalWriteFamilyState.ToString();
+            active = _activeFinalWrites.Count;
+            pending = _pendingFinalWrites.Count;
+            failed = _failedFinalWrites.Count;
+            frozen = _frozenFinalWrites.Values.Sum(a => a.Count(b => b != null));
+            parked = _parkedFinalWrites.Count;
+            loops = _finalWriteLoops.Count;
+            hasEpoch = _finalWriteEpoch != null;
+            for (int index = 0; index < flushes.Length; index++)
+            {
+                FinalWriteFlushRegistration? registration = flushes[index].Registration;
+                if (registration == null) { slotStates[index] = index + ":empty"; continue; }
+                FinalWriteWatermark? watermark = registration.Watermark;
+                string watermarkText = watermark == null
+                    ? "unbound"
+                    : watermark.Entries.Length + "(done=" + watermark.Entries.Count(entry => entry.Task.IsCompleted) + ")";
+                slotStates[index] = index + ":wm=" + watermarkText
+                    + ",cmdEnded=" + flushes[index].CommandEnded
+                    + ",segEnded=" + flushes[index].SegmentsEnded;
+            }
+        }
+        return $"state={State}, phase={_profileLease.Admission.Phase}, family={familyState}, epoch={hasEpoch}, "
+            + $"cmds={acceptedCommands}, ctrls={acceptedControls}, admClosed={admissionClosed}, flushClosed={flushCommandsClosed}, "
+            + $"fw(active={active}, pending={pending}, failed={failed}, frozen={frozen}, parked={parked}, loops={loops}), "
+            + $"slots=[{string.Join("; ", slotStates)}]";
     }
 
     private void FailFinalWriteTransition(Exception error)

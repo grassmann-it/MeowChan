@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using MeowChan.Desktop;
 using MeowChan.Downloader;
@@ -36,6 +37,16 @@ public sealed class MediaVerificationSettingsTests
         Assert.Equal("{}", File.ReadAllText(settings));
     }
 
+    private static async Task<TimeSpan> WaitPhaseAsync(Task task, TimeSpan timeout, string phase, Func<string> describe)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        try { await task.WaitAsync(timeout); return sw.Elapsed; }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"Timed out after {sw.Elapsed.TotalMilliseconds:F0} ms (budget {timeout.TotalSeconds:F0} s) in {phase}: {describe()}", error);
+        }
+    }
+
     [Fact]
     public async Task HostRestoresOptOutAtStartupAndAppliesBothChoicesWithoutRestart()
     {
@@ -50,13 +61,20 @@ public sealed class MediaVerificationSettingsTests
         FieldInfo field = typeof(DesktopSessionHost).GetField("_downloadQueue", BindingFlags.Instance | BindingFlags.NonPublic)!;
         DownloadQueue queue = Assert.IsType<DownloadQueue>(field.GetValue(host));
         Assert.False(queue.CheckInactiveMediaOnlyOnChange);
-        await host.StartAsync().WaitAsync(timeout);
+        TimeSpan startElapsed = default, applyTrueElapsed = default, applyFalseElapsed = default;
+        string Describe() =>
+            $"phases(start={startElapsed.TotalMilliseconds:F0}ms, applyTrue={applyTrueElapsed.TotalMilliseconds:F0}ms, applyFalse={applyFalseElapsed.TotalMilliseconds:F0}ms), "
+            + host.DescribeFinalWriteFlushState();
+
+        startElapsed = await WaitPhaseAsync(host.StartAsync(), timeout, "start", Describe);
 
         foreach (bool enabled in new[] { true, false })
         {
             Config draft = host.Config.Clone();
             draft.CheckInactiveMediaOnlyOnChange = enabled;
-            await host.ApplySettingsAsync(draft).WaitAsync(timeout);
+            TimeSpan elapsed = await WaitPhaseAsync(host.ApplySettingsAsync(draft), timeout,
+                enabled ? "apply-settings(true)" : "apply-settings(false)", Describe);
+            if (enabled) applyTrueElapsed = elapsed; else applyFalseElapsed = elapsed;
             Assert.Equal(enabled, queue.CheckInactiveMediaOnlyOnChange);
             Assert.Equal(enabled, host.Config.CheckInactiveMediaOnlyOnChange);
             Assert.Equal(enabled, Config.LoadConfig(profile.Path).CheckInactiveMediaOnlyOnChange);

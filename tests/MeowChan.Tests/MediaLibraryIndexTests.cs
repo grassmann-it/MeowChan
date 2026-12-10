@@ -349,6 +349,7 @@ public sealed class MediaLibraryIndexTests
     {
         using TempDirectory temp = new();
         const int threads = 200, perThread = 50;
+        Stopwatch seedWatch = Stopwatch.StartNew();
         using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
         await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
             for (int index = 0; index < threads; index++)
@@ -364,18 +365,51 @@ public sealed class MediaLibraryIndexTests
                 await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://offline.invalid/" + id.Thread, "t" + index,
                     ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, posts));
             }
+        TimeSpan seedIo = seedWatch.Elapsed;
 
-        Stopwatch watch = Stopwatch.StartNew();
-        MediaLibrarySnapshot built = await BuildAsync(temp.Path);
-        TimeSpan cold = watch.Elapsed;
+        async Task<(MediaLibrarySnapshot Snapshot, TimeSpan Total, TimeSpan ArchiveOpenIo, TimeSpan ManifestIo, int ManifestOpens)> MeasureBuildAsync(
+            MediaLibrarySnapshot? previous = null, List<MediaLibraryProgress>? progress = null)
+        {
+            long archiveOpenTicks = 0, manifestIoTicks = 0;
+            int manifestOpens = 0;
+            Stopwatch watch = Stopwatch.StartNew();
+            MediaLibrarySnapshot snapshot = await MediaLibraryIndexBuilder.BuildAsync(
+                async token =>
+                {
+                    long started = Stopwatch.GetTimestamp();
+                    try { return await ArchiveReader.OpenAsync(temp.Path, token); }
+                    finally { Interlocked.Add(ref archiveOpenTicks, Stopwatch.GetTimestamp() - started); }
+                },
+                async (directory, token) =>
+                {
+                    Interlocked.Increment(ref manifestOpens);
+                    long started = Stopwatch.GetTimestamp();
+                    try { return await MediaAssetReader.OpenAsync(directory, token); }
+                    finally { Interlocked.Add(ref manifestIoTicks, Stopwatch.GetTimestamp() - started); }
+                },
+                previous,
+                progress == null ? null : new SyncProgress(progress));
+            TimeSpan total = watch.Elapsed;
+            return (snapshot, total, Stopwatch.GetElapsedTime(0, archiveOpenTicks), Stopwatch.GetElapsedTime(0, manifestIoTicks), manifestOpens);
+        }
+
+        (MediaLibrarySnapshot built, TimeSpan cold, TimeSpan coldArchiveOpenIo, TimeSpan coldManifestIo, int coldManifestOpens) = await MeasureBuildAsync();
+        double coldBuildRemainderMs = Math.Max(0, cold.TotalMilliseconds - coldArchiveOpenIo.TotalMilliseconds - coldManifestIo.TotalMilliseconds);
         Assert.Equal(threads * perThread, built.Entries.Count);
         Assert.Equal(threads * perThread / 2, built.Entries.Count(entry => entry.Presence == MediaLibraryPresence.Present));
-        Assert.True(cold < TimeSpan.FromSeconds(60), "Cold build took " + cold);
+        Assert.True(cold < TimeSpan.FromSeconds(60),
+            $"Cold build took {cold} (seedIo {seedIo.TotalMilliseconds:F0} ms, archiveOpenIo {coldArchiveOpenIo.TotalMilliseconds:F0} ms, "
+            + $"manifestIo {coldManifestIo.TotalMilliseconds:F0} ms [{coldManifestOpens} opens], buildAndArchiveRead {coldBuildRemainderMs:F0} ms, entries {built.Entries.Count})");
 
         List<MediaLibraryProgress> progress = new();
-        MediaLibrarySnapshot warm = await BuildAsync(temp.Path, built, progress);
+        (MediaLibrarySnapshot warm, TimeSpan warmTotal, TimeSpan warmArchiveOpenIo, TimeSpan warmManifestIo, int warmManifestOpens) =
+            await MeasureBuildAsync(built, progress);
         Assert.Equal(threads, progress.Last().Reused);
         Assert.Equal(built.Entries.Count, warm.Entries.Count);
+        Console.WriteLine(
+            $"MediaLibraryIndexBench: seedIo {seedIo.TotalMilliseconds:F0} ms, "
+            + $"cold {cold.TotalMilliseconds:F0} ms (archiveOpenIo {coldArchiveOpenIo.TotalMilliseconds:F0} ms, manifestIo {coldManifestIo.TotalMilliseconds:F0} ms [{coldManifestOpens}], buildAndArchiveRead {coldBuildRemainderMs:F0} ms), "
+            + $"warmReuse {warmTotal.TotalMilliseconds:F0} ms (archiveOpenIo {warmArchiveOpenIo.TotalMilliseconds:F0} ms, manifestIo {warmManifestIo.TotalMilliseconds:F0} ms [{warmManifestOpens}], reused {progress.Last().Reused}/{threads})");
         // Reuse is proved by the progress counter above (every thread reused, none read again); comparing two wall-clock
         // samples of the same build says nothing more and flips on a loaded machine.
     }

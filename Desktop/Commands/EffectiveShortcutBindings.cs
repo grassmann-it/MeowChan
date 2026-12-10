@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -737,83 +738,145 @@ public sealed class EffectiveShortcutBindings
         // A default is per command, not per context. When the saved binding collides in only some of the command's contexts (a saved archive command on F
         // against favorites.toggle, which also runs in the gallery), the default stays active in the others and records where it gives way.
         var contextYields = new Dictionary<string, List<ContextYield>>(StringComparer.Ordinal);
+        HashSet<string> allOverrides = section.Overrides.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
         HashSet<string> overrides = section.IsEditable
-            ? section.Overrides.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal)
+            ? allOverrides
             : new(StringComparer.Ordinal);
         // The standard Delete key belongs to local files in Media. A user who explicitly assigned a
         // queue shortcut keeps that assignment, with ordinary precedence over the new trash default.
-        if (!section.IsEditable || !section.HasOverride("tagging.remove"))
+        if (!section.IsEditable || !allOverrides.Contains("tagging.remove"))
             contextYields["tagging.remove"] = values["tagging.remove"].Select(gesture => new ContextYield(gesture, ["media"])).ToList();
-        if (section.IsEditable)
-        foreach (string id in DefaultChangedInRevision.Keys)
+        if (section.IsEditable && overrides.Count > 0)
         {
-            if (section.HasOverride(id) || !values.ContainsKey(id) || !YieldsOn(id, os)) continue;
-            var retained = new List<ShortcutGesture>();
-            foreach (ShortcutGesture gesture in values[id])
+            var overriddenOwners = new List<(string Id, IReadOnlyList<string> Conflict, IReadOnlyList<string> Execution, IReadOnlyList<ShortcutGesture> Gestures, KeyGesture[] Resolved)>();
+            foreach (CommandDefinition c in CommandCatalog.All)
             {
-                IReadOnlyList<string> own = ContextsOf(id, gesture);
-                string[] owners = CommandCatalog.All.Where(c => c.IsImplemented && c.Id != id
-                    && overrides.Contains(c.Id)
-                    && (ContextsOverlap(own, ConflictContexts(c.Id)) || SharesTagPicture(id, c.Id, gesture, os))
-                    && values[c.Id].Any(g => Equivalent(gesture, g, os))).Select(c => c.Id).ToArray();
-                if (owners.Length == 0) { retained.Add(gesture); continue; }
-                // Where the saved binding works: all execution contexts of its command, also those where a video key gives way to its page's commands
-                // (ConflictContexts), because a default that kept the key there would take it from the saved binding.
-                string[] yielded = own.Where(context => owners.Any(owner => ContextsOverlap(new[] { context }, ExecutionContexts(owner))
-                    || context == TagKeyScope.WalkContext && SharesTagPicture(id, owner, gesture, os))).ToArray();
-                if (yielded.Length < own.Count)
-                {
-                    retained.Add(gesture);
-                    if (!contextYields.TryGetValue(id, out var list)) contextYields[id] = list = new();
-                    list.Add(new(gesture, Array.AsReadOnly(yielded)));
-                }
-                issues.Add(ShortcutIssue.FromReason(id,
-                    new("defaultYields", "New default yields to your saved binding / Neuer Standard lässt deine gespeicherte Belegung unverändert"),
-                    owners[0], blocksSave: false));
+                if (!c.IsImplemented || !overrides.Contains(c.Id)) continue;
+                IReadOnlyList<ShortcutGesture> ownerGestures = values[c.Id];
+                if (ownerGestures.Count == 0) continue;
+                KeyGesture[] ownerResolved = new KeyGesture[ownerGestures.Count];
+                for (int i = 0; i < ownerGestures.Count; i++) ownerResolved[i] = ownerGestures[i].Resolve(os);
+                overriddenOwners.Add((c.Id, ConflictContexts(c.Id), ExecutionContexts(c.Id), ownerGestures, ownerResolved));
             }
-            values[id] = retained.AsReadOnly();
+            if (overriddenOwners.Count > 0)
+            foreach (string id in DefaultChangedInRevision.Keys)
+            {
+                if (allOverrides.Contains(id) || !values.ContainsKey(id) || !YieldsOn(id, os)) continue;
+                var retained = new List<ShortcutGesture>();
+                foreach (ShortcutGesture gesture in values[id])
+                {
+                    KeyGesture resolvedGesture = gesture.Resolve(os);
+                    IReadOnlyList<string>? own = null;
+                    List<(string Id, IReadOnlyList<string> Execution)>? owners = null;
+                    foreach (var owner in overriddenOwners)
+                    {
+                        if (owner.Id == id) continue;
+                        bool equivalent = false;
+                        for (int i = 0; i < owner.Gestures.Count; i++)
+                            if (EquivalentResolved(gesture, resolvedGesture, owner.Gestures[i], owner.Resolved[i])) { equivalent = true; break; }
+                        if (!equivalent) continue;
+                        own ??= ContextsOf(id, gesture);
+                        if (ContextsOverlap(own, owner.Conflict) || SharesTagPictureResolved(id, owner.Id, resolvedGesture))
+                            (owners ??= new()).Add((owner.Id, owner.Execution));
+                    }
+                    if (owners == null) { retained.Add(gesture); continue; }
+                    // Where the saved binding works: all execution contexts of its command, also those where a video key gives way to its page's commands
+                    // (ConflictContexts), because a default that kept the key there would take it from the saved binding.
+                    List<string> yielded = new(own!.Count);
+                    for (int i = 0; i < own.Count; i++)
+                    {
+                        string context = own[i];
+                        bool taken = false;
+                        for (int j = 0; j < owners.Count; j++)
+                        {
+                            var owner = owners[j];
+                            if (SingleContextOverlaps(context, owner.Execution)
+                                || context == TagKeyScope.WalkContext && SharesTagPictureResolved(id, owner.Id, resolvedGesture))
+                            { taken = true; break; }
+                        }
+                        if (taken) yielded.Add(context);
+                    }
+                    if (yielded.Count < own.Count)
+                    {
+                        retained.Add(gesture);
+                        if (!contextYields.TryGetValue(id, out var list)) contextYields[id] = list = new();
+                        list.Add(new(gesture, Array.AsReadOnly(yielded.ToArray())));
+                    }
+                    issues.Add(ShortcutIssue.FromReason(id,
+                        new("defaultYields", "New default yields to your saved binding / Neuer Standard lässt deine gespeicherte Belegung unverändert"),
+                        owners[0].Id, blocksSave: false));
+                }
+                values[id] = retained.AsReadOnly();
+            }
         }
         foreach (string id in values.Keys.ToArray()) values[id] = Array.AsReadOnly(values[id].Select(g => new ShortcutGesture(g.Key, Array.AsReadOnly(g.Modifiers.ToArray()), g.Symbol)).ToArray());
         var requested = new Dictionary<string, IReadOnlyList<ShortcutGesture>>(values, StringComparer.Ordinal);
         foreach (var command in CommandCatalog.All.Where(command => !command.IsImplemented))
         {
             // A command that only waits for its handler keeps its default silently; a saved binding of the user is still reported.
-            if (values[command.Id].Count > 0 && !(command.IsAwaitingHandler && !section.HasOverride(command.Id)))
+            if (values[command.Id].Count > 0 && !(command.IsAwaitingHandler && !allOverrides.Contains(command.Id)))
                 issues.Add(ShortcutIssue.FromReason(command.Id, new("notImplemented", "Action not implemented; binding retained but inactive / Aktion nicht implementiert; Belegung erhalten, aber inaktiv"), blocksSave: false));
             values[command.Id] = Array.Empty<ShortcutGesture>();
         }
         var rejected = new Dictionary<string, HashSet<ShortcutGesture>>(StringComparer.Ordinal);
-        var ids = values.Keys.ToArray();
-        for (int a = 0; a < ids.Length; a++) for (int b = a + 1; b < ids.Length; b++)
+        var active = new List<(string Id, IReadOnlyList<ShortcutGesture> Gestures, KeyGesture[] Resolved, IReadOnlyList<string> Conflict, bool HasOverride, bool IsTagPicture)>(values.Count);
+        foreach (var pair in values)
         {
-            // A saved binding and a generated default are not two user edits. Changed defaults
-            // have already yielded where their runtime contexts overlap; in disjoint contexts the
-            // default remains useful and must not turn the profile into a blocking conflict. The
-            // editor-only semantic conflict rule is for two explicit saved bindings only (including
-            // separate modal surfaces, where runtime context overlap is intentionally not required).
-            bool bothExplicit = section.HasOverride(ids[a]) && section.HasOverride(ids[b]);
-            bool editorConflict = bothExplicit && ShortcutMeaning.Compete(ids[a], ids[b]);
-            bool tagPicturePair = ids[a] is QuickTagCommands.FocusField or TagKeyScope.Skip
-                || ids[b] is QuickTagCommands.FocusField or TagKeyScope.Skip;
-            if (!ContextsOverlap(ids[a], ids[b]) && !editorConflict && !tagPicturePair) continue;
-            foreach (var first in values[ids[a]]) foreach (var second in values[ids[b]])
-                if (Equivalent(first, second, os) && !SharesFocusedOpen(ids[a], ids[b], first, os))
+            if (pair.Value.Count == 0) continue;
+            KeyGesture[] resolved = new KeyGesture[pair.Value.Count];
+            for (int i = 0; i < pair.Value.Count; i++) resolved[i] = pair.Value[i].Resolve(os);
+            active.Add((pair.Key, pair.Value, resolved, ConflictContexts(pair.Key), allOverrides.Contains(pair.Key),
+                pair.Key is QuickTagCommands.FocusField or TagKeyScope.Skip));
+        }
+        for (int a = 0; a < active.Count; a++)
+        {
+            var left = active[a];
+            for (int b = a + 1; b < active.Count; b++)
+            {
+                var right = active[b];
+                bool pairChecked = false, pairEligible = false, editorConflict = false, tagPicturePair = false;
+                for (int i = 0; i < left.Gestures.Count; i++)
                 {
-                    IReadOnlyList<string> firstContexts = ContextsOf(ids[a], first), secondContexts = ContextsOf(ids[b], second);
-                    bool runtimeConflict = ContextsOverlap(firstContexts, secondContexts) || tagPicturePair
-                        && (firstContexts.Contains(TagKeyScope.WalkContext) && secondContexts.Contains("gallery")
-                                && SharesTagPicture(ids[a], ids[b], first, os)
-                            || secondContexts.Contains(TagKeyScope.WalkContext) && firstContexts.Contains("gallery")
-                                && SharesTagPicture(ids[b], ids[a], second, os));
-                    if (!runtimeConflict && !editorConflict) continue;
-                    issues.Add(ShortcutIssue.FromReason(ids[a], new("conflictingActions", "Conflicting actions / Kollidierende Aktionen"), ids[b]));
-                    // Keep legacy runtime fallback/migration behavior. Save must nevertheless explain
-                    // shadowing and unrelated meanings, including on disjoint execution surfaces.
-                    if (!runtimeConflict) continue;
-                    if (!rejected.ContainsKey(ids[a])) rejected[ids[a]] = new();
-                    if (!rejected.ContainsKey(ids[b])) rejected[ids[b]] = new();
-                    rejected[ids[a]].Add(first); rejected[ids[b]].Add(second);
+                    ShortcutGesture first = left.Gestures[i];
+                    KeyGesture firstResolved = left.Resolved[i];
+                    for (int j = 0; j < right.Gestures.Count; j++)
+                    {
+                        ShortcutGesture second = right.Gestures[j];
+                        KeyGesture secondResolved = right.Resolved[j];
+                        if (!EquivalentResolved(first, firstResolved, second, secondResolved)) continue;
+                        if (!pairChecked)
+                        {
+                            pairChecked = true;
+                            // A saved binding and a generated default are not two user edits. Changed defaults
+                            // have already yielded where their runtime contexts overlap; in disjoint contexts the
+                            // default remains useful and must not turn the profile into a blocking conflict. The
+                            // editor-only semantic conflict rule is for two explicit saved bindings only (including
+                            // separate modal surfaces, where runtime context overlap is intentionally not required).
+                            bool bothExplicit = left.HasOverride && right.HasOverride;
+                            editorConflict = bothExplicit && ShortcutMeaning.Compete(left.Id, right.Id);
+                            tagPicturePair = left.IsTagPicture || right.IsTagPicture;
+                            pairEligible = ContextsOverlap(left.Conflict, right.Conflict) || editorConflict || tagPicturePair;
+                            if (!pairEligible) goto NextPair;
+                        }
+                        if (SharesFocusedOpenResolved(left.Id, right.Id, firstResolved)) continue;
+                        IReadOnlyList<string> firstContexts = ContextsOf(left.Id, first), secondContexts = ContextsOf(right.Id, second);
+                        bool runtimeConflict = ContextsOverlap(firstContexts, secondContexts) || tagPicturePair
+                            && (firstContexts.Contains(TagKeyScope.WalkContext) && secondContexts.Contains("gallery")
+                                    && SharesTagPictureResolved(left.Id, right.Id, firstResolved)
+                                || secondContexts.Contains(TagKeyScope.WalkContext) && firstContexts.Contains("gallery")
+                                    && SharesTagPictureResolved(right.Id, left.Id, secondResolved));
+                        if (!runtimeConflict && !editorConflict) continue;
+                        issues.Add(ShortcutIssue.FromReason(left.Id, new("conflictingActions", "Conflicting actions / Kollidierende Aktionen"), right.Id));
+                        // Keep legacy runtime fallback/migration behavior. Save must nevertheless explain
+                        // shadowing and unrelated meanings, including on disjoint execution surfaces.
+                        if (!runtimeConflict) continue;
+                        if (!rejected.ContainsKey(left.Id)) rejected[left.Id] = new();
+                        if (!rejected.ContainsKey(right.Id)) rejected[right.Id] = new();
+                        rejected[left.Id].Add(first); rejected[right.Id].Add(second);
+                    }
                 }
+                NextPair:;
+            }
         }
         foreach (var pair in rejected) values[pair.Key] = Array.AsReadOnly(values[pair.Key].Where(g => !pair.Value.Contains(g)).ToArray());
         return new(os, values, issues, requested, singleKeys, contextYields, overrides);
@@ -829,26 +892,60 @@ public sealed class EffectiveShortcutBindings
     }
     // The new picture defaults also give way to existing gallery commands that run while tagging.
     // The filmstrip owns gallery.open at its own focus target, and the walk's legacy S/Backspace precedence stays intact.
-    private static bool SharesTagPicture(string id, string owner, ShortcutGesture gesture, ShortcutPlatform platform) =>
+    private static bool SharesTagPictureResolved(string id, string owner, KeyGesture resolved) =>
         (id == QuickTagCommands.FocusField || id == TagKeyScope.Skip
-            && gesture.Resolve(platform) is { Key: Key.Enter, KeyModifiers: KeyModifiers.Alt })
+            && resolved is { Key: Key.Enter, KeyModifiers: KeyModifiers.Alt })
         && TagKeyScope.UsesGalleryPicture(owner);
 
     // Enter means open/activate the focused object in all three cases. These are not
     // unrelated meanings excused by scopes: the focused medium routes before the
     // containing post/thread. Other gestures still undergo ordinary conflict checking.
-    private static bool SharesFocusedOpen(string first, string second, ShortcutGesture gesture, ShortcutPlatform platform)
-        => gesture.Resolve(platform) is { Key: Key.Enter, KeyModifiers: KeyModifiers.None }
+    private static bool SharesFocusedOpenResolved(string first, string second, KeyGesture resolved)
+        => resolved is { Key: Key.Enter, KeyModifiers: KeyModifiers.None }
             && (first == "gallery.open" && second is "thread.read" or "reader.media.activate"
                 || second == "gallery.open" && first is "thread.read" or "reader.media.activate");
 
+    private static bool EquivalentResolved(ShortcutGesture a, KeyGesture x, ShortcutGesture b, KeyGesture y) =>
+        x.KeyModifiers == y.KeyModifiers && (x.Key == y.Key || a.Symbol != null && a.Symbol == b.Symbol);
+
     public static bool Equivalent(ShortcutGesture a, ShortcutGesture b, ShortcutPlatform platform)
-    { var x = a.Resolve(platform); var y = b.Resolve(platform); return x.KeyModifiers == y.KeyModifiers && (x.Key == y.Key || a.Symbol != null && a.Symbol == b.Symbol); }
+        => EquivalentResolved(a, a.Resolve(platform), b, b.Resolve(platform));
     public static bool ContextsOverlap(string first, string second) => ContextsOverlap(ConflictContexts(first), ConflictContexts(second));
+    private static bool SingleContextOverlaps(string single, IReadOnlyList<string> other)
+    {
+        bool singleShell = single == "shell";
+        bool singleModal = single.StartsWith("dialog:", StringComparison.Ordinal);
+        bool otherShell = false, otherOnlyModal = true;
+        for (int i = 0; i < other.Count; i++)
+        {
+            string context = other[i];
+            if (string.Equals(single, context, StringComparison.Ordinal)) return true;
+            if (context == "shell") otherShell = true;
+            if (!context.StartsWith("dialog:", StringComparison.Ordinal)) otherOnlyModal = false;
+        }
+        return singleShell && !otherOnlyModal || otherShell && !singleModal;
+    }
     private static bool ContextsOverlap(IReadOnlyList<string> a, IReadOnlyList<string> b)
     {
-        static bool OnlyModal(IReadOnlyList<string> contexts) => contexts.All(c => c.StartsWith("dialog:", StringComparison.Ordinal));
-        return a.Contains("shell") && !OnlyModal(b) || b.Contains("shell") && !OnlyModal(a) || a.Intersect(b).Any();
+        bool aShell = false, aOnlyModal = true;
+        for (int i = 0; i < a.Count; i++)
+        {
+            string context = a[i];
+            if (context == "shell") aShell = true;
+            if (!context.StartsWith("dialog:", StringComparison.Ordinal)) aOnlyModal = false;
+        }
+        bool bShell = false, bOnlyModal = true;
+        for (int i = 0; i < b.Count; i++)
+        {
+            string context = b[i];
+            if (context == "shell") bShell = true;
+            if (!context.StartsWith("dialog:", StringComparison.Ordinal)) bOnlyModal = false;
+        }
+        if (aShell && !bOnlyModal || bShell && !aOnlyModal) return true;
+        for (int i = 0; i < a.Count; i++)
+            for (int j = 0; j < b.Count; j++)
+                if (string.Equals(a[i], b[j], StringComparison.Ordinal)) return true;
+        return false;
     }
     /// <summary>The presentation context of the video keys that the Media page routes to its media panel (CommandDefinition.Contexts).</summary>
     public const string MediaPanelVideoKeys = "media-video-keys";
@@ -856,67 +953,79 @@ public sealed class EffectiveShortcutBindings
     /// <summary>The presentation context of the video keys that the reader routes to the selected post's video or its media sidebar (CommandDefinition.Contexts).</summary>
     public const string ReaderPostVideoKeys = "reader-video-keys";
 
+    private static readonly Lazy<FrozenDictionary<string, IReadOnlyList<string>>> CachedExecutionContexts = new(() =>
+        CommandCatalog.All.ToFrozenDictionary(c => c.Id, c => ComputeExecutionContexts(c.Id), StringComparer.Ordinal));
+
+    private static readonly Lazy<FrozenDictionary<string, IReadOnlyList<string>>> CachedConflictContexts = new(() =>
+        CommandCatalog.All.ToFrozenDictionary(c => c.Id, c => ComputeConflictContexts(c.Id), StringComparer.Ordinal));
+
     /// <summary>
     /// The contexts in which a gesture of <paramref name="id"/> competes with other commands: its <see cref="ExecutionContexts"/>, except the Media page for
     /// the video keys of its media panel and the reader for the video keys of its selected post. Both pages route those keys only after their own commands
     /// (MediaPanelKeys.Route, ReaderVideoKeys.ClassifyUnclaimed), so there a Media or reader command on the same gesture simply wins: it neither conflicts
     /// with the video key nor makes it yield, which would silence it in the gallery (and on the other page) as well (the defaults are per command, not per context).
     /// </summary>
-    public static IReadOnlyList<string> ConflictContexts(string id)
+    public static IReadOnlyList<string> ConflictContexts(string id) =>
+        CachedConflictContexts.Value.TryGetValue(id, out var cached) ? cached : ComputeConflictContexts(id);
+
+    private static IReadOnlyList<string> ComputeConflictContexts(string id)
     {
         IReadOnlyList<string> contexts = ExecutionContexts(id);
         IReadOnlyList<string> marks = CommandCatalog.Get(id).Contexts;
         bool media = marks.Contains(MediaPanelVideoKeys, StringComparer.Ordinal), reader = marks.Contains(ReaderPostVideoKeys, StringComparer.Ordinal);
         return media || reader
-            ? contexts.Where(context => !(media && context == "media" || reader && context == "reader")).ToArray() : contexts;
+            ? Array.AsReadOnly(contexts.Where(context => !(media && context == "media" || reader && context == "reader")).ToArray()) : contexts;
     }
 
-    public static IReadOnlyList<string> ExecutionContexts(string id)
+    public static IReadOnlyList<string> ExecutionContexts(string id) =>
+        CachedExecutionContexts.Value.TryGetValue(id, out var cached) ? cached : ComputeExecutionContexts(id);
+
+    private static IReadOnlyList<string> ComputeExecutionContexts(string id)
     {
         var c = CommandCatalog.Get(id);
         if (c.ActiveContexts != null) return c.ActiveContexts;
         // Execution surfaces, not presentation labels or scope bits. A command may
         // be available in both its owning page and a separate modal window.
-        if (id.StartsWith("sections.", StringComparison.Ordinal)) return new[] { "settings", "plugins" };
-        if (id == "reader.skip-unavailable-group-member") return new[] { "reader" };
-        if (id == "reader-groups.open-manager") return new[] { "shell" };
-        if (id == "archive.saved-searches.save-current") return new[] { "archive", "dialog:saved-searches" };
-        if (id.StartsWith("rules.template-", StringComparison.Ordinal)) return new[] { "rules" };
+        if (id.StartsWith("sections.", StringComparison.Ordinal)) return Array.AsReadOnly(new[] { "settings", "plugins" });
+        if (id == "reader.skip-unavailable-group-member") return Array.AsReadOnly(new[] { "reader" });
+        if (id == "reader-groups.open-manager") return Array.AsReadOnly(new[] { "shell" });
+        if (id == "archive.saved-searches.save-current") return Array.AsReadOnly(new[] { "archive", "dialog:saved-searches" });
+        if (id.StartsWith("rules.template-", StringComparison.Ordinal)) return Array.AsReadOnly(new[] { "rules" });
         // The Booru toolbar shares navigation and export in both galleries. The separate viewer also exposes image transforms.
         if (id is "gallery.close" or "gallery.previous" or "gallery.next" or "gallery.first" or "gallery.last")
-            return new[] { "gallery", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer };
-        if (id == "media.export-original") return new[] { "gallery", "media", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer };
+            return Array.AsReadOnly(new[] { "gallery", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer });
+        if (id == "media.export-original") return Array.AsReadOnly(new[] { "gallery", "media", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer });
         if (id is "gallery.fit" or "gallery.fit-width" or "gallery.fit-height" or "gallery.actual-size"
             or "gallery.zoom-in" or "gallery.zoom-out" or "gallery.rotate" or "gallery.flip-horizontal")
-            return new[] { "gallery", CommandCatalog.BooruViewer };
-        if (id == "media.rating.remove-selected") return new[] { "dialog:media-ratings-manager" };
-        if (id == "media.rating.cleanup-retry") return new[] { "dialog:archive-deletion" };
+            return Array.AsReadOnly(new[] { "gallery", CommandCatalog.BooruViewer });
+        if (id == "media.rating.remove-selected") return Array.AsReadOnly(new[] { "dialog:media-ratings-manager" });
+        if (id == "media.rating.cleanup-retry") return Array.AsReadOnly(new[] { "dialog:archive-deletion" });
         // R also runs on the tagging page's list (audit 16.11.2026): "Rate and tag…" on the queue's entries.
-        if (id == "media.rating.edit") return new[] { "media", "reader", "gallery", "tagging" };
+        if (id == "media.rating.edit") return Array.AsReadOnly(new[] { "media", "reader", "gallery", "tagging" });
         // Ctrl+O is one gesture with two readings: the folder of the selected thread (archive, downloads) and, in the media
         // page and the gallery, the folder of the shown medium (media.show-in-folder). Neither claims the other's page.
-        if (id == "location.open-folder") return new[] { "archive", "dialog", "downloads" };
+        if (id == "location.open-folder") return Array.AsReadOnly(new[] { "archive", "dialog", "downloads" });
         // The colour labels (keys 6 to 9) run where the rating digits run, except in the reader (not wired there yet).
-        if (id.StartsWith("media.label.", StringComparison.Ordinal)) return new[] { "media", "gallery" };
+        if (id.StartsWith("media.label.", StringComparison.Ordinal)) return Array.AsReadOnly(new[] { "media", "gallery" });
         if (id == "media.rating.clear" || id.StartsWith("media.rating.set-", StringComparison.Ordinal))
-            return new[] { "media", "reader", "gallery", "tagging" };
-        if (id == "favorites.toggle") return new[] { "reader", "gallery", "media", "archive", "tagging" };
-        if (id.StartsWith("navigation.") || id is "session.pause" or "window.fullscreen" or "input.focus-url" or "viewer.shortcut-help" or "workspace.view-cycle") return new[] { "shell" };
+            return Array.AsReadOnly(new[] { "media", "reader", "gallery", "tagging" });
+        if (id == "favorites.toggle") return Array.AsReadOnly(new[] { "reader", "gallery", "media", "archive", "tagging" });
+        if (id.StartsWith("navigation.") || id is "session.pause" or "window.fullscreen" or "input.focus-url" or "viewer.shortcut-help" or "workspace.view-cycle") return Array.AsReadOnly(new[] { "shell" });
         // The large reader owns thread find; the archive search box is not reachable from it.
-        if (id is "reader.find" or "reader.find-next" or "reader.find-previous") return new[] { "large-reader" };
-        if (id == "input.focus-search") return new[] { "archive", "reader", "about" };
-        if (id == "thread.read") return new[] { "archive", "downloads" };
-        if (c.Contexts.Any(x => x.StartsWith("reader-groups"))) return new[] { "dialog:reader-groups" };
+        if (id is "reader.find" or "reader.find-next" or "reader.find-previous") return Array.AsReadOnly(new[] { "large-reader" });
+        if (id == "input.focus-search") return Array.AsReadOnly(new[] { "archive", "reader", "about" });
+        if (id == "thread.read") return Array.AsReadOnly(new[] { "archive", "downloads" });
+        if (c.Contexts.Any(x => x.StartsWith("reader-groups"))) return Array.AsReadOnly(new[] { "dialog:reader-groups" });
         if (c.Scope == CommandScope.Dialog)
         {
             string family = id.StartsWith("archive.saved-searches.", StringComparison.Ordinal) ? "saved-searches"
                 : id.StartsWith("post-bookmarks.", StringComparison.Ordinal) ? "post-bookmarks"
                 : id.Split('.')[0];
-            return new[] { "dialog:" + family };
+            return Array.AsReadOnly(new[] { "dialog:" + family });
         }
-        if (id.StartsWith("plugins.", StringComparison.Ordinal)) return new[] { "plugins" };
-        if (id.StartsWith("settings.", StringComparison.Ordinal)) return new[] { "settings" };
-        if (id.StartsWith("rules.", StringComparison.Ordinal) && id != "rules.edit-scope") return new[] { "rules" };
-        return c.Scope.ToString().Split(", ").Where(x => x != "Application" && x != "None").Select(x => x.ToLowerInvariant()).DefaultIfEmpty("shell").ToArray();
+        if (id.StartsWith("plugins.", StringComparison.Ordinal)) return Array.AsReadOnly(new[] { "plugins" });
+        if (id.StartsWith("settings.", StringComparison.Ordinal)) return Array.AsReadOnly(new[] { "settings" });
+        if (id.StartsWith("rules.", StringComparison.Ordinal) && id != "rules.edit-scope") return Array.AsReadOnly(new[] { "rules" });
+        return Array.AsReadOnly(c.Scope.ToString().Split(", ").Where(x => x != "Application" && x != "None").Select(x => x.ToLowerInvariant()).DefaultIfEmpty("shell").ToArray());
     }
 }

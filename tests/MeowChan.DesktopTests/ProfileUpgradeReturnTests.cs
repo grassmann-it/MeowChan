@@ -1738,17 +1738,22 @@ public sealed class BooruProfileFormatTests(ITestOutputHelper output)
         string tags = string.Join(',', Enumerable.Range(0, 46).Select(index =>
             $$"""{"name":"detailed_fixture_tag_{{index}}","category":"general"}"""));
         string post = $$""",{"sourceId":"e621","postId":"123","claim":{"fields":"tags","tags":[{{tags}}]},"findings":[]}""";
+        long seedStarted = Stopwatch.GetTimestamp();
         WriteSizedCatalog(path, 119 * MiB, start, post, "", end, ' ');
+        TimeSpan seedIo = Stopwatch.GetElapsedTime(seedStarted);
 
         long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
         long started = Stopwatch.GetTimestamp();
         var formats = ProfileManifest.Inspect(root.Path);
         TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+        long fileBytes = new FileInfo(path).Length;
 
-        output.WriteLine("119 MiB: {0:F1} ms, {1} bytes allocated", elapsed.TotalMilliseconds, allocated);
+        output.WriteLine("119 MiB: scan {0:F1} ms, seedIo {1:F1} ms, file {2} bytes, {3} bytes allocated",
+            elapsed.TotalMilliseconds, seedIo.TotalMilliseconds, fileBytes, allocated);
         Assert.Equal(2, formats[BooruCatalogStore.FileName].Version);
-        Assert.True(elapsed <= TimeSpan.FromSeconds(1.2), $"119 MiB scan took {elapsed.TotalMilliseconds:F1} ms.");
+        Assert.True(elapsed <= TimeSpan.FromSeconds(1.2),
+            $"119 MiB scan took {elapsed.TotalMilliseconds:F1} ms (seedIo {seedIo.TotalMilliseconds:F1} ms, file {fileBytes} bytes, allocated {allocated} bytes).");
         Assert.InRange(allocated, 0, 4 * MiB);
     }
 

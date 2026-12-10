@@ -38,9 +38,22 @@ internal sealed partial class DesktopSessionHost
     {
         // A synchronous onAccepted/dispatch failure may precede any binding. Do not
         // release a bound segment's slot merely because its command token ended.
-        lock (_finalWrites) registration.Watermark ??= new(Array.Empty<(long, Task)>());
+        int watermarkEntries;
+        lock (_finalWrites)
+        {
+            registration.Watermark ??= new(Array.Empty<(long, Task)>());
+            watermarkEntries = registration.Watermark.Entries.Length;
+        }
         ObserveCommandFinalWriteFence(registration);
-        lock (_admission) { registration.CommandEnded = true; ReleaseFinalWriteFlushSlotIfEnded(registration); }
+        bool segmentsEnded;
+        lock (_admission)
+        {
+            registration.CommandEnded = true;
+            segmentsEnded = registration.SegmentsEnded;
+            ReleaseFinalWriteFlushSlotIfEnded(registration);
+        }
+        PerformanceDiagnostics.Record("host.command.flush.return", segmentsEnded ? "released" : "draining",
+            epoch: _epoch, revision: registration.Slot, value: watermarkEntries);
     }
     private void CloseTransitionCommandIngress()
     {
@@ -111,6 +124,12 @@ internal sealed partial class DesktopSessionHost
             {
                 BeforeCommandFinalWriteBindForTests?.Invoke();
                 BindCommandFinalWriteFlush(finalWriteFlush);
+                if (PerformanceDiagnostics.AnyActive)
+                {
+                    int watermarkEntries;
+                    lock (_finalWrites) watermarkEntries = finalWriteFlush.Watermark?.Entries.Length ?? 0;
+                    PerformanceDiagnostics.Record("host.command.flush.watermark", action, request, target, epoch: _epoch, value: watermarkEntries);
+                }
                 AfterCommandFinalWriteBindForTests?.Invoke();
             }
             PerformanceDiagnostics.Record("host.command.admission", "accepted", request, target, epoch: _epoch);
