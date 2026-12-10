@@ -267,6 +267,23 @@ internal sealed partial class PluginSession
                 && (!activation.Enabled || activation.Active is not null && !IsBooruSiteOn(owner, binding.Source.SourceId));
     }
 
+    /// <summary>Audited presentation maturity for a Booru source; local in-memory lookup only, never starts a worker or network call.</summary>
+    internal SourceWordingMaturity GetBooruSourceMaturity(string? pluginId, SourceDescription? source)
+    {
+        if (source is null) return SourceWordingMaturity.Unclassified;
+        lock (_state)
+        {
+            if (!_disposed && pluginId is not null && _active.TryGetValue(pluginId, out PluginActivationSnapshot? activation)
+                && activation.Active is { } release
+                && release.Description.Sources.Any(description => ReferenceEquals(description, source))
+                && SourceWordingEvidence.DisplayClassifications(release.Description, release.ExecutionRevision)
+                    .FirstOrDefault(item => item.SourceId == source.SourceId) is { } classification)
+                return classification.Maturity;
+        }
+        return source.Maturity == SourceMaturity.Experimental
+            ? SourceWordingMaturity.Experimental : SourceWordingMaturity.Unclassified;
+    }
+
     private long? EnabledBooruRevision(string pluginId)
     {
         lock (_state)

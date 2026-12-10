@@ -28,9 +28,19 @@ internal sealed partial class BooruWorkbenchView
     internal void AttachSearchMemory(BooruSearchMemoryStore store)
     {
         _searchMemory = store;
+        InvalidateNewTabSearchMemory(refreshPinnedSources: true);
         _model.Search.RememberSearch = async (scope, query) =>
         {
-            try { await store.RememberAsync(scope, query).ConfigureAwait(false); }
+            try
+            {
+                await store.RememberAsync(scope, query).ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_closed) return;
+                    InvalidateNewTabSearchMemory();
+                    if (_newTabState.IsVisible) RefreshNewTabChips(_model.Search.View);
+                });
+            }
             catch (Exception error) when (BooruSearchMemoryStore.IsStoreError(error))
             {
                 Log.Warning("Could not remember a local Booru search");
@@ -114,7 +124,12 @@ internal sealed partial class BooruWorkbenchView
                 if (!_searchOverflow.IsEffectivelyVisible || !_searchOverflow.Focus()) FocusSearchInput();
             }
         }
-        finally { _searchMemoryDialog = null; }
+        finally
+        {
+            _searchMemoryDialog = null;
+            InvalidateNewTabSearchMemory(refreshPinnedSources: true);
+            if (!_closed && _newTabState.IsVisible) Render(force: false);
+        }
     }
 
     private bool CanPinSearchMemoryTag(string tag, BooruSearchMemoryScope scope)
@@ -138,6 +153,7 @@ internal sealed partial class BooruWorkbenchView
         {
             await store.PinAsync(scope, trimmed);
             if (_closed || SearchMemoryIsPrivate) return;
+            InvalidateNewTabSearchMemory(refreshPinnedSources: true);
             SetLinkNote(("booru.searchMemory.pinned", trimmed, false), revision, linkScope);
         }
         catch (BooruPinnedTagLimitException limit)
@@ -153,7 +169,7 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    // ---- the new tab: "{Source} durchsuchen", an example and up to eight search chips (booru-design-final 3.5) --------------------
+    // ---- the new tab: "{Source} durchsuchen", an example, the source grid and up to eight search chips (N1) --------------------
 
     private const int NewTabChipLimit = 8;
     private WorkspaceEmptyState _newTabState = null!;
@@ -162,12 +178,13 @@ internal sealed partial class BooruWorkbenchView
         Name = "BooruNewTabChips", ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4,
         HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 520
     };
-    private (BooruSearchMemoryScope Scope, bool Private, BooruSearchMemoryStore Store)? _newTabChipScope;
+    private (BooruSearchMemoryScope Scope, bool Private, BooruSearchMemoryStore Store, string Language)? _newTabChipScope;
     private long _newTabChipRevision;
 
     private Control BuildNewTabState()
     {
-        _newTabState = WorkspaceEmptyState.Create("BooruNewTabState", string.Empty, _newTabChips);
+        _newTabState = WorkspaceEmptyState.Create("BooruNewTabState", string.Empty, BuildNewTabContent());
+        _newTabState.MaxWidth = 860;
         _newTabState.IsVisible = false;
         AutomationProperties.SetAutomationId(_newTabChips, _newTabChips.Name);
         return _newTabState;
@@ -181,25 +198,26 @@ internal sealed partial class BooruWorkbenchView
         _newTabState.IsVisible = show;
         if (!show) return false;
         string example = view.ProviderId == DerpibooruRules.SourceId ? "safe, pony" : "cat blue_eyes";
-        _newTabState.Show(Texts.T("booru.empty.newTab.example", example), _newTabChips, Texts.T("booru.empty.newTab.title", view.ProviderName));
+        _newTabState.Show(Texts.T("booru.empty.newTab.example", example), _newTabContent, Texts.T("booru.empty.newTab.title", view.ProviderName));
+        RenderNewTabSources(view);
         RefreshNewTabChips(view);
         return true;
     }
 
     /// <summary>
     /// Pinned searches first, then the history, up to eight; with search memory private only the pinned ones. Read once per scope off the
-    /// dispatcher (the store's own queue) and kept until the scope or the privacy changes.
+    /// dispatcher (the store's own queue) and kept until the scope, language or privacy changes.
     /// </summary>
     private void RefreshNewTabChips(BooruSearchView view)
     {
         if (_searchMemory is not { } store)
         {
             _newTabChips.Children.Clear();
-            _newTabChips.IsVisible = false;
+            UpdateNewTabMemoryVisibility();
             return;
         }
         BooruSearchMemoryScope scope = new(view.ProviderId, view.InstanceId);
-        var key = (scope, SearchMemoryIsPrivate, store);
+        var key = (scope, SearchMemoryIsPrivate, store, Texts.Language);
         if (_newTabChipScope == key) return;
         _newTabChipScope = key;
         long revision = ++_newTabChipRevision;
@@ -241,9 +259,10 @@ internal sealed partial class BooruWorkbenchView
                 else ShowQuery(entry);
                 FocusSearchInput();
             };
+            chip.KeyDown += (_, e) => OnSourceGridKeyDown(_newTabChips, chip, e);
             _newTabChips.Children.Add(chip);
         }
-        _newTabChips.IsVisible = _newTabChips.Children.Count > 0;
+        UpdateNewTabMemoryVisibility();
     }
 
     internal IReadOnlyList<string> NewTabChipsForTests => _newTabChips.Children.OfType<Button>().Select(chip => chip.Content as string ?? "").ToArray();
@@ -252,6 +271,9 @@ internal sealed partial class BooruWorkbenchView
     {
         _model.Search.RememberSearch = null;
         _model.Search.SearchMemoryIsPrivate = null;
+        _newTabPinnedStore = null;
+        _newTabPinnedLoaded = false;
+        _newTabPinnedScopes.Clear();
         _searchMemoryDialog?.Close();
     }
 }
