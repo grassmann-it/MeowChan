@@ -871,7 +871,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     private static void ClickStageControl(MainWindow window, Control control)
     {
+        // InputHitTest uses the committed compositor frame, including after a stage action moves in or out of More.
+        ContextGestures.Settle(window);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        BooruComponentDispatcher.DrainJobs();
         Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        Assert.True(PopupContentAssertions.VisibleBounds(control, window).Contains(center),
+            $"The center of {control.Name} is clipped at {center}.");
         IInputElement? hit = window.InputHitTest(center);
         Assert.True(ReferenceEquals(hit, control) || hit is Visual visual && control.IsVisualAncestorOf(visual),
             $"Expected a pointer hit on {control.Name}, got {(hit as Control)?.Name ?? hit?.GetType().Name}.");
@@ -896,6 +902,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             window.PlatformImpl!.Resize(new Size(1700, 920), WindowResizeReason.User);
             var (_, bar) = await OpenStageBarAsync(downloads);
             downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(980);
+            Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            var stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
             ItemStepper position = bar.Children.OfType<ItemStepper>().Single();
             TextBlock metadata = bar.Children.OfType<TextBlock>().Single();
             Button[] actions = [bar.Reader, bar.Gallery, bar.Queue];
@@ -905,10 +913,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             bool Label(Button action) => bar.OnRow(action) && ((IconLabel)action.Content!).Label.IsEffectivelyVisible;
             string[] names = ["InspectorStageRead", "InspectorStageGallery", "InspectorStageQueue"];
-            foreach (var (width, visible, labels) in new[] { (920, 3, 3), (500, 3, 2), (320, 1, 0), (240, 0, 0) })
+            foreach (var (width, visible, labels) in new[] { (920, 3, 3), (500, 3, 2), (320, 1, 0), (240, 0, 0), (500, 3, 2), (920, 3, 3) })
             {
-                bar.Width = width;
-                await UntilAsync(downloads, () => Math.Abs(bar.Bounds.Width - width) <= 1, $"the {width} DIP stage bar to arrange");
+                stageHost.MaxWidth = width;
+                await UntilAsync(downloads, () => Math.Abs(stageHost.Bounds.Width - width) <= 1
+                    && Math.Abs(bar.Bounds.Width - width) <= 1, $"the {width} DIP stage slot to arrange");
+                ContextGestures.Settle(window);
+                Assert.InRange(bar.Actions.LabelDecisionWidth - bar.Actions.Bounds.Width, -0.5, 0.5);
                 Assert.True(actions.Count(bar.OnRow) == visible && actions.Count(Label) == labels,
                     $"{language} at {bar.Bounds.Width:F0} DIP. Inline: {string.Join(", ", actions.Where(bar.OnRow).Select(x => x.Name))}. "
                     + $"Labels: {string.Join(", ", actions.Where(Label).Select(x => x.Name))}.");
@@ -916,12 +927,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Assert.Equal(names.Take(labels), actions.Where(Label).Select(button => button.Name));
                 Assert.Equal(width == 920, metadata.IsEffectivelyVisible);
                 AssertStageBarLayout(bar);
+                Assert.True(stage.TranslatePoint(new Point(0, stage.Bounds.Height), bar)!.Value.Y <= 0.5,
+                    "The stage picture must end above the action row.");
             }
 
+            stageHost.MaxWidth = 240;
             position.Reserve("1234 / 1234");
             position.CenterWidth = position.NaturalCenter();
             position.Present(1234, 1234, Texts.T("reader.sidebar.position", 1234, 1234), marked: false, spaced: true);
-            downloads.Layout();
+            ContextGestures.Settle(window);
+            Assert.InRange(bar.Bounds.Width, 239, 241);
             AssertStageBarLayout(bar);
             if (!bar.OnRow(bar.Favorite))
             {
@@ -1294,12 +1309,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             downloads.Layout();
             Assert.True(viewer.Offset.Y > 0, $"Opening the stage reset the grid scroll offset from {beforeOpenOffset} to {viewer.Offset.Y}.");
             Assert.Equal(Config.InspectorStageRightPercentDefault, mediaContent.RowDefinitions[0].Height.Value, 0);
+            double rightHeight = stageHost.Bounds.Height;
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
             int expectedRight = Config.InspectorStageRightPercentDefault + 4;
             Assert.Equal(expectedRight, mediaContent.RowDefinitions[0].Height.Value, 0);
+            await UntilAsync(downloads, () => stageHost.Bounds.Height > rightHeight, "the increased right stage height");
             await UntilAsync(downloads, () =>
             {
                 Config saved = Config.LoadConfig(profile);
@@ -1319,12 +1336,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 && grip.IsEffectivelyVisible && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 2,
                 "the bottom dock showing stage on the left and grid on the right");
             Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            double bottomWidth = stageHost.Bounds.Width;
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
             int expectedBottom = Config.InspectorStageBottomPercentDefault - 4;
             Assert.Equal(expectedBottom, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            await UntilAsync(downloads, () => stageHost.Bounds.Width < bottomWidth, "the reduced bottom stage width");
             await UntilAsync(downloads, () =>
             {
                 Config saved = Config.LoadConfig(profile);
@@ -1334,6 +1353,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             grip.ResetRequested!();
             Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            await UntilAsync(downloads, () =>
+            {
+                Config saved = Config.LoadConfig(profile);
+                return saved.InspectorStageRightPercent == expectedRight
+                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault;
+            }, "the saved bottom reset with the right share preserved");
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
             window.PlatformImpl!.Resize(new Size(1440, 920), WindowResizeReason.User);
