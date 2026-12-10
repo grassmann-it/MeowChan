@@ -497,50 +497,61 @@ internal static class NativeTransferV4PreviewChecks
             });
         fake.Show(importDialog);
         await SettleAsync(fake);
-        Button[] Buttons(string name) => fake.RowsForTests.GetVisualDescendants().OfType<Button>().Where(x => x.Name == name).ToArray();
+        Button Action(string name) => fake.GetVisualDescendants().OfType<Button>().Single(x => x.Name == name);
+        void SelectRow(int index) => fake.RowsForTests.Children[index].Focus(NavigationMethod.Tab);
         void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(fake.RowsForTests.Children.Count == 2 && Buttons("MediaConflictDiscard").Length == 2,
-            "The conflict list did not render both recorded alternatives.");
+        Require(fake.RowsForTests.Children.Count == 2 && !fake.RowsForTests.GetVisualDescendants().OfType<Button>().Any()
+            && fake.GetVisualDescendants().OfType<Button>().Count(x => x.Name == "MediaConflictDiscard") == 1,
+            "The conflict list did not render compact cards with a single decision bar.");
 
-        Click(Buttons("MediaConflictDiscard")[0]);
+        Click(Action("MediaConflictDiscard"));
         await SettleAsync(fake);
-        Require(calls.Count == 0 && Equals(Buttons("MediaConflictDiscard")[0].Content, Texts.T("transfer.conflicts.confirmDiscardWithSize", "20 B")),
+        Require(calls.Count == 0 && Equals(Action("MediaConflictDiscard").Content, Texts.T("transfer.conflicts.confirmDiscardWithSize", "20 B")),
             "Discard acted without a named confirmation step.");
         fake.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(fake);
-        Require(calls.Count == 0 && Equals(Buttons("MediaConflictDiscard")[0].Content, Texts.T("transfer.conflicts.discard")),
+        Require(calls.Count == 0 && Equals(Action("MediaConflictDiscard").Content, Texts.T("transfer.conflicts.discard")),
             "Escape did not cancel the discard confirmation.");
 
-        Click(Buttons("MediaConflictDiscard")[0]);
+        Click(Action("MediaConflictDiscard"));
         await SettleAsync(fake);
-        Click(Buttons("MediaConflictDiscard")[0]);
+        Click(Action("MediaConflictDiscard"));
         await SettleAsync(fake);
         Require(calls.Count == 1 && calls[0] == (a, MediaConflictUserAction.Discard), "Confirmed discard did not record exactly one decision.");
-        Click(Buttons("MediaConflictKeep")[1]);
+        Require(fake.SelectedRow?.Id == b, "Confirmed discard did not advance selection to the next open conflict.");
+
+        // Inspecting the decided first conflict offers no repeat or contradictory action.
+        SelectRow(0);
+        await SettleAsync(fake);
+        Require(!Action("MediaConflictKeep").IsEnabled && !Action("MediaConflictPromote").IsEnabled && !Action("MediaConflictDiscard").IsEnabled,
+            "A discarded alternative still offered an action.");
+
+        SelectRow(1);
+        await SettleAsync(fake);
+        Click(Action("MediaConflictKeep"));
         await SettleAsync(fake);
         Require(calls.Count == 2 && calls[1] == (b, MediaConflictUserAction.Keep), "Keep did not record exactly one decision.");
-        Require(!Buttons("MediaConflictKeep")[0].IsEnabled && !Buttons("MediaConflictDiscard")[0].IsEnabled
-            && !Buttons("MediaConflictKeep")[1].IsEnabled && Buttons("MediaConflictDiscard")[1].IsEnabled,
-            "Decided alternatives offered a repeat or contradictory action.");
+        Require(!Action("MediaConflictKeep").IsEnabled && Action("MediaConflictDiscard").IsEnabled,
+            "A kept alternative offered repeat Keep or withheld Discard.");
 
         // Promote: a kept alternative can still become the active version, only after a named confirmation.
-        Require(Buttons("MediaConflictPromote").Length == 2 && !Buttons("MediaConflictPromote")[0].IsEnabled && Buttons("MediaConflictPromote")[1].IsEnabled,
-            "Promote is offered for a decided alternative or withheld from a kept one.");
-        Click(Buttons("MediaConflictPromote")[1]);
+        Require(Action("MediaConflictPromote").IsEnabled,
+            "Promote was withheld from a kept alternative.");
+        Click(Action("MediaConflictPromote"));
         await SettleAsync(fake);
-        Require(calls.Count == 2 && Equals(Buttons("MediaConflictPromote")[1].Content, Texts.T("transfer.conflicts.confirmPromoteWithSize", "30 B")),
+        Require(calls.Count == 2 && Equals(Action("MediaConflictPromote").Content, Texts.T("transfer.conflicts.confirmPromoteWithSize", "30 B")),
             "Promote acted without a named confirmation step.");
         fake.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(fake);
-        Require(calls.Count == 2 && Equals(Buttons("MediaConflictPromote")[1].Content, Texts.T("transfer.conflicts.promote")),
+        Require(calls.Count == 2 && Equals(Action("MediaConflictPromote").Content, Texts.T("transfer.conflicts.promote")),
             "Escape did not cancel the promote confirmation.");
-        Click(Buttons("MediaConflictPromote")[1]);
+        Click(Action("MediaConflictPromote"));
         await SettleAsync(fake);
-        Click(Buttons("MediaConflictPromote")[1]);
+        Click(Action("MediaConflictPromote"));
         await SettleAsync(fake);
         Require(calls.Count == 3 && calls[2] == (b, MediaConflictUserAction.Promote), "Confirmed promote did not record exactly one decision.");
-        Require(!Buttons("MediaConflictPromote")[1].IsEnabled && !Buttons("MediaConflictDiscard")[1].IsEnabled,
-            "A promoted alternative still offered promote or discard.");
+        Require(!Action("MediaConflictPromote").IsEnabled && !Action("MediaConflictDiscard").IsEnabled && !Action("MediaConflictKeep").IsEnabled,
+            "A promoted alternative still offered an action.");
         fake.Close();
     }
 

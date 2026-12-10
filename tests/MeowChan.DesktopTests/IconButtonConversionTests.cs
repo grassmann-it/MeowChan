@@ -253,8 +253,8 @@ public sealed class IconButtonConversionTests
         { "Desktop/Views/Archive/NativeTransferImportDialog.cs", "WithText(_recheck, \"refresh-cw\")", "refresh-cw" },
         { "Desktop/Views/Archive/NativeTransferImportDialog.cs", "WithText(_conflicts, \"sliders\")", "sliders" },
         { "Desktop/Views/Archive/NativeTransferPreviewDialog.cs", "WithText(_choose, \"folder\")", "folder" },
-        { "Desktop/Views/Archive/MediaConflictsDialog.cs", "WithText(keep, \"check\")", "check" },
-        { "Desktop/Views/Archive/MediaConflictsDialog.cs", "WithText(promote, \"check\")", "check" },
+        { "Desktop/Views/Archive/MediaConflictsDialog.cs", "WithText(_keep, \"check\", wrapLabel: true)", "check" },
+        { "Desktop/Views/Archive/MediaConflictsDialog.cs", "WithText(_promote, \"check\", wrapLabel: true)", "check" },
         { "Desktop/Views/Archive/FilenameSearchDialog.cs", "WithText(_search, \"search\")", "search" },
         { "Desktop/Views/Archive/FilenameSearchDialog.cs", "WithText(_cancel, \"x\")", "x" },
         { "Desktop/Views/Archive/FilenameSearchDialog.cs", "WithText(_previous, \"chevron-left\")", "chevron-left" },
@@ -286,7 +286,9 @@ public sealed class IconButtonConversionTests
         string cleanup = ReadSource("Desktop/ArchiveCleanupDialog.cs");
         Assert.DoesNotContain("WithText(_review", cleanup);
         Assert.DoesNotContain("WithText(_confirm", cleanup);
-        Assert.DoesNotContain("WithText(discard", ReadSource("Desktop/Views/Archive/MediaConflictsDialog.cs"));
+        string conflicts = ReadSource("Desktop/Views/Archive/MediaConflictsDialog.cs");
+        Assert.DoesNotContain("WithText(discard", conflicts);
+        Assert.DoesNotContain("WithText(_discard", conflicts);
         Assert.DoesNotContain("WithText(_delete", ReadSource("Desktop/Views/Collections/TagManagerDialog.cs"));
     }
 

@@ -144,16 +144,18 @@ public sealed class DialogAutomationNameTests : IDisposable
     {
         MediaConflictRow row = new("id", new("4chan", "g", "100"), new string('d', 64), "0123456789abcdef" + new string('c', 48),
             10, 20, MediaConflictUserStatus.Open);
-        Assert.Equal("Keep alternative, 4chan /g/ 100 (0123456789ab…)", MediaConflictsDialog.RowActionName("Keep alternative", row));
+        Assert.Equal("Keep active, 4chan /g/ 100", MediaConflictsDialog.SelectedActionName("Keep active", row));
+        Assert.Equal("Keep active", MediaConflictsDialog.SelectedActionName("Keep active", null));
+        Assert.DoesNotContain("0123456789ab", MediaConflictsDialog.RowSummary(row), StringComparison.Ordinal);
         string source = Source("Desktop/Views/Archive/MediaConflictsDialog.cs");
         foreach (string wiring in new[]
         {
-            "AutomationProperties.SetName(action, RowActionName((string)action.Content!, row));",
-            "foreach (Button action in new[] { keep, promote, discard })",
+            "AutomationProperties.SetName(action, SelectedActionName((string)action.Content!, row));",
+            "foreach (Button action in new[] { _discard, _promote, _keep })",
             "AutomationProperties.SetName(_reclaim, (string)_reclaim.Content);",
             "AutomationProperties.SetName(_close, (string)_close.Content);",
             "AutomationProperties.SetName(_more, (string)_more.Content);",
-            "AutomationProperties.SetName(_rows, Title);",
+            "AutomationProperties.SetName(_rows, _listTitle.Text);",
             "AutomationProperties.SetName(text, text.Text);",
             "AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);",
         })
