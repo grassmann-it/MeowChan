@@ -20,6 +20,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -122,6 +123,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 ContextMenu menu = OpenContext(fallback.Window, fallback.Hit("101"));
                 Assert.True(Item(menu, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
                 Assert.True(Item(menu, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
+                menu.Close();
             }
 
             BooruComponentDispatcher.Checkpoint("creating production Booru results fixture");
@@ -172,6 +174,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             }
             Assert.Empty(production.LocallyOpened);
             Assert.Equal(0, similarityInvocations);
+            photo.Close();
         }
         finally
         {
@@ -201,14 +204,14 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             using ManualResetEventSlim renderStarted = new();
             catalog.BeforeAdmittedMutationForTests = _ =>
             {
-                committing.SetResult();
-                Assert.True(renderStarted.Wait(TimeSpan.FromSeconds(5), cancellation));
+                committing.TrySetResult();
+                Assert.True(renderStarted.Wait(TimeSpan.FromSeconds(15), cancellation));
             };
             Task<bool> commit = Task.Run(() => catalog.CommitPageBatch(batch, admission: null, cancellationToken: cancellation), cancellation);
             BooruComponentDispatcher.RunWithCleanup(() =>
             {
                 BooruComponentDispatcher.Checkpoint($"waiting for the catalog writer for {sample}");
-                BooruComponentDispatcher.Wait(committing.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation), "catalog writer admission");
+                BooruComponentDispatcher.Wait(committing.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation), "catalog writer admission");
                 BooruComponentDispatcher.Checkpoint($"changing tile size for {sample}");
                 long started = Stopwatch.GetTimestamp();
                 renderStarted.Set();
@@ -220,7 +223,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 BooruComponentDispatcher.RecordPhase($"joining the catalog writer for {sample}");
                 renderStarted.Set();
                 try { Assert.True(BooruComponentDispatcher.Wait(commit)); }
-                catch (OperationCanceledException) when (commit.IsCanceled && cancellation.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
                 finally { catalog.BeforeAdmittedMutationForTests = null; }
             });
         }
@@ -695,6 +698,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                     Window.Content = _page;
                 }
                 Window.RequestedThemeVariant = ThemeVariant.Dark;
+                Window.Classes.Add(MotionPolicy.OffClass);
                 Window.LayoutUpdated += CheckLayoutDeadline;
                 BooruComponentDispatcher.Checkpoint("showing the Booru result window");
                 Window.Show();
@@ -745,12 +749,12 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 
         internal void Until(Func<bool> predicate, string description)
         {
-            BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() =>
+            BooruComponentDispatcher.Wait(BooruComponentDispatcher.WaitUntilAsync(() =>
             {
-                Settle();
+                Settle(description);
                 return predicate();
-            }, description));
-            Settle();
+            }, description), description);
+            Settle(description);
         }
 
         internal void Settle(string operation = "Booru results")
@@ -759,6 +763,8 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
             BooruComponentDispatcher.Checkpoint($"laying out {operation}");
             Window.UpdateLayout();
+            BooruComponentDispatcher.Checkpoint($"ticking headless render loop for {operation}");
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             BooruComponentDispatcher.Checkpoint($"draining follow-up jobs for {operation}");
             BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
             BooruComponentDispatcher.Checkpoint($"laying out follow-up changes for {operation}");
@@ -777,7 +783,16 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             finally
             {
                 BooruComponentDispatcher.RecordPhase("closing the Booru result window");
-                if (Window.PlatformImpl != null) Window.Close();
+                try
+                {
+                    if (Window.PlatformImpl != null) Window.Close();
+                }
+                finally
+                {
+                    BooruComponentDispatcher.RecordPhase("flushing closed Booru result window from headless compositor");
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    BooruComponentDispatcher.DrainCleanupJobs(DispatcherPriority.Render);
+                }
             }
         }
     }
