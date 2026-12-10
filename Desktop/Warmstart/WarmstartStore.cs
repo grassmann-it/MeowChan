@@ -277,7 +277,7 @@ internal sealed class WarmstartStore : IWarmstartReader
                     // Demote only a fully verified primary generation. A corrupt current file is
                     // replaced without touching an already valid retained generation.
                     if (RegularProfileFile.TryGetIdentity(path) is not null
-                        && ReadCore(section, schema, token, path, accept: null, countAgainstMemory: false).IsHit)
+                        && ReadFile(section, schema, token, path, accept: null, countAgainstMemory: false).IsHit)
                     {
                         token.ThrowIfCancellationRequested();
                         File.Move(path, previous, overwrite: true);
