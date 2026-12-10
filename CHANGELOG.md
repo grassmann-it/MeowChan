@@ -54,13 +54,15 @@
   full check. Turning it off restores the previous background check schedule.
 
 - **Measured performance**
-  In an INT-R33 retest on a Linux development machine with 800 threads and
+  In a retest on a Linux development machine with 800 threads and
   50,000 media entries, the first visible Media tile appeared 585 ms after
   navigation. The window accepted keyboard input 65 ms after restore. After
   restarting with a populated cache, the Archive list appeared after 719 ms
-  and the first Media tile after 736 ms. Linux measurements showed about 90%
-  lower idle CPU use than the earlier P52 build. In internal daily use, memory
-  use was about 1.3–1.8 GiB, down from 2.7–3.6 GiB. [Performance details](docs/releases/v1.2.0.md#performance)
+  and the first Media tile after 736 ms. During
+  development on Linux, background CPU use dropped by about 90% compared with
+  an earlier internal 1.2.0 build. In internal daily use, memory use was about
+  1.3–1.8 GiB, down from 2.7–3.6 GiB in earlier internal builds. These figures
+  do not compare 1.2.0 with 1.1.3. [Performance details](docs/releases/v1.2.0.md#performance)
 
 ### Added
 

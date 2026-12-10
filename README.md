@@ -9,7 +9,7 @@
 
 <p align="center"><strong>1.2.0</strong></p>
 
-<p align="center">Read saved threads in Downloads. Browse Booru posts. Keep your archive offline.</p>
+<p align="center">Read the thread, browse its media and play its videos, right beside your downloads. All of it stays offline.</p>
 
 <p align="center">
   <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white"></a>
@@ -64,17 +64,26 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 ## New in 1.2.0
 
-- **Read and browse media in Downloads.** Read replies inline in **Posts**. **Media** always shows a grid. Select a tile to open the resizable stage, use **←** and **→** across rows, and right-click the tile or stage for the full media menu. The dock moves below Downloads in narrow windows. The redesigned **Info** tab shows watch status, source and storage details and actions for the selection. [Downloads and mini reader](docs/releases/v1.2.0.md#downloads-and-mini-reader)
-- **Start working from the first frame.** All main pages are available as soon as the main window appears. On a warm start, Downloads can keep a saved list visible until live rows arrive and fall back to the previous valid snapshot if needed.
-- **A redesigned start dialog.** The theme-aware mascot and progress display accompany release highlights and the **Report a bug** and **Support development** links.
-- **Booru Gallery and previews.** Open a new Booru tab to choose a source. Step between images and pages separately, expand **Info** for post details or play supported clips in the preview. [Booru setup](docs/Help.md#set-up-booru) · [Source tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
+### Your media, up front
+
+- **Mini reader in Downloads.** Select a thread and read it on the spot. Expand saved photos, open replies under the post they answer and jump to the full Reader when you want more room. [Downloads and mini reader](docs/releases/v1.2.0.md#downloads-and-mini-reader)
+- **Grid and stage.** The **Media** tab shows everything a thread has saved as a grid. Pick a tile to open it large on a resizable stage, photo or video, while the grid stays in reach. Use **←** and **→** to move through it across rows, and right-click for rating, tags, export and more.
+- **The same media beside every list.** Media, Reader, Tagging and Booru keep the selected file large next to its details. In a narrow window the panel moves below the content.
+- **Booru with the whole page in view.** Gallery keeps one image large with its source tags, and the rest of the page sits in the **Posts** dock as tiles or a list. Step between images and pages separately, or play supported clips in the preview. [Booru setup](docs/Help.md#set-up-booru) · [Source tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
 - **A more capable offline Reader.** Search within a thread, jump to a posting day and follow plain-text replies such as `>>123`. Open **Watched · n of m** in the header to check the thread now or jump to Downloads. [Reader search and navigation](docs/Help.md#reader-find-thread-overview-and-jump-to-day)
-- **File details in narrow windows.** The Media, Reader, Tagging and Booru sidebars dock below the content, with file information next to the preview.
+
+### Faster and calmer
+
+- **Start working from the first frame.** All main pages are available as soon as the main window appears. On a warm start, Downloads shows your saved list until the live rows arrive.
+- **Less work in the background.** MeowChan skips rereading files it has already verified and paces background checks with a read budget. During 1.2.0 development on Linux, this and other changes cut background CPU use by about 90% compared with an earlier internal 1.2.0 build. We have not measured it against 1.1.3. [Performance measurements](docs/releases/v1.2.0.md#performance)
+
+### And more
+
+- **A redesigned start dialog.** The theme-aware mascot and progress display accompany release highlights and the **Report a bug** and **Support development** links.
 - **Opt-in Media Privacy.** Turn on **Blur local media previews** under **Settings → Reading & media** and choose the areas to cover.
 - **Light and Dark throughout the workspace.** The Gallery, filmstrip and media controls follow the active theme. Try colors live in Theme Studio, import a palette or share a local `.meowpack` with fonts, icons and a mascot. [Theme Studio and packages](docs/Help.md#theme-studio-imports-and-theme-packages)
 - **Toolbar labels adapt to available space.** Labels for higher-priority actions stay visible longer as the window narrows. [Toolbar layout](docs/Help.md#toolbar-layout)
 - **Compare files and review Trash.** Compare similar photos and duplicate or conflicting imports in a large image view. Trash shows an image preview or an available video poster before you restore or permanently delete a file. [Find similar photos](docs/releases/v1.2.0.md#find-similar-photos)
-- **Less repeated work in the background.** Archive and Media reuse an on-disk index. Verification receipts let MeowChan skip rereading unchanged originals, and read budgets pace background checks. **Status → Performance** compares app-side and process-wide disk reads and exports minute samples. On a Linux development machine, idle CPU use was about 90% lower than in the earlier P52 build. [Performance measurements](docs/releases/v1.2.0.md#performance)
 - **Download and plugin timing.** New profiles start with a 5 MiB/s download bandwidth limit. On Windows, stalled downloads honor the read timeout from the first read, and plugin workers honor the restart delay after a failure. [Release notes](docs/releases/v1.2.0.md)
 - **Confirm a download folder for several threads at once.** MeowChan checks files already in the folder, adopts matching originals and queues missing files. The progress display lets you stop the check between threads. [Download scheduling](docs/Help.md#download-scheduling)
 
