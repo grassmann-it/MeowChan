@@ -111,10 +111,10 @@ internal sealed partial class ReaderMediaSidebar
 
     private void LocalizeBottomActions()
     {
-        CommandBindings.ApplyLabeled(_bottomGallery, "gallery.open", Texts.T("workview.overview.page.gallery"));
-        CommandBindings.ApplyLabeled(_bottomPost, "gallery.show-in-thread", Texts.T("media.fact.goToPost"));
-        CommandBindings.ApplyLabeled(_bottomFolder, "media.show-in-folder", Texts.T("folderSource.add.folder"));
-        CommandBindings.ApplyLabeled(_bottomCopyLink, "post.copy-link", Texts.T("reader.thread.copyLink"));
+        CommandBindings.ApplyClickOnlyLabel(_bottomGallery, "gallery.open", Texts.T("workview.overview.page.gallery"));
+        CommandBindings.ApplyClickOnlyLabel(_bottomPost, "gallery.show-in-thread", Texts.T("media.fact.goToPost"));
+        CommandBindings.ApplyClickOnlyLabel(_bottomFolder, "media.show-in-folder", Texts.T("folderSource.add.folder"));
+        CommandBindings.ApplyClickOnlyLabel(_bottomCopyLink, "post.copy-link", Texts.T("reader.thread.copyLink"));
     }
 
     private void UpdateBottomActions()
@@ -160,12 +160,16 @@ internal sealed partial class ReaderMediaSidebar
         string label = Texts.T("media.fact.sha256");
         Control value = MediaFactGrid.CreateValue(label, hash.Length > 16 ? hash[..12] + "…" + hash[^4..] : hash,
             "ReaderMediaSidebarHash", fullValue: hash);
-        Button copy = CommandBindings.CreateButton("diagnostics.copy", () =>
-            RunBottomAction(() => MenuClipboard.CopyAsync(this, hash), "panel.copy-value"), iconOnly: true);
-        copy.Name = "ReaderMediaSidebarCopyHash";
-        copy.Classes.Add("panel-action");
         string copyLabel = Texts.T("media.fact.copyHash");
+        Button copy = new()
+        {
+            Name = "ReaderMediaSidebarCopyHash",
+            Classes = { "panel-action", "command-icon" },
+            Content = CommandBindings.NamedIcon("copy"),
+            Command = new DelegateCommand(() => RunBottomAction(() => MenuClipboard.CopyAsync(this, hash), "panel.copy-value"))
+        };
         AutomationProperties.SetName(copy, copyLabel);
+        AutomationProperties.SetHelpText(copy, copyLabel);
         ToolTip.SetTip(copy, copyLabel);
         Grid.SetColumn(copy, 1);
         _extraGrid.AddControl(label, new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { value, copy } });

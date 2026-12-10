@@ -15,6 +15,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -87,6 +88,70 @@ public sealed class ReaderMediaSidebarLayoutTests
                 window.Close();
             }
         });
+
+    [Fact]
+    public void BottomDockActionsLeaveWorkspaceShortcutsWithTheirOwners() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ShortcutBindingsSection saved = ShortcutService.CurrentSection;
+        ShortcutService.Publish(new());
+        int folderOpens = 0, linkCopies = 0, dockClicks = 0;
+        ReaderMediaSidebar sidebar = new(keyboardActions: true);
+        Button folder = CommandBindings.CreateButton("location.open-folder", () => folderOpens++);
+        Button copyLink = CommandBindings.CreateButton("post.copy-link", () => linkCopies++);
+        Window window = new() { Content = new DockPanel { Children = { folder, copyLink, sidebar } }, Width = 1200, Height = 500 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            sidebar.Describe("No. 42", "medium.png", "", true, mediumKey: "medium");
+            sidebar.SetSourceFacts("4chan /g/ · 1", null, "2026-12-10", 123, null, null, hash: new string('a', 64));
+            sidebar.SetBottomActions(new(Post: ClickDock, Folder: ClickDock, CopyLink: ClickDock, Gallery: ClickDock), "42");
+            sidebar.SetDockPlacement(atBottom: true, width: window.Width);
+            ContextGestures.Settle(window);
+            Assert.True(sidebar.UsesHorizontalContentLayout);
+
+            var bar = Assert.Single(sidebar.GetVisualDescendants().OfType<ActionToolBar>(),
+                control => control.Name == "ReaderMediaSidebarBottomActions");
+            Button[] actions = bar.Items.OfType<Button>().ToArray();
+            Assert.Equal(4, actions.Length);
+            foreach (Button button in actions)
+            {
+                Assert.Null(CommandBindings.ActionId(button));
+                Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button));
+            }
+            Button hash = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ReaderMediaSidebarCopyHash" && button.IsEffectivelyVisible);
+            Assert.Null(CommandBindings.ActionId(hash));
+            Assert.Equal(Texts.T("media.fact.copyHash"), ToolTip.GetTip(hash));
+
+            KeyModifiers primary = ShortcutService.Current.Platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
+            Assert.False(Route(Key.C, primary));
+            Assert.False(Route(Key.T));
+            Assert.True(Route(Key.O, primary));
+            Assert.True(Route(Key.C, primary | KeyModifiers.Shift));
+            Assert.Equal(1, folderOpens);
+            Assert.Equal(1, linkCopies);
+            Assert.Equal(0, dockClicks);
+
+            foreach (Button button in actions) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(4, dockClicks);
+        }
+        finally
+        {
+            window.Close();
+            ShortcutService.Publish(saved);
+        }
+
+        Task ClickDock() { dockClicks++; return Task.CompletedTask; }
+        bool Route(Key key, KeyModifiers modifiers = KeyModifiers.None)
+        {
+            var press = new KeyEventArgs { Key = key, KeyModifiers = modifiers, Source = window };
+            bool routed = CommandBindings.RouteVisibleActions(window, press);
+            Assert.Equal(routed, press.Handled);
+            return routed;
+        }
+    });
 
     [Fact]
     public void BottomDockTagsUseTheInlineEditorAndRetireItWhenTheMediumChanges() => BooruComponentDispatcher.Run(() =>

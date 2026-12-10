@@ -230,13 +230,20 @@ public static class CommandBindings
     {
         Track(button, id);
         Observe(button, () => ApplyLabeled(button, id, visibleLabel, describe, iconSize, keyContext, wrapLabel, opensMenu));
-        button.Classes.Set("command-icon", true);
-        ApplyButtonContent(button, id, iconSize, visibleLabel, wrapLabel, opensMenu);
         string tip = CommandCatalog.ShortcutTooltipDisplay(id, keyContext) is string shortcut
             ? visibleLabel + " · " + shortcut : visibleLabel;
-        tip = describe?.Invoke(tip) ?? tip;
+        PresentLabeledButton(button, id, visibleLabel, describe?.Invoke(tip) ?? tip, iconSize, wrapLabel, opensMenu);
+    }
+
+    internal static void ApplyClickOnlyLabel(Button button, string id, string label) =>
+        PresentLabeledButton(button, id, label, label, 16, wrapLabel: false, opensMenu: false);
+
+    private static void PresentLabeledButton(Button button, string id, string label, string tip, int iconSize, bool wrapLabel, bool opensMenu)
+    {
+        button.Classes.Set("command-icon", true);
+        ApplyButtonContent(button, id, iconSize, label, wrapLabel, opensMenu);
         ToolTip.SetTip(button, tip);
-        AutomationProperties.SetName(button, visibleLabel);
+        AutomationProperties.SetName(button, label);
         AutomationProperties.SetHelpText(button, tip);
     }
 
