@@ -728,7 +728,7 @@
                                 <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
                                       VerticalAlignment="Top">
                                     <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3">
-                                        <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
+                                        <Grid ColumnDefinitions="*,Auto,Auto">
                                             <Border x:Name="InspectorStatusChip" Grid.Column="2" Classes="workspace-status-chip status-pill status-neutral"
                                                     Margin="4,0,0,0" VerticalAlignment="Center">
                                                 <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
@@ -736,10 +736,10 @@
                                                                      Height="{DynamicResource Workspace.LineHeight.Small}" />
                                             </Border>
                                             <TextBlock x:Name="InspectorSource" Grid.Column="1" Classes="workspace-meta" Margin="4,0,0,0"
-                                                       MaxWidth="112" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                        Height="{DynamicResource Workspace.LineHeight.Small}" VerticalAlignment="Center"
                                                        AutomationProperties.HelpText="{Binding #InspectorInfoBoard.Text}" />
-                                            <Grid ColumnDefinitions="Auto,*" HorizontalAlignment="Left">
+                                            <Grid ColumnDefinitions="Auto,*">
                                                 <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite"
                                                             AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
                                                             IsVisible="False" Margin="0,0,4,0" />
