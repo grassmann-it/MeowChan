@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 
@@ -120,5 +122,43 @@ public sealed class FilterSurfaceControllerTests
         (FilterSurfaceController controller, _, Border surface) = Make(drivesVisibility: true);
         Assert.False(controller.FocusWithin(surface));
         Assert.False(FilterSurfaceController.FocusWithin(surface, surface));
+    }
+
+    [Fact]
+    public void TheOpenArchiveFilterSwitchesToAnOverlayWhenThreeRowsWouldNoLongerFit()
+    {
+        const double threeRowsAndPager = 340;
+        Border filter = new() { MinHeight = 240, VerticalAlignment = VerticalAlignment.Top, ZIndex = 10, IsVisible = false };
+        Border results = new();
+        ArchiveFilterListLayout layout = new() { ReserveResultsHeight = _ => threeRowsAndPager };
+        layout.Children.Add(filter);
+        layout.Children.Add(results);
+        layout.Children.Add(new Border { IsVisible = false });
+
+        LayoutAt(660);
+        Rect closed = results.Bounds;
+        filter.IsVisible = true;
+        LayoutAt(660);
+        Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+        Assert.True(results.Bounds.Height >= threeRowsAndPager);
+        Assert.Equal(closed.Bottom, results.Bounds.Bottom);
+
+        LayoutAt(460);
+        Assert.Equal(new Rect(0, 0, 330, 460), results.Bounds);
+        Assert.True(filter.Bounds.Intersects(results.Bounds));
+        Assert.True(filter.ZIndex > results.ZIndex);
+
+        LayoutAt(660);
+        Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+        filter.IsVisible = false;
+        LayoutAt(660);
+        Assert.Equal(closed, results.Bounds);
+
+        void LayoutAt(double height)
+        {
+            Size size = new(330, height);
+            layout.Measure(size);
+            layout.Arrange(new Rect(size));
+        }
     }
 }

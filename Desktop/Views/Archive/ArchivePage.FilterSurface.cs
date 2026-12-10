@@ -1,18 +1,16 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-// UX103 P2, S2: the archive filter drafts open as a local surface over the result
-// list (an overlay until the full-width header, L1). Presentation only: the filter toggle
-// (a FilterToggleButton) keeps the toggle command, IsChecked and the draft marker; drafts,
-// Search and the applied chips keep their contracts.
 public partial class ArchivePage
 {
     private FilterSurfaceController _filterSurface = null!;
@@ -20,6 +18,7 @@ public partial class ArchivePage
     private void InitializeFilterSurface()
     {
         ShapeFilterSurface();
+        ArchiveFilterLayout.ReserveResultsHeight = ReserveFilterResultsHeight;
         PopupToggle.Prepare(ArchiveFilters);
         ArchiveFilters.Classes.Add("surface-toggle");
         ArchiveSourceFilter.ReleaseEscape = true;
@@ -31,9 +30,6 @@ public partial class ArchivePage
         ArchiveFilters.IsCheckedChanged += (_, _) => PopupToggle.Present(ArchiveFilters, IsFilterSurfaceOpen);
     }
 
-    // The surface in the narrow results column (about 330 dip): sections named like every other field, one loud button (Apply, at the
-    // right edge like a dialog's primary action), and a frame that neither collapses below a usable width nor outgrows the page.
-    // The fields scroll inside it (ArchiveFilterSurfaceScroll), so the ceiling keeps the results visible beneath.
     internal const double FilterSurfaceMinWidth = 300, FilterSurfaceMaxHeight = 560;
 
     private void ShapeFilterSurface()
@@ -45,6 +41,40 @@ public partial class ArchivePage
         ArchiveFilterSurface.MaxHeight = FilterSurfaceMaxHeight;
         ArchiveFilterSurface.Margin = new Thickness(4, 4, 4, 0);
     }
+
+    private double ReserveFilterResultsHeight(double width)
+    {
+        // Allow one partly visible row when a scrolled list starts between rows.
+        const int minimumVisibleRows = 3;
+        const int rowSlots = minimumVisibleRows + 1;
+        // The pager and selection summary dock under the viewport. Measure their
+        // actual height so paging, density and selection changes use the same budget.
+        Thickness border = ArchiveResultsSurface.BorderThickness;
+        ArchiveResultsBar.Measure(new Size(Math.Max(0, width - border.Left - border.Right), double.PositiveInfinity));
+        double chrome = ArchiveResultsBar.DesiredSize.Height + border.Top + border.Bottom;
+        if (_threadTable)
+        {
+            double header = ArchiveThreadTable.ColumnHeaderHeight;
+            double row = ArchiveThreadTable.RowHeight;
+            if (!double.IsFinite(header)) header = WorkspaceMetrics.CompactRowHeight;
+            if (!double.IsFinite(row)) row = WorkspaceMetrics.CompactRowHeight;
+            return chrome + header + rowSlots * row + WorkspaceMetrics.Space24;
+        }
+
+        double smallLine = ReadFilterLayoutMetric("Workspace.LineHeight.Small", 16);
+        double bodyLine = ReadFilterLayoutMetric("Workspace.LineHeight.Body", 18);
+        double textHeight = bodyLine + 4 * (smallLine + WorkspaceMetrics.Space2);
+        Thickness inset = this.TryFindResource("Workspace.Inset.ListItem", ActualThemeVariant, out object? value) && value is Thickness margin
+            ? margin : new Thickness(0, 4);
+        // The card can show four metadata lines. Relevance can add up to three tier headings per page.
+        double heading = _matchTierCounts == null ? 0 : smallLine + WorkspaceMetrics.Space8 + WorkspaceMetrics.Space2;
+        double card = Math.Max(ArchiveThreadPreviewSizePreference, textHeight) + inset.Top + inset.Bottom;
+        const int relevanceTiers = 3;
+        return chrome + rowSlots * (Math.Ceiling(card) + WorkspaceMetrics.Space2) + relevanceTiers * Math.Ceiling(heading);
+    }
+
+    private double ReadFilterLayoutMetric(string key, double fallback) =>
+        this.TryFindResource(key, ActualThemeVariant, out object? value) && value is double number ? number : fallback;
 
     private void RestoreArchiveFilterFocus(NavigationMethod method) => Dispatcher.UIThread.Post(() =>
     {
@@ -85,5 +115,44 @@ public partial class ArchivePage
         await ApplySearchAsync();
         if (!_ended && _invalidSearchEditor == null && !ReferenceEquals(before, _appliedSearch))
             _filterSurface.Close(restoreFocus: true, method);
+    }
+}
+
+// The filter, results and empty state keep their visual parents through a resize.
+// The measured result reserve decides whether the filter takes space or overlays the result slot.
+internal sealed class ArchiveFilterListLayout : Panel
+{
+    // Keep a usable scrolling area after the fixed header and footer.
+    private const double MinimumInlineFilterHeight = 192;
+    private double _resultsTop;
+    private double _reservedResultsHeight;
+
+    internal Func<double, double> ReserveResultsHeight { get; set; } = _ => 0;
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        Control filter = Children[0], results = Children[1], empty = Children[2];
+        _reservedResultsHeight = filter.IsVisible && !empty.IsVisible ? ReserveResultsHeight(availableSize.Width) : 0;
+        double inlineHeight = availableSize.Height - _reservedResultsHeight - WorkspaceMetrics.Space8;
+        bool inline = _reservedResultsHeight > 0 && inlineHeight >= MinimumInlineFilterHeight;
+        filter.Measure(new Size(availableSize.Width, inline ? inlineHeight : availableSize.Height));
+        _resultsTop = inline ? filter.DesiredSize.Height + WorkspaceMetrics.Space8 : 0;
+        Size resultsSize = new(availableSize.Width, availableSize.Height - _resultsTop);
+        results.Measure(resultsSize);
+        empty.Measure(resultsSize);
+        return new Size(Math.Max(filter.DesiredSize.Width, Math.Max(results.DesiredSize.Width, empty.DesiredSize.Width)),
+            Math.Max(filter.DesiredSize.Height, _resultsTop + Math.Max(results.DesiredSize.Height, empty.DesiredSize.Height)));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        Control filter = Children[0];
+        double filterHeight = Math.Min(filter.DesiredSize.Height, finalSize.Height);
+        double resultsTop = _resultsTop + _reservedResultsHeight <= finalSize.Height ? _resultsTop : 0;
+        Rect results = new(0, resultsTop, finalSize.Width, finalSize.Height - resultsTop);
+        Children[1].Arrange(results);
+        Children[2].Arrange(results);
+        filter.Arrange(new Rect(0, 0, finalSize.Width, filterHeight));
+        return finalSize;
     }
 }

@@ -54,8 +54,16 @@ internal static partial class UiCatalogChecks
             a.ToggleFilterSurfaceByShortcut();
             try
             {
-                await UntilAsync(() => a.IsFilterSurfaceOpen && Find<Border>(a, "ArchiveFilterSurface") is { IsVisible: true }, "the filter surface did not open");
-                await PageAsync(w, "page-archive-filters", "Filters and sorting surface (OverlayFrame, header with title and cross)", narrow: false);
+                Border surface = Named<Border>(a, "ArchiveFilterSurface");
+                ListBox threads = Named<ListBox>(a, "ArchiveThreads");
+                Button apply = Named<Button>(a, "ArchiveFilterApply");
+                await UntilAsync(() => a.IsFilterSurfaceOpen && surface.IsEffectivelyVisible
+                    && ArchiveFilterSurfaceChecks.VisibleThreadRowsBelow(threads, surface) >= 3,
+                    "the standard archive filter scene did not leave three full thread rows visible");
+                Require(apply.IsEffectivelyVisible && apply.TranslatePoint(default, surface) is { } position
+                    && position.Y >= 0 && position.Y + apply.Bounds.Height <= surface.Bounds.Height + 1,
+                    "the standard archive filter scene clipped Apply filters");
+                await PageAsync(w, "page-archive-filters", "Filters and sorting with a fixed Apply button and three visible thread rows", narrow: false);
             }
             finally { a.CloseFilterSurface(restoreFocus: false); await Settle(w, 150); }
         }));
