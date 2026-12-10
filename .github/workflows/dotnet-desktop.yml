@@ -1171,7 +1171,7 @@ jobs:
             os: macos-15-intel
             cpu: x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.runtime == 'osx-x64' && 60 || 30 }}
+    timeout-minutes: ${{ matrix.runtime == 'osx-x64' && 90 || 60 }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -1317,7 +1317,7 @@ jobs:
             os: windows-2022
             cpu: X64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

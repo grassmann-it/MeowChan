@@ -96,67 +96,67 @@
       "meowchan.animationformatfilter": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.bbwchan": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.capybarachan": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.dvach": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.eightchanmoe": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.endchan": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.fchan": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.jschanfamily": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.kohlchan": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.sevenchan": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.vichanfamily": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.pluginsdk": {
@@ -165,7 +165,7 @@
       "meowchan.pngmetadatafilter": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       }
     }

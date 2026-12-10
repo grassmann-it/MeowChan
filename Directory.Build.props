@@ -19,7 +19,7 @@
     <NoWarn>$(NoWarn);CA1305</NoWarn>
     <!-- CA1032: Domain exception constructors are intentionally restricted to supported creation paths (350). -->
     <NoWarn>$(NoWarn);CA1032</NoWarn>
-    <Version>1.2.0</Version>
+    <Version>1.2.0-beta1</Version>
     <MeowChanAvaloniaVersion>12.2.1</MeowChanAvaloniaVersion>
     <!-- DataGrid ships independently; it has no 12.2.x release. -->
     <AvaloniaDataGridVersion>12.1.2</AvaloniaDataGridVersion>

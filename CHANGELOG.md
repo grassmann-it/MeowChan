@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta1
+
+- **Beta for trying 1.2.0 early**
+  Version 1.1.3 stays the stable release until 1.2.0. Back up your complete
+  profile and media folders before opening an existing archive. The changes
+  listed under 1.2.0 are included, except for work finished after this beta.
+
 ## 1.2.0
 
 ### Highlights

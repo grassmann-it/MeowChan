@@ -160,20 +160,20 @@
       "meowchan.plugin.philomena": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.pluginhost": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )",
-          "libmeowchan": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )",
+          "libmeowchan": "[1.2.0-beta1, )"
         }
       },
       "meowchan.pluginruntime.fixture": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.pluginsdk": {

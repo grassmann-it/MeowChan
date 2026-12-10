@@ -160,43 +160,43 @@
       "meowchan.plugin.danbooru": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.e621": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.eightkun": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.fourchan": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.gelbooru02": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.moebooru": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.plugin.philomena": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.2.0, )"
+          "MeowChan.PluginSdk": "[1.2.0-beta1, )"
         }
       },
       "meowchan.pluginsdk": {
