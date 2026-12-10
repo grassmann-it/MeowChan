@@ -748,6 +748,7 @@ public sealed class FolderSourceScanBench
     public void OneHundredThousandFilesAreScannedAndCataloguedWithoutHashing()
     {
         using TempDirectory temp = new();
+        Stopwatch seedWatch = Stopwatch.StartNew();
         string media = Path.Combine(temp.Path, "media");
         for (int folder = 0; folder < 100; folder++)
         {
@@ -758,23 +759,42 @@ public sealed class FolderSourceScanBench
         using ProfileLease lease = ProfileLease.Acquire(Path.Combine(temp.Path, "profile"));
         FolderSourceCatalog catalog = new(Path.Combine(temp.Path, "profile"), lease) { MaxFiles = 200_000 };
         FolderSourceRoot root = catalog.AddRoot(media, "bench", true, DateTimeOffset.UtcNow);
+        TimeSpan seedIo = seedWatch.Elapsed;
+
         Stopwatch watch = Stopwatch.StartNew();
         FolderSourceScan scan = FolderSourceScanner.Scan(media, true, 200_000, Array.Empty<string>());
         TimeSpan listed = watch.Elapsed;
         FolderSourceScanResult result = catalog.ApplyScan(root.Id, scan, DateTimeOffset.UtcNow);
         TimeSpan applied = watch.Elapsed;
         FolderSourceCatalogSnapshot snapshot = catalog.Read();
+        TimeSpan read = watch.Elapsed;
         IReadOnlyList<MediaLibraryEntry> entries = FolderSourceProjection.EntriesOf(snapshot);
         TimeSpan projected = watch.Elapsed;
-        FolderSourceScanResult again = catalog.ApplyScan(root.Id, FolderSourceScanner.Scan(media, true, 200_000, Array.Empty<string>()), DateTimeOffset.UtcNow);
+        FolderSourceScan secondScan = FolderSourceScanner.Scan(media, true, 200_000, Array.Empty<string>());
+        TimeSpan rescanListed = watch.Elapsed;
+        FolderSourceScanResult again = catalog.ApplyScan(root.Id, secondScan, DateTimeOffset.UtcNow);
         TimeSpan rescanned = watch.Elapsed;
+
+        TimeSpan listIo = listed;
+        TimeSpan applyBuild = applied - listed;
+        TimeSpan readIo = read - applied;
+        TimeSpan projectBuild = projected - read;
+        TimeSpan rescanListIo = rescanListed - projected;
+        TimeSpan rescanReuse = rescanned - rescanListed;
+        string breakdown =
+            $"total {rescanned.TotalMilliseconds:F0} ms "
+            + $"(seedIo {seedIo.TotalMilliseconds:F0} ms, listIo {listIo.TotalMilliseconds:F0} ms, applyBuild {applyBuild.TotalMilliseconds:F0} ms, "
+            + $"readIo {readIo.TotalMilliseconds:F0} ms, projectBuild {projectBuild.TotalMilliseconds:F0} ms, "
+            + $"rescanListIo {rescanListIo.TotalMilliseconds:F0} ms, rescanReuse {rescanReuse.TotalMilliseconds:F0} ms; "
+            + $"cumulative: listed {listed}, applied {applied}, projected {projected}, rescanned {rescanned}; fullReads {catalog.FullReads})";
+
         Assert.Equal(100_000, result.Added);
         Assert.Equal(100_000, entries.Count);
         Assert.Equal(100_000, again.Unchanged);
+        Assert.Equal(1, catalog.FullReads);
         Assert.All(snapshot.Items.Take(100), item => Assert.Null(item.Sha256));
-        Assert.True(rescanned < AcceptanceBudget(OperatingSystem.IsWindows()),
-            $"listed {listed}, applied {applied}, projected {projected}, rescanned {rescanned}");
-        Console.WriteLine($"FolderSourceScanBench: listed {listed.TotalMilliseconds:F0} ms, applied {applied.TotalMilliseconds:F0} ms, projected {projected.TotalMilliseconds:F0} ms, rescanned {rescanned.TotalMilliseconds:F0} ms, db {new FileInfo(catalog.FilePath).Length / 1024} KiB");
+        Assert.True(rescanned < AcceptanceBudget(OperatingSystem.IsWindows()), breakdown);
+        Console.WriteLine($"FolderSourceScanBench: {breakdown}, db {new FileInfo(catalog.FilePath).Length / 1024} KiB");
     }
 }
 
