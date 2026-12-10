@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -30,23 +32,16 @@ public sealed class ReaderDockInteractionRegressionTests
         string media = Path.Combine(fixture.Window.SessionHost.ProfileDirectory, "fixture-media");
         string previous = Path.Combine(media, "1");
         string current = Path.Combine(media, "2");
-        TaskCompletionSource<CancellationToken> previousRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource currentRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentDictionary<CancellationToken, string> manifestReads = new();
         TaskCompletionSource releasePrevious = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseCurrent = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using IDisposable manifest = VirtualMediaManifests.Register(media, async (path, _, token) =>
         {
-            if (path == previous)
-            {
-                previousRead.TrySetResult(token);
-                await releasePrevious.Task;
-            }
-            else
-            {
-                currentRead.TrySetResult();
-                await releaseCurrent.Task;
-            }
-            return new MediaAssetSnapshot(path, MediaManifestStatus.Available, 1, null, []);
+            manifestReads.TryAdd(token, path);
+            await (path == previous ? releasePrevious.Task : releaseCurrent.Task);
+            MediaAssetReference oldAsset = new("old", "old", "original", "old.png", Path.Combine(path, "old.png"),
+                2048, new string('a', 64), "https://downloads.invalid/old.png", "old.png", true);
+            return new MediaAssetSnapshot(path, MediaManifestStatus.Available, 1, null, path == previous ? [oldAsset] : []);
         });
         var first = Thread(1, directory: previous);
         fixture.ShowThreads([first with { Snapshot = first.Snapshot with
@@ -55,36 +50,53 @@ public sealed class ReaderDockInteractionRegressionTests
         } }, Thread(2, directory: current)]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.SelectInspectorTab("InspectorInfoTab");
+        Control info = fixture.Find<Control>("InspectorInfoBody");
         TextBlock lastCheck = fixture.Find<TextBlock>("InspectorInfoLastCheck");
         TextBlock mediaCount = fixture.Find<TextBlock>("InspectorInfoMedia");
         TextBlock storage = fixture.Find<TextBlock>("InspectorInfoStorage");
         try
         {
-            CancellationToken oldToken = await previousRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (placement == ThreadPreviewPlacement.Right)
+            {
+                Resize(1000);
+                Assert.False(fixture.Find<Control>("WorkspaceInspector").IsEffectivelyVisible);
+                fixture.CallWindow("OpenWorkspaceDetails");
+                fixture.Layout();
+                Assert.True(fixture.Find<Control>("WorkspaceInspector").IsEffectivelyVisible);
+                Resize(1440);
+            }
+            fixture.SelectInspectorTab("InspectorInfoTab");
+            Task previousRead = fixture.Window.InspectorThreadInfoReadTask;
+            CancellationToken oldToken = CurrentToken();
+            await WaitForManifest(oldToken, previous);
             Assert.True(lastCheck.IsEffectivelyVisible);
             Assert.Equal(Texts.Count("media.count.media", 35), mediaCount.Text);
 
             fixture.Select(2);
-            await currentRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Task currentRead = fixture.Window.InspectorThreadInfoReadTask;
+            CancellationToken newToken = CurrentToken();
+            Assert.NotEqual(oldToken, newToken);
+            await WaitForManifest(newToken, current);
             Assert.True(oldToken.IsCancellationRequested);
+            Assert.False(previousRead.IsCompleted);
             foreach (int width in new[] { 1000, 1440, 1000 })
             {
-                BooruReviewTestPlatform.Resize(fixture.Window, width);
-                fixture.Layout();
+                Resize(width);
+                Assert.True(info.IsEffectivelyVisible && info.Bounds.Width > 0);
+                Assert.False(newToken.IsCancellationRequested);
                 Assert.False(lastCheck.IsEffectivelyVisible);
                 Assert.False(storage.IsEffectivelyVisible);
                 Assert.Null(mediaCount.Text);
                 Assert.False(mediaCount.IsEffectivelyVisible);
             }
             releaseCurrent.SetResult();
-            await BooruTestSupport.WaitAsync(() =>
-            {
-                fixture.Layout();
-                return storage.IsEffectivelyVisible && storage.Text == "0 KiB";
-            }, "the current thread's storage tile");
-            releasePrevious.SetResult();
+            await currentRead.WaitAsync(TimeSpan.FromSeconds(5));
             fixture.Layout();
+            AssertCurrentStorage();
+            releasePrevious.SetResult();
+            await previousRead.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Layout();
+            AssertCurrentStorage();
             Assert.False(lastCheck.IsEffectivelyVisible);
             Assert.Null(mediaCount.Text);
 
@@ -101,11 +113,30 @@ public sealed class ReaderDockInteractionRegressionTests
                 for (int i = 1; i < slots.Length; i++) Assert.InRange(Math.Abs(slots[i].Left - slots[i - 1].Right), 0, pixel + 0.01);
                 Assert.True(slots[^1].Right <= settings.TranslatePoint(default, fixture.Window)!.Value.X + pixel);
             }
+
+            void AssertCurrentStorage()
+            {
+                Assert.Equal("0 KiB", storage.Text);
+                Assert.Equal(Texts.T("detail.infoUsedBytes", "0 KiB"), AutomationProperties.GetName(storage));
+                Assert.True(storage.IsEffectivelyVisible && storage.Bounds.Width > 0 && storage.Bounds.Height > 0);
+            }
         }
         finally
         {
             releasePrevious.TrySetResult();
             releaseCurrent.TrySetResult();
+        }
+
+        CancellationToken CurrentToken() => fixture.WindowField<CancellationTokenSource>("_inspectorThreadInfoRead").Token;
+
+        Task WaitForManifest(CancellationToken token, string path) =>
+            BooruTestSupport.WaitAsync(() => manifestReads.TryGetValue(token, out string? read) && read == path,
+                "the Info read of " + path);
+
+        void Resize(int width)
+        {
+            BooruReviewTestPlatform.Resize(fixture.Window, width);
+            fixture.Layout();
         }
     }, preparePlatform: () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
 

@@ -11,6 +11,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Localization;
@@ -439,10 +440,11 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                 currentVersion: SemanticVersion.Parse("1.0.0"), channel: channel);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             Texts.SetLanguage("en");
+            List<string> opened = [];
             AboutWindow? window = null;
             try
             {
-                window = new AboutWindow(updates);
+                window = new AboutWindow(updates, openBrowser: uri => { opened.Add(uri); return Task.CompletedTask; });
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
 
@@ -466,8 +468,16 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                     Button link = window.FindControl<Button>(name)!;
                     string expectedUri = Assert.IsType<string>(link.Tag);
                     Assert.False(string.IsNullOrWhiteSpace(expectedUri));
-                    Assert.Equal(expectedUri, ToolTip.GetTip(link));
+                    string? shortcut = name is "ProjectLink" or "AuthorLink" or "DonationLink"
+                        ? CommandCatalog.ShortcutTooltipDisplay("about.open-link") : null;
+                    string expectedTip = shortcut == null ? expectedUri : expectedUri + " · " + shortcut;
+                    Assert.Equal(expectedTip, ToolTip.GetTip(link));
+                    Assert.Equal(expectedTip, AutomationProperties.GetHelpText(link));
                 }
+                Button guide = window.FindControl<Button>("UserGuideLink")!;
+                string englishGuide = HelpGuide.Address;
+                guide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(englishGuide, Assert.Single(opened));
 
                 await updates.CheckAsync();
                 Button releaseButton = window.FindControl<Button>("UpdateReleaseButton")!;
@@ -491,10 +501,16 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
 
                 Texts.SetLanguage("de");
                 string localizedDisabledTip = Texts.T("updates.disabled") + Environment.NewLine + Texts.T("updates.privacy");
-                await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(checkButton), localizedDisabledTip),
-                    "localized disabled update tooltip");
+                string germanGuide = englishGuide + "#erste-schritte-mit-120";
+                await BooruTestSupport.WaitAsync(() => Equals(guide.Content, Texts.T("help.userGuide"))
+                    && Equals(guide.Tag, germanGuide), "localized About links");
+                Assert.Equal(localizedDisabledTip, ToolTip.GetTip(checkButton));
                 Assert.Equal(localizedDisabledTip, AutomationProperties.GetHelpText(checkButton));
-                Assert.Equal(HelpGuide.Address, ToolTip.GetTip(window.FindControl<Button>("UserGuideLink")!));
+                Assert.Equal(Texts.T("help.userGuide"), AutomationProperties.GetName(guide));
+                Assert.Equal(germanGuide, ToolTip.GetTip(guide));
+                Assert.Equal(germanGuide, AutomationProperties.GetHelpText(guide));
+                guide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal([englishGuide, germanGuide], opened);
             }
             finally { window?.Close(); }
         }

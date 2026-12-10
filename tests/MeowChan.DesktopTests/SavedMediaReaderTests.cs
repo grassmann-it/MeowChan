@@ -1117,7 +1117,6 @@ public sealed class SavedMediaReaderTests
         BooruReviewTestPlatform.Resize(window, 1920);
         page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
         page.AddToTagQueue = _ => Task.FromResult(string.Empty);
-        page.FindSimilarMediaRequested = _ => { };
         Control tabContent = Assert.IsAssignableFrom<Control>(mediaTab.Content);
         Control footer = ById<Control>(window, "ArchiveMediaFooter");
         Control strip = ById<Control>(window, "ArchiveMediaSelectionStrip");
@@ -1132,22 +1131,34 @@ public sealed class SavedMediaReaderTests
         Assert.Equal(new Thickness(8), tabContent.Margin);
         Assert.Equal(tabContent.Bounds.Height, footer.TranslatePoint(new Point(0, footer.Bounds.Height), tabContent)!.Value.Y, 1);
         ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
-        Assert.Equal(FooterActions, bar.DirectHost!.Children.OfType<Button>().Select(action => action.Name));
+        Button similar = page.FindControl<Button>("ArchiveMediaSelectionSimilar")!;
+        Assert.False(similar.IsVisible);
+        Assert.Equal(FooterActions.SkipLast(1), Inline().Select(action => action.Name));
+        Assert.False(bar.IsInOverflow(similar));
+
+        page.FindSimilarMediaRequested = _ => { };
+        if (grid) ById<ListBox>(window, "ArchiveMediaTiles").SelectedIndex = 1;
+        else ById<DataGrid>(window, "ArchiveMediaGrid").SelectedIndex = 1;
+        Layout(window);
+        Assert.True(similar.IsEffectivelyVisible);
+        Assert.Equal(FooterActions, Inline().Select(action => action.Name));
         Assert.False(bar.More!.IsVisible);
-        foreach (Button action in bar.DirectHost.Children.OfType<Button>()) AssertSameLine(action);
+        foreach (Button action in Inline()) AssertSameLine(action);
 
         BooruReviewTestPlatform.Resize(window, 760);
         bar.MaxWidth = bar.MeasureMinimumInlineWidth();
         Layout(window);
         Assert.True(bar.More.IsVisible);
         Assert.NotEmpty(bar.OverflowHost!.Children);
-        Assert.Equal(FooterActions, bar.Items.OfType<Button>().Select(action => action.Name));
-        Assert.Equal(FooterActions.Length, bar.DirectHost.Children.OfType<Button>().Count() + bar.OverflowHost.Children.OfType<Button>().Count());
-        foreach (Button action in bar.DirectHost.Children.OfType<Button>()) AssertSameLine(action);
+        Assert.Equal(FooterActions, bar.Items.OfType<Button>().Where(action => action.IsVisible).Select(action => action.Name));
+        Assert.Equal(FooterActions.Length, Inline().Count() + bar.OverflowHost.Children.OfType<Button>().Count(action => action.IsVisible));
+        foreach (Button action in Inline()) AssertSameLine(action);
         AssertSameLine(bar.More);
         Button clear = ById<Button>(window, "ArchiveMediaSelectionClear");
         double Right(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), window)!.Value.X;
         Assert.Equal(Right(strip), Right(clear), 1);
+
+        IEnumerable<Button> Inline() => bar.DirectHost!.Children.OfType<Button>().Where(action => action.IsEffectivelyVisible);
 
         void AssertSameLine(Control action)
         {

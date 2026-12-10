@@ -193,7 +193,11 @@ public sealed class BooruMediaSidebarTests
         view.ViewToggle.SelectedIndex = 1;
         AssertSourceTags();
         Assert.True(sidebar.Info.IsFocused);
-        Assert.Equal(infoPosition, In(sidebar.Info, sidebar));
+        Rect gridInfo = In(sidebar.Info, sidebar);
+        Assert.Equal(infoPosition.X, gridInfo.X);
+        Assert.Equal(infoPosition.Size, gridInfo.Size);
+        Assert.True(gridInfo.Y < infoPosition.Y);
+        Assert.True(In(sidebar.OpenGallery, sidebar).Bottom <= gridInfo.Top);
         Assert.InRange(sidebar.OpenGallery.Bounds.Height, 1, listPreviewHeight - 1);
 
         view.ViewToggle.SelectedIndex = 0;

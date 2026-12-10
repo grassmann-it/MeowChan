@@ -28,6 +28,7 @@ public partial class MainWindow
     private readonly record struct InspectorThreadInfoKey(InspectorThreadStamp Thread, bool IncludePosts, ReaderSpoilerMode Spoilers);
     private InspectorThreadInfoKey? _inspectorThreadInfoKey;
     private CancellationTokenSource? _inspectorThreadInfoRead;
+    internal Task InspectorThreadInfoReadTask { get; private set; } = Task.CompletedTask;
     private ArchivedThreadFacts? _inspectorThreadFacts;
     private double? _inspectorStoredBytes;
     private string? _inspectorOpeningExcerpt;
@@ -76,7 +77,7 @@ public partial class MainWindow
         if (!changed) return;
         _inspectorThreadInfoRead = new CancellationTokenSource();
         CancellationToken token = _inspectorThreadInfoRead.Token;
-        OpenActions.Start(() => ReadInspectorThreadInfoAsync(key, token), "inspector.thread-info");
+        InspectorThreadInfoReadTask = OpenActions.StartObserved(() => ReadInspectorThreadInfoAsync(key, token), "inspector.thread-info");
     }
 
     private void RefreshInspectorBoardInfo(BoardRow board)

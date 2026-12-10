@@ -272,7 +272,9 @@ public sealed partial class BooruOriginalWithdrawalTests
             await BooruTestSupport.SearchAsync(model.Search, "cat");
             await BooruTestSupport.WaitAsync(() => GridImage()?.Source is not null, "decoded General preview");
             var generalImage = GridImage()!;
-            Assert.Null(Assert.IsType<Border>(generalImage.GetVisualParent()).Effect);
+            BooruPreviewPresentation generalPreview = PreviewOf(generalImage);
+            Assert.True(generalPreview.IsPictureExposed);
+            Assert.Null(PictureOf(generalPreview, generalImage).Effect);
             int first = view.SearchTabs.ActiveId!.Value;
             Assert.True(view.SearchTabs.Add(copyCurrent: false) > 0);
             Assert.Null(generalImage.Source);
@@ -287,11 +289,12 @@ public sealed partial class BooruOriginalWithdrawalTests
                 Assert.Equal(0, view.DecodedBitmapCountForTests);
             }
             else await BooruTestSupport.WaitAsync(() => GridImage()?.Source is not null, "decoded earlier tab");
-            AssertMasked(Assert.IsType<Border>(GridImage()!.GetVisualParent()));
+            var gridImage = GridImage()!;
+            AssertMasked(PreviewOf(gridImage), gridImage);
             Assert.True(view.OpenGallery("42"));
             var inline = view.Gallery.GetVisualDescendants().OfType<Avalonia.Controls.Image>()
                 .Single(image => image.Name == BooruGalleryPanel.ImageName);
-            AssertMasked(Assert.IsType<Border>(inline.GetVisualParent()));
+            AssertMasked(view.Gallery.Presentation, inline);
             if (hide)
             {
                 Assert.Null(inline.Source);
@@ -303,16 +306,30 @@ public sealed partial class BooruOriginalWithdrawalTests
             Assert.True(view.OpenResultViewer("42"));
             var viewer = Assert.Single(window.OwnedWindows.OfType<BooruResultViewerWindow>());
             var presentation = Assert.Single(viewer.GetVisualDescendants().OfType<BooruPreviewPresentation>());
-            AssertMasked(Assert.IsType<Border>(presentation.Children[0]));
+            AssertMasked(presentation, Assert.Single(presentation.GetVisualDescendants().OfType<Avalonia.Controls.Image>(),
+                image => image.Name == "GalleryImage"));
         }
         finally { window.Close(); }
 
         Avalonia.Controls.Image? GridImage() => view.GetVisualDescendants().OfType<Avalonia.Controls.Image>()
             .SingleOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:42");
 
-        void AssertMasked(Border picture)
+        static BooruPreviewPresentation PreviewOf(Avalonia.Controls.Image image) =>
+            Assert.Single(image.GetVisualAncestors().OfType<BooruPreviewPresentation>());
+
+        static Control PictureOf(BooruPreviewPresentation preview, Avalonia.Controls.Image image) =>
+            Assert.Single(preview.Children, picture => picture.IsVisualAncestorOf(image));
+
+        void AssertMasked(BooruPreviewPresentation preview, Avalonia.Controls.Image image)
         {
-            if (hide) Assert.Equal(0d, picture.Opacity);
+            Assert.Equal(hide ? BooruPreviewTreatment.Hide : BooruPreviewTreatment.Blur, preview.Treatment);
+            Assert.False(preview.IsPictureExposed);
+            Control picture = PictureOf(preview, image);
+            if (hide)
+            {
+                Assert.Equal(0d, picture.Opacity);
+                Assert.False(picture.IsEffectivelyVisible);
+            }
             else
             {
                 Assert.IsType<BlurEffect>(picture.Effect);

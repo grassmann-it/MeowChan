@@ -1,8 +1,14 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -107,30 +113,57 @@ public sealed class ReaderPostSurfaceTests
     }
 
     [Fact]
-    public void SelectionEdgeAndKeyboardFocusRemainDistinct()
+    public void SelectionEdgeAndKeyboardFocusRemainDistinct() => BooruComponentDispatcher.Run(async () =>
     {
-        foreach (string selector in new[] { "ListBoxItem:selected", "ListBoxItem:selected /template/ ContentPresenter" })
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        page.IsAvailable = true;
+        Window window = new() { Content = page, Width = 1280, Height = 800 };
+        try
         {
-            XElement style = PostStyle(selector);
-            Assert.Equal("{DynamicResource Reader.Link}", Setting(style, "BorderBrush"));
-            Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.CardThickness}", Setting(style, "BorderThickness"));
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            var thread = ArchiveBottomDockTests.View(2, attachMedia: false);
+            await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread);
+            await page.WaitForReaderViewAsync();
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            posts.SelectedIndex = 0;
+            ContextGestures.Settle(window);
+            ListBoxItem card = Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(0));
+            ContentPresenter surface = Assert.IsType<ContentPresenter>(card.Presenter);
+            Assert.True(surface.IsEffectivelyVisible && surface.Bounds.Width > 0);
+            object? link = window.FindResource(window.ActualThemeVariant, "Reader.Link");
+            object? selected = window.FindResource(window.ActualThemeVariant, "Workspace.Accent.SelectionBar.CardThickness");
+
+            Assert.True(card.Focus(NavigationMethod.Pointer));
+            ContextGestures.Settle(window);
+            Assert.True(card.IsSelected);
+            Assert.True(card.GetValue(ReaderPostLayout.FocusedProperty));
+            Assert.Equal(link, surface.BorderBrush);
+            Assert.Equal(Assert.IsType<Thickness>(selected), surface.BorderThickness);
+            Assert.Empty(FocusRings());
+
+            Assert.True(Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(1)).Focus(NavigationMethod.Pointer));
+            posts.SelectedIndex = 0;
+            Assert.True(card.Focus(NavigationMethod.Tab));
+            ContextGestures.Settle(window);
+            Assert.True(card.IsSelected);
+            Assert.Equal(link, surface.BorderBrush);
+            Assert.Equal(new Thickness(3, 2, 2, 2), surface.BorderThickness);
+            WorkspaceFocusRing ring = Assert.Single(FocusRings());
+            Assert.Equal(new Thickness(1), ring.BorderThickness);
+            Assert.Equal(new Thickness(-1), ring.Margin);
+
+            IEnumerable<WorkspaceFocusRing> FocusRings() => window.GetVisualDescendants().OfType<WorkspaceFocusRing>()
+                .Where(ring => ring.IsEffectivelyVisible && AdornerLayer.GetAdornedElement(ring) is Visual target
+                    && target.GetSelfAndVisualAncestors().Contains(card));
         }
-        // R6: the selected card is the focused one whose media can be drawn larger; one selected style carries both.
-        Assert.Equal("True", Setting(PostStyle("ListBoxItem:selected"), "desktop:ReaderPostLayout.Focused"));
-        XElement focus = PostStyle("ListBoxItem:focus-visible /template/ ContentPresenter");
-        Assert.Equal("{DynamicResource Reader.Link}", Setting(focus, "BorderBrush"));
-        Assert.Equal("3,2,2,2", Setting(focus, "BorderThickness"));
-        XElement styles = Source("Desktop/WorkspaceStyles.axaml");
-        XElement adornerStyle = Assert.Single(styles.Elements(A + "Style").Where(style =>
-            ((string?)style.Attribute("Selector"))?.Split(", ").Contains("ListBoxItem") == true &&
-            style.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "FocusAdorner")));
-        Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting(adornerStyle, "FocusAdorner"));
-        XElement adorner = Assert.Single(styles.Descendants(A + "Template").Where(element =>
-            (string?)element.Attribute(X + "Key") == "Workspace.FocusAdorner"));
-        XElement ring = Assert.Single(adorner.Elements());
-        Assert.Equal("1", (string?)ring.Attribute("BorderThickness"));
-        Assert.Equal("-1", (string?)ring.Attribute("Margin"));
-    }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
 
     [Fact]
     public void ReferenceButtonsReadAsLinks()
