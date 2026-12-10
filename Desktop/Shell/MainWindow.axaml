@@ -338,7 +338,7 @@
                     </Grid>
                 </Border>
             </StackPanel>
-            <Grid x:Name="WorkspaceContentGrid" Grid.Row="1" ColumnDefinitions="*,6,320" RowDefinitions="*,0">
+            <Grid x:Name="WorkspaceContentGrid" Grid.Row="1" ColumnDefinitions="*,6,320" RowDefinitions="*,0,0">
                 <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
@@ -606,6 +606,8 @@
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
                               Classes="inspector-dock" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               DoubleTapped="OnInspectorSplitterDoubleTapped" />
+                <docking:PanelResizeGrip x:Name="DownloadsDetailsGrip" Grid.Row="1" Grid.ColumnSpan="3" IsVisible="False"
+                                         Orientation="Horizontal" Background="Transparent" />
                 <Border x:Name="WorkspaceInspector" Classes="toast-right-pane" Grid.Column="2" ClipToBounds="True">
                     <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,Auto,Auto,*">
@@ -1197,8 +1199,6 @@
                     </Border>
                 </Border>
             </Grid>
-            <docking:PanelResizeGrip x:Name="DownloadsDetailsGrip" IsVisible="False"
-                                     Orientation="Horizontal" Background="Transparent" />
             <TextBlock x:Name="DownloadsDetailsAnnouncement" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
         </Grid>
         <ContentControl Grid.Row="2" x:Name="SettingsPageHost" IsVisible="False" />

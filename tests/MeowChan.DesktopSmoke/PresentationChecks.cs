@@ -437,7 +437,8 @@ internal static class PresentationChecks
                 && inspector.Bounds.Height > 0 && FitsVertically(inspector, window));
             Require(ReferenceEquals(grid.SelectedItem, selected),
                 "Opening the bottom details panel replaced the selected watch.");
-            Require(ReferenceEquals(inspector.GetVisualParent(), window.FindControl<Grid>("WorkspaceBody"))
+            Require(ReferenceEquals(inspector.GetVisualParent(), window.FindControl<Grid>("WorkspaceContentGrid"))
+                && Grid.GetRow(inspector) == 2
                 && IsBelow(downloads, inspector, window)
                 && grid.GetVisualDescendants().OfType<DataGridRow>().Any(row => row.IsEffectivelyVisible
                     && ReferenceEquals(row.DataContext, selected) && FitsVertically(row, grid)),

@@ -365,11 +365,13 @@ public partial class MainWindow
                 ConfigureInspectorStageBottomDetails(view, entry);
         };
         var picture = new Panel { ClipToBounds = true, Children = { view, view.Open } };
-        picture.SizeChanged += (_, e) =>
+        DeferredLayoutUpdate fitPicture = new(() =>
         {
-            if (e.WidthChanged) view.SetDockPlacement(_downloadsDetailsAtBottom, e.NewSize.Width);
-            if (e.HeightChanged) SizeInspectorMediaStagePicture();
-        };
+            if (_isClosing || !InspectorMediaStageHost.IsEffectivelyVisible) return;
+            view.SetDockPlacement(_downloadsDetailsAtBottom, picture.Bounds.Width);
+            SizeInspectorMediaStagePicture();
+        });
+        picture.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) fitPicture.Request(); };
         Grid.SetRow(navigation, 1);
         Grid content = new()
         {

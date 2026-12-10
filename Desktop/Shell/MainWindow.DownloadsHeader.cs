@@ -78,11 +78,6 @@ public partial class MainWindow
         };
         ThreadsDataGrid.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => PostRememberDownloadsView(), handledEventsToo: true);
         BoardsDataGrid.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => PostRememberDownloadsView(), handledEventsToo: true);
-        DownloadsListHeader.SizeChanged += (_, e) =>
-        {
-            if (e.WidthChanged) ArrangeDownloadsTabsHeader(e.NewSize.Width);
-        };
-        DownloadsResultsHeader.SizeChanged += (_, _) => ArrangeDownloadsInspectorInset();
         RefreshWorkspaceModeDescriptions();
     }
 

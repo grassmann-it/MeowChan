@@ -50,7 +50,7 @@ public partial class MainWindow
         WorkspaceContentGrid.SizeChanged += OnWorkspaceContentSizeChanged;
         ThemeRuntime.FollowApplied(this, UpdateWorkspaceLayout);
         ActualThemeVariantChanged += OnWorkspaceThemeVariantChanged;
-        DownloadsListHeader.SizeChanged += OnDownloadsWatcherHeaderSizeChanged;
+        DownloadsListHeader.SizeChanged += OnDownloadsListHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged += OnShellFeedbackVisibilityChanged;
         ApplyWindowChrome();
         PropertyChanged += OnWindowChromePropertyChanged;
@@ -64,9 +64,15 @@ public partial class MainWindow
         InitializeInspectorActions();
         InitializeDownloadsDetailsDock();
         InspectorLayout.SizeChanged += OnInspectorSizeChanged;
-        InspectorTabStatistics.SizeChanged += (_, e) => { if (e.WidthChanged) RefreshInspectorCondensedStatistics(); };
-        InspectorTabProblemActions.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorTabs(); };
-        InspectorMediaSettings.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorTabs(); };
+        DeferredLayoutUpdate fitInspectorTabs = new(() =>
+        {
+            if (_isClosing) return;
+            ArrangeInspectorTabs();
+            RefreshInspectorCondensedStatistics();
+        });
+        InspectorTabStatistics.SizeChanged += (_, e) => { if (e.WidthChanged) fitInspectorTabs.Request(); };
+        InspectorTabProblemActions.SizeChanged += (_, e) => { if (e.WidthChanged) fitInspectorTabs.Request(); };
+        InspectorMediaSettings.SizeChanged += (_, e) => { if (e.WidthChanged) fitInspectorTabs.Request(); };
         InspectorHeaderButtons.SizeChanged += (_, _) => { if (!_inspectorSingleLineHead || _downloadsDetailsBar) QueueInspectorHeaderLayout(); };
         InspectorTitleRow.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorSource(); };
         InspectorInfoStorage.PropertyChanged += (_, e) =>
@@ -118,7 +124,7 @@ public partial class MainWindow
         WorkspaceBody.SizeChanged -= OnWorkspaceBodySizeChanged;
         WorkspaceContentGrid.SizeChanged -= OnWorkspaceContentSizeChanged;
         ActualThemeVariantChanged -= OnWorkspaceThemeVariantChanged;
-        DownloadsListHeader.SizeChanged -= OnDownloadsWatcherHeaderSizeChanged;
+        DownloadsListHeader.SizeChanged -= OnDownloadsListHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged -= OnShellFeedbackVisibilityChanged;
         PropertyChanged -= OnWindowChromePropertyChanged;
         DisposeShellPresentation();
@@ -129,10 +135,10 @@ public partial class MainWindow
         ?? throw new InvalidOperationException("The workspace control is missing: " + name);
 
     private void OnWorkspaceCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => _workspaceRefresh?.Request();
-    // Visibility selects compact feedback immediately, including while Downloads is hidden.
+    // Feedback visibility changes the compact layout, including while Downloads is hidden.
     private void OnShellFeedbackVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty) UpdateWorkspaceLayout();
+        if (e.Property == IsVisibleProperty) QueueWorkspaceLayout();
     }
     // A persistent shell error or an expanded result report changes the page allocation without resizing the window.
     private void OnWorkspaceBodySizeChanged(object? sender, SizeChangedEventArgs e)
@@ -146,7 +152,7 @@ public partial class MainWindow
         if (e.WidthChanged) QueueWorkspaceLayout();
     }
 
-    private void OnDownloadsWatcherHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
+    private void OnDownloadsListHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         QueueWorkspaceLayout();
     }
@@ -168,13 +174,18 @@ public partial class MainWindow
     private void OnWorkspaceSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         RefreshWorkspaceMinimumAfterResize();
+        RememberNormalGeometry();
+        QueueWindowPreferences();
+        _workspaceWindowResized = true;
+        QueueWorkspaceLayout();
+    }
+
+    private void ApplyWorkspaceWindowResize()
+    {
         ApplyHeaderGraphMode(); // below 1000 DIPs every graph goes and the labelled values stay; two blocks need 1280
         ApplyHeaderMonitorVisibility(); // gone below 760 DIPs (more with "Continue reading" shown) and with the setting "Off"
         if (ShellHelpOverlay.IsVisible)
             ShellHelpCard.MaxHeight = Math.Min(560, Math.Max(180, ClientSize.Height - 32));
-        RememberNormalGeometry();
-        QueueWindowPreferences();
-        QueueWorkspaceLayout();
         UpdateDownloadsHeaderLayout(geometryChanged: true);
         // A compact intake/results panel can change the grid viewport without changing
         // the selected item. Keep that item reachable after a resize or an expanded
@@ -714,10 +725,17 @@ public partial class MainWindow
     private void OnWorkspaceThemeVariantChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();
 
     private DeferredLayoutUpdate? _workspaceLayoutUpdate;
+    private bool _workspaceWindowResized;
 
     private void QueueWorkspaceLayout() => (_workspaceLayoutUpdate ??= new(() =>
     {
-        if (!_isClosing) UpdateWorkspaceLayout();
+        if (_isClosing) return;
+        if (_workspaceWindowResized)
+        {
+            _workspaceWindowResized = false;
+            ApplyWorkspaceWindowResize();
+        }
+        UpdateWorkspaceLayout();
     })).Request();
 
     private void UpdateWorkspaceLayout()
@@ -762,7 +780,7 @@ public partial class MainWindow
             UpdateDownloadsIntakeLayout();
             ArrangeDownloadsTabsHeader();
             double headerHeight = density.TableHeaderHeight(tokens.Typography);
-            content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + headerHeight + ThreadsDataGrid.RowHeight + 2 : 0;
+            double feedbackListMinimum = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + headerHeight + ThreadsDataGrid.RowHeight + 2 : 0;
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;
             bool watchTab = IsDownloadsWatcherTab;
@@ -770,7 +788,7 @@ public partial class MainWindow
                 : UseNarrowInspectorVisibility ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
             ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width, open);
             bool bottom = slot == ThreadPreviewSlot.Bottom;
-            ApplyDownloadsDetailsPlacement(bottom, headerHeight);
+            ApplyDownloadsDetailsPlacement(bottom, headerHeight, feedbackListMinimum);
             bool visible = slot != ThreadPreviewSlot.None;
             if (inspector.IsVisible != visible)
             {
@@ -806,11 +824,8 @@ public partial class MainWindow
                 }
             }
             splitter.IsVisible = docked;
-            if (!bottom)
-            {
-                Grid.SetColumn(inspector, narrow ? 0 : 2);
-                Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
-            }
+            Grid.SetColumn(inspector, bottom || narrow ? 0 : 2);
+            Grid.SetColumnSpan(inspector, bottom || narrow ? 3 : 1);
             inspector.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
             inspector.Width = overlay ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0,
                 Config.DownloadsInspectorDockWidthDefault) : double.NaN;
@@ -820,7 +835,6 @@ public partial class MainWindow
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
             inspectorColumn.Width = new GridLength(docked ? _workspaceInspectorWidth : 0);
-            content.RowDefinitions[1].Height = new GridLength(0);
             RefreshDetailsToggleIcon();
         }
         finally { _updatingWorkspaceLayout = false; }

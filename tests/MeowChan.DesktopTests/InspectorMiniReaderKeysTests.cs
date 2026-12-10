@@ -1343,8 +1343,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             });
             window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
             downloads.CallWindow("UpdateWorkspaceLayout");
-            Grid workspace = downloads.Find<Grid>("WorkspaceContentGrid");
-            await UntilAsync(downloads, () => !workspace.IsVisualAncestorOf(media) && stageHost.IsEffectivelyVisible
+            Border dock = downloads.Find<Border>("WorkspaceInspector");
+            await UntilAsync(downloads, () => Grid.GetRow(dock) == 2 && stageHost.IsEffectivelyVisible
                 && grip.IsEffectivelyVisible && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 2,
                 "the bottom dock showing stage on the left and grid on the right");
             Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
@@ -1375,7 +1375,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
             window.PlatformImpl!.Resize(new Size(1440, 920), WindowResizeReason.User);
             downloads.CallWindow("UpdateWorkspaceLayout");
-            await UntilAsync(downloads, () => workspace.IsVisualAncestorOf(media) && stageHost.IsEffectivelyVisible
+            await UntilAsync(downloads, () => Grid.GetRow(dock) == 0 && stageHost.IsEffectivelyVisible
                 && grip.Orientation == Orientation.Horizontal,
                 "restored right dock stage");
             Assert.Equal(expectedRight, mediaContent.RowDefinitions[0].Height.Value, 0);
@@ -1598,6 +1598,39 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.Animations = MotionPolicy.On;
         config.VideoStartMuted = false;
         config.ReaderSidebarVideoStartMuted = false;
+    });
+
+    [Fact]
+    public Task PlayingDownloadsVideoAndFocusSurviveAutomaticRedocking() => RunAsync(async (window, downloads, _) =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        var dock = downloads.Find<Border>("WorkspaceInspector");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the Downloads media grid");
+        media.SelectedItem = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Kind == SavedMediaKind.Video);
+        await UntilAsync(downloads, () => window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true, CanSeekNow: true },
+            "the playing video in the side dock");
+        var stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+        var player = Assert.IsType<GalleryVideoPlayer>(window.InspectorMediaStageVideo!.Player);
+        Assert.True(stage.Focus(NavigationMethod.Tab));
+
+        foreach (int width in new[] { 950, 1920 })
+        {
+            window.PlatformImpl!.Resize(new Size(width, 1080), WindowResizeReason.User);
+            downloads.Layout();
+            Assert.Equal(width == 950 ? 2 : 0, Grid.GetRow(dock));
+            Assert.True(stage.IsEffectivelyVisible && stage.IsFocused);
+            Assert.Same(player, window.InspectorMediaStageVideo.Player);
+            Assert.True(player.IsPlaybackRequested);
+            cycles.AssertNoCycles($"Downloads playback at {width} DIP");
+        }
+    }, videoOnNewestPost: true, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
     });
 
     [Fact]
@@ -2125,7 +2158,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
             PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
             Border inspector = downloads.Find<Border>("WorkspaceInspector");
-            Grid workspace = downloads.Find<Grid>("WorkspaceContentGrid");
+            Border table = downloads.Find<Border>("DownloadsPanel");
             await UntilAsync(downloads, () => media.ItemCount == 6 && media.ContainerFromIndex(1) is ListBoxItem,
                 "the initial media grid for escape ordering");
 
@@ -2179,12 +2212,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 config.DownloadsDetailsDockSize = DetailsDockSize.Large;
             });
             downloads.CallWindow("UpdateWorkspaceLayout");
-            await UntilAsync(downloads, () => !workspace.IsVisualAncestorOf(media) && media.IsEffectivelyVisible,
+            await UntilAsync(downloads, () => Grid.GetRow(inspector) == 2 && media.IsEffectivelyVisible,
                 "bottom dock layout before full-height escape chain");
 
             Button fullHeight = downloads.Find<Button>("DownloadsDetailsFull");
             fullHeight.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilAsync(downloads, () => !workspace.IsVisible && inspector.IsVisible, "full-height bottom dock");
+            await UntilAsync(downloads, () => !table.IsVisible && inspector.IsVisible, "full-height bottom dock");
 
             media.SelectAndReveal(0);
             await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && window.InspectorMediaStage != null,
@@ -2195,13 +2228,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             downloads.Layout();
             Assert.False(stageHost.IsEffectivelyVisible);
             Assert.Equal(-1, media.SelectedIndex);
-            Assert.False(workspace.IsVisible);
+            Assert.False(table.IsVisible);
             Assert.True(inspector.IsVisible);
             Assert.True(media.IsKeyboardFocusWithin);
 
             Press(window, Key.Escape);
             downloads.Layout();
-            Assert.True(workspace.IsVisible);
+            Assert.True(table.IsVisible);
             Assert.True(inspector.IsVisible);
 
             Press(window, Key.Escape);
@@ -2332,7 +2365,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             string originalLanguage = Texts.Language;
             try
             {
-                Grid workspace = downloads.Find<Grid>("WorkspaceContentGrid");
                 Border inspector = downloads.Find<Border>("WorkspaceInspector");
                 Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
                 PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
@@ -2366,7 +2398,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         });
                         window.PlatformImpl!.Resize(new Size(800, 800), WindowResizeReason.User);
                         downloads.CallWindow("UpdateWorkspaceLayout");
-                        await UntilAsync(downloads, () => !workspace.IsVisualAncestorOf(media)
+                        await UntilAsync(downloads, () => Grid.GetRow(inspector) == 2
                             && stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
                             && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 2,
                             "minimum-width bottom dock stage");
@@ -2435,8 +2467,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             downloads.CallWindow("OpenWorkspaceDetails");
             if (!bottom) downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(520);
             await UntilAsync(downloads, () => !recent.SplitMode && recent.ItemCount == 6, "the inline posts");
-            Assert.Same(downloads.Find<Grid>(bottom ? "WorkspaceBody" : "WorkspaceContentGrid"),
-                downloads.Find<Border>("WorkspaceInspector").GetVisualParent());
+            Border dock = downloads.Find<Border>("WorkspaceInspector");
+            Assert.Same(downloads.Find<Grid>("WorkspaceContentGrid"), dock.GetVisualParent());
+            Assert.Equal(bottom ? 2 : 0, Grid.GetRow(dock));
             Assert.True(recent.TryRevealPost("105"));
             await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "105")) is ListBoxItem row
                 && Media(row).Cells.Count == 1 && Media(row).Bounds.Width > 0, "the opened post media cell");

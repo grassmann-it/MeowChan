@@ -313,7 +313,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             panel.FrameArea.Children.Add(probe);
 
             // Matrix at 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom (same panel & live player!).
-            foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
+            foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, true), (640, true), (360, true), (1920, false), (1280, false), (950, true) })
             {
                 MeasureAt(width, 900);
                 Assert.Same(panel, page.Panel);
@@ -329,7 +329,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(0, livePlayer.DisposeCalls);
                 Assert.Equal(1, fixture.Grid.SelectedIndex);
 
-                if (expectBottom)
+                if (width == 360) Assert.False(panel.UsesHorizontalContentLayout);
+                if (expectBottom && width >= 640)
                 {
                     panel.Describe("No. 42", "clip.mp4", "1920×1080", canOpen: true);
                     MeasureAt(width, 900);
@@ -525,7 +526,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 }
 
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; live player, selection and focus survive!
-                foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
+                foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, true), (640, true), (360, true), (1920, false), (1280, false), (950, true) })
                 {
                     ResizeHost(width, 900);
                     Assert.Same(sidebar, page.MediaSidebar);
@@ -542,7 +543,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(0, posts.SelectedIndex);
                     Assert.True(sidebar.IsKeyboardFocusWithin, $"Focus survived umdocking at {width}x900 (large={largeReader})");
 
-                    if (expectBottom)
+                    if (width == 360) Assert.False(sidebar.UsesHorizontalContentLayout);
+                    if (expectBottom && width >= 640)
                     {
                         sidebar.Describe("No. 500", "clip0.mp4", "1280×720", canOpen: true);
                         ResizeHost(width, 900);
@@ -697,8 +699,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(panel.Open.Focus(NavigationMethod.Tab));
                 Assert.True(panel.IsKeyboardFocusWithin);
 
+                // Both resizes can arrange before the dispatcher runs. An obsolete narrow size must never move the panel.
+                int rowChanges = 0;
+                panel.PropertyChanged += (_, e) => { if (e.Property == Grid.RowProperty) rowChanges++; };
+                window.PlatformImpl!.Resize(new Size(640, 900), WindowResizeReason.User);
+                window.PlatformImpl!.Resize(new Size(1920, 900), WindowResizeReason.User);
+                Settle(window, 1920, 900);
+                Assert.Equal(0, rowChanges);
+                Assert.False(page.IsPanelAtBottom);
+
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; same panel, live video, focus & selection survive.
-                foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
+                foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, true), (640, true), (360, true), (1920, false), (1280, false), (950, true) })
                 {
                     Settle(window, width, 900);
                     cycles.AssertNoCycles($"Tagging at {width}×900");
@@ -716,7 +727,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(0, page.ShownList.SelectedIndex);
                     Assert.True(panel.IsKeyboardFocusWithin, $"Tagging sidebar focus survived at {width}x900");
 
-                    if (expectBottom)
+                    if (width == 360) Assert.False(panel.UsesHorizontalContentLayout);
+                    if (expectBottom && width >= 640)
                     {
                         panel.Describe("No. 1", "clip-1.mp4", "1920×1080", canOpen: true);
                         Settle(window, width, 900);
@@ -852,7 +864,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.False(presentation.IsPictureExposed);
 
             // 900 DIP height: 1920, 1280, 950 -> Side (>= 728 DIP); 640 -> Bottom (horizontal preview + details).
-            foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, false), (640, true), (1280, false), (640, true) })
+            foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, false), (640, true), (360, true), (1920, false), (1280, false), (640, true) })
             {
                 Settle(window, width, 900);
                 cycles.AssertNoCycles($"Booru at {width}×900");
@@ -864,7 +876,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.False(presentation.IsPictureExposed);
                 Assert.Empty(view.GetLogicalDescendants().OfType<BottomDockHost>());
 
-                if (expectBottom)
+                if (width == 360) Assert.False(sidebar.UsesHorizontalContentLayout);
+                if (expectBottom && width >= 640)
                 {
                     Assert.True(sidebar.UsesHorizontalContentLayout);
                     Rect previewRect = BooruMediaSidebarTests.In(sidebar.PreviewFrameForTests, sidebar);
