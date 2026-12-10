@@ -1,0 +1,131 @@
+using System;
+using System.IO;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using Ursa.Controls;
+
+namespace MeowChan;
+
+internal sealed class InspectorStageBar : Panel
+{
+    private const double Gap = WorkspaceMetrics.Space4;
+    private const double MinimumMetadataWidth = 64;
+    private readonly ItemStepper _position;
+    private readonly PanelCloseButton _close;
+    private readonly TextBlock _metadata = new()
+    {
+        Name = "InspectorStageMetadata", Classes = { "workspace-meta", "tnum" },
+        TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
+    };
+
+    internal ActionToolBar Actions { get; }
+    internal ArchiveFavoriteButton Favorite { get; } = new()
+    {
+        Name = "InspectorStageFavorite", KeyContext = "media", UseStarGlyph = true, Focusable = true, IsTabStop = true,
+        Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, Padding = default
+    };
+    internal Button Reader { get; }
+    internal Button Gallery { get; }
+    internal Button Queue { get; }
+
+    internal InspectorStageBar(ItemStepper position, PanelCloseButton close, Action<InspectorPreviewAction, Control> invoke,
+        Func<ContextMenu?> more)
+    {
+        Name = "InspectorStageBar";
+        Height = WorkspaceMetrics.InputHeight;
+        _position = position;
+        _close = close;
+        Reader = Create("InspectorStageRead", InspectorPreviewAction.Reader);
+        Gallery = Create("InspectorStageGallery", InspectorPreviewAction.Gallery);
+        Queue = Create("InspectorStageQueue", InspectorPreviewAction.Queue);
+        AutomationProperties.SetAutomationId(Favorite, Favorite.Name);
+        Actions = new ActionToolBar
+        {
+            Name = "InspectorStageActions", Padding = default, BorderThickness = default, OverflowContextMenu = more,
+            Items = { Favorite, Reader, Gallery, Queue }
+        };
+        KeyboardNavigation.SetTabNavigation(Actions, KeyboardNavigationMode.Continue);
+        Actions.UseLabelPlan(new("downloads.stage", [], [Reader.Name!, Gallery.Name!, Queue.Name!], [], AllowBackfill: false));
+        Children.AddRange([position, Actions, _metadata, close]);
+
+        Button Create(string name, InspectorPreviewAction action)
+        {
+            Button button = InspectorPreviewActions.Button(name, action, origin => invoke(action, origin), toolbar: true);
+            WorkViewElement.SetId(button, name);
+            ToolBar.SetOverflowMode(button, OverflowMode.AsNeeded);
+            return button;
+        }
+    }
+
+    internal bool OnRow(Control action) => action.IsVisible && Actions.DirectHost?.Children.Contains(action) == true;
+
+    internal void Present(GalleryEntry? entry, string? fileName)
+    {
+        Reader.IsVisible = entry?.Post != null;
+        string? blocked = entry == null ? null : TagQueueActions.BlockedReason(entry);
+        Queue.IsEnabled = entry != null && blocked == null;
+        InspectorPreviewActions.Localize(Reader, InspectorPreviewAction.Reader, shortText: Texts.T("workview.overview.page.reader"));
+        InspectorPreviewActions.Localize(Gallery, InspectorPreviewAction.Gallery, shortText: Texts.T("workview.overview.page.gallery"));
+        InspectorPreviewActions.Localize(Queue, InspectorPreviewAction.Queue, blocked);
+        Actions.RefreshOverflowLabel();
+        Favorite.Refresh();
+
+        string? size = entry is { Asset.Length: > 0 } ? SizeText.Format(entry.Asset.Length)
+            : entry?.Attachment is { Width: int width, Height: int height } && width > 0 && height > 0
+                ? MediaFactGrid.FormatDimensions(width, height) : null;
+        string? text = fileName;
+        if (size != null)
+        {
+            string extension = Path.GetExtension(fileName)?.TrimStart('.').ToUpperInvariant() ?? string.Empty;
+            text = extension.Length == 0 ? $"{fileName} · {size}" : $"{fileName} · {extension} · {size}";
+        }
+        _metadata.Text = text;
+        ToolTip.SetTip(_metadata, text);
+        InvalidateMeasure();
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _position.Measure(Size.Infinity);
+        _close.Measure(Size.Infinity);
+        double width = Math.Max(0, availableSize.Width - _position.DesiredSize.Width - _close.DesiredSize.Width - 2 * Gap);
+        Actions.ApplyTemplate();
+        ToolBar.SetOverflowMode(Favorite, width >= Favorite.Width + Actions.MoreWidth() ? OverflowMode.Never : OverflowMode.Always);
+        Actions.Measure(new Size(width, Height));
+
+        double remaining = width - Actions.DesiredSize.Width - Gap;
+        _metadata.IsVisible = remaining >= MinimumMetadataWidth && !string.IsNullOrEmpty(_metadata.Text)
+            && (!Reader.IsVisible || HasLabel(Reader)) && HasLabel(Gallery) && HasLabel(Queue);
+        _metadata.Measure(new Size(Math.Max(0, remaining), Height));
+        return new Size(_position.DesiredSize.Width + Actions.DesiredSize.Width + _metadata.DesiredSize.Width
+            + _close.DesiredSize.Width + (_metadata.IsVisible ? 3 : 2) * Gap, Height);
+    }
+
+    private bool HasLabel(Button action) => OnRow(action) && ((IconLabel)action.Content!).Label.IsVisible;
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        double closeLeft = finalSize.Width - _close.DesiredSize.Width;
+        double actionsLeft = _position.DesiredSize.Width + Gap;
+        double actionsWidth = Math.Min(Actions.DesiredSize.Width, Math.Max(0, closeLeft - Gap - actionsLeft));
+        _position.Arrange(new Rect(0, 0, _position.DesiredSize.Width, finalSize.Height));
+        Actions.Arrange(new Rect(actionsLeft, 0, actionsWidth, finalSize.Height));
+        if (_metadata.IsVisible)
+        {
+            double left = actionsLeft + actionsWidth + Gap;
+            _metadata.Arrange(new Rect(left, 0, Math.Max(0, closeLeft - Gap - left), finalSize.Height));
+        }
+        _close.Arrange(new Rect(closeLeft, 0, _close.DesiredSize.Width, finalSize.Height));
+        return finalSize;
+    }
+}

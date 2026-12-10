@@ -22,8 +22,10 @@ internal static class FavoriteStar
     /// A heart icon of <paramref name="size"/> dip. Unmarked follows the foreground of the control that hosts it; a marked heart keeps the
     /// filled shape but follows the foreground too when <paramref name="tinted"/> is false (a failed write shows the error edge, not red).
     /// </summary>
-    internal static Border Create(bool marked, int size = 16, bool tinted = true, bool mixed = false, string token = Token) =>
-        Draw(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token);
+    internal static Border Create(bool marked, int size = 16, bool tinted = true, bool mixed = false, string token = Token,
+        bool starGlyph = false) =>
+        Draw(starGlyph ? (marked ? WorkspaceIcons.StarFilled : WorkspaceIcons.Star) : (marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart),
+            marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token);
 
     /// <summary>Renders the shared heart or rating glyph in its full raster, with the current state tint.</summary>
     internal static Border Draw(string key, bool marked, int size, bool tinted, bool mixed, string markedTag, string unmarkedTag, string token)

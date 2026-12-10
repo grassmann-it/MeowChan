@@ -26,29 +26,37 @@ internal static class InspectorPreviewActions
         _ => throw new ArgumentOutOfRangeException(nameof(action))
     };
 
-    internal static Button Button(string name, InspectorPreviewAction action, Action invoke)
+    internal static Button Button(string name, InspectorPreviewAction action, Action invoke) =>
+        Button(name, action, _ => invoke(), toolbar: false);
+
+    internal static Button Button(string name, InspectorPreviewAction action, Action<Button> invoke, bool toolbar)
     {
         string icon = CommandCatalog.Get(Describe(action).Command).Icon;
-        var content = new GalleryToolbarActionContent(CommandBindings.NamedIcon(icon), string.Empty);
+        Control glyph = CommandBindings.NamedIcon(icon);
+        IconLabel content = toolbar
+            ? new(glyph, new TextBlock { Name = name + ":Label", Classes = { "panel-action-label" } }) { IsHitTestVisible = false }
+            : new GalleryToolbarActionContent(glyph, string.Empty);
         content.Label.Classes.Add("compact-action-label");
         Button button = new() { Name = name, Classes = { "panel-action" }, Content = content };
+        if (toolbar) AutomationProperties.SetAutomationId(button, name);
         IconButtons.Record(button, icon);
         Localize(button, action);
         button.Click += (_, e) =>
         {
             e.Handled = true;
-            invoke();
+            invoke(button);
         };
         return button;
     }
 
-    internal static void Localize(Button button, InspectorPreviewAction action, string? unavailable = null)
+    internal static void Localize(Button button, InspectorPreviewAction action, string? unavailable = null, string? shortText = null)
     {
         string label = Texts.T(Describe(action).Text);
-        ((GalleryToolbarActionContent)button.Content!).Label.Text = label;
+        ((IconLabel)button.Content!).Text = shortText ?? label;
         AutomationProperties.SetName(button, label);
         ToolTip.SetShowOnDisabled(button, true);
         ToolTip.SetTip(button, unavailable ?? label);
+        AutomationProperties.SetHelpText(button, unavailable ?? label);
     }
 
     internal static InspectorPreviewAction? SingleSecondary(bool canCopy, bool hasFile) =>
@@ -66,7 +74,9 @@ internal static class InspectorPreviewActions
     }
 
     internal static ContextMenu MediaMenu(GalleryEntry entry, Control origin, Func<bool> current,
-        Action openGallery, Action<InspectorPreviewAction>? invoke = null, bool canCopy = false)
+        Action openGallery, Action<InspectorPreviewAction>? invoke = null, bool canCopy = false,
+        Func<MediaMenuAction, bool>? exclude = null, Func<Task>? toggleFavorite = null,
+        MediaMenuFavorite favorite = MediaMenuFavorite.Unknown, string? favoriteBlocked = null)
     {
         Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = MediaSurfaceMenu.Action(openGallery) };
         List<Control>? extra = null;
@@ -87,8 +97,15 @@ internal static class InspectorPreviewActions
                 extra = [copy];
             }
         }
+        if (toggleFavorite != null && invoke != null)
+            handlers[MediaMenuAction.OpenExternal] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.OpenExternal));
+        if (toggleFavorite != null) handlers[MediaMenuAction.Favorite] = toggleFavorite;
         return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, MediaMenuTarget.Of(entry),
-            current, handlers, hasPost: entry.Post != null, extraItems: extra);
+            current, handlers, hasPost: entry.Post != null, extraItems: extra, exclude: exclude,
+            configure: toggleFavorite != null ? facts => facts with
+            {
+                FavoriteWired = true, Favorite = favorite, FavoriteBlocked = favoriteBlocked, QueueBlocked = TagQueueActions.BlockedReason(entry)
+            } : null);
     }
 
     internal static ContextMenuBuilder Menu(bool primary, bool hasPost, bool canCopy, GalleryEntry? entry,

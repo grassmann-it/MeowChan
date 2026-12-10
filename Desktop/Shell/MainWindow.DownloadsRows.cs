@@ -44,6 +44,7 @@ public partial class MainWindow
         if (DeferSessionWhileHidden()) return;
         NotifyCompletedThreads(projection);
         RefreshWorkspaceStatusText();
+        RefreshInspectorMediaFavorites();
         if (_galleryCoversWorkspace)
         {
             _sessionDirtyWhileCovered = true;

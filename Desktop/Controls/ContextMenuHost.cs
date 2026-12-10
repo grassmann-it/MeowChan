@@ -61,12 +61,12 @@ internal sealed class ContextMenuHost : IDisposable
 
     internal static ContextMenuHost ForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
         Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool allowItemControls = false,
-        Func<object?, bool>? openOnPress = null, bool allowNativeContext = false) =>
-        new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, false, allowNativeContext, null,
+        Func<object?, bool>? openOnPress = null, bool allowNativeContext = false, bool toggle = false) =>
+        new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, toggle, allowNativeContext, null,
             PlacementMode.BottomEdgeAlignedLeft, allowItemControls, openOnPress, allowNativeContext);
 
     internal static void InstallForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
-        Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null)
+        Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool toggle = false)
     {
         origin.AttachedToVisualTree += (_, _) => Install();
         if (origin.IsAttachedToVisualTree()) Install();
@@ -74,10 +74,13 @@ internal sealed class ContextMenuHost : IDisposable
         void Install()
         {
             Uninstall(origin);
-            Installed.GetValue(origin, control => ForMedia(control, compose, fallbackFocus, resolveOrigin, acceptSource));
+            Installed.GetValue(origin, control => ForMedia(control, compose, fallbackFocus, resolveOrigin, acceptSource, toggle: toggle));
             origin.DetachedFromVisualTree += UninstallOnDetach;
         }
     }
+
+    internal static ContextMenuHost? InstalledOn(Control origin) =>
+        Installed.TryGetValue(origin, out ContextMenuHost? host) ? host : null;
 
     private ContextMenuHost(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus, Func<Control>? resolveOrigin,
         Func<object?, bool>? acceptSource, bool toggle, bool allowNativeContextKey, Button? toggleAnchor, PlacementMode placement,

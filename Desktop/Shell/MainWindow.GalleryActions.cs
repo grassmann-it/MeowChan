@@ -409,6 +409,7 @@ public partial class MainWindow
 
     private void RefreshGalleryFavorite()
     {
+        RefreshInspectorMediaFavorites();
         RefreshGalleryFilmstripFlags();
         _archivePage?.RefreshArchiveFavoriteControls();
         if (_gallery != null && _galleryIndex >= 0 && _galleryIndex < _galleryEntries.Count)

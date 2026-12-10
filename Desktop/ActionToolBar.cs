@@ -34,6 +34,9 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     internal Panel? OverflowHost;
     internal ToggleButton? More;
     private Popup? _popup;
+    // A media surface can use the same commands and menu presentation for More and right-click.
+    // The label plan reserves the More slot even when all width-dependent actions are inline.
+    internal Func<ContextMenu?>? OverflowContextMenu { get; init; }
     internal bool UsesArrangedWidthForOpenOverflow =>
         _popup?.IsOpen == true && double.IsNaN(Width) && !double.IsFinite(HeaderActionWidth);
     private Control? _lastOverflowFocus;
@@ -318,7 +321,11 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             _popup.Opened -= OnPopupOpened;
             _popup.Closed -= OnPopupClosed;
         }
-        if (More != null) More.IsCheckedChanged -= OnMoreCheckedChanged;
+        if (More != null)
+        {
+            More.IsCheckedChanged -= OnMoreCheckedChanged;
+            if (OverflowContextMenu != null) ContextMenuHost.Uninstall(More);
+        }
         _popup = null;
         if (OverflowHost != null)
         {
@@ -343,6 +350,12 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         {
             More.Content = WorkspaceIcons.Create(WorkspaceIcons.More);
             More.ApplyStyling();
+            if (OverflowContextMenu is { } compose)
+            {
+                More.Focusable = true;
+                More.IsTabStop = true;
+                ContextMenuHost.InstallForMedia(More, compose, toggle: true);
+            }
         }
         if (More?.Parent is Panel panel) _popup = panel.Children.OfType<Popup>().FirstOrDefault();
         if (_popup != null)
@@ -365,6 +378,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     private void OnMoreCheckedChanged(object? sender, RoutedEventArgs e)
     {
         if (More is not { } more || _popup == null) return;
+        if (OverflowContextMenu != null)
+        {
+            if (more.IsChecked != true) return;
+            more.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
+            ContextMenuHost.InstalledOn(more)?.Activate();
+            return;
+        }
         if (more.IsChecked == true && (_overflowCount == 0 || HasPopupAtMore || Controls.PopupToggle.HasAnchorPress(more)))
         {
             // More can also anchor a shortcut's popup. Its click can dismiss that popup without opening the action list.
@@ -399,8 +419,8 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         }
         if (WorkspaceIcons.KeyOf(More.Content) != WorkspaceIcons.More)
             More.Content = WorkspaceIcons.Create(WorkspaceIcons.More);
-        string tip = Localization.Texts.T("workview.more");
-        string name = OverflowAccessibleName(_overflowCount);
+        string tip = Localization.Texts.T(OverflowContextMenu == null ? "workview.more" : "detail.moreActions");
+        string name = OverflowContextMenu == null ? OverflowAccessibleName(_overflowCount) : tip;
         if (ReferenceEquals(_labelledMore, More) && string.Equals(_moreTip, tip, StringComparison.Ordinal)
             && string.Equals(_moreName, name, StringComparison.Ordinal) && ReferenceEquals(ToolTip.GetTip(More), _moreTip)) return;
         _labelledMore = More;
@@ -535,7 +555,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// </summary>
     internal void SetOverflow(int count, Control? single = null, bool repairFocus = true)
     {
-        bool hasItems = count > 0;
+        bool hasItems = count > 0 || OverflowContextMenu != null;
         ToggleButton? more = More;
         bool leavingMore = repairFocus && !hasItems && more != null
             && (more.IsKeyboardFocusWithin || OverflowHost?.IsKeyboardFocusWithin == true);
@@ -552,7 +572,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             _overflowShown = hasItems;
             PseudoClasses.Set(PC_Overflow, hasItems);
         }
-        Control? action = count == 1 && single != null && !IsExplicitMenuAction(single) ? single : null;
+        Control? action = OverflowContextMenu == null && count == 1 && single != null && !IsExplicitMenuAction(single) ? single : null;
         if (count != _overflowCount || action != null || _singleOverflowAction != null)
         {
             _overflowCount = count;
@@ -932,7 +952,8 @@ public sealed class ActionToolBarPanel : StackPanel
             // Before the first arrange, measure the row for height and desired size only.
             bool canFit = !owner.FitToArrangedWidth || double.IsFinite(width);
             if (canFit && FitActions(owner, items, width, _moreSlot)) ApplyProjection(owner, items);
-            double height = _overflow.Count > 0 ? more.Height : 0;
+            bool showMore = owner.OverflowContextMenu != null || _overflow.Count > 0;
+            double height = showMore ? more.Height : 0;
             double inlineWidth = 0;
             Control? previous = null;
             foreach (Control item in Children)
@@ -943,7 +964,7 @@ public sealed class ActionToolBarPanel : StackPanel
                 inlineWidth += LeadingGap(previous, item) + item.DesiredSize.Width;
                 previous = item;
             }
-            double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(_overflow.Count > 0, inlineWidth, _moreSlot);
+            double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(showMore, inlineWidth, _moreSlot);
             if (canFit && owner.RecordInlineActionWidths(width, measuredWidth > width + SlotTolerance)) QueueFitCorrection();
             _separatorLayer.Measure(Size.Infinity);
             _measuredHeight = height;
