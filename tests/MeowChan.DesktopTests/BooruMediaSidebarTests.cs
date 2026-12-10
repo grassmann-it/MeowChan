@@ -119,6 +119,41 @@ public sealed class BooruMediaSidebarTests
         Assert.True(view.Gallery.Stage.IsFocused);
     });
 
+    [Theory]
+    [InlineData(AdaptiveMediaDockRules.BottomHeightMinimum, false)]
+    [InlineData(AdaptiveMediaDockRules.BottomHeightMinimum, true)]
+    [InlineData(AdaptiveMediaDockRules.BottomHeightDefault, true)]
+    public void NarrowBottomDockKeepsActionsAndSourceTagsReachable(int height, bool infoOpen) => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        view.SetResultView(BooruResultView.Grid, save: false);
+        Search(model, view);
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Bottom, height);
+        Resize(window, 450);
+
+        BooruMediaSidebar sidebar = Sidebar(view);
+        Assert.True(view.IsMediaSidebarAtBottom && sidebar.ShowPreview);
+        Assert.False(sidebar.UsesHorizontalContentLayout);
+        Assert.Equal((double)height, sidebar.Bounds.Height, precision: 0);
+        if (infoOpen) ExpandInfo(sidebar, window);
+
+        ScrollViewer content = ById<ScrollViewer>(sidebar, "BooruMediaContentScroll");
+        Assert.True(content.Viewport.Height > 0);
+        AssertReachable(ById<Button>(sidebar, "BooruPanelBooruLoad:101"));
+        AssertReachable(ById<Button>(sidebar, "BooruPanelBooruOpenPost:101"));
+        AssertReachable(ById<Button>(sidebar, "BooruPanelTag:blue_eyes"));
+        AssertReachable(ById<Button>(sidebar, "BooruPanelBooruLoad:101"));
+
+        void AssertReachable(Button button)
+        {
+            button.BringIntoView();
+            Settle(window);
+            Point center = In(button, window).Center;
+            Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center));
+            Assert.Contains(button, hit.GetSelfAndVisualAncestors());
+        }
+    });
+
     [Fact]
     public void SourceTagsComeBeforeTheCollapsedInfoDockAndFoldIndependently() => InWindow((harness, model, view, window) =>
     {
