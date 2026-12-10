@@ -445,8 +445,15 @@ internal static class DownloadsInspectorChecks
         }
         finally
         {
-            await SmokeCleanup.RunAsync(failureBeforeCleanup, () => synthetic.DisposeAsync().AsTask(),
-                cleanup => Console.Error.WriteLine("SMOKE downloads inspector cleanup: " + cleanup));
+            try
+            {
+                await synthetic.DisposeAsync();
+            }
+            catch (Exception cleanup)
+            {
+                SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE downloads inspector cleanup: " + cleanup));
+                if (failureBeforeCleanup == null) throw;
+            }
         }
 
         await MediaRetryChecks.RunAsync(window);
