@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -9,6 +10,7 @@ using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Transfer;
 
 namespace MeowChan.DesktopTests;
 
@@ -23,6 +25,46 @@ public sealed class MediaPolishBTests : IDisposable
         Texts.Initialize();
         Texts.SetLanguage("en");
     }
+
+    [Fact]
+    public void MediaTagValidationDisablesAddingAndDropsTheEnterHintUntilCorrected() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        store.Define("existing");
+        string hash = new('a', 64);
+        AttachmentRevisionReference revision = new(new ResourceId("s", "b", "1"), "p1", 0, "att-v1:" + hash);
+        Assert.True(PrivateMediaTagTarget.TryCreate(revision, "m1", "original", TransferMediaRole.Original, hash, out var target, out _));
+        using MediaTagDialog dialog = new(new MediaTagSession(new MediaTagSubject.Bound(target!),
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+            (_, _, _) => throw new InvalidOperationException("The draft should not be written."),
+            (_, _, _, _) => throw new InvalidOperationException("The draft should not be written.")), "image.png");
+        try
+        {
+            dialog.Show();
+            dialog.Input.Text = "bad\tname";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(dialog.AddButton.IsEnabled);
+            Assert.DoesNotContain("primary", dialog.AddButton.Classes);
+            Assert.Equal(Texts.T("tags.error.invalidName"), dialog.Status.Text);
+            Assert.Equal(Texts.T("tags.dialog.noMatchOnly", "bad\tname"), dialog.Surface.Empty.Text);
+            var enter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+            dialog.Input.RaiseEvent(enter);
+            Assert.True(enter.Handled);
+            Assert.Equal("bad\tname", dialog.Input.Text);
+            Assert.Single(store.ReadSnapshot().Tags);
+
+            dialog.Input.Text = "valid_name";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(dialog.AddButton.IsEnabled);
+            Assert.Contains("primary", dialog.AddButton.Classes);
+            Assert.False(dialog.Status.IsVisible);
+            Assert.Equal(Texts.T("tags.dialog.noMatch", "valid_name"), dialog.Surface.Empty.Text);
+        }
+        finally { dialog.Close(); }
+    });
 
     public static TheoryData<string> AllLanguages()
     {

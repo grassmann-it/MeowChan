@@ -192,6 +192,15 @@ public sealed class TaggingPagePanelTests
         Assert.DoesNotContain("No.", fixture.PanelText("ReaderMediaSidebarHeading"));
     });
 
+    [Fact]
+    public void AThreadAttachmentShowsItsFilenameAsTheHeadingEvenWhenItHasAPostId() => WithPage(false, async fixture =>
+    {
+        TagQueueItem attachment = fixture.Items[0];
+        Assert.NotNull(attachment.PostId);
+        await fixture.ShowsAsync(1);
+        Assert.Equal(attachment.Name, fixture.PanelText("ReaderMediaSidebarHeading"));
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1425,10 +1434,7 @@ public sealed class TaggingPagePanelTests
                     || AutomationProperties.GetName(pill) == Texts.T("tagging.position", number, Items.Length));
             string heading = PanelText("ReaderMediaSidebarHeading");
             TagQueueItem item = Items[number - 1];
-            string? post = item.PostId ?? item.BooruPost;
-            return positionShown && (post == null
-                ? heading == item.Name
-                : heading == Texts.T("reader.postNumber", post) && meta.Contains(item.Name, StringComparison.Ordinal));
+            return positionShown && heading == item.Name;
         }, $"visible header for {Items[number - 1].Name}");
 
         internal Task WaitForEditorAsync() => WaitAsync(() => FindOrDefault<Button>(Panel, EditId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "tag editor");

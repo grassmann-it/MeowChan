@@ -5,6 +5,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -67,11 +68,33 @@ public sealed class BooruWorkbenchViewContractTests
 
         Click(cancel);
         Assert.True(retry.IsVisible);
+        Assert.Equal(Texts.T("booru.ui.status.retry"), retry.Content);
         harness.Serve(pages: 1);
         Click(retry);
         BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(
             () => view.Model.Search.View.Status == BooruSearchStatus.Results, "the explicit retry"));
         Assert.Equal(2, harness.Search.Searches.Count);
+    });
+
+    [Fact]
+    public void ARestoredSearchWithoutResultsOffersSearchAndUsesTheStoredQueryAndPage() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 3);
+        using BooruWorkbenchView view = new(harness.Services);
+        var search = view.Model.Search;
+        var target = new BooruSearchTabTarget(harness.Search.ProviderId, null, null, "stored_draft", Page: 2);
+        view.SearchTabs.RestoreTargets(new BooruSearchTabState(0, [target]));
+        Dispatcher.UIThread.RunJobs();
+
+        Button action = SearchControl<Button>(view, BooruWorkbenchView.RetryName);
+        Assert.True(search.View.NeedsLoad);
+        Assert.True(action.IsVisible && action.IsEnabled);
+        Assert.Equal(Texts.T("booru.ui.search"), action.Content);
+        Assert.Empty(harness.Search.Searches);
+        Click(action);
+        BooruComponentDispatcher.WaitUntil(() => search.View.Status == BooruSearchStatus.Results, "the restored search");
+        Assert.Equal(("stored_draft", 2), Assert.Single(harness.Search.Searches));
     });
 
     [Fact]

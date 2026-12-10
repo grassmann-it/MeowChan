@@ -5458,6 +5458,7 @@
     "tags.dialog.summaryFiltered": "Odpovídající štítky u tohoto souboru: {0}",
     "tags.dialog.empty": "Zatím žádné vlastní štítky. Zadejte výše název a stisknutím Enter ho vytvořte.",
     "tags.dialog.noMatch": "Žádný vlastní štítek neobsahuje „{0}“. Enter ho přidá jako nový štítek.",
+    "tags.dialog.noMatchOnly": "Žádný vlastní štítek neobsahuje „{0}“.",
     "tags.dialog.added": "Přidáno: „{0}“.",
     "tags.dialog.removed": "Odebráno: „{0}“.",
     "tags.dialog.addedMany": "Štítek „{0}“ přidán k výskytům: {1}.",

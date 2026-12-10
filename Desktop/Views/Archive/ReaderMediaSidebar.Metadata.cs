@@ -37,8 +37,7 @@ internal sealed partial class ReaderMediaSidebar
         _metadataRead.Cancel();
         _readingMetadata = true;
         if (_fileName.Length == 0) _decision.Show(GalleryDecisionView.Empty);
-        // The details area is also a row beside the picture when docked. Keep its
-        // measured size across a switch and let longer content scroll in the same slot.
+        // Keep the previous layout while a switch is waiting on metadata.
         if (_details.IsEffectivelyVisible && _metadataSlot.Bounds.Height > 0)
         {
             _header.KeepLayout();
@@ -63,6 +62,8 @@ internal sealed partial class ReaderMediaSidebar
             _tagsReadNotice.Text = _tags == null ? _tagsBlocked : null;
             _tagsReadNotice.IsVisible = !string.IsNullOrEmpty(_tagsReadNotice.Text);
             ToolTip.SetTip(_tagsReadNotice, _tagsReadNotice.Text);
+            // The docked Auto row measures the new facts before assigning the remaining height to the picture.
+            if (DockFoot) _metadataSlot.ClearValue(HeightProperty);
             SetThreadPosition(_threadPosition);
             RefreshFacts();
             RefreshTags();

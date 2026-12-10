@@ -773,14 +773,21 @@ internal static partial class BooruWorkbenchChecks
             });
             Reconcile.Invoke(owner, null);
             page = await OpenPageAsync(owner, menu);
+            var stored = new BooruSearchTabTarget(h.Search.ProviderId, null, null, "cat blue_eyes");
+            page.View.SearchTabs.RestoreTargets(new BooruSearchTabState(0, [stored]));
             await SettleAsync(owner);
-            DialogGallery.Record(owner, "booru-workbench-idle", "main window", "the hosted Danbooru page, nothing requested yet");
-            Find<TextBox>(page, BooruWorkbenchView.InputName).Text = "cat blue_eyes";
-            await SettleAsync(owner);
-            Click(Find<Button>(page, BooruWorkbenchView.SubmitName));
+            Button search = Find<Button>(page, BooruWorkbenchView.RetryName);
+            Require(page.Model.Search.View.NeedsLoad && search.IsEffectivelyVisible && Equals(search.Content, Texts.T("booru.ui.search")),
+                "The restored tab without cached results must offer Search.");
+            DialogGallery.Record(owner, "booru-workbench-idle", "main window", "Restored Danbooru search without cached results");
+            Click(search);
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 3 && Previews(page) == 3,
                 () => "cards=" + Cards(page, "BooruResult:").Count + " previews=" + Previews(page));
             await SettleAsync(owner);
+            Button[] downloads = page.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible
+                && button.Name?.StartsWith(BooruWorkbenchView.LoadPrefix, StringComparison.Ordinal) == true).ToArray();
+            Require(downloads.Length == 3 && downloads.All(button => Equals(button.Content, Texts.T("booru.ui.load"))
+                && !button.Classes.Contains("primary")), "Booru list downloads must share the original download label and be secondary.");
             DialogGallery.Record(owner, "booru-workbench-results", "main window", "fake provider page, three result cards");
 
             // C12: the dialog gallery also needs the hosted page's provider-error state, not only
@@ -789,7 +796,8 @@ internal static partial class BooruWorkbenchChecks
                 BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Offline, "gallery-offline"));
             Find<TextBox>(page, BooruWorkbenchView.InputName).Text = "gallery offline";
             Click(Find<Button>(page, BooruWorkbenchView.SubmitName));
-            await Program.WaitUntilAsync(() => Text(page).Contains("The source could not be reached"),
+            await Program.WaitUntilAsync(() => page.Model.Search.View.Status == BooruSearchStatus.Offline
+                && Text(page).Contains(BooruText.SearchStatus(page.Model.Search.View, false)),
                 () => "Booru offline state was not shown: " + BooruText.SearchStatus(page.Model.Search.View, false));
             await SettleAsync(owner);
             DialogGallery.Record(owner, "booru-workbench-error", "main window", "hosted Danbooru provider error state");

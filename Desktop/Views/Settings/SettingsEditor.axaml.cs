@@ -1487,7 +1487,7 @@ namespace MeowChan
             SettingsHeader.Width = sharedWidth;
             SettingsFooter.Width = sharedWidth;
             double width = Math.Max(0, sharedWidth - navigationWidth - navigationGap - 2 * SettingsHeaderLayout.ContentInset);
-            SettingsSectionHeaders.Width = SettingsContent.Width = width;
+            SettingsSectionHeaders.Width = SettingsContentLayout.Width = width;
             if (presentationChanged && navigationFocus && focusOwner != null)
                 QueueSectionNavigationFocus(focusOwner, focusOrigin, categories, selectedSection);
             PositionSearchPanelLater();

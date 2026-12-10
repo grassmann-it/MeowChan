@@ -891,6 +891,9 @@ public sealed class BooruListLayoutTests
         Assert.NotEmpty(AutomationProperties.GetName(button)!);
         if (name.StartsWith(BooruWorkbenchView.LoadPrefix, StringComparison.Ordinal))
         {
+            Assert.Equal(Texts.T("booru.ui.load"), label.Text);
+            Assert.Contains("panel-action", button.Classes);
+            Assert.DoesNotContain("primary", button.Classes);
             Assert.Equal("download-cloud", IconButtons.KeyOf(button));
             Border icon = Assert.Single(button.GetVisualDescendants().OfType<Border>(), child =>
                 child.OpacityMask is ImageBrush brush && ReferenceEquals(brush.Source, CommandBindings.IconMask("download-cloud")));

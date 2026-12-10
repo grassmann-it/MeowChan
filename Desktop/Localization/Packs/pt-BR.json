@@ -5416,6 +5416,7 @@
     "tags.dialog.summaryFiltered": "Tags correspondentes neste arquivo: {0}",
     "tags.dialog.empty": "Ainda não há tags próprias. Digite um nome acima e pressione Enter para criar uma.",
     "tags.dialog.noMatch": "Nenhuma tag própria contém “{0}”. Enter a adiciona como nova tag.",
+    "tags.dialog.noMatchOnly": "Nenhuma tag própria contém “{0}”.",
     "tags.dialog.added": "“{0}” adicionada.",
     "tags.dialog.removed": "“{0}” removida.",
     "tags.dialog.addedMany": "“{0}” adicionada a {1} ocorrências.",

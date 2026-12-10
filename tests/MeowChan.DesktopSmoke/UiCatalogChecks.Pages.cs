@@ -6,6 +6,8 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -77,7 +79,18 @@ internal static partial class UiCatalogChecks
             });
         }));
         s.Add(new("page-sources", async w => { await Enter(w, "sources"); await PageAsync(w, "page-sources", "Sources & Plugins, Sources list", reenter: () => Enter(w, "sources")); }));
-        s.Add(new("page-plugins", async w => { await Enter(w, "plugins"); await PageAsync(w, "page-plugins", "Sources & Plugins filtered to all plugins", reenter: () => Enter(w, "plugins")); }));
+        s.Add(new("page-plugins", async w =>
+        {
+            await Enter(w, "plugins");
+            await PageAsync(w, "page-plugins", "Sources & Plugins filtered to all plugins", reenter: () => Enter(w, "plugins"), verify: _ =>
+            {
+                if (w.SessionHost.Plugins != null) return;
+                var state = Need<WorkspaceEmptyState>(w, "PluginServicesError");
+                var retry = Need<Button>(state, "PluginRetryServices");
+                Require(!Need<Grid>(w, "PluginSplit").IsEffectivelyVisible && state.IsEffectivelyVisible && retry.IsEffectivelyEnabled
+                    && Equals(retry.Content, Texts.T("detail.infoRetry")), "The unavailable plugins page must center its error and retry.");
+            });
+        }));
         s.Add(new("page-status-statistics", async w => { await Enter(w, "statistics"); await PageAsync(w, "page-status-statistics", "Status page, Statistics segment", reenter: () => Enter(w, "statistics")); }));
         s.Add(new("page-status-diagnostics", async w => { await Enter(w, "diagnostics"); await PageAsync(w, "page-status-diagnostics", "Status page, Diagnostics segment", reenter: () => Enter(w, "diagnostics")); }));
         s.Add(new("settings", SettingsAsync));
@@ -90,7 +103,13 @@ internal static partial class UiCatalogChecks
     {
         await Enter(w, "reader");
         ArchivePage a = w.ArchivePage;
-        await PageAsync(w, "page-reader", "Reader, Posts tab, showcase thread", reenter: () => Enter(w, "reader"));
+        await PageAsync(w, "page-reader", "Reader, Posts tab, showcase thread", reenter: () => Enter(w, "reader"), verify: narrow =>
+        {
+            if (narrow) return;
+            var metadata = Need<ScrollViewer>(a, "ReaderMediaSidebarMetadataSlot");
+            Require(metadata.IsEffectivelyVisible && metadata.Viewport.Height > 0 && metadata.Extent.Height <= metadata.Viewport.Height + 1,
+                "The standard Reader sidebar clips the metadata beside its picture.");
+        });
         TabControl tabs = Named<TabControl>(a, "ArchiveContentTabs");
         await StepAsync("reader-media-tab", async () => { tabs.SelectedIndex = 1; await Settle(w, 600); UiCatalog.Record(w, "reader-media-tab", Standard, "Media tab of the reader"); });
         await StepAsync("reader-references-tab", async () => { tabs.SelectedIndex = 2; await Settle(w, 400); UiCatalog.Record(w, "reader-references-tab", Standard, "References tab"); });
@@ -327,7 +346,14 @@ internal static partial class UiCatalogChecks
         Console.WriteLine("SMOKE ui catalog booru state: show=" + w.SessionHost.Config.ShowBooruTools + " services=" + (w.SessionHost.BooruServices != null) + " mode=" + w.SessionHost.Config.WorkspaceMode + " visible=" + route.IsVisible + " enabled=" + route.IsEffectivelyEnabled + " command=" + (route.Command != null));
         await EnterBooruAsync(w);
         await booru.MaterializeAsync();
-        await PageAsync(w, "page-booru", "Booru page, Search tab with synthetic results", reenter: async () => { await EnterBooruAsync(w); await booru.MaterializeAsync(); });
+        await PageAsync(w, "page-booru", "Booru page, Search tab with synthetic results",
+            reenter: async () => { await EnterBooruAsync(w); await booru.MaterializeAsync(); }, verify: _ =>
+            {
+                Button[] downloads = w.BooruPageForTests!.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name?.StartsWith(BooruWorkbenchView.LoadPrefix, StringComparison.Ordinal) == true).ToArray();
+                Require(downloads.Length > 0 && downloads.All(button => Equals(button.Content, Texts.T("booru.ui.load"))
+                    && !button.Classes.Contains("primary")), "Booru list downloads must be secondary and name the original.");
+            });
         await StepAsync("page-booru-watchers", async () =>
         {
             await booru.SelectTabAsync(watchers: true);
@@ -359,6 +385,15 @@ internal static partial class UiCatalogChecks
                 if (!editor.CanGoToSection(id)) throw new InvalidOperationException("The editor offers no " + id);
                 editor.GoToSection(id);
                 await Settle(w, 500);
+                if (id == "settings.workviews")
+                {
+                    var scroll = Need<ScrollViewer>(editor, "SettingsScrollViewer");
+                    var table = Need<DataGrid>(editor, "WorkViewOverviewTable");
+                    var status = Need<TextBlock>(editor, "WorkViewOverviewStatus");
+                    double bottom = status.TranslatePoint(new Point(0, status.Bounds.Height), scroll)!.Value.Y;
+                    Require(table.Bounds.Height > scroll.Viewport.Height / 2 && Math.Abs(bottom - scroll.Viewport.Height) <= 1,
+                        "The Work Views table must fill the remaining height of the settings viewport.");
+                }
                 UiCatalog.Record(w, key, Standard, "Settings category " + id);
             });
         }
@@ -403,7 +438,15 @@ internal static partial class UiCatalogChecks
         {
             if (!w.ShowTaggingPage()) throw new InvalidOperationException("The tagging page is not available.");
             await UntilAsync(() => w.SelectedPage == MainWindow.WorkspacePage.Tagging && w.TaggingPage is { IsBusy: false } page && page.Rows.Count == 3, "the tagging page did not load the queue");
-            await PageAsync(w, "page-tagging", "Tagging page with a queue of three synthetic entries", reenter: () => Task.CompletedTask);
+            TaggingPage tagging = w.TaggingPage!;
+            tagging.List.SelectedItem = tagging.Rows[0];
+            await PageAsync(w, "page-tagging", "Tagging page with a queue of three synthetic entries", verify: narrow =>
+            {
+                Require(!tagging.SelectionTagButton.Classes.Contains("primary"), "The single-item Edit tags action must be secondary.");
+                if (!narrow)
+                    Require(Need<TextBlock>(tagging, "ReaderMediaSidebarHeading").Text == tagging.Rows[0].Name,
+                        "The Tagging panel must show the filename in its heading.");
+            });
             await StepAsync("tagging-list-menu", async () =>
             {
                 TaggingPage page = w.TaggingPage!;

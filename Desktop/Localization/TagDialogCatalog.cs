@@ -37,6 +37,7 @@ internal static class TagDialogCatalog
         ("tags.dialog.summaryFiltered", "Matching tags on this file: {0}", "Passende Tags an dieser Datei: {0}"),
         ("tags.dialog.empty", "No own tags yet. Type a name above and press Enter to create one.", "Noch keine eigenen Tags. Oben einen Namen eingeben und Enter drücken, um einen anzulegen."),
         ("tags.dialog.noMatch", "No own tag contains “{0}”. Enter adds it as a new tag.", "Kein eigener Tag enthält „{0}“. Enter legt ihn als neuen Tag an."),
+        ("tags.dialog.noMatchOnly", "No own tag contains “{0}”.", "Kein eigener Tag enthält „{0}“."),
         ("tags.dialog.added", "Added “{0}”.", "„{0}“ hinzugefügt."),
         ("tags.dialog.removed", "Removed “{0}”.", "„{0}“ entfernt."),
         ("tags.dialog.addedMany", "Added “{0}” to {1} occurrences.", "„{0}“ an {1} Fundstellen hinzugefügt."),

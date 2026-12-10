@@ -42,6 +42,11 @@ internal static class ShortcutHelp
     internal static bool ActsHere(string id, ShortcutGesture gesture, string context, EffectiveShortcutBindings bindings)
     {
         if (bindings.IsYielded(id, gesture, context)) return false;
+        // The archive and download rows route reading before opening the gallery.
+        if (id == "gallery.open" && context is "archive" or "downloads"
+            && bindings.For("thread.read").Any(read => EffectiveShortcutBindings.Equivalent(read, gesture, bindings.Platform)
+                && !bindings.IsYielded("thread.read", read, context)))
+            return false;
         if (context == TagKeyScope.WalkContext && (TagKeyScope.BlockedInScope.Contains(id)
             || !TagKeyScope.UsesGalleryPicture(id) && !EffectiveShortcutBindings.ExecutionContexts(id).Any(scope => scope == TagKeyScope.WalkContext || scope == "shell")))
             return false;

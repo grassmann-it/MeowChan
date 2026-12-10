@@ -1089,7 +1089,6 @@ internal sealed partial class BooruWorkbenchView
             };
             string? shortLabel = command.Action switch
             {
-                ResultAction.Load => Texts.T("booru.ui.result.short.load"),
                 ResultAction.Cancel => label,
                 ResultAction.Retry => Texts.T("booru.ui.result.short.again"),
                 ResultAction.ShowInMedia => Texts.T("booru.ui.result.short.media"),
@@ -1103,7 +1102,7 @@ internal sealed partial class BooruWorkbenchView
                     [Texts.T("booru.ui.load"), Texts.T("booru.ui.cancel"), Texts.T("booru.ui.result.short.again"),
                         Texts.T("booru.ui.result.showInMedia")],
                 ReserveShort = optional ? [] :
-                    [Texts.T("booru.ui.result.short.load"), Texts.T("booru.ui.cancel"), Texts.T("booru.ui.result.short.again"),
+                    [Texts.T("booru.ui.load"), Texts.T("booru.ui.cancel"), Texts.T("booru.ui.result.short.again"),
                         Texts.T("booru.ui.result.short.media")]
             };
             AutomationProperties.SetAutomationId(content.Label, button.Name + ":Label");

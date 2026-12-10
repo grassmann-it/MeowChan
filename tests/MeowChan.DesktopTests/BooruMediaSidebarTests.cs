@@ -31,6 +31,26 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruMediaSidebarTests
 {
+    [Fact]
+    public void TheListAndInspectorNameTheSameOriginalAndOnlyTheInspectorIsPrimary() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve(pages: 1, perPage: 2);
+        Search(model, view);
+        Resize(window, 1380);
+        Focus(Hit(view, "101"));
+        Settle(window);
+
+        Button rowDownload = ById<Button>(view, "BooruLoad:101");
+        Button inspectorDownload = ById<Button>(Sidebar(view), "BooruPanelBooruLoad:101");
+        string label = Texts.T("booru.ui.load");
+        Assert.Equal(label, rowDownload.Content);
+        Assert.Equal(label, Assert.IsType<GalleryToolbarActionContent>(inspectorDownload.Content).FullText);
+        Assert.True(rowDownload.IsEffectivelyVisible && inspectorDownload.IsEffectivelyVisible);
+        Assert.Contains("panel-action", rowDownload.Classes);
+        Assert.DoesNotContain("primary", rowDownload.Classes);
+        Assert.Contains("primary", inspectorDownload.Classes);
+    });
+
     // booru-design-final 3.3: one Details panel for list, grid and gallery; the gallery's own "Tags" switch is gone.
     [Fact]
     public void TheDetailsSwitchKeepsItsSlotAndThePanelStaysOpenInTheGallery() => InWindow((harness, model, view, window) =>

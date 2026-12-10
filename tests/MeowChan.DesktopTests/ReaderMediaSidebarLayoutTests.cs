@@ -28,6 +28,42 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class ReaderMediaSidebarLayoutTests
 {
+    [Fact]
+    public void DockedFactsTakeTheirFullHeightAfterTheMetadataRead() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ReaderMediaSidebar sidebar = new() { DecisionKeyContext = "reader" };
+        sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Always",
+            MediaSidebarFacts = true, MediaSidebarAutoHide = false });
+        Window window = new() { Width = 340, Height = 720, Content = sidebar };
+        try
+        {
+            window.Show();
+            sidebar.Describe("No. 42", "medium.png", "", true, mediumKey: "medium");
+            ContextGestures.Settle(window);
+            ScrollViewer slot = sidebar.Details.GetVisualDescendants().OfType<ScrollViewer>()
+                .Single(scroll => scroll.Name == "ReaderMediaSidebarMetadataSlot");
+            double originalFrame = sidebar.Frame.Bounds.Height;
+            TaskCompletionSource<string> author = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            sidebar.LoadMetadata(token => author.Task.WaitAsync(token), _ => true, () => true,
+                result => sidebar.SetSourceFacts("4chan /g/ · 42", result, "2026-12-10", 123, null, null));
+            ContextGestures.Settle(window);
+            Assert.Equal(originalFrame, sidebar.Frame.Bounds.Height);
+
+            author.SetResult("Demo artist");
+            await sidebar.MetadataTask;
+            ContextGestures.Settle(window);
+            Assert.True(sidebar.Frame.Bounds.Height < originalFrame);
+            Assert.InRange(slot.Extent.Height - slot.Viewport.Height, -1, 1);
+            Assert.Contains(slot.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "Demo artist");
+        }
+        finally
+        {
+            sidebar.CancelMetadataLoad();
+            window.Close();
+        }
+    });
+
     [Theory]
     [InlineData(120, 400, false)]
     [InlineData(800, 200, true)]

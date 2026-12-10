@@ -4325,6 +4325,7 @@
     "tags.dialog.summaryFiltered": "このファイルの一致するタグ: {0} 件",
     "tags.dialog.empty": "独自タグはまだありません。上に名前を入力してEnterを押すと作成できます。",
     "tags.dialog.noMatch": "「{0}」を含む独自タグはありません。Enterで新しいタグとして追加します。",
+    "tags.dialog.noMatchOnly": "「{0}」を含む独自タグはありません。",
     "tags.dialog.added": "「{0}」を追加しました。",
     "tags.dialog.removed": "「{0}」を削除しました。",
     "tags.dialog.addedMany": "「{0}」を{1}件の項目に追加しました。",
