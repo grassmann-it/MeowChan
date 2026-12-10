@@ -190,18 +190,20 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_bottomTagSubject is not { } subject || _bottomTagServices is not { } services) return;
         _bottomTagAttempted = true;
-        CancellationTokenSource lifetime = _bottomTagLifetime = new();
+        using CancellationTokenSource lifetime = new();
+        _bottomTagLifetime = lifetime;
         CancellationToken token = lifetime.Token;
         bool Current() => !token.IsCancellationRequested && _horizontalContentApplied && IsEffectivelyVisible
             && CanUseMediaActions && _bottomTagsCurrent?.Invoke() != false;
         Action? refreshHost = _bottomTagsChanged;
         bool changed = false;
-        QuickTagPopoverOptions options = _bottomTagOptions?.Invoke() ?? QuickTagPopoverOptions.Defaults(TagContext.Empty);
-        GalleryTagPanelSuggestions? ranking = options.Suggestions as GalleryTagPanelSuggestions;
+        GalleryTagPanelSuggestions? ranking = null;
         QuickTagSurface? surface = null;
         Action? ready = null;
         try
         {
+            QuickTagPopoverOptions options = _bottomTagOptions?.Invoke() ?? QuickTagPopoverOptions.Defaults(TagContext.Empty);
+            ranking = options.Suggestions as GalleryTagPanelSuggestions;
             IQuickTagTarget target = await Task.Run(() => QuickTagTarget.For(new MediaTagSession(subject, services.Load,
                 (name, medium, ct) => services.DefineAndSetMany(name, [medium], null, ct),
                 (tag, medium, assigned, ct) => services.SetMany(tag, [medium], assigned, null, ct))), token);
@@ -245,7 +247,6 @@ internal sealed partial class ReaderMediaSidebar
             ranking?.Dispose();
             if (surface != null && ReferenceEquals(_bottomTagSlot.Content, surface)) RemoveBottomTagSurface();
             if (ReferenceEquals(_bottomTagLifetime, lifetime)) _bottomTagLifetime = null;
-            lifetime.Dispose();
         }
     }
 

@@ -110,7 +110,7 @@ internal sealed partial class DesktopSessionHost
                     Interlocked.Increment(ref _downloadsWarmstartReadAttempts);
                     DownloadsWarmstartSnapshot? decoded = null;
                     WarmstartRead read = store.TryRead(DownloadsWarmstartSection.Name, DownloadsWarmstartSection.Schema, token,
-                        payload => (decoded = DownloadsWarmstartSection.Decode(payload, token)) != null);
+                        payload => (decoded = DownloadsWarmstartSection.Decode(payload, token)) != null, displayOnly: true);
                     if (read.IsHit) snapshot = decoded;
                     return read;
                 },

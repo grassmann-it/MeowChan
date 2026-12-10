@@ -221,6 +221,8 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
             document["header"]![field] = Guid.NewGuid().ToString();
             File.WriteAllText(profile.SectionPath, document.ToJsonString());
             Assert.Equal(WarmstartMissReason.Identity, profile.Store.TryRead(Section, Schema, default).Reason);
+            Assert.Equal(WarmstartMissReason.Identity,
+                profile.Store.TryRead(Section, Schema, default, accept: null, displayOnly: true).Reason);
         }
 
         using var copy = new Workspace(profileId: profile.ProfileId, generation: profile.Generation);

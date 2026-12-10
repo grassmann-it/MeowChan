@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Warmstart;
 using MeowChan.Interfaces;
@@ -12,6 +13,23 @@ public sealed class DownloadsWarmstartHostTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private const string BoundPrefix = "Downloads warm start: bound";
     private const string MissedPrefix = "Downloads warm start: missed:";
+
+    [Fact]
+    public async Task CachedDownloadsBindWhenTheVolumeIdentityChanges()
+    {
+        using TempDirectory profile = new();
+        Seed(profile.Path);
+        string path = Path.Combine(profile.Path, "cache", "warmstart-v1", "downloads.json");
+        string snapshot = File.ReadAllText(path);
+        string directoryIdentity = JsonNode.Parse(snapshot)!["header"]!["profileDirIdentity"]!.GetValue<string>();
+        File.WriteAllText(path, snapshot.Replace(directoryIdentity, "0000000000000000-0000000000000001", StringComparison.Ordinal));
+
+        await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => new ObservedStore());
+        await host.StartAsync().WaitAsync(Deadline);
+        await WaitUntilAsync(() => host.StartupDownloadsWarmstart != null, Deadline);
+        Assert.Single(host.StartupDownloadsWarmstart!.Threads);
+        Assert.Single(host.StartupDownloadsWarmstart.Boards);
+    }
 
     [Fact]
     public async Task LateHitBindsAfterReadyUntilLiveRowsAreDisplayed()

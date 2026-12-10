@@ -88,13 +88,13 @@ internal sealed class WarmstartStore : IWarmstartReader
     /// reported as <see cref="WarmstartMissReason.LeaseBusy"/> so the startup reader can retry.
     /// </summary>
     internal WarmstartRead TryRead(string section, int schema, CancellationToken token,
-        Func<ReadOnlyMemory<byte>, bool>? accept)
+        Func<ReadOnlyMemory<byte>, bool>? accept, bool displayOnly = false)
     {
         if (!ValidSection(section) || schema < 1) return Miss(WarmstartMissReason.Schema);
         if (token.IsCancellationRequested) return Miss(WarmstartMissReason.Io);
         try
         {
-            return _lease.TryRunExclusive(() => ReadWithPrevious(section, schema, token, accept), out WarmstartRead result)
+            return _lease.TryRunExclusive(() => ReadWithPrevious(section, schema, token, accept, displayOnly), out WarmstartRead result)
                 ? result : Miss(WarmstartMissReason.LeaseBusy);
         }
         catch (FileNotFoundException) { return Miss(WarmstartMissReason.Missing); }
@@ -104,22 +104,22 @@ internal sealed class WarmstartStore : IWarmstartReader
     }
 
     private WarmstartRead ReadWithPrevious(string section, int schema, CancellationToken token,
-        Func<ReadOnlyMemory<byte>, bool>? accept)
+        Func<ReadOnlyMemory<byte>, bool>? accept, bool displayOnly)
     {
-        WarmstartRead primary = ReadFile(section, schema, token, SectionPath(section), accept);
+        WarmstartRead primary = ReadFile(section, schema, token, SectionPath(section), accept, displayOnly: displayOnly);
         if (primary.IsHit) return primary;
         if (primary.Reason is WarmstartMissReason.Disabled or WarmstartMissReason.LeaseBusy) return primary;
         string previous = PreviousPath(section);
         if (RegularProfileFile.TryGetIdentity(previous) is null) return primary;
-        WarmstartRead retained = ReadFile(section, schema, token, previous, accept);
+        WarmstartRead retained = ReadFile(section, schema, token, previous, accept, displayOnly: displayOnly);
         if (retained.IsHit) return retained;
         return primary.Reason == WarmstartMissReason.Missing ? retained : primary;
     }
 
     private WarmstartRead ReadFile(string section, int schema, CancellationToken token, string path,
-        Func<ReadOnlyMemory<byte>, bool>? accept, bool countAgainstMemory = true)
+        Func<ReadOnlyMemory<byte>, bool>? accept, bool countAgainstMemory = true, bool displayOnly = false)
     {
-        try { return ReadCore(section, schema, token, path, accept, countAgainstMemory); }
+        try { return ReadCore(section, schema, token, path, accept, countAgainstMemory, displayOnly); }
         catch (FileNotFoundException) { return Miss(WarmstartMissReason.Missing); }
         catch (DirectoryNotFoundException) { return Miss(WarmstartMissReason.Missing); }
         catch (JsonException) { return Miss(WarmstartMissReason.Parse); }
@@ -127,7 +127,7 @@ internal sealed class WarmstartStore : IWarmstartReader
     }
 
     private WarmstartRead ReadCore(string section, int schema, CancellationToken token, string path,
-        Func<ReadOnlyMemory<byte>, bool>? accept, bool countAgainstMemory = true)
+        Func<ReadOnlyMemory<byte>, bool>? accept, bool countAgainstMemory, bool displayOnly)
     {
         WarmstartBudget budget;
         long generation;
@@ -139,7 +139,10 @@ internal sealed class WarmstartStore : IWarmstartReader
         }
         if (_profileId == Guid.Empty || _profileGeneration == Guid.Empty)
             return Miss(WarmstartMissReason.Identity);
-        string directoryIdentity = ReadProfileDirectoryIdentity();
+        // A boot-local device number or unavailable volume ID must not hide an otherwise valid display snapshot.
+        // The live profile lease and cache directory handle still guard against path replacement.
+        string? directoryIdentity = displayOnly ? null : ReadProfileDirectoryIdentity();
+        if (displayOnly) EnsureLeasedProfileDirectory();
         if (!TreatAsDirectory(_root)) return Miss(WarmstartMissReason.Missing);
         RejectLink(path);
         var directory = ProfileDirectoryIdentity.Capture(_root);
@@ -159,7 +162,7 @@ internal sealed class WarmstartStore : IWarmstartReader
         if (header.Format != WarmstartEnvelope.Format || header.Section != section || header.Schema != schema)
             return Miss(WarmstartMissReason.Schema);
         if (header.ProfileId != _profileId || header.ProfileGeneration != _profileGeneration
-            || header.ProfileDirIdentity != directoryIdentity)
+            || (directoryIdentity != null && header.ProfileDirIdentity != directoryIdentity))
             return Miss(WarmstartMissReason.Identity);
         if (header.PayloadLength > budget.SectionBytes) return Miss(WarmstartMissReason.TooLarge);
         if (header.PayloadLength <= 0 || offset + (long)header.PayloadLength + 1 != length)
@@ -190,7 +193,8 @@ internal sealed class WarmstartStore : IWarmstartReader
         if (!WarmstartEnvelope.MatchesHash(payload, header.PayloadSha256)) return Miss(WarmstartMissReason.Hash);
         WarmstartEnvelope.ValidatePayload(payload, token);
         directory.EnsureMatches(_root);
-        if (ReadProfileDirectoryIdentity() != directoryIdentity) return Miss(WarmstartMissReason.Identity);
+        if (displayOnly) EnsureLeasedProfileDirectory();
+        else if (ReadProfileDirectoryIdentity() != directoryIdentity) return Miss(WarmstartMissReason.Identity);
         if (accept is not null && !accept(payload)) return Miss(WarmstartMissReason.Parse);
 
         lock (_state)
@@ -434,8 +438,7 @@ internal sealed class WarmstartStore : IWarmstartReader
     private string ReadProfileDirectoryIdentity()
     {
         string profile = _lease.ProfileDirectory;
-        RejectLink(profile);
-        _lease.EnsureDirectoryIdentity();
+        EnsureLeasedProfileDirectory();
         string entry = ProfileDirectoryIdentity.Capture(profile).RelocationToken;
         // A durable filesystem identity lets the same POSIX directory survive a
         // change to its boot-local device number. Keep the full token otherwise.
@@ -443,6 +446,12 @@ internal sealed class WarmstartStore : IWarmstartReader
             && DownloadVolumeIdentity.Read(profile, requireExistingDirectory: true) is { } volume)
             return volume + "/" + entry[17..];
         return entry;
+    }
+
+    private void EnsureLeasedProfileDirectory()
+    {
+        RejectLink(_lease.ProfileDirectory);
+        _lease.EnsureDirectoryIdentity();
     }
 
     private void EnsureCacheDirectory()

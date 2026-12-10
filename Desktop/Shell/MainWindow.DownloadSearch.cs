@@ -55,7 +55,7 @@ public partial class MainWindow
             DesktopSessionState.Stopping or DesktopSessionState.Stopped => Texts.T("shell.stopping"),
             // A stored warmstart is still being read for an existing profile. Claiming a new
             // session here would be false; the rows appear as soon as the read resolves.
-            _ when _session.StartupDownloadsWarmstartPending => string.Empty,
+            _ when _session.StartupDownloadsWarmstartPending || DownloadsWarmstartShown || _startupPreviewShown => string.Empty,
             _ when _restoreCompleted => Texts.T("menu.unavailable.restoring"),
             _ => Texts.T("shell.starting")
         };
