@@ -131,7 +131,12 @@ internal sealed class MediaConflictsDialog : Window
         content.Children.Add(_rows); content.Children.Add(_more);
         // "More" is a compact pager line under the rows, centred, not a full-width button.
         _more.HorizontalAlignment = HorizontalAlignment.Center;
-        _listScroll = new() { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        _listScroll = new()
+        {
+            Content = content,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
         _comparisonScroll = new()
         {
             Name = "MediaConflictComparisonScroll", Content = _comparison,
@@ -303,6 +308,8 @@ internal sealed class MediaConflictsDialog : Window
         AutomationProperties.SetName(_rows, Title);
         _rows.Children.Clear();
         _rowButtons.Clear();
+        Grid.SetIsSharedSizeScope(_rows, false);
+        Grid.SetIsSharedSizeScope(_rows, true);
         // Resolve at render time so a language switch re-renders the pending outcome as well.
         MediaConflictStatus display = _statusBoard.Display;
         bool failure = display.Tone == MediaConflictStatusTone.Failure;
@@ -330,22 +337,60 @@ internal sealed class MediaConflictsDialog : Window
 
     private Control BuildRow(MediaConflictRow row, int index)
     {
+        string summary = Texts.T("transfer.conflicts.rowWithSizes", row.Resource.Source, row.Resource.Board,
+            row.Resource.Thread, SizeText.Format(row.ActiveBytes), SizeText.Format(row.CandidateBytes), StatusLabel(row.Status),
+            row.CandidateSha256[..12]);
         TextBlock text = new()
         {
+            Name = "MediaConflictLocation",
+            FontWeight = FontWeight.SemiBold,
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Text = Texts.T("transfer.conflicts.rowWithSizes", row.Resource.Source, row.Resource.Board,
-                row.Resource.Thread, SizeText.Format(row.ActiveBytes), SizeText.Format(row.CandidateBytes), StatusLabel(row.Status),
-                row.CandidateSha256[..12])
+            Text = $"{row.Resource.Source} /{row.Resource.Board}/ {row.Resource.Thread}"
         };
         AutomationProperties.SetName(text, text.Text);
-        WrapPanel actions = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
+        TextBlock status = new()
+        {
+            Name = "MediaConflictStatus",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Classes = { "workspace-meta" },
+            Text = StatusLabel(row.Status)
+        };
+        TextBlock activeSize = new()
+        {
+            Name = "MediaConflictActiveSize",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Classes = { "workspace-meta", "tnum" },
+            Text = Texts.T("transfer.conflicts.compare.active") + " " + SizeText.Format(row.ActiveBytes)
+        };
+        TextBlock candidateSize = new()
+        {
+            Name = "MediaConflictCandidateSize",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Classes = { "workspace-meta", "tnum" },
+            Text = Texts.T("transfer.conflicts.compare.candidate") + " " + SizeText.Format(row.CandidateBytes)
+        };
+        StackPanel info = new()
+        {
+            Name = "MediaConflictInfo",
+            Spacing = WorkspaceMetrics.Space2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { text, status, activeSize, candidateSize }
+        };
+        StackPanel actions = new()
+        {
+            Name = "MediaConflictActions",
+            Spacing = WorkspaceMetrics.Space4,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         bool open = row.Status is MediaConflictUserStatus.Open or MediaConflictUserStatus.Kept;
         Button keep = new() { Name = "MediaConflictKeep", Content = Texts.T("transfer.conflicts.keep"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             IsEnabled = !_busy && row.Status == MediaConflictUserStatus.Open };
         MeowChan.Desktop.Controls.IconButtons.WithText(keep, "check"); // I1b: keep and use-as-active carry a catalog icon; Discard stays text (no trash icon in the catalog).
         keep.Click += async (_, _) => await DecideAsync(row, MediaConflictUserAction.Keep);
         bool confirm = _confirming == row.Id;
         Button discard = new() { Name = "MediaConflictDiscard", IsEnabled = !_busy && open,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Content = confirm ? Texts.T("transfer.conflicts.confirmDiscardWithSize", SizeText.Format(row.CandidateBytes)) : Texts.T("transfer.conflicts.discard") };
         if (confirm) discard.Classes.Add("danger");
         discard.Click += async (_, _) =>
@@ -358,6 +403,7 @@ internal sealed class MediaConflictsDialog : Window
         // version stays referenced until a later cleanup, so the action is not destructive by itself.
         bool confirmPromote = _confirmingPromote == row.Id;
         Button promote = new() { Name = "MediaConflictPromote", IsEnabled = !_busy && open,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Content = confirmPromote ? Texts.T("transfer.conflicts.confirmPromoteWithSize", SizeText.Format(row.CandidateBytes)) : Texts.T("transfer.conflicts.promote") };
         MeowChan.Desktop.Controls.IconButtons.WithText(promote, "check");
         promote.Click += async (_, _) =>
@@ -373,14 +419,22 @@ internal sealed class MediaConflictsDialog : Window
             _rowButtons.Add(action);
         }
         actions.Children.Add(keep); actions.Children.Add(promote); actions.Children.Add(discard);
-        StackPanel panel = new() { Spacing = WorkspaceMetrics.Space4 };
-        panel.Children.Add(text); panel.Children.Add(actions);
+        Grid panel = new()
+        {
+            Name = "MediaConflictCardGrid",
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = WorkspaceMetrics.Space12,
+            Children = { info, actions }
+        };
+        panel.ColumnDefinitions[1].SharedSizeGroup = "MediaConflictActions";
+        Grid.SetColumn(actions, 1);
         Border border = new()
         {
             Child = panel, Name = "MediaConflictRow", Tag = row.Id, Focusable = true, IsTabStop = false,
             Classes = { "workspace-card", "workspace-card-focusable" }
         };
-        AutomationProperties.SetName(border, text.Text);
+        AutomationProperties.SetName(border, summary);
+        ToolTip.SetTip(border, summary + "\n" + Texts.T("archive.media.sha256", row.CandidateSha256));
         border.GotFocus += (_, _) => SelectRow(index);
         border.AddHandler(PointerPressedEvent, (_, e) =>
         {
@@ -398,7 +452,7 @@ internal sealed class MediaConflictsDialog : Window
         bool stacked = width < StackedWidth;
         int columns = stacked ? 1 : 2;
         if (_body.ColumnDefinitions.Count == columns) return;
-        _body.ColumnDefinitions = new(stacked ? "*" : "44*,56*");
+        _body.ColumnDefinitions = new(stacked ? "*" : "54*,46*");
         _body.RowDefinitions = new(stacked ? "2*,3*" : "*");
         Grid.SetColumn(_comparisonScroll, stacked ? 0 : 1);
         Grid.SetRow(_comparisonScroll, stacked ? 1 : 0);

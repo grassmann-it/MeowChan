@@ -144,6 +144,24 @@ internal static partial class DialogFrameChecks
         ListBox list = Find<ListBox>(dialog, "FavoritesList")!;
         await Program.WaitUntilAsync(() => list.ItemCount == entries.Length && string.IsNullOrEmpty(Find<TextBlock>(dialog, "FavoritesError")!.Text));
         await VerifyFrameAsync(dialog, "favorites overview", "favorites-overview");
+        TextBlock firstLabel = list.GetVisualDescendants().OfType<TextBlock>().First(block => block.Name == "FavoriteRowLabel");
+        SelectableTextBlock firstDetails = list.GetVisualDescendants().OfType<SelectableTextBlock>().First(block => block.Name == "FavoriteRowDetails");
+        MeowChan.Desktop.Controls.DisclosureButton firstToggle = list.GetVisualDescendants()
+            .OfType<MeowChan.Desktop.Controls.DisclosureButton>().First(button => button.Name == "FavoriteRowDetailsToggle");
+        Require((firstLabel.Text ?? string.Empty).Contains("dialog-frame-0.png", StringComparison.Ordinal)
+            && !(firstLabel.Text ?? string.Empty).Contains(entries[0].Key.Sha256, StringComparison.Ordinal)
+            && !(firstLabel.Text ?? string.Empty).Contains("asset0", StringComparison.Ordinal)
+            && !firstDetails.IsEffectivelyVisible,
+            "favorites overview: row exposed the asset ID or checksum before Details was opened.");
+        firstToggle.IsChecked = true;
+        await Settle();
+        Require(firstDetails.IsEffectivelyVisible
+            && (firstDetails.Text ?? string.Empty).Contains("asset0", StringComparison.Ordinal)
+            && (firstDetails.Text ?? string.Empty).Contains(entries[0].Key.Sha256, StringComparison.Ordinal),
+            "favorites overview: Details did not reveal the asset ID and SHA-256 checksum.");
+        firstToggle.IsChecked = false;
+        await Settle();
+        Require(!firstDetails.IsEffectivelyVisible, "favorites overview: closing Details did not hide the checksum.");
         await ResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
         await VerifyFrameAsync(dialog, "favorites overview minimum", "favorites-overview-min");
         Escape(dialog);

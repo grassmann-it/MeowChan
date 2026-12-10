@@ -22,6 +22,12 @@ internal static class MediaRatingText
     internal static string LocalizedFilterAtLeast(int value) => Catalog("media.rating.filter.atLeast", value);
     internal static string LocalizedFilterLabel => Catalog("media.rating.filter.label");
     internal static string LocalizedFilterNoLongerMatches => Catalog("media.rating.filter.noLongerMatches");
+    internal static string Target(MeowChan.Favorites.FavoriteAssetKey key) =>
+        $"{key.Thread.Source} /{key.Thread.Board}/ {key.Thread.Thread} · {key.MediaIdentifier} · {key.Variant}";
+    internal static string Summary(MeowChan.Ratings.MediaRatingEntry entry) =>
+        Catalog("media.rating.row", Target(entry.Key), LocalizedValue(entry.Value));
+    internal static string Checksum(MeowChan.Favorites.FavoriteAssetKey key) =>
+        Catalog("archive.media.sha256", key.Sha256);
     internal static string LocalizedIdentity(MeowChan.Favorites.FavoriteAssetKey key) => Catalog(
         "media.rating.identity", key.Thread.Source, key.Thread.Board, key.Thread.Thread,
         key.MediaIdentifier, key.Variant, key.Sha256);

@@ -42,12 +42,27 @@ internal static partial class DialogFrameChecks
             await Settle();
             Require(Find<Control>(manager, DialogFrame.ErrorStripName) is { IsVisible: false },
                 "ratings manager: error strip visible without an error.");
+            TextBlock identitySummary = Part<TextBlock>(manager, "MediaRatingsIdentitySummary", "ratings manager");
+            TextBox identityDetails = Part<TextBox>(manager, "MediaRatingsIdentity", "ratings manager");
+            DisclosureButton detailsToggle = Part<DisclosureButton>(manager, "MediaRatingsIdentityDetailsToggle", "ratings manager");
+            Require(identitySummary.IsEffectivelyVisible
+                && !(identitySummary.Text ?? string.Empty).Contains(entries[0].Key.Sha256, StringComparison.Ordinal)
+                && !identityDetails.IsEffectivelyVisible,
+                "ratings manager: checksum appeared in the summary before Details was opened.");
             await VerifyFrameAsync(manager, "ratings/manager normal", "ratings-manager-normal");
             await RatingResizeAsync(manager, manager.MinWidth, manager.MinHeight);
             await VerifyFrameAsync(manager, "ratings/manager minimum", "ratings-manager-minimum");
-            Require(Part<TextBox>(manager, "MediaRatingsIdentity", "ratings manager").IsEffectivelyVisible
+            Require(identitySummary.IsEffectivelyVisible
+                && !identityDetails.IsEffectivelyVisible
                 && Part<Button>(manager, "MediaRatingsRemove", "ratings manager").IsEffectivelyVisible,
-                "ratings manager: identity or remove action hidden at minimum size.");
+                "ratings manager: identity summary or remove action hidden at minimum size.");
+            detailsToggle.IsChecked = true;
+            await Settle();
+            Require(identityDetails.IsEffectivelyVisible && identityDetails.Text == MediaRatingText.Checksum(entries[0].Key),
+                "ratings manager: Details toggle did not reveal the SHA-256 checksum.");
+            detailsToggle.IsChecked = false;
+            await Settle();
+            Require(!identityDetails.IsEffectivelyVisible, "ratings manager: closing Details did not hide the checksum.");
             RatingKey(manager, Key.Escape);
             await shown.WaitAsync(RatingDeadline);
         }
