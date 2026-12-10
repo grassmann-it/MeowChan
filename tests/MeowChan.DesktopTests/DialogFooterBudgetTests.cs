@@ -163,6 +163,33 @@ public sealed class DialogFooterBudgetTests : IDisposable
             + " but MinHeight is " + minHeight + ": the footer would be clipped.");
     }
 
+    [Fact]
+    public void SavedSearchesReloadIsShortInEveryLanguageAndFitsOneRowAtGermanMinimumWidth()
+    {
+        // B6: "Reload / Retry" clipped to "Neu laden / Wiederho…" at the German minimum width; shortening it to "Reload"
+        // lets Reload + Close + Apply fit one row at DialogSize.L minimum width (480 dip) with room to spare.
+        const double IconAndGap = 20;
+        const double LeadingToActionsGap = 16;
+        (double minWidth, _, _, _) = SavedSearchGeometry();
+        double inner = minWidth - 2 * SideInset;
+        foreach (string code in Codes())
+        {
+            Texts.SetLanguage(code);
+            string reload = Texts.T("savedSearch.reload");
+            Assert.DoesNotContain('/', reload);
+            Assert.DoesNotContain('／', reload);
+            Assert.True(ButtonWidth(reload) + IconAndGap <= minWidth - 2 * SideInset,
+                code + ": '" + reload + "' exceeds footer inner width.");
+        }
+        Texts.SetLanguage("de");
+        double deReload = ButtonWidth(Texts.T("savedSearch.reload")) + IconAndGap;
+        double deClose = ButtonWidth(Texts.T("savedSearch.close"));
+        double deApply = ButtonWidth(CommandCatalog.Label("archive.saved-searches.apply"), semiBold: true) + IconAndGap;
+        double needed = deReload + LeadingToActionsGap + deClose + ItemGap + deApply;
+        Assert.True(needed <= inner,
+            $"de saved-searches minimum footer needs {Math.Ceiling(needed)} of {inner} dip (reload={Math.Ceiling(deReload)}, close={Math.Ceiling(deClose)}, apply={Math.Ceiling(deApply)}).");
+    }
+
     // ---- generic: the plain footer verbs of every dialog -----------------------------------------------------------
 
     [Fact]

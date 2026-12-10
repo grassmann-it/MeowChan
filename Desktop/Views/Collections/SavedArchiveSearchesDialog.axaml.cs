@@ -43,6 +43,7 @@ public partial class SavedArchiveSearchesDialog : Window
     private bool _closed;
     private bool _closingAccepted;
     private bool _discardCloses;
+    private bool? _footerBrowsing;
     private bool _initialFocusEligible = true;
     private bool _initialFocusQueued;
     private bool _initialFocusWasActive;
@@ -62,16 +63,11 @@ public partial class SavedArchiveSearchesDialog : Window
         IconButtons.WithText(Button("SavedSearchCreate"), CommandCatalog.Get("archive.saved-searches.save-current").Icon);
         IconButtons.WithText(Button("SavedSearchApply"), CommandCatalog.Get("archive.saved-searches.apply").Icon);
         IconButtons.WithText(Button("SavedSearchRecover"), "rotate-ccw");
-        // R15 modal pass: L-step modal dialog; list management sits above the list so the footer fits the standard step minimum.
+        // R15 modal pass + B6: L-step modal dialog; list management sits above the list, and the footer swaps between
+        // list actions (Reload/Recover + Close/Apply) and editor actions (Cancel/Confirm without a second Close).
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         DialogWindow.Wrap(this, modal: true);
-        DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchApply"),
-            [Button("SavedSearchClose")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true,
-            leading: [Button("SavedSearchReload"), Button("SavedSearchRecover")]);
-        WrapPanel editorActions = this.FindControl<WrapPanel>("SavedSearchEditorActions")!;
-        Button confirmButton = Button("SavedSearchConfirm"), cancelEditButton = Button("SavedSearchCancelEdit");
-        editorActions.Children.Clear();
-        foreach (Control action in DialogFooter.Order(confirmButton, [cancelEditButton])) editorActions.Children.Add(action);
+        UpdateFooter(browsing: true);
         AutomationProperties.SetLabeledBy(NameInput, this.FindControl<TextBlock>("SavedSearchNameLabel")!);
         _host = host; _page = page; _initialDefinition = initialDefinition;
         _router = new CommandRouter(this);
@@ -466,13 +462,27 @@ public partial class SavedArchiveSearchesDialog : Window
         List.ItemsSource = _snapshot?.Searches;
         List.SelectedItem = _snapshot?.Searches.FirstOrDefault(x => x.Id == selected);
         if (List.SelectedItem == null && List.ItemCount > 0 && previous >= 0) List.SelectedIndex = Math.Min(previous, List.ItemCount - 1);
-        Button("SavedSearchRecover").IsVisible = _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+        Button("SavedSearchRecover").IsVisible = _edit == EditKind.None && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+    }
+    private void UpdateFooter(bool browsing)
+    {
+        if (_footerBrowsing == browsing) return;
+        if (browsing)
+            DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchApply"),
+                [Button("SavedSearchClose")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true,
+                leading: [Button("SavedSearchReload"), Button("SavedSearchRecover")]);
+        else
+            DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchConfirm"),
+                [Button("SavedSearchCancelEdit")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true);
+        _footerBrowsing = browsing;
     }
     private void Refresh()
     {
-        this.FindControl<ScrollViewer>("SavedSearchEditorScroll")!.IsVisible = _edit != EditKind.None;
-        this.FindControl<Grid>("SavedSearchWorkspace")!.IsVisible = _edit == EditKind.None;
+        bool browsing = _edit == EditKind.None;
+        this.FindControl<ScrollViewer>("SavedSearchEditorScroll")!.IsVisible = !browsing;
+        this.FindControl<Grid>("SavedSearchWorkspace")!.IsVisible = browsing;
         ArrangeWorkspace();
+        UpdateFooter(browsing);
         this.FindControl<TextBlock>("SavedSearchSelectionName")!.Text = Selected?.Name ?? "";
         // Without a selection the detail pane says what to do next instead of staying blank.
         this.FindControl<TextBlock>("SavedSearchSelectionDefinition")!.Text = Selected is { } selected
@@ -482,17 +492,20 @@ public partial class SavedArchiveSearchesDialog : Window
             : Texts.T(_snapshot.Searches.Count == 0 ? "savedSearch.empty" : "savedSearch.choose");
         foreach (string id in new[] { "SavedSearchCreate", "SavedSearchApply", "SavedSearchRename", "SavedSearchReplace", "SavedSearchDelete" })
         {
-            Button(id).IsVisible = _edit == EditKind.None;
+            Button(id).IsVisible = browsing;
             CommandBindings.Refresh(Button(id));
         }
-        Button("SavedSearchReload").IsVisible = _edit == EditKind.None;
-        Button("SavedSearchRecover").IsVisible = _edit == EditKind.None && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+        Button("SavedSearchReload").IsVisible = browsing;
+        Button("SavedSearchRecover").IsVisible = browsing && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable;
+        Button("SavedSearchClose").IsVisible = browsing;
+        Button("SavedSearchCancelEdit").IsVisible = !browsing;
+        Button("SavedSearchConfirm").IsVisible = !browsing;
         bool idle = !_working && Ready;
-        List.IsEnabled = idle && _edit == EditKind.None;
+        List.IsEnabled = idle && browsing;
         NameInput.IsEnabled = idle;
-        Button("SavedSearchReload").IsEnabled = idle && _edit == EditKind.None;
-        Button("SavedSearchRecover").IsEnabled = idle && _edit == EditKind.None;
-        Button("SavedSearchConfirm").IsEnabled = idle && _edit != EditKind.None && !TargetDeletedByConflict && (_edit == EditKind.Apply || _edit == EditKind.Discard || _snapshot?.CanWrite == true || _edit == EditKind.Recover && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable);
+        Button("SavedSearchReload").IsEnabled = idle && browsing;
+        Button("SavedSearchRecover").IsEnabled = idle && browsing;
+        Button("SavedSearchConfirm").IsEnabled = idle && !browsing && !TargetDeletedByConflict && (_edit == EditKind.Apply || _edit == EditKind.Discard || _snapshot?.CanWrite == true || _edit == EditKind.Recover && _snapshot?.State == SavedSearchStoreState.RecoveryAvailable);
         Button("SavedSearchCancelEdit").Content = Texts.T(_working ? "savedSearch.cancelOperation" : _edit == EditKind.Discard ? "savedSearch.keepEditing" : "savedSearch.cancel");
         UpdateUnavailableHints();
     }

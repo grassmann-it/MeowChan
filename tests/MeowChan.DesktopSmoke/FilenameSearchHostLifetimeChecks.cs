@@ -140,6 +140,14 @@ internal static class FilenameSearchHostLifetimeChecks
                     : D<Button>(shown, "SavedSearchReload").IsEnabled);
                 Require(!EntryEnabled(saveCurrent) && !f.Origin.IsEnabled,
                     "Actual saved-search manager did not hold page/reverse-filename admission.");
+                if (saveCurrent)
+                {
+                    Require(!D<Button>(shown, "SavedSearchClose").IsEffectivelyVisible,
+                        "Saved-search editor exposed a second Close button beside Cancel/Save.");
+                    Click(D<Button>(shown, "SavedSearchCancelEdit"));
+                    await UntilAsync(() => D<Button>(shown, "SavedSearchClose").IsEffectivelyVisible
+                        && D<Button>(shown, "SavedSearchClose").IsEffectivelyEnabled);
+                }
                 Click(D<Button>(shown, "SavedSearchClose"));
                 await UntilAsync(() => !shown.IsVisible && f.Window.IsEnabled
                     && f.SavedSearches.IsEnabled && f.SaveSearch.IsEnabled);

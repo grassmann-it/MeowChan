@@ -2267,7 +2267,7 @@
     "savedSearch.conflictList": "목록에는 이제 저장된 검색이 {0}개 있습니다. 다시 시도하면 이 현재 상태를 사용합니다.",
     "savedSearch.error": "작업을 완료할 수 없습니다: {0}",
     "savedSearch.readonly": "저장된 검색이 읽기 전용입니다: {0}",
-    "savedSearch.reload": "다시 불러오기 / 다시 시도",
+    "savedSearch.reload": "다시 불러오기",
     "savedSearch.recover": "백업 복구…",
     "savedSearch.close": "닫기",
     "savedSearch.cancel": "취소",

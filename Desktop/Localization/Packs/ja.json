@@ -2267,7 +2267,7 @@
     "savedSearch.conflictList": "一覧には現在{0}件の保存した検索があります。再試行はこの現在の状態を使います。",
     "savedSearch.error": "操作を完了できませんでした: {0}",
     "savedSearch.readonly": "保存した検索は読み取り専用です: {0}",
-    "savedSearch.reload": "再読み込み／再試行",
+    "savedSearch.reload": "再読み込み",
     "savedSearch.recover": "バックアップを復旧…",
     "savedSearch.close": "閉じる",
     "savedSearch.cancel": "キャンセル",

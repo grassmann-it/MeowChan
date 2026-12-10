@@ -2041,7 +2041,7 @@
     "savedSearch.conflictList": "Liczba zapisanych wyszukiwań na liście: {0}. Ponowienie użyje tego bieżącego stanu.",
     "savedSearch.error": "Nie udało się ukończyć operacji: {0}",
     "savedSearch.readonly": "Zapisane wyszukiwania są tylko do odczytu: {0}",
-    "savedSearch.reload": "Wczytaj ponownie / Ponów",
+    "savedSearch.reload": "Wczytaj ponownie",
     "savedSearch.recover": "Odzyskaj kopię zapasową…",
     "savedSearch.close": "Zamknij",
     "savedSearch.cancel": "Anuluj",

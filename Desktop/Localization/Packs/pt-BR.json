@@ -2019,7 +2019,7 @@
     "savedSearch.conflictList": "A lista agora contém {0} pesquisas salvas. Tentar de novo usa este estado atual.",
     "savedSearch.error": "Não foi possível concluir a operação: {0}",
     "savedSearch.readonly": "As pesquisas salvas são somente leitura: {0}",
-    "savedSearch.reload": "Recarregar / Tentar de novo",
+    "savedSearch.reload": "Recarregar",
     "savedSearch.recover": "Recuperar backup…",
     "savedSearch.close": "Fechar",
     "savedSearch.cancel": "Cancelar",

@@ -67,6 +67,7 @@ internal sealed class NativeTransferPreviewDialog : Window
         _close = CreateButton("NativeTransferPreviewClose", "action.close", () => Close());
         MeowChan.Desktop.Controls.IconButtons.WithText(_choose, "folder"); // I1b: the file chooser carries its catalog icon before the text.
         _cancel.IsEnabled = false;
+        _cancel.IsVisible = false;
         _notice.Classes.Add("workspace-help");
         _error.Classes.Add("workspace-error");
         AutomationProperties.SetLiveSetting(_state, AutomationLiveSetting.Polite);
@@ -76,7 +77,7 @@ internal sealed class NativeTransferPreviewDialog : Window
         _state.Classes.Add("workspace-meta");
         _summary.Classes.Add("workspace-meta");
         // Body (R15 cards): the chosen source with the file choice right beside it, the inventory and the inventory-only notice.
-        // Error strip: the local read/package error; footer: the polite state line above Cancel and Close; Close is the way out.
+        // Error strip: the local read/package error; footer: the polite state line above Close (replaced by Cancel while running).
         StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
         Grid sourceRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         _source.VerticalAlignment = VerticalAlignment.Center;
@@ -259,7 +260,7 @@ internal sealed class NativeTransferPreviewDialog : Window
     {
         if (_closed) return;
         _choose.IsEnabled = !_pickerPending;
-        _cancel.IsEnabled = IsChoosing || _display.State == NativeTransferPreviewState.Reading;
+        DialogFooter.SwapRunningExit(_close, _cancel, IsChoosing || _display.State == NativeTransferPreviewState.Reading);
     }
 
     private void Render(NativeTransferPreviewSnapshot snapshot)

@@ -362,9 +362,10 @@ internal static class NativeTransferV4PreviewChecks
             && buttons.Contains(dialog.ApplyButton) && buttons.Contains(dialog.RecheckButton) && buttons.Contains(dialog.CloseButton),
             "Import dialog exposed a missing or extra action.");
         Require(dialog.ChooseButton.IsEffectivelyEnabled && dialog.CloseButton.IsEffectivelyEnabled
+            && dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible
             && !dialog.CancelButton.IsEnabled && dialog.ApplyButton.IsEffectivelyEnabled == applyEnabled
             && dialog.RecheckButton.IsEnabled == recheckEnabled,
-            "Import dialog action enabled state does not match the host state.");
+            "Import dialog action enabled/visibility state does not match the host state.");
         foreach ((Button button, string key) in new[] { (dialog.ChooseButton, "transfer.import.choose"),
             (dialog.CancelButton, "transfer.import.cancel"), (dialog.ApplyButton, "transfer.import.apply"),
             (dialog.RecheckButton, "transfer.import.recheck"), (dialog.CloseButton, "action.close"),

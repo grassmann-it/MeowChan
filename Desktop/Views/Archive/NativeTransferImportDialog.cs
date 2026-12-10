@@ -77,6 +77,7 @@ internal sealed class NativeTransferImportDialog : Window
         // I1b: the secondary tools carry a catalog icon before their text (Apply, Cancel and Close stay text).
         MeowChan.Desktop.Controls.IconButtons.WithText(_choose, "folder"); MeowChan.Desktop.Controls.IconButtons.WithText(_recheck, "refresh-cw"); MeowChan.Desktop.Controls.IconButtons.WithText(_conflicts, "sliders");
         _cancel.IsEnabled = false;
+        _cancel.IsVisible = false;
         _apply.IsEnabled = false;
         _notice.Classes.Add("workspace-help");
         _error.Classes.Add("workspace-error");
@@ -88,7 +89,7 @@ internal sealed class NativeTransferImportDialog : Window
         _summary.Classes.Add("workspace-meta");
         // Body (R15 cards): the source with the file choice right beside it and the New/Merge scope (frozen once a file is chosen);
         // the inventory and the plan or result; the privacy notice as calm help text. Error strip: the local read/plan/apply error;
-        // footer: the current state above, Recheck and Conflicts at the left, Close and Apply at the right.
+        // footer: the current state above, Recheck and Conflicts at the left, Close (or Cancel while running) and Apply at the right.
         StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
         _scopeLabel.Classes.Add("workspace-field-label");
         AutomationProperties.SetLabeledBy(_scope, _scopeLabel);
@@ -380,9 +381,10 @@ internal sealed class NativeTransferImportDialog : Window
         // staged generation. Changing it after inspection would otherwise make
         // the visible plan and the Apply request disagree.
         _scope.IsEnabled = !_pickerPending && !_readPending && !_applyPending && _fileName == null;
-        _cancel.IsEnabled = IsChoosing
+        bool canCancel = IsChoosing
             || _readPending && _display.State == NativeTransferImportState.Reading
             || _applyPending && _display.State == NativeTransferImportState.Applying;
+        DialogFooter.SwapRunningExit(_close, _cancel, canCancel);
         _apply.IsEnabled = !_pickerPending && !_readPending && !_applyPending
             && _display.State == NativeTransferImportState.Ready;
         // Re-check re-reads the same selected file against the current target. It never applies, and it is

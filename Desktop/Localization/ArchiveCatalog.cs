@@ -84,7 +84,7 @@ internal static class ArchiveCatalog
         ("savedSearch.conflictList", "The list now contains {0} saved searches. Retrying uses this current state.", "Die Liste enthält jetzt {0} gespeicherte Suchen. Wiederholen verwendet diesen aktuellen Stand."),
         ("savedSearch.error", "Could not complete the operation: {0}", "Vorgang fehlgeschlagen: {0}"),
         ("savedSearch.readonly", "Saved searches are read-only: {0}", "Gespeicherte Suchen sind schreibgeschützt: {0}"),
-        ("savedSearch.reload", "Reload / Retry", "Neu laden / Wiederholen"),
+        ("savedSearch.reload", "Reload", "Neu laden"),
         ("savedSearch.recover", "Recover backup…", "Sicherung wiederherstellen…"),
         ("savedSearch.close", "Close", "Schließen"),
         ("savedSearch.cancel", "Cancel", "Abbrechen"),

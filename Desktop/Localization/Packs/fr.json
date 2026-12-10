@@ -2338,7 +2338,7 @@
     "savedSearch.conflictList": "La liste contient maintenant {0} recherches enregistrées. Réessayer utilise cet état actuel.",
     "savedSearch.error": "Impossible de terminer l’opération : {0}",
     "savedSearch.readonly": "Les recherches enregistrées sont en lecture seule : {0}",
-    "savedSearch.reload": "Recharger / Réessayer",
+    "savedSearch.reload": "Recharger",
     "savedSearch.recover": "Récupérer la sauvegarde…",
     "savedSearch.close": "Fermer",
     "savedSearch.cancel": "Annuler",

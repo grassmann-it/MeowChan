@@ -214,8 +214,16 @@ public sealed class ModalsGroupCTagsCollectionsTests
             Assert.Contains(listActions.Descendants(), element => (string?)element.Attribute(X + "Name") == action);
             Assert.DoesNotContain(footer.Descendants(), element => (string?)element.Attribute(X + "Name") == action);
         }
+        XElement editor = Named(searches, "SavedSearchEditor");
+        Assert.DoesNotContain(editor.Descendants(), element => (string?)element.Attribute(X + "Name") == "SavedSearchEditorActions");
+        foreach (string editorAction in new[] { "SavedSearchCancelEdit", "SavedSearchConfirm" })
+        {
+            Assert.DoesNotContain(editor.Descendants(), element => (string?)element.Attribute(X + "Name") == editorAction);
+            Assert.Contains(footer.Descendants(), element => (string?)element.Attribute(X + "Name") == editorAction);
+        }
         string searchesCode = File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs"));
-        Assert.Contains("DialogFooter.Order(", searchesCode);
+        Assert.Contains("DialogFooter.Fill(this.FindControl<Border>(\"DialogFrameFooter\")!, Button(\"SavedSearchConfirm\"),", searchesCode);
+        Assert.Contains("[Button(\"SavedSearchCancelEdit\")]", searchesCode);
     }
 
     [Fact]

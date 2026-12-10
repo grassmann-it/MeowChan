@@ -168,6 +168,8 @@ internal static class NativeTransferPreviewLifecycleChecks
             choosing = dialog.ChooseForTestsAsync();
             await pickerEntered.Task.WaitAsync(Deadline);
             await WaitUntilAsync(() => dialog.CancelButton.IsEnabled);
+            Require(dialog.CancelButton.IsVisible && !dialog.CloseButton.IsVisible,
+                "The pending preview picker did not replace Close with Cancel in the footer.");
             if (closeWhilePending)
             {
                 SmokeActionClick.Execute(dialog.CloseButton);
@@ -181,8 +183,9 @@ internal static class NativeTransferPreviewLifecycleChecks
                 SmokeActionClick.Execute(dialog.CancelButton);
                 Require(fixture.Session.Current.State == NativeTransferPreviewState.Canceled,
                     "The actual Cancel control did not publish Canceled while the picker was pending.");
-                Require(!dialog.ChooseButton.IsEnabled && !dialog.CancelButton.IsEnabled,
-                    "Cancel allowed a second picker before the first picker returned.");
+                Require(!dialog.ChooseButton.IsEnabled && !dialog.CancelButton.IsEnabled
+                    && !dialog.CancelButton.IsVisible && dialog.CloseButton.IsVisible,
+                    "Cancel allowed a second picker or failed to restore Close in place of Cancel.");
             }
 
             string? state = dialog.StateText.Text;

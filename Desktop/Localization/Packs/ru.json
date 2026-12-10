@@ -2359,7 +2359,7 @@
     "savedSearch.conflictList": "В списке теперь сохранённых поисков: {0}. Повтор использует это текущее состояние.",
     "savedSearch.error": "Не удалось выполнить операцию: {0}",
     "savedSearch.readonly": "Сохранённые поиски доступны только для чтения: {0}",
-    "savedSearch.reload": "Перезагрузить / повторить",
+    "savedSearch.reload": "Перезагрузить",
     "savedSearch.recover": "Восстановить резервную копию…",
     "savedSearch.close": "Закрыть",
     "savedSearch.cancel": "Отмена",

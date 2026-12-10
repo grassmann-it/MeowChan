@@ -1,7 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="MeowChan.SavedArchiveSearchesDialog">
-    <!-- R15 modal pass: DialogFrame with subtitle header, local error strip, fillBody master-detail (list actions above
-         list + growing details) and a lean footer (Reload/Recover leading, Close and Apply right-most). -->
+    <!-- R15 modal pass + B6: DialogFrame with subtitle header, local error strip, fillBody master-detail (list actions above
+         list + growing details) and a lean footer (list: Reload/Recover leading, Close and Apply right-most; editor: Cancel and
+         Confirm right-most without a second Close). -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
         <Border x:Name="DialogFrameHeader" Padding="{DynamicResource Workspace.Inset.DialogHeader}">
             <TextBlock x:Name="SavedSearchHint" Classes="dialog-subtitle" TextWrapping="Wrap" />
@@ -45,10 +46,6 @@
                                         <TextBox x:Name="SavedSearchName" />
                                     </StackPanel>
                                     <TextBlock x:Name="SavedSearchDefinition" Classes="workspace-meta" TextWrapping="Wrap" />
-                                    <WrapPanel x:Name="SavedSearchEditorActions" Classes="workspace-actions">
-                                        <Button x:Name="SavedSearchCancelEdit" />
-                                        <Button x:Name="SavedSearchConfirm" Classes="primary" />
-                                    </WrapPanel>
                                 </StackPanel>
                             </Border>
                             <Border x:Name="SavedSearchConflictCard" Classes="workspace-warning dialog-banner" IsVisible="False">
@@ -72,6 +69,8 @@
                     <Button x:Name="SavedSearchRecover" IsVisible="False" />
                     <Button x:Name="SavedSearchClose" />
                     <Button x:Name="SavedSearchApply" Classes="primary" />
+                    <Button x:Name="SavedSearchCancelEdit" IsVisible="False" />
+                    <Button x:Name="SavedSearchConfirm" Classes="primary" IsVisible="False" />
                 </WrapPanel>
             </StackPanel>
         </Border>

@@ -2338,7 +2338,7 @@
     "savedSearch.conflictList": "La lista contiene ahora {0} búsquedas guardadas. Reintentar usa este estado actual.",
     "savedSearch.error": "No se pudo completar la operación: {0}",
     "savedSearch.readonly": "Las búsquedas guardadas son de solo lectura: {0}",
-    "savedSearch.reload": "Recargar / Reintentar",
+    "savedSearch.reload": "Recargar",
     "savedSearch.recover": "Recuperar copia de seguridad…",
     "savedSearch.close": "Cerrar",
     "savedSearch.cancel": "Cancelar",

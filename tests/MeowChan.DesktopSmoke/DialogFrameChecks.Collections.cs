@@ -151,12 +151,22 @@ internal static partial class DialogFrameChecks
             Button rename = dialog.FindControl<Button>("SavedSearchRename")!;
             rename.Command!.Execute(null);
             await Program.WaitUntilAsync(() => dialog.FindControl<StackPanel>("SavedSearchEditor")!.IsVisible);
+            Control editorFooter = Part<Control>(dialog, DialogFrame.FooterName, "saved searches editor");
+            Button cancelEdit = dialog.FindControl<Button>("SavedSearchCancelEdit")!;
+            Button confirmEdit = dialog.FindControl<Button>("SavedSearchConfirm")!;
+            Button closeButton = dialog.FindControl<Button>("SavedSearchClose")!;
+            Require(cancelEdit.IsEffectivelyVisible && confirmEdit.IsEffectivelyVisible
+                && cancelEdit.GetVisualAncestors().Contains(editorFooter)
+                && confirmEdit.GetVisualAncestors().Contains(editorFooter)
+                && !closeButton.IsEffectivelyVisible,
+                "saved searches editor: Cancel and Confirm must stand in the footer without a second Close.");
             await VerifyFrameAsync(dialog, "saved searches editor", "collections-saved-searches-editor");
             await CollectionsAtMinimumAsync(manager, () => VerifyFrameAsync(manager, "saved searches editor minimum"));
             var cancel = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
             dialog.RaiseEvent(cancel);
             await Program.WaitUntilAsync(() => !dialog.FindControl<StackPanel>("SavedSearchEditor")!.IsVisible);
-            Require(cancel.Handled && dialog.IsVisible, "saved searches: Escape did not just leave the editor.");
+            Require(cancel.Handled && dialog.IsVisible && closeButton.IsEffectivelyVisible && !cancelEdit.IsEffectivelyVisible,
+                "saved searches: Escape did not just leave the editor and restore the list footer.");
             var close = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
             dialog.RaiseEvent(close);
             await closed; dialog = null;

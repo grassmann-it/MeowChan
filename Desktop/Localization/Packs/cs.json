@@ -2042,7 +2042,7 @@
     "savedSearch.conflictList": "Seznam teď obsahuje uložených hledání: {0}. Opakování použije tento aktuální stav.",
     "savedSearch.error": "Operaci se nepodařilo dokončit: {0}",
     "savedSearch.readonly": "Uložená hledání jsou jen pro čtení: {0}",
-    "savedSearch.reload": "Znovu načíst / Zkusit znovu",
+    "savedSearch.reload": "Znovu načíst",
     "savedSearch.recover": "Obnovit zálohu…",
     "savedSearch.close": "Zavřít",
     "savedSearch.cancel": "Zrušit",

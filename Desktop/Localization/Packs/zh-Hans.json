@@ -2267,7 +2267,7 @@
     "savedSearch.conflictList": "列表现在包含 {0} 个已保存的搜索。重试将使用当前状态。",
     "savedSearch.error": "无法完成操作：{0}",
     "savedSearch.readonly": "已保存的搜索为只读：{0}",
-    "savedSearch.reload": "重新加载 / 重试",
+    "savedSearch.reload": "重新加载",
     "savedSearch.recover": "恢复备份…",
     "savedSearch.close": "关闭",
     "savedSearch.cancel": "取消",
