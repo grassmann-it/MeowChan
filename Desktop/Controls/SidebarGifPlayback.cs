@@ -80,25 +80,46 @@ internal sealed class SidebarGifPlayback
 
     private void Attach()
     {
+        if (_attached) return;
         _attached = true;
         _window = TopLevel.GetTopLevel(_image) as Window;
         _visibleTree = _image.GetSelfAndVisualAncestors().ToArray();
         foreach (Visual visual in _visibleTree) visual.PropertyChanged += PresentationChanged;
-        MotionPolicy.Changed += Refresh;
+        MotionPolicy.Changed += MotionChanged;
+        _image.Dispatcher.ShutdownStarted += DispatcherShuttingDown;
         Refresh();
     }
 
     private void Detach()
     {
         _attached = false;
+        UnsubscribeMotion();
         foreach (Visual visual in _visibleTree) visual.PropertyChanged -= PresentationChanged;
         _visibleTree = [];
         _window = null;
-        MotionPolicy.Changed -= Refresh;
         Refresh();
     }
 
-    private void Refresh(object? sender, EventArgs args) => Refresh();
+    private void DispatcherShuttingDown(object? sender, EventArgs args) => UnsubscribeMotion();
+
+    private void UnsubscribeMotion()
+    {
+        MotionPolicy.Changed -= MotionChanged;
+        _image.Dispatcher.ShutdownStarted -= DispatcherShuttingDown;
+    }
+
+    private void MotionChanged(object? sender, EventArgs args)
+    {
+        var owner = _image.Dispatcher;
+        if (owner.CheckAccess()) RefreshIfAttached();
+        else owner.Post(RefreshIfAttached);
+    }
+
+    private void RefreshIfAttached()
+    {
+        if (_attached) Refresh();
+    }
+
     private void PresentationChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
         if (change.Property == Visual.IsVisibleProperty || change.Property == Window.WindowStateProperty

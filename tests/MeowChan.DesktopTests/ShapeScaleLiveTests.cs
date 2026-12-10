@@ -30,7 +30,7 @@ public sealed class ShapeScaleLiveTests
             && k is not (DesignTokenKeys.ShapeRadiusPill or DesignTokenKeys.ShapeRadiusPillStart or DesignTokenKeys.ShapeRadiusPillEnd));
 
     [Fact]
-    public void ScaleZeroPublishesOnlySquareRoleAndSemiRadii()
+    public void ScaleZeroPublishesOnlySquareRoleAndSemiRadii() => BooruComponentDispatcher.Run(() =>
     {
         ResourceDictionary resources = Published(0);
         string[] keys = RoleKeys(resources).ToArray();
@@ -55,10 +55,10 @@ public sealed class ShapeScaleLiveTests
         Assert.Equal(default, (CornerRadius)squaredResources[DesignTokenKeys.ShapeRadiusPill]!);
         Assert.Equal(default, (CornerRadius)squaredResources[DesignTokenKeys.ShapeRadiusPillStart]!);
         Assert.Equal(default, (CornerRadius)squaredResources[DesignTokenKeys.ShapeRadiusPillEnd]!);
-    }
+    });
 
     [Fact]
-    public void DefaultScalePublishesTheDesignDirectionRadii()
+    public void DefaultScalePublishesTheDesignDirectionRadii() => BooruComponentDispatcher.Run(() =>
     {
         ResourceDictionary resources = Published(100);
         Assert.Equal(new CornerRadius(6), resources[DesignTokenKeys.ShapeRadiusCard]);
@@ -76,19 +76,23 @@ public sealed class ShapeScaleLiveTests
         foreach (string key in DesignTokenRuntime.SemiControlRadiusKeys) Assert.Equal(new CornerRadius(4), resources[key]);
         foreach (string key in DesignTokenRuntime.SemiCardRadiusKeys) Assert.Equal(new CornerRadius(6), resources[key]);
         foreach (string key in DesignTokenRuntime.SemiOverlayRadiusKeys) Assert.Equal(new CornerRadius(8), resources[key]);
-    }
+    });
 
     [Fact]
-    public void MaximumScaleGrowsRolesAndKeepsSidesConsistent()
+    public void MaximumScaleGrowsRolesAndKeepsSidesConsistent() => BooruComponentDispatcher.Run(() =>
     {
         ResourceDictionary resources = Published(150);
         Assert.Equal(new CornerRadius(6, 6, 0, 0), resources[DesignTokenKeys.ShapeRadiusControlTop]);
         Assert.Equal(new CornerRadius(9), resources[DesignTokenKeys.ShapeRadiusCard]);
         Assert.Equal(new CornerRadius(12), resources["MenuFlyoutCornerRadius"]);
-    }
+    });
 
-    [Theory, InlineData(0), InlineData(50), InlineData(100), InlineData(150)]
-    public void OuterWindowAndBandsStayZeroAtEveryScale(int percent)
+    [Theory]
+    [InlineData(0, 0, 0, 0)]
+    [InlineData(50, 2, 3, 4)]
+    [InlineData(100, 4, 6, 8)]
+    [InlineData(150, 6, 9, 12)]
+    public void OuterWindowAndBandsStayZeroAtEveryScale(int percent, int control, int card, int overlay) => BooruComponentDispatcher.Run(() =>
     {
         var config = new Config { PersonalAppearance = new() { ShapePercent = percent } };
         ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!;
@@ -98,7 +102,10 @@ public sealed class ShapeScaleLiveTests
         ResourceDictionary resources = Published(percent);
         Assert.Equal(default, (CornerRadius)resources[DesignTokenKeys.ShapeRadiusOuter]!);
         Assert.Equal(default, (CornerRadius)resources[DesignTokenKeys.ShapeRadiusBand]!);
-    }
+        Assert.Equal(new CornerRadius(control), resources[DesignTokenKeys.ShapeRadiusControl]);
+        Assert.Equal(new CornerRadius(card), resources[DesignTokenKeys.ShapeRadiusCard]);
+        Assert.Equal(new CornerRadius(overlay), resources[DesignTokenKeys.ShapeRadiusOverlay]);
+    });
 
     [Fact]
     public void RolesFollowAChangeInAnOpenWindowWithoutRebuildingIt() => BooruComponentDispatcher.Run(() =>
@@ -217,7 +224,13 @@ public sealed class ShapeScaleLiveTests
         Assert.Equal(new[] { "CornerRadius(4)", "CornerRadius(4, 4, 0, 0)", "CornerRadius(3)" },
             found.Where(v => v.Rule == DesignRules.RadiusLiteral).Select(v => v.Snippet).ToArray());
         IReadOnlyList<DesignViolation> xaml = DesignLintScanner.ScanFile("Desktop/Views/X.axaml",
-            "<Border CornerRadius=\"6\" /><Border CornerRadius=\"0\" /><Border CornerRadius=\"{DynamicResource Workspace.Shape.Radius.Card}\" />");
+            """
+            <StackPanel xmlns="https://github.com/avaloniaui">
+                <Border CornerRadius="6" />
+                <Border CornerRadius="0" />
+                <Border CornerRadius="{DynamicResource Workspace.Shape.Radius.Card}" />
+            </StackPanel>
+            """);
         Assert.Equal("CornerRadius=\"6\"", Assert.Single(xaml, v => v.Rule == DesignRules.RadiusLiteral).Snippet);
     }
 }
