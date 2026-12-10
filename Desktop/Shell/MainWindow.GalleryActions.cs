@@ -438,13 +438,9 @@ public partial class MainWindow
         // and a lone Close button is left out: × at the top right and Escape close it.
         Window dialog = DialogWindow.Create(CommandCatalog.Label("thread.details"), DialogSize.S, modal: true, heightToContent: true);
         dialog.Name = "GalleryDetailsDialog";
-        string text = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + Environment.NewLine
-            + (entry.Asset.OriginalFileName ?? entry.Asset.Path) + Environment.NewLine
-            + MediaProvenanceText.LocalSize(entry.Asset.Length) + Environment.NewLine
-            + "SHA-256: " + entry.Asset.Sha256 + Environment.NewLine
-            + MediaProvenanceText.Details(entry.AttachmentResolution?.Binding) + Environment.NewLine
-            + (entry.Post?.PostId ?? Texts.T("gallery.noPost"));
-        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, DialogFrame.Body(ArchivePage.DetailsCard(text)), footer: null), modal: true);
+        IReadOnlyList<DialogSections.FactGroup> details = ArchivePage.MediaDetailsGroups(
+            entry.Key.Thread, entry.Asset, entry.AttachmentResolution?.Binding, entry.Post?.PostId);
+        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, DialogFrame.Body(ArchivePage.DetailsCard(details)), footer: null), modal: true);
         DialogEscape.Attach(dialog);
         await dialog.ShowDialog(this);
         if (origin?.IsEffectivelyVisible == true) origin.Focus();

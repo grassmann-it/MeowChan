@@ -23,6 +23,11 @@ internal static class DialogSections
 {
     /// <summary>Part name of the facts grid, for tests and smokes.</summary>
     internal const string FactListName = "DialogFactList";
+    /// <summary>Part name of the grouped facts stack, for tests and smokes.</summary>
+    internal const string FactGroupsName = "DialogFactGroups";
+
+    /// <summary>One titled group of label/value facts shown together in a quiet section card.</summary>
+    internal sealed record FactGroup(string? Title, IReadOnlyList<(string Label, string Value)> Facts);
 
     /// <summary>A wrapped, muted introduction line for the <see cref="DialogFrame"/> header slot (12 to 13 dip, readable line length).</summary>
     internal static TextBlock Subtitle(string text)
@@ -111,26 +116,57 @@ internal static class DialogSections
     /// Facts as a two-column grid: a muted label (<c>workspace-meta</c>) and its value (body size, tabular figures) per row, 16 dip between
     /// the columns and 8 between the rows. Selectable values can be copied; this replaces a read-only text box without a label.
     /// </summary>
-    internal static Grid FactList(IEnumerable<(string Label, string Value)> facts, bool selectableValues = true)
+    internal static Grid FactList(IEnumerable<(string Label, string Value)> facts, bool selectableValues = true, string? labelSizeGroup = null)
     {
         ArgumentNullException.ThrowIfNull(facts);
-        Grid grid = new() { Name = FactListName, ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space16, RowSpacing = WorkspaceMetrics.Space8 };
+        Grid grid = new() { Name = FactListName, ColumnSpacing = WorkspaceMetrics.Space16, RowSpacing = WorkspaceMetrics.Space8 };
+        ColumnDefinition labelColumn = new(GridLength.Auto) { MaxWidth = 160 };
+        if (!string.IsNullOrEmpty(labelSizeGroup)) labelColumn.SharedSizeGroup = labelSizeGroup;
+        grid.ColumnDefinitions.Add(labelColumn);
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         int row = 0;
         foreach ((string label, string value) in facts)
         {
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            TextBlock name = new() { Text = label, VerticalAlignment = VerticalAlignment.Top };
+            TextBlock name = new() { Text = label, VerticalAlignment = VerticalAlignment.Top, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
             name.Classes.Add("workspace-meta");
+            name.Classes.Add("dialog-fact-label");
             TextBlock text = selectableValues ? new SelectableTextBlock { Focusable = true } : new TextBlock();
             text.Text = value;
+            text.VerticalAlignment = VerticalAlignment.Top;
             text.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
             text.Classes.Add("tnum");
+            text.Classes.Add("dialog-fact-value");
             AutomationProperties.SetLabeledBy(text, name);
             Grid.SetRow(name, row); Grid.SetRow(text, row); Grid.SetColumn(text, 1);
             grid.Children.Add(name); grid.Children.Add(text);
             row++;
         }
         return grid;
+    }
+
+    /// <summary>
+    /// Several groups of label/value facts, each on its own quiet section card. Empty values and groups without any remaining
+    /// facts are left out; all groups share one label column width (<c>DialogFactLabel</c>) so their value columns line up vertically.
+    /// </summary>
+    internal static Control FactGroups(IEnumerable<FactGroup> groups, bool selectableValues = true)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        List<(string? Title, List<(string Label, string Value)> Facts)> populated = new();
+        foreach (FactGroup group in groups)
+        {
+            List<(string Label, string Value)> facts = new();
+            foreach ((string label, string value) in group.Facts)
+            {
+                if (!string.IsNullOrWhiteSpace(value)) facts.Add((label, value.Trim()));
+            }
+            if (facts.Count > 0) populated.Add((group.Title, facts));
+        }
+        StackPanel stack = new() { Name = FactGroupsName, Classes = { "workspace-dialog-content" } };
+        Grid.SetIsSharedSizeScope(stack, true);
+        foreach ((string? title, List<(string Label, string Value)> facts) in populated)
+            stack.Children.Add(Section(title, FactList(facts, selectableValues, "DialogFactLabel")));
+        return stack;
     }
 
     /// <summary>An empty list or result: a title and an optional line of help, centred, calm (no icon needed).</summary>

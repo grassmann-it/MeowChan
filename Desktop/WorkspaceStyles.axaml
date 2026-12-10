@@ -4124,6 +4124,9 @@
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
         <Setter Property="Padding" Value="12" />
     </Style>
+    <Style Selector="TextBlock.dialog-fact-label, SelectableTextBlock.dialog-fact-value, TextBlock.dialog-fact-value">
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
+    </Style>
     <Style Selector="Border.dialog-drop-zone">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
