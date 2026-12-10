@@ -203,7 +203,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_errorSource, AutomationLiveSetting.Polite);
 
         // The first row uses the shared page-title inset (LY-03).
-        StackPanel header = new() { Name = "TaggingSections",
+        StackPanel header = _sectionsHeader = new() { Name = "TaggingSections",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.16"),
             [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading) };
         // A confirmation belongs immediately after its trigger row, before the next major section.
@@ -212,7 +212,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             Children = { _header, BuildTaggingFeedback(), BuildClearConfirmation() } };
         header.Children.Add(queueControls);
         header.Children.Add(_error);
-        SizeChanged += (_, _) => ApplyPanelLayout();
+        header.SizeChanged += (_, e) => { if (e.HeightChanged) ApplyPanelLayout(); };
+        SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) ApplyPanelLayout(); };
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
         _list.ItemTemplate = RowTemplate();

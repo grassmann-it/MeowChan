@@ -14,8 +14,18 @@ public partial class Config
     internal const int ReaderMediaSidebarDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
     internal const int ReaderMediaSidebarDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
 
+    internal const int TaggingPanelDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
+    internal const int TaggingPanelDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
+    internal const int TaggingPanelDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
+
+    internal const int BooruMediaSidebarDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
+    internal const int BooruMediaSidebarDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
+    internal const int BooruMediaSidebarDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
+
     private MediaSidebarPlacement _mediaPanelPlacement = MediaSidebarPlacement.Auto;
     private MediaSidebarPlacement _readerMediaSidebarPlacement = MediaSidebarPlacement.Auto;
+    private MediaSidebarPlacement _taggingPanelPlacement = MediaSidebarPlacement.Auto;
+    private MediaSidebarPlacement _booruMediaSidebarPlacement = MediaSidebarPlacement.Auto;
 
     public MediaSidebarPlacement MediaPanelPlacement
     {
@@ -35,10 +45,30 @@ public partial class Config
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
     public int ReaderMediaSidebarDockHeight { get; set; } = ReaderMediaSidebarDockHeightDefault;
 
+    public MediaSidebarPlacement TaggingPanelPlacement
+    {
+        get => _taggingPanelPlacement;
+        set => _taggingPanelPlacement = Enum.IsDefined(value) ? value : MediaSidebarPlacement.Auto;
+    }
+
+    [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
+    public int TaggingPanelDockHeight { get; set; } = TaggingPanelDockHeightDefault;
+
+    public MediaSidebarPlacement BooruMediaSidebarPlacement
+    {
+        get => _booruMediaSidebarPlacement;
+        set => _booruMediaSidebarPlacement = Enum.IsDefined(value) ? value : MediaSidebarPlacement.Auto;
+    }
+
+    [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
+    public int BooruMediaSidebarDockHeight { get; set; } = BooruMediaSidebarDockHeightDefault;
+
     private void ClampAdaptiveMediaDockSettings()
     {
         MediaPanelDockHeight = Math.Clamp(MediaPanelDockHeight, MediaPanelDockHeightMinimum, MediaPanelDockHeightMaximum);
         ReaderMediaSidebarDockHeight = Math.Clamp(ReaderMediaSidebarDockHeight, ReaderMediaSidebarDockHeightMinimum, ReaderMediaSidebarDockHeightMaximum);
+        TaggingPanelDockHeight = Math.Clamp(TaggingPanelDockHeight, TaggingPanelDockHeightMinimum, TaggingPanelDockHeightMaximum);
+        BooruMediaSidebarDockHeight = Math.Clamp(BooruMediaSidebarDockHeight, BooruMediaSidebarDockHeightMinimum, BooruMediaSidebarDockHeightMaximum);
     }
 
     private void ValidateAdaptiveMediaDockSettings()
@@ -53,6 +83,16 @@ public partial class Config
         if (ReaderMediaSidebarDockHeight is < ReaderMediaSidebarDockHeightMinimum or > ReaderMediaSidebarDockHeightMaximum)
             throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarDockHeight),
                 $"Supported range is {ReaderMediaSidebarDockHeightMinimum} to {ReaderMediaSidebarDockHeightMaximum}.");
+        if (!Enum.IsDefined(TaggingPanelPlacement))
+            throw new ArgumentOutOfRangeException(nameof(TaggingPanelPlacement));
+        if (TaggingPanelDockHeight is < TaggingPanelDockHeightMinimum or > TaggingPanelDockHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(TaggingPanelDockHeight),
+                $"Supported range is {TaggingPanelDockHeightMinimum} to {TaggingPanelDockHeightMaximum}.");
+        if (!Enum.IsDefined(BooruMediaSidebarPlacement))
+            throw new ArgumentOutOfRangeException(nameof(BooruMediaSidebarPlacement));
+        if (BooruMediaSidebarDockHeight is < BooruMediaSidebarDockHeightMinimum or > BooruMediaSidebarDockHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(BooruMediaSidebarDockHeight),
+                $"Supported range is {BooruMediaSidebarDockHeightMinimum} to {BooruMediaSidebarDockHeightMaximum}.");
     }
 }
 

@@ -360,6 +360,10 @@ public static class SettingsTransfer
             MediaPanelDockHeight = source.MediaPanelDockHeight,
             ReaderMediaSidebarPlacement = source.ReaderMediaSidebarPlacement,
             ReaderMediaSidebarDockHeight = source.ReaderMediaSidebarDockHeight,
+            TaggingPanelPlacement = source.TaggingPanelPlacement,
+            TaggingPanelDockHeight = source.TaggingPanelDockHeight,
+            BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement,
+            BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             StartInTray = source.StartInTray,
@@ -1025,6 +1029,10 @@ public static class SettingsTransfer
         nameof(Config.MediaPanelDockHeight) => rawValue is >= Config.MediaPanelDockHeightMinimum and <= Config.MediaPanelDockHeightMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.ReaderMediaSidebarDockHeight) => rawValue is >= Config.ReaderMediaSidebarDockHeightMinimum and <= Config.ReaderMediaSidebarDockHeightMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.TaggingPanelDockHeight) => rawValue is >= Config.TaggingPanelDockHeightMinimum and <= Config.TaggingPanelDockHeightMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.BooruMediaSidebarDockHeight) => rawValue is >= Config.BooruMediaSidebarDockHeightMinimum and <= Config.BooruMediaSidebarDockHeightMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MascotFileLimitKiB) => rawValue is >= Config.MascotFileLimitKiBMinimum and <= Config.MascotFileLimitKiBMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

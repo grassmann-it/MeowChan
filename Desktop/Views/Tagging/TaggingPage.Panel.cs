@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -17,6 +18,8 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -28,16 +31,23 @@ public sealed partial class TaggingPage
 {
     private const string PanelCommand = MediaPanelKeys.ToggleCommandId;
     private const double MinimumListWidth = 640;
-    private readonly Grid _panelBody = new() { ColumnDefinitions = new ColumnDefinitions("*,0,0") };
-    private readonly GridSplitter _panelHandle = new()
+    private static readonly Thickness SidePanelPadding = new(WorkspaceMetrics.Space12, PageHeader.PageTopOffset - WorkspaceMetrics.Space4,
+        WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+    private static readonly Thickness BottomPanelPadding = new(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+    private StackPanel? _sectionsHeader;
+    private readonly Grid _panelBody = new() { RowDefinitions = new RowDefinitions("*"), ColumnDefinitions = new ColumnDefinitions("*,0,0") };
+    private readonly PanelResizeGrip _panelHandle = new()
     {
         Name = "TaggingPanelHandle", Width = MediaPage.HandleWidth, IsVisible = false,
-        ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext
+        Orientation = Avalonia.Layout.Orientation.Vertical,
+        ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+        Background = Brushes.Transparent
     };
     private readonly SidebarToggleGroup _panelSlot = new() { Name = "TaggingSidebarToggles" };
     private readonly ToggleButton _panelToggle = new() { Name = "TaggingPanelToggle" };
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly HeldKeyLatch _panelFavoriteKey = new();
+    private readonly AdaptiveMediaDockState _panelDockState = new();
     private ContextMenuHost? _panelPictureMenu;
     private PointerFocusReclaim? _panelPointerFocus;
     private ReaderMediaSidebar? _taggingPanel;
@@ -45,7 +55,9 @@ public sealed partial class TaggingPage
     private CancellationTokenSource? _panelFollowDelay;
     private Action? _cancelPanelLoading;
     private TaggingQueueRow? _panelRow, _panelWanted;
-    private bool _panelEnabled = true, _panelTooNarrow, _panelFollowsPosted, _panelCursorPending, _panelResizePending;
+    private bool _panelEnabled = true, _panelTooNarrow, _panelCollapsedByHeight, _panelAtBottom, _panelFollowsPosted, _panelCursorPending, _panelResizePending;
+    private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
+    private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private bool _panelWriting, _panelOpening;
     private bool? _panelFileAvailable;
     private string? _panelMediaKey;
@@ -61,12 +73,19 @@ public sealed partial class TaggingPage
     internal Func<MediaPageLayout>? ReadPanelLayout { get; set; }
     internal Action<int>? SavePanelWidth { get; set; }
     internal Action<bool>? SavePanelEnabled { get; set; }
+    internal Action<MediaSidebarPlacement, int>? SavePanelDock { get; set; }
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
     internal QuickSettingsHost? SidebarVideoSettings { get; init; }
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecutePanelDecisionAsync { get; set; }
     internal ToggleButton PanelToggle => _panelToggle;
     internal ReaderMediaSidebar? PanelForTests => _taggingPanel;
+    internal PanelResizeGrip PanelResizeGrip => _panelHandle;
     internal bool IsPanelShown => !_queueWork.Ended && _taggingPanel is { IsEffectivelyVisible: true };
+    internal bool IsPanelAtBottom => IsPanelShown && _panelAtBottom;
+    internal bool IsPanelCollapsedByWidth => _panelTooNarrow;
+    internal bool IsPanelCollapsedByHeight => _panelCollapsedByHeight;
+    internal MediaSidebarPlacement PanelPlacement => _panelPlacement;
+    internal int PanelDockHeight => _panelDockHeight;
     /// <summary>The sidebar's header as read aloud and shown (tests); empty without a sidebar.</summary>
     internal string PanelHeaderLine => _taggingPanel?.HeaderLine ?? string.Empty;
 
@@ -108,6 +127,36 @@ public sealed partial class TaggingPage
         ApplyPanelLayout();
     }
 
+    internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
+    {
+        if (_queueWork.Ended) return;
+        _panelPlacement = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        _panelDockHeight = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        ApplyPanelLayout();
+    }
+
+    internal void ApplyPanelPlacement(MediaSidebarPlacement placement, bool save = true)
+    {
+        if (_queueWork.Ended) return;
+        MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        if (normalized == _panelPlacement) return;
+        _panelPlacement = normalized;
+        _panelDockState.ClearDrag();
+        ApplyPanelLayout();
+        if (save) SavePanelDock?.Invoke(_panelPlacement, _panelDockHeight);
+    }
+
+    internal void ApplyPanelDockHeight(int dockHeight, bool save = true)
+    {
+        if (_queueWork.Ended) return;
+        int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        _panelDockState.ClearDrag();
+        bool changed = clamped != _panelDockHeight;
+        _panelDockHeight = clamped;
+        ApplyPanelLayout();
+        if (save && changed) SavePanelDock?.Invoke(_panelPlacement, _panelDockHeight);
+    }
+
     internal void TogglePanel()
     {
         if (_queueWork.Ended || _tagBusy) return;
@@ -121,7 +170,7 @@ public sealed partial class TaggingPage
         bool wasShown = IsPanelShown;
         if (!wasShown && id == "media.sidebar.info" && !_panelEnabled) TogglePanel();
         string? hint = EnsureTaggingPanel().RunBarCommand(id, wasShown);
-        if (_panelTooNarrow) hint = Texts.T("media.layout.panel.collapsed", PanelMinimumWidth);
+        if (PanelCollapseHint() is { } collapseHint) hint = collapseHint;
         if (hint != null) ShowStatus(hint);
     }
 
@@ -137,8 +186,16 @@ public sealed partial class TaggingPage
             list.ContainerPrepared += (_, e) =>
                 AutomationProperties.SetAutomationId(e.Container, list.Name + "Entry" + (e.Index + 1));
         _panelToggle.Click += (_, _) => TogglePanel();
-        _panelHandle.DragCompleted += (_, _) => CommitPanelWidth();
-        _panelHandle.KeyUp += (_, _) => CommitPanelWidth();
+        _panelHandle.DragCompleted += (_, _) => { if (!_panelAtBottom) CommitPanelWidth(); };
+        _panelHandle.KeyUp += (_, _) => { if (!_panelAtBottom) CommitPanelWidth(); };
+        _panelHandle.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = true;
+                FocusContent(_panelRow?.Key);
+            }
+        }, RoutingStrategies.Tunnel);
         DetachedFromVisualTree += (_, _) => StopPanel();
         foreach (ListBox list in new[] { _list, _grid })
         {
@@ -156,15 +213,17 @@ public sealed partial class TaggingPage
 
     private void LocalizePanel()
     {
-        string resize = Texts.T("media.panel.resize");
-        AutomationProperties.SetName(_panelHandle, resize);
-        ToolTip.SetTip(_panelHandle, resize);
+        AdaptiveMediaDockGrip.Localize(_panelHandle, "media.panel.resize");
         _taggingPanel?.Localize();
         UpdatePanelToggle(GetPanelLayout());
     }
 
     private MediaPageLayout GetPanelLayout() =>
         ReadPanelLayout?.Invoke() ?? MediaPageLayout.Parse(_host.Config.MediaLayout, _host.Config.MediaBooruMode);
+
+    private string? PanelCollapseHint() =>
+        AdaptiveMediaDockGrip.CollapseHint(_panelTooNarrow, _panelCollapsedByHeight,
+            "media.layout.panel.collapsed", "media.layout.panel.collapsedHeight", PanelMinimumWidth);
 
     private void UpdatePanelToggle(MediaPageLayout layout)
     {
@@ -180,49 +239,142 @@ public sealed partial class TaggingPage
         string name = CommandCatalog.Label(PanelCommand);
         string? gesture = CommandCatalog.ShortcutTooltipDisplay(PanelCommand, "tagging");
         string tip = ReaderMediaSidebarRules.HeaderText(name, gesture ?? string.Empty,
-            _panelTooNarrow ? Texts.T("media.layout.panel.collapsed", PanelMinimumWidth) : string.Empty);
+            PanelCollapseHint() ?? string.Empty);
         _panelSlot.Describe(_panelToggle, name, tip);
     }
 
-    private double PanelMinimumWidth => Math.Max(_host.Config.MediaPanelMinimumPageWidth,
-        MinimumListWidth + MediaPage.HandleWidth + Config.MediaPanelWidthMinimum);
+    private double HardMinimumSideWidth => MinimumListWidth + MediaPage.HandleWidth + Config.MediaPanelWidthMinimum;
+
+    private double PanelMinimumWidth => Math.Max(_host.Config.MediaPanelMinimumPageWidth, HardMinimumSideWidth);
+
+    private double TaggingPanelAvailableVertical() =>
+        AdaptiveMediaDockRules.AvailableVerticalRoom(Bounds.Height, _sectionsHeader?.Bounds.Height ?? 0, headerVisible: true);
+
+    private void ConfigurePanelHandleMode(bool atBottom) =>
+        AdaptiveMediaDockGrip.Configure(
+            _panelHandle,
+            () => _panelDockState,
+            atBottom,
+            MediaPage.HandleWidth,
+            TaggingPanelAvailableVertical,
+            () => _panelDockHeight,
+            ApplyPanelLayout,
+            height => ApplyPanelDockHeight(height),
+            () => IsPanelShown && _panelAtBottom,
+            "media.panel.resize");
 
     internal void ApplyPanelLayout()
     {
         if (_queueWork.Ended) return;
         MediaPageLayout layout = GetPanelLayout();
-        double room = Bounds.Width - MinimumListWidth - MediaPage.HandleWidth;
-        _panelTooNarrow = Bounds.Width > 0 && Bounds.Width < PanelMinimumWidth;
-        bool visible = _panelEnabled && Bounds.Width > 0 && !_panelTooNarrow;
+        bool measured = double.IsFinite(Bounds.Width) && Bounds.Width > 0;
+        double availableVertical = TaggingPanelAvailableVertical();
+        AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
+            panelEnabled: _panelEnabled,
+            placement: _panelPlacement,
+            hostWidth: Bounds.Width,
+            nominalSideWidth: PanelMinimumWidth,
+            hardMinimumSideWidth: HardMinimumSideWidth,
+            availableHeight: availableVertical,
+            savedBottomHeight: _panelDockHeight,
+            recordHistory: measured);
+
+        bool visible = measured && dockPlan.IsShown;
+        bool atBottom = visible && dockPlan.IsBottom;
+        bool onSide = visible && dockPlan.IsSide;
+        _panelTooNarrow = measured && !dockPlan.IsShown && dockPlan.CollapsedByWidth;
+        _panelCollapsedByHeight = measured && !dockPlan.IsShown && dockPlan.CollapsedByHeight;
+
         bool wasVisible = _taggingPanel?.IsVisible == true;
+        bool dockEdgeChanged = visible && wasVisible && atBottom != _panelAtBottom;
+        (int Index, double Offset)? gridAnchor = dockEdgeChanged && _viewMode == TaggingViewMode.Grid
+            ? _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()?.CaptureAnchor() : null;
+        Vector? listOffset = dockEdgeChanged && _viewMode == TaggingViewMode.List
+            ? _list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()?.Offset : null;
         bool reclaimFocus = !visible && (_taggingPanel?.IsKeyboardFocusWithin == true || _panelHandle.IsKeyboardFocusWithin);
         bool right = layout.PanelSide == MediaPanelSide.Right;
-        int pane = right ? 2 : 0, list = right ? 0 : 2;
-        Grid.SetColumn(_listColumn, list);
-        Grid.SetColumn(_panelHandle, 1);
-        _panelHandle.IsVisible = visible;
+        int pane = atBottom ? 0 : (right ? 2 : 0);
+        int list = atBottom ? 0 : (right ? 0 : 2);
+        double room = Math.Max(Config.MediaPanelWidthMinimum, Bounds.Width - MinimumListWidth - MediaPage.HandleWidth);
+
+        RowDefinitions rows = _panelBody.RowDefinitions;
         ColumnDefinitions columns = _panelBody.ColumnDefinitions;
-        columns[list].MinWidth = 0;
-        columns[list].MaxWidth = double.PositiveInfinity;
-        columns[list].Width = new GridLength(1, GridUnitType.Star);
-        columns[pane].MinWidth = visible ? Config.MediaPanelWidthMinimum : 0;
-        columns[pane].MaxWidth = visible ? Math.Min(Config.MediaPanelWidthMaximum, room) : double.PositiveInfinity;
-        columns[pane].Width = new GridLength(visible ? Math.Min(layout.PanelWidth, room) : 0);
-        columns[1].Width = new GridLength(visible ? MediaPage.HandleWidth : 0);
+        if (atBottom)
+        {
+            _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
+            while (rows.Count < 3) rows.Add(new RowDefinition(new GridLength(0)));
+            rows[0].Height = GridLength.Star;
+            rows[0].MinHeight = Math.Min(
+                AdaptiveMediaDockRules.ContentMinimumHeight + (_sectionsHeader?.Bounds.Height ?? 0),
+                Math.Max(0, Bounds.Height - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+            rows[1].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
+            rows[2].Height = new GridLength(dockPlan.BottomHeight);
+            for (int i = 0; i < 3; i++)
+            {
+                columns[i].MinWidth = 0;
+                columns[i].MaxWidth = double.PositiveInfinity;
+                columns[i].Width = i == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            }
+            Grid.SetRow(_listColumn, 0);
+            Grid.SetColumn(_listColumn, 0);
+            Grid.SetRow(_panelHandle, 1);
+            Grid.SetColumn(_panelHandle, 0);
+        }
+        else
+        {
+            _panelDockState.ResetAppliedBottom();
+            if (rows.Count == 0) rows.Add(new RowDefinition(GridLength.Star));
+            rows[0].Height = GridLength.Star;
+            rows[0].MinHeight = 0;
+            while (rows.Count > 1) rows.RemoveAt(rows.Count - 1);
+            Grid.SetRow(_listColumn, 0);
+            Grid.SetColumn(_listColumn, list);
+            Grid.SetRow(_panelHandle, 0);
+            Grid.SetColumn(_panelHandle, 1);
+            columns[list].MinWidth = 0;
+            columns[list].MaxWidth = double.PositiveInfinity;
+            columns[list].Width = new GridLength(1, GridUnitType.Star);
+            columns[pane].MinWidth = onSide ? Config.MediaPanelWidthMinimum : 0;
+            columns[pane].MaxWidth = onSide ? Math.Min(Config.MediaPanelWidthMaximum, room) : double.PositiveInfinity;
+            columns[pane].Width = new GridLength(onSide ? Math.Min(layout.PanelWidth, room) : 0);
+            columns[1].Width = new GridLength(onSide ? MediaPage.HandleWidth : 0);
+        }
+        ConfigurePanelHandleMode(atBottom);
+        _panelHandle.IsVisible = visible;
+        _panelAtBottom = atBottom;
 
         if (visible) EnsureTaggingPanel();
         if (_taggingPanel is { } panel)
         {
+            Grid.SetRow(panel, atBottom ? 2 : 0);
             Grid.SetColumn(panel, pane);
-            panel.BorderThickness = new Thickness(right ? 1 : 0, 0, right ? 0 : 1, 0);
+            panel.IsBottomDock = atBottom;
+            panel.Padding = atBottom ? BottomPanelPadding : SidePanelPadding;
+            panel.BorderThickness = atBottom ? default : new Thickness(right ? 1 : 0, 0, right ? 0 : 1, 0);
+            panel.Classes.Set(ToastHost.RightPaneClass, onSide && right);
+            panel.Classes.Set(ToastHost.BottomBarClass, atBottom);
             panel.IsVisible = visible;
             if (visible && !wasVisible)
-                MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel, right ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+                MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel,
+                    atBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
+                    : right ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
             else if (!visible && wasVisible)
                 MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
         }
 
         UpdatePanelToggle(layout);
+        if (gridAnchor is { } keptGrid)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_queueWork.Ended)
+                    _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()?.RestoreAnchor(keptGrid.Index, keptGrid.Offset);
+            }, DispatcherPriority.Loaded);
+        if (listOffset is { } keptList)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_queueWork.Ended && _list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } scroll)
+                    scroll.Offset = new Vector(keptList.X, Math.Clamp(keptList.Y, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
+            }, DispatcherPriority.Loaded);
         if (reclaimFocus) FocusContent(_panelRow?.Key);
         if (visible && !wasVisible) RebindPanel();
         if (!visible && wasVisible) StopPanel();
@@ -230,7 +382,7 @@ public sealed partial class TaggingPage
 
     private void CommitPanelWidth()
     {
-        if (!IsPanelShown || _taggingPanel is not { } panel) return;
+        if (!IsPanelShown || _panelAtBottom || _taggingPanel is not { } panel) return;
         double actual = _panelBody.ColumnDefinitions[Grid.GetColumn(panel)].ActualWidth;
         if (!double.IsFinite(actual) || actual <= 0) return;
         MediaPageLayout layout = GetPanelLayout();
@@ -254,6 +406,10 @@ public sealed partial class TaggingPage
         panel[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
+        panel.ConfigurePlacementChoice(
+            () => _panelPlacement,
+            placement => ApplyPanelPlacement(placement),
+            () => GetPanelLayout().PanelSide == MediaPanelSide.Left);
         panel.SaveSidebarSetting = update =>
         {
             _panelInfo = panel.CopyBarSettingsTo(_panelInfo);
@@ -548,7 +704,10 @@ public sealed partial class TaggingPage
     private (double Width, double Height) PanelTarget(ReaderMediaSidebar panel)
     {
         Size frame = panel.Frame.Bounds.Size;
-        if (frame.Width < 1 || frame.Height < 1) frame = new Size(Config.MediaPanelWidthDefault, Math.Max(1, Bounds.Height));
+        if (frame.Width < 1 || frame.Height < 1)
+            frame = _panelAtBottom
+                ? new Size(Math.Max(1, Bounds.Width * 0.45), _panelDockHeight)
+                : new Size(Config.MediaPanelWidthDefault, Math.Max(1, Bounds.Height));
         return ReaderMediaSidebarRules.PhysicalTarget(frame, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
     }
 
