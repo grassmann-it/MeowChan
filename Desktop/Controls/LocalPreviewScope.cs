@@ -194,9 +194,15 @@ internal sealed class LocalPreviewScope : IDisposable
         if (_keyOwners.Remove(e.Key, out var release)) release();
     }
 
-    private void OnDeactivated(object? sender, EventArgs e) => ResetInput();
+    private void OnDeactivated(object? sender, EventArgs e)
+    {
+        // The key may be released while another application has focus.
+        _heldKeys.Clear();
+        _initialPress.SetTarget(null!);
+        ResetInput();
+    }
 
-    // Keep the latch across popup, window and fullscreen changes. A repeat must not reveal a different slot.
+    // Explicit presentation resets keep the latch. A repeat must not reveal a different slot during a fullscreen change.
     internal void ResetInput() => InputReset?.Invoke();
 
     public void Dispose()

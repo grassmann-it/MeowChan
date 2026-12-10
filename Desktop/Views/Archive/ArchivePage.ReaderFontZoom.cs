@@ -50,7 +50,8 @@ public partial class ArchivePage
 
     private void OnReaderFontKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || _ended || ShortcutService.IsCapturing || IsReaderDialogOpen || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
+        if (e.Handled || _ended || IsInlineMediaTagSource(e.Source) || ShortcutService.IsCapturing || IsReaderDialogOpen
+            || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         if (CommandBindings.Matches(e, ReaderFontLargerCommandId)) { e.Handled = true; StepReaderFontSize(1); }
         else if (CommandBindings.Matches(e, ReaderFontSmallerCommandId)) { e.Handled = true; StepReaderFontSize(-1); }
         else if (CommandBindings.Matches(e, ReaderFontResetCommandId)) { e.Handled = true; ResetReaderFontSize(); }

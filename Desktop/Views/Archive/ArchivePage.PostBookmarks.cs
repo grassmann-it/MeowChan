@@ -381,7 +381,8 @@ public partial class ArchivePage
     /// </summary>
     private void OnPostCopyLinkKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || IsReaderReferenceSource(e.Source) || ShortcutService.IsCapturing || IsReaderDialogOpen || _ended || _thread == null
+        if (e.Handled || IsInlineMediaTagSource(e.Source) || IsReaderReferenceSource(e.Source)
+            || ShortcutService.IsCapturing || IsReaderDialogOpen || _ended || _thread == null
             || ArchivePosts.SelectedItem is not ArchivePostRow row || _thread.FindPostIndex(row.Id) < 0
             || !CommandBindings.Matches(e, "post.copy-link")) return;
         e.Handled = true;
