@@ -1334,9 +1334,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Null(window.InspectorMediaStage);
 
         media.SelectAndReveal(Array.IndexOf(entries, staged));
-        await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }
-            && (!video || window.InspectorMediaStageVideo?.Player is
-                { CanSeekNow: true, MinimalBar: { IsEffectivelyVisible: true, Bounds.Width: > 0 } }),
+        await UntilAsync(downloads, () => video
+            ? window.InspectorMediaStageVideo?.Player is
+                { CanSeekNow: true, MinimalBar: { IsEffectivelyVisible: true, Bounds.Width: > 0 } }
+            : window.InspectorMediaStage is { Shown: not null },
             "the staged picture or playable video");
         ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
         media.ScrollIntoView(otherIndex);
