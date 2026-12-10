@@ -300,9 +300,9 @@ public partial class MainWindow
                 ? list.ContainerFromIndex(list.SelectedIndex) as ListBoxItem : RowAt(source)) is not null);
     }
 
-    private void ArrangeDownloadsTabsHeader(double measuredWidth = 0)
+    private void ArrangeDownloadsTabsHeader()
     {
-        double width = measuredWidth > 0 ? measuredWidth : DownloadsListHeader.Bounds.Width;
+        double width = DownloadsListHeader.Bounds.Width;
         if (width <= 0) width = Bounds.Width;
         bool compact = width is > 0 and < 620;
         bool watchers = IsDownloadsWatcherTab;

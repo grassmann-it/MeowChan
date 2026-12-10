@@ -170,12 +170,15 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Border panel = fixture.Find<Border>("WorkspaceInspector");
         TabControl tabs = fixture.Find<TabControl>("InspectorPreviewTabs");
         Grid body = fixture.Find<Grid>("WorkspaceBody");
-        Grid table = fixture.Find<Grid>("WorkspaceContentGrid");
-        Assert.Same(table, panel.GetVisualParent());
+        Grid host = fixture.Find<Grid>("WorkspaceContentGrid");
+        Border table = fixture.Find<Border>("DownloadsPanel");
+        Assert.Same(host, panel.GetVisualParent());
+        Assert.Equal(0, Grid.GetRow(panel));
         window.PlatformImpl!.Resize(new Size(800, 720), WindowResizeReason.User);
         fixture.Layout();
 
-        Assert.Same(body, panel.GetVisualParent());
+        Assert.Same(host, panel.GetVisualParent());
+        Assert.Equal(2, Grid.GetRow(panel));
         Assert.Same(fixture.Find<TabItem>("InspectorMediaTab"), tabs.SelectedItem);
         Assert.True(panel.IsVisualAncestorOf(tabs));
         Assert.True(fixture.Find<Control>("InspectorMediaBody").IsEffectivelyVisible);
@@ -191,7 +194,8 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         fixture.CallWindow("ToggleWorkspaceDetails");
         fixture.Layout();
         Assert.False(panel.IsEffectivelyVisible);
-        Assert.Equal(2, body.RowDefinitions.Count);
+        Assert.Equal(new GridLength(0), host.RowDefinitions[1].Height);
+        Assert.Equal(new GridLength(0), host.RowDefinitions[2].Height);
         return Task.CompletedTask;
     });
 
@@ -236,8 +240,9 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             Assert.Equal(880, width.ActualWidth, 0);
             Assert.True(workspace.ColumnDefinitions[0].ActualWidth >= 480);
         }
-        Assert.Same(fixture.Find<Grid>(placement == ThreadPreviewPlacement.Bottom ? "WorkspaceBody" : "WorkspaceContentGrid"),
-            fixture.Find<Border>("WorkspaceInspector").GetVisualParent());
+        Border inspector = fixture.Find<Border>("WorkspaceInspector");
+        Assert.Same(workspace, inspector.GetVisualParent());
+        Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0, Grid.GetRow(inspector));
         Grid media = fixture.Find<Grid>("InspectorSplitPane");
         Assert.True(media.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= list.Bounds.Left);
         Assert.Equal(58, recent.ColumnDefinitions[0].Width.Value);

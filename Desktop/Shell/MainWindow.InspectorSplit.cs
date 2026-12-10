@@ -169,15 +169,18 @@ public partial class MainWindow
         };
         InspectorSplitGrip.ResizeKey = ResizeInspectorSplitWithKey;
         InspectorSplitGrip.ResetRequested = () => ResizeInspectorSplitWithKey(Key.Enter);
-        DeferredLayoutUpdate resizeSplit = new(() =>
-        {
-            if (_isClosing) return;
-            ApplyInspectorContentDensity();
-            ApplyInspectorSplit();
-        });
-        InspectorPostBody.SizeChanged += (_, _) => resizeSplit.Request();
-        InspectorPreviewSlot.SizeChanged += (_, _) => resizeSplit.Request();
+        InspectorPostBody.SizeChanged += (_, _) => QueueInspectorContentLayout();
+        InspectorPreviewSlot.SizeChanged += (_, _) => QueueInspectorContentLayout();
     }
+
+    private DeferredLayoutUpdate? _inspectorContentLayoutUpdate;
+
+    private void QueueInspectorContentLayout() => (_inspectorContentLayoutUpdate ??= new(() =>
+    {
+        if (_isClosing) return;
+        ApplyInspectorContentDensity();
+        ApplyInspectorSplit();
+    })).Request();
 
     private void LocalizeInspectorSplit()
     {

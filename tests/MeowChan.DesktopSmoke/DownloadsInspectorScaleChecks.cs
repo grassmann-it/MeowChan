@@ -93,7 +93,8 @@ internal static class DownloadsInspectorScaleChecks
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
         if (inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
         var tabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
-        Require(window.FindControl<Grid>("WorkspaceBody")!.RowDefinitions.Count == 2,
+        var dockRows = window.FindControl<Grid>("WorkspaceContentGrid")!.RowDefinitions;
+        Require(dockRows[1].Height.Value == 0 && dockRows[2].Height.Value == 0,
             "Details reserved extra space while closed.");
 
         DesktopThreadEntry entry = SnapshotFixtures.Thread(980022000, ThreadId, "Downloads Details scale", MediaCount, MediaCount);

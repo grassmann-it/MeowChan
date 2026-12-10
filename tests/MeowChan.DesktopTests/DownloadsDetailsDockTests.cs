@@ -27,21 +27,26 @@ public sealed class DownloadsDetailsDockTests
         Open(fixture, 1920, 900);
         ActionToolBar bar = fixture.Find<ActionToolBar>("WorkspaceListActions");
         Border panel = fixture.Find<Border>("WorkspaceInspector");
-        Grid side = fixture.Find<Grid>("WorkspaceContentGrid");
-        Grid bottom = fixture.Find<Grid>("WorkspaceBody");
-        HashSet<Visual?> hosts = [];
-        foreach (int width in new[] { 1920, 1440, 1280, 950, 640, 1280, 1920 })
+        Grid host = fixture.Find<Grid>("WorkspaceContentGrid");
+        Button close = fixture.Find<Button>("InspectorCloseButton");
+        int detaches = 0;
+        panel.DetachedFromVisualTree += (_, _) => detaches++;
+        Assert.True(close.Focus(NavigationMethod.Tab));
+        foreach (int width in new[] { 1920, 950, 640, 360, 1920 })
         {
             CheckLayout(() => window.PlatformImpl!.Resize(new Size(width, 900), WindowResizeReason.User), $"resize to {width}");
+            Assert.Equal(width, window.Bounds.Width, 0);
             Assert.True(panel.IsEffectivelyVisible);
-            hosts.Add(panel.GetVisualParent());
+            Assert.Same(host, panel.GetVisualParent());
+            Assert.Equal(width < ThreadPreviewRules.NarrowWidth ? 2 : 0, Grid.GetRow(panel));
+            Assert.True(close.IsFocused);
+            Assert.Equal(0, detaches);
             CheckLayout(() => fixture.CallWindow("ToggleWorkspaceDetails"), $"close at {width}");
             Assert.False(panel.IsEffectivelyVisible);
             CheckLayout(() => fixture.CallWindow("OpenWorkspaceDetails"), $"open at {width}");
             Assert.True(panel.IsEffectivelyVisible);
+            Assert.True(close.Focus(NavigationMethod.Tab));
         }
-        Assert.Contains(side, hosts);
-        Assert.Contains(bottom, hosts);
         return Task.CompletedTask;
 
         void CheckLayout(Action change, string operation)
@@ -61,15 +66,17 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Theory]
-    [InlineData(950, ThreadPreviewPlacement.Auto)]
-    [InlineData(1280, ThreadPreviewPlacement.Bottom)]
-    [InlineData(1920, ThreadPreviewPlacement.Bottom)]
-    public void BottomDockHeaderStaysWithinTwelvePixelsOfTheGripWithAndWithoutBanner(int width, ThreadPreviewPlacement placement) =>
+    [InlineData(760, 640, ThreadPreviewPlacement.Auto)]
+    [InlineData(950, 1000, ThreadPreviewPlacement.Auto)]
+    [InlineData(1280, 1000, ThreadPreviewPlacement.Bottom)]
+    [InlineData(1920, 1000, ThreadPreviewPlacement.Bottom)]
+    public void BottomDockHeaderStaysWithinTwelvePixelsOfTheGripWithAndWithoutBanner(int width, int height, ThreadPreviewPlacement placement) =>
         RunWithGrid(fixture =>
         {
+            using DockLayoutCycleProbe cycles = new();
             MainWindow window = fixture.Window;
             window.SessionHost.Config.ThreadPreviewPlacement = placement;
-            Open(fixture, width, 1000);
+            Open(fixture, width, height);
 
             Control grip = fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip");
             Control header = fixture.Find<Grid>("InspectorHeader");
@@ -81,6 +88,7 @@ public sealed class DownloadsDetailsDockTests
             {
                 banner.IsVisible = showBanner;
                 fixture.Layout();
+                cycles.AssertNoCycles($"Downloads at {width}×{height}, banner={showBanner}");
 
                 Assert.Equal(showBanner, banner.IsEffectivelyVisible);
                 Assert.True(grip.IsEffectivelyVisible);
@@ -104,12 +112,13 @@ public sealed class DownloadsDetailsDockTests
             config.DownloadsDetailsDockSize = size;
             if (width == 1120) config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
             Open(fixture, width, height);
-            Grid body = fixture.Find<Grid>("WorkspaceBody");
+            Grid body = fixture.Find<Grid>("WorkspaceContentGrid");
             Border dock = fixture.Find<Border>("WorkspaceInspector");
             Control grip = fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip");
             Control title = fixture.Find<Control>("InspectorTitle");
             Control content = fixture.Find<Control>("InspectorPreviewSlot");
             Assert.Same(body, dock.GetVisualParent());
+            Assert.Equal(2, Grid.GetRow(dock));
             Assert.DoesNotContain(body.GetVisualDescendants(), child => child is BottomDockHost);
             Assert.Equal(8, grip.Bounds.Height, 1);
             Assert.InRange(dock.Bounds.Height + grip.Bounds.Height - content.Bounds.Height, 0, 80);
@@ -152,7 +161,7 @@ public sealed class DownloadsDetailsDockTests
         MainWindow window = fixture.Window;
         Open(fixture, 1000, 730);
         PanelResizeGrip grip = fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip");
-        Grid body = fixture.Find<Grid>("WorkspaceBody");
+        Grid body = fixture.Find<Grid>("WorkspaceContentGrid");
         var dock = fixture.Find<Border>("WorkspaceInspector");
         Button collapse = fixture.Find<Button>("DownloadsDetailsCollapse");
         double initial = dock.Bounds.Height;
@@ -195,7 +204,7 @@ public sealed class DownloadsDetailsDockTests
         fixture.Threads.SelectedItem = ordered[4];
         Click(fixture.Find<Button>("DownloadsDetailsFull"));
         fixture.Layout();
-        Assert.False(fixture.Find<Grid>("WorkspaceContentGrid").IsEffectivelyVisible);
+        Assert.False(fixture.Find<Border>("DownloadsPanel").IsEffectivelyVisible);
         Assert.True(fixture.Find<Control>("UrlInput").IsEffectivelyVisible);
         Click(fixture.Find<Button>("DownloadsDetailsNext"));
         fixture.Layout();
@@ -220,7 +229,8 @@ public sealed class DownloadsDetailsDockTests
         Assert.Contains(":focus-visible", close.Classes);
         ContextGestures.KeyStroke(close, Key.Space, PhysicalKey.Space);
         fixture.Layout();
-        Assert.Equal(2, body.RowDefinitions.Count);
+        Assert.Equal(new GridLength(0), body.RowDefinitions[1].Height);
+        Assert.Equal(new GridLength(0), body.RowDefinitions[2].Height);
         Assert.True(fixture.Threads.IsEffectivelyVisible);
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();

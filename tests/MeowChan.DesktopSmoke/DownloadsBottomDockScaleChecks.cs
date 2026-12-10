@@ -86,13 +86,14 @@ internal static class DownloadsBottomDockScaleChecks
     {
         await WorkViewCaptures.ResizeAsync(window, 1000, 730);
         var body = window.FindControl<Grid>("WorkspaceBody")!;
+        var host = window.FindControl<Grid>("WorkspaceContentGrid")!;
         var inspector = window.FindControl<Border>("WorkspaceInspector")!;
         var toggle = window.FindControl<Button>("DetailsToggleButton")!;
         var entry = SnapshotFixtures.Thread(980000007, ThreadId.Thread!, ThreadTitle, MediaCount, MediaCount, board: ThreadId.Board);
         await using var rows = await SyntheticShellRows.CreateAsync(window, [entry]);
         var threads = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         threads.SelectedItem = rows.Threads[0];
-        Require(!inspector.IsEffectivelyVisible && body.RowDefinitions.Count == 2,
+        Require(!inspector.IsEffectivelyVisible && host.RowDefinitions[2].Height.Value == 0,
             "Thread selection opened a detail surface before the cold open.");
 
         var grid = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
@@ -106,7 +107,8 @@ internal static class DownloadsBottomDockScaleChecks
         long firstFrame = await WaitForFirstImageAsync(compositor, grid, opened);
         double openMs = Stopwatch.GetElapsedTime(opened, firstFrame).TotalMilliseconds;
         Console.WriteLine($"BD-07 {PostCount} posts, {MediaCount} files: cold open to rendered image {openMs:F1} ms");
-        Require(ReferenceEquals(inspector.GetVisualParent(), body), "Auto at 800 DIP did not place details below the list.");
+        Require(ReferenceEquals(inspector.GetVisualParent(), host) && Grid.GetRow(inspector) == 2,
+            "Auto at 800 DIP did not place details below the list.");
         Require(threads.Bounds.Height > 0, "Opening details obscured the thread table.");
 
         await Program.WaitUntilAsync(() => grid.ItemCount == MediaCount);
@@ -123,7 +125,7 @@ internal static class DownloadsBottomDockScaleChecks
         Require(Math.Max(mediaMs, postsMs) <= 50, $"Scroll frames took up to {Math.Max(mediaMs, postsMs):F1} ms.");
 
         await WorkViewCaptures.ResizeAsync(window, 1280, 720);
-        await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), window.FindControl<Grid>("WorkspaceContentGrid"))
+        await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), host) && Grid.GetRow(inspector) == 0
             && inspector.IsEffectivelyVisible && posts.IsEffectivelyVisible);
         window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
         foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720), (1000, 730), (800, 600) })
@@ -135,7 +137,7 @@ internal static class DownloadsBottomDockScaleChecks
             var header = window.FindControl<Border>("InspectorPreviewHeader")!;
             var progress = window.FindControl<Control>("InspectorProgressBar")!;
             var slot = window.FindControl<Grid>("InspectorPreviewSlot")!;
-            await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), body)
+            await Program.WaitUntilAsync(() => ReferenceEquals(inspector.GetVisualParent(), host) && Grid.GetRow(inspector) == 2
                 && posts.IsEffectivelyVisible && grip.IsEffectivelyVisible && (compact
                     ? !window.InspectorSplitMedia.IsEffectivelyVisible
                     : window.InspectorSplitMedia.IsEffectivelyVisible && window.InspectorSplitMedia.Frame.Bounds.Width > 0));
@@ -170,7 +172,8 @@ internal static class DownloadsBottomDockScaleChecks
         Require(infoTab.Focus(), "The Info tab could not take focus.");
         Press(infoTab, Key.Escape);
         await Program.WaitUntilAsync(() => !inspector.IsEffectivelyVisible && threads.IsKeyboardFocusWithin);
-        Require(body.RowDefinitions.Count == 2, "Closing Details left a reserved row.");
+        Require(host.RowDefinitions[1].Height.Value == 0 && host.RowDefinitions[2].Height.Value == 0,
+            "Closing Details left a reserved row.");
     }
 
     private static Rect BoundsIn(Control control, Visual root) =>

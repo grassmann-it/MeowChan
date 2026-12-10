@@ -66,7 +66,8 @@ public sealed class DownloadsWatchMenuAndDockRegressionTests
             Border dock = Find<Border>("WorkspaceInspector");
             Grid inspector = Find<Grid>("InspectorLayout");
             ContextGestures.Settle(window);
-            Assert.Same(body, dock.Parent);
+            Assert.Same(Find<Grid>("WorkspaceContentGrid"), dock.Parent);
+            Assert.Equal(2, Grid.GetRow(dock));
             Assert.InRange(Math.Abs(body.Bounds.Width - dock.Bounds.Width), 0, 1);
             Assert.InRange(Math.Abs(dock.Bounds.Width - inspector.Bounds.Width), 0, 1);
             Assert.Equal(0, Grid.GetRow(Find<Control>("InspectorActionRow")));

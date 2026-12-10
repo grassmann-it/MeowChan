@@ -263,7 +263,8 @@ public sealed class InspectorMiniReaderHeaderTests
         Border dock = fixture.Find<Border>("WorkspaceInspector");
         Grid workspace = fixture.Find<Grid>("WorkspaceContentGrid");
         bool bottom = placement == ThreadPreviewPlacement.Bottom;
-        Assert.Same(bottom ? fixture.Find<Grid>("WorkspaceBody") : workspace, dock.GetVisualParent());
+        Assert.Same(workspace, dock.GetVisualParent());
+        Assert.Equal(bottom ? 2 : 0, Grid.GetRow(dock));
         if (bottom) dock.MaxWidth = width;
         else workspace.ColumnDefinitions[2].Width = new GridLength(width);
         fixture.Layout();
@@ -1124,7 +1125,6 @@ public sealed class InspectorMiniReaderHeaderTests
         Border inspector = fixture.Find<Border>("WorkspaceInspector");
         Grid layout = fixture.Find<Grid>("InspectorLayout");
         Grid rightHost = fixture.Find<Grid>("WorkspaceContentGrid");
-        Grid bottomHost = fixture.Find<Grid>("WorkspaceBody");
         Panel metrics = fixture.Find<Panel>("InspectorThreadInfo");
         EqualWidthWrapPanel actions = fixture.Find<EqualWidthWrapPanel>("InspectorInfoActions");
         Border watch = fixture.Find<Border>("InspectorInfoWatchCard");
@@ -1142,7 +1142,8 @@ public sealed class InspectorMiniReaderHeaderTests
             config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
             fixture.CallWindow("UpdateWorkspaceLayout");
             fixture.Layout();
-            Assert.Same(bottom ? bottomHost : rightHost, inspector.Parent);
+            Assert.Same(rightHost, inspector.Parent);
+            Assert.Equal(bottom ? 2 : 0, Grid.GetRow(inspector));
             double chrome = inspector.Bounds.Width - layout.Bounds.Width;
             foreach (int width in new[] { 320, 500, 719, 720, 879, 880, 920 })
             {
