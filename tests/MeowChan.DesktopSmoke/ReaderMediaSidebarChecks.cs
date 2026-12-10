@@ -226,7 +226,7 @@ internal static class ReaderMediaSidebarChecks
                 SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMaximum,
                 SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum
             });
-            await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom);
             ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
             Require(toggle.IsEnabled && toggle.Parent is SidebarToggleGroup group && Ursa.Controls.ToolBar.GetOverflowMode(group) == Ursa.Controls.OverflowMode.Never,
                 "The narrow reader lost its sidebar switch.");
@@ -235,7 +235,7 @@ internal static class ReaderMediaSidebarChecks
                 SidebarWidth = widthPreferences.SidebarWidth,
                 SidebarMinimumReaderWidth = widthPreferences.SidebarMinimumReaderWidth
             });
-            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown);
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && !page.IsMediaSidebarAtBottom);
             Require(toggle.IsEnabled && Ursa.Controls.ToolBar.GetOverflowMode(toggle) == Ursa.Controls.OverflowMode.AsNeeded,
                 "The sidebar toggle did not return to the direct toolbar when enough width became available.");
 
@@ -325,12 +325,12 @@ internal static class ReaderMediaSidebarChecks
                 SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMaximum,
                 SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum
             });
-            await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom);
             ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
             Require(toggle.IsEnabled && toggle.Parent is SidebarToggleGroup group && Ursa.Controls.ToolBar.GetOverflowMode(group) == Ursa.Controls.OverflowMode.Never,
                 "The narrow archive view lost its sidebar switch.");
             page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMinimum });
-            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown);
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && !page.IsMediaSidebarAtBottom);
             page.ToggleMediaSidebar();
             await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
             Require(page.ReaderMedia.Sidebar && !page.ReaderMedia.SidebarAlways, "Hiding the archive view's sidebar took it from the large reader.");

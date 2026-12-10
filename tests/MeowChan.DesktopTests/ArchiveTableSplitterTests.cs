@@ -52,7 +52,8 @@ public sealed class ArchiveTableSplitterTests
                 Grid list = FindByAutomationId<Grid>(page, "ArchiveListPane");
                 GridSplitter splitter = FindByAutomationId<GridSplitter>(page, "ArchiveSplitter");
                 SelectThread(first);
-                Assert.False(page.IsMediaSidebarShown);
+                Assert.True(page.IsMediaSidebarShown);
+                Assert.True(page.IsMediaSidebarAtBottom);
 
                 double initialWidth = list.Bounds.Width;
                 Point start = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), window)!.Value;
@@ -66,11 +67,13 @@ public sealed class ArchiveTableSplitterTests
                 double draggedWidth = list.Bounds.Width;
                 Assert.InRange(draggedWidth, Config.ArchiveSplitWidthMinimum, initialWidth - 1);
                 Assert.True(page.IsMediaSidebarShown);
+                Assert.False(page.IsMediaSidebarAtBottom);
 
                 SelectThread(second);
 
                 Assert.InRange(list.Bounds.Width, draggedWidth - 1, draggedWidth + 1);
                 Assert.True(page.IsMediaSidebarShown);
+                Assert.False(page.IsMediaSidebarAtBottom);
 
                 void SelectThread(ResourceId id)
                 {

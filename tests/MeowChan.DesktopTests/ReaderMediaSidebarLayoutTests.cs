@@ -406,7 +406,8 @@ public sealed class ReaderMediaSidebarLayoutTests
                 SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum
             });
             LayoutHost(geometries[0]);
-            Assert.False(page.IsMediaSidebarShown);
+            Assert.True(page.IsMediaSidebarShown);
+            Assert.True(page.IsMediaSidebarAtBottom);
             Assert.True(toggle.IsVisible);
             Assert.True(toggle.IsEnabled);
             var group = Assert.IsType<SidebarToggleGroup>(toggle.Parent);
@@ -415,9 +416,11 @@ public sealed class ReaderMediaSidebarLayoutTests
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(toggle.IsChecked);
             Assert.False(page.IsMediaSidebarShown);
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             page.ApplyReaderMediaPreferences(saved with { SidebarWidth = 620 });
             LayoutHost(geometries[0]);
             Assert.True(page.IsMediaSidebarShown);
+            Assert.False(page.IsMediaSidebarAtBottom);
             Assert.True(toggle.IsEnabled);
             Assert.Same(group, toggle.Parent);
             Assert.Equal(Ursa.Controls.OverflowMode.Never, Ursa.Controls.ToolBar.GetOverflowMode(group));
@@ -466,35 +469,76 @@ public sealed class ReaderMediaSidebarLayoutTests
             host.Width = 960;
             Layout(root, new Size(1600, 820));
             Assert.True(page.IsMediaSidebarShown);
+            Assert.False(page.IsMediaSidebarAtBottom);
             ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
             ActionToolBar toolbar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
             ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
-            int visibilityChanges = 0;
-            sidebar.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) visibilityChanges++; };
+            int placementChanges = 0;
+            bool lastAtBottom = page.IsMediaSidebarAtBottom;
+            void TrackPlacement()
+            {
+                if (page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom != lastAtBottom)
+                {
+                    lastAtBottom = page.IsMediaSidebarAtBottom;
+                    placementChanges++;
+                }
+            }
 
-            AtWidth(900, shown: true, changes: 0);
-            AtWidth(899, shown: true, changes: 0);
-            AtWidth(901, shown: true, changes: 0);
-            AtWidth(868, shown: true, changes: 0);
-            AtWidth(867, shown: false, changes: 1);
-            AtWidth(899, shown: false, changes: 1);
-            AtWidth(901, shown: false, changes: 1);
-            AtWidth(931, shown: false, changes: 1);
-            AtWidth(932, shown: true, changes: 2);
-            AtWidth(931, shown: true, changes: 2);
-            AtWidth(899, shown: true, changes: 2);
+            AtAutoWidth(900, atBottom: false, changes: 0);
+            AtAutoWidth(899, atBottom: false, changes: 0);
+            AtAutoWidth(901, atBottom: false, changes: 0);
+            AtAutoWidth(868, atBottom: false, changes: 0);
+            AtAutoWidth(867, atBottom: true, changes: 1);
+            AtAutoWidth(899, atBottom: true, changes: 1);
+            AtAutoWidth(901, atBottom: true, changes: 1);
+            AtAutoWidth(931, atBottom: true, changes: 1);
+            AtAutoWidth(932, atBottom: false, changes: 2);
+            AtAutoWidth(931, atBottom: false, changes: 2);
+            AtAutoWidth(899, atBottom: false, changes: 2);
 
             // Turning the panel off inside the band must preserve its width decision for the next explicit toggle.
             page.ToggleMediaSidebar();
             Layout(root, new Size(1600, 820));
             Assert.False(page.IsMediaSidebarShown);
             Assert.False(toggle.IsChecked);
-            Assert.Equal(3, visibilityChanges);
             page.ToggleMediaSidebar();
-            AtWidth(899, shown: true, changes: 4);
+            AtAutoWidth(899, atBottom: false, changes: 2);
             Assert.True(page.ReaderMedia.Sidebar && page.ReaderMedia.SidebarAlways);
 
-            void AtWidth(int width, bool shown, int changes)
+            // With explicit Right placement, crossing the same hysteresis band hides and restores once.
+            page.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Right, save: false);
+            host.Width = 960;
+            Layout(root, new Size(1600, 820));
+            int visibilityChanges = 0;
+            sidebar.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) visibilityChanges++; };
+
+            AtRightWidth(900, shown: true, changes: 0);
+            AtRightWidth(868, shown: true, changes: 0);
+            AtRightWidth(867, shown: false, changes: 1);
+            AtRightWidth(931, shown: false, changes: 1);
+            AtRightWidth(932, shown: true, changes: 2);
+            AtRightWidth(899, shown: true, changes: 2);
+
+            void AtAutoWidth(int width, bool atBottom, int changes)
+            {
+                host.Width = width;
+                Layout(root, new Size(1600, 820));
+                TrackPlacement();
+                int step = toolbar.SpaceStep;
+                Control[] overflow = toolbar.OverflowHost?.Children.ToArray() ?? [];
+                Layout(root, new Size(1600, 820));
+                TrackPlacement();
+                Assert.Equal(width, host.Bounds.Width);
+                Assert.True(page.IsMediaSidebarShown);
+                Assert.True(sidebar.IsVisible);
+                Assert.Equal(atBottom, page.IsMediaSidebarAtBottom);
+                Assert.Equal(changes, placementChanges);
+                Assert.Equal(step, toolbar.SpaceStep);
+                Assert.Equal(overflow, toolbar.OverflowHost?.Children.ToArray() ?? []);
+                Assert.True(toggle.IsChecked);
+            }
+
+            void AtRightWidth(int width, bool shown, int changes)
             {
                 host.Width = width;
                 Layout(root, new Size(1600, 820));

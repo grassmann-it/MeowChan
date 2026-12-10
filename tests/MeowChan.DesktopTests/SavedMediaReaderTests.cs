@@ -1286,13 +1286,15 @@ public sealed class SavedMediaReaderTests
             Control toolbar = page.ToolbarRow;
             double width = body.Bounds.Width;
             Assert.True(toolbar.IsEffectivelyVisible);
-            Assert.False(page.IsPanelShown);
+            Assert.True(page.IsPanelShown);
+            Assert.True(page.IsPanelAtBottom);
 
             page.ToggleFocusModeByShortcut();
             Layout(window);
             Assert.Equal(width, body.Bounds.Width);
             Assert.False(toolbar.IsEffectivelyVisible);
             Assert.True(page.IsPanelShown);
+            Assert.False(page.IsPanelAtBottom);
             ColumnDefinition panel = content.ColumnDefinitions[page.PageLayout.PanelSide == MediaPanelSide.Right ? 2 : 0];
             Assert.True(panel.ActualWidth > panel.MinWidth);
             Assert.True(panel.MaxWidth > panel.ActualWidth);
@@ -1301,7 +1303,8 @@ public sealed class SavedMediaReaderTests
             Layout(window);
             Assert.Equal(width, body.Bounds.Width);
             Assert.True(toolbar.IsEffectivelyVisible);
-            Assert.False(page.IsPanelShown);
+            Assert.True(page.IsPanelShown);
+            Assert.True(page.IsPanelAtBottom);
         }
         finally
         {
