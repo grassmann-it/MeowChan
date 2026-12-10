@@ -31,7 +31,7 @@ public sealed partial class ActionToolBar
             if (change.NewValue is true && (ReferenceEquals(anchor.Action, anchor.Toolbar.More) || HasFlyout(anchor.Action)))
             {
                 anchor.Toolbar._pressedFlyoutAction = button;
-                if (anchor.Toolbar.FitToArrangedWidth) anchor.Toolbar.DirectHost?.HoldActionFit();
+                if (anchor.Toolbar.HasLayoutSlot) anchor.Toolbar.DirectHost?.HoldActionFit();
             }
             else if (ReferenceEquals(anchor.Toolbar._pressedFlyoutAction, button))
             {

@@ -55,9 +55,9 @@ public sealed partial class ActionToolBar
         };
     });
 
-    internal void InvalidateMorePlacement()
+    internal void ArrangeMorePlacement()
     {
-        if (More?.Parent?.Parent is Chrome chrome) chrome.InvalidateMorePlacement();
+        if (More?.Parent?.Parent is Chrome chrome) chrome.ArrangeMorePlacement();
     }
 
     private sealed class OverflowPopupHost : Panel
@@ -111,10 +111,10 @@ public sealed partial class ActionToolBar
                 Math.Max(_header.DesiredSize.Height, _presenter.DesiredSize.Height));
         }
 
-        internal void InvalidateMorePlacement()
+        internal void ArrangeMorePlacement()
         {
-            // The presenter can arrange its actions without arranging this chrome again.
-            if (!_arrangingPresenter) InvalidateArrange();
+            // A standalone presenter arrange can move More without changing Chrome's slot.
+            if (!_arrangingPresenter) ArrangePopupHost(Bounds.Size);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
@@ -125,10 +125,17 @@ public sealed partial class ActionToolBar
             _arrangingPresenter = true;
             try { _presenter.Arrange(new Rect(header, 0, width, finalSize.Height)); }
             finally { _arrangingPresenter = false; }
+            ArrangePopupHost(finalSize);
+            return finalSize;
+        }
+
+        private void ArrangePopupHost(Size size)
+        {
+            double header = _header.DesiredSize.Width;
+            double width = Math.Max(0, size.Width - header);
             double more = _toolbar.DirectHost?.ArrangedMoreWidth ?? 0;
             double offset = _toolbar.DirectHost?.MoreOffset ?? Math.Max(0, width - more);
-            _popupHost.Arrange(new Rect(header + offset, 0, more, finalSize.Height));
-            return finalSize;
+            _popupHost.Arrange(new Rect(header + offset, 0, more, size.Height));
         }
     }
 }

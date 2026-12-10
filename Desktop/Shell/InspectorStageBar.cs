@@ -49,13 +49,16 @@ internal sealed class InspectorStageBar : Panel
         Gallery = Create("InspectorStageGallery", InspectorPreviewAction.Gallery);
         Queue = Create("InspectorStageQueue", InspectorPreviewAction.Queue);
         AutomationProperties.SetAutomationId(Favorite, Favorite.Name);
+        WorkViewElement.SetId(Favorite, Favorite.Name!);
+        ToolBar.SetOverflowMode(Favorite, OverflowMode.AsNeeded);
         Actions = new ActionToolBar
         {
             Name = "InspectorStageActions", Padding = default, BorderThickness = default, OverflowContextMenu = more,
             Items = { Favorite, Reader, Gallery, Queue }
         };
         KeyboardNavigation.SetTabNavigation(Actions, KeyboardNavigationMode.Continue);
-        Actions.UseLabelPlan(new("downloads.stage", [], [Reader.Name!, Gallery.Name!, Queue.Name!], [], AllowBackfill: false));
+        Actions.UseLabelPlan(new("downloads.stage", [], [Reader.Name!, Gallery.Name!, Queue.Name!], [],
+            CoreIcons: [Favorite.Name!], AllowBackfill: false));
         Children.AddRange([position, Actions, _metadata, close]);
 
         Button Create(string name, InspectorPreviewAction action)
@@ -99,8 +102,6 @@ internal sealed class InspectorStageBar : Panel
         _position.Measure(Size.Infinity);
         _close.Measure(Size.Infinity);
         double width = Math.Max(0, availableSize.Width - _position.DesiredSize.Width - _close.DesiredSize.Width - 2 * Gap);
-        Actions.ApplyTemplate();
-        ToolBar.SetOverflowMode(Favorite, width >= Favorite.Width + Actions.MoreWidth() ? OverflowMode.Never : OverflowMode.Always);
         Actions.Measure(new Size(width, Height));
 
         double remaining = width - Actions.DesiredSize.Width - Gap;
