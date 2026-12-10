@@ -56,7 +56,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto") };
     private readonly MeowChan.Desktop.Controls.SearchBox _search = new() { Name = SearchName, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox _area = new() { Name = "ShortcutsArea", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _area = new() { Name = "ShortcutsArea", HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = WorkspaceMetrics.FormFieldMinWidth };
     private readonly CheckBox _assignedOnly = new() { Name = "ShortcutsAssignedOnly" };
     private readonly CheckBox _grouped = new() { Name = "ShortcutsGrouped", IsChecked = true };
     private readonly ToggleButton _conflicts = new() { Name = "ShortcutsConflicts" };
@@ -418,10 +418,10 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     private void BuildFrame()
     {
-        // Toolbar (16 inset, 8 between its rows, 12 to what follows): search and area share the width half and half at the input
-        // height; below, the filters on the left and the conflict badge on the right.
+        // Toolbar (16 inset, 8 between its rows, 12 to what follows): search stretches to the column edge while area takes
+        // its needed width (Auto); below, the filters on the left and the conflict badge on the right.
         var toolbar = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 16, 12) };
-        var find = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+        var find = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         _search.VerticalAlignment = VerticalAlignment.Center;
         _area.VerticalAlignment = VerticalAlignment.Center;
         find.Children.Add(_search);

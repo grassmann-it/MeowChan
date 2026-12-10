@@ -227,7 +227,7 @@ public partial class ReaderGroupsDialog
         Border pill = new()
         {
             Child = RowLabel(row, nameof(MemberRow.Status), "caption"), Classes = { "status-pill" },
-            MaxWidth = 128, VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center
         };
         void SyncTone()
         {

@@ -38,7 +38,9 @@ internal sealed class TagManagerDialog : Window
     private readonly TagManagerSession _session;
     private readonly TextBlock _intro = new() { TextWrapping = TextWrapping.Wrap };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("TagManagerEmpty", string.Empty, sentenceName: "TagManagerEmptyText");
-    private readonly Grid _populated = new() { Name = "TagManagerPopulated" };
+    private readonly Grid _populated = new() { Name = "TagManagerPopulated", RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = WorkspaceMetrics.Space8 };
+    private readonly Grid _split = new();
+    private bool? _stackedLayout;
     private readonly ScrollViewer _detailScroll = new()
     {
         Name = "TagManagerDetailScroll",
@@ -277,16 +279,16 @@ internal sealed class TagManagerDialog : Window
 
         var filterRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         _search.VerticalAlignment = VerticalAlignment.Center;
+        _search.HorizontalAlignment = HorizontalAlignment.Stretch;
         filterRow.Children.Add(_search);
         filterRow.Children.Add(_sort); Grid.SetColumn(_sort, 1);
         var listArea = new Grid();
         listArea.Children.Add(_list);
         listArea.Children.Add(_filteredEmpty);
-        var leftPane = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
-        leftPane.Children.Add(filterRow);
-        leftPane.Children.Add(_scopeOnly); Grid.SetRow(_scopeOnly, 1);
-        leftPane.Children.Add(listArea); Grid.SetRow(listArea, 2);
-        leftPane.Children.Add(_selectHint); Grid.SetRow(_selectHint, 3);
+        var leftPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
+        leftPane.Children.Add(_scopeOnly);
+        leftPane.Children.Add(listArea); Grid.SetRow(listArea, 1);
+        leftPane.Children.Add(_selectHint); Grid.SetRow(_selectHint, 2);
 
         var detail = new StackPanel { Classes = { "workspace-dialog-content" } };
         detail.Children.Add(_selectionEmpty);
@@ -299,8 +301,10 @@ internal sealed class TagManagerDialog : Window
         detail.Children.Add(_orphanCard);
         _detailScroll.Content = detail;
 
-        _populated.Children.Add(leftPane);
-        _populated.Children.Add(_detailScroll);
+        _split.Children.Add(leftPane);
+        _split.Children.Add(_detailScroll);
+        _populated.Children.Add(filterRow);
+        _populated.Children.Add(_split); Grid.SetRow(_split, 1);
 
         var body = new Grid();
         _empty.IsVisible = false;
@@ -367,10 +371,12 @@ internal sealed class TagManagerDialog : Window
     {
         double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
         bool stacked = width < 580;
-        _populated.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "1.1*,*");
-        _populated.RowDefinitions = new RowDefinitions(stacked ? "*,*" : "*");
-        _populated.ColumnSpacing = stacked ? 0 : WorkspaceMetrics.Space16;
-        _populated.RowSpacing = stacked ? WorkspaceMetrics.Space12 : 0;
+        if (_stackedLayout == stacked) return;
+        _stackedLayout = stacked;
+        _split.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "1.1*,*");
+        _split.RowDefinitions = new RowDefinitions(stacked ? "*,*" : "*");
+        _split.ColumnSpacing = stacked ? 0 : WorkspaceMetrics.Space16;
+        _split.RowSpacing = stacked ? WorkspaceMetrics.Space12 : 0;
         Grid.SetColumn(_detailScroll, stacked ? 0 : 1);
         Grid.SetRow(_detailScroll, stacked ? 1 : 0);
     }

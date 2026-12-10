@@ -103,10 +103,10 @@ public sealed class ShortcutsWindowTests : IDisposable
         ListBoxItem row = editor.ActionList.Items.OfType<ListBoxItem>().First(i => i.Tag is string);
         Assert.Equal(columns, ((Grid)row.Content!).ColumnDefinitions.Select(c => c.Width.ToString()));
         Assert.Equal(((Grid)row.Content!).ColumnSpacing, header.ColumnSpacing);
-        // Toolbar: search and area share row 1 half and half; the options are row 2.
+        // Toolbar: search stretches while area sizes to its label; the options are row 2.
         StackPanel toolbar = ((Grid)Field(editor, "_root")).Children.OfType<StackPanel>().First();
         Grid find = Assert.IsType<Grid>(toolbar.Children[0]);
-        Assert.Equal(new[] { "1*", "1*" }, find.ColumnDefinitions.Select(c => c.Width.ToString()));
+        Assert.Equal(new[] { "1*", "Auto" }, find.ColumnDefinitions.Select(c => c.Width.ToString()));
         Assert.Same(editor.SearchInput, find.Children[0]);
         Assert.Same(Field(editor, "_area"), find.Children[1]);
         // The filters wrap in the star column (a narrow window, a long language); the conflict badge keeps the right edge.
