@@ -29,6 +29,8 @@ internal static class EmptyStateCatalog
         ("emptyState.details.watcherDescription", "Select a watcher to see its details.", "Wähle eine Suchbeobachtung, um ihre Details anzuzeigen."),
         ("emptyState.booru.searchTitle", "Search Booru", "Booru durchsuchen"),
         ("emptyState.booru.emptyTitle", "No results", "Keine Ergebnisse"),
+        ("emptyState.booru.restoredTitle", "Search not loaded yet", "Suche noch nicht geladen"),
+        ("emptyState.booru.restoredDescription", "Start the search to load results for this restored tab.", "Starte die Suche, um die Ergebnisse für diesen wiederhergestellten Tab zu laden."),
         ("emptyState.tagging.title", "Tagging queue is empty", "Tagging-Warteschlange leer"),
         ("emptyState.tagging.reviewedTitle", "Queue reviewed", "Warteschlange durchgesehen"),
         ("emptyState.tagging.groupTitle", "Group is empty", "Gruppe ist leer"),

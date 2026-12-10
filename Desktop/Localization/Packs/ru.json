@@ -8687,6 +8687,8 @@
     "emptyState.details.watcherDescription": "Выберите наблюдение, чтобы посмотреть его данные.",
     "emptyState.booru.searchTitle": "Поиск в Booru",
     "emptyState.booru.emptyTitle": "Нет результатов",
+    "emptyState.booru.restoredTitle": "Поиск ещё не загружен",
+    "emptyState.booru.restoredDescription": "Запустите поиск, чтобы загрузить результаты для этой восстановленной вкладки.",
     "emptyState.tagging.title": "Очередь тегирования пуста",
     "emptyState.tagging.reviewedTitle": "Очередь просмотрена",
     "emptyState.tagging.groupTitle": "Группа пуста",

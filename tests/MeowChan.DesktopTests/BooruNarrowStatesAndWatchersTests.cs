@@ -4,8 +4,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -154,6 +156,143 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Assert.True(mark.Width > 0 && label.Width > 0 && mark.Right < label.Left);
         Assert.InRange(Math.Abs(button.Center.X - (mark.Left + label.Right) / 2), 0, 1);
         Assert.Equal(Texts.T("booru.ui.status.retry"), AutomationProperties.GetName(retry));
+    });
+
+    [Fact]
+    public void SearchErrorCardShowsSeverityIconWithFullWidthCenteredRetryAndSearchFieldFillsToTrailingTools() => InWindow((harness, model, view, window) =>
+    {
+        Resize(window, 1280);
+        harness.Search.OnSearch = (_, _, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Offline, "gallery-offline"));
+        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "gallery offline"));
+        Settle(window);
+
+        Border status = ByName<Border>(view, BooruWorkbenchView.StatusName);
+        Assert.True(status.IsEffectivelyVisible);
+        Assert.Contains("workspace-warning", status.Classes);
+        AssertCentered(view, status);
+
+        IconGlyph icon = ByName<IconGlyph>(status, BooruWorkbenchView.StatusIconName);
+        TextBlock sentence = view.SearchRepairForTests.Text;
+        Assert.True(icon.IsEffectivelyVisible);
+        Assert.Equal(WorkspaceIcons.SeverityWarning, icon.Role);
+        Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(icon));
+        Assert.True(In(icon, view).Width > 0 && In(icon, view).Right < In(sentence, view).Left);
+        Assert.Equal(BooruText.SearchStatus(model.Search.View, paused: false), sentence.Text);
+
+        Button retry = ById<Button>(status, BooruWorkbenchView.RetryName);
+        IconLabel content = Assert.Single(retry.GetVisualDescendants().OfType<IconLabel>());
+        var cardBody = In(Assert.IsType<StackPanel>(status.Child), view);
+        var button = In(retry, view);
+        var mark = In(content.IconSlot, view);
+        var label = In(content.Label, view);
+        Assert.InRange(Math.Abs(cardBody.Left - button.Left), 0, 1);
+        Assert.InRange(Math.Abs(cardBody.Right - button.Right), 0, 1);
+        Assert.InRange(Math.Abs(button.Center.X - (mark.Left + label.Right) / 2), 0, 1);
+
+        // Without result tools, the search field expands all the way to the right-aligned trailing refresh action.
+        Control toolbar = ByName<Control>(view, "BooruPageToolbar");
+        Control searchRow = ByName<Control>(view, "BooruSearchToolbar");
+        Control input = ById<Control>(view, BooruWorkbenchView.InputName);
+        Control refresh = ByName<Control>(view, "BooruRefresh");
+        Control resultSlots = ByName<Control>(view, "BooruResultSlots");
+        Assert.False(resultSlots.IsEffectivelyVisible);
+        Assert.True(refresh.IsEffectivelyVisible);
+        Assert.InRange(Math.Abs(In(toolbar, view).Right - In(refresh, view).Right), 0, 1);
+        Assert.InRange(In(refresh, view).Left - In(searchRow, view).Right, 5, 7);
+        double errorInputWidth = input.Bounds.Width;
+
+        // Hard failures switch the card symbol to the error glyph.
+        harness.Search.OnSearch = (_, _, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed));
+        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "broken"));
+        Settle(window);
+        Assert.Contains("workspace-error", status.Classes);
+        Assert.Equal(WorkspaceIcons.SeverityError, icon.Role);
+
+        // Once results arrive, result tools take their trailing space on the right and the search field yields cleanly.
+        harness.Serve(pages: 1, perPage: 2);
+        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+        Settle(window);
+        Assert.False(status.IsEffectivelyVisible);
+        Assert.True(resultSlots.IsEffectivelyVisible);
+        Assert.InRange(Math.Abs(In(toolbar, view).Right - In(resultSlots, view).Right), 0, 1);
+        Assert.True(errorInputWidth > input.Bounds.Width + 100,
+            $"Expected wider search field without result tools: error={errorInputWidth}, results={input.Bounds.Width}");
+    });
+
+    [Fact]
+    public void RestoredSearchWithoutCachedResultsShowsThemedEmptyStateWithMascotAndSearchAction() => InWindow((harness, model, view, window) =>
+    {
+        string previousLanguage = Texts.Language;
+        string previousMascot = MascotStore.Mode;
+        try
+        {
+            Texts.SetLanguage("en");
+            MascotStore.SetMode(Config.MascotModeBuiltin);
+            Resize(window, 1280);
+            harness.Serve(pages: 2, perPage: 2);
+            var target = new BooruSearchTabTarget(harness.Search.ProviderId, null, null, "cat blue_eyes");
+            view.SearchTabs.RestoreTargets(new BooruSearchTabState(0, [target]));
+            Settle(window);
+
+            WorkspaceEmptyState restored = ByName<WorkspaceEmptyState>(view, BooruWorkbenchView.RestoredStateName);
+            Assert.True(restored.IsEffectivelyVisible);
+            AssertCentered(view, restored);
+            Assert.False(ByName<Border>(view, BooruWorkbenchView.StatusName).IsEffectivelyVisible);
+            Assert.False(ByName<WorkspaceEmptyState>(view, "BooruNewTabState").IsEffectivelyVisible);
+            Assert.Equal(Texts.T("emptyState.booru.restoredTitle"), restored.Title);
+            Assert.Equal(Texts.T("emptyState.booru.restoredDescription"), restored.Sentence!.Text);
+            Assert.Equal(restored.Title, AutomationProperties.GetName(restored));
+            Assert.Equal(restored.Sentence.Text, AutomationProperties.GetHelpText(restored));
+
+            Assert.NotNull(restored.Mascot);
+            Assert.True(restored.Mascot!.IsVisible && restored.Mascot.Source != null);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(restored.Mascot));
+
+            Button search = ById<Button>(restored, BooruWorkbenchView.RetryName);
+            Assert.Same(search, restored.Action);
+            Assert.True(search.IsEffectivelyVisible && search.IsEnabled);
+            Assert.Equal(Texts.T("booru.ui.search"), search.Content);
+            Assert.Equal(Texts.T("booru.ui.search"), AutomationProperties.GetName(search));
+            Assert.Equal("search", IconButtons.KeyOf(search));
+            Assert.Contains("primary", search.Classes);
+            Assert.DoesNotContain("stretch-action", search.Classes);
+            Assert.Equal(HorizontalAlignment.Center, search.HorizontalAlignment);
+
+            Control toolbar = ByName<Control>(view, "BooruPageToolbar");
+            Control refresh = ByName<Control>(view, "BooruRefresh");
+            Assert.InRange(Math.Abs(In(toolbar, view).Right - In(refresh, view).Right), 0, 1);
+
+            // Mascot follows the configured mascot setting.
+            MascotStore.SetMode(Config.MascotModeHidden);
+            Settle(window);
+            Assert.False(restored.Mascot.IsVisible);
+            Assert.Null(restored.Mascot.Source);
+            MascotStore.SetMode(Config.MascotModeBuiltin);
+            Settle(window);
+            Assert.True(restored.Mascot.IsVisible && restored.Mascot.Source != null);
+
+            // Language switch updates title, sentence, button label and accessible names.
+            Texts.SetLanguage("de");
+            Settle(window);
+            Assert.Equal(Texts.T("emptyState.booru.restoredTitle"), restored.Title);
+            Assert.Equal(Texts.T("emptyState.booru.restoredDescription"), restored.Sentence.Text);
+            Assert.Equal(Texts.T("booru.ui.search"), search.Content);
+            Assert.Equal(Texts.T("booru.ui.search"), AutomationProperties.GetName(search));
+
+            // Activating Search by keyboard loads the restored query and hides the empty state.
+            Assert.Empty(harness.Search.Searches);
+            ContextGestures.KeyStroke(search, Key.Space, PhysicalKey.Space);
+            BooruComponentDispatcher.WaitUntil(() => model.Search.View.Status == BooruSearchStatus.Results, "the restored search results");
+            Settle(window);
+            Assert.Equal([("cat blue_eyes", 1)], harness.Search.Searches);
+            Assert.False(restored.IsEffectivelyVisible);
+            Assert.True(Hit(view, "101").IsEffectivelyVisible);
+        }
+        finally
+        {
+            MascotStore.SetMode(previousMascot);
+            Texts.SetLanguage(previousLanguage);
+        }
     });
 
     private static T ByName<T>(Control root, string name) where T : Control =>

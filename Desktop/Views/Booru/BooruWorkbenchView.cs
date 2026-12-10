@@ -53,6 +53,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string RetryName = "BooruRetry";
     internal const string SearchHelpName = "BooruSearchHelp";
     internal const string StatusName = "BooruStatus";
+    internal const string StatusIconName = "BooruStatusIcon";
+    internal const string RestoredStateName = "BooruRestoredSearchState";
     internal const string PreviousName = "BooruPreviousPage";
     internal const string NextName = "BooruNextPage";
     internal const string ResultsName = "BooruResults";
@@ -169,8 +171,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     // Keep the error visible in the status area and associated with the field through its help text.
     private readonly TextBlock _inputIssue = new() { Name = InputIssueName, Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Border _statusHost = new() { Name = StatusName };
-    private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly IconGlyph _statusIcon = new()
+    {
+        Name = StatusIconName,
+        SlotSize = WorkspaceMetrics.IconNormal,
+        VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(0, WorkspaceMetrics.Space2, 0, 0)
+    };
+    private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _retry = new() { Name = RetryName, Classes = { "stretch-action" } };
+    private readonly StackPanel _statusStack = new() { Spacing = WorkspaceTokens.Space(8) };
+    private BooruNoticeKind? _statusIconTone;
+    private WorkspaceEmptyState _restoredState = null!;
     private readonly Border _noticeHost = new();
     internal const string NoticeBandName = "BooruNoticeBand";
     internal const string PausedNoticeName = "BooruPausedNotice";
@@ -560,13 +572,19 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _cancel.Click += (_, _) => { if (IsCurrentSearchSurface()) _model.Search.Cancel(); };
         _retry.Click += async (_, _) => await RetrySearchAsync();
 
-        StackPanel status = new() { Spacing = WorkspaceTokens.Space(8) };
-        status.Children.Add(_statusText);
-        status.Children.Add(_retry);
-        WireSearchAccount(status);
+        Grid.SetColumn(_statusText, 1);
+        Grid statusMessage = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = WorkspaceTokens.Space(8),
+            Children = { _statusIcon, _statusText }
+        };
+        _statusStack.Children.Add(statusMessage);
+        _statusStack.Children.Add(_retry);
+        WireSearchAccount(_statusStack);
         // The repair route's actions sit under the status text, left-aligned like "Create watcher"; they never stretch across the box.
-        WireRepair(_searchRepair, status);
-        _statusHost.Child = status;
+        WireRepair(_searchRepair, _statusStack);
+        _statusHost.Child = _statusStack;
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
 
         InitializePager();
@@ -583,7 +601,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area;
         // toolbar row 2 keeps its slots meanwhile. Wrapping in a vertical ScrollViewer preserves centering when content fits
         // and prevents clipping when many sources are listed in a short or narrow window.
-        _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, BuildNewTabState()]);
+        _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, BuildNewTabState(), BuildRestoredSearchState()]);
         AutomationProperties.SetAutomationId(_stateHost, _stateHost.Name);
         foreach (Control stateChild in _stateHost.Children)
             stateChild.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateStateScroll(); };
@@ -1139,6 +1157,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _statusText.Text += Environment.NewLine + summary;
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
+        ApplyStatusIcon(tone);
         bool restoredSearch = view.Status == BooruSearchStatus.Idle && view.NeedsLoad;
         _retry.Content = Texts.T(restoredSearch ? "booru.ui.search" : view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
         AutomationProperties.SetName(_retry, (string)_retry.Content);
@@ -1190,6 +1209,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         RenderPager(view);
         RenderGalleryActions(view);
         RenderResultViewBar(view);
+        SyncToolbarTrailingSlots();
         RenderTagDraft(view);
         RenderMediaSidebar(view);
         RenderSearchNotice(view, shown);
@@ -1466,6 +1486,21 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         host.Classes.Set("workspace-status-success", kind == BooruNoticeKind.Success);
         host.Classes.Set("workspace-warning", kind == BooruNoticeKind.Warning);
         host.Classes.Set("workspace-error", kind == BooruNoticeKind.Error);
+    }
+
+    private void ApplyStatusIcon(BooruNoticeKind kind)
+    {
+        if (_statusIconTone == kind) return;
+        _statusIconTone = kind;
+        (string role, string brush) = kind switch
+        {
+            BooruNoticeKind.Error => (WorkspaceIcons.SeverityError, "Workspace.Error"),
+            BooruNoticeKind.Warning => (WorkspaceIcons.SeverityWarning, "Workspace.Warning"),
+            BooruNoticeKind.Success => (WorkspaceIcons.SeveritySuccess, "Workspace.Success"),
+            _ => (WorkspaceIcons.SeverityInfo, "Workspace.Accent")
+        };
+        _statusIcon.Role = role;
+        _statusIcon[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(brush);
     }
 
     // ---- result cards ----------------------------------------------------------------------------------

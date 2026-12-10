@@ -776,9 +776,11 @@ internal static partial class BooruWorkbenchChecks
             var stored = new BooruSearchTabTarget(h.Search.ProviderId, null, null, "cat blue_eyes");
             page.View.SearchTabs.RestoreTargets(new BooruSearchTabState(0, [stored]));
             await SettleAsync(owner);
+            WorkspaceEmptyState restored = Find<WorkspaceEmptyState>(page, BooruWorkbenchView.RestoredStateName);
             Button search = Find<Button>(page, BooruWorkbenchView.RetryName);
-            Require(page.Model.Search.View.NeedsLoad && search.IsEffectivelyVisible && Equals(search.Content, Texts.T("booru.ui.search")),
-                "The restored tab without cached results must offer Search.");
+            Require(page.Model.Search.View.NeedsLoad && restored.IsEffectivelyVisible
+                && search.IsEffectivelyVisible && Equals(search.Content, Texts.T("booru.ui.search")),
+                "The restored tab without cached results must show its themed empty state and offer Search.");
             DialogGallery.Record(owner, "booru-workbench-idle", "main window", "Restored Danbooru search without cached results");
             Click(search);
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 3 && Previews(page) == 3,
@@ -800,6 +802,8 @@ internal static partial class BooruWorkbenchChecks
                 && Text(page).Contains(BooruText.SearchStatus(page.Model.Search.View, false)),
                 () => "Booru offline state was not shown: " + BooruText.SearchStatus(page.Model.Search.View, false));
             await SettleAsync(owner);
+            Require(Find<IconGlyph>(page, BooruWorkbenchView.StatusIconName).IsEffectivelyVisible,
+                "The Booru error card must show its status symbol.");
             DialogGallery.Record(owner, "booru-workbench-error", "main window", "hosted Danbooru provider error state");
         }
         finally

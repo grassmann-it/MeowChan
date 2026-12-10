@@ -8635,6 +8635,8 @@
     "emptyState.details.watcherDescription": "Seleziona un monitoraggio per visualizzarne i dettagli.",
     "emptyState.booru.searchTitle": "Cerca in Booru",
     "emptyState.booru.emptyTitle": "Nessun risultato",
+    "emptyState.booru.restoredTitle": "Ricerca non ancora caricata",
+    "emptyState.booru.restoredDescription": "Avvia la ricerca per caricare i risultati di questa scheda ripristinata.",
     "emptyState.tagging.title": "La coda di tagging è vuota",
     "emptyState.tagging.reviewedTitle": "Coda esaminata",
     "emptyState.tagging.groupTitle": "Il gruppo è vuoto",

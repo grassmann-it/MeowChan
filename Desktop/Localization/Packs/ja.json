@@ -8486,6 +8486,8 @@
     "emptyState.details.watcherDescription": "詳細を表示する監視を選択してください。",
     "emptyState.booru.searchTitle": "Booru で検索",
     "emptyState.booru.emptyTitle": "検索結果はありません",
+    "emptyState.booru.restoredTitle": "検索はまだ読み込まれていません",
+    "emptyState.booru.restoredDescription": "この復元されたタブの結果を読み込むには検索を実行してください。",
     "emptyState.tagging.title": "タグ付けキューは空です",
     "emptyState.tagging.reviewedTitle": "キューの確認が完了しました",
     "emptyState.tagging.groupTitle": "グループは空です",

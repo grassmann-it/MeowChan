@@ -8629,6 +8629,8 @@
     "emptyState.details.watcherDescription": "Sélectionnez une veille pour afficher ses détails.",
     "emptyState.booru.searchTitle": "Rechercher dans Booru",
     "emptyState.booru.emptyTitle": "Aucun résultat",
+    "emptyState.booru.restoredTitle": "Recherche pas encore chargée",
+    "emptyState.booru.restoredDescription": "Lancez la recherche pour charger les résultats de cet onglet restauré.",
     "emptyState.tagging.title": "La file d’étiquetage est vide",
     "emptyState.tagging.reviewedTitle": "File passée en revue",
     "emptyState.tagging.groupTitle": "Le groupe est vide",
