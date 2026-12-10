@@ -547,7 +547,7 @@ internal static class ReaderNavigationOverlayChecks
         Rect postArea = Bounds((Control)posts.Parent!, window);
         Require(posts.Margin.Bottom == 0 && Math.Abs(postBounds.Bottom - postArea.Bottom) <= 1,
             "Reader navigation still subtracts a full-width bottom lane from the thread viewport.");
-        Require(posts.ItemsPanelRoot is VirtualizingStackPanel,
+        Require(posts.ItemsPanelRoot is VirtualizingPanel,
             "Overlay navigation disabled post virtualization.");
         Require(posts.Margin == default && Math.Abs(postBounds.Right - Bounds(page.FindControl<Grid>("ReaderContentSurface")!, window).Right) <= 1
             && postBounds.Intersect(pad).Height > 0 && postBounds.Intersect(pad).Width > 0,

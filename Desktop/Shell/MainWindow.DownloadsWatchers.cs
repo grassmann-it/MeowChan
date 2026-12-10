@@ -306,21 +306,17 @@ public partial class MainWindow
         if (width <= 0) width = Bounds.Width;
         bool compact = width is > 0 and < 620;
         bool watchers = IsDownloadsWatcherTab;
-        bool stack = compact && !watchers;
         // Keep the setup button in its own trailing column as the watcher toolbar appears and disappears.
         WorkspaceListActions.HorizontalAlignment = watchers ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         double setupWidth = width < 460 ? 88 : 160;
-        // The watcher header fits both the setup action and the optional Details button beside the tabs.
-        double tabSpace = width - (stack ? 32 : watchers ? setupWidth + 132 : 156);
+        // Bound the tabs before the action slot is measured so localized tab titles
+        // leave room for Search, Filter, Columns, Details and the overflow button.
+        double tabSpace = width - (watchers ? setupWidth + 132 : 248);
         double tabShare = _config.ShowBooruTools ? 0.29 : 0.5;
         double minimumTabWidth = watchers ? 24 : 48;
         ThreadsTab.MaxWidth = BoardsTab.MaxWidth = compact ? Math.Max(minimumTabWidth, tabSpace * tabShare) : double.PositiveInfinity;
         BooruWatchersTab.MaxWidth = compact ? Math.Max(minimumTabWidth, tabSpace * 0.42) : double.PositiveInfinity;
-        Grid.SetColumnSpan(DownloadsTabs, stack ? 3 : 1);
-        Grid.SetRow(WorkspaceListActions, stack ? 1 : 0);
-        Grid.SetColumn(WorkspaceListActions, stack ? 0 : 1);
-        Grid.SetColumnSpan(WorkspaceListActions, stack ? 3 : 1);
-        WorkspaceListActions.Margin = stack ? default : new Thickness(WorkspaceMetrics.Space4, 0, 0, 0);
+        WorkspaceListActions.Margin = compact && !watchers ? default : new Thickness(WorkspaceMetrics.Space4, 0, 0, 0);
         DownloadsWatcherBrowse.MaxWidth = compact ? setupWidth : double.PositiveInfinity;
     }
 

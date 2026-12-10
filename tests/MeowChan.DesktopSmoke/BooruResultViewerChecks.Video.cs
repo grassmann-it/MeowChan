@@ -88,8 +88,17 @@ internal static partial class BooruResultViewerChecks
                 && Find<Button>(popup, "GalleryVideoLoop").IsEffectivelyVisible, "The fullscreen transport is incomplete.");
             await Program.WaitUntilAsync(() => fullscreen.CanAdjustVolume,
                 () => "The popout audio output did not become available.");
+            ToggleButton mute = Find<ToggleButton>(popup, "GalleryVideoMute");
+            Require(mute.IsChecked == true, "The popout transport did not start muted.");
             await fullscreen.ToggleMuteAsync();
+            Require(mute.IsChecked == false, "The popout transport did not accept the unmute action.");
+            DateTime audioDeadline = DateTime.UtcNow.AddSeconds(5);
             GalleryVideoPlayer.PlaybackEvidence audio = await fullscreen.InspectPlaybackAsync();
+            while (audio is not { Muted: false, Volume: 47 } && DateTime.UtcNow < audioDeadline)
+            {
+                await Task.Delay(50);
+                audio = await fullscreen.InspectPlaybackAsync();
+            }
             Require(audio is { Muted: false, Volume: 47 },
                 $"Unmuting did not restore the configured volume (mute={audio.Muted}, volume={audio.Volume}).");
 

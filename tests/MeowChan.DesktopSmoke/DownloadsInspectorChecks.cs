@@ -357,6 +357,7 @@ internal static class DownloadsInspectorChecks
                 Details);
             detailsColumn.Width = originalWidth;
             await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsInspectorDockWidth == initialDockWidth, Details);
+            await CheckMediaStageLayoutsAsync(window, inspector, tiles, gallery);
 
             async Task<ListBoxItem> RealizeRecentAsync(int index)
             {
@@ -438,6 +439,84 @@ internal static class DownloadsInspectorChecks
 
         await MediaRetryChecks.RunAsync(window);
         Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews, persisted dock width and compact layout.");
+    }
+
+    private static async Task CheckMediaStageLayoutsAsync(MainWindow window, Border inspector, InspectorMediaGrid tiles, ContentControl gallery)
+    {
+        Grid stage = window.FindControl<Grid>("InspectorMediaStageHost")!;
+        Control grip = window.FindControl<Control>("InspectorMediaStageGrip")!;
+        ThreadPreviewPlacement originalPlacement = window.SessionHost.Config.ThreadPreviewPlacement;
+        DetailsDockSize originalSize = window.SessionHost.Config.DownloadsDetailsDockSize;
+        double originalDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth;
+        try
+        {
+            foreach (var (bottom, wide, width, height) in new[]
+            {
+                (false, true, 1440, 920),
+                (false, false, 960, 520),
+                (true, false, 960, 720),
+                (true, true, 1440, 920)
+            })
+            {
+                await window.SessionHost.SaveViewPreferencesAsync(config =>
+                {
+                    config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
+                    config.DownloadsDetailsDockSize = wide ? DetailsDockSize.Large : DetailsDockSize.Compact;
+                    config.DownloadsInspectorDockWidth = wide && !bottom ? Config.DownloadsInspectorDockWidthWide : originalDockWidth;
+                });
+                await WorkViewCaptures.ResizeAsync(window, width, height);
+                if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
+                await Program.WaitUntilAsync(() => tiles.IsEffectivelyVisible && tiles.SelectedIndex < 0
+                    && tiles.ContainerFromIndex(0) is ListBoxItem { IsEffectivelyVisible: true }
+                    && Grid.GetRow(inspector) == (bottom ? 3 : 0));
+                Require(!stage.IsEffectivelyVisible && !grip.IsEffectivelyVisible
+                    && Grid.GetRow(tiles) == 0 && Grid.GetColumn(tiles) == 0,
+                    "The unselected Media tab did not use the whole dock.");
+
+                Tap((ListBoxItem)tiles.ContainerFromIndex(0)!);
+                await Program.WaitUntilAsync(() => tiles.SelectedIndex == 0
+                    && stage.IsEffectivelyVisible == wide && grip.IsEffectivelyVisible == wide
+                    && Grid.GetRow(tiles) == (wide && !bottom ? 2 : 0)
+                    && Grid.GetColumn(tiles) == (wide && bottom ? 2 : 0));
+                Require(tiles.ItemsPanelRoot is MediaTilePanel panel && panel.Columns < tiles.ItemCount,
+                    "The Media tab lost its virtualized, multi-row grid.");
+                string layout = (bottom ? "bottom" : "right") + (wide ? "-wide" : "-narrow");
+                Program.CaptureWindow(window, $"smoke-downloads-inspector-grid-stage-{layout}.png");
+                if (wide)
+                {
+                    SmokeActionClick.Execute(Part<Button>(stage, "InspectorMediaNext"));
+                    await Program.WaitUntilAsync(() => tiles.SelectedIndex == 1
+                        && tiles.ContainerFromIndex(1) is ListBoxItem { IsEffectivelyVisible: true });
+                }
+                else
+                {
+                    var target = (ListBoxItem)tiles.ContainerFromIndex(0)!;
+                    var entry = (GalleryEntry)tiles.SelectedItem!;
+                    target.Focus();
+                    Press(target, Key.Enter);
+                    await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+                        && viewer.CurrentEntry?.EntryKey == entry.EntryKey);
+                    CloseGallery((GalleryViewer)gallery.Content!);
+                    await Program.WaitUntilAsync(() => !gallery.IsVisible);
+                }
+                var selected = (ListBoxItem)tiles.ContainerFromIndex(tiles.SelectedIndex)!;
+                selected.Focus();
+                Press(selected, Key.Escape);
+                await Program.WaitUntilAsync(() => tiles.SelectedIndex < 0 && !stage.IsEffectivelyVisible
+                    && inspector.IsEffectivelyVisible && Grid.GetRow(tiles) == 0 && Grid.GetColumn(tiles) == 0);
+                Console.WriteLine($"SMOKE Downloads Media {layout}: grid, selection, and Escape passed.");
+            }
+        }
+        finally
+        {
+            await window.SessionHost.SaveViewPreferencesAsync(config =>
+            {
+                config.ThreadPreviewPlacement = originalPlacement;
+                config.DownloadsDetailsDockSize = originalSize;
+                config.DownloadsInspectorDockWidth = originalDockWidth;
+            });
+            await WorkViewCaptures.ResizeAsync(window, 1440, 920);
+        }
     }
 
     private static async Task CaptureThemesAsync(MainWindow window, string tab)

@@ -182,9 +182,10 @@ internal static class ReaderThreadFindChecks
             Status(0, 1);
             await SetHitListAsync(open: true, expectedHits: 1);
             string limitation = Texts.T("readerFind.beyondDisplay");
-            await UntilAsync(() => hitList.GetVisualDescendants().OfType<TextBlock>()
+            await UntilAsync(() => hitList.GetVisualDescendants().OfType<Grid>()
                 .Any(row => AutomationProperties.GetName(row)?.Contains(limitation, StringComparison.Ordinal) == true
-                    && row.Inlines?.OfType<Run>().Any(run => run.Text?.Contains(limitation, StringComparison.Ordinal) == true) == true));
+                    && row.Children.OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.MaxLines == 0
+                        && text.Inlines?.OfType<Run>().Any(run => run.Text?.Contains(limitation, StringComparison.Ordinal) == true) == true)));
             hitList.SelectedIndex = -1;
             hitList.SelectedIndex = 0; // a click on the row jumps straight to the hit
             Require(posts.SelectedItem is ArchivePostRow { Id: "1644" },

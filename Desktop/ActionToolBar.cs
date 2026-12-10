@@ -891,9 +891,9 @@ public sealed class ActionToolBarPanel : StackPanel
         double width = _measureWidth;
         if (owner.FitToArrangedWidth)
         {
-            // A smaller measured slot can arrive before arrange when the reader dock opens.
-            // Recheck the confirmed slot after arrange if the parent allocated a different width.
-            width = _slotCorrection?.Slot ?? (double.IsFinite(_arrangedWidth) ? Math.Min(width, _arrangedWidth) : _arrangedWidth);
+            // A grid can measure the toolbar with several constraints during one dock resize.
+            // Project the actions using the slot that ArrangeOverride actually allocated.
+            width = _arrangedWidth;
         }
         else if (owner.FillAvailableWidth)
         {
@@ -1099,8 +1099,8 @@ public sealed class ActionToolBarPanel : StackPanel
             return finalSize;
         }
         if (hasArranged && NeedsPopupRefit(owner)) QueueFitCorrection();
-        // After dismissal the plan can still be held, but trailing items follow the current slot.
-        bool keepPositions = owner.FitToArrangedWidth ? _popupFit != null : _lastFit != null && owner.HoldsActionProjection;
+        // Keep the prior slots through dismissal while the popup fit remains valid.
+        bool keepPositions = owner.FitToArrangedWidth ? _popupFit != null : KeepsActionFit;
         if (hasArranged && keepPositions)
         {
             foreach ((Control item, Rect slot) in _arrangedActions)
@@ -1208,7 +1208,7 @@ public sealed class ActionToolBarPanel : StackPanel
         bool refitAfterPopup = NeedsPopupRefit(owner);
         if (_popupFit != null && !refitAfterPopup) return;
         bool correctSlot = NeedsSlotCorrection();
-        if (correctSlot) _slotCorrection = (_measureWidth, _arrangedWidth);
+        if (correctSlot && !owner.FitToArrangedWidth) _slotCorrection = (_measureWidth, _arrangedWidth);
         if (!correctSlot && !refitAfterPopup && _lastFit?.Revision == owner.LayoutRevision) return;
         InvalidateMeasure();
     }

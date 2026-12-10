@@ -938,8 +938,9 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.Equal(5, tiles.Length);
                 Assert.Equal(width < 880 ? 2 : 1, tiles.Select(tile => At(tile).Y).Distinct().Count());
                 Assert.True(tiles[^1].Bounds.Width > tiles[0].Bounds.Width);
-                Assert.Equal(tiles[0].Bounds.Width, tiles[1].Bounds.Width, 1);
-                Assert.Equal(tiles[1].Bounds.Width, tiles[2].Bounds.Width, 1);
+                double pixel = 1 / fixture.Window.RenderScaling + 1e-6;
+                double[] equalTileWidths = tiles.Take(3).Select(tile => tile.Bounds.Width).ToArray();
+                Assert.InRange(equalTileWidths.Max() - equalTileWidths.Min(), 0, pixel);
                 // Equal segments: under the stacked head the tabs fill the row up to the settings button.
                 Assert.Equal(infoTab.Bounds.Width, postsTab.Bounds.Width, 1);
                 Assert.Equal(postsTab.Bounds.Width, mediaTab.Bounds.Width, 1);

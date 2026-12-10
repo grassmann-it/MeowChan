@@ -266,7 +266,12 @@ public partial class ArchivePage
             var snippet = ThreadFindSnippet(text.Text, hit.Offset, hit.Length);
             AddThreadFindSnippet(snippetBlock, snippet);
             string limitation = ThreadFindDisplayLimitation(text, hit);
-            if (limitation.Length > 0) snippetBlock.Inlines!.Add(new Run { Text = "\n" + limitation });
+            if (limitation.Length > 0)
+            {
+                // Allow the display-limit notice to wrap below the match at narrow widths.
+                snippetBlock.MaxLines = 0;
+                snippetBlock.Inlines!.Add(new Run { Text = "\n" + limitation });
+            }
             string field = Texts.T(text.Field == ReaderFindField.Body ? "readerFind.body" : "readerFind.subject");
             accessible = Texts.T("readerFind.row", text.PostId, field, hit.Offset + 1) + " " + snippet.Before + snippet.Match + snippet.After + " " + limitation;
         }
