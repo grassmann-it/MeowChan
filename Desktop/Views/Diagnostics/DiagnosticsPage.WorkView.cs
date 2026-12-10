@@ -50,6 +50,7 @@ public partial class DiagnosticsPage
         _problemsCollapsed = _diagnosticLayoutEdits.GetValueOrDefault((_workView, true), layout?.DiagnosticsProblemsCollapsed ?? false);
         _activityCollapsed = _diagnosticLayoutEdits.GetValueOrDefault((_workView, false), layout?.DiagnosticsActivityCollapsed ?? false);
         ApplyDiagnosticGroupVisibility();
+        ReloadSplitSizes();
     }
 
     private void RememberDiagnosticGroupLayout(bool problems, bool collapsed)

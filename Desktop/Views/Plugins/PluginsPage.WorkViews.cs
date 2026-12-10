@@ -44,6 +44,7 @@ public partial class PluginsPage
             _developerRevealed = _filterRevealed = false;
             _pluginExpansionStates.Clear();
             ResetSelectedPluginDisclosures();
+            ReloadSplitSize();
         }
         RefreshWorkViewPresentation(changed);
         if (Selected is { } entry) PopulateOpenSections(entry);

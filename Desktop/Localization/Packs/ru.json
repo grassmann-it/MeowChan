@@ -8761,6 +8761,12 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · бета. Указывайте доску напрямую. Автоматический веб-ринг не поддерживается.",
     "plugins.override.sevenchan.info.maturity": "MeowChan · экспериментальный. Разбор HTML с округлёнными размерами файлов; текущая доступность не гарантирует стабильности.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · экспериментальный. Не проверен вживую; живой JSON сейчас закрыт проверкой вызова.",
-    "plugins.override.fchan.info.maturity": "MeowChan · экспериментальный. HTML-источник только по HTTP без автоматической обработки cookie предупреждения."
+    "plugins.override.fchan.info.maturity": "MeowChan · экспериментальный. HTML-источник только по HTTP без автоматической обработки cookie предупреждения.",
+    "diagnostics.split.resizeWidth": "Изменить ширину сведений диагностики",
+    "diagnostics.split.resizeHeight": "Изменить высоту сведений диагностики",
+    "plugins.split.resize": "Изменить ширину списка плагинов",
+    "sources.split.resize": "Изменить ширину списка источников",
+    "split.resizeHorizontalHint": "Перетащите или используйте стрелки влево/вправо, Home/End, Enter или двойной щелчок для сброса",
+    "split.resizeVerticalHint": "Перетащите или используйте стрелки вверх/вниз, Home/End, Enter или двойной щелчок для сброса"
   }
 }

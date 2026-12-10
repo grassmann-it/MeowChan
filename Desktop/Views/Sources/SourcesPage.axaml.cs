@@ -8,12 +8,15 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.WorkViews;
@@ -44,6 +47,8 @@ public partial class SourcesPage : UserControl
     private bool _showDetails;
     private bool _narrow;
     private readonly double _wideColumnSpacing;
+    internal static readonly SplitSpec ListSplitSpec = new("sources.split.left", Default: PluginsPage.ListPaneWidth, Minimum: 240, Maximum: 640);
+    private readonly SplitMemory _listSplit = new(ListSplitSpec);
     private readonly IDisposable _pageKeyContext;
     internal Func<IReadOnlyList<SourceMediaIntegrityPolicyView>>? GetSourceMediaIntegrityPolicies { get; set; }
     internal Func<string, string, bool, long, Task>? SetSourceMediaIntegrityPermission { get; set; }
@@ -81,6 +86,8 @@ public partial class SourcesPage : UserControl
         };
         WorkViewMoreSurface.PrepareKeyboardToggle(SourcesMoreButton);
         _wideColumnSpacing = this.FindControl<Grid>("SourcesSplit")!.ColumnSpacing;
+        InitializeSplit();
+        LocalizeSplitGrip();
         AddHandler(GotFocusEvent, (_, _) =>
         {
             if (!_applyingSourceFocus) ++_focusRequest;
@@ -160,6 +167,8 @@ public partial class SourcesPage : UserControl
         _sourceListRows = _rows.OrderBy(row => row.Name, StringComparer.Create(Texts.Culture, ignoreCase: true))
             .ThenBy(row => row.Id, StringComparer.Ordinal).Select(CreateListRow).ToArray();
         SourcePluginManagement.PresentSourceRows(_sourceListRows);
+        ApplySourcesSplitLayout();
+        LocalizeSplitGrip();
     }
 
     private PluginListRow CreateListRow(SourceListRow row)
@@ -222,6 +231,8 @@ public partial class SourcesPage : UserControl
         overview.IsEnabled = !IsBusy;
         SourcePluginManagement.SetSourceListHidden(back.IsVisible);
         RenderSourceOverview();
+        ApplySourcesSplitLayout();
+        LocalizeSplitGrip();
         if (listHadFocus && !list.IsVisible)
             FocusSourceControlAfterLayout(back);
         else if (detailsHadFocus && !details.IsVisible && !pluginDetails)
@@ -559,6 +570,62 @@ public partial class SourcesPage : UserControl
         FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
     }
     private void OnRulesClick(object? sender, RoutedEventArgs e) { if ((_available || _rulesReadable) && !IsBusy && Selected is SourceListRow row) _editRules?.Invoke(row.Id); }
+    internal void AttachSplitStore(Func<string, double?>? read, Func<string, double?, Task>? writeAsync)
+    {
+        _listSplit.Attach(read, writeAsync);
+        if (!_ended) ApplySourcesSplitLayout();
+    }
+
+    private void ReloadSplitSize()
+    {
+        _listSplit.Reload();
+        if (!_ended) ApplySourcesSplitLayout();
+    }
+
+    private void InitializeSplit()
+    {
+        SplitMemory.Bind(
+            this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!,
+            active: () => _listSplit,
+            canPersist: CanPersistSourcesSplit,
+            availableMaximum: SourcesSplitAvailableMax,
+            invertDelta: () => FlowDirection == FlowDirection.RightToLeft,
+            apply: ApplySourcesSplitLayout);
+    }
+
+    private double? SourcesSplitAvailableMax()
+    {
+        Grid split = this.FindControl<Grid>("SourcesSplit")!;
+        double width = split.Bounds.Width > 0 ? split.Bounds.Width : Bounds.Width;
+        if (!double.IsFinite(width) || width <= 0) return null;
+        return Math.Max(ListSplitSpec.Minimum, width - _wideColumnSpacing - PluginsPage.DetailPaneMinimumWidth);
+    }
+
+    private bool CanPersistSourcesSplit() =>
+        !_ended && !_narrow && this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!.IsVisible
+        && SourcesSplitAvailableMax() is double max && max > ListSplitSpec.Minimum;
+
+    private void LocalizeSplitGrip() =>
+        this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!.SetText(Texts.T("sources.split.resize"), Texts.T("split.resizeHorizontalHint"));
+
+    private void ApplySourcesSplitLayout()
+    {
+        if (_ended) return;
+        Grid split = this.FindControl<Grid>("SourcesSplit")!;
+        Grid list = this.FindControl<Grid>("SourcesListPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!;
+        bool wide = !_narrow;
+        bool pluginDetails = SourcePluginManagement.ShowingSourcePluginDetails;
+        bool spanAll = Grid.GetColumnSpan(list) > 1;
+        split.ColumnDefinitions[0].Width = new GridLength(wide ? _listSplit.Effective(SourcesSplitAvailableMax()) : 0);
+        split.ColumnDefinitions[1].MaxWidth = wide ? PluginsPage.DetailPaneMaxWidth : double.PositiveInfinity;
+        split.ColumnSpacing = wide ? _wideColumnSpacing : 0;
+        bool showGrip = wide && list.IsVisible && !spanAll && !pluginDetails && _rows.Count > 0;
+        if (showGrip) SplitMemory.PlaceInGap(grip, column: 0, row: 1, Orientation.Vertical, _wideColumnSpacing);
+        if (!showGrip && grip.IsFocused) SourcePluginManagement.FocusListOrFilter();
+        grip.IsVisible = showGrip;
+    }
+
     private void OnPageSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
@@ -569,7 +636,12 @@ public partial class SourcesPage : UserControl
         bool listHadFocus = ContainsFocus(list);
         bool detailsHadFocus = ContainsFocus(details);
         bool narrow = Bounds.Width <= PluginsPage.NarrowPaneWidth;
-        if (_narrow == narrow) return;
+        if (_narrow == narrow)
+        {
+            if (!narrow) ApplySourcesSplitLayout();
+            return;
+        }
+        if (narrow) _listSplit.CancelDrag();
         // A focus request queued by the preceding wide layout must not win over the
         // control that owns focus at this breakpoint transition.
         ++_focusRequest;
@@ -577,14 +649,12 @@ public partial class SourcesPage : UserControl
         _narrow = narrow;
         Grid split = this.FindControl<Grid>("SourcesSplit")!;
         // Preserve the track collection while SizeChanged runs inside layout.
-        split.ColumnDefinitions[0].Width = new GridLength(narrow ? 0 : PluginsPage.ListPaneWidth);
-        split.ColumnDefinitions[1].MaxWidth = narrow ? double.PositiveInfinity : PluginsPage.DetailPaneMaxWidth;
-        split.ColumnSpacing = narrow ? 0 : _wideColumnSpacing;
         split.RowSpacing = narrow ? 8 : 0;
         Grid.SetColumn(list, narrow ? 1 : 0);
         Grid.SetColumnSpan(list, !narrow && _rows.Count == 0 ? 2 : 1);
         Grid.SetRow(this.FindControl<Border>("SourceOverviewPanel")!, narrow ? 0 : 1);
         this.FindControl<ToggleButton>("SourceOverviewDisclosure")!.IsChecked = false;
+        ApplySourcesSplitLayout();
         RenderDetails();
         // RenderDetails schedules the same handoff for ordinary visibility changes;
         // keep this explicit breakpoint path based on the actual FocusManager owner
@@ -635,6 +705,7 @@ public partial class SourcesPage : UserControl
     private void OnAddToDownloadsClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy) _addToDownloads?.Invoke(); }
     internal void EndLifetime()
     {
+        _listSplit.CancelDrag();
         _pageKeyContext.Dispose();
         _ended = true; _available = false; BusyChanged = null; SourcePluginManagement.EndLifetime();
     }

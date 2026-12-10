@@ -8782,6 +8782,12 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · beta. Zadejte board přímo. Žádný automatický webring.",
     "plugins.override.sevenchan.info.maturity": "MeowChan · experimentální. Načítání HTML se zaokrouhlenými velikostmi souborů; aktuální dostupnost není zárukou stability.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · experimentální. Neověřeno naživo; živý JSON je momentálně chráněn výzvou.",
-    "plugins.override.fchan.info.maturity": "MeowChan · experimentální. HTML zdroj pouze přes HTTP bez automatického zpracování cookie upozornění."
+    "plugins.override.fchan.info.maturity": "MeowChan · experimentální. HTML zdroj pouze přes HTTP bez automatického zpracování cookie upozornění.",
+    "diagnostics.split.resizeWidth": "Změnit šířku podrobností diagnostiky",
+    "diagnostics.split.resizeHeight": "Změnit výšku podrobností diagnostiky",
+    "plugins.split.resize": "Změnit šířku seznamu zásuvných modulů",
+    "sources.split.resize": "Změnit šířku seznamu zdrojů",
+    "split.resizeHorizontalHint": "Přetáhněte nebo použijte šipky vlevo/vpravo, Home/End, Enter či dvojklik pro obnovení výchozí velikosti",
+    "split.resizeVerticalHint": "Přetáhněte nebo použijte šipky nahoru/dolů, Home/End, Enter či dvojklik pro obnovení výchozí velikosti"
   }
 }

@@ -28,6 +28,7 @@ public partial class SourcesPage
         {
             CloseSourceContextMenu();
             SourcePluginManagement.CloseSourceDetailMenu();
+            ReloadSplitSize();
         }
         WorkViewPresenter.ApplyExpander(CapabilitiesExpander, view, viewChanged);
         WorkViewPresenter.ApplyExpander(AdapterDetails, view, viewChanged);

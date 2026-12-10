@@ -8563,6 +8563,12 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · 测试版。请直接指定版块。不支持自动网站环。",
     "plugins.override.sevenchan.info.maturity": "MeowChan · 实验性。基于 HTML 解析且文件大小为近似值；当前可用性不构成稳定性承诺。",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · 实验性。尚未经过实测验证；实时 JSON 目前受质询页面限制。",
-    "plugins.override.fchan.info.maturity": "MeowChan · 实验性。仅限 HTTP 的 HTML 来源，不自动处理免责声明 Cookie。"
+    "plugins.override.fchan.info.maturity": "MeowChan · 实验性。仅限 HTTP 的 HTML 来源，不自动处理免责声明 Cookie。",
+    "diagnostics.split.resizeWidth": "调整诊断详情宽度",
+    "diagnostics.split.resizeHeight": "调整诊断详情高度",
+    "plugins.split.resize": "调整插件列表宽度",
+    "sources.split.resize": "调整来源列表宽度",
+    "split.resizeHorizontalHint": "拖动或使用左/右方向键、Home/End、回车键或双击重置",
+    "split.resizeVerticalHint": "拖动或使用上/下方向键、Home/End、回车键或双击重置"
   }
 }

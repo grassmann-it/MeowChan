@@ -8,6 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Layout;
 using MeowChan.Desktop.Commands;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -15,6 +16,7 @@ using Avalonia.VisualTree;
 using Ursa.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.WorkViews;
@@ -38,8 +40,11 @@ public partial class PluginsPage : UserControl, IDisposable
     private string? _renderedKey;
     internal const double NarrowPaneWidth = 900;
     internal const double ListPaneWidth = 360;
+    internal const double DetailPaneMinimumWidth = 420;
     // The detail takes the width the window offers; only the reading measure inside a card decides line length, not the pane.
     internal const double DetailPaneMaxWidth = double.PositiveInfinity;
+    internal static readonly SplitSpec ListSplitSpec = new("plugins.split.left", Default: ListPaneWidth, Minimum: 240, Maximum: 640);
+    private readonly SplitMemory _listSplit = new(ListSplitSpec);
     private bool _narrow;
     private bool _showDetails;
     private bool _ended;
@@ -115,6 +120,7 @@ public partial class PluginsPage : UserControl, IDisposable
         // yield) stays active here (EffectiveShortcutBindings.EnterKeyContext). Inside the Sources page this host is the nearer one and wins.
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "plugins");
         InitializeComponent();
+        InitializeSplit();
         C<Button>("PluginsAdd").Content = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
@@ -356,6 +362,7 @@ public partial class PluginsPage : UserControl, IDisposable
             AutomationProperties.SetHelpText(folderButton, _services.PluginDirectory);
         }
         _refreshing = false;
+        LocalizeSplitGrip();
         FitHeaderActions();
     }
     private bool Included(PluginCatalogEntry entry) => SourcesPluginsFilterPolicy.Includes(entry, Filter);
@@ -526,6 +533,63 @@ public partial class PluginsPage : UserControl, IDisposable
         if (!Equals(ToolTip.GetTip(reasons), tip)) ToolTip.SetTip(reasons, tip);
     }
 
+    internal void AttachSplitStore(Func<string, double?>? read, Func<string, double?, Task>? writeAsync)
+    {
+        _listSplit.Attach(read, writeAsync);
+        if (!_ended) ApplyPluginSplitLayout();
+    }
+
+    private void ReloadSplitSize()
+    {
+        _listSplit.Reload();
+        if (!_ended) ApplyPluginSplitLayout();
+    }
+
+    private void InitializeSplit()
+    {
+        SplitMemory.Bind(
+            C<PanelResizeGrip>("PluginSplitGrip"),
+            active: () => _listSplit,
+            canPersist: CanPersistPluginSplit,
+            availableMaximum: PluginSplitAvailableMax,
+            invertDelta: () => FlowDirection == FlowDirection.RightToLeft,
+            apply: ApplyPluginSplitLayout);
+    }
+
+    private double? PluginSplitAvailableMax()
+    {
+        Grid split = C<Grid>("PluginSplit");
+        double width = split.Bounds.Width > 0 ? split.Bounds.Width : Bounds.Width;
+        if (!double.IsFinite(width) || width <= 0) return null;
+        double gap = split.ColumnSpacing > 0 ? split.ColumnSpacing : 16;
+        return Math.Max(ListSplitSpec.Minimum, width - gap - DetailPaneMinimumWidth);
+    }
+
+    private bool CanPersistPluginSplit() =>
+        !_ended && !_narrow && C<PanelResizeGrip>("PluginSplitGrip").IsVisible
+        && PluginSplitAvailableMax() is double max && max > ListSplitSpec.Minimum;
+
+    private void LocalizeSplitGrip() =>
+        C<PanelResizeGrip>("PluginSplitGrip").SetText(Texts.T("plugins.split.resize"), Texts.T("split.resizeHorizontalHint"));
+
+    private void ApplyPluginSplitLayout()
+    {
+        if (_ended) return;
+        Grid split = C<Grid>("PluginSplit");
+        Grid list = C<Grid>("PluginListPane");
+        PanelResizeGrip grip = C<PanelResizeGrip>("PluginSplitGrip");
+        bool spanAll = Grid.GetColumnSpan(list) > 1;
+        bool wide = !_narrow;
+        double spacing = wide ? (split.ColumnSpacing > 0 ? split.ColumnSpacing : 16) : 0;
+        split.ColumnDefinitions[0].Width = new GridLength(wide ? _listSplit.Effective(PluginSplitAvailableMax()) : 0);
+        split.ColumnDefinitions[1].MaxWidth = wide ? DetailPaneMaxWidth : double.PositiveInfinity;
+        split.ColumnSpacing = spacing;
+        bool showGrip = wide && list.IsVisible && !spanAll;
+        if (showGrip) SplitMemory.PlaceInGap(grip, column: 0, row: 0, Orientation.Vertical, spacing);
+        if (!showGrip && grip.IsFocused) FocusListOrFilter();
+        grip.IsVisible = showGrip;
+    }
+
     private void ApplyPaneVisibility()
     {
         bool hasSelection = Selected != null && Included(Selected);
@@ -572,10 +636,9 @@ public partial class PluginsPage : UserControl, IDisposable
         if (layoutChanged) ClosePluginMenus();
         else if (headerChanged && _pluginSurfaceMenu?.PlacementTarget is Button { Name: "PluginsMoreButton" })
             ClosePluginSurfaceMenu();
+        if (layoutChanged && narrow) _listSplit.CancelDrag();
         if (layoutChanged && narrow && listHadFocus) _showDetails = false;
         _narrow = narrow;
-        C<Grid>("PluginSplit").ColumnDefinitions[0].Width = new GridLength(_narrow ? 0 : ListPaneWidth);
-        C<Grid>("PluginSplit").ColumnDefinitions[1].MaxWidth = _narrow ? double.PositiveInfinity : DetailPaneMaxWidth;
         C<Grid>("PluginSplit").ColumnSpacing = _narrow ? 0 : 16;
         Grid.SetColumn(C<Grid>("PluginListPane"), _narrow ? 1 : 0); ApplyPaneVisibility();
         if (layoutChanged) RefreshPluginActions();
@@ -742,6 +805,7 @@ public partial class PluginsPage : UserControl, IDisposable
         ClosePluginSurfaceMenu();
         CancelDiscardConfirmation();
         _ended = true;
+        _listSplit.CancelDrag();
         IsEnabled = false;
         _statusTimer.Stop();
         _statusTimer.Tick -= OnStatusTick;

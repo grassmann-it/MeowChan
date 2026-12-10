@@ -442,6 +442,24 @@ public partial class MainWindow
         cancel?.Invoke();
     }
 
+    private double? ReadSplitPreference(string key) =>
+        _config.ColumnWidths.TryGetValue(key, out double value) ? value : null;
+
+    private Task SaveSplitPreferenceAsync(string key, double? value)
+    {
+        if (_isClosing) return Task.CompletedTask;
+        string mode = _config.WorkspaceMode;
+        Dictionary<string, double> live = _config.GetLayoutProfile(mode).ColumnWidths;
+        if (value is double stored) live[key] = stored;
+        else live.Remove(key);
+        return _session.SaveViewPreferencesAsync(config =>
+        {
+            Dictionary<string, double> saved = config.GetLayoutProfile(mode).ColumnWidths;
+            if (value is double next) saved[key] = next;
+            else saved.Remove(key);
+        });
+    }
+
     private void EnsureStatusPage()
     {
         if (_isClosing || _statusPage != null) return;
@@ -458,6 +476,7 @@ public partial class MainWindow
             if (problems) profile.DiagnosticsProblemsCollapsed = collapsed;
             else profile.DiagnosticsActivityCollapsed = collapsed;
         });
+        _diagnosticsPage.AttachSplitStore(ReadSplitPreference, SaveSplitPreferenceAsync);
         _diagnosticsPage.RetryMediaAsync = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
             ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
         _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
@@ -509,6 +528,7 @@ public partial class MainWindow
             // The media folders live in Settings › Storage and limits since 14.11.2026; a hint under the source list leads there.
             OpenMediaFolders = () => ShowSettingsAt(SettingsFieldId.MediaFolders)
         };
+        _sourcesPage.AttachSplitStore(ReadSplitPreference, SaveSplitPreferenceAsync);
         _sourcesPage.BusyChanged += OnSettingsBusyChanged;
         _sourcesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
         SourcesPageHost.Content = _sourcesPage;

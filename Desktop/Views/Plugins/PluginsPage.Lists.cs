@@ -310,6 +310,7 @@ public partial class PluginsPage
         bool showOverview = list.IsVisible && !empty && !_narrow && !detailVisible && _catalog != null;
         C<Border>("PluginOverviewPanel").IsVisible = showOverview;
         if (showOverview) RenderPluginOverviewWorkers();
+        ApplyPluginSplitLayout();
     }
 
     private void OnListSearchChanged(object? sender, TextChangedEventArgs e)

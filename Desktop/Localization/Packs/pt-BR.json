@@ -8710,6 +8710,12 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · beta. Informe o board diretamente. Sem webring automático.",
     "plugins.override.sevenchan.info.maturity": "MeowChan · experimental. Análise HTML com tamanhos de arquivo arredondados; a disponibilidade atual não é promessa de estabilidade.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · experimental. Não verificado ao vivo; o JSON ao vivo está protegido por desafio no momento.",
-    "plugins.override.fchan.info.maturity": "MeowChan · experimental. Fonte HTML somente HTTP sem tratamento automático de cookies de aviso."
+    "plugins.override.fchan.info.maturity": "MeowChan · experimental. Fonte HTML somente HTTP sem tratamento automático de cookies de aviso.",
+    "diagnostics.split.resizeWidth": "Redimensionar a largura dos detalhes de diagnóstico",
+    "diagnostics.split.resizeHeight": "Redimensionar a altura dos detalhes de diagnóstico",
+    "plugins.split.resize": "Redimensionar a largura da lista de plugins",
+    "sources.split.resize": "Redimensionar a largura da lista de fontes",
+    "split.resizeHorizontalHint": "Arraste ou use seta esquerda/direita, Home/End, Enter ou clique duplo para redefinir",
+    "split.resizeVerticalHint": "Arraste ou use seta para cima/baixo, Home/End, Enter ou clique duplo para redefinir"
   }
 }
