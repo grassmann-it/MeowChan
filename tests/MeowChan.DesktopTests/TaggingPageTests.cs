@@ -537,6 +537,7 @@ public sealed class TaggingPageTests : IDisposable
     public void ConfirmingAClearAfterTheFileBecomesUnreadableRequiresASeparateReset() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using DockLayoutCycleProbe cycles = new();
         BooruComponentDispatcher.Wait(ExerciseAsync());
 
         async Task ExerciseAsync()
@@ -556,12 +557,13 @@ public sealed class TaggingPageTests : IDisposable
                 window.PlatformImpl!.Activated?.Invoke();
                 await page.ActivateAsync();
                 Dispatcher.UIThread.RunJobs();
+                Assert.False(page.ErrorPanel.IsEffectivelyVisible);
                 Assert.Equal(new[] { "reviewed" }, Assert.Single(page.Queue.Groups).Stamp);
                 Assert.Equal(new[] { "general" }, page.Queue.Stamp);
                 Button clear = page.Actions.Children.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
                 Assert.True(clear.Command!.CanExecute(null));
                 clear.Command.Execute(null);
-                window.UpdateLayout();
+                ContextGestures.Settle(window);
                 Button confirm = Find<Button>("tagging.clear-confirm-action");
                 Button cancel = Find<Button>("tagging.clear-cancel");
                 Assert.True(cancel.IsFocused);
@@ -574,6 +576,8 @@ public sealed class TaggingPageTests : IDisposable
                 await BooruTestSupport.WaitAsync(() => page.ClearQuestionOpen && Equals(confirm.Content, "Reset tagging queue"),
                     "a separate queue reset confirmation");
 
+                ContextGestures.Settle(window);
+                Assert.True(page.ErrorPanel.IsEffectivelyVisible);
                 Assert.True(cancel.IsFocused);
                 Assert.Contains("including its groups and stamps", Find<TextBlock>("tagging.clear-question").Text);
                 Assert.Equal(damaged, await File.ReadAllBytesAsync(path));
@@ -581,6 +585,10 @@ public sealed class TaggingPageTests : IDisposable
 
                 confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => !page.IsBusy && host.TagQueueError == null, "the explicitly confirmed queue reset");
+                ContextGestures.Settle(window);
+                Assert.False(page.ErrorPanel.IsEffectivelyVisible);
+                Assert.False(page.ClearQuestionOpen);
+                cycles.AssertNoCycles("Tagging confirmation and error changes at 760×640");
                 TagQueueSnapshot reset = await host.LoadTagQueueAsync();
                 Assert.Empty(reset.Items);
                 Assert.Empty(reset.Groups);

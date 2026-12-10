@@ -214,13 +214,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             Children = { _header, BuildTaggingFeedback(), BuildClearConfirmation() } };
         header.Children.Add(queueControls);
         header.Children.Add(_error);
-        // Header height can only affect the bottom dock. A side dock leaves the
-        // header on the narrower queue column, whose wrapping is an output.
-        header.SizeChanged += (_, e) =>
-        {
-            if (e.HeightChanged && _panelDockState.WasOnSide != true) ApplyPanelLayout();
-        };
-        SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) ApplyPanelLayout(); };
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
         _list.ItemTemplate = RowTemplate();
@@ -261,7 +254,26 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         listArea.Children.Add(surface);
 
         Border list = new() { Child = listArea, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), ClipToBounds = true };
-        list.SizeChanged += (_, e) => UpdateTableLayout(e.NewSize.Width + list.Margin.Left + list.Margin.Right);
+        bool dockSizeChanged = false;
+        DeferredLayoutUpdate resizeBody = new(() =>
+        {
+            if (_queueWork.Ended) return;
+            if (dockSizeChanged)
+            {
+                dockSizeChanged = false;
+                ApplyPanelLayout();
+            }
+            UpdateTableLayout(list.Bounds.Width + list.Margin.Left + list.Margin.Right);
+        });
+        void RequestDockLayout()
+        {
+            dockSizeChanged = true;
+            resizeBody.Request();
+        }
+        SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) RequestDockLayout(); };
+        // A side dock narrows the header. Its resulting wrap height only matters to the bottom dock.
+        header.SizeChanged += (_, e) => { if (e.HeightChanged && _panelDockState.WasOnSide != true) RequestDockLayout(); };
+        list.SizeChanged += (_, e) => { if (e.WidthChanged) resizeBody.Request(); };
         Grid.SetRow(list, 1);
         Grid.SetRow(_emptyState, 1);
         _listColumn.Children.AddRange([header, list, _emptyState]);
