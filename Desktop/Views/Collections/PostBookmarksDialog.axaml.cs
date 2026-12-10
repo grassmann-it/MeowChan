@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -48,6 +49,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     private bool _restoreConflictAfterValidation;
     private bool _actionError;
     private object?[] _statusArguments = [];
+    private (bool Stacked, bool ScrollBody, double ListMax, double NoteMax)? _workspaceLayout;
     private readonly List<IDisposable> _registrations = new();
     private readonly CommandRouter _router;
     private ListBox List => this.FindControl<ListBox>("Bookmarks")!;
@@ -146,10 +148,34 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     {
         Grid populated = this.FindControl<Grid>("BookmarksPopulated")!;
         Border detail = this.FindControl<Border>("BookmarksDetail")!;
-        double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        ScrollViewer body = this.FindControl<ScrollViewer>("DialogFrameBody")!;
+        bool hasError = this.FindControl<Border>("DialogFrameErrorStrip")?.IsVisible == true;
+        Size preferred = WorkspaceMetrics.DialogPreferredSize(DialogSize.L);
+        double width = ClientSize.Width > 0 ? ClientSize.Width : double.IsFinite(Width) ? Width : preferred.Width;
+        double height = ClientSize.Height > 0 ? ClientSize.Height : double.IsFinite(Height) ? Height : preferred.Height;
         bool stacked = width < 560;
+        // Stacked splits 2:3 between list and detail; at short heights (including the 480x400 minimum)
+        // the frame body scrolls instead of collapsing the 3-line note onto its label.
+        bool scrollBody = stacked ? height < (hasError ? 640 : 560) : height < (hasError ? 560 : 480);
+        double listMax = scrollBody
+            ? stacked ? Math.Max(84, Math.Floor(Math.Max(0, height - 200) * 0.4)) : Math.Max(160, Math.Floor(Math.Max(0, height - 180)))
+            : double.PositiveInfinity;
+        double noteMax = scrollBody
+            ? Math.Max(96, Math.Floor(Math.Max(0, height - 200) * 0.6))
+            : double.PositiveInfinity;
+        var layout = (stacked, scrollBody, listMax, noteMax);
+        if (_workspaceLayout == layout) return;
+        _workspaceLayout = layout;
+
+        body.VerticalScrollBarVisibility = scrollBody ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         populated.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "1.1*,*");
-        populated.RowDefinitions = new RowDefinitions(stacked ? "*,*" : "*");
+        populated.RowDefinitions = stacked
+            ? scrollBody
+                ? new RowDefinitions { new RowDefinition(2, GridUnitType.Star) { MaxHeight = listMax }, new RowDefinition(3, GridUnitType.Star) }
+                : new RowDefinitions("2*,3*")
+            : new RowDefinitions("*");
+        List.MaxHeight = listMax;
+        NoteInput.MaxHeight = noteMax;
         Grid.SetColumn(detail, stacked ? 0 : 1);
         Grid.SetRow(detail, stacked ? 1 : 0);
     }
@@ -341,6 +367,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         this.FindControl<TextBlock>("StatusError")!.Text = error ? StatusText.Text : "";
         this.FindControl<Border>("DialogFrameErrorStrip")!.IsVisible = error;
         UpdateStatusHostVisibility();
+        ArrangeWorkspace();
     }
     private void UpdateStatusHostVisibility()
     {
