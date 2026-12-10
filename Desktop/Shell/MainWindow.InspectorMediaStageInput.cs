@@ -11,6 +11,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan;
 
@@ -124,14 +125,13 @@ public partial class MainWindow
     {
         if (_inspectorStageTrashEntry != null || !GalleryViewer.IsTrashable(entry) || !InspectorStageIsCurrent(entry)) return;
         _inspectorStageTrashEntry = entry;
-        ReaderInlineVideoSlot? video = entry.Kind == SavedMediaKind.Video ? InspectorMediaStageVideo : null;
-        bool resumeVideo = video?.Player?.IsPlaybackRequested == true;
+        bool resumeVideo = entry.Kind == SavedMediaKind.Video && InspectorMediaStageVideo?.Player?.IsPlaybackRequested == true;
+        bool moved = false;
         try
         {
             bool Current() => InspectorStageIsCurrent(entry);
-            await MoveMediaToTrashAsync(async token =>
+            moved = await MoveMediaToTrashAsync(async token =>
             {
-                if (video != null) await video.ReleaseAsync();
                 if (!Current()) return [];
                 var occurrence = await _session.ResolveGalleryTrashOccurrenceAsync(entry, token);
                 return [await _session.PrepareLegacyTrashAsync(occurrence, token)];
@@ -140,7 +140,8 @@ public partial class MainWindow
         finally
         {
             _inspectorStageTrashEntry = null;
-            if (resumeVideo && InspectorStageIsCurrent(entry)) PlayInspectorStageVideo();
+            if (resumeVideo && !moved && InspectorStageIsCurrent(entry)
+                && !LegacyTrashMediaAccess.IsReserved(_session.ProfileDirectory, entry.Asset.Path)) PlayInspectorStageVideo();
         }
     }
 }

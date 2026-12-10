@@ -4,6 +4,16 @@ internal static class MediaTrashCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
+        ("mediaTrash.deleteAction", "Delete permanently…", "Endgültig löschen …"),
+        ("mediaTrash.purgeFile", "Permanently delete {0} ({1})?", "{0} ({1}) endgültig löschen?"),
+        ("mediaTrash.purgeMany", "Permanently delete {0} files ({1})?", "{0} Dateien ({1}) endgültig löschen?"),
+        ("mediaTrash.purgeIrreversibleOne", "The file cannot be restored after deletion.", "Die Datei lässt sich danach nicht wiederherstellen."),
+        ("mediaTrash.purgeIrreversible", "The files cannot be restored after deletion.", "Die Dateien lassen sich danach nicht wiederherstellen."),
+        ("mediaTrash.purged", "Permanently deleted ({0}).", "Endgültig gelöscht ({0})."),
+        ("mediaTrash.directParked", "The file is in the trash.", "Die Datei liegt im Papierkorb."),
+        ("mediaTrash.directInterrupted", "Operation interrupted. Check the trash.", "Vorgang unterbrochen. Bitte im Papierkorb prüfen."),
+        ("mediaTrash.fileBusy", "The file is still in use. Close the program using it and try again.", "Die Datei wird noch verwendet. Schließe das Programm, das sie geöffnet hat, und versuche es erneut."),
+        ("mediaTrash.purgeMany.one", "Permanently delete {0} file ({1})?", "{0} Datei ({1}) endgültig löschen?"),
         ("mediaTrash.moveHint", "Move the selected originals to the trash.", "Die ausgewählten Originale in den Papierkorb verschieben."),
         ("mediaTrash.moveReview", "Move the selected files to the trash ({0}, {1})?", "Die ausgewählten Dateien in den Papierkorb verschieben ({0}, {1})?"),
         ("mediaTrash.moveFailed", "The selected files could not all be moved. Check the trash for the files already moved.", "Die ausgewählten Dateien konnten nicht alle verschoben werden. Bereits verschobene Dateien stehen im Papierkorb."),

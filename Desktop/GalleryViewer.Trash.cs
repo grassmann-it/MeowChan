@@ -13,6 +13,17 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class GalleryViewer
 {
+    internal Task SuspendMediaForTrashAsync()
+    {
+        CancelLoads();
+        return Task.WhenAll(SuspendMediaAsync(), _decodeQueue.Completion, RetireGifAsync());
+    }
+
+    internal Task ResumeMediaAfterTrashAsync(GalleryEntry target) =>
+        IsGifCandidate(target) || (target.Kind == SavedMediaKind.Image && _image.Source == null)
+            ? ShowMediaAsync(target, _sessionCancellation)
+            : ResumeMediaAsync();
+
     internal static bool IsTrashable(GalleryEntry entry) => MediaRejectStore.KeyOf(entry) != null
         && !FolderSourceIdentity.IsFolderThread(entry.Key.Thread)
         && (entry.Attachment != null && entry.Post != null || BooruMediaIdentity.IsBooruThread(entry.Key.Thread)

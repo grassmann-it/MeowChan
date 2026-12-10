@@ -58,6 +58,17 @@ public sealed class LegacyTrashSelectionTests
         Assert.False((await Resolve(registry, Path.Combine(directory, "user-recovered.png"))).IsShared);
         Assert.False(LegacyTrashSelection.CanOffer(indexed with { ThreadRevision = 0 }));
         Assert.False(LegacyTrashSelection.CanOffer(indexed with { FolderItemId = Guid.NewGuid().ToString("N") }));
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            string alias = Path.Combine(temp.Path, "alias");
+            Directory.CreateSymbolicLink(alias, directory);
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                LegacyTrashSelection.ResolveAsync(indexed with { Directory = alias },
+                    registry with { Archives = [new(thread, summary.Url, alias)] }, ManualImportCatalogSnapshot.Empty,
+                    Path.Combine(temp.Path, "profile"),
+                    (_, _) => throw new Xunit.Sdk.XunitException("The selected directory alias must be refused before resolving its owner."),
+                    (_, _) => throw new Xunit.Sdk.XunitException("The selected directory alias must not supply a manifest."), default));
+        }
     }
 
     [Fact]

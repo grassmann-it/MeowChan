@@ -27,6 +27,13 @@ internal sealed class LegacyTrashService
     internal bool CanPurge => _backend.CanPurge;
     internal static bool SupportsAutomaticRetention => OperatingSystem.IsWindows();
     internal IReadOnlyList<LegacyTrashEntry> Read() => _store.Read();
+    internal bool IsParkedPayloadPresent(LegacyTrashEntry entry)
+    {
+        if (entry.Phase != LegacyTrashPhase.Parked) return false;
+        RequireRoot(entry.Snapshot);
+        return _backend.Inspect(entry.Payload) ==
+            new LegacyTrashEntryObservation(LegacyTrashEntryKind.Regular, entry.Snapshot.Evidence.Identity);
+    }
     internal LegacyTrashEntry? FindByOriginalPath(string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         ? _store.FindByOriginalPath(Path.GetFullPath(absolutePath)) : null;
     internal LegacyTrashConflictObservation InspectConflict(LegacyTrashEntry approved) => _lease.RunExclusive<LegacyTrashConflictObservation>(() =>

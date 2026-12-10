@@ -23,38 +23,50 @@ public partial class MainWindow
         Justification = "RunMediaTrashRetentionAsync owns the source in a using declaration. Window shutdown borrows it to cancel the sweep.")]
     private CancellationTokenSource? _mediaTrashSweep;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "MoveMediaToTrashAsync owns and disposes the linked source.")]
+    private CancellationTokenSource? _mediaTrashOperation;
+
     internal Task TrashExistingMediaAsync(IReadOnlyList<MediaLibraryEntry> occurrences, Func<bool> isCurrent,
-        CancellationToken token)
+        CancellationToken token) => TrashMediaPageSelectionAsync(occurrences, isCurrent, token, permanently: false);
+
+    private Task DeleteExistingMediaAsync(MediaLibraryEntry occurrence, Func<bool> isCurrent, CancellationToken token)
+        => TrashMediaPageSelectionAsync([occurrence], isCurrent, token, permanently: true);
+
+    private async Task TrashMediaPageSelectionAsync(IReadOnlyList<MediaLibraryEntry> occurrences, Func<bool> isCurrent,
+        CancellationToken token, bool permanently)
     {
         Func<bool> hostCurrent = CaptureMediaPageMenuGuard();
-        return MoveMediaToTrashAsync(
-            async ct =>
+        MediaLibraryEntry[] selected = occurrences.Distinct().ToArray();
+        bool Current() => hostCurrent() && isCurrent();
+        if (_existingMediaTrashOpen || !Current()) return;
+        Func<Task>? resume = _mediaPage?.CapturePanelVideoResumeAfterTrash();
+        bool moved = await MoveMediaToTrashAsync(async ct =>
+        {
+            var previews = new List<LegacyTrashPreview>(selected.Length);
+            foreach (var occurrence in selected)
             {
-                if (_mediaPage is { } page) await page.PausePanelVideo();
-                var previews = new List<LegacyTrashPreview>(occurrences.Count);
-                foreach (var occurrence in occurrences.Distinct())
-                {
-                    if (!hostCurrent() || !isCurrent()) return [];
-                    previews.Add(await _session.PrepareLegacyTrashAsync(occurrence, ct));
-                }
-                return previews;
-            }, () => hostCurrent() && isCurrent(), token);
+                if (!Current()) return [];
+                previews.Add(await _session.PrepareLegacyTrashAsync(occurrence, ct));
+            }
+            return previews;
+        }, Current, token, permanently);
+        if (!moved && !_existingMediaTrashOpen && Current() && resume != null)
+            await resume();
     }
 
     private async Task TrashGalleryMediaAsync(GalleryViewer viewer, GalleryEntry target, Func<bool> presentationCurrent)
     {
         bool Current() => presentationCurrent() && ReferenceEquals(_gallery, viewer) && !_gallerySuspended
-            && AllowsLocalGalleryEntry(target);
-        bool suspended = false;
+            && ReferenceEquals(viewer.CurrentEntry, target) && AllowsLocalGalleryEntry(target);
+        bool suspended = false, moved = false;
         try
         {
-            await MoveMediaToTrashAsync(async ct =>
+            moved = await MoveMediaToTrashAsync(async ct =>
             {
-                if (viewer.CurrentEntry?.Kind == SavedMediaKind.Video)
-                {
-                    suspended = true;
-                    await viewer.SuspendMediaAsync();
-                }
+                suspended = true;
+                CancelGalleryPreload();
+                await Task.WhenAll(viewer.SuspendMediaForTrashAsync(), _galleryPreloadReads);
                 if (!Current()) return [];
                 var occurrence = await _session.ResolveGalleryTrashOccurrenceAsync(target, ct);
                 return [await _session.PrepareLegacyTrashAsync(occurrence, ct)];
@@ -62,79 +74,146 @@ public partial class MainWindow
         }
         finally
         {
-            if (suspended && !_isClosing && ReferenceEquals(_gallery, viewer) && !_gallerySuspended)
-                await viewer.ResumeMediaAsync();
+            if (suspended && !moved && !_isClosing && Current()
+                && !LegacyTrashMediaAccess.IsReserved(_session.ProfileDirectory, target.Asset.Path))
+                await viewer.ResumeMediaAfterTrashAsync(target);
         }
     }
 
-    private async Task MoveMediaToTrashAsync(Func<CancellationToken, Task<IReadOnlyList<LegacyTrashPreview>>> prepare,
-        Func<bool> isCurrent, CancellationToken token)
+    private Task ReleaseTrashOriginalReadersAsync() => Task.WhenAll(
+        _mediaPage?.ReleasePanelVideosForTrashAsync() ?? Task.CompletedTask,
+        _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
+        _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask,
+        ReleaseInspectorVideosAsync(),
+        _inspectorVideoHoverRelease);
+
+    private void CancelMediaTrashOperation()
+    {
+        _mediaTrashOperation?.Cancel();
+        if (_trashMoveConfirmation?.IsVisible == true) _trashMoveConfirmation.Close();
+    }
+
+    private async Task<bool> MoveMediaToTrashAsync(Func<CancellationToken, Task<IReadOnlyList<LegacyTrashPreview>>> prepare,
+        Func<bool> isCurrent, CancellationToken token, bool permanently = false)
     {
         long generation = GalleryContentGeneration();
-        bool Current() => !_isClosing && !token.IsCancellationRequested && isCurrent() && generation == GalleryContentGeneration();
-        if (_existingMediaTrashOpen || !Current()) return;
+        bool BoundaryCurrent() => generation == GalleryContentGeneration();
+        if (_existingMediaTrashOpen || _legacyTrashDialog != null || _isClosing || token.IsCancellationRequested || !BoundaryCurrent() || !isCurrent()
+            || permanently && !_session.CanPurgeLegacyTrash) return false;
+        using CancellationTokenSource operation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        _mediaTrashOperation = operation;
+        CancellationToken ct = operation.Token;
+        bool Current() => !_isClosing && !ct.IsCancellationRequested && BoundaryCurrent() && isCurrent();
         _existingMediaTrashOpen = true;
-        string title = Texts.T("existingMediaTrash.action");
+        string title = Texts.T(permanently ? "legacyTrash.purge" : "existingMediaTrash.action");
         List<LegacyTrashEntry> moved = new();
         LegacyTrashPreview? unfinished = null;
+        LegacyTrashEntry? directParked = null;
+        bool deleted = false, directFileBusy = false;
         try
         {
-            IReadOnlyList<LegacyTrashPreview> previews = await prepare(token);
-            if (previews.Count == 0 || !Current()) return;
+            await ReleaseTrashOriginalReadersAsync();
+            if (!Current()) return false;
+            IReadOnlyList<LegacyTrashPreview> previews = await prepare(ct);
+            if (previews.Count == 0 || !Current() || permanently && previews.Count != 1) return false;
             if (previews.Any(p => p.Selection.IsShared) ||
                 previews.Select(p => p.Snapshot.OriginalPath).Distinct(LegacyTrashReservations.Paths).Count() != previews.Count)
             {
-                var notice = DialogPrompt.BuildNotice(title, Texts.T("mediaTrash.shared"),
-                    Texts.T("action.close"), "ExistingMediaTrashShared", selectable: true);
-                _trashMoveConfirmation = notice;
-                await notice.ShowDialog(this);
-                return;
+                ShowNotification(title, Texts.T("mediaTrash.shared"), NotificationType.Warning, operation: "media.trash.shared");
+                return false;
             }
-            var preview = previews[0];
-            string details = previews.Count == 1
-                ? Texts.T("existingMediaTrash.previewWithSize", preview.Snapshot.OriginalPath, SizeText.Format(preview.Snapshot.Evidence.Length),
-                    preview.Snapshot.Root, string.Join("\n", preview.Selection.References), preview.Snapshot.Evidence.Sha256)
-                : Texts.T("mediaTrash.moveReview", previews.Count,
-                    SizeText.Format(previews.Sum(p => p.Snapshot.Evidence.Length)));
-            var prompt = DialogPrompt.Build(title, details, title, Texts.T("action.cancel"), danger: false, automationId: "ExistingMediaTrashConfirm");
-            _trashMoveConfirmation = prompt.Window;
-            using CancellationTokenRegistration close = token.Register(() =>
-                Dispatcher.UIThread.Post(() => { if (prompt.Window.IsVisible) prompt.Window.Close(); }));
-            if (!await prompt.Window.ShowDialog<bool>(this) || !Current()) return;
 
-            // A rebuild can invalidate the media menu or its selection. Do it only after the approved batch.
-            foreach (var approved in previews)
+            if (permanently)
             {
-                if (!Current()) break;
-                unfinished = approved;
-                moved.Add(await _session.ParkLegacyTrashAsync(approved, token));
+                LegacyTrashPreview preview = previews[0];
+                var prompt = MediaTrashPrompt.Build("ExistingMediaTrashDeleteConfirm", title,
+                    preview.Snapshot.Original.Name, 1, preview.Snapshot.Evidence.Length);
+                _trashMoveConfirmation = prompt.Window;
+                using CancellationTokenRegistration close = ct.Register(() =>
+                    Dispatcher.UIThread.Post(() => { if (prompt.Window.IsVisible) prompt.Window.Close(); }));
+                if (!await prompt.Window.ShowDialog<bool>(this) || !Current()) return false;
+                await ReleaseTrashOriginalReadersAsync();
+                if (!Current()) return false;
+                unfinished = preview;
+                directParked = await _session.ParkLegacyTrashAsync(preview, ct, stillAllowed: BoundaryCurrent);
                 unfinished = null;
+                if (Current())
+                {
+                    await _session.PurgeLegacyTrashAsync(directParked, ct, BoundaryCurrent);
+                    deleted = true;
+                }
+            }
+            else
+            {
+                // A failed operation may have advanced the journal. Undo only the rows actually returned as Parked.
+                foreach (var approved in previews)
+                {
+                    if (!Current()) break;
+                    unfinished = approved;
+                    moved.Add(await _session.ParkLegacyTrashAsync(approved, ct, stillAllowed: BoundaryCurrent));
+                    unfinished = null;
+                }
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error))
         {
-            if (Current())
+            directFileBusy = directParked != null && DesktopSessionHost.IsMediaTrashFileBusy(error);
+            if (Current() && directParked == null)
             {
-                string key = error is MediaTrashCapacityException ? "mediaTrash.capacity" : "mediaTrash.moveFailed";
+                string key = error switch
+                {
+                    MediaTrashCapacityException => "mediaTrash.capacity",
+                    _ when DesktopSessionHost.IsMediaTrashFileBusy(error) => "mediaTrash.fileBusy",
+                    _ when permanently => "mediaTrash.directInterrupted",
+                    _ => "mediaTrash.moveFailed"
+                };
                 ShowNotification(title, Texts.T(key), NotificationType.Warning, operation: "media.trash.move");
             }
         }
         finally
         {
             _trashMoveConfirmation = null;
-            _existingMediaTrashOpen = false;
-            if (!_isClosing && moved.Count > 0) await FinishMediaTrashMoveAsync(moved, generation);
-            if (!_isClosing && unfinished != null)
+            try
             {
-                if (moved.Count == 0)
+                if (!_isClosing && moved.Count > 0) await FinishMediaTrashMoveAsync(moved, generation);
+                if (!_isClosing && unfinished != null)
                 {
-                    _legacyMediaRebuildPending = true;
-                    RebuildMediaAfterLegacyReturn();
+                    if (moved.Count == 0)
+                    {
+                        _legacyMediaRebuildPending = true;
+                        RebuildMediaAfterLegacyReturn();
+                    }
+                    _archivePage?.RefreshParkedMedia([unfinished.Occurrence.Thread]);
                 }
-                _archivePage?.RefreshParkedMedia([unfinished.Occurrence.Thread]);
+                if (!_isClosing && directParked != null)
+                {
+                    RefreshTrashMediaViews([directParked]);
+                    await ReportDirectTrashResultAsync(directParked, deleted, directFileBusy, BoundaryCurrent);
+                }
+            }
+            finally
+            {
+                _mediaTrashOperation = null;
+                _existingMediaTrashOpen = false;
             }
         }
+        return moved.Count > 0 || directParked != null;
+    }
+
+    private async Task ReportDirectTrashResultAsync(LegacyTrashEntry parked, bool deleted, bool fileBusy, Func<bool> boundaryCurrent)
+    {
+        if (!boundaryCurrent()) return;
+        LegacyTrashPhase? phase = null;
+        try { phase = await _session.ReadVisibleLegacyTrashPhaseAsync(parked); }
+        catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { }
+        if (_isClosing || !boundaryCurrent()) return;
+        bool confirmed = deleted && phase == LegacyTrashPhase.Purged;
+        string message = confirmed ? Texts.T("mediaTrash.purged", 1) : Texts.T(phase == LegacyTrashPhase.Parked
+            ? "mediaTrash.directParked" : "mediaTrash.directInterrupted");
+        if (fileBusy) message += Environment.NewLine + Texts.T("mediaTrash.fileBusy");
+        ShowNotification(Texts.T("legacyTrash.title"), message, confirmed ? NotificationType.Success : NotificationType.Warning,
+            operation: "media.trash.delete");
     }
 
     private async Task FinishMediaTrashMoveAsync(IReadOnlyList<LegacyTrashEntry> moved, long generation)

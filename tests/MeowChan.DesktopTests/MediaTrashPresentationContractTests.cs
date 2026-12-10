@@ -34,12 +34,26 @@ public sealed class MediaTrashPresentationContractTests
                 Texts.SetLanguage(code);
                 foreach (var (key, _, _) in MediaTrashCatalog.Entries)
                 {
+                    if (key == "mediaTrash.purgeMany.one" && code is "ja" or "ko" or "zh-Hans")
+                    {
+                        Assert.False(strings.TryGetProperty(key, out _));
+                        continue;
+                    }
                     Assert.True(strings.TryGetProperty(key, out JsonElement value), $"{code}: {key}");
                     Assert.False(string.IsNullOrWhiteSpace(value.GetString()), $"{code}: {key}");
                     string translated = value.GetString()!;
                     Assert.Equal(translated, Texts.T(key));
                     string english = MediaTrashCatalog.Entries.Single(entry => entry.Key == key).English;
                     Assert.Equal(Placeholders(english), Placeholders(translated));
+                }
+                foreach (int count in new[] { 1, 3, 5, 21 })
+                {
+                    string key = PluralRules.Variant("mediaTrash.purgeMany", PluralRules.Category(code, count));
+                    if (key.EndsWith(".many", StringComparison.Ordinal)) key = "mediaTrash.purgeMany";
+                    string translated = strings.GetProperty(key).GetString()!;
+                    Assert.Equal(new[] { "{0}", "{1}" }, Placeholders(translated));
+                    Assert.Contains(count.ToString(), Texts.Count("mediaTrash.purgeMany", count, count, "8 MiB"));
+                    Assert.Contains("8 MiB", Texts.Count("mediaTrash.purgeMany", count, count, "8 MiB"));
                 }
             }
         }

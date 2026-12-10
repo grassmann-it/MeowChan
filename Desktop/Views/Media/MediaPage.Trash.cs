@@ -17,15 +17,19 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
+    internal const string DeleteMediaMenuId = "media.trash.delete-permanently";
     private readonly Button _openTrash = new() { Name = "OpenMediaTrash", IsVisible = false };
     private readonly Button _selTrash = new() { Name = "MediaSelectionTrash", IsVisible = false };
     private Func<Task>? _showTrash;
     private Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task>? _moveTrash;
+    private Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? _deleteMedia;
 
-    internal void AttachMediaTrash(Func<Task> open, Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task> move)
+    internal void AttachMediaTrash(Func<Task> open, Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task> move,
+        Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? delete)
     {
         _showTrash = open;
         _moveTrash = move;
+        _deleteMedia = delete;
         LocalizeMediaTrash();
         _openTrash.Click += (_, _) =>
         {
@@ -80,8 +84,13 @@ public sealed partial class MediaPage
         if (_moveTrash is not { } move) return;
         MediaLibraryEntry[] entries = selection?.Select(tile => tile.Entry).ToArray() ?? [entry];
         if (!entries.All(LegacyTrashSelection.CanOffer)) return;
+        bool Available() => _available && !IndexActionsBlocked && !_selectionBusy;
         items.Add(MediaMenuBuilder.ContextItem(session, CommandCatalog.MoveMediaToTrash, Texts.T("existingMediaTrash.action"),
             () => RunOwnedMediaMenuActionAsync(session, token => move(entries, () => session.IsCurrent, token)),
-            () => _available && !IndexActionsBlocked && !_selectionBusy, run, MediaMenuReasons.Unavailable, "trash-2"));
+            Available, run, MediaMenuReasons.Unavailable, "trash-2"));
+        if (entries.Length == 1 && _deleteMedia is { } delete)
+            items.Add(MediaMenuBuilder.ContextItem(session, DeleteMediaMenuId, Texts.T("mediaTrash.deleteAction"),
+                () => RunOwnedMediaMenuActionAsync(session, token => delete(entries[0], () => session.IsCurrent, token)),
+                Available, run, MediaMenuReasons.Unavailable, "trash-2"));
     }
 }

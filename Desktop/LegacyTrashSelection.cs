@@ -54,6 +54,9 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
             { return physical[path] = null; }
         }
         var actualDirectory = Locate(directory) ?? throw Unavailable();
+        // The registered spelling must reach the same directory without a symlink or junction.
+        // The native service pins those coordinates again when it opens or moves the original.
+        if (!Same(directory, actualDirectory.Path)) throw Unavailable();
         bool SameDirectory(string path) => Same(path, directory) || Locate(path) is { } location
             && actualDirectory.Identity.SameDirectory(location.Identity);
 
@@ -110,8 +113,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
         bool AtName(string? path, string name) => path != null && System.IO.Path.GetDirectoryName(path) is { } parent
             && string.Equals(System.IO.Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase) && SameDirectory(parent);
         bool SameFileLocation(string? path) => AtName(path, System.IO.Path.GetFileName(pathOnDisk));
-        // Only this one parent is proposed as the staging root, explicitly shown in the confirmation. It is
-        // attested by the native backend together with the original directory and the actual file on that volume.
+        // The native backend attests this staging root together with the original directory and file.
         string? root = System.IO.Path.GetDirectoryName(directory);
         if (root == null || System.IO.Path.GetDirectoryName(root) == null
             || registry.ExternalRoots.Concat(registry.ProfileRoots).Append(profile)

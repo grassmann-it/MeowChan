@@ -235,6 +235,7 @@ public partial class MainWindow
             _isClosing = true;
             StopPluginRecoveryNotices();
             StopMediaTrashRetention();
+            CancelMediaTrashOperation();
             StopArchiveIndex();
             _shutdownRunning = true;
             ClearInspectorThreadInfo();

@@ -1141,6 +1141,21 @@ public sealed partial class MediaPage
         return Task.WhenAll(slot, _panelVideoController.ReleaseAllAsync());
     }
 
+    internal Task ReleasePanelVideosForTrashAsync()
+    {
+        CancelPanelLoad();
+        Task activation = _panelVideo?.ActivationTask ?? Task.CompletedTask;
+        return Task.WhenAll(ReleasePanelVideos(), activation, PanelTask);
+    }
+
+    internal Func<Task>? CapturePanelVideoResumeAfterTrash()
+    {
+        if (_panelVideo?.Player?.IsPlaybackRequested != true || _panelRow is not { } row) return null;
+        return () => CanRunPanel && !_panelObscured && ReferenceEquals(row, _panelRow)
+            ? _panelVideo?.PlayAsync() ?? Task.CompletedTask
+            : Task.CompletedTask;
+    }
+
     /// <summary>Application shutdown: seals the panel against new starts, joins any in-flight activation and waits for every release.</summary>
     internal Task ReleasePanelVideosForShutdown()
     {

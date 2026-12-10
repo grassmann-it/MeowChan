@@ -31,7 +31,8 @@ internal sealed partial class DesktopSessionHost
             return new LegacyTrashPreview(this, occurrence, selection, snapshot);
         }, token);
 
-    internal Task<LegacyTrashEntry> ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default, FavoriteAssetKey? pending = null)
+    internal Task<LegacyTrashEntry> ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default,
+        FavoriteAssetKey? pending = null, Func<bool>? stillAllowed = null)
     {
         if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared
             || approved.Snapshot.Evidence.Length != approved.Occurrence.Length
@@ -42,6 +43,7 @@ internal sealed partial class DesktopSessionHost
             EnsureReady();
             LegacyTrashEntry parked = LegacyTrash.Park(approved.Snapshot, approved.Selection.OwnerRevision, approved.Selection.References, () =>
             {
+                if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
                 if (pending != null && (MediaRejectStore.KeyOf(approved.Occurrence) != pending
                     || !new MediaRejectStore(_profileLease).Read().Contains(pending)))
                     throw LegacyTrashSelection.Unavailable();
@@ -67,7 +69,42 @@ internal sealed partial class DesktopSessionHost
     }
 
     internal Task<IReadOnlyList<LegacyTrashEntry>> ReadLegacyTrashAsync(CancellationToken token = default)
-        => Task.Run(() => { EnsureReady(); return LegacyTrash.Read(); }, token);
+        => Task.Run(() => { EnsureReady(); token.ThrowIfCancellationRequested(); return LegacyTrash.Read(); }, token);
+
+    internal Task<LegacyTrashPhase?> ReadVisibleLegacyTrashPhaseAsync(LegacyTrashEntry expected) =>
+        Task.Run(() => _profileLease.RunExclusive<LegacyTrashPhase?>(() =>
+        {
+            EnsureReady();
+            var current = LegacyTrash.FindByOriginalPath(expected.OriginalPath);
+            if (current == null || !MatchesLegacyTrashRow(expected with { Phase = current.Phase }, current)
+                || !LegacyTrashSelection.IsAllowedByContentBoundary(current, ReadLocalMediaBoundary())) return null;
+            return current.Phase != LegacyTrashPhase.Parked || LegacyTrash.IsParkedPayloadPresent(current) ? current.Phase : null;
+        }));
+
+    internal Task<IReadOnlyList<LegacyTrashEntry>> VerifyParkedTrashForPurgeAsync(
+        IReadOnlyList<LegacyTrashEntry> approved, CancellationToken token) =>
+        Task.Run(() => _profileLease.RunExclusive<IReadOnlyList<LegacyTrashEntry>>(() =>
+        {
+            EnsureReady();
+            var current = LegacyTrash.Read().ToDictionary(row => row.Id);
+            var boundary = ReadLocalMediaBoundary();
+            var verified = new List<LegacyTrashEntry>();
+            foreach (var entry in approved)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!current.TryGetValue(entry.Id, out var row) || !MatchesLegacyTrashRow(entry, row)
+                    || !LegacyTrashSelection.IsAllowedByContentBoundary(row, boundary)) continue;
+                try
+                {
+                    if (LegacyTrash.IsParkedPayloadPresent(row)) verified.Add(entry);
+                }
+                catch (Exception error) when (IsMediaTrashError(error) && approved.Count > 1)
+                {
+                    // This row cannot contribute to the approved count or size.
+                }
+            }
+            return verified;
+        }), token);
 
     internal Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)> FilterVisibleLegacyTrashAsync(
         IReadOnlyList<LegacyTrashEntry> entries, CancellationToken token = default)
@@ -135,9 +172,13 @@ internal sealed partial class DesktopSessionHost
                 ForgetMigratedTrashKey(current, admission, token);
             }, admission, token), token));
 
-    internal Task PurgeLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default)
+    internal Task PurgeLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default, Func<bool>? stillAllowed = null)
         => RunInteractiveWithAdmissionAsync(nameof(PurgeLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
-            LegacyTrash.Purge(approved.Id, current => AuthorizeLegacyTrashEntry(approved, current, token), admission, token), token), captureAfter: false);
+            LegacyTrash.Purge(approved.Id, current =>
+            {
+                if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
+                AuthorizeLegacyTrashEntry(approved, current, token);
+            }, admission, token), token), captureAfter: false);
 
     internal Task<LegacyTrashReturnPreview> PrepareLegacyTrashReturnAsync(LegacyTrashEntry approved, string newName,
         CancellationToken token = default) => Task.Run(() =>
@@ -205,7 +246,8 @@ internal sealed partial class DesktopSessionHost
         approved.Id == current.Id && approved.Snapshot == current.Snapshot && approved.StageIdentity == current.StageIdentity
         && approved.RecoveryRevision == current.RecoveryRevision && approved.Phase == current.Phase && approved.RecoveryReason == current.RecoveryReason && approved.Displaced == current.Displaced
         && approved.OwnerRevision == current.OwnerRevision && approved.DeletedAt == current.DeletedAt
-        && approved.DisplacedLocation == current.DisplacedLocation && approved.ReturnIntent == current.ReturnIntent
+        && approved.DisplacedLocation == current.DisplacedLocation && approved.DisplacedFrom == current.DisplacedFrom
+        && approved.ReturnIntent == current.ReturnIntent
         && (approved.PreviousDisplacements ?? []).SequenceEqual(current.PreviousDisplacements ?? [])
         && approved.References.SequenceEqual(current.References);
 
