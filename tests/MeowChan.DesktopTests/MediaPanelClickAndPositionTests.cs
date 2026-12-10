@@ -266,6 +266,17 @@ public sealed class MediaPanelClickAndPositionTests
                 new Point(activatorCenter.X + slot.Activator.Bounds.Width / 3, activatorCenter.Y));
             await BooruTestSupport.WaitAsync(() => opened.Count > 0, "double-click on Media panel video to open gallery");
             Assert.Equal(rows[videoIndex].Entry.AssetId, Assert.Single(opened).AssetId);
+            Assert.Equal(2, videoStarts); // Only the first click of the pair starts inline playback.
+
+            commands.Clear();
+            ContextGestures.MiddleClick(picture);
+            await BooruTestSupport.WaitAsync(() => commands.Count > 0, "middle-click on Media panel video to open externally");
+            external = Assert.Single(commands);
+            Assert.Equal("media.open-external", external.Id);
+            Assert.Equal(rows[videoIndex].Entry.AssetId, external.Entry.AssetId);
+            Assert.True(external.Current);
+            Assert.Equal(rows[videoIndex].Entry.AssetId, Assert.Single(opened).AssetId);
+            Assert.Equal(2, videoStarts);
 
             // Moving back to an image clears SingleClickActs again.
             page.Grid.SelectedIndex = imageIndex;
