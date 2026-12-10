@@ -66,6 +66,13 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 ## New in 1.2.0
 
+**The biggest MeowChan update so far**, with nearly 4,000 commits since 1.1.3:
+
+- 🖼️ **Media sidebar with a stage.** Grid, big photo and video player right beside your downloads.
+- 🐱 **9 Booru sources instead of 1.** Danbooru is joined by AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and Gelbooru.com.
+- ⚡ **Loading no longer blocks you.** Every main page is there from the first frame while your profile loads in the background.
+- 🔋 **About 90% less background CPU** than our early 1.2.0 builds, measured on Linux.
+
 ### Your media, up front
 
 - **Mini reader in Downloads.** Select a thread and read it on the spot. Expand saved photos, open replies under the post they answer and jump to the full Reader when you want more room. [Downloads and mini reader](docs/releases/v1.2.0.md#downloads-and-mini-reader)
@@ -77,7 +84,7 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 ### Faster and calmer
 
 - **Start working from the first frame.** All main pages are available as soon as the main window appears. On a warm start, Downloads shows your saved list until the live rows arrive.
-- **Less work in the background.** MeowChan skips rereading files it has already verified and paces background checks with a read budget. During 1.2.0 development on Linux, this and other changes cut background CPU use by about 90% compared with an earlier internal 1.2.0 build. We have not measured it against 1.1.3. [Performance measurements](docs/releases/v1.2.0.md#performance)
+- **Easier on CPU and disk.** MeowChan now keeps its archive index and file checks across restarts, starts watches staggered instead of all at once and caps background reads (64 MiB/min by default). The 90% compares the finished work with an early internal 1.2.0 build on Linux; we have not measured 1.1.3. [Performance measurements](docs/releases/v1.2.0.md#performance)
 
 ### And more
 
