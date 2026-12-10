@@ -178,7 +178,8 @@ internal static class TileHoverPreviewNativeChecks
         {
             if (!native.OwnerHasInputFocus() || shell.SelectedPage != MainWindow.WorkspacePage.Media) return false;
             page = shell.MediaPageForTests;
-            if (page?.Snapshot is not { Complete: true, Entries.Count: 3 }) return false;
+            // The archive fixture also contains a missing attachment, indexed but not shown as a tile.
+            if (page?.Snapshot is not { Complete: true, Entries.Count: 4 } || page.Grid.ItemCount != 3) return false;
             picture = page.Grid.GetRealizedContainers().OfType<ListBoxItem>()
                 .Where(item => item.IsEffectivelyVisible && item.DataContext is MediaLibraryTileRow)
                 .SelectMany(item => item.GetVisualDescendants().OfType<MediaLibraryTileView>())

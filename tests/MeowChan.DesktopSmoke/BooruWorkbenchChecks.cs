@@ -291,11 +291,14 @@ internal static partial class BooruWorkbenchChecks
             Capture(owner, shots, "search-tag-chips-light");
             input.Text = "cat blue_eyes";
             await Program.WaitUntilAsync(() => page.Model.Search.View.Input == "cat blue_eyes", () => "field not restored");
+            Border otherResult = FindById<Border>(page, "BooruResult:102");
+            otherResult.BringIntoView();
+            await SettleAsync(owner);
             h.Links.OnOpen = _ => throw new InvalidOperationException("no browser");
-            Click(Find<Button>(page, BooruWorkbenchView.OpenPostPrefix + "102"));
+            await InvokeResultMenuAsync(otherResult, BooruWorkbenchView.MenuOpenPost, Key.Apps, KeyModifiers.None);
             await Program.WaitUntilAsync(() => Text(page).Contains("could not be opened in your browser"), () => "open failure not shown");
             h.Links.OnOpen = null;
-            Click(Find<Button>(page, BooruWorkbenchView.OpenPostPrefix + "102"));
+            await InvokeResultMenuAsync(otherResult, BooruWorkbenchView.MenuOpenPost, Key.Apps, KeyModifiers.None);
             await Program.WaitUntilAsync(() => !Text(page).Contains("could not be opened in your browser") && h.Links.Opened.Count == 4,
                 () => "open failure note not cleared");
             // The real clipboard path (no injected copier): the shell's own top-level clipboard receives exactly the canonical link.
