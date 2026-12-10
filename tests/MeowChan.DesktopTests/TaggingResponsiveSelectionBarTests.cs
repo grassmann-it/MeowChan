@@ -468,10 +468,10 @@ public sealed class TaggingResponsiveSelectionBarTests
         StackPanel actions = Assert.IsType<StackPanel>(selectionRow.Children[0]);
         StackPanel selectionEnd = Assert.IsType<StackPanel>(selectionRow.Children[1]);
 
-        // 800: Start + Progress stay together on one row; Group + Filter sit together below them.
+        // 800: Start + Progress stay together on one row; Group + Filter sit together below them while the sidebar docks at the bottom.
         BooruReviewTestPlatform.Resize(window, 800);
         Settle(window);
-        Assert.False(page.IsPanelShown);
+        Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
         AssertQueueActions();
         Rect start800 = BoundsIn(page.StartButton, page.Header);
         Rect progress800 = BoundsIn(page.ProgressText, page.Header);
@@ -527,10 +527,10 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.Equal(withSidebar, page.Header.Bounds.Width, precision: 1);
         AssertQueueActions();
 
-        // Return 1920 -> 800: reproduces the exact initial 800 arrangement.
+        // Return 1920 -> 800: reproduces the exact initial 800 arrangement with the sidebar docked at the bottom.
         BooruReviewTestPlatform.Resize(window, 800);
         Settle(window);
-        Assert.False(page.IsPanelShown);
+        Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
         AssertQueueActions();
         Rect startReturn = BoundsIn(page.StartButton, page.Header);
         Rect groupReturn = BoundsIn(page.GroupBox, page.Header);

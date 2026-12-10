@@ -692,16 +692,43 @@ public sealed class TaggingPagePanelTests
     public void ToggleAndCloseSupportKeyboardInputAndNarrowingKeepsTheChoice() => WithPage(false, async fixture =>
     {
         Control header = fixture.Find<Control>(fixture.Window, "TaggingHeader");
-        BooruReviewTestPlatform.Resize(fixture.Window, 900);
         ToggleButton toggle = fixture.Find<ToggleButton>(fixture.Window, ToggleId);
-        Assert.False(fixture.Panel.IsEffectivelyVisible);
-        Assert.False(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
+        // Narrowing at full height docks the sidebar at the bottom with a horizontal grip instead of hiding it.
+        BooruReviewTestPlatform.Resize(fixture.Window, 900);
+        Assert.True(fixture.Panel.IsEffectivelyVisible);
+        Assert.True(fixture.Page.IsPanelAtBottom);
+        Assert.True(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
         Assert.True(toggle.IsEffectivelyEnabled);
         Assert.True(toggle.IsChecked);
+
+        // Shortening a narrow window collapses the bottom dock and keeps the toggle enabled with a height hint.
+        fixture.Window.PlatformImpl!.Resize(new Size(900, 420), WindowResizeReason.User);
+        fixture.Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        fixture.Window.UpdateLayout();
+        Assert.False(fixture.Panel.IsEffectivelyVisible);
+        Assert.False(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
+        Assert.True(fixture.Page.IsPanelCollapsedByHeight);
+        Assert.True(toggle.IsEffectivelyEnabled);
+        Assert.True(toggle.IsChecked);
+        Assert.Contains(Texts.T("media.layout.panel.collapsedHeight",
+                Math.Ceiling(AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false))),
+            Assert.IsType<string>(ToolTip.GetTip(toggle)));
+
+        // Explicit Right placement at narrow width reports the configured side-width threshold.
+        fixture.Window.PlatformImpl!.Resize(new Size(900, 900), WindowResizeReason.User);
+        fixture.Page.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
+        fixture.Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        fixture.Window.UpdateLayout();
+        Assert.False(fixture.Panel.IsEffectivelyVisible);
+        Assert.False(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
         Assert.Contains(Texts.T("media.layout.panel.collapsed", fixture.Session.Config.MediaPanelMinimumPageWidth),
             Assert.IsType<string>(ToolTip.GetTip(toggle)));
+        fixture.Page.ApplyPanelPlacement(MediaSidebarPlacement.Auto, save: false);
+
         BooruReviewTestPlatform.Resize(fixture.Window, 1400);
-        await fixture.WaitAsync(() => fixture.Panel.IsEffectivelyVisible, "sidebar after widening");
+        await fixture.WaitAsync(() => fixture.Panel.IsEffectivelyVisible && !fixture.Page.IsPanelAtBottom, "sidebar after widening");
         double openWidth = header.Bounds.Width;
         Assert.True(toggle.IsTabStop && toggle.Focus(NavigationMethod.Tab));
         fixture.Key(PhysicalKey.Space);

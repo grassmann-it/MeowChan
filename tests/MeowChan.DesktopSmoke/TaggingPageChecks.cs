@@ -519,8 +519,9 @@ internal static class TaggingPageChecks
                 Require(Math.Abs(alignment.Y - tagging.PanelToggle.Bounds.Height / 2) <= .5, "The sidebar and toolbar controls do not align.");
             }
             await ResizeAsync(window, 950);
-            CheckHeaderGeometry(tagging, 2, "950 DIP, panel automatically collapsed");
-            Require(!tagging.IsPanelShown && bar.Bounds.Width >= 119, "950 DIP lost space for the progress track.");
+            CheckHeaderGeometry(tagging, 2, "950 DIP, panel docked at bottom");
+            Require(tagging.IsPanelShown && tagging.IsPanelAtBottom && bar.Bounds.Width >= 119,
+                "950 DIP did not dock the panel at the bottom or lost space for the progress track.");
             tagging.RestorePanelEnabled(false);
             tagging.Stamp = originalStamp;
             await ResizeAsync(window, 1280);
@@ -1270,9 +1271,9 @@ internal static class TaggingPageChecks
                     Program.CaptureWindow(window, "grid-1400-en.png", folder);
                     tagging.SetViewMode(TaggingViewMode.List, save: false);
                     await ResizeAsync(window, 900);
-                    Require(!panel.IsEffectivelyVisible && session.Config.TaggingPagePanel && toggle.IsEffectivelyEnabled,
-                        "The narrow page did not fold the panel while keeping the saved choice.");
-                    Program.CaptureWindow(window, "list-900-collapsed.png", folder);
+                    Require(panel.IsEffectivelyVisible && tagging.IsPanelAtBottom && session.Config.TaggingPagePanel && toggle.IsEffectivelyEnabled,
+                        "The narrow page did not dock the panel at the bottom while keeping the saved choice.");
+                    Program.CaptureWindow(window, "list-900-bottom-dock.png", folder);
                     await ResizeAsync(window, 1400);
 
                     media.ApplyLayout(media.PageLayout with { PanelSide = MediaPanelSide.Left }, save: false);

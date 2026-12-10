@@ -890,6 +890,7 @@ public sealed class TaggingPageShellTests
     [InlineData(Config.MediaPanelMinimumPageWidthDefault, Config.MediaPanelMinimumPageWidthDefault)]
     public void SidebarShortcutsWorkWhileTheTaggingSidebarIsClosed(int minimumPageWidth, int effectiveMinimumWidth) => WithTaggingPage(false, async (window, session, _) =>
     {
+        TaggingPage tagging = Assert.IsType<TaggingPage>(window.TaggingPage);
         ToggleButton toggle = Find<ToggleButton>(window, "TaggingPanelToggle");
         Assert.False(toggle.IsChecked);
 
@@ -898,10 +899,20 @@ public sealed class TaggingPageShellTests
         await WaitAsync(window, () => session.Config.MediaSidebarAutoHide != autoHide, "autohide choice from Shift+A");
         Assert.False(toggle.IsChecked);
 
+        // Under Auto placement on a narrow, tall window, Shift+I opens the sidebar at the bottom with facts visible.
         BooruReviewTestPlatform.Resize(window, 850);
         Press(window, PhysicalKey.I, RawInputModifiers.Shift);
         await WaitAsync(window, () => session.Config.TaggingPagePanel && session.Config.SidebarFactsVisible, "sidebar and facts choice from Shift+I");
-        Assert.Equal(Texts.T("media.layout.panel.collapsed", effectiveMinimumWidth), Find<TextBlock>(window, "TaggingStatus").Text);
+        Assert.True(tagging.IsPanelShown && tagging.IsPanelAtBottom);
+        Assert.True(Find<Control>(window, "ReaderMediaSidebarFacts").IsEffectivelyVisible);
+
+        // Under explicit Right placement, narrowing still reports the effective side minimum width.
+        tagging.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
+        tagging.RestorePanelEnabled(false);
+        await WaitAsync(window, () => !tagging.IsPanelShown, "closed tagging sidebar");
+        Press(window, PhysicalKey.I, RawInputModifiers.Shift);
+        await WaitAsync(window, () => Find<TextBlock>(window, "TaggingStatus").Text == Texts.T("media.layout.panel.collapsed", effectiveMinimumWidth),
+            "narrow side-placement status hint");
         Assert.False(Find<Control>(window, "TaggingPanel").IsEffectivelyVisible);
 
         BooruReviewTestPlatform.Resize(window, 1440);

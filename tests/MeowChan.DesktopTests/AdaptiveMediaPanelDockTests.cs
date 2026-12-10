@@ -11,10 +11,15 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -143,6 +148,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.Equal(280, defaults.MediaPanelDockHeight);
         Assert.Equal(MediaSidebarPlacement.Auto, defaults.ReaderMediaSidebarPlacement);
         Assert.Equal(280, defaults.ReaderMediaSidebarDockHeight);
+        Assert.Equal(MediaSidebarPlacement.Auto, defaults.TaggingPanelPlacement);
+        Assert.Equal(280, defaults.TaggingPanelDockHeight);
+        Assert.Equal(MediaSidebarPlacement.Auto, defaults.BooruMediaSidebarPlacement);
+        Assert.Equal(280, defaults.BooruMediaSidebarDockHeight);
 
         MediaPageLayout sharedLayout = MediaPageLayout.Standard with { PanelWidth = 412 };
         Config source = new()
@@ -152,7 +161,11 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             MediaPanelDockHeight = 340,
             ReaderMediaSidebarWidth = 520,
             ReaderMediaSidebarPlacement = MediaSidebarPlacement.Right,
-            ReaderMediaSidebarDockHeight = 220
+            ReaderMediaSidebarDockHeight = 220,
+            TaggingPanelPlacement = MediaSidebarPlacement.Bottom,
+            TaggingPanelDockHeight = 312,
+            BooruMediaSidebarPlacement = MediaSidebarPlacement.Right,
+            BooruMediaSidebarDockHeight = 264
         };
         source.Validate();
 
@@ -173,6 +186,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(520, candidate.ReaderMediaSidebarWidth);
             Assert.Equal(MediaSidebarPlacement.Right, candidate.ReaderMediaSidebarPlacement);
             Assert.Equal(220, candidate.ReaderMediaSidebarDockHeight);
+            Assert.Equal(MediaSidebarPlacement.Bottom, candidate.TaggingPanelPlacement);
+            Assert.Equal(312, candidate.TaggingPanelDockHeight);
+            Assert.Equal(MediaSidebarPlacement.Right, candidate.BooruMediaSidebarPlacement);
+            Assert.Equal(264, candidate.BooruMediaSidebarDockHeight);
         }
 
         // Direct view preferences survive a SettingsEditor draft copy untouched.
@@ -182,6 +199,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.Equal(340, copied.MediaPanelDockHeight);
         Assert.Equal(MediaSidebarPlacement.Right, copied.ReaderMediaSidebarPlacement);
         Assert.Equal(220, copied.ReaderMediaSidebarDockHeight);
+        Assert.Equal(MediaSidebarPlacement.Bottom, copied.TaggingPanelPlacement);
+        Assert.Equal(312, copied.TaggingPanelDockHeight);
+        Assert.Equal(MediaSidebarPlacement.Right, copied.BooruMediaSidebarPlacement);
+        Assert.Equal(264, copied.BooruMediaSidebarDockHeight);
 
         // Strict import rejects out-of-range heights and unknown placement names.
         Assert.Equal(SettingsImportError.OutOfRange,
@@ -189,7 +210,15 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.Equal(SettingsImportError.OutOfRange,
             SettingsTransfer.TryImport("""{"SchemaVersion":1,"ReaderMediaSidebarDockHeight":1201}""").Error);
         Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"TaggingPanelDockHeight":159}""").Error);
+        Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruMediaSidebarDockHeight":1201}""").Error);
+        Assert.Equal(SettingsImportError.OutOfRange,
             SettingsTransfer.TryImport("""{"SchemaVersion":1,"MediaPanelPlacement":"Floating"}""").Error);
+        Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"TaggingPanelPlacement":"Floating"}""").Error);
+        Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruMediaSidebarPlacement":"Floating"}""").Error);
     }
 
     [Fact]
@@ -535,6 +564,348 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 window.Close();
                 largeField.SetValue(page, false);
                 page.EndLifetime();
+            }
+        });
+
+    // ---- 5. Tagging matrix (640/950/1280/1920 × 480/900), live video, focus, gear menu, Esc/✕, persistence ----
+
+    [Fact]
+    public void TaggingPageDocksAcrossMatrixPreservesLiveVideoFocusAndPersistsBottomHeightSeparately() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            new Config
+            {
+                AutomaticUpdateChecks = false,
+                SaveUrlsOnExit = false,
+                DownloadPath = Path.Combine(profile.Path, "media"),
+                MediaPanelMinimumPageWidth = Config.MediaPanelMinimumPageWidthDefault
+            }.SaveConfig(profile.Path);
+
+            DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
+            TaggingPage? page = null;
+            Window window = new() { Width = 1920, Height = 900, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                await host.StartAsync();
+                TagQueueItem[] items = Enumerable.Range(1, 5).Select(index => TaggingLayoutRhythmTests.Item() with
+                {
+                    AssetId = "tag-asset-" + index,
+                    MediaId = "tag-media-" + index,
+                    Name = $"clip-{index}.mp4"
+                }).ToArray();
+                await host.EnqueueTagQueueAsync(items);
+
+                int sharedWidth = 372;
+                List<int> savedWidths = [];
+                List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
+                List<bool> savedEnabled = [];
+                page = new TaggingPage(host)
+                {
+                    TagServices = host.SelectionTagServices(),
+                    OpenGallery = (_, _) => Task.CompletedTask,
+                    ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = sharedWidth, PanelSide = MediaPanelSide.Right },
+                    SavePanelWidth = width => { sharedWidth = width; savedWidths.Add(width); },
+                    SavePanelDock = (placement, height) => savedDock.Add((placement, height)),
+                    SavePanelEnabled = enabled => savedEnabled.Add(enabled)
+                };
+                page.RestorePanelEnabled(true);
+                window.Content = page;
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await page.ActivateAsync();
+                page.Filter = TaggingQueueFilter.All;
+                page.ShownList.SelectedIndex = 0;
+                Settle(window, 1920, 900);
+
+                Assert.True(page.IsPanelShown);
+                Assert.False(page.IsPanelAtBottom);
+                ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+                Assert.Empty(page.GetLogicalDescendants().OfType<BottomDockHost>());
+
+                ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
+                await page.PanelVideoController.ConfigureAsync(
+                    new ReaderInlineVideoOptions(true, false, 2, 256) { SidebarAutoplay = false });
+                RecordingVideoPlayer livePlayer = new();
+                Assert.True(await page.PanelVideoController.PlayAsync(slot, () => livePlayer));
+                int detachCount = 0;
+                Border probe = new() { Width = 4, Height = 4 };
+                probe.DetachedFromVisualTree += (_, _) => detachCount++;
+                panel.FrameArea.Children.Add(probe);
+
+                panel.Describe("No. 1", "clip-1.mp4", "1920×1080", canOpen: true);
+                Assert.True(panel.Open.Focus(NavigationMethod.Tab));
+                Assert.True(panel.IsKeyboardFocusWithin);
+
+                // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; same panel, live video, focus & selection survive.
+                foreach ((int width, bool expectBottom) in new[] { (1920, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
+                {
+                    Settle(window, width, 900);
+                    Assert.Same(panel, page.PanelForTests);
+                    Assert.True(page.IsPanelShown, $"Tagging shown at {width}x900");
+                    Assert.Equal(expectBottom, page.IsPanelAtBottom);
+                    Assert.Equal(expectBottom, panel.IsBottomDock);
+                    Assert.Empty(page.GetLogicalDescendants().OfType<BottomDockHost>());
+                    Assert.Equal(0, detachCount);
+                    Assert.Equal(1, page.PanelVideoController.Created);
+                    Assert.Equal(1, page.PanelVideoController.LiveCount);
+                    Assert.Equal(1, page.PanelVideoController.PlayingCount);
+                    Assert.Equal(0, livePlayer.PauseCalls);
+                    Assert.Equal(0, livePlayer.DisposeCalls);
+                    Assert.Equal(0, page.ShownList.SelectedIndex);
+                    Assert.True(panel.IsKeyboardFocusWithin, $"Tagging sidebar focus survived at {width}x900");
+
+                    if (expectBottom)
+                    {
+                        panel.Describe("No. 1", "clip-1.mp4", "1920×1080", canOpen: true);
+                        Settle(window, width, 900);
+                        Assert.True(panel.UsesHorizontalContentLayout);
+                        Assert.True(panel.Details.IsVisible);
+                        double cardRight = panel.Card.TranslatePoint(new Point(panel.Card.Bounds.Width, 0), panel)!.Value.X;
+                        double detailsLeft = panel.Details.TranslatePoint(default, panel)!.Value.X;
+                        Assert.True(detailsLeft >= cardRight - 0.5, $"Preview left ({cardRight}) of details ({detailsLeft}) at {width}x900");
+                    }
+                }
+
+                // PanelResizeGrip resizes and resets TaggingPanelDockHeight separately from shared MediaLayout.PanelWidth.
+                PanelResizeGrip grip = page.PanelResizeGrip;
+                Assert.Equal(Orientation.Horizontal, grip.Orientation);
+                Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
+                Assert.Equal(Texts.T("media.sidebar.dock.resizeHint"), AutomationProperties.GetHelpText(grip));
+                Assert.True(grip.ResizeKey!(Key.Up));
+                Settle(window, 950, 900);
+                Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, page.PanelDockHeight);
+                Assert.Equal(page.PanelDockHeight, panel.Bounds.Height, 1);
+                Assert.Equal(372, sharedWidth);
+                Assert.Empty(savedWidths);
+                Assert.Contains(savedDock, item => item.Height == page.PanelDockHeight);
+
+                grip.ResetRequested!();
+                Settle(window, 950, 900);
+                Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault, page.PanelDockHeight);
+
+                // Escape on the grip returns focus to the queue without closing the bottom dock.
+                Assert.True(grip.Focus(NavigationMethod.Tab));
+                KeyEventArgs esc = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = grip };
+                grip.RaiseEvent(esc);
+                Assert.True(esc.Handled);
+                Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
+                Assert.True(page.ShownList.IsKeyboardFocusWithin);
+
+                // Returning to Side restores the side resize label cleanly.
+                Settle(window, 1280, 900);
+                Assert.False(page.IsPanelAtBottom);
+                Assert.Equal(Texts.T("media.panel.resize"), AutomationProperties.GetName(grip));
+                Assert.Null(AutomationProperties.GetHelpText(grip));
+
+                // Sidebar gear menu switches placement (Bottom / Auto) and persists TaggingPanelPlacement.
+                MenuFlyout settingsMenu = Assert.IsType<MenuFlyout>(panel.SettingsButton.Flyout);
+                MenuItem bottomRadio = Assert.Single(settingsMenu.Items.OfType<MenuItem>(), item => item.Name == "ReaderMediaSidebarPlacementBottom");
+                MenuItem autoRadio = Assert.Single(settingsMenu.Items.OfType<MenuItem>(), item => item.Name == "ReaderMediaSidebarPlacementAuto");
+                bottomRadio.Command!.Execute(null);
+                Settle(window, 1920, 900);
+                Assert.Equal(MediaSidebarPlacement.Bottom, page.PanelPlacement);
+                Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
+                autoRadio.Command!.Execute(null);
+                Settle(window, 1920, 900);
+                Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+                Assert.True(page.IsPanelShown && !page.IsPanelAtBottom);
+
+                // 480 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Hidden (height insufficient) and live video retires cleanly.
+                foreach ((int width, bool expectShown) in new[] { (1920, true), (1280, true), (950, false), (640, false) })
+                {
+                    Settle(window, width, 480);
+                    Assert.Equal(expectShown, page.IsPanelShown);
+                    Assert.False(page.IsPanelAtBottom);
+                    Assert.True(page.PanelToggle.IsVisible);
+                    Assert.Equal(!expectShown, page.IsPanelCollapsedByHeight);
+                }
+                Assert.Equal(1, livePlayer.DisposeCalls);
+
+                // Restoring height brings back bottom dock; ✕ closes and persists across all widths.
+                Settle(window, 950, 900);
+                Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
+                panel.Close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Settle(window, 950, 900);
+                Assert.Contains(false, savedEnabled);
+                foreach ((int w, int h) in new[] { (950, 900), (1920, 900), (640, 900) })
+                {
+                    Settle(window, w, h);
+                    Assert.False(page.IsPanelShown);
+                }
+            }
+            finally
+            {
+                window.Close();
+                page?.Dispose();
+                await host.DisposeAsync();
+            }
+        });
+
+    // ---- 6. Booru matrix (640/950/1280/1920 × 480/900), Info-Dock, Posts-Dock, Preview Privacy, resize, Esc/✕ ----
+
+    [Fact]
+    public void BooruMediaSidebarDocksAcrossMatrixKeepsInfoPostsDockAndPrivacyIntact() =>
+        BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
+        {
+            int sharedWidth = 372;
+            List<int> savedWidths = [];
+            List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
+            List<bool> savedOpen = [];
+            view.ReadMediaSidebarWidth = () => sharedWidth;
+            view.SaveMediaSidebarWidth = width => { sharedWidth = width; savedWidths.Add(width); };
+            view.SaveMediaSidebarDock = (placement, height) => savedDock.Add((placement, height));
+            view.SaveMediaSidebar = open => savedOpen.Add(open);
+
+            harness.Serve(pages: 1, perPage: 3);
+            view.SetResultView(BooruResultView.Grid, save: false);
+            BooruMediaSidebarTests.Search(model, view);
+            Settle(window, 1920, 900);
+
+            BooruMediaSidebar sidebar = BooruMediaSidebarTests.Sidebar(view);
+            Assert.True(view.IsMediaSidebarShown && !view.IsMediaSidebarAtBottom);
+            Assert.Empty(view.GetLogicalDescendants().OfType<BottomDockHost>());
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), border => border.Name == "BooruMediaOverlayShadow");
+
+            // Watch the preview frame directly so any reparenting/detachment across Side <-> Bottom is caught.
+            int previewDetachCount = 0;
+            sidebar.PreviewFrameForTests.DetachedFromVisualTree += (_, _) => previewDetachCount++;
+
+            // Enable Blur preview privacy and verify it stays intact across Side <-> Bottom umdocking.
+            BooruPreviewTreatment activeTreatment = BooruPreviewTreatment.Blur;
+            sidebar.Treatment = _ => activeTreatment;
+            sidebar.RefreshPreviewTreatment();
+            BooruPreviewPresentation presentation = Assert.Single(sidebar.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
+            Assert.False(presentation.IsPictureExposed);
+
+            // 900 DIP height: 1920, 1280, 950 -> Side (>= 728 DIP); 640 -> Bottom (horizontal preview + details).
+            foreach ((int width, bool expectBottom) in new[] { (1920, false), (1280, false), (950, false), (640, true), (1280, false), (640, true) })
+            {
+                Settle(window, width, 900);
+                Assert.True(view.IsMediaSidebarShown, $"Booru shown at {width}x900");
+                Assert.Equal(expectBottom, view.IsMediaSidebarAtBottom);
+                Assert.Equal(expectBottom, sidebar.IsBottomDock);
+                Assert.Equal(0, previewDetachCount);
+                Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
+                Assert.False(presentation.IsPictureExposed);
+                Assert.Empty(view.GetLogicalDescendants().OfType<BottomDockHost>());
+
+                if (expectBottom)
+                {
+                    Assert.True(sidebar.UsesHorizontalContentLayout);
+                    Rect previewRect = BooruMediaSidebarTests.In(sidebar.PreviewFrameForTests, sidebar);
+                    Rect detailsRect = BooruMediaSidebarTests.In(sidebar.DetailsColumnForTests, sidebar);
+                    Assert.True(previewRect.Width > 0 && detailsRect.Width > 0);
+                    Assert.True(detailsRect.Left >= previewRect.Right - 0.5,
+                        $"Booru preview ({previewRect}) should sit left of details ({detailsRect}) at {width}x900");
+                }
+            }
+
+            // Hide privacy treatment also stays intact at bottom and when switching back to Side.
+            activeTreatment = BooruPreviewTreatment.Hide;
+            sidebar.RefreshPreviewTreatment();
+            Assert.Equal(BooruPreviewTreatment.Hide, presentation.Treatment);
+            Assert.False(presentation.IsPictureExposed);
+            Settle(window, 1280, 900);
+            Assert.Equal(BooruPreviewTreatment.Hide, presentation.Treatment);
+            Assert.False(presentation.IsPictureExposed);
+            Settle(window, 640, 900);
+            Assert.Equal(BooruPreviewTreatment.Hide, presentation.Treatment);
+            Assert.False(presentation.IsPictureExposed);
+
+            // Info-Dock expands and collapses cleanly while docked at the bottom.
+            ScrollViewer facts = BooruMediaSidebarTests.ById<ScrollViewer>(sidebar, "BooruMediaFacts");
+            Assert.False(facts.IsEffectivelyVisible);
+            BooruMediaSidebarTests.ExpandInfo(sidebar, window);
+            Assert.True(facts.IsEffectivelyVisible);
+            Assert.True(facts.Bounds.Height > 0);
+            sidebar.ToggleFacts();
+            Settle(window, 640, 900);
+            Assert.False(facts.IsEffectivelyVisible);
+
+            // PanelResizeGrip resizes and resets BooruMediaSidebarDockHeight separately from shared MediaLayout.PanelWidth.
+            PanelResizeGrip grip = Assert.IsType<PanelResizeGrip>(view.MediaSidebarResizeGrip);
+            Assert.Equal(Orientation.Horizontal, grip.Orientation);
+            Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
+            Assert.Equal(Texts.T("media.sidebar.dock.resizeHint"), AutomationProperties.GetHelpText(grip));
+            Assert.True(grip.ResizeKey!(Key.Up));
+            Settle(window, 640, 900);
+            Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, view.MediaSidebarDockHeight);
+            Assert.Equal(372, sharedWidth);
+            Assert.Empty(savedWidths);
+            Assert.Contains(savedDock, item => item.Height == view.MediaSidebarDockHeight);
+
+            grip.ResetRequested!();
+            Settle(window, 640, 900);
+            Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault, view.MediaSidebarDockHeight);
+
+            // Gallery mode with Posts-Dock at 640x900: Details and Posts-Dock sit side-by-side without detaching and stay collapsible.
+            Assert.True(view.OpenGallery("101"));
+            Settle(window, 640, 900);
+            Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
+            Assert.False(sidebar.ShowPreview);
+            Assert.False(sidebar.UsesHorizontalContentLayout);
+            BooruGalleryHitsDock postsDock = Assert.Single(view.GetVisualDescendants().OfType<BooruGalleryHitsDock>(),
+                dock => dock.Name == "BooruGalleryHitsDock");
+            int postsDetachCount = 0;
+            postsDock.DetachedFromVisualTree += (_, _) => postsDetachCount++;
+            Assert.True(postsDock.IsEffectivelyVisible);
+            Rect sidebarInView = BooruMediaSidebarTests.In(sidebar, view);
+            Rect postsInView = BooruMediaSidebarTests.In(postsDock, view);
+            Assert.True(postsInView.Left >= sidebarInView.Right - 0.5,
+                $"Gallery Posts-Dock ({postsInView}) should sit beside Details ({sidebarInView}) at 640x900");
+
+            ToggleButton postsDisclosure = Assert.Single(postsDock.GetVisualDescendants().OfType<ToggleButton>(),
+                button => button.Name == "BooruGalleryHitsDisclosure");
+            Assert.True(postsDisclosure.IsEnabled && postsDisclosure.IsChecked == true);
+            ContextGestures.Click(postsDisclosure);
+            Settle(window, 640, 900);
+            Assert.True(postsDisclosure.IsEnabled && postsDisclosure.IsChecked == false);
+            Assert.True(BooruMediaSidebarTests.In(postsDock, view).Top >= BooruMediaSidebarTests.In(sidebar, view).Bottom - 1);
+            ContextGestures.Click(postsDisclosure);
+            Settle(window, 640, 900);
+            Assert.True(postsDisclosure.IsChecked == true);
+            Assert.True(BooruMediaSidebarTests.In(postsDock, view).Left >= BooruMediaSidebarTests.In(sidebar, view).Right - 0.5);
+
+            // Returning to Side restores vertical Gallery Posts-Dock with its own resize grip and zero detachment.
+            Settle(window, 1280, 900);
+            Assert.False(view.IsMediaSidebarAtBottom);
+            Assert.Equal(0, postsDetachCount);
+            Assert.Equal(Texts.T("media.panel.resize"), AutomationProperties.GetName(grip));
+            Assert.True(BooruMediaSidebarTests.ById<Control>(view, "BooruGalleryHitsGrip").IsEffectivelyVisible);
+
+            // Placement switch (Bottom / Auto) works and persists BooruMediaSidebarPlacement.
+            view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Bottom);
+            Settle(window, 1920, 900);
+            Assert.Equal(MediaSidebarPlacement.Bottom, view.MediaSidebarPlacement);
+            Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
+            view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Auto);
+            Settle(window, 1920, 900);
+            Assert.Equal(MediaSidebarPlacement.Auto, view.MediaSidebarPlacement);
+            Assert.True(view.IsMediaSidebarShown && !view.IsMediaSidebarAtBottom);
+
+            // 480 DIP height: 1920, 1280, 950 -> Side; 640 -> Hidden (height insufficient).
+            view.SetResultView(BooruResultView.Grid, save: false);
+            foreach ((int width, bool expectShown) in new[] { (1920, true), (1280, true), (950, true), (640, false) })
+            {
+                Settle(window, width, 480);
+                Assert.Equal(expectShown, view.IsMediaSidebarShown);
+                Assert.False(view.IsMediaSidebarAtBottom);
+                Assert.Equal(!expectShown, view.IsMediaSidebarCollapsedByHeight);
+            }
+
+            // Returning to 640x900 restores bottom dock; ✕ closes and persists BooruMediaSidebar = false across all widths.
+            Settle(window, 640, 900);
+            Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
+            sidebar.Close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Settle(window, 640, 900);
+            Assert.Contains(false, savedOpen);
+            foreach ((int w, int h) in new[] { (640, 900), (1280, 900), (1920, 900) })
+            {
+                Settle(window, w, h);
+                Assert.False(view.IsMediaSidebarShown);
             }
         });
 
