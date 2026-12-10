@@ -178,14 +178,16 @@ internal static partial class BooruWorkbenchChecks
             TextBlock details = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "101");
             string[] facts = details.Text!.Split(" · ", StringSplitOptions.None);
             string detailName = AutomationProperties.GetName(details) ?? string.Empty;
-            Require(details.IsEffectivelyVisible && facts.Contains("General (g)") && facts.Contains("1920×1080 png")
-                && facts.Contains("1.2 MiB") && facts.Contains("Score 12") && facts.Contains("Favs 3"),
+            DateTimeOffset created = new(2026, 11, 1, 8, 0, 0, TimeSpan.Zero);
+            Require(details.IsEffectivelyVisible && facts.Contains("General (g)") && facts.Contains("1920×1080 PNG")
+                && facts.Contains("1.2 MiB") && facts.Contains("Score 12") && facts.Contains("Favs 3")
+                && facts.Contains(TimestampText.List(created)),
                 "The visible facts are missing or incomplete: " + details.Text);
             Require(detailName.Contains("Source rating: General (g)", StringComparison.Ordinal)
                 && detailName.Contains("Source score: 12", StringComparison.Ordinal)
-                && detailName.Contains("1920×1080 png 1.2 MiB", StringComparison.Ordinal)
+                && detailName.Contains("1920×1080 PNG 1.2 MiB", StringComparison.Ordinal)
                 && detailName.Contains(Texts.T("booru.ui.post.field.favorites") + ": 3", StringComparison.Ordinal)
-                && detailName.Contains(Texts.T("booru.ui.post.field.created") + ": ", StringComparison.Ordinal)
+                && detailName.Contains(Texts.T("booru.ui.post.field.created") + ": " + TimestampText.Detail(created), StringComparison.Ordinal)
                 && Equals(detailName, ToolTip.GetTip(details)),
                 "The full post facts are missing from the accessible name or tooltip: " + detailName);
             Require(!text.Contains("https://danbooru.donmai.us/posts/101", StringComparison.Ordinal), "The post address is still shown as a text line.");

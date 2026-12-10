@@ -469,7 +469,7 @@ public partial class AboutWindow : Window
             return;
         try
         {
-            await ExternalLauncher.OpenAsync(uri);
+            await _openBrowser(uri);
             if (_closed) return;
             _actionError = null;
             LinkErrorText.Text = "";

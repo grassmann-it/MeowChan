@@ -146,7 +146,7 @@ public sealed class AboutReleaseNotesTests
             if (expected != null)
             {
                 Assert.False(fallback.IsVisible);
-                Assert.Equal(["Highlights", "New", "Improved", "Fixed", "Platforms"], navigation.Children.Cast<Button>().Select(button => button.Content as string));
+                AssertNavigation(["Highlights", "New", "Improved", "Fixed", "Platforms"]);
                 Assert.Equal(expected.Count, sections.Children.Count);
                 for (int i = 0; i < expected.Count; i++)
                 {
@@ -174,14 +174,28 @@ public sealed class AboutReleaseNotesTests
                 Assert.True(fallback.IsVisible);
                 Assert.Equal("No local notes are available for this version.", fallback.Text);
                 Assert.False(navigation.IsVisible);
+                Assert.Empty(navigation.Children);
             }
 
             Texts.SetLanguage("de");
             await BooruTestSupport.WaitAsync(() => Equals(tab.Header, "Neu in dieser Version"), "the German What's new tab title");
             if (expected != null)
-                Assert.Equal(["Neu", "Verbessert", "Behoben", "Plattformen"], navigation.Children.Cast<Button>().Select(button => button.Content as string));
+                AssertNavigation(["Das Wichtigste", "Neu", "Verbessert", "Behoben", "Plattformen"]);
             else
+            {
                 Assert.Equal("Für diese Version sind keine lokalen Versionshinweise verfügbar.", fallback.Text);
+                Assert.True(fallback.IsEffectivelyVisible);
+                Assert.False(navigation.IsEffectivelyVisible);
+                Assert.Empty(navigation.Children);
+            }
+
+            void AssertNavigation(string[] labels)
+            {
+                Assert.True(navigation.IsEffectivelyVisible);
+                Assert.Equal(labels, navigation.Children.Cast<Button>().Select(button => button.Content as string));
+                Assert.Equal(labels, sections.Children.Cast<StackPanel>()
+                    .Select(section => Assert.IsType<TextBlock>(section.Children[0]).Text));
+            }
         }
         finally
         {

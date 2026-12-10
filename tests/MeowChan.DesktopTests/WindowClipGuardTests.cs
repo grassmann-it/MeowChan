@@ -533,29 +533,47 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             Assert.False(scroll.AllowAutoHide);
             Assert.True(scroll.Viewport.Width < scroll.Bounds.Width);
             double width = grid.Bounds.Width;
-            double estimate = window.Height + scroll.Extent.Height - scroll.Viewport.Height;
-            // Footer and header layout can contribute more height after the first resize.
-            // Find the settled crossing before testing both sides of the scrollbar threshold.
-            double lower = estimate - 48, upper = estimate + 48;
-            Assert.True(OverflowsAt(lower), $"Booru still fits at {lower:0.##} DIP.");
-            Assert.False(OverflowsAt(upper), $"Booru still scrolls at {upper:0.##} DIP.");
+            double right = RightOfGrid();
+            ScrollBar vertical = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(),
+                bar => bar.Name == "PART_VerticalScrollBar");
+            double lower = window.ClientSize.Height;
+            Assert.True(OverflowsAt(lower));
+            double upper = lower;
+            // Header and footer may reflow as the host grows. Use the actual extent and viewport after each resize.
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                upper = Math.Ceiling(lower + Math.Max(32, scroll.Extent.Height - scroll.Viewport.Height));
+                if (!OverflowsAt(upper)) break;
+                lower = upper;
+            }
+            Assert.True(upper > lower,
+                $"Booru still scrolls at {upper:0.##} DIP (extent {scroll.Extent}, viewport {scroll.Viewport}).");
             while (upper - lower > 1)
             {
-                double midpoint = (upper + lower) / 2;
+                double midpoint = Math.Floor((upper + lower) / 2);
                 if (OverflowsAt(midpoint)) lower = midpoint;
                 else upper = midpoint;
             }
             Assert.True(OverflowsAt(lower - 4));
             Assert.False(OverflowsAt(upper + 4));
             Assert.True(OverflowsAt(lower - 4));
+            Assert.False(OverflowsAt(upper + 4));
+
+            double RightOfGrid() => grid.TranslatePoint(new Point(grid.Bounds.Width, 0), scroll)!.Value.X;
 
             bool OverflowsAt(double height)
             {
-                window.Height = height;
+                window.PlatformImpl!.Resize(window.ClientSize.WithHeight(height), WindowResizeReason.User);
                 Layout(window, $"booru gutter: height {height:0.##} DIP");
+                Assert.Equal(height, window.ClientSize.Height, precision: 1);
                 Assert.Equal(width, grid.Bounds.Width, precision: 1);
+                Assert.Equal(right, RightOfGrid(), precision: 1);
+                Assert.True(vertical.IsEffectivelyVisible && vertical.Bounds.Width > 0);
+                Assert.True(RightOfGrid() < scroll.Bounds.Width);
                 Assert.True(grid.IsMeasureValid && grid.IsArrangeValid);
-                return scroll.Extent.Height > scroll.Viewport.Height;
+                bool overflows = scroll.Extent.Height > scroll.Viewport.Height;
+                Assert.Equal(overflows, vertical.Maximum > vertical.Minimum);
+                return overflows;
             }
             Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
         }

@@ -124,7 +124,7 @@ internal static class ToolbarCustomizer
 
     /// <summary>The rows of the dialog for the actions of a bar in <paramref name="view"/>: only actions the person may place.</summary>
     internal static IReadOnlyList<ToolbarCustomizeRow> Rows(WorkView view, IEnumerable<(string Id, Control Control)> actions, ToolbarLayoutSet layouts,
-        bool labelOf = true, Func<Control, bool>? supportsLabel = null)
+        Func<Control, bool>? supportsLabel = null)
     {
         List<ToolbarCustomizeRow> rows = new();
         HashSet<string> seen = new(StringComparer.Ordinal);
@@ -134,15 +134,11 @@ internal static class ToolbarCustomizer
             bool defaultOnBar = WorkViewPolicy.Rank(entry.For(view)) >= WorkViewPolicy.Rank(Presence.Direct);
             bool onBar = WorkViewPolicy.Rank(ToolbarCustomization.Customize(layouts, id, entry.For(view))) >= WorkViewPolicy.Rank(Presence.Direct);
             ToolbarItemChoice? choice = layouts.ChoiceOf(id);
-            rows.Add(new ToolbarCustomizeRow(id, labelOf ? LabelOf(control, entry) : id, defaultOnBar, onBar, onBar && choice?.Pinned == true,
+            rows.Add(new ToolbarCustomizeRow(id, LabelOf(control, entry), defaultOnBar, onBar, onBar && choice?.Pinned == true,
                 ActionToolBar.GetGroup(control), supportsLabel?.Invoke(control) == true, choice?.Label ?? ToolbarItemLabel.Default));
         }
         return rows;
     }
-
-    /// <summary>The ids the dialog would list (no controls needed): movable actions of <paramref name="view"/>, once each, in the given order.</summary>
-    internal static IReadOnlyList<string> RowIds(WorkView view, IEnumerable<(string Id, Control Control)> actions, ToolbarLayoutSet layouts) =>
-        Rows(view, actions, layouts, labelOf: false).Select(row => row.Id).ToArray();
 
     internal static string LabelOf(Control control, WorkViewEntry entry)
     {
