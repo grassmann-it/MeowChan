@@ -39,7 +39,11 @@ public sealed class GalleryLocalPreviewPrivacyTests
             window.PlatformImpl!.Activated?.Invoke();
             GalleryEntry[] entries = Entries(3);
             await viewer.ShowAsync(entries[0], entries, 1, CancellationToken.None);
-            await BooruTestSupport.WaitAsync(() => strip.IsTileLoaded(0) && strip.IsTileLoaded(1), "filmstrip previews");
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return strip.IsTileLoaded(0) && strip.IsTileLoaded(1);
+            }, "filmstrip previews");
             Image main = Assert.Single(viewer.GetGalleryVisualDescendants().OfType<Image>(), image => image.Name == "GalleryImage");
             Assert.NotNull(main.Source);
             Control first = Assert.IsAssignableFrom<Control>(strip.TileControl(0));

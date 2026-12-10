@@ -355,6 +355,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 phase = 1;
                 await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
                 Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
 
                 Assert.Equal(SimilarPhotosViewState.Indexing, window.ViewState);
                 Assert.Equal(2, window.DisplayedRowCount);
@@ -447,16 +448,22 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             PhotoHashSearchResult result = new(PhotoHashSearchStatus.Indexing, 1,
                 [new(photo, 0, 1), new(video, 0, 1)], 2, 4, new(1, 2, 3));
             TaskCompletionSource<PhotoHashSearchResult> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource refreshStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
             bool allowVideo = true;
             bool refresh = false;
             int decodeCalls = 0;
             SimilarPhotosServices services = new(
-                SearchAsync: _ => refresh ? pending.Task : Task.FromResult(result),
+                SearchAsync: _ =>
+                {
+                    if (!refresh) return Task.FromResult(result);
+                    refreshStarted.TrySetResult();
+                    return pending.Task;
+                },
                 ReadContentGeneration: () => 1,
                 SubscribeContentChanged: null,
-                AllowsEntry: entry => entry.BooruPostId == null || allowVideo,
+                AllowsEntry: entry => entry.BooruPostId == null || Volatile.Read(ref allowVideo),
                 PreviewTreatment: null,
-                DecodeThumbnailAsync: (_, _, _) => { decodeCalls++; return Task.FromResult<Bitmap?>(null); },
+                DecodeThumbnailAsync: (_, _, _) => { Interlocked.Increment(ref decodeCalls); return Task.FromResult<Bitmap?>(null); },
                 ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
                 SourceName: "source.png");
             using SimilarPhotosWindow window = new(services);
@@ -465,32 +472,40 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
                 await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.UpdateLayout();
+                await window.ActiveThumbnailTasks.WaitAsync(BooruComponentDispatcher.Cancellation);
                 ProgressBar progress = ByName<ProgressBar>(window, "SimilarPhotosIndexProgress");
                 TextBlock status = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
                 Assert.Equal(2, window.DisplayedRowCount);
                 Assert.True(progress.IsVisible);
                 Assert.Equal(3d, progress.Value);
                 Assert.Contains(Texts.T("phash.status.videoCoverage", 1, 2, 3), status.Text!, StringComparison.Ordinal);
-                Assert.Equal(1, decodeCalls);
+                Assert.Equal(1, Volatile.Read(ref decodeCalls));
 
                 refresh = true;
                 Task search = window.StartSearch();
-                allowVideo = false;
+                await refreshStarted.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                // Revoke authorization while the search response is in flight, before publication, without ContentChanged.
+                Volatile.Write(ref allowVideo, false);
                 pending.SetResult(result);
                 await search.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.UpdateLayout();
+                await window.ActiveThumbnailTasks.WaitAsync(BooruComponentDispatcher.Cancellation);
 
                 Assert.Equal(SimilarPhotosViewState.Withdrawn, window.ViewState);
                 Assert.Null(window.ActiveContentGeneration);
                 Assert.Equal(0, window.DisplayedRowCount);
+                Assert.Equal(0, window.DecodedPreviewCount);
                 Assert.Equal(Texts.T("phash.status.withdrawn"), status.Text);
                 Assert.Empty(ByName<TextBlock>(window, "SimilarPhotosSummary").Text!);
                 Assert.False(progress.IsVisible);
                 Assert.Equal(0d, progress.Value);
                 Assert.Equal(1d, progress.Maximum);
-                Assert.Equal(1, decodeCalls);
+                Assert.Equal(1, Volatile.Read(ref decodeCalls));
             }
             finally
             {
+                pending.TrySetCanceled();
                 window.Close();
                 Dispatcher.UIThread.RunJobs();
             }
@@ -535,6 +550,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.Equal(theme, window.ActualThemeVariant);
 
                 ScrollViewer bodyScroll = ByName<ScrollViewer>(window, DialogFrame.BodyName);
+                Grid body = ByName<Grid>(window, "SimilarPhotosBody");
                 ListBox rows = ByName<ListBox>(window, "SimilarPhotosRows");
                 StackPanel emptyPanel = ByName<StackPanel>(window, "SimilarPhotosEmptyPanel");
                 TextBlock indexStatus = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
@@ -552,12 +568,13 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                         Assert.NotEqual(indexStatus.Text, emptyMessage.Text);
 
                     Assert.True(bodyScroll.Bounds.Height > 200);
+                    Assert.True(body.Bounds.Height > 200);
                     Assert.True(emptyPanel.Bounds.Width > 0 && emptyPanel.Bounds.Height > 0);
-                    Point bodyOrigin = bodyScroll.TranslatePoint(default, window)!.Value;
+                    Point bodyOrigin = body.TranslatePoint(default, window)!.Value;
                     Point emptyOrigin = emptyPanel.TranslatePoint(default, window)!.Value;
-                    double bodyCenterX = bodyOrigin.X + bodyScroll.Bounds.Width / 2;
+                    double bodyCenterX = bodyOrigin.X + body.Bounds.Width / 2;
                     double emptyCenterX = emptyOrigin.X + emptyPanel.Bounds.Width / 2;
-                    double bodyCenterY = bodyOrigin.Y + bodyScroll.Bounds.Height / 2;
+                    double bodyCenterY = bodyOrigin.Y + body.Bounds.Height / 2;
                     double emptyCenterY = emptyOrigin.Y + emptyPanel.Bounds.Height / 2;
                     Assert.InRange(Math.Abs(emptyCenterX - bodyCenterX), 0, 2);
                     Assert.InRange(Math.Abs(emptyCenterY - bodyCenterY), 0, 2);
@@ -1663,21 +1680,22 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             long generation = 1;
             TaskCompletionSource<PhotoHashSearchResult> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            CancellationToken windowToken = default;
+            TaskCompletionSource<CancellationToken> searchStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using SimilarPhotosWindow window = new(new SimilarPhotosServices(
-                SearchAsync: token => { windowToken = token; return response.Task; },
-                ReadContentGeneration: () => generation, SubscribeContentChanged: null, AllowsEntry: null,
+                SearchAsync: token => { searchStarted.TrySetResult(token); return response.Task; },
+                ReadContentGeneration: () => Volatile.Read(ref generation), SubscribeContentChanged: null, AllowsEntry: null,
                 PreviewTreatment: null, DecodeThumbnailAsync: null, ReleaseThumbnail: null,
                 OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null, SourceName: "source.jpg"));
             window.Show();
             try
             {
                 Dispatcher.UIThread.RunJobs();
+                CancellationToken windowToken = await searchStarted.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
                 Assert.True(windowToken.CanBeCanceled);
                 Assert.False(windowToken.IsCancellationRequested);
                 if (generationChanged)
                 {
-                    generation++;
+                    Interlocked.Increment(ref generation);
                     response.SetException(new IOException("Catalog lost"));
                 }
                 else response.SetException(new OperationCanceledException());
@@ -1686,7 +1704,11 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.True(windowToken.IsCancellationRequested);
                 AssertWithdrawn(window);
             }
-            finally { window.Close(); }
+            finally
+            {
+                response.TrySetCanceled();
+                window.Close();
+            }
         });
 
     [Theory]

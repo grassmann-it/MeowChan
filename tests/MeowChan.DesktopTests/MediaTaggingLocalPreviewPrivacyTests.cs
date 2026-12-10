@@ -35,24 +35,27 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(Thumbnail())
         };
         page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
-        MediaLibraryTileRow[] rows = items.Select((item, index) =>
-        {
-            MediaLibraryEntry entry = item.ToLibraryEntry();
-            return new MediaLibraryTileRow(new MediaLibraryTile(entry, [entry]), index);
-        }).ToArray();
-        page.Grid.ItemsSource = rows;
+        MediaLibraryEntry[] entries = items.Select(item => item.ToLibraryEntry()).ToArray();
+        page.ShowSnapshotForTests(new MediaLibrarySnapshot(entries, [], [], complete: true));
+        await page.PresentTask;
         Window window = new() { Content = page, Width = 1800, Height = 920 };
         page.AttachLocalPreviewPrivacy(scope);
         try
         {
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
             page.Grid.SelectedIndex = 0;
-            await BooruTestSupport.WaitAsync(() => page.Panel?.Shown != null
-                && FindTile(0)?.HasThumbnail == true && FindTile(1)?.HasThumbnail == true, "media grid and detail previews");
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return page.Panel?.Shown != null
+                    && FindTile(0)?.HasThumbnail == true && FindTile(1)?.HasThumbnail == true;
+            }, "media grid and detail previews");
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             MediaLibraryTileView first = Assert.IsType<MediaLibraryTileView>(FindTile(0));
             MediaLibraryTileView second = Assert.IsType<MediaLibraryTileView>(FindTile(1));
+            MediaLibraryEntry secondEntry = Assert.IsType<MediaLibraryTileRow>(second.DataContext).Entry;
             Assert.False(IsMasked(first));
             Assert.False(IsMasked(panel));
 
@@ -67,6 +70,27 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             Assert.True(IsMasked(second));
             window.KeyRelease(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
             Assert.True(IsMasked(first));
+            Assert.True(IsMasked(panel));
+
+            // Recycling the focused tile onto another occurrence revokes the held reveal in both grid and panel.
+            Assert.True(Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0)).Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
+            Assert.False(IsMasked(first));
+            Assert.False(IsMasked(panel));
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot([secondEntry], [], [], complete: true));
+            await page.PresentTask;
+            page.Grid.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return page.PanelRow?.Entry == secondEntry && page.Panel?.Shown != null
+                    && FindTile(0) is { HasThumbnail: true, DataContext: MediaLibraryTileRow row } && row.Entry == secondEntry;
+            }, "the recycled media tile and panel previews");
+            MediaLibraryTileView recycled = Assert.IsType<MediaLibraryTileView>(FindTile(0));
+            Assert.True(IsMasked(recycled));
+            Assert.True(IsMasked(panel));
+            window.KeyRelease(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
+            Assert.True(IsMasked(recycled));
             Assert.True(IsMasked(panel));
         }
         finally
@@ -100,10 +124,18 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
         await session.EnqueueTagQueueAsync(items);
         Assert.True(window.ShowTaggingPage());
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
-        await BooruTestSupport.WaitAsync(() => page.Rows.Count == 2, "the populated local tag queue");
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            ContextGestures.Settle(window);
+            return page.Rows.Count == 2;
+        }, "the populated local tag queue");
         Assert.True(page.SelectKey(items[0].Key));
-        await BooruTestSupport.WaitAsync(() => page.PanelForTests?.Shown != null
-            && page.GetVisualDescendants().OfType<TaggingThumbnail>().Count(tile => tile.HasPicture) == 2, "queue and detail previews");
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            ContextGestures.Settle(window);
+            return page.PanelForTests?.Shown != null
+                && page.GetVisualDescendants().OfType<TaggingThumbnail>().Count(tile => tile.HasPicture) == 2;
+        }, "queue and detail previews");
         ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
         Assert.True(IsMasked(panel));
         Assert.All(page.GetVisualDescendants().OfType<TaggingThumbnail>().Where(tile => tile.HasPicture),
@@ -155,7 +187,7 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
         MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
         return manifest.GetPage().OrderBy(asset => asset.RequestedFileName).Select(asset =>
-            Assert.IsType<TagQueueItem>(TagQueueItem.From(new GalleryEntry(new GalleryAssetKey(thread, directory, asset.AssetId),
+            Assert.IsType<TagQueueItem>(TagQueueItem.From(new GalleryEntry(new GalleryAssetKey(thread, manifest.Directory, asset.AssetId),
                 manifest, asset, null, null, Historical: false, Unassigned: true), DateTimeOffset.UnixEpoch))).ToArray();
     }
 }
