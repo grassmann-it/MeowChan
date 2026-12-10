@@ -363,6 +363,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.MediaDecisionError")
     };
     private readonly Button _editTags = new() { Name = "ReaderMediaSidebarEditTags" };
+    private readonly Button? _rateAndTag;
     private Func<bool>? _favoriteAvailable;
     private Func<bool>? _isFavorite;
     private Func<string?>? _favoriteError;
@@ -549,9 +550,10 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
 
     internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false,
-        bool bottomDetails = false, bool bottomColorLabel = false)
+        bool bottomDetails = false, bool bottomColorLabel = false, Button? rateAndTag = null)
     {
         _frameOnly = frameOnly;
+        _rateAndTag = rateAndTag;
         _bottomDetailsOnly = bottomDetails;
         _bottomColorLabelOnly = bottomColorLabel && !colorLabelActions;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
@@ -656,7 +658,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         DetachedFromVisualTree += (_, _) => { _decisionPresses.Clear(); InvalidateDecisionTarget(); };
         Open.PropertyChanged += (_, e) => { if (e.Property == IsEnabledProperty) UpdateFrameCursor(); };
-        _header = new MediaCompactHeader(_heading, _positionPill, _headerFavorite, InfoToggle,
+        if (rateAndTag != null) TrackDecisionPress(rateAndTag);
+        _header = new MediaCompactHeader(_heading, _positionPill, rateAndTag ?? (Control)_headerFavorite, InfoToggle,
             frameOnly ? null : Open, SettingsButton, Close, keyboardActions)
             { Name = "ReaderMediaSidebarHeaderRow" };
         _header.ReserveCloseSpace(Close);

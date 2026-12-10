@@ -471,7 +471,7 @@ public partial class MainWindow
     private void ConfigureInspectorStageBottomDetails(ReaderMediaSidebar view, GalleryEntry entry)
     {
         bool Current() => InspectorStageIsCurrent(entry);
-        view.SetSourceFacts(entry.Key.Thread.ToString(), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
+        view.SetSourceFacts(InspectorMediaLocation(entry.Key.Thread), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
             entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
             provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
             historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
@@ -484,6 +484,8 @@ public partial class MainWindow
             return Task.CompletedTask;
         }), entry.Post?.PostId);
     }
+
+    private static string InspectorMediaLocation(ResourceId thread) => $"{thread.Source} /{thread.Board}/ {thread.Thread}";
 
     private void ConfigureInspectorBottomDecisions(ReaderMediaSidebar view, GalleryEntry entry, Func<bool> current)
     {
@@ -549,7 +551,7 @@ public partial class MainWindow
         if (_isClosing) return;
         InspectorMediaGrid?.RefreshFavoriteBadges();
         InspectorMediaStage?.RefreshFavorite();
-        InspectorSplitMedia?.RefreshFavorite();
+        RefreshInspectorSplitRateAndTag();
         if (_inspectorStageBar?.Favorite is { } favorite && _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry)
             && (favorite.IsChecked != EffectiveArchiveFavorite(entry) || (favorite.IsEnabled && _session.FavoritesUnreadable)))
             favorite.Refresh();

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -222,12 +223,16 @@ public partial class MainWindow
         MediaTagSubject? target = request.TagsBlocked == null ? MediaTagSubjects.Of(entry, out unavailable) : null;
         string label = entry.Asset.OriginalFileName ?? Path.GetFileName(entry.Asset.Path);
         QuickTagPopoverDecision? decision = DecisionFor(new[] { entry }, request.InitialFocus);
+        MediaColorLabelEditor? colorLabel = request.ColorLabelCurrent is { } labelCurrent
+            ? CreateArchivePopoverLabelEditor(entry, labelCurrent, request.SidebarToken) : null;
+        string keyContext = colorLabel == null ? "reader" : "media";
         if (target == null)
         {
             // Not taggable (a Danbooru medium, a file shared by several posts): the stars stay, the reason is said as text.
             QuickTagPopover.OpenBlocked(anchor, label, request.TagsBlocked
                 ?? MediaMenuReasons.Tags(unavailable, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)),
-                new QuickTagPopoverOptions { IsCurrent = isCurrent, Decision = decision, TooltipKeyContext = "reader", FocusFallback = request.FocusFallback,
+                new QuickTagPopoverOptions { IsCurrent = isCurrent, Decision = decision, ColorLabelEditor = colorLabel,
+                    TooltipKeyContext = keyContext, FocusFallback = request.FocusFallback, Placement = request.Placement,
                     MetadataLifetime = request.SidebarToken, UnavailableDelayMs = _config.MediaUnavailableDelayMs, DelayBlockedReason = true });
             return;
         }
@@ -248,7 +253,8 @@ public partial class MainWindow
         {
             QuickTagPopoverOptions options = PopoverOptions(context, isCurrent, restoreFocus: true, "ArchiveTagPopover") with
             {
-                Decision = decision, TooltipKeyContext = "reader", FocusFallback = request.FocusFallback, PerformersAvailable = true,
+                Decision = decision, ColorLabelEditor = colorLabel, TooltipKeyContext = keyContext,
+                FocusFallback = request.FocusFallback, Placement = request.Placement, PerformersAvailable = true,
                 MetadataLifetime = request.SidebarToken,
                 ReadTargetAsync = async token =>
                 {
@@ -268,6 +274,34 @@ public partial class MainWindow
         finally { Release(); }
         if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing && isCurrent())
             await EditGalleryMediaTagsAsync(entry, origin, isCurrent, request.SidebarToken, reason == QuickTagPopoverCloseReason.Performers);
+    }
+
+    private MediaColorLabelEditor CreateArchivePopoverLabelEditor(GalleryEntry entry, Func<bool> current, CancellationToken token)
+    {
+        var editor = new MediaColorLabelEditor("ArchiveTagPopoverColorLabel");
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        bool writing = false;
+        Refresh();
+        return editor;
+
+        void Refresh()
+        {
+            try { editor.Configure(current, true, _session.GetMediaLabel(key), WriteAsync); }
+            catch (Exception error) when (error is InvalidDataException or ObjectDisposedException or ArgumentException)
+            { editor.Configure(current, false, null, null); }
+        }
+
+        async Task WriteAsync(string? value)
+        {
+            if (writing || !current()) return;
+            writing = true;
+            try { await SetMediaLabelAsync(key, value, deferMediaPageRefresh: true, token: token); }
+            finally
+            {
+                writing = false;
+                if (current() && editor.IsAttachedToVisualTree()) Refresh();
+            }
+        }
     }
 
     private MediaTagSession NewPopoverTagSession(MediaTagSubject target, Func<bool> current, CancellationToken sidebarToken)

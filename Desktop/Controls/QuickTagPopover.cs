@@ -70,9 +70,11 @@ internal enum QuickTagInitialFocus { TagInput, Rating }
 /// <param name="FocusFallback">Where the keyboard goes after the popover closed when the control it was opened from is gone or hidden (the page's
 /// selected post, tile or list); see <see cref="QuickTagPopoverOptions.FocusFallback"/>.</param>
 /// <param name="SidebarToken">The lifetime of the displayed sidebar target, from resolution through tag writes. Tile and menu requests use the default.</param>
-/// <param name="ColorLabelCurrent">The lifetime of a single Media editor target, including the presenting row and selection.</param>
+/// <param name="ColorLabelCurrent">The lifetime of a single color-label editor target, including the presenting row and selection.</param>
+/// <param name="Placement">An optional edge of the anchor to open beside.</param>
 internal sealed record RateAndTagRequest(QuickTagInitialFocus InitialFocus = QuickTagInitialFocus.TagInput, string? TagsBlocked = null,
-    Func<NavigationMethod, bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null);
+    Func<NavigationMethod, bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null,
+    PlacementMode? Placement = null);
 
 /// <summary>What a host passes besides the target: the suggestion source, the guard and the tag dialog hand-over.</summary>
 internal sealed record QuickTagPopoverOptions
@@ -109,6 +111,7 @@ internal sealed record QuickTagPopoverOptions
     /// </summary>
     internal Func<NavigationMethod, bool>? FocusFallback { get; init; }
     internal NavigationMethod? OpenMethod { get; init; }
+    internal PlacementMode? Placement { get; init; }
     /// <summary>Base name of the controls (<c>QuickTagPopoverInput</c>, …).</summary>
     internal string Name { get; init; } = "QuickTagPopover";
     /// <summary>
@@ -202,6 +205,7 @@ internal sealed class QuickTagPopover
         _verifySidebarImage = anchor.GetSelfAndVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault()?.CaptureImageActionGuard();
         _decisionRow = decisionRow;
         _options = options;
+        if (options.Placement is { } placement) _flyout.Placement = placement;
         Surface = surface;
         if (surface != null) surface.VerifyBeforeWriteAsync = _verifySidebarImage;
         _session = session;
@@ -404,16 +408,14 @@ internal sealed class QuickTagPopover
 
     private static void AddColorLabel(GalleryDecisionRow decision, MediaColorLabelEditor editor)
     {
-        Grid labels = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, Children = { editor } };
+        decision.Children.Add(editor);
         if (editor.TargetName is { } name)
         {
             TextBlock target = new() { Text = name, TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta" } };
             ToolTip.SetTip(target, name);
-            Grid.SetColumn(target, 1);
-            labels.Children.Add(target);
+            decision.Children.Add(target);
         }
-        decision.Children.Add(labels);
     }
 
     private static GalleryDecisionView SafeView(QuickTagPopoverDecision decision)

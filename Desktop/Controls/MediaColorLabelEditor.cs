@@ -26,7 +26,6 @@ internal sealed class MediaColorLabelEditor : Button
     private readonly TextBlock _caption = new()
     {
         Classes = { "panel-action-label" },
-        MaxWidth = 144,
         TextTrimming = TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center
     };
@@ -49,12 +48,13 @@ internal sealed class MediaColorLabelEditor : Button
         AutomationProperties.SetAutomationId(this, Name);
         Classes.Add("panel-action");
         Height = WorkspaceMetrics.InputHeight;
-        MaxWidth = 200;
-        HorizontalAlignment = HorizontalAlignment.Left;
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
         Focusable = IsTabStop = true;
         Padding = new Thickness(WorkspaceMetrics.Space8, 0);
         var chevron = WorkspaceIcons.CreateChevron();
-        Content = _label = new IconLabel(_swatch, _caption, trailingIcon: chevron);
+        Content = _label = new IconLabel(_swatch, _caption, trailingIcon: chevron) { SlotThenCenter = true };
+        _caption.TextAlignment = TextAlignment.Left;
         Flyout = _menu;
         _menu.Opened += (_, _) => chevron.Role = WorkspaceIcons.ChevronUp;
         _menu.Closed += (_, _) => chevron.Role = WorkspaceIcons.ChevronDown;
