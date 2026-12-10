@@ -17,12 +17,115 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
 public sealed class ReaderMediaSidebarLayoutTests
 {
+    [Theory]
+    [InlineData(120, 400, false)]
+    [InlineData(800, 200, true)]
+    public void BottomDockFitsThePreviewAndShowsFactsWithoutMovingTheFrame(int width, int height, bool reachesCap) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar sidebar = new(keyboardActions: true, colorLabelActions: true);
+            Window window = new() { Content = sidebar, Width = 952, Height = 500 };
+            string hash = new string('a', 60) + "bcde";
+            int detachments = 0;
+            int postActivations = 0;
+            sidebar.Frame.DetachedFromVisualTree += (_, _) => detachments++;
+            try
+            {
+                window.Show();
+                sidebar.Describe("No. 42", "medium.png", $"{width} × {height}", true, mediumKey: "medium");
+                sidebar.SetSourceFacts("4chan /g/ · 1", null, "2026-12-10", 123, null, null, hash: hash);
+                sidebar.SetBottomActions(new(Location: () => Task.CompletedTask,
+                    Post: () => { postActivations++; return Task.CompletedTask; }), "42");
+                WriteableBitmap image = new(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                sidebar.ShowPicture(image, bitmap => bitmap.Dispose(), false, double.PositiveInfinity, double.PositiveInfinity,
+                    "medium", image.PixelSize);
+
+                sidebar.IsBottomDock = true;
+                ContextGestures.Settle(window);
+                ContextGestures.Settle(window);
+                Assert.True(sidebar.UsesHorizontalContentLayout);
+                Assert.True(sidebar.Frame.Bounds.Height > 350);
+                double cap = (sidebar.Bounds.Width - sidebar.Padding.Left - sidebar.Padding.Right - WorkspaceMetrics.Space12) * 0.55;
+                Assert.InRange(sidebar.Card.Bounds.Width, reachesCap ? cap - 2 : 96, reachesCap ? cap + 2 : cap / 2);
+                var header = Assert.IsType<MediaCompactHeader>(sidebar.HeaderRow);
+                Assert.False(header.Meta.IsVisible);
+                Assert.Null(ToolTip.GetTip(header.Meta));
+                var hashValue = Assert.Single(sidebar.GetVisualDescendants().OfType<SelectableTextBlock>(), item => item.Name == "ReaderMediaSidebarHash");
+                Assert.Equal("aaaaaaaaaaaa…bcde", hashValue.Text);
+                Assert.True(hashValue.IsEffectivelyVisible);
+                Button copy = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), item => item.Name == "ReaderMediaSidebarCopyHash");
+                Assert.True(copy.IsEffectivelyVisible);
+                var clipboard = window.Clipboard!;
+                copy.Command!.Execute(null);
+                Assert.Equal(hash, BooruComponentDispatcher.Wait(clipboard.TryGetTextAsync()));
+                Button post = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), item => item.Name == "ReaderMediaSidebarPostLink");
+                post.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, postActivations);
+
+                sidebar.IsBottomDock = false;
+                ContextGestures.Settle(window);
+                Assert.False(sidebar.UsesHorizontalContentLayout);
+                Assert.True(header.Meta.IsEffectivelyVisible);
+                Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Button>(),
+                    item => item.Name == "ReaderMediaSidebarCopyHash" && item.IsEffectivelyVisible);
+                Assert.Equal(0, detachments);
+            }
+            finally
+            {
+                sidebar.ReleasePicture();
+                window.Close();
+            }
+        });
+
+    [Fact]
+    public void BottomDockTagsUseTheInlineEditorAndRetireItWhenTheMediumChanges() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        string hash = new('a', 64);
+        MediaLibraryEntry entry = new(new ResourceId("4chan", "g", "1"), "Thread", 1, DateTimeOffset.UtcNow, null,
+            "1", 1, null, 0, "att-v1:" + hash, "/dir", "asset", hash, 1, "m1", "original", "one.png",
+            SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+        var subject = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(entry));
+        MediaSelectionTagServices services = new(
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+            (name, subjects, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, subjects, revision, token)),
+            (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects, assigned, revision, token)));
+        ReaderMediaSidebar sidebar = new(keyboardActions: true) { IsBottomDock = true };
+        Window window = new() { Content = sidebar, Width = 952, Height = 500 };
+        try
+        {
+            window.Show();
+            sidebar.Describe("No. 1", "one.png", "", true, mediumKey: "one");
+            sidebar.SetBottomTagTarget(subject, services);
+            BooruComponentDispatcher.WaitUntil(() => InlineEditor() != null, "inline tag input for the selected file");
+            QuickTagSurface editor = InlineEditor()!;
+            editor.Input.Text = "portrait";
+            Assert.True(BooruComponentDispatcher.Wait(editor.CommitTypedAsync()));
+            Assert.Null(QuickTagPopover.Current);
+            Assert.Equal("portrait", Assert.Single(store.ReadSnapshot().TagsOf(subject)).Name.Display);
+
+            sidebar.Describe("No. 2", "two.png", "", true, mediumKey: "two");
+            Assert.Null(InlineEditor());
+            Assert.False(BooruComponentDispatcher.Wait(editor.CommitTypedAsync()));
+        }
+        finally { window.Close(); }
+
+        QuickTagSurface? InlineEditor() => sidebar.GetVisualDescendants().OfType<QuickTagSurface>().SingleOrDefault();
+    });
+
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(true, true, false)]

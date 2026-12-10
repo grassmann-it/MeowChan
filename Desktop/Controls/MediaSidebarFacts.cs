@@ -136,13 +136,19 @@ internal sealed class MediaSidebarFacts : Grid
 
     internal bool ShowsFileAndSize => _labeledColumns > 0;
 
-    internal void AddHiddenFields(MediaFactGrid target, bool compactVisible, bool splitSize)
+    internal void AddHiddenFields(MediaFactGrid target, bool compactVisible, bool splitSize,
+        Func<string, Control>? locationLink = null, Action? afterLocation = null, string? dimensions = null)
     {
         for (int i = 0; i < _fields.Length; i++)
         {
             Field field = _fields[i];
             if ((compactVisible && (ShowsFileAndSize || i is 0 or 1 or 2 or 5)) || (i == 4 && splitSize)) continue;
-            target.Add(field.Label.Text ?? "", field.Value, fileName: i == 3);
+            string label = field.Label.Text ?? "";
+            if (i == 0 && locationLink != null && field.HasValue)
+                target.AddControl(label, locationLink(field.Value!));
+            else
+                target.Add(label, i == 5 ? dimensions ?? field.Value : field.Value, fileName: i == 3);
+            if (i == 0) afterLocation?.Invoke();
         }
     }
 

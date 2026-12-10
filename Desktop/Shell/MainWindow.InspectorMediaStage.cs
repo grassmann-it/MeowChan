@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -17,6 +19,8 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
+using MeowChan.Favorites;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -26,6 +30,7 @@ public partial class MainWindow
     internal ReaderInlineVideoSlot? InspectorMediaStageVideo { get; private set; }
     private ItemStepper? _inspectorMediaPosition;
     private InspectorStageBar? _inspectorStageBar;
+    private MediaSelectionTagServices? _inspectorBottomTagServices;
     private PanelCloseButton? _inspectorMediaStageClose;
     private (int Index, int Count)? _lastInspectorMediaPosition;
     private Control? _inspectorMediaStagePictureHost;
@@ -182,6 +187,7 @@ public partial class MainWindow
             if (!_config.ReaderHoverVideoAutoplay) EndInspectorVideoHover();
             EnsureInspectorMediaStage();
             InspectorMediaStageHost.IsVisible = true;
+            InspectorMediaStage!.IsBottomDock = bottom;
             SizeInspectorMediaStagePicture();
             RefreshInspectorStagedEntry();
         }
@@ -290,11 +296,12 @@ public partial class MainWindow
             PlayInspectorStageVideo();
         };
 
-        ReaderMediaSidebar view = new(fitVideoFrame: true, frameOnly: true)
+        ReaderMediaSidebar view = new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, bottomDetails: true)
         {
             Name = "InspectorMediaStage", TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
             EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage",
-            Focusable = true, SingleClickActs = true
+            Focusable = true, SingleClickActs = true, BottomDetailsMinimumWidth = Config.InspectorStageMinimumPaneWidth,
+            DecisionKeyContext = "downloads"
         };
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
@@ -337,6 +344,12 @@ public partial class MainWindow
             () => _inspectorStagedEntry is { } entry && EffectiveArchiveFavorite(entry),
             () => _inspectorStagedEntry is { } entry ? WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle) : Task.CompletedTask,
             hold: () => !_isClosing && _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
+        view.BottomDetailsVisibilityChanged += () =>
+        {
+            PresentInspectorStageBar();
+            if (view.UsesHorizontalContentLayout && _inspectorStagedEntry is { } entry)
+                ConfigureInspectorStageBottomDetails(view, entry);
+        };
         var picture = new Panel { Children = { view, view.Open } };
         picture.SizeChanged += (_, _) => SizeInspectorMediaStagePicture();
         Grid.SetRow(navigation, 1);
@@ -344,7 +357,8 @@ public partial class MainWindow
         {
             RowDefinitions = new("*,Auto"), RowSpacing = WorkspaceMetrics.Space4, Children = { picture, navigation }
         };
-        bool InStage(object? source) => source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
+        bool InStage(object? source) => !view.IsInlineTagSource(source)
+            && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
         _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view, overflow: false),
             resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage, allowNativeContext: true);
         content.AddHandler(KeyDownEvent, OnInspectorStageKey, RoutingStrategies.Tunnel);
@@ -399,7 +413,10 @@ public partial class MainWindow
             _inspectorStageFit = fit;
             view.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
             string key = InspectorSplitKey(entry);
-            view.Describe(string.Empty, InspectorSplitFileName(entry), string.Empty, canOpen: true, mediumKey: key);
+            string dimensions = entry.Attachment is { Width: int width, Height: int height } && width > 0 && height > 0
+                ? MediaFactGrid.FormatDimensions(width, height) : string.Empty;
+            view.Describe(string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key);
+            view.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
             view.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
                 () => ReferenceEquals(_inspectorStagedEntry, entry) && CanPresentInspectorStage(entry)), video);
             view.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
@@ -410,20 +427,86 @@ public partial class MainWindow
                     token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && ReferenceEquals(_inspectorStagedEntry, entry)
                         && CanPresentInspectorStage(entry) ? entry : null), InspectorSplitFileName(entry));
             else video.WithdrawPreview();
+            if (view.UsesHorizontalContentLayout) ConfigureInspectorStageBottomDetails(view, entry);
             PresentInspectorStageBar();
             QueueInspectorStageUpdate();
         }
         PresentInspectorMediaPosition();
     }
 
-    private void PresentInspectorStageBar() =>
-        _inspectorStageBar?.Present(_inspectorStagedEntry,
-            _inspectorStagedEntry is { } entry ? InspectorSplitFileName(entry) : null);
+    private void PresentInspectorStageBar()
+    {
+        bool details = InspectorMediaStage?.UsesHorizontalContentLayout == true;
+        if (_inspectorStagedEntry is { } entry)
+        {
+            _inspectorStageBar?.Present(entry, InspectorSplitFileName(entry), details);
+        }
+        else _inspectorStageBar?.Present(null, null);
+    }
+
+    private void ConfigureInspectorStageBottomDetails(ReaderMediaSidebar view, GalleryEntry entry)
+    {
+        bool Current() => InspectorStageIsCurrent(entry);
+        view.SetSourceFacts(entry.Key.Thread.ToString(), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
+            entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
+            provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
+            historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
+        ConfigureInspectorBottomTags(view, entry, _inspectorMediaEntries, Current);
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        bool ratingKnown = true;
+        int? rating = null;
+        try { rating = _session.GetMediaRating(key); }
+        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException) { ratingKnown = false; }
+        view.ConfigureFavorite(() => Current() && !_session.FavoritesUnreadable, () => EffectiveArchiveFavorite(entry),
+            () => WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle),
+            hold: () => _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
+        view.ConfigureRating(() => Current() && ratingKnown && !_ratingChanges.Contains(key),
+            () => rating, async value =>
+            {
+                await SetGalleryRatingAsync(entry, value);
+                if (Current()) ConfigureInspectorStageBottomDetails(view, entry);
+            }, readFailed: !ratingKnown);
+        Task Invoke(InspectorPreviewAction action) => RunInspectorTileActionAsync(action, entry, view, Current);
+        view.SetBottomActions(InspectorBottomActions(entry, Current, Invoke, () =>
+        {
+            if (Current()) OpenInspectorStageGallery(entry, view);
+            return Task.CompletedTask;
+        }), entry.Post?.PostId);
+    }
+
+    private BottomMediaActions InspectorBottomActions(GalleryEntry entry, Func<bool> current,
+        Func<InspectorPreviewAction, Task> invoke, Func<Task>? gallery = null)
+    {
+        bool hasSource = Uri.TryCreate(entry.ThreadUrl, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https";
+        bool canCopy = entry.Post is { } post && InspectorPostLink(post.PostId) != null;
+        return new(
+            Location: hasSource ? () => current() ? ExternalLauncher.OpenAsync(uri!.AbsoluteUri) : Task.CompletedTask : null,
+            Post: entry.Post != null ? () => invoke(InspectorPreviewAction.Reader) : null,
+            Folder: () => invoke(InspectorPreviewAction.ShowFile),
+            CopyLink: canCopy ? () => invoke(InspectorPreviewAction.CopyLink)
+                : hasSource ? () => current() ? MenuClipboard.CopyAsync(this, uri!.AbsoluteUri) : Task.CompletedTask : null,
+            Gallery: gallery);
+    }
+
+    private void ConfigureInspectorBottomTags(ReaderMediaSidebar view, GalleryEntry entry, IReadOnlyList<GalleryEntry> contextEntries,
+        Func<bool> current)
+    {
+        MediaTagSubject? subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
+        var snapshot = _session.GetPublishedPrivateTagSnapshot().Snapshot;
+        view.SetTags(subject != null ? snapshot?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
+            subject == null ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+                : snapshot == null ? Texts.T("tags.unavailable") : null);
+        _inspectorBottomTagServices ??= _session.SelectionTagServices(_session.AllowsLocalMediaSubjects);
+        view.SetBottomTagTarget(snapshot == null ? null : subject, _inspectorBottomTagServices,
+            () => TagPopoverDefaults(QuickTagPopoverContext.ContextOf(entry, contextEntries, null)) with
+            { ReadSourceTags = _session.ReadBooruCatalog }, current);
+    }
 
     private void RefreshInspectorMediaFavorites()
     {
         if (_isClosing) return;
         InspectorMediaGrid?.RefreshFavoriteBadges();
+        InspectorMediaStage?.RefreshFavorite();
         if (_inspectorStageBar?.Favorite is { } favorite && _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry)
             && (favorite.IsChecked != EffectiveArchiveFavorite(entry) || (favorite.IsEnabled && _session.FavoritesUnreadable)))
             favorite.Refresh();
@@ -443,10 +526,10 @@ public partial class MainWindow
         bool Current() => InspectorStageIsCurrent(entry);
         bool OnToolbar(MediaMenuAction action) => action switch
         {
-            MediaMenuAction.Open => bar.OnRow(bar.Gallery),
-            MediaMenuAction.Favorite => bar.OnRow(bar.Favorite),
+            MediaMenuAction.Open => InspectorMediaStage?.UsesHorizontalContentLayout == true || bar.OnRow(bar.Gallery),
+            MediaMenuAction.Favorite => InspectorMediaStage?.UsesHorizontalContentLayout == true || bar.OnRow(bar.Favorite),
             MediaMenuAction.Queue => bar.OnRow(bar.Queue),
-            MediaMenuAction.ShowInThread => entry.Post == null || bar.OnRow(bar.Reader),
+            MediaMenuAction.ShowInThread => entry.Post == null || InspectorMediaStage?.UsesHorizontalContentLayout == true || bar.OnRow(bar.Reader),
             _ => false
         };
         void Invoke(InspectorPreviewAction action)
@@ -487,7 +570,8 @@ public partial class MainWindow
 
     private void OnInspectorStageKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
+        if (e.Handled || ShortcutService.IsCapturing || InspectorMediaStage?.IsInlineTagSource(e.Source) == true
+            || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
         if (e.KeyModifiers == KeyModifiers.None && (e.Key is Key.Enter or Key.Space)
             && e.Source is Visual visual && _inspectorStageBar?.IsVisualAncestorOf(visual) == true) return;
         if (sender is Control content && InspectorMediaStage is { } stageView && CommandRouter.IsRoutingContextActive(content, e.Source)

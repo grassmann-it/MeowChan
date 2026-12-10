@@ -109,6 +109,24 @@ internal sealed class MediaInfoBar : Grid
         return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,4,Auto"), Children = { rating, tags, action } };
     }
 
+    internal void MoveDecisionsTo(Panel target)
+    {
+        _actions.Children.Remove(_rating);
+        target.Children.Add(_rating);
+        if (_colorLabel == null) return;
+        _actions.Children.Remove(_colorLabel);
+        target.Children.Add(_colorLabel);
+    }
+
+    internal void RestoreDecisions()
+    {
+        if (_rating.Parent is Panel parent) parent.Children.Remove(_rating);
+        _actions.Children.Insert(0, _rating);
+        if (_colorLabel == null) return;
+        if (_colorLabel.Parent is Panel labelParent) labelParent.Children.Remove(_colorLabel);
+        _actions.Children.Add(_colorLabel);
+    }
+
     internal Control EditorAnchor => _edit;
 
     /// <summary>Called for each tag chip of the line when it is made; the owner gives it the tag's menu.</summary>

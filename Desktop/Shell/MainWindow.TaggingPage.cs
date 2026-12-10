@@ -74,6 +74,7 @@ public partial class MainWindow
             ShowInThread = ShowTaggingEntryInThreadAsync,
             ShowInMedia = ShowTaggingEntryInMediaAsync,
             ShowInFolder = ShowTaggingEntryInFolderAsync,
+            UsePanelSourceLinkAsync = UseTaggingPanelSourceAsync,
             OpenExternal = OpenTaggingEntryExternallyAsync,
             CopyPath = CopyTaggingEntryPathAsync,
             SaveViewMode = mode => _ = _session.SaveViewPreferencesAsync(config => config.TaggingPageView = mode.ToString()),
@@ -209,6 +210,18 @@ public partial class MainWindow
     // ---- the commands of the page that leave it (TG1): each resolves the queue entry to its saved file like the media page's menu ----
 
     private bool TaggingEntryCurrent() => !_isClosing && _taggingPage is { IsEffectivelyVisible: true } && _gallery == null;
+
+    private async Task UseTaggingPanelSourceAsync(TagQueueItem item, bool copy, Func<bool> current)
+    {
+        if (!current() || !TaggingEntryCurrent()) return;
+        GalleryEntry? entry = await ResolveTaggingEntryAsync(item);
+        if (!current() || entry == null) return;
+        string? address = copy && entry.Post is { } post
+            ? PostMenuText.Link(item.Thread, entry.ThreadUrl, post.PostId) ?? entry.ThreadUrl : entry.ThreadUrl;
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https")) return;
+        if (copy) await MenuClipboard.CopyAsync(this, uri.AbsoluteUri);
+        else await ExternalLauncher.OpenAsync(uri.AbsoluteUri);
+    }
 
     private async Task<GalleryEntry?> ResolveTaggingEntryAsync(TagQueueItem item)
     {

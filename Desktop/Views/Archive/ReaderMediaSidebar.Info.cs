@@ -125,8 +125,8 @@ internal sealed partial class ReaderMediaSidebar
             if (_isBottomDock == value) return;
             _isBottomDock = value;
             _metadataSlot.ClearValue(HeightProperty);
-            PositionBars();
             RevealBars();
+            PositionBars();
         }
     }
 
@@ -366,7 +366,8 @@ internal sealed partial class ReaderMediaSidebar
             Children = { _allTags, _extraFacts }
         };
         _dockedExpansion.Child = _expandedRows;
-        _metadataSlot.Content = new StackPanel { Children = { _dockedExpansion, _infoBar, _tagsReadNotice, _factArea, _decisionError } };
+        _metadataBody.Children.AddRange([_dockedExpansion, _infoBar, _tagsReadNotice, _factArea, _decisionError]);
+        _metadataSlot.Content = _metadataBody;
         _details.Child = BarScope(_metadataSlot);
         _hoverPopup.PlacementTarget = _details;
         _hoverPopup.Child = _hoverSurface;
@@ -413,6 +414,9 @@ internal sealed partial class ReaderMediaSidebar
             resetMetadataHeight = refreshFacts = false;
             if (!this.IsAttachedToVisualTree()) return;
             if (resetHeight) _metadataSlot.ClearValue(HeightProperty);
+            _bottomWidth = Bounds.Width;
+            ApplyContentColumns();
+            UpdateInfoLayout();
             _hoverSurface.Width = _details.Bounds.Width;
             PositionBars();
             UpdateExpansion(refreshFacts: rebuildFacts);
@@ -425,6 +429,7 @@ internal sealed partial class ReaderMediaSidebar
             update.Request();
         };
         AttachedToVisualTree += (_, _) => { refreshFacts = resetMetadataHeight = true; update.Request(); };
+        InitializeBottomDetails();
         _closeFace.Child = BarScope(Close);
         _frame.Children.Add(_overlayLayer);
         _layout.Children.Add(_dockedHead);
@@ -466,6 +471,8 @@ internal sealed partial class ReaderMediaSidebar
             {
                 _hideOverlay.Stop();
                 CloseHover();
+                ClearBottomTagEditor();
+                CancelBottomVideoRead();
                 _pressedPointers.Clear();
             }
         };
@@ -476,7 +483,7 @@ internal sealed partial class ReaderMediaSidebar
     private void ScheduleExpansion()
     {
         _expansionTimer.Stop();
-        if (Pinned || TagsRequested || !_details.IsVisible || !_infoBar.Expand.IsVisible) return;
+        if (_horizontalContentApplied || Pinned || TagsRequested || !_details.IsVisible || !_infoBar.Expand.IsVisible) return;
         _expansionTimer.Start();
     }
 
@@ -520,7 +527,7 @@ internal sealed partial class ReaderMediaSidebar
             InstallTagMenu(chip, tag);
             _allTags.Children.Add(chip);
         }
-        _allTags.IsVisible = _allTags.Children.Count > 0;
+        _allTags.IsVisible = _bottomTagSlot.Content == null && _allTags.Children.Count > 0;
     }
 
     private void CloseHover()
@@ -534,6 +541,11 @@ internal sealed partial class ReaderMediaSidebar
     private void UpdateExpansion(bool refreshFacts = false)
     {
         if (_readingMetadata || _presentingMetadata) return;
+        if (_horizontalContentApplied)
+        {
+            if (refreshFacts) RefreshAdditionalFacts();
+            return;
+        }
         bool content = _fileName.Length > 0 && (_tags?.Count > 0 || !FactsVisible || !_facts.ShowsFileAndSize ||
             SizesDiffer || _sourceHint != null || !string.IsNullOrEmpty(_provenance) || _historical || !string.IsNullOrEmpty(_hash));
         bool docked = Pinned || TagsRequested;
@@ -542,9 +554,7 @@ internal sealed partial class ReaderMediaSidebar
         if (open && !_expandedRows.IsVisible) PopulateExpandedTags();
         if (open && (!_expandedRows.IsVisible || refreshFacts)) RefreshAdditionalFacts();
         _extraFacts.IsVisible = _extraGrid.Children.Count > 0 || _provenanceNote.IsVisible;
-        _expandedRows.MaxHeight = _horizontalContentApplied && docked
-            ? double.PositiveInfinity
-            : Math.Max(0, Bounds.Height * _infoPreferences.MediaSidebarInfoMaximumShare / 100);
+        _expandedRows.MaxHeight = Math.Max(0, Bounds.Height * _infoPreferences.MediaSidebarInfoMaximumShare / 100);
         _expandedRows.IsVisible = open;
         // The hover popup layers above native video. Explicit expansion shares the pinned layout.
         if (!hover) _hoverPopup.IsOpen = false;
@@ -572,36 +582,77 @@ internal sealed partial class ReaderMediaSidebar
 
     private bool DockFoot => !UseOverlayBars || Pinned && !FitDockFrame;
 
-    private bool WantsHorizontalContent => _isBottomDock && !_frameOnly && !_postWithoutMedia && _details.IsVisible
-        && (Bounds.Width <= 0 || Bounds.Width >= AdaptiveMediaDockRules.HorizontalContentMinimumWidth);
+    private bool WantsHorizontalContent => _isBottomDock && (!_frameOnly || _bottomDetailsOnly) && !_postWithoutMedia
+        && _fileName.Length > 0 && (_bottomWidth <= 0 || _bottomWidth >= BottomDetailsMinimumWidth);
 
     private void ApplyContentColumns()
     {
         bool horizontal = WantsHorizontalContent;
         if (horizontal == _horizontalContentApplied) return;
         _horizontalContentApplied = horizontal;
+        _bottomColumns.HasDetails = horizontal;
+        _bottomColumns.InvalidateMeasure();
         _metadataSlot.ClearValue(HeightProperty);
-        ColumnDefinitions columns = _layout.ColumnDefinitions;
-        columns[0].Width = horizontal ? new GridLength(45, GridUnitType.Star) : GridLength.Star;
-        columns[0].MinWidth = horizontal ? 180 : 0;
-        columns[1].Width = new GridLength(horizontal ? WorkspaceMetrics.Space8 : 0);
-        columns[2].Width = horizontal ? new GridLength(55, GridUnitType.Star) : new GridLength(0);
-        columns[2].MinWidth = horizontal ? 220 : 0;
+        _metadataSlot.Offset = default;
+        _expansionTimer.Stop();
+        _hovered = false;
+        _hoverPopup.IsOpen = false;
+        _expandedRows.IsVisible = false;
 
-        int span = horizontal ? 3 : 1;
-        Grid.SetColumnSpan(_dockedHead, span);
-        Grid.SetColumnSpan(_emptyState, span);
-        Grid.SetColumn(_card, 0);
-        Grid.SetColumnSpan(_card, 1);
-        if (DockFoot && ReferenceEquals(_details.Parent, _layout))
+        var expansion = (StackPanel)_expandedRows.Content!;
+        if (horizontal)
         {
-            Grid.SetRow(_details, horizontal ? 1 : 2);
-            Grid.SetColumn(_details, horizontal ? 2 : 0);
-            Grid.SetColumnSpan(_details, 1);
-            _details.VerticalAlignment = VerticalAlignment.Stretch;
-            _details[!CornerRadiusProperty] = new DynamicResourceExtension(
-                horizontal ? "Workspace.Shape.Radius.Control" : "Workspace.Shape.Radius.ControlBottom");
+            _metadataBody.Children.Remove(_tagsReadNotice);
+            _metadataBody.Children.Remove(_decisionError);
+            expansion.Children.Clear();
+            _bottomDetails.Children.Insert(1, _decisionError);
+            _bottomDetails.Children.Insert(2, _allTags);
+            _bottomDetails.Children.Insert(4, _tagsReadNotice);
+            _bottomDetails.Children.Insert(5, _extraFacts);
+            _metadataBody.Children.Add(_bottomDetails);
+            _header.TakeDecisionActions(_headerFavorite, InfoToggle, Open);
+            _headerFavorite.SetCaption(null);
+            _headerFavorite.Width = WorkspaceMetrics.InputHeight;
+            _headerFavorite.Padding = default;
+            _headerFavorite.Classes.Add(WorkspaceIcons.SquareClass);
+            _headerFavorite.Focusable = _headerFavorite.IsTabStop = true;
+            _bottomDecisions.Children.Add(_headerFavorite);
+            _infoBar.MoveDecisionsTo(_bottomDecisions);
+            PopulateExpandedTags();
+            RefreshAdditionalFacts();
         }
+        else
+        {
+            ClearBottomTagEditor();
+            CancelBottomVideoRead();
+            _metadataBody.Children.Remove(_bottomDetails);
+            _bottomDetails.Children.Remove(_decisionError);
+            _bottomDetails.Children.Remove(_allTags);
+            _bottomDetails.Children.Remove(_tagsReadNotice);
+            _bottomDetails.Children.Remove(_extraFacts);
+            expansion.Children.AddRange([_allTags, _extraFacts]);
+            _metadataBody.Children.Insert(2, _tagsReadNotice);
+            _metadataBody.Children.Add(_decisionError);
+            _bottomDecisions.Children.Remove(_headerFavorite);
+            _header.RestoreDecisionActions(_headerFavorite, InfoToggle, _frameOnly ? null : Open);
+            _infoBar.RestoreDecisions();
+        }
+        _dockedExpansion.IsVisible = !horizontal;
+        InfoToggle.IsVisible = !horizontal && !_postWithoutMedia;
+        _header.ShowsFileFacts = !horizontal;
+        _header.InvalidateMeasure();
+        ToolTip.SetTip(_heading, horizontal ? null : _heading.Text);
+        _infoBar.IsVisible = !horizontal;
+        _factArea.IsVisible = !horizontal && FactsVisible;
+        _details.Classes.Set("media-sidebar-overlay", !DockFoot);
+        _details[!BackgroundProperty] = new DynamicResourceExtension(horizontal ? "Workspace.Background"
+            : DockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
+        if (horizontal) _details.CornerRadius = default;
+        else _details[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.ControlBottom");
+        PositionBars();
+        UpdateBottomActions();
+        UpdateBottomTags();
+        BottomDetailsVisibilityChanged?.Invoke();
     }
 
     private void PositionBars()
@@ -609,7 +660,7 @@ internal sealed partial class ReaderMediaSidebar
         bool overlay = UseOverlayBars;
         Panel head = overlay ? _overlayLayer : _dockedHead;
         bool dockFoot = DockFoot;
-        Panel foot = dockFoot ? _layout : _overlayLayer;
+        Panel foot = _horizontalContentApplied ? _bottomColumns : dockFoot ? _layout : _overlayLayer;
         bool moveHead = _headBar.Parent != head;
         bool moveDetails = _details.Parent != foot;
         Control? focused = null;
@@ -634,24 +685,23 @@ internal sealed partial class ReaderMediaSidebar
             head.Children.Add(_closeFace);
             _headBar.Classes.Set("media-sidebar-overlay", overlay);
             _headBar[!BackgroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
-            _card.Margin = overlay ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
+            _card.Margin = overlay || _frameOnly ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
         }
         if (moveDetails)
         {
             (_details.Parent as Panel)?.Children.Remove(_details);
-            Grid.SetRow(_details, !dockFoot ? 0 : _horizontalContentApplied ? 1 : 2);
-            Grid.SetColumn(_details, dockFoot && _horizontalContentApplied ? 2 : 0);
+            Grid.SetRow(_details, dockFoot ? 2 : 0);
             // In the overlay layer the floating close action stays above both bars.
             if (foot == head) foot.Children.Insert(foot.Children.IndexOf(_closeFace), _details);
             else foot.Children.Add(_details);
             _details.Classes.Set("media-sidebar-overlay", !dockFoot);
-            _details[!BackgroundProperty] = new DynamicResourceExtension(dockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
+            _details[!BackgroundProperty] = new DynamicResourceExtension(_horizontalContentApplied ? "Workspace.Background"
+                : dockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
             _details.Margin = dockFoot ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
             _details.VerticalAlignment = dockFoot ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
-            _details[!CornerRadiusProperty] = new DynamicResourceExtension(
-                dockFoot && _horizontalContentApplied ? "Workspace.Shape.Radius.Control" : "Workspace.Shape.Radius.ControlBottom");
+            if (_horizontalContentApplied) _details.CornerRadius = default;
+            else _details[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.ControlBottom");
         }
-        ApplyContentColumns();
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
         if (focused != null)
         {
@@ -723,17 +773,21 @@ internal sealed partial class ReaderMediaSidebar
         AutomationProperties.SetName(SettingsButton, Texts.T("media.sidebar.settings"));
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);
         CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
+        LocalizeBottomActions();
         ToolTip.SetTip(InfoToggle, CommandBindings.Tooltip("media.sidebar.info"));
         UpdateInfoLayout();
     }
 
     private void UpdateInfoLayout()
     {
-        if (_frameOnly) return;
-        _headBar.IsVisible = !_overlayHidden;
-        _details.IsVisible = (DockFoot || !_overlayHidden) && _fileName.Length > 0;
-        bool factsChanged = _factArea.IsVisible != FactsVisible;
-        _factArea.IsVisible = FactsVisible;
+        if (_frameOnly && !_bottomDetailsOnly) return;
+        ApplyContentColumns();
+        _headBar.IsVisible = !_frameOnly && !_overlayHidden;
+        _closeFace.IsVisible = !_frameOnly;
+        _details.IsVisible = (!_frameOnly || _horizontalContentApplied) && (DockFoot || !_overlayHidden) && _fileName.Length > 0;
+        bool showCompactFacts = !_horizontalContentApplied && FactsVisible;
+        bool factsChanged = _factArea.IsVisible != showCompactFacts;
+        _factArea.IsVisible = showCompactFacts;
         InfoToggle.IsChecked = FactsVisible;
         _closeFace.Classes.Set("floating", _overlayHidden);
         if (!_details.IsVisible)
@@ -741,8 +795,9 @@ internal sealed partial class ReaderMediaSidebar
             _expansionTimer.Stop();
             _hovered = false;
         }
-        ApplyContentColumns();
         UpdateExpansion(refreshFacts: factsChanged);
+        UpdateBottomTags();
+        UpdateBottomVideoFacts();
         UpdateBadges();
     }
 }

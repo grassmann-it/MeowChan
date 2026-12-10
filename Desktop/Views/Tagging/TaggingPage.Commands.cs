@@ -57,6 +57,7 @@ public sealed partial class TaggingPage
     internal Func<TagQueueItem, Task>? ShowInMedia { get; set; }
     /// <summary>Opens the folder of the entry's file.</summary>
     internal Func<TagQueueItem, Task>? ShowInFolder { get; set; }
+    internal Func<TagQueueItem, bool, Func<bool>, Task>? UsePanelSourceLinkAsync { get; set; }
     internal Func<TagQueueItem, Task>? OpenExternal { get; set; }
     /// <summary>Copies the path of the entry's file.</summary>
     internal Func<TagQueueItem, Task>? CopyPath { get; set; }
@@ -567,7 +568,7 @@ public sealed partial class TaggingPage
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _tagBusy || ShortcutService.IsCapturing || _taggingPanel is not { } panel
-            || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
+            || panel.IsInlineTagSource(e.Source) || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Escape or Key.Up or Key.Down)
         {
             e.Handled = true;
@@ -680,7 +681,24 @@ public sealed partial class TaggingPage
             () => state.Favorite == MediaLibraryFlag.Yes, () => WritePanelDecisionAsync("favorites.toggle", row));
         panel.ConfigureRating(() => Writable() && state.RatingKnown, () => state.UserRating,
             value => WritePanelDecisionAsync(value is int stars ? "media.rating.set-" + stars : "media.rating.clear", row));
-        panel.SetTags(state.CanEditMediaTags ? state.MediaTags : null, PanelTagBlocked(entry));
+        string? blocked = PanelTagBlocked(entry);
+        panel.SetTags(state.CanEditMediaTags ? state.MediaTags : null, blocked);
+        bool TargetCurrent() => !_queueWork.Ended && IsPanelShown && _panelFileAvailable == true
+            && _panelRow?.Key == row.Key && (PendingPanelCursorKey ?? row.Key) == row.Key && RowsAllowed([row]);
+        panel.SetBottomTagTarget(blocked == null ? MediaTagSubjects.Of(entry) : null, TagServices, () =>
+        {
+            var context = TagContextFor(row, selection: false);
+            return (TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context)) with
+            { ReadSourceTags = ReadBooruCatalog, Stamp = _queueWork.StampForActiveScope() };
+        }, TargetCurrent, () => { if (!_queueWork.Ended) Show(keepScroll: true); });
+        panel.SetBottomActions(new(
+            Location: UsePanelSourceLinkAsync != null && entry.SourceKind == MediaSourceKind.Imageboard
+                ? () => UsePanelSourceLinkAsync(row.Item, false, TargetCurrent) : null,
+            Post: entry.PostId != null && ShowInThread is { } post
+                ? () => TargetCurrent() ? post(row.Item) : Task.CompletedTask : null,
+            Folder: ShowInFolder is { } folder ? () => TargetCurrent() ? folder(row.Item) : Task.CompletedTask : null,
+            CopyLink: UsePanelSourceLinkAsync != null && entry.SourceKind == MediaSourceKind.Imageboard
+                ? () => UsePanelSourceLinkAsync(row.Item, true, TargetCurrent) : null), entry.PostId ?? entry.BooruPostId);
     }
 
     private string? PanelTagBlocked(MediaLibraryEntry entry)

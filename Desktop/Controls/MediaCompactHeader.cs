@@ -102,6 +102,24 @@ internal sealed class MediaCompactHeader : Grid
         Children.Add(_metadata);
     }
 
+    internal void TakeDecisionActions(ArchiveFavoriteButton favorite, ToggleButton info, Button open)
+    {
+        _actions.Children.Remove(favorite);
+        _actions.Children.Remove(info);
+        _actions.Children.Remove(open);
+    }
+
+    internal void RestoreDecisionActions(ArchiveFavoriteButton favorite, ToggleButton info, Button? open)
+    {
+        favorite.Focusable = favorite.IsTabStop = info.IsTabStop;
+        _actions.Children.Insert(0, favorite);
+        _actions.Children.Insert(1, info);
+        if (open != null) _actions.Children.Insert(2, open);
+        Localize();
+    }
+
+    internal bool ShowsFileFacts { get; set; } = true;
+
     internal void KeepLayout() => _keepLayout = double.IsFinite(_measuredWidth);
 
     internal void ReleaseLayout() => _keepLayout = false;
@@ -160,15 +178,15 @@ internal sealed class MediaCompactHeader : Grid
         string separator = prefix.Length > 0 && (_file.Length > 0 || _detail.Length > 0) ? " · " : "";
         double titleWidth = MeasureText(_title, _fullTitle);
         // Reserve enough of the actual name to recognize it before spending space on action labels.
-        double fileMinimum = prefixWidth + MeasureText(Meta, separator + Line("")) + Math.Min(FileNameReserve, MeasureText(Meta, _file));
-        if (_file.Length > 0 && _detail.Length > 0) fileMinimum += MeasureText(Meta, " · ");
+        double fileMinimum = !ShowsFileFacts ? prefixWidth : prefixWidth + MeasureText(Meta, separator + Line("")) + Math.Min(FileNameReserve, MeasureText(Meta, _file));
+        if (ShowsFileFacts && _file.Length > 0 && _detail.Length > 0) fileMinimum += MeasureText(Meta, " · ");
         double free = width - actionsWidth - titleWidth - fileMinimum - WorkspaceMetrics.Space24;
         bool single = _keepLayout ? UsesSingleRow : free >= 0;
         // Add labels in reverse order of removal: gallery, favorite, then info.
         bool fits = single;
         foreach (int i in LabelPriority)
         {
-            if (_labeled[i] is not { IsVisible: true } button) continue;
+            if (_labeled[i] is not { IsVisible: true } button || button.Parent != _actions) continue;
             double extra = Math.Ceiling(MeasureCaption(button, _captions[i])) + WorkspaceMetrics.Space8;
             fits = _keepLayout ? _visibleLabels[i] == true : fits && free >= extra;
             if (_visibleLabels[i] != fits)
@@ -207,8 +225,9 @@ internal sealed class MediaCompactHeader : Grid
             - (Integrity.IsVisible ? WorkspaceMetrics.Space16 : 0);
         string full = ReaderMediaSidebarRules.HeaderText(prefix, _file, _detail);
         string file = MediaFactGrid.FitFileName(_file, candidate => prefixWidth + MeasureText(Meta, separator + Line(candidate)) <= fileRoom);
-        Meta.Text = separator + Line(file);
-        ToolTip.SetTip(Meta, full);
+        Meta.IsVisible = ShowsFileFacts;
+        Meta.Text = ShowsFileFacts ? separator + Line(file) : string.Empty;
+        ToolTip.SetTip(Meta, ShowsFileFacts ? full : null);
         AutomationProperties.SetName(Meta, full);
         return base.MeasureOverride(availableSize);
     }

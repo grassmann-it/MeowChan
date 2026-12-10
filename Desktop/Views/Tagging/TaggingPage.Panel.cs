@@ -790,8 +790,8 @@ public sealed partial class TaggingPage
         panel.Describe(post != null ? Texts.T("reader.postNumber", post) : string.Empty, row.Name,
             source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty, OpenGallery != null,
             threadPosition: position, savedBytes: entry.Length, mediumKey: key);
-        panel.SetSourceFacts(row.SourceText, null, null, entry.Length, null, null,
-            provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), previewOnly: entry.IsPreviewOnly);
+        panel.SetSourceFacts(row.SourceText, null, TimestampText.Detail(entry.PostedAt), entry.Length, null, null,
+            provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         RefreshPanelActions();
         return position;
     }
@@ -869,6 +869,9 @@ public sealed partial class TaggingPage
                     int width = (int)target.Width, height = (int)target.Height;
                     poster = await MediaTileThumbnails.LoadPosterAsync(manifest, asset, _thumbnails.PosterCacheDirectory, width, height,
                         MediaTileThumbnails.PosterKey(asset, width, height), token, prioritizeInput: true);
+                    if (Current() && !token.IsCancellationRequested && treatment == BooruPreviewTreatment.Show)
+                        panel.SetBottomVideoEntry(key, new(new(entry.Thread, manifest.Directory, asset.AssetId),
+                            manifest, asset, null, null, !asset.IsCurrent, entry.Unassigned));
                 }
                 return poster == null ? new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable")
                     : new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: treatment == BooruPreviewTreatment.Show);

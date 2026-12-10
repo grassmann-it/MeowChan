@@ -71,11 +71,12 @@ public partial class MainWindow
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
-            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
+            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit, BottomDetailsMinimumWidth = 360
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
         InitializeInspectorSplitActions();
+        InspectorSplitMedia.BottomDetailsVisibilityChanged += () => DescribeInspectorSplitActions(InspectorSplitCurrent);
         _inspectorVideoController.PlaybackGate = _playbackGate;
         InspectorRecentList.VideoController = _inspectorVideoController;
         InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
@@ -203,7 +204,11 @@ public partial class MainWindow
         columns[2].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
         InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
-        if (split) InspectorSplitMedia.SetDockPictureHeight(InspectorPostBody.Bounds.Height, _config.InspectorMediaHeightPercent);
+        if (split)
+        {
+            InspectorSplitMedia.IsBottomDock = _downloadsDetailsAtBottom;
+            InspectorSplitMedia.SetDockPictureHeight(InspectorPostBody.Bounds.Height, _config.InspectorMediaHeightPercent);
+        }
         if (!split)
         {
             SetInspectorSplitPaused(true);
@@ -372,10 +377,13 @@ public partial class MainWindow
             threadPosition: new GalleryTagPanelPosition(InspectorSplitPosition, InspectorSplitMediaCount, false),
             savedBytes: entry.Asset.Length, mediumKey: key);
         if (newMedium)
+        {
+            InspectorSplitMedia.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
             InspectorSplitMedia.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
                 () => InspectorSplitCurrent is { } current && current.EntryKey == entry.EntryKey
                     && current.Asset.Sha256 == entry.Asset.Sha256 && current.Asset.Length == entry.Asset.Length
                     && AllowsInspectorSplitMedia(current) && !InspectorSplitMedia.IsShowingStalePicture), InspectorSplitVideo);
+        }
         InspectorSplitMedia.SetSourceFacts(entry.Key.Thread.ToString(), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
             entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
             provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
@@ -390,6 +398,11 @@ public partial class MainWindow
             RenderInspectorSplitMedia();
         });
         RefreshInspectorSplitTags(entry);
+        bool Current() => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry);
+        InspectorSplitMedia.SetBottomActions(InspectorBottomActions(entry, Current, action =>
+            Current() && entry.Post is { } attached
+                ? RunInspectorPostActionAsync(action, attached.PostId, entry, InspectorSplitMedia) : Task.CompletedTask,
+            () => { if (Current()) OpenCurrentInspectorSplitGallery(); return Task.CompletedTask; }), entry.Post?.PostId);
         if (entry.Kind == SavedMediaKind.Video && !entry.Asset.PreviewOnly)
             InspectorSplitVideo.Offer(_inspectorVideoController, key,
                 token => Task.FromResult(!token.IsCancellationRequested && ReferenceEquals(InspectorSplitCurrent, entry)
@@ -401,11 +414,8 @@ public partial class MainWindow
 
     private void RefreshInspectorSplitTags(GalleryEntry entry)
     {
-        MediaTagSubject? target = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
-        var snapshot = _session.GetPublishedPrivateTagSnapshot().Snapshot;
-        InspectorSplitMedia.SetTags(target != null ? snapshot?.TagsOf(target).Select(tag => tag.Name.Display).ToArray() : null,
-            target == null ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
-                : snapshot == null ? Texts.T("tags.unavailable") : null);
+        ConfigureInspectorBottomTags(InspectorSplitMedia, entry, _shownInspectorSplitEntries,
+            () => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry));
     }
 
     private async Task EditInspectorSplitTagsAsync(Control anchor, CancellationToken token)
@@ -490,6 +500,7 @@ public partial class MainWindow
             }
             InspectorVideoPoster poster = await InspectorRecentList.VideoPosters.LoadAsync(entry,
                 InspectorVideoPosters.Target(box, scale), ThumbnailDecodePriority.Image, ct);
+            if (current() && !ct.IsCancellationRequested) view.SetBottomVideoEntry(key, entry, poster.Duration);
             return poster.Bitmap is { } bitmap
                 ? new ReaderMediaSidebarContent.Picture(bitmap, InspectorVideoPosters.Release, Playable: true)
                 : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", InspectorVideoPoster.PlaceholderText(entry, poster.Duration));
@@ -705,7 +716,8 @@ public partial class MainWindow
                 e.Handled = true;
                 break;
             case Key.Tab:
-                e.Handled = InspectorSplitMedia.InfoToggle.IsEffectivelyVisible && InspectorSplitMedia.InfoToggle.Focus(NavigationMethod.Tab)
+                e.Handled = InspectorSplitMedia.UsesHorizontalContentLayout && InspectorSplitMedia.FavoriteButton.Focus(NavigationMethod.Tab)
+                    || InspectorSplitMedia.InfoToggle.IsEffectivelyVisible && InspectorSplitMedia.InfoToggle.Focus(NavigationMethod.Tab)
                     || InspectorSplitVideo.IsOffered && InspectorSplitVideo.Activator.Focus(NavigationMethod.Tab)
                     || InspectorSplitMedia.StripVisible && InspectorSplitMedia.Strip.Focus(NavigationMethod.Tab)
                     || _inspectorSplitRead.IsEffectivelyVisible && _inspectorSplitRead.Focus(NavigationMethod.Tab)

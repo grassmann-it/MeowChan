@@ -64,7 +64,7 @@ public partial class MainWindow
         if (entry?.Post is not { } post || InspectorRecentList.IsOpeningPost(post.PostId)) entry = null;
         if (!ReferenceEquals(entry, _inspectorSplitActionEntry)) _inspectorSplitMore.ContextMenu?.Close();
         _inspectorSplitActionEntry = entry;
-        _inspectorSplitActions.IsVisible = entry != null;
+        _inspectorSplitActions.IsVisible = entry != null && !InspectorSplitMedia.UsesHorizontalContentLayout;
         InspectorSplitMedia.Open.IsVisible = entry == null;
         if (entry?.Post is not { } currentPost) return;
         string? blocked = TagQueueActions.BlockedReason(entry);

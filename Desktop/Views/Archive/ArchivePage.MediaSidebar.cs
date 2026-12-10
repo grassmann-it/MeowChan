@@ -1133,7 +1133,7 @@ public partial class ArchivePage
         && ReferenceEquals(ArchivePosts.SelectedItem, shown.Post) && ReferenceEquals(CurrentSidebarAttachment(), shown.Attachment);
 
     private sealed record PostSidebarMetadata(ResolvedMediaAttachment? Resolved, ArchiveAssetRow? Saved, bool RatingKnown,
-        string[]? Tags, string? TagsBlocked);
+        MediaTagSubject? Subject, string[]? Tags, string? TagsBlocked);
 
     private void RefreshPostMediaSidebarDecisions()
     {
@@ -1176,7 +1176,7 @@ public partial class ArchivePage
             }
             token.ThrowIfCancellationRequested();
             return Task.FromResult(new PostSidebarMetadata(resolved, saved, saved != null && !saved.RatingUnavailable && ratingsReadable,
-                subject != null ? tags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
+                subject, subject != null ? tags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
                 blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null)));
         }
 
@@ -1193,6 +1193,7 @@ public partial class ArchivePage
             }
             else sidebar.ConfigureRating(null, null, null, readFailed: result == null);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
+            ConfigureArchiveBottomMedia(sidebar, thread, post.Id, saved?.Asset, result?.Subject, Current);
             sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
                 saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
                 MediaProvenanceText.Summary(result?.Resolved?.Binding, saved?.Asset), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256,
@@ -1211,6 +1212,37 @@ public partial class ArchivePage
                 InvalidateSidebarMediaMenu();
                 RefreshMediaSidebar();
             });
+    }
+
+    private void ConfigureArchiveBottomMedia(ReaderMediaSidebar sidebar, ArchivedThreadView thread, string? postId,
+        MediaAssetReference? asset, MediaTagSubject? subject, Func<bool> current)
+    {
+        string url = thread.Summary.Url;
+        bool hasSource = Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https";
+        string? link = postId == null ? null : PostMenuText.Link(thread.Summary.Id, url, postId);
+        sidebar.SetBottomActions(new(
+            Location: hasSource ? () => current() ? ExternalLauncher.OpenAsync(url) : Task.CompletedTask : null,
+            Post: postId != null ? async () =>
+            {
+                if (!current()) return;
+                ArchiveContentTabs.SelectedIndex = 0;
+                await FocusPostAsync(postId);
+            } : null,
+            Folder: asset != null && _openFolder != null ? () =>
+            {
+                if (current()) TryShowMediaInFolder(asset);
+                return Task.CompletedTask;
+            } : null,
+            CopyLink: hasSource ? () => current() ? MenuClipboard.CopyAsync(sidebar, link ?? url) : Task.CompletedTask : null), postId);
+        sidebar.SetBottomTagTarget(subject, MediaTagServices, () =>
+        {
+            var context = new TagContext
+            {
+                Thread = thread.Summary.Id, TitleTexts = [thread.DisplayTitle],
+                FileName = asset?.OriginalFileName, Sha256 = asset?.Sha256
+            };
+            return TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
+        }, current);
     }
 
     private void RefreshMediaSidebar()
