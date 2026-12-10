@@ -1020,6 +1020,105 @@ public sealed class TaggingPagePanelTests
         }, video: 2, openVideoManifest: opens.OpenAsync);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SingleClickOnTaggingPanelImageFocusesFrameAndDoubleClickOpensGallery(bool grid) => WithPage(grid, async fixture =>
+    {
+        List<TagQueueKey> opened = [];
+        fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
+        await fixture.ShowsAsync(1);
+        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Panel.Open.IsEffectivelyEnabled,
+            "the first tagging image in the panel");
+
+        Assert.False(fixture.Panel.SingleClickActs);
+        Assert.True(fixture.Panel.UseGalleryCursor);
+        Assert.True(fixture.Panel.FrameClickable);
+        Assert.Same(PointerCursors.Hand, fixture.Panel.Frame.Cursor);
+
+        fixture.ClickEntry(1);
+        Assert.Equal(1, fixture.FocusedNumber());
+
+        ContextGestures.Click(fixture.Picture);
+        Assert.Empty(opened);
+        Assert.Same(fixture.Panel.Frame, fixture.Window.FocusManager!.GetFocusedElement());
+
+        fixture.Key(PhysicalKey.Space);
+        Assert.Empty(opened);
+
+        fixture.Key(PhysicalKey.Enter);
+        Assert.Equal(fixture.Items[0].Key, Assert.Single(opened));
+        opened.Clear();
+
+        fixture.Key(PhysicalKey.Escape);
+        Assert.Equal(1, fixture.FocusedNumber());
+
+        Point imageCenter = new Rect(fixture.Picture.Bounds.Size).Center;
+        ContextGestures.DoubleClick(fixture.Picture, new Point(imageCenter.X + fixture.Picture.Bounds.Width / 3, imageCenter.Y));
+        await fixture.WaitAsync(() => opened.Count > 0, "double-click on the tagging panel picture to open the gallery");
+        Assert.Equal(fixture.Items[0].Key, Assert.Single(opened));
+    }, wideImage: 1);
+
+    [Fact]
+    public void SingleClickOnTaggingPanelVideoTogglesPlaybackAndDoubleClickOpensGallery()
+    {
+        VideoOpens opens = new();
+        WithPage(false, async fixture =>
+        {
+            List<TagQueueKey> opened = [];
+            fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
+            await fixture.ShowsAsync(1);
+            Assert.False(fixture.Panel.SingleClickActs);
+
+            await ShowVideoAsync(fixture);
+            await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap poster && poster.PixelSize == new PixelSize(160, 90)
+                && fixture.Panel.Open.IsEffectivelyEnabled, "the saved video's poster");
+            ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(fixture.Page.PanelVideo);
+            Assert.True(slot.IsOffered);
+            Assert.True(fixture.Panel.SingleClickActs);
+            Assert.True(fixture.Panel.UseGalleryCursor);
+            Assert.Same(PointerCursors.Hand, fixture.Panel.Frame.Cursor);
+
+            MediaPanelClickTestSupport.Release(fixture.Panel);
+            fixture.Pump();
+            Assert.Empty(opened);
+            Assert.Same(fixture.Panel.Frame, fixture.Window.FocusManager!.GetFocusedElement());
+            await fixture.WaitAsync(() => opens.ForPlaying == 1, "single-click video toggle in the tagging panel");
+
+            ContextGestures.DoubleClick(slot.Activator);
+            await fixture.WaitAsync(() => opened.Count > 0, "double-click on the tagging panel video to open the gallery");
+            Assert.Equal(fixture.Items[1].Key, Assert.Single(opened));
+
+            fixture.ClickEntry(3);
+            await fixture.ShowsAsync(3);
+            Assert.False(fixture.Panel.SingleClickActs);
+        }, video: 2, openVideoManifest: opens.OpenAsync);
+    }
+
+    [Fact]
+    public void MiddleClickOnTaggingPanelPictureOpensExternallyWithoutOpeningGallery() => WithPage(false, async fixture =>
+    {
+        List<TagQueueKey> opened = [];
+        List<TagQueueKey> external = [];
+        fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
+        fixture.Page.OpenExternal = item => { external.Add(item.Key); return Task.CompletedTask; };
+        await fixture.ShowsAsync(1);
+        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Panel.Open.IsEffectivelyEnabled,
+            "the first tagging image in the panel");
+
+        ContextGestures.MiddleClick(fixture.Picture);
+        await fixture.WaitAsync(() => external.Count > 0, "middle-click on the tagging panel picture to open externally");
+        Assert.Equal(fixture.Items[0].Key, Assert.Single(external));
+        Assert.Empty(opened);
+        external.Clear();
+
+        ContextGestures.Press(fixture.Picture, MouseButton.Middle);
+        ContextGestures.Release(fixture.Panel.HeaderRow, MouseButton.Middle);
+        fixture.Pump();
+        Assert.Empty(external);
+        Assert.Empty(opened);
+    }, wideImage: 1);
+
     [Fact]
     public void TheSidebarVideoFollowsTheSharedLoopMuteAndVolumeSettings() => WithPage(false, async fixture =>
     {

@@ -153,6 +153,9 @@ internal sealed class MediaCompactHeader : Grid
         string Line(string file) => ReaderMediaSidebarRules.HeaderText("", file, _detail);
         Position.Text = prefix;
         Position.IsVisible = prefix.Length > 0;
+        string? positionLong = prefix.Length > 0 ? ToolTip.GetTip(_pill) as string : null;
+        ToolTip.SetTip(Position, positionLong);
+        AutomationProperties.SetName(Position, positionLong ?? prefix);
         double prefixWidth = MeasureText(Position, prefix);
         string separator = prefix.Length > 0 && (_file.Length > 0 || _detail.Length > 0) ? " · " : "";
         double titleWidth = MeasureText(_title, _fullTitle);

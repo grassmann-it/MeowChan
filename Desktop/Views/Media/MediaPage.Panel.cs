@@ -26,14 +26,15 @@ using MeowChan.Storage;
 
 namespace MeowChan;
 
-// The media panel of the Media page: the selected medium large beside the grid, the reader's media sidebar (ReaderMediaSidebar) in the Media page.
-// The view is the reader's own passive control (header row with the post number, name and size, the star, "open in gallery" and the cross; the
-// minimal video control below a video; no arrows and no counter: the panel shows the one selected medium); this file is the page's half of what ArchivePage does for it.
-// The panel follows the grid's selection (the first change after a quiet moment at once, a held arrow key at most every 120 ms), decodes only the
-// shown medium through the gallery's decode API and cache (GalleryImageCache: no second decoder, no memory outside its budget; a video's poster
-// through the thumbnail cache) and preloads nothing. A single click or an arrow key in the grid only selects; double click and Enter still open the
-// gallery. Space, M, L, ",", ".", X and C are the gallery's video commands from the bindings and act on the panel's video while the grid or the panel
-// has the focus (never in a text field). Its place in the body row is MediaPage.Layout.cs; it hides by itself on a narrow page and keeps the choice.
+// The media panel of the Media page: the selected medium large beside or below the grid, the reader's media sidebar (ReaderMediaSidebar) in the Media page.
+// The view is the reader's own passive control (header row with the post number, "n / N" position via MediaPositionPill/MediaCompactHeader, name and size,
+// the star, info toggle, "open in gallery", settings and the cross; the minimal video control below a video; no step arrows); this file is the page's half
+// of what ArchivePage does for it. The panel follows the grid's selection (the first change after a quiet moment at once, a held arrow key at most every
+// 120 ms), decodes only the shown medium through the gallery's decode API and cache (GalleryImageCache: no second decoder, no memory outside its budget;
+// a video's poster through the thumbnail cache) and preloads nothing. A single click or an arrow key in the grid only selects; in the panel a single click
+// on the picture focuses the preview frame and toggles an offered video, double click and Enter open the gallery, and middle click opens externally (R5).
+// Space, M, L, ",", ".", X and C are the gallery's video commands from the bindings and act on the panel's video while the grid or the panel has the focus
+// (never in a text field). Its place in the body row is MediaPage.Layout.cs; on narrow widths it docks at the bottom when height permits and keeps the choice.
 public sealed partial class MediaPage
 {
     private ReaderMediaSidebar? _panel;
@@ -578,13 +579,13 @@ public sealed partial class MediaPage
         _pendingPanelSelection = null;
         if (_lifetime.IsCancellationRequested) return;
         if (!_panelShown || _panel == null) { _panelRow = _panelWanted = null; return; }
-        bool canRun = CanRunPanel;
+        bool canRun = CanRunPanel && !_panelObscured;
         MediaLibraryTileRow? previous = pending ?? (canRun ? _panelRow ?? _panelWanted : _panelWanted);
         MediaLibraryTileRow? rebound = previous == null ? null : RowOfTile(MediaLibraryTileKey.Of(previous.Tile), previous.Index);
         MediaLibraryTileRow? pick = rebound != null && _grid.Selection.IsSelected(rebound.Index) ? rebound : SelectedRow ?? rebound;
         if (!canRun)
         {
-            // Rebind against the new rows even while hidden. A null target (e.g. filtered out)
+            // Rebind against the new rows even while hidden or obscured. A null target (e.g. filtered out)
             // must stay null on resume rather than falling back to the old displayed row.
             _panelWanted = pick;
             _panelDirty = true;
@@ -1141,6 +1142,15 @@ public sealed partial class MediaPage
         _panelMiddleClick.Cancel();
         if (e.Handled || _lifetime.IsCancellationRequested || _panel is not { } panel || _panelRow is not { } row) return;
         Point position = e.GetPosition(panel);
+        if (!ContextClick.IsPress(e, panel)
+            && e.GetCurrentPoint(panel).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed
+            && _panelVideo?.Player is { } livePlayer
+            && e.Source is Visual source && (ReferenceEquals(source, livePlayer) || livePlayer.IsVisualAncestorOf(source))
+            && panel.IsCurrentMediaSurface(source, position, _panelVideo))
+        {
+            panel.Frame.Focusable = true;
+            panel.Frame.Focus();
+        }
         if (!PanelShowsAlternateVersion(row) && MiddleClickTracker.IsPress(e, panel) && panel.IsCurrentMediaSurface(e.Source, position, _panelVideo))
             _panelMiddleClick.Pressed(row);
         if (!ContextClick.IsPress(e, panel) || !OwnsPanelMenu(e.Source, panel)) return;
