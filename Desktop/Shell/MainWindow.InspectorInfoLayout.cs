@@ -8,39 +8,43 @@ public partial class MainWindow
 {
     private const double InspectorInfoMediumWidth = 560;
     private const double InspectorInfoWideWidth = 880;
+    private const double InspectorInfoNarrowWidth = 360;
     private bool _inspectorInfoLayoutQueued;
 
     private void OnInspectorInfoSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (!e.WidthChanged) return;
-        UpdateInspectorInfoMetricsLayout();
-    }
-
-    private void UpdateInspectorInfoMetricsLayout()
-    {
-        if (_inspectorInfoLayoutQueued) return;
+        if (!e.WidthChanged && !e.HeightChanged || _inspectorInfoLayoutQueued) return;
         _inspectorInfoLayoutQueued = true;
-        // SizeChanged can arrive during layout. Use the current values after that pass, including
-        // any intervening selection change, before changing the definition collections.
+        // Apply the current dimensions after layout, including an intervening change of dock placement.
         Dispatcher.UIThread.Post(() =>
         {
             _inspectorInfoLayoutQueued = false;
-            if (_isClosing) return;
-            ArrangeInspectorInfoMetrics();
-            UpdateInspectorInfoSectionsLayout();
+            if (!_isClosing) UpdateInspectorInfoSectionsLayout();
         }, DispatcherPriority.Background);
     }
 
-    private void ArrangeInspectorInfoMetrics()
+    private bool InspectorInfoUsesColumns => InspectorLayout.Bounds.Width
+        >= (_downloadsDetailsAtBottom ? DetailsDockRules.InfoColumnsWidth : InspectorInfoWideWidth);
+
+    private void UpdateInspectorInfoSectionsLayout()
     {
-        double width = InspectorLayout.Bounds.Width;
-        // A displayed excerpt can retain the scroll content's former width after the dock moves.
-        var margins = InspectorInfoContent.Margin;
-        InspectorInfoContent.MaxWidth = System.Math.Max(0, width - margins.Left - margins.Right);
-        InspectorInfoExcerptSection.MaxWidth = InspectorInfoContent.MaxWidth;
-        bool wide = width >= InspectorInfoWideWidth || _downloadsDetailsAtBottom && InspectorCompactContent;
-        InspectorInfoBody.Classes.Set("inspector-info-wide", width >= InspectorInfoMediumWidth);
-        ArrangeInspectorInfoMetrics(InspectorThreadInfo, wide);
+        InspectorInfoSourceCard.IsVisible = InspectorInfoCreated.Parent is Control { IsVisible: true }
+            || InspectorInfoLastPost.Parent is Control { IsVisible: true }
+            || InspectorSourceDetails.IsVisible || InspectorCopyUrlStatus.IsVisible || InspectorCopyDirectoryStatus.IsVisible;
+        InspectorInfoFacts.IsVisible = InspectorInfoWatchCard.IsVisible || InspectorInfoSourceCard.IsVisible;
+        InspectorInfoLead.IsVisible = InspectorThreadInfo.IsVisible || InspectorInfoFiltered.IsVisible || InspectorInfoExcerptSection.IsVisible;
+        InspectorInfoBody.Classes.Set("inspector-info-narrow", InspectorLayout.Bounds.Width < InspectorInfoNarrowWidth);
+        InspectorInfoExcerpt.MaxLines = InspectorInfoBody.Bounds.Height < 120 ? 1 : 4;
+        ArrangeInspectorInfoSections(InspectorInfoSections, InspectorInfoLead, InspectorInfoFacts, InspectorInfoUsesColumns);
+    }
+
+    private static void ArrangeInspectorInfoSections(Grid grid, Control lead, Control facts, bool wide)
+    {
+        bool both = lead.IsVisible && facts.IsVisible;
+        bool columns = both && wide;
+        Grid.SetColumn(facts, columns ? 1 : 0);
+        Grid.SetRow(facts, both && !columns ? 1 : 0);
+        SetInspectorInfoGridSize(grid, columns ? 2 : 1, both && !columns ? 2 : 1);
     }
 
     private static void ArrangeInspectorInfoMetrics(Grid grid, bool wide)
@@ -81,28 +85,8 @@ public partial class MainWindow
         }
     }
 
-    private void UpdateInspectorInfoSectionsLayout()
-    {
-        bool source = InspectorInfoCreated.Parent is Control { IsVisible: true }
-            || InspectorInfoLastPost.Parent is Control { IsVisible: true }
-            || InspectorContext.IsVisible || InspectorSourceDetails.IsVisible
-            || InspectorCopyUrlStatus.IsVisible || InspectorCopyDirectoryStatus.IsVisible;
-        bool watch = InspectorInfoWatchCard.IsVisible;
-        InspectorInfoSourceCard.IsVisible = source;
-        InspectorInfoSections.IsVisible = watch || source;
-        bool pair = watch && source;
-        double columnsWidth = _downloadsDetailsAtBottom ? DetailsDockRules.InfoColumnsWidth : InspectorInfoWideWidth;
-        bool sideBySide = pair && InspectorLayout.Bounds.Width >= columnsWidth;
-        SetInspectorInfoGridSize(InspectorInfoSections, sideBySide ? 2 : 1, pair && !sideBySide ? 2 : 1);
-        Grid.SetColumn(InspectorInfoSourceCard, sideBySide ? 1 : 0);
-        Grid.SetRow(InspectorInfoSourceCard, pair && !sideBySide ? 1 : 0);
-    }
-
     private static void SetInspectorInfoGridSize(Grid grid, int columns, int rows)
     {
-        // Keep explicit definitions even when every fact is hidden.
-        columns = System.Math.Max(1, columns);
-        rows = System.Math.Max(1, rows);
         if (grid.ColumnDefinitions.Count != columns)
         {
             ColumnDefinitions definitions = new();

@@ -180,12 +180,13 @@ public sealed class DownloadsLightModeThemingTests
                     Assert.True(ContrastRules.Contrast(ThemePalette.Hex(chipBorder), ThemePalette.Hex(panelBg)) >= 3.0,
                         $"{variant}: InspectorStatusChip watching border contrast below 3.0:1.");
 
-                    // Both thread and watcher inspector metric tiles inherit the 1px CardEdge border from InspectorLayout.Styles.
-                    Color cardEdge = ReadBrushColor(window, "Workspace.CardEdge");
-                    Button postsTile = fixture.Find<Button>("InspectorInfoPostsTile");
-                    Assert.Equal(new Thickness(1), postsTile.BorderThickness);
-                    Assert.Equal(cardEdge, Assert.IsAssignableFrom<ISolidColorBrush>(postsTile.BorderBrush).Color);
+                    // Jump buttons use the shared ghost style and the shared focus adorner.
+                    Button posts = fixture.Find<Button>("InspectorInfoPostsTile");
+                    Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(posts.BorderBrush).Color);
+                    Assert.NotNull(posts.FocusAdorner);
+                    Assert.Equal(new Thickness(), fixture.Find<Border>("InspectorInfoWatchCard").BorderThickness);
 
+                    Color cardEdge = ReadBrushColor(window, "Workspace.CardEdge");
                     Grid watcherMetrics = fixture.Find<Grid>("DownloadsWatcherInfoMetrics");
                     Button watcherTile = Assert.IsType<Button>(watcherMetrics.Children[0]);
                     Assert.Equal(new Thickness(1), watcherTile.BorderThickness);
@@ -220,8 +221,10 @@ public sealed class DownloadsLightModeThemingTests
         XElement inspectorLayout = doc.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "InspectorLayout");
         XElement inspectorInfoBody = doc.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "InspectorInfoBody");
 
-        // Metric and status-pill styles live on InspectorLayout so DownloadsWatcherInspector inherits them too.
-        Assert.Contains("inspector-info-metric", inspectorLayout.Elements().First(e => e.Name.LocalName == "Grid.Styles").ToString(), StringComparison.Ordinal);
+        // The jump buttons get the common focus ring with no inspector-specific focus border.
+        string inspectorStyles = inspectorLayout.Elements().First(e => e.Name.LocalName == "Grid.Styles").ToString();
+        Assert.Contains("inspector-info-jump", inspectorStyles, StringComparison.Ordinal);
+        Assert.DoesNotContain("inspector-info-jump:focus", inspectorStyles, StringComparison.Ordinal);
         Assert.DoesNotContain(inspectorInfoBody.Elements(), e => e.Name.LocalName == "ScrollViewer.Styles");
 
         // No opacity-dimmed titlebar badges or milky DropOverlay backdrop; ShellHelpText scales with LineHeight.Body.

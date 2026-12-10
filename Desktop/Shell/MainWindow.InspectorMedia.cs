@@ -143,31 +143,20 @@ public partial class MainWindow
         SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings", opensMenu: true);
         InspectorInfoTabLabel.Text = Texts.T("detail.infoTab");
         AutomationProperties.SetName(InspectorInfoTab, InspectorInfoTabLabel.Text);
-        CommandBindings.ApplyLabeled(InspectorInfoRules, "rules.edit-scope", CommandCatalog.Label("rules.edit-scope"),
+        CommandBindings.ApplyLabeled(InspectorInfoRules, "rules.edit-scope", Texts.T("detail.infoMediaRulesAction"),
             describe: null, wrapLabel: true);
         CommandBindings.EnsureIconBeforeText(InspectorInfoWatchSettings, "sliders", wrapLabel: true);
-        string watchSettings = Texts.T("detail.watchSettings");
+        string watchSettings = Texts.T("detail.infoGlobalCheckSettings");
         InspectorInfoWatchSettings.Content = watchSettings;
         ToolTip.SetTip(InspectorInfoWatchSettings, watchSettings);
         AutomationProperties.SetName(InspectorInfoWatchSettings, watchSettings);
-        // The same icon and words as "Open in reader" under a post, drawn like the other card actions of this tab.
+        // The opening post uses the same Reader action as a post in the mini reader.
         CommandBindings.EnsureIconBeforeText(InspectorInfoOpenPost, CommandCatalog.Get("thread.read").Icon, wrapLabel: true);
-        string openPost = Texts.T("detail.openRecentPost");
+        string openPost = Texts.T("detail.infoReadOpeningPost");
         InspectorInfoOpenPost.Content = openPost;
         ToolTip.SetTip(InspectorInfoOpenPost, openPost);
         ToolTip.SetShowOnDisabled(InspectorInfoOpenPost, true);
         AutomationProperties.SetName(InspectorInfoOpenPost, openPost);
-        foreach ((Button tile, TextBlock label, string tip) in new[]
-                 {
-                     (InspectorInfoPostsTile, InspectorInfoPostsLabel, "detail.infoShowPosts"),
-                     (InspectorInfoMediaTile, InspectorInfoMediaLabel, "detail.infoShowMedia")
-                 })
-        {
-            // The tile announces what it does; its number and label stay readable through the value's own name.
-            ToolTip.SetTip(tile, Texts.T(tip));
-            AutomationProperties.SetName(tile, Texts.T(tip));
-            AutomationProperties.SetHelpText(tile, Texts.T(label.Tag as string ?? string.Empty));
-        }
         AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
         AutomationProperties.SetName(InspectorMediaGrid, Texts.T("detail.media"));
         LocalizeInspectorMediaStage();
@@ -388,7 +377,7 @@ public partial class MainWindow
             ArrangeInspectorTabs();
         }
         InspectorNextStep.IsVisible = !compact;
-        if (InspectorInfoBody.IsVisible) UpdateInspectorInfoMetricsLayout();
+        if (InspectorInfoBody.IsVisible) UpdateInspectorInfoSectionsLayout();
     }
 
     private void UpdateInspectorPreviewVisibility()
