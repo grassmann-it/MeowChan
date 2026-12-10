@@ -548,10 +548,12 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
 
-    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false, bool bottomDetails = false)
+    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false,
+        bool bottomDetails = false, bool bottomColorLabel = false)
     {
         _frameOnly = frameOnly;
         _bottomDetailsOnly = bottomDetails;
+        _bottomColorLabelOnly = bottomColorLabel && !colorLabelActions;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale && IsLocalPictureExposed);
         Name = "ReaderMediaSidebar";
@@ -622,7 +624,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         };
         _info.Children.Add(_facts);
         _extraFacts.Children.Add(_provenanceNote);
-        if (colorLabelActions)
+        if (colorLabelActions || bottomColorLabel)
         {
             ColorLabelEditor = new MediaColorLabelEditor();
             TrackDecisionPress(ColorLabelEditor);
@@ -1005,6 +1007,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         CancelBottomVideoRead();
         _bottomVideoEntry = null;
         CancelMetadataLoad();
+        if (_bottomColorLabelOnly) ConfigureColorLabel(null, false, null, null);
         ColorLabelEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
         DecisionTargetChanged?.Invoke();
         _decisionFailure = null;
@@ -1178,8 +1181,18 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshFavorite();
     }
 
-    internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write) =>
-        ColorLabelEditor?.Configure(available == null ? null : () => !_readingMetadata && CanUseMediaActions && available(), known, color, write);
+    internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write)
+    {
+        if (_bottomColorLabelOnly) _configureBottomColorLabel = available == null ? null : Present;
+        Present();
+
+        void Present()
+        {
+            Func<bool>? allowed = (!_bottomColorLabelOnly || _horizontalContentApplied) && available != null
+                ? () => !_readingMetadata && CanUseMediaActions && available() : null;
+            ColorLabelEditor?.Configure(allowed, known, color, write);
+        }
+    }
 
     internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write, bool readFailed = false)
     {

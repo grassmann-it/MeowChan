@@ -651,6 +651,7 @@ internal sealed partial class ReaderMediaSidebar
         else _details[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.ControlBottom");
         PositionBars();
         UpdateBottomActions();
+        _configureBottomColorLabel?.Invoke();
         UpdateBottomTags();
         BottomDetailsVisibilityChanged?.Invoke();
     }

@@ -47,6 +47,8 @@ internal sealed partial class ReaderMediaSidebar
     private bool _inlineFocusRequested;
     private double _bottomWidth;
     private readonly bool _bottomDetailsOnly;
+    private readonly bool _bottomColorLabelOnly;
+    private Action? _configureBottomColorLabel;
 
     internal double BottomDetailsMinimumWidth { get; init; } = AdaptiveMediaDockRules.HorizontalContentMinimumWidth;
     internal event Action? BottomDetailsVisibilityChanged;

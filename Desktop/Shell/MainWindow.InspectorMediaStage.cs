@@ -296,7 +296,7 @@ public partial class MainWindow
             PlayInspectorStageVideo();
         };
 
-        ReaderMediaSidebar view = new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, bottomDetails: true)
+        ReaderMediaSidebar view = new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, bottomDetails: true, bottomColorLabel: true)
         {
             Name = "InspectorMediaStage", TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
             EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage",
@@ -452,26 +452,44 @@ public partial class MainWindow
             provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
             historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
         ConfigureInspectorBottomTags(view, entry, _inspectorMediaEntries, Current);
-        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
-        bool ratingKnown = true;
-        int? rating = null;
-        try { rating = _session.GetMediaRating(key); }
-        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException) { ratingKnown = false; }
-        view.ConfigureFavorite(() => Current() && !_session.FavoritesUnreadable, () => EffectiveArchiveFavorite(entry),
-            () => WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle),
-            hold: () => _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
-        view.ConfigureRating(() => Current() && ratingKnown && !_ratingChanges.Contains(key),
-            () => rating, async value =>
-            {
-                await SetGalleryRatingAsync(entry, value);
-                if (Current()) ConfigureInspectorStageBottomDetails(view, entry);
-            }, readFailed: !ratingKnown);
+        ConfigureInspectorBottomDecisions(view, entry, Current);
         Task Invoke(InspectorPreviewAction action) => RunInspectorTileActionAsync(action, entry, view, Current);
         view.SetBottomActions(InspectorBottomActions(entry, Current, Invoke, () =>
         {
             if (Current()) OpenInspectorStageGallery(entry, view);
             return Task.CompletedTask;
         }), entry.Post?.PostId);
+    }
+
+    private void ConfigureInspectorBottomDecisions(ReaderMediaSidebar view, GalleryEntry entry, Func<bool> current)
+    {
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        bool ratingKnown = true, labelKnown = true;
+        int? rating = null;
+        string? label = null;
+        try { rating = _session.GetMediaRating(key); }
+        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException) { ratingKnown = false; }
+        try { label = _session.GetMediaLabel(key); }
+        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException) { labelKnown = false; }
+        view.ConfigureFavorite(() => current() && !_session.FavoritesUnreadable, () => EffectiveArchiveFavorite(entry),
+            async () =>
+            {
+                await _session.WaitForPassiveMetadataAsync(CancellationToken.None);
+                if (current() && !_session.FavoritesUnreadable)
+                    await SetGalleryFavoriteAsync(entry, !EffectiveArchiveFavorite(entry));
+            }, hold: () => _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
+        view.ConfigureRating(() => current() && ratingKnown && !_ratingChanges.Contains(key),
+            () => rating, async value =>
+            {
+                await SetGalleryRatingAsync(entry, value);
+                if (current()) ConfigureInspectorBottomDecisions(view, entry, current);
+            }, readFailed: !ratingKnown);
+        view.ConfigureColorLabel(current, labelKnown, label, async value =>
+        {
+            if (!current()) return;
+            await SetMediaLabelAsync(entry, value);
+            if (current()) ConfigureInspectorBottomDecisions(view, entry, current);
+        });
     }
 
     private BottomMediaActions InspectorBottomActions(GalleryEntry entry, Func<bool> current,
@@ -507,6 +525,7 @@ public partial class MainWindow
         if (_isClosing) return;
         InspectorMediaGrid?.RefreshFavoriteBadges();
         InspectorMediaStage?.RefreshFavorite();
+        InspectorSplitMedia?.RefreshFavorite();
         if (_inspectorStageBar?.Favorite is { } favorite && _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry)
             && (favorite.IsChecked != EffectiveArchiveFavorite(entry) || (favorite.IsEnabled && _session.FavoritesUnreadable)))
             favorite.Refresh();

@@ -35,13 +35,17 @@ public partial class MainWindow
         finally { _ratingChanges.Remove(key); if (!_isClosing) RefreshGalleryRating(); }
     }
     // The colour label of a medium (keys 6 to 9): written like a rating, then the gallery's info line and the media page's tiles follow.
-    private async Task SetMediaLabelAsync(GalleryEntry entry, string? color, bool deferMediaPageRefresh = false,
+    private Task SetMediaLabelAsync(GalleryEntry entry, string? color, bool deferMediaPageRefresh = false,
+        System.Threading.CancellationToken token = default) =>
+        SetMediaLabelAsync(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset), color, deferMediaPageRefresh, token);
+
+    private async Task SetMediaLabelAsync(FavoriteAssetKey key, string? color, bool deferMediaPageRefresh = false,
         System.Threading.CancellationToken token = default)
     {
         if (_isClosing) return;
         try
         {
-            var commit = await _session.SetMediaLabelAsync(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset), color, token);
+            var commit = await _session.SetMediaLabelAsync(key, color, token);
             if (_isClosing || !commit.Changed) return;
             RefreshGalleryRating();
             if (deferMediaPageRefresh && QuickTagPopover.Current is { } popover)

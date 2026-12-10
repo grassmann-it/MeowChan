@@ -645,18 +645,20 @@ public sealed partial class TaggingPage
         return true;
     }
 
-    private async Task WritePanelDecisionAsync(string id, TaggingQueueRow row)
+    private async Task WritePanelDecisionAsync(string id, TaggingQueueRow row, Func<bool>? targetCurrent = null)
     {
         if (_tagBusy || _panelWriting || ExecutePanelDecisionAsync is not { } execute || _queueWork.Ended) return;
         MediaLibraryEntry entry = EntryOf(row.Item);
         MediaLibraryUserData? data = _userData;
-        if (MediaLibraryFilterEngine.AssetKey(entry) == null || data == null
-            || !(id == "favorites.toggle" ? data.FavoritesAvailable : data.RatingsAvailable)) return;
+        if (MediaLibraryFilterEngine.AssetKey(entry) == null || data == null) return;
+        bool available = id == "favorites.toggle" ? data.FavoritesAvailable
+            : id.StartsWith("media.label.", StringComparison.Ordinal) ? data.LabelSource != null : data.RatingsAvailable;
+        if (!available || targetCurrent?.Invoke() == false) return;
         if (_panelRow?.Key == row.Key && _panelFileAvailable != true) return;
         _panelWriting = true;
         try
         {
-            await execute(id, entry, () => !_queueWork.Ended && RowForPanel(row.Key) != null);
+            await execute(id, entry, () => !_queueWork.Ended && RowForPanel(row.Key) != null && targetCurrent?.Invoke() != false);
         }
         finally
         {
@@ -685,6 +687,8 @@ public sealed partial class TaggingPage
         panel.SetTags(state.CanEditMediaTags ? state.MediaTags : null, blocked);
         bool TargetCurrent() => !_queueWork.Ended && IsPanelShown && _panelFileAvailable == true
             && _panelRow?.Key == row.Key && (PendingPanelCursorKey ?? row.Key) == row.Key && RowsAllowed([row]);
+        panel.ConfigureColorLabel(() => Writable() && TargetCurrent(), state.LabelKnown, state.Label,
+            value => WritePanelDecisionAsync(value == null ? "media.label.clear" : MediaLabelText.CommandId(value), row, TargetCurrent));
         panel.SetBottomTagTarget(blocked == null ? MediaTagSubjects.Of(entry) : null, TagServices, () =>
         {
             var context = TagContextFor(row, selection: false);

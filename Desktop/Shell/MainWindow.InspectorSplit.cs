@@ -67,7 +67,7 @@ public partial class MainWindow
                     + " · " + InspectorSplitFileName(entry));
         };
 
-        InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true)
+        InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true, bottomColorLabel: true)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
@@ -76,7 +76,20 @@ public partial class MainWindow
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
         InitializeInspectorSplitActions();
-        InspectorSplitMedia.BottomDetailsVisibilityChanged += () => DescribeInspectorSplitActions(InspectorSplitCurrent);
+        InspectorSplitMedia.BottomDetailsVisibilityChanged += () =>
+        {
+            GalleryEntry? entry = InspectorSplitCurrent;
+            if (InspectorSplitMedia.UsesHorizontalContentLayout && entry != null)
+                ConfigureInspectorBottomDecisions(InspectorSplitMedia, entry,
+                    () => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry));
+            else
+            {
+                InspectorSplitMedia.ConfigureFavorite(null);
+                InspectorSplitMedia.ConfigureRating(null, null, null);
+                InspectorSplitMedia.ConfigureColorLabel(null, false, null, null);
+            }
+            DescribeInspectorSplitActions(entry);
+        };
         _inspectorVideoController.PlaybackGate = _playbackGate;
         InspectorRecentList.VideoController = _inspectorVideoController;
         InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
@@ -399,6 +412,7 @@ public partial class MainWindow
         });
         RefreshInspectorSplitTags(entry);
         bool Current() => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry);
+        if (InspectorSplitMedia.UsesHorizontalContentLayout) ConfigureInspectorBottomDecisions(InspectorSplitMedia, entry, Current);
         InspectorSplitMedia.SetBottomActions(InspectorBottomActions(entry, Current, action =>
             Current() && entry.Post is { } attached
                 ? RunInspectorPostActionAsync(action, attached.PostId, entry, InspectorSplitMedia) : Task.CompletedTask,

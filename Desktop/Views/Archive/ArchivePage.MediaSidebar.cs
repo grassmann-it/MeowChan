@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -205,7 +206,7 @@ public partial class ArchivePage
         if (_mediaSidebar is { } existing) return existing;
         // Publish only a fully configured sidebar: a failed reader move must
         // not leave an incomplete cached sidebar poisoning the next attempt.
-        ReaderMediaSidebar sidebar = new ReaderMediaSidebar
+        ReaderMediaSidebar sidebar = new ReaderMediaSidebar(bottomColorLabel: true)
         {
             IsVisible = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
@@ -1214,9 +1215,31 @@ public partial class ArchivePage
             });
     }
 
+    internal Func<FavoriteAssetKey, string?>? ReadSidebarColorLabel { get; set; }
+    internal Func<FavoriteAssetKey, string?, Task>? WriteSidebarColorLabelAsync { get; set; }
+
     private void ConfigureArchiveBottomMedia(ReaderMediaSidebar sidebar, ArchivedThreadView thread, string? postId,
         MediaAssetReference? asset, MediaTagSubject? subject, Func<bool> current)
     {
+        if (asset != null && ReadSidebarColorLabel is { } read && WriteSidebarColorLabelAsync is { } write)
+        {
+            FavoriteAssetKey key = FavoriteAssetKey.From(thread.Summary.Id, asset);
+            DescribeLabel();
+            void DescribeLabel()
+            {
+                string? color = null;
+                bool known = true;
+                try { color = read(key); }
+                catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { known = false; }
+                sidebar.ConfigureColorLabel(current, known, color, async value =>
+                {
+                    if (!current()) return;
+                    await write(key, value);
+                    if (current()) DescribeLabel();
+                });
+            }
+        }
+        else sidebar.ConfigureColorLabel(null, false, null, null);
         string url = thread.Summary.Url;
         bool hasSource = Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https";
         string? link = postId == null ? null : PostMenuText.Link(thread.Summary.Id, url, postId);
