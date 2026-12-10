@@ -3091,6 +3091,7 @@
     "destination.check": "Zkontrolovat složku",
     "destination.cancel": "Zrušit kontrolu",
     "destination.policy": "Uložit zkontroluje existující složku bez vytváření nových; Zahodit koncept ponechá předchozí složku.",
+    "setup.destinationPolicy": "Volba „{0}“ zkontroluje existující složku bez vytvoření nové. Volba „{1}“ ponechá nastavení beze změny.",
     "destination.scope": "Nová stahování používají tuto složku. Přijatá stahování a opakované pokusy si ponechají svůj cíl. Stávající soubory zůstanou na svém místě.",
     "destination.normalized": "Absolutní cíl (odkazy nerozpoznány): {0}",
     "destination.noPreview": "Náhled absolutního cíle není k dispozici: nejprve opravte cestu.",

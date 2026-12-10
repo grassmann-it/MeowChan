@@ -3656,6 +3656,7 @@
     "destination.check": "Comprobar carpeta",
     "destination.cancel": "Cancelar comprobación",
     "destination.policy": "Guardar comprueba la carpeta existente sin crear ninguna; Descartar borrador mantiene la carpeta anterior.",
+    "setup.destinationPolicy": "«{0}» comprueba la carpeta existente sin crear ninguna. «{1}» deja la configuración tal como está.",
     "destination.scope": "Las descargas nuevas usan esta carpeta. Las descargas aceptadas y los reintentos conservan su destino. Los archivos existentes se quedan donde están.",
     "destination.normalized": "Destino absoluto (enlaces sin resolver): {0}",
     "destination.noPreview": "No hay vista previa del destino absoluto: corrija primero la ruta.",

@@ -3061,6 +3061,7 @@
     "destination.check": "Controlla cartella",
     "destination.cancel": "Annulla controllo",
     "destination.policy": "«Salva» controlla la cartella esistente senza crearne di nuove; «Scarta bozza» mantiene la cartella precedente.",
+    "setup.destinationPolicy": "«{0}» controlla la cartella esistente senza crearne una nuova. «{1}» lascia invariate le impostazioni.",
     "destination.scope": "I nuovi download usano questa cartella. I download accettati e i nuovi tentativi mantengono la loro destinazione. I file esistenti restano dove sono.",
     "destination.normalized": "Destinazione assoluta (collegamenti non risolti): {0}",
     "destination.noPreview": "Nessuna anteprima della destinazione assoluta: correggi prima il percorso.",

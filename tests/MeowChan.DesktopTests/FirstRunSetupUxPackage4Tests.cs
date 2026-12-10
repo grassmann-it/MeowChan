@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -28,6 +29,39 @@ public sealed class FirstRunSetupUxPackage4Tests : IDisposable
         Texts.Initialize();
         Texts.SetLanguage(_previousLanguage);
     }
+
+    [Fact]
+    public void DestinationHintNamesTheSetupActionsInEveryBundledLanguage() => BooruComponentDispatcher.Run(() =>
+    {
+        const string key = "setup.destinationPolicy";
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        FirstRunSetupWindow window = new();
+        try
+        {
+            window.Show();
+            TextBlock hint = window.FindControl<TextBlock>("SetupProbePolicy")!;
+            TextBox folder = window.FindControl<TextBox>("SetupFolderInput")!;
+            Button accept = window.FindControl<Button>("SetupAcceptButton")!;
+            Button later = window.FindControl<Button>("SetupLaterButton")!;
+            foreach (string language in Texts.BundledPackCodes().Prepend("de").Prepend("en"))
+            {
+                if (language is not ("en" or "de"))
+                {
+                    using Stream pack = Texts.OpenBundledPack(language);
+                    using JsonDocument document = JsonDocument.Parse(pack);
+                    Assert.True(document.RootElement.GetProperty("strings").TryGetProperty(key, out _), $"{language} lacks {key}.");
+                }
+
+                Texts.SetLanguage(language);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(language, Texts.Language);
+                Assert.Contains(Assert.IsType<string>(AutomationProperties.GetName(accept)), hint.Text!);
+                Assert.Contains(Assert.IsType<string>(AutomationProperties.GetName(later)), hint.Text!);
+                Assert.Equal(hint.Text, AutomationProperties.GetHelpText(folder));
+            }
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
 
     [Fact]
     public void EscapeCancelsRunningCheckWithoutClosingAndClosesWhenIdle() => BooruComponentDispatcher.Run(async () =>
