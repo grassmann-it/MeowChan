@@ -330,7 +330,7 @@ public sealed class DialogWindowTests
     {
         string source = File.ReadAllText(Source(path));
         string kind = modal ? "true" : "false";
-        Assert.Matches(@"DialogWindow\.Configure\(this, DialogSize\.[SMLX], modal: " + kind + @"(, (heightToContent|maximize): (true|false))*\)", source);
+        Assert.Matches(@"DialogWindow\.Configure\(this, DialogSize\.(?:[SML]|XL), modal: " + kind + @"(, (heightToContent|maximize): (true|false))*\)", source);
         Assert.Matches(@"DialogWindow\.Frame\(this, [^;]*modal: " + kind + @"[,)]", source);
         Assert.Contains("DialogEscape.Attach(this", source);
         // The tag dialogs and the import dialog keep one Escape rule of their own: the first press closes an open suggestion list.

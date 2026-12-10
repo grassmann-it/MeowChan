@@ -222,14 +222,14 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(fixture.Find<Control>("InspectorMediaBody").IsEffectivelyVisible);
         Assert.False(fixture.Find<Control>("InspectorInfoBody").IsEffectivelyVisible);
 
-        // "Open in reader" is a bordered button with the reader icon, named like the post action.
+        // "Read post" is a bordered button with the reader icon and its own accessible label.
         Button open = fixture.Find<Button>("InspectorInfoOpenPost");
         Assert.DoesNotContain("link", open.Classes);
         Assert.Contains("subtle", open.Classes);
         Assert.NotNull(open.ContentTemplate);
         Assert.Equal(MeowChan.Desktop.Commands.CommandCatalog.Get("thread.read").Icon, IconButtons.KeyOf(open));
-        Assert.Equal(Texts.T("detail.openRecentPost"), open.Content);
-        Assert.Equal(Texts.T("detail.openRecentPost"), AutomationProperties.GetName(open));
+        Assert.Equal(Texts.T("detail.infoReadOpeningPost"), open.Content);
+        Assert.Equal(Texts.T("detail.infoReadOpeningPost"), AutomationProperties.GetName(open));
         return Task.CompletedTask;
     });
 

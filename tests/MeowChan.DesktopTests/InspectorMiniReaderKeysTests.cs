@@ -869,12 +869,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.All(bounds.Zip(bounds.Skip(1)), pair => Assert.True(pair.First.Right <= pair.Second.Left + 1));
     }
 
-    private static void ClickStageControl(MainWindow window, Control control)
+    private static async Task ClickStageControlAsync(MainWindow window, DownloadWindowFixture downloads, Control control)
     {
-        Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        IInputElement? hit = window.InputHitTest(center);
-        Assert.True(ReferenceEquals(hit, control) || hit is Visual visual && control.IsVisualAncestorOf(visual),
-            $"Expected a pointer hit on {control.Name}, got {(hit as Control)?.Name ?? hit?.GetType().Name}.");
+        Point center = default;
+        await UntilAsync(downloads, () =>
+        {
+            if (!control.IsEffectivelyVisible || !control.IsEffectivelyEnabled
+                || control.TranslatePoint(new Rect(control.Bounds.Size).Center, window) is not { } target) return false;
+            center = target;
+            IInputElement? hit = window.InputHitTest(center);
+            return ReferenceEquals(hit, control) || hit is Visual visual && control.IsVisualAncestorOf(visual);
+        }, $"the pointer to reach {control.Name ?? control.GetType().Name} on the stage bar");
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
     }
@@ -942,7 +947,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(bar.OnRow(bar.Favorite));
         Assert.True(bar.Favorite.IsEffectivelyEnabled);
         Assert.False(bar.Favorite.IsChecked);
-        ClickStageControl(window, bar.Favorite);
+        await ClickStageControlAsync(window, downloads, bar.Favorite);
         await UntilAsync(downloads, () => window.SessionHost.IsFavorite(entry) && bar.Favorite.IsChecked == true,
             "the saved favorite and its stage star");
         ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(media.PreviewIndex));
@@ -1013,7 +1018,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         downloads.Layout();
 
         ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
-        ClickStageControl(window, more);
+        await ClickStageControlAsync(window, downloads, more);
         ContextMenu overflow = Assert.IsType<ContextMenu>(more.ContextMenu);
         Assert.True(overflow.IsOpen);
         Assert.Null(stage.ContextMenu);
@@ -1034,7 +1039,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         var (media, bar) = await OpenStageBarAsync(downloads);
         ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
-        ClickStageControl(window, more);
+        await ClickStageControlAsync(window, downloads, more);
         ContextMenu overflow = Assert.IsType<ContextMenu>(more.ContextMenu);
         MenuItem oldLink = StageMenuItem(overflow, "post.copy-link");
         Assert.True(oldLink.Command!.CanExecute(null));
@@ -1045,7 +1050,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(oldLink.Command.CanExecute(null));
         GalleryEntry current = Assert.IsType<GalleryEntry>(media.Items[next]);
         Assert.True(bar.OnRow(bar.Gallery));
-        ClickStageControl(window, bar.Gallery);
+        await ClickStageControlAsync(window, downloads, bar.Gallery);
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == current.EntryKey,
             "the gallery at the medium selected after stepping");

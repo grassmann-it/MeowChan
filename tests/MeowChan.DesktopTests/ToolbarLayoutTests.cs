@@ -257,17 +257,17 @@ public sealed class ToolbarLayoutTests : IDisposable
     // ---- The dialog's rows ----
 
     [Fact]
-    public void TheDialogOffersOnlyMovableActionsAndStartsFromTheEffectivePlacement()
+    public void TheDialogOffersOnlyMovableActionsAndStartsFromTheEffectivePlacement() => BooruComponentDispatcher.Run(() =>
     {
-        // No controls needed: the rows come from (id, control) pairs, so a pair per policy row is enough for the filter itself.
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         string[] ids = ["reader.toolbar.fullscreen", "reader.toolbar.find", "reader.toolbar.thread-info", "reader.toolbar.find", "not.a.row"];
-        IEnumerable<(string, Avalonia.Controls.Control)> pairs = ids.Select(id => (id, (Avalonia.Controls.Control)null!));
+        (string, Control)[] pairs = ids.Select(id => (id, (Control)new Button())).ToArray();
         ToolbarLayoutSet set = ToolbarLayoutSet.Empty.With("ReaderToolbar", Layout(items:
         [new ToolbarItemChoice("reader.toolbar.thread-info", ToolbarPlacement.Bar, true)]));
         Assert.Equal(["reader.toolbar.find"], ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Take(2), ToolbarLayoutSet.Empty));
         Assert.Equal(["reader.toolbar.find", "reader.toolbar.thread-info"],
             ToolbarCustomizer.RowIds(WorkView.Simple, pairs.Where(p => p.Item1 != "reader.toolbar.fullscreen"), set));
-    }
+    });
 
     [Fact]
     public void ARowMovesWithAltOrThePrimaryKeyAndNotWithAPlainArrow()

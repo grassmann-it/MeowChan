@@ -1663,9 +1663,9 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             long generation = 1;
             TaskCompletionSource<PhotoHashSearchResult> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            CancellationToken windowToken = default;
+            TaskCompletionSource<CancellationToken> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using SimilarPhotosWindow window = new(new SimilarPhotosServices(
-                SearchAsync: token => { windowToken = token; return response.Task; },
+                SearchAsync: token => { started.TrySetResult(token); return response.Task; },
                 ReadContentGeneration: () => generation, SubscribeContentChanged: null, AllowsEntry: null,
                 PreviewTreatment: null, DecodeThumbnailAsync: null, ReleaseThumbnail: null,
                 OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null, SourceName: "source.jpg"));
@@ -1673,6 +1673,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             try
             {
                 Dispatcher.UIThread.RunJobs();
+                CancellationToken windowToken = await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
                 Assert.True(windowToken.CanBeCanceled);
                 Assert.False(windowToken.IsCancellationRequested);
                 if (generationChanged)
