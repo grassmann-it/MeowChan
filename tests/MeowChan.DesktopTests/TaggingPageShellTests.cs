@@ -904,7 +904,8 @@ public sealed class TaggingPageShellTests
         Press(window, PhysicalKey.I, RawInputModifiers.Shift);
         await WaitAsync(window, () => session.Config.TaggingPagePanel && session.Config.SidebarFactsVisible, "sidebar and facts choice from Shift+I");
         Assert.True(tagging.IsPanelShown && tagging.IsPanelAtBottom);
-        Assert.True(Find<Control>(window, "ReaderMediaSidebarFacts").IsEffectivelyVisible);
+        await WaitAsync(window, () => Find<Control>(window, "ReaderMediaSidebarExtraFacts").IsEffectivelyVisible,
+            "the facts beside the preview in the bottom dock");
 
         // Under explicit Right placement, narrowing still reports the effective side minimum width.
         tagging.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
