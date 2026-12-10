@@ -62,9 +62,10 @@ public sealed class DownloadsWarmstartHostTests
     }
 
     [Fact]
-    public async Task NewProfileLogsExactlyOneMissingDecision()
+    public async Task ProfileWithoutManifestLogsExactlyOneMissingDecision()
     {
         using TempDirectory profile = new();
+        MinimalConfig(profile.Path);
         CollectingLogger log = new();
         await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => new ObservedStore(),
             logger: log);
@@ -90,6 +91,7 @@ public sealed class DownloadsWarmstartHostTests
         Assert.True(host.StartupDownloadsWarmstartPending);
 
         using TempDirectory fresh = new();
+        MinimalConfig(fresh.Path);
         await using DesktopSessionHost newProfile = new(fresh.Path, Array.Empty<IImageBoard>(), (_, _) => new ObservedStore());
         await newProfile.StartAsync().WaitAsync(Deadline);
         Assert.False(newProfile.StartupDownloadsWarmstartPending);
@@ -103,7 +105,7 @@ public sealed class DownloadsWarmstartHostTests
         await WaitUntilAsync(() => !host.StartupDownloadsWarmstartPending, Deadline);
     }
 
-    private static void Seed(string profile)
+    private static Config MinimalConfig(string profile)
     {
         Directory.CreateDirectory(profile);
         Config config = new()
@@ -113,6 +115,12 @@ public sealed class DownloadsWarmstartHostTests
             FirstRunSetupPending = false, FirstRunSetupVersion = 1, Language = "en"
         };
         config.SaveConfig(profile);
+        return config;
+    }
+
+    private static void Seed(string profile)
+    {
+        Config config = MinimalConfig(profile);
         using ProfileLease lease = ProfileLease.Acquire(profile);
         ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, ProfileManifest.Inspect(lease), []);
         manifest.Write(profile);

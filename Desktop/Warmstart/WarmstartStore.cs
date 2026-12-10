@@ -117,9 +117,9 @@ internal sealed class WarmstartStore : IWarmstartReader
     }
 
     private WarmstartRead ReadFile(string section, int schema, CancellationToken token, string path,
-        Func<ReadOnlyMemory<byte>, bool>? accept)
+        Func<ReadOnlyMemory<byte>, bool>? accept, bool countAgainstMemory = true)
     {
-        try { return ReadCore(section, schema, token, path, accept); }
+        try { return ReadCore(section, schema, token, path, accept, countAgainstMemory); }
         catch (FileNotFoundException) { return Miss(WarmstartMissReason.Missing); }
         catch (DirectoryNotFoundException) { return Miss(WarmstartMissReason.Missing); }
         catch (JsonException) { return Miss(WarmstartMissReason.Parse); }
@@ -127,7 +127,7 @@ internal sealed class WarmstartStore : IWarmstartReader
     }
 
     private WarmstartRead ReadCore(string section, int schema, CancellationToken token, string path,
-        Func<ReadOnlyMemory<byte>, bool>? accept)
+        Func<ReadOnlyMemory<byte>, bool>? accept, bool countAgainstMemory = true)
     {
         WarmstartBudget budget;
         long generation;
@@ -165,8 +165,9 @@ internal sealed class WarmstartStore : IWarmstartReader
         if (header.PayloadLength <= 0 || offset + (long)header.PayloadLength + 1 != length)
             return Miss(WarmstartMissReason.Parse);
 
-        BeforePayloadAllocationForTests?.Invoke();
-        byte[]? payload = _memory.TryAllocate(header.PayloadLength, budget.MemoryBytes);
+        if (countAgainstMemory) BeforePayloadAllocationForTests?.Invoke();
+        byte[]? payload = countAgainstMemory
+            ? _memory.TryAllocate(header.PayloadLength, budget.MemoryBytes) : new byte[header.PayloadLength];
         if (payload is null) return Miss(WarmstartMissReason.TooLarge);
         int buffered = Math.Min(prefixLength - offset, payload.Length);
         prefix.Slice(offset, buffered).CopyTo(payload);
@@ -276,7 +277,7 @@ internal sealed class WarmstartStore : IWarmstartReader
                     // Demote only a fully verified primary generation. A corrupt current file is
                     // replaced without touching an already valid retained generation.
                     if (RegularProfileFile.TryGetIdentity(path) is not null
-                        && ReadCore(section, schema, token, path, accept: null).IsHit)
+                        && ReadCore(section, schema, token, path, accept: null, countAgainstMemory: false).IsHit)
                     {
                         token.ThrowIfCancellationRequested();
                         File.Move(path, previous, overwrite: true);
