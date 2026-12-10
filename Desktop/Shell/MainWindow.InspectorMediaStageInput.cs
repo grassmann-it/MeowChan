@@ -9,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 
 namespace MeowChan;
@@ -44,19 +45,22 @@ public partial class MainWindow
             "inspector.media-stage-middle-click");
     }
 
-    private bool TryRouteInspectorStageMediaCommand(KeyEventArgs e, GalleryEntry entry, Control stage)
+    private bool TryRouteInspectorStageMediaCommand(KeyEventArgs e, GalleryEntry entry, Control stage) =>
+        TryRouteInspectorMediaCommand(e, entry, stage, () => InspectorStageIsCurrent(entry), fromStage: true);
+
+    private bool TryRouteInspectorMediaCommand(KeyEventArgs e, GalleryEntry entry, Control origin, Func<bool> current, bool fromStage = false)
     {
-        if (CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
+        if (ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
         using var context = EffectiveShortcutBindings.EnterKeyContext("media");
         FavoriteKeyAction favorite = FavoriteKeys.Classify(id => CommandBindings.Matches(e, id));
         if (favorite != FavoriteKeyAction.None)
-            return Run(() => WriteInspectorStageFavoriteAsync(entry, favorite), "inspector.media-stage-favorite", once: true);
+            return Run(() => WriteInspectorMediaFavoriteAsync(entry, favorite, current), "inspector.media-favorite", once: true);
         if (CommandBindings.Matches(e, "media.rating.edit"))
         {
-            if (stage is ReaderMediaSidebar { UsesHorizontalContentLayout: true } sidebar)
+            if (origin is ReaderMediaSidebar { UsesHorizontalContentLayout: true } sidebar)
                 return Run(sidebar.EditTagsFromShortcutAsync, "media.rating.edit");
-            return Run(() => OpenArchiveMediaTagPopoverAsync(entry, stage,
-                QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null), () => InspectorStageIsCurrent(entry),
+            return Run(() => OpenArchiveMediaTagPopoverAsync(entry, origin,
+                QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null), current,
                 new RateAndTagRequest(QuickTagInitialFocus.Rating)), "media.rating.edit");
         }
         if (CommandBindings.Matches(e, "media.rating.clear"))
@@ -68,31 +72,44 @@ public partial class MainWindow
             int value = stars;
             return Run(() => RateMediaPageEntryAsync(entry, value), id);
         }
-        if (CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash))
+        if (fromStage && CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash))
             return Run(() => TrashInspectorStageMediaAsync(entry), CommandCatalog.MoveMediaToTrash, once: true);
         if (CommandBindings.Matches(e, "media.show-in-folder"))
-            return Run(() => RunInspectorTileActionAsync(InspectorPreviewAction.ShowFile, entry, stage), "media.show-in-folder");
-        if (CommandBindings.Matches(e, "post.copy-link"))
-            return Run(() => RunInspectorTileActionAsync(InspectorPreviewAction.CopyLink, entry, stage), "post.copy-link");
+            return Run(() => RunInspectorTileActionAsync(InspectorPreviewAction.ShowFile, entry, origin, current), "media.show-in-folder");
+        if (CommandBindings.Matches(e, "media.copy-path"))
+            return Run(() => CopyMediaPathAsync(entry), "media.copy-path");
+        if (CommandBindings.Matches(e, "media.export-original"))
+            return Run(() => ExportResolvedMediaAsync(entry, origin), "media.export-original");
+        if (CommandBindings.Matches(e, "media.details"))
+            return Run(() => ShowGalleryDetailsAsync(entry), "media.details");
+        if (CommandBindings.Matches(e, "media.queue.add") && TagQueueActions.BlockedReason(entry) == null)
+            return Run(() => AddGalleryEntryToTagQueueAsync(entry), "media.queue.add");
+        if (CommandBindings.Matches(e, "gallery.show-in-thread") && entry.Post != null)
+            return Run(() => TryInspectMediaPost(entry) ? Task.CompletedTask
+                : RunInspectorTileActionAsync(InspectorPreviewAction.Reader, entry, origin, current), "gallery.show-in-thread");
         return false;
 
         bool Run(Func<Task> action, string operation, bool once = false)
         {
+            if (!MediaFileActions.IsPresent(entry) || !_session.AllowsLocalMediaThread(entry.Key.Thread)) return false;
             e.Handled = true;
             if (once)
             {
-                _inspectorStageHeldKeys.Observe(stage);
+                _inspectorStageHeldKeys.Observe(origin);
                 if (_inspectorStageHeldKeys.IsRepeat(e.Key)) return true;
             }
-            OpenActions.Start(action, operation);
+            OpenActions.Start(() => current() ? action() : Task.CompletedTask, operation);
             return true;
         }
     }
 
-    private async Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action)
+    private Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action) =>
+        WriteInspectorMediaFavoriteAsync(entry, action, () => InspectorStageIsCurrent(entry));
+
+    private async Task WriteInspectorMediaFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action, Func<bool> current)
     {
         await _session.WaitForPassiveMetadataAsync(CancellationToken.None);
-        if (!InspectorStageIsCurrent(entry)) return;
+        if (!current() || !MediaFileActions.IsPresent(entry)) return;
         if (_session.FavoritesUnreadable)
         {
             ShowNotification(Texts.T("notification.error"), Texts.T("archive.favoritesUnreadable"),

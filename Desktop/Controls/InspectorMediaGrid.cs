@@ -58,7 +58,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     internal Func<GalleryEntry, ListBoxItem, Task>? OpenRequested { get; set; }
     internal event Action<InspectorPreviewAction, GalleryEntry, Control>? ActionRequested;
     internal event Action? PreviewSelectionChanged;
-    internal Func<string, bool>? CanCopyPostLink { get; set; }
+    internal InspectorMediaMenuFactory? MediaMenuFactory { get; set; }
+    internal Func<KeyEventArgs, GalleryEntry, Control, Func<bool>, bool>? RouteMediaShortcut { get; set; }
     internal Func<GalleryEntry, bool>? InspectPostRequested { get; set; }
     internal Action<Panel, GalleryEntry>? VideoHovered { get; set; }
     internal Action<Panel>? VideoHoverEnded { get; set; }
@@ -398,6 +399,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     private void OnTileKey(object? sender, KeyEventArgs e)
     {
+        if (!e.Handled && !UseKeyedItems && RouteMediaShortcut is { } route
+            && ItemActivation.ContainerAt(e.Source, this) is ListBoxItem { DataContext: GalleryEntry entry } origin)
+        {
+            bool Current() => TileIsCurrent(entry, origin) && PreviewAllowed?.Invoke(entry) != false;
+            if (Current() && route(e, entry, origin, Current)) return;
+        }
+
         if ((e.Key == Key.P || UseKeyedItems && e.Key == Key.Space) && e.KeyModifiers == KeyModifiers.None &&
             e.Source is ListBoxItem { IsFocused: true } focused &&
             (SelectedIndex >= 0 ? ReferenceEquals(focused, ContainerFromIndex(SelectedIndex)) : IndexFromContainer(focused) >= 0) &&
@@ -617,14 +625,17 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         return BuildMediaMenu(entry, origin, Current, () => OpenTile(entry, origin));
     }
 
-    internal ContextMenu BuildMediaMenu(GalleryEntry entry, Control origin, Func<bool> current, Action openGallery) =>
-        InspectorPreviewActions.MediaMenu(entry, origin, current, openGallery,
-            action =>
-            {
-                if (action != InspectorPreviewAction.Reader || InspectPostRequested?.Invoke(entry) != true)
-                    ActionRequested?.Invoke(action, entry, origin);
-            },
-            entry.Post is { } post && CanCopyPostLink?.Invoke(post.PostId) == true);
+    internal ContextMenu BuildMediaMenu(GalleryEntry entry, Control origin, Func<bool> current, Action openGallery)
+    {
+        void Invoke(InspectorPreviewAction action)
+        {
+            if (action != InspectorPreviewAction.Reader || InspectPostRequested?.Invoke(entry) != true)
+                ActionRequested?.Invoke(action, entry, origin);
+        }
+
+        return MediaMenuFactory?.Invoke(entry, origin, current, openGallery, () => Invoke(InspectorPreviewAction.Reader))
+            ?? InspectorPreviewActions.MediaMenu(entry, origin, current, openGallery, Invoke);
+    }
 
     private sealed class Tile : Border, IDisposable
     {

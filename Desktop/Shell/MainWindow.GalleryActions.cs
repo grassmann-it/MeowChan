@@ -163,6 +163,7 @@ public partial class MainWindow
         _gallery.QueueRequested += entry => _ = RunGalleryActionAsync(() => AddGalleryEntryToTagQueueAsync(entry), entry.Key.ToString());
         // The gallery menu's provider post actions and its summary of unavailable actions, like the media page's.
         _gallery.ProviderPostUrl = GalleryProviderPostUrl;
+        _gallery.ReadMediaMenuFavorite = entry => _session.FavoritesUnreadable ? null : EffectiveArchiveFavorite(entry);
         _gallery.ProviderPostOpenRequested += entry => _ = RunGalleryActionAsync(() => OpenGalleryProviderPostAsync(entry), entry.Key.ToString());
         _gallery.ProviderPostCopyRequested += entry => _ = RunGalleryActionAsync(() => CopyGalleryProviderPostAsync(entry), entry.Key.ToString());
         _gallery.MenuExplanationRequested += text => ShowNotification(Texts.T("archive.command.unavailable"), text,
@@ -315,9 +316,11 @@ public partial class MainWindow
         { ShowNotification(Texts.T("notification.error"), Texts.T("location.openFailed"), NotificationType.Warning, operation: "media.open-external"); }
     }
 
-    private Uri? GalleryProviderPostUrl(GalleryEntry entry)
+    internal Uri? GalleryProviderPostUrl(GalleryEntry entry)
     {
-        if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity) || !_session.AllowsLocalMediaThread(entry.Key.Thread)) return null;
+        if (!_session.AllowsLocalMediaThread(entry.Key.Thread)) return null;
+        if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity))
+            return PostMenuText.Link(entry) is { } link ? new Uri(link) : null;
         BooruPostRecord? record = null;
         try { record = _session.ReadBooruCatalog()?.VisiblePost(identity); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { }
@@ -339,6 +342,7 @@ public partial class MainWindow
         try
         {
             if (CopyProviderPageForTests != null) await CopyProviderPageForTests(url);
+            else if (CopyTextForTests != null) await CopyTextForTests(url.AbsoluteUri);
             else if (Clipboard is { } clipboard) await clipboard.SetTextAsync(url.AbsoluteUri);
             else throw new InvalidOperationException("The clipboard is unavailable.");
             ShowNotification(Texts.T("booru.media.copied"), url.AbsoluteUri, NotificationType.Success, operation: "gallery.provider-post");

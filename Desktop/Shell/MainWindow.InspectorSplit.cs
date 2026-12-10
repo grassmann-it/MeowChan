@@ -697,11 +697,11 @@ public partial class MainWindow
     }
 
     private ContextMenu InspectorSplitMediaMenu(GalleryEntry entry, Control origin, Func<bool> current) =>
-        InspectorPreviewActions.MediaMenu(entry, origin, current,
+        BuildInspectorMediaMenu(entry, origin, current,
             () => OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery"),
             entry.Post is { } post
-                ? action => OpenActions.Start(() => RunInspectorPostActionAsync(action, post.PostId, entry, origin), "inspector.split-action")
-                : null, entry.Post is { } linked && InspectorPostLink(linked.PostId) != null);
+                ? () => OpenActions.Start(() => RunInspectorPostActionAsync(InspectorPreviewAction.Reader, post.PostId, entry, origin), "inspector.split-action")
+                : null);
 
     private void OpenCurrentInspectorSplitGallery()
     {

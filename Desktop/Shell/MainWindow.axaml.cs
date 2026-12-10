@@ -1286,12 +1286,14 @@ public partial class MainWindow : Window
 
     private void OnUserGuideClick(object? sender, RoutedEventArgs e) => OpenTarget(HelpGuide.Address);
 
+    internal Func<string, Task>? OpenLocationForTests { get; set; }
+
     private void OpenTarget(string target) => OpenTarget(target, null);
     private async void OpenTarget(string target, Action<string>? localError)
     {
         try
         {
-            await ExternalLauncher.OpenAsync(target);
+            await (OpenLocationForTests?.Invoke(target) ?? ExternalLauncher.OpenAsync(target));
         }
         catch (Exception exception)
         {

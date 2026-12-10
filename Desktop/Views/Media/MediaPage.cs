@@ -1529,9 +1529,9 @@ public sealed partial class MediaPage : UserControl
         });
     }
 
-    internal async Task OpenProviderPostAsync(MediaLibraryEntry entry)
+    internal async Task OpenProviderPostAsync(MediaLibraryEntry entry, Uri? archivePost = null)
     {
-        if (ProviderPostUrl(entry) is not { } url) return;
+        if ((archivePost ?? ProviderPostUrl(entry)) is not { } url) return;
         try
         {
             await (OpenProviderPage?.Invoke(url) ?? ExternalLauncher.OpenAsync(url.AbsoluteUri));
@@ -1540,9 +1540,9 @@ public sealed partial class MediaPage : UserControl
         catch (Exception error) when (error is not OutOfMemoryException) { ShowSelectionNote(Texts.T("booru.media.openFailed")); }
     }
 
-    internal async Task CopyProviderPostAsync(MediaLibraryEntry entry)
+    internal async Task CopyProviderPostAsync(MediaLibraryEntry entry, Uri? archivePost = null)
     {
-        if (ProviderPostUrl(entry) is not { } url) return;
+        if ((archivePost ?? ProviderPostUrl(entry)) is not { } url) return;
         try
         {
             if (CopyProviderPage != null) await CopyProviderPage(url);
@@ -2069,6 +2069,9 @@ public sealed partial class MediaPage : UserControl
         BooruPostKey? provider = entry.BooruIdentity;
         BooruPostClaim? providerClaim = !several && provider is { } identity ? ProviderClaim(identity) : null;
         bool hostActions = ExecuteMediaMenuActionAsync != null;
+        bool checkArchivePost = !several && entry.PostId != null && PostMenuText.HasKnownAnchor(entry.Thread);
+        Uri? archivePost = null;
+        string? archivePostReason = Texts.T("reader.sidebar.loading");
         IReadOnlyList<MediaLibraryTile>? queueTiles = several ? SelectedTiles : null;
         string?[] fileNames = queueTiles == null ? [MediaFileActions.FileName(entry.Name)]
             : queueTiles.Select(selected => MediaFileActions.FileName(selected.Entry.Name)).ToArray();
@@ -2100,14 +2103,15 @@ public sealed partial class MediaPage : UserControl
             ExportWired = hostActions,
             FolderWired = hostActions,
             CopyPathWired = hostActions,
+            CopyFileWired = hostActions,
             HasFileNames = fileNames.All(name => !string.IsNullOrWhiteSpace(name)),
             OpenExternalWired = hostActions,
             OpenExternalBlocked = entry.Directory == null ? MediaMenuReasons.NotSaved : null,
             DetailsWired = hostActions,
             Posts = entry.PostId != null ? MediaMenuPostScope.Single : MediaMenuPostScope.None,
             ShowInThreadWired = ShowInThread != null,
-            ProviderMedia = entry.BooruPostId != null,
-            ProviderPostKnown = provider is { } providerPost && providerClaim is not null
+            ProviderMedia = checkArchivePost || entry.BooruPostId != null,
+            ProviderPostKnown = checkArchivePost || provider is { } providerPost && providerClaim is not null
                 && BooruMediaIdentity.PostUrl(providerPost, providerClaim.PostUrl) != null
         };
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
@@ -2126,13 +2130,14 @@ public sealed partial class MediaPage : UserControl
             [MediaMenuAction.Export] = several ? () => Current() ? ExportSelectionAsync() : Task.CompletedTask
                 : () => ExecuteMediaActionAsync("media.export-original", entry, Current),
             [MediaMenuAction.ShowInFolder] = () => ExecuteMediaActionAsync("media.show-in-folder", entry, Current),
+            [MediaMenuAction.CopyFile] = () => ExecuteMediaActionAsync("media.copy-file", entry, Current),
             [MediaMenuAction.CopyPath] = () => ExecuteMediaActionAsync("media.copy-path", entry, Current),
             [MediaMenuAction.CopyFileName] = () => MenuClipboard.CopyAsync(origin, string.Join(Environment.NewLine, fileNames), ShowSelectionNote),
             [MediaMenuAction.OpenExternal] = () => ExecuteMediaActionAsync("media.open-external", entry, Current),
             [MediaMenuAction.Details] = () => ExecuteMediaActionAsync("media.details", entry, Current),
             [MediaMenuAction.ShowInThread] = () => ShowInThread == null || entry.PostId == null ? Task.CompletedTask : ShowInThread(entry),
-            [MediaMenuAction.OpenProviderPost] = () => OpenProviderPostAsync(entry),
-            [MediaMenuAction.CopyProviderPost] = () => CopyProviderPostAsync(entry)
+            [MediaMenuAction.OpenProviderPost] = () => OpenProviderPostAsync(entry, archivePost),
+            [MediaMenuAction.CopyProviderPost] = () => CopyProviderPostAsync(entry, archivePost)
         };
         List<Control> context = new();
         if (menuSidebar?.ExpandedTagsMenuItem(session, Run) is { } tags) context.Add(tags);
@@ -2222,7 +2227,8 @@ public sealed partial class MediaPage : UserControl
         List<Control>? leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);
         if (IndexActionsBlocked) (leading ??= new()).Insert(0, MediaMenuBuilder.Note(Texts.T("media.selection.reason.building")));
         bool checkExternal = hostActions && !several && entry.Presence == MediaLibraryPresence.Present && entry.Directory != null;
-        string? externalReason = MediaMenuReasons.Unavailable;
+        string? externalReason = Texts.T("reader.sidebar.loading");
+        string? fileReason = null;
         MediaSourceMenuData source = provider is { } providerKey
             ? MediaSourceMenuData.ForProvider(providerKey, providerClaim)
             : new(null, state?.MediaTags);
@@ -2231,10 +2237,33 @@ public sealed partial class MediaPage : UserControl
             sourceItems: MediaSourceMenu.Build(source, () => session.IsCurrent, origin, ShowSelectionNote,
                 readOriginal: provider is null && entry.FolderItemId == null ? () => ReadMediaSearchUrlAsync(entry) : null,
                 blocked: several ? MediaMenuReasons.SeveralSelected : null,
-                readMd5: entry.FolderItemId is null ? () => ReadMediaMenuMd5Async(entry) : null), keyboard: keyboard && panel);
+                readMd5: entry.FolderItemId is null ? () => ReadMediaMenuMd5Async(entry) : null), keyboard: keyboard && panel,
+            postSourceReason: checkArchivePost ? () => archivePostReason : null,
+            localFileReason: checkExternal ? () => fileReason : null);
         if (keyboard) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
         _mediaMenuPresenter.Show(menu, session, origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
         if (checkExternal) OpenActions.Start(CheckExternalAsync, "media.menu.open-external");
+
+        if (checkArchivePost) OpenActions.Start(CheckArchivePostAsync, "media.menu.post-source");
+
+        async Task CheckArchivePostAsync()
+        {
+            try
+            {
+                await using ArchiveReader reader = await _openReader(_lifetime);
+                ArchivedThreadView? thread = await reader.ReadThreadAsync(entry.Thread, _lifetime);
+                if (thread?.Summary.Revision == entry.ThreadRevision &&
+                    PostMenuText.Link(entry.Thread, thread.Summary.Url, entry.PostId!) is { } link)
+                    archivePost = new Uri(link);
+            }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException) { }
+            archivePostReason = archivePost == null ? MediaMenuReasons.ProviderPost : null;
+            if (Current() && menu.IsOpen)
+                foreach (MenuItem item in menu.Items.OfType<MenuItem>().Where(item => item.Tag is "booru.media.openPost" or "booru.media.copyPost"))
+                    CommandBindings.Refresh(item);
+        }
 
         async Task CheckExternalAsync()
         {
@@ -2243,13 +2272,18 @@ public sealed partial class MediaPage : UserControl
                 string? path = entry.FolderItemId != null && entry.Sha256 == null
                     ? await Task.Run(() => UnhashedFolderFilePath(entry), _lifetime)
                     : (await ResolvePanelEntryAsync(entry, _lifetime))?.Asset.Path;
-                externalReason = MediaFileActions.DefaultProgramBlockedReason(path);
+                fileReason = File.Exists(path) ? null : MediaMenuReasons.NotSaved;
+                externalReason = fileReason ?? MediaFileActions.DefaultProgramBlockedReason(path);
             }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
-            { externalReason = MediaMenuReasons.NotSaved; }
-            if (Current() && menu.IsOpen && menu.Items.OfType<MenuItem>().FirstOrDefault(candidate => Equals(candidate.Tag, "media.open-external")) is { } item)
-                CommandBindings.Refresh(item);
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
+            { externalReason = fileReason = MediaMenuReasons.NotSaved; }
+            if (Current() && menu.IsOpen)
+                foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+                    if (Equals(item.Tag, "media.open-external") || fileReason != null
+                        && model.Items.Any(entry => entry.Group < 3 && Equals(entry.Id, item.Tag)))
+                        CommandBindings.Refresh(item);
         }
     }
 

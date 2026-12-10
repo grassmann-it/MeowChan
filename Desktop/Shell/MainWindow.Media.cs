@@ -599,12 +599,12 @@ public partial class MainWindow
                     await SetMediaLabelAsync(entry, id["media.label.".Length..]); break;
                 case "media.label.clear": await SetMediaLabelAsync(entry, null); break;
                 case "media.export-original":
-                    await ArchivePage.OpenOriginalExportAsync(new[] { Favorites.FavoriteExportAsset.From(entry.Key.Thread,
-                        entry.Manifest, entry.Asset) }, _mediaPage, scopeLabel: CommandCatalog.Label(id));
+                    await ExportResolvedMediaAsync(entry, _mediaPage);
                     break;
                 case "media.show-in-folder":
                     ShowMediaFolder(entry);
                     break;
+                case "media.copy-file": await CopyMediaFileAsync(entry); break;
                 case "media.copy-path": await CopyMediaPathAsync(entry); break;
                 case "media.open-external": await OpenMediaFileExternallyAsync(entry); break;
                 case "media.details": await ShowGalleryDetailsAsync(entry); break;

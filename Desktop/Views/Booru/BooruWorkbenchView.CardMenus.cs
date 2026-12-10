@@ -89,31 +89,53 @@ internal sealed partial class BooruWorkbenchView
     private bool CanOpenResultMedia(ResultActions result) => result.CurrentRow() is { } row
         && !row.Post.IsDeleted && !row.Post.IsBanned && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide;
 
-    private ContextMenu BuildResultMediaMenu(ResultActions result, Func<bool> ownsTarget, Func<bool> openGallery,
+    private ContextMenu BuildResultMediaMenu(ResultActions result, Control origin, Func<bool> ownsTarget, Func<bool> openGallery,
         bool otherSources = false, Action<ContextMenuBuilder>? extendMenu = null)
     {
-        bool Current() => ownsTarget() && result.IsCurrent();
-        Dictionary<MediaMenuAction, Func<Task>> handlers = new()
-        {
-            [MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => openGallery())
-        };
-        if (result.CanRun(ResultAction.Open))
-            handlers[MediaMenuAction.OpenProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Open));
-        if (result.CanRun(ResultAction.Copy))
-            handlers[MediaMenuAction.CopyProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Copy));
-        IReadOnlyList<Control>? extra = null;
-        if (ComposeResultMenu(result, Current) is { } menu)
-        {
-            if (otherSources) AddOtherSourceMenu(menu, result, Current);
-            extendMenu?.Invoke(menu);
-            extra = menu.ComposeItems();
-        }
+        var row = result.CurrentRow();
         var post = result.Target.Post.Identity;
-        MediaMenuTarget target = new(BooruMediaIdentity.Thread(post), null, null, post.PostId, null, null, null, null);
-        ContextMenu built = MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, handlers,
-            extraItems: extra, hasProviderPost: true);
-        Avalonia.Automation.AutomationProperties.SetName(built, Texts.T("booru.ui.post.title", result.PostId));
-        return built;
+        bool Current() => ownsTarget() && result.IsCurrent();
+        bool CanPreview() => Current() && CanOpenResultMedia(result);
+        var shell = TopLevel.GetTopLevel(origin) as MainWindow;
+        bool pending = shell != null && row?.Load == BooruRowLoad.AlreadyLoaded && CanPreview();
+        bool providerPost = result.CanRun(ResultAction.Open) || result.CanRun(ResultAction.Copy);
+
+        ContextMenu Build(GalleryEntry? entry, bool resolving, ContextMenu? existing = null)
+        {
+            Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+            if (entry != null) shell!.AddResolvedMediaActions(handlers, entry, origin, CanPreview);
+            if (CanPreview()) handlers[MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => openGallery());
+            if (result.CanRun(ResultAction.Open))
+                handlers[MediaMenuAction.OpenProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Open));
+            else handlers.Remove(MediaMenuAction.OpenProviderPost);
+            if (result.CanRun(ResultAction.Copy))
+                handlers[MediaMenuAction.CopyProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Copy));
+            else handlers.Remove(MediaMenuAction.CopyProviderPost);
+            IReadOnlyList<Control>? extra = null;
+            if (ComposeResultMenu(result, Current) is { } menu)
+            {
+                if (otherSources) AddOtherSourceMenu(menu, result, Current);
+                extendMenu?.Invoke(menu);
+                extra = menu.ComposeItems();
+            }
+            MediaMenuTarget target = entry != null ? MediaMenuTarget.Of(entry)
+                : new(BooruMediaIdentity.Thread(post), null, null, post.PostId, null, null, null, null);
+            ContextMenu built = MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, handlers,
+                present: MediaFileActions.IsPresent(entry), extraItems: extra, hasProviderPost: providerPost,
+                configure: facts => (entry != null ? shell!.ResolvedMediaMenuFacts(facts, entry) : facts) with
+                {
+                    GalleryUsesRemotePreview = CanPreview(),
+                    FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
+                }, existingMenu: existing);
+            Avalonia.Automation.AutomationProperties.SetName(built, Texts.T("booru.ui.post.title", result.PostId));
+            return built;
+        }
+
+        ContextMenu context = Build(null, pending);
+        if (pending)
+            MediaSurfaceMenu.ResolveWhenOpened(context, CanPreview, token => shell!.ResolveBooruMenuOriginalAsync(post, token),
+                entry => Build(entry, resolving: false, existing: context));
+        return context;
     }
 
     private static void AddResultItem(ContextMenuBuilder menu, ResultActions result, ResultCommand command, string id, Func<bool>? current = null) =>

@@ -20,6 +20,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Gallery;
@@ -259,8 +260,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             ContextMenu context = Assert.IsType<ContextMenu>(tile.ContextMenu);
             Assert.True(context.IsOpen);
             IReadOnlyList<MenuProbe.Entry> options = MenuProbe.Entries(context);
-            Assert.Equal(new[] { "gallery.open", "media.queue.add", "media.copy-file-name", "media.show-in-folder",
-                "gallery.show-in-thread", "post.copy-link" }, options.Where(entry => entry.Enabled).Select(entry => entry.Id));
+            Assert.Equal(MediaMenuComposition.Compose(new(MediaMenuSurface.Inspector, null)).Items.Select(item => item.Id),
+                options.Where(entry => entry.Enabled).Select(entry => entry.Id));
             MenuProbe.Entry tileGallery = Assert.Single(options, entry => entry.Id == "gallery.open");
             MenuProbe.Entry tileQueue = Assert.Single(options, entry => entry.Id == "media.queue.add");
             Assert.Equal(AutomationProperties.GetName(galleryButton), AutomationProperties.GetName(tileGallery.Item));
@@ -1062,7 +1063,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
         await ClickStageControlAsync(window, downloads, more);
         ContextMenu overflow = Assert.IsType<ContextMenu>(more.ContextMenu);
-        MenuItem oldLink = StageMenuItem(overflow, "post.copy-link");
+        MenuItem oldLink = StageMenuItem(overflow, "booru.media.copyPost");
         Assert.True(oldLink.Command!.CanExecute(null));
         int next = media.PreviewIndex + 1;
         media.SelectAndReveal(next);
@@ -1607,6 +1608,162 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     public Task MediaStageVideoAndTransportUseTheStagedMediaContextMenu() =>
         CheckStageContextMenuAsync(video: true);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DownloadedTileMenuRunsEveryActionOnItsManifestEntry(bool video) => RunAsync(async (window, downloads, recent) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "downloaded tiles");
+        var entry = media.Items.OfType<GalleryEntry>().First(item => item.Kind == (video ? SavedMediaKind.Video : SavedMediaKind.Image));
+        int index = media.Items.IndexOf(entry);
+        string postId = Assert.IsType<CapturedPost>(entry.Post).PostId;
+        string postLink = $"https://boards.4chan.org/g/thread/43#p{postId}";
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+
+        async Task<ContextMenu> OpenMenuAsync()
+        {
+            media.ScrollIntoView(index);
+            await UntilAsync(downloads, () => media.ContainerFromIndex(index) is ListBoxItem, "the downloaded tile");
+            ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(index));
+            Point pointer = MediaPointer(window, tile);
+            window.MouseDown(pointer, MouseButton.Right);
+            window.MouseUp(pointer, MouseButton.Right);
+            downloads.Layout();
+            var menu = Assert.IsType<ContextMenu>(tile.ContextMenu);
+            Assert.True(menu.IsOpen);
+            return menu;
+        }
+
+        async Task ActivateAsync(string command)
+        {
+            ContextMenu menu = await OpenMenuAsync();
+            var item = Assert.Single(MenuProbe.Entries(menu), item => item.Id == command);
+            Assert.True(item.Enabled, $"{command}: {item.DisabledReason}");
+            item.Activate();
+        }
+
+        var firstMenu = await OpenMenuAsync();
+        var rows = MenuProbe.Entries(firstMenu);
+        Assert.Equal(MediaMenuComposition.Compose(new(MediaMenuSurface.Inspector, null)).Items.Select(item => item.Id),
+            rows.Select(item => item.Id));
+        Assert.All(rows, item => Assert.True(item.Enabled, $"{item.Id}: {item.DisabledReason}"));
+        Assert.Single(rows, item => Equals(item.Item.Header, Texts.T("booru.media.copyPost")));
+        var gestures = rows.Select(row => row.Item.InputGesture).OfType<KeyGesture>().ToArray();
+        Assert.Equal(gestures.Length, gestures.Select(gesture => (gesture.Key, gesture.KeyModifiers)).Distinct().Count());
+        Assert.Null(rows.Single(row => row.Id == "booru.media.copyPost").Item.InputGesture);
+        firstMenu.Close();
+
+        string? copiedText = null, copiedFile = null, openedFile = null, openedFolder = null;
+        Uri? openedPost = null;
+        window.CopyTextForTests = value => { copiedText = value; return Task.CompletedTask; };
+        window.CopyFileForTests = value => { copiedFile = value; return Task.CompletedTask; };
+        window.OpenFileForTests = value => { openedFile = value; return Task.CompletedTask; };
+        window.OpenLocationForTests = value => { openedFolder = value; return Task.CompletedTask; };
+        window.OpenProviderPageForTests = value => { openedPost = value; return Task.CompletedTask; };
+
+        await ActivateAsync("media.copy-file");
+        await UntilAsync(downloads, () => copiedFile == entry.Asset.Path, "the copied original file");
+        await ActivateAsync("media.copy-path");
+        Assert.Equal(entry.Asset.Path, copiedText);
+        await ActivateAsync("media.copy-file-name");
+        Assert.Equal(entry.Asset.OriginalFileName, copiedText);
+        await ActivateAsync("media.show-in-folder");
+        await UntilAsync(downloads, () => openedFolder == Path.GetDirectoryName(entry.Asset.Path), "the containing folder");
+        await ActivateAsync("media.open-external");
+        await UntilAsync(downloads, () => openedFile == entry.Asset.Path, "the file passed to the default program");
+        await ActivateAsync("booru.media.openPost");
+        Assert.Equal(postLink, openedPost?.AbsoluteUri);
+        await ActivateAsync("booru.media.copyPost");
+        Assert.Equal(postLink, copiedText);
+
+        await ActivateAsync("favorites.toggle");
+        await UntilAsync(downloads, () => window.SessionHost.IsFavorite(entry), "the persisted favorite");
+        await ActivateAsync("media.queue.add");
+        await UntilAsync(downloads, () => window.SessionHost.GetTagQueue()?.Items.Any(item =>
+            item.AssetId == entry.Asset.AssetId && item.PostId == postId) == true, "the queued attachment");
+        await ActivateAsync("media.rating.edit");
+        await UntilAsync(downloads, () => window.ArchiveTagPopover != null, "the rate and tag editor");
+        window.ArchiveTagPopover!.Close();
+        await ActivateAsync("media.export-original");
+        bool IsExport(Window dialog) => dialog.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "OriginalExportClose");
+        await UntilAsync(downloads, () => window.OwnedWindows.Any(IsExport), "the original export dialog");
+        Window export = Assert.Single(window.OwnedWindows, IsExport);
+        Assert.True(export.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "OriginalExportBrowse").IsEnabled);
+        export.Close();
+        await ActivateAsync("media.details");
+        await UntilAsync(downloads, () => window.OwnedWindows.Any(dialog => dialog.Name == "GalleryDetailsDialog"), "the media details dialog");
+        Window details = Assert.Single(window.OwnedWindows, dialog => dialog.Name == "GalleryDetailsDialog");
+        Assert.Contains(details.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains(entry.Asset.Sha256, StringComparison.Ordinal) == true);
+        details.Close();
+
+        await ActivateAsync("gallery.open");
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == entry.EntryKey,
+            "the gallery at the downloaded attachment");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible, "back to the Downloads dock");
+        await ActivateAsync("gallery.show-in-thread");
+        await UntilAsync(downloads, () => recent.OpenPostId == postId
+            || window.GetVisualDescendants().OfType<ListBox>().Any(list => list.Name == "ArchivePosts"
+                && list.IsEffectivelyVisible && list.SelectedItem is ArchivePostRow post && post.Id == postId),
+            "the post belonging to the downloaded attachment");
+    }, videoOnNewestPost: video, configure: ConfigureStageBar);
+
+    [Fact]
+    public Task AResolvedMediaTargetRefreshesTheSameOpenMenuAndAClosedMenuIsRetired() => RunAsync(async (window, downloads, _) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "downloaded tiles");
+        var entry = Assert.IsType<GalleryEntry>(media.Items[0]);
+
+        foreach (bool closeFirst in new[] { false, true })
+        {
+            var pending = new TaskCompletionSource<GalleryEntry?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var menu = MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, null, () => true,
+                new Dictionary<MediaMenuAction, Func<Task>>(), present: false,
+                configure: facts => facts with { FileUnavailableReason = Texts.T("reader.sidebar.loading") });
+            int refreshes = 0;
+            CancellationToken lookupLifetime = default;
+            MediaSurfaceMenu.ResolveWhenOpened(menu, () => true, token =>
+            {
+                lookupLifetime = token;
+                return pending.Task;
+            }, resolved =>
+            {
+                Assert.Same(entry, resolved);
+                var actions = new Dictionary<MediaMenuAction, Func<Task>>();
+                window.AddResolvedMediaActions(actions, entry, media, () => true);
+                MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, MediaMenuTarget.Of(entry), () => true, actions,
+                    configure: facts => window.ResolvedMediaMenuFacts(facts, entry), existingMenu: menu);
+                refreshes++;
+            });
+            menu.Open(media);
+            var copy = Assert.Single(MenuProbe.Entries(menu), item => item.Id == "media.copy-file");
+            Assert.False(copy.Enabled);
+            Assert.Contains(Texts.T("reader.sidebar.loading"), copy.DisabledReason!);
+            Assert.True(ToolTip.GetShowOnDisabled(copy.Item));
+            if (closeFirst) menu.Close();
+            pending.SetResult(entry);
+            if (closeFirst)
+            {
+                Assert.True(lookupLifetime.IsCancellationRequested);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Equal(0, refreshes);
+            }
+            else
+            {
+                await UntilAsync(downloads, () => refreshes == 1, "the menu updated on the same popup");
+                Assert.True(menu.IsOpen);
+                Assert.True(Assert.Single(MenuProbe.Entries(menu), item => item.Id == "media.copy-file").Enabled);
+                menu.Close();
+            }
+        }
+    });
+
     private static Task CheckStageContextMenuAsync(bool video) => RunAsync(async (window, downloads, _) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
@@ -1644,9 +1801,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             var actions = Actions(menu);
             Assert.Contains(("favorites.toggle", true), actions);
             Assert.Contains(("media.open-external", true), actions);
-            static bool TileAction((string Id, bool Enabled) action) =>
-                action.Id is not ("favorites.toggle" or "media.open-external");
-            Assert.Equal(tileActions.Where(TileAction), actions.Where(TileAction));
+            Assert.Equal(tileActions, actions);
         }
 
         media.ScrollIntoView(otherIndex);
@@ -1698,12 +1853,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }
 
         Assert.True(stage.Focus());
-        string? copiedLink = null;
-        window.CopyTextForTests = value => { copiedLink = value; return Task.CompletedTask; };
-        KeyGesture copy = Assert.IsType<KeyGesture>(CommandBindings.Gesture("post.copy-link"));
+        string? copiedPath = null;
+        window.CopyTextForTests = value => { copiedPath = value; return Task.CompletedTask; };
+        KeyGesture copy = Assert.IsType<KeyGesture>(CommandBindings.Gesture("media.copy-path"));
         Press(window, copy.Key, copy.KeyModifiers);
-        await UntilAsync(downloads, () => copiedLink != null, "the staged post link");
-        Assert.EndsWith($"#p{staged.Post!.PostId}", Assert.IsType<string>(copiedLink));
+        await UntilAsync(downloads, () => copiedPath != null, "the staged file path");
+        Assert.Equal(staged.Asset.Path, copiedPath);
 
         if (!video)
         {

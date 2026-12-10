@@ -32,7 +32,8 @@ internal static class MediaMenuBuilder
     internal static ContextMenu Build(MediaMenuSession session, MediaMenuModel model,
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, Func<Func<Task>, Task> run,
         IReadOnlyList<Control>? contextItems = null, Action<string>? explain = null, IReadOnlyList<Control>? leadingItems = null,
-        Func<string?>? openExternalReason = null, IReadOnlyList<Control>? sourceItems = null, bool keyboard = false)
+        Func<string?>? openExternalReason = null, IReadOnlyList<Control>? sourceItems = null, bool keyboard = false, ContextMenu? existingMenu = null,
+        Func<string?>? postSourceReason = null, Func<string?>? localFileReason = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(model);
@@ -49,7 +50,14 @@ internal static class MediaMenuBuilder
         {
             if (group >= 0 && entry.Group != group) items.Add(new Separator());
             group = entry.Group;
-            items.Add(Item(session, entry, handlers, run, entry.Action == MediaMenuAction.OpenExternal ? openExternalReason : null));
+            Func<string?>? liveReason = entry.Action switch
+            {
+                MediaMenuAction.OpenExternal => openExternalReason,
+                MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost => postSourceReason,
+                MediaMenuAction.ShowInThread => null,
+                _ => localFileReason
+            };
+            items.Add(Item(session, entry, handlers, run, liveReason));
         }
         if (sourceItems is { Count: > 0 })
         {
@@ -72,7 +80,7 @@ internal static class MediaMenuBuilder
             info.Click += (_, _) => { if (session.IsCurrent) explain(explanation); };
             items.Add(info);
         }
-        ContextMenu menu = keyboard ? new(new KeyboardMenuInteraction()) : new();
+        ContextMenu menu = existingMenu ?? (keyboard ? new(new KeyboardMenuInteraction()) : new());
         menu.ItemsSource = items;
         session.Invalidated += () =>
         {
@@ -128,9 +136,13 @@ internal static class MediaMenuBuilder
         }
         bool CanExecute() => executable && session.IsCurrent && liveBlockedReason?.Invoke() == null;
         MenuItem item;
-        if (entry.CommandId is { } id)
-            item = CommandBindings.CreateMenuItem(id, Execute, CanExecute, () => executable ? liveBlockedReason?.Invoke() : entry.Reason ?? MediaMenuReasons.Unavailable,
-                () => entry.Label, entry.ShowShortcut);
+        string? command = entry.CommandId;
+        if (command == null && liveBlockedReason != null)
+            command = entry.Action == MediaMenuAction.CopyProviderPost ? "post.copy-link" : "post.open-source";
+        if (command != null)
+            item = CommandBindings.CreateMenuItem(command, Execute, CanExecute,
+                () => executable ? liveBlockedReason?.Invoke() : entry.Reason ?? MediaMenuReasons.Unavailable,
+                () => entry.Label, entry.CommandId != null && entry.ShowShortcut);
         else
         {
             item = new MenuItem { Header = entry.Label, Command = new DelegateCommand(Execute, CanExecute), IsEnabled = CanExecute() };

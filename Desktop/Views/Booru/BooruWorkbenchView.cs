@@ -2087,11 +2087,38 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 await OpenExactInputAsync(binding.Source, BooruInputMode.Post, latest,
                     () => !_closed && model.FindingsRevision == revision && !model.SourceWithheld);
             }
+            bool HasSavedOriginal() => watcher.LatestPostSaved ?? _isPostSavedInMedia?.Invoke(identity) ?? false;
+            string? findingUrl = BooruPostLinks.TryCanonical(identity, out string address) ? address : null;
             ContextMenuHost.InstallForMedia(latestFinding, () =>
             {
-                Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = OpenFindingGalleryAsync };
-                MediaMenuTarget target = new(BooruMediaIdentity.Thread(identity), null, null, latest, null, null, null, null);
-                return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, CurrentFinding, handlers, hasProviderPost: true);
+                var shell = TopLevel.GetTopLevel(latestFinding) as MainWindow;
+                bool pending = shell != null && MayOpenFinding() && HasSavedOriginal();
+                ContextMenu Build(GalleryEntry? entry, bool resolving, ContextMenu? existing = null)
+                {
+                    Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+                    if (entry != null) shell!.AddResolvedMediaActions(handlers, entry, latestFinding, MayOpenFinding);
+                    if (MayOpenFinding()) handlers[MediaMenuAction.Open] = OpenFindingGalleryAsync;
+                    if (findingUrl is { } url)
+                    {
+                        handlers[MediaMenuAction.OpenProviderPost] = async () => { if (await AuthorizeFindingAsync()) await OpenLinkAsync(url); };
+                        handlers[MediaMenuAction.CopyProviderPost] = async () => { if (await AuthorizeFindingAsync()) await CopyLinkAsync(url); };
+                    }
+                    var target = entry != null ? MediaMenuTarget.Of(entry)
+                        : new MediaMenuTarget(BooruMediaIdentity.Thread(identity), null, null, latest, null, null, null, null);
+                    return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, CurrentFinding, handlers,
+                        present: MediaFileActions.IsPresent(entry), hasProviderPost: findingUrl != null,
+                        configure: facts => (entry != null ? shell!.ResolvedMediaMenuFacts(facts, entry) : facts) with
+                        {
+                            GalleryUsesRemotePreview = MayOpenFinding(),
+                            FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
+                        }, existingMenu: existing);
+                }
+                ContextMenu menu = Build(null, pending);
+                if (pending)
+                    MediaSurfaceMenu.ResolveWhenOpened(menu, MayOpenFinding, async token =>
+                        await AuthorizeFindingAsync() ? await shell!.ResolveBooruMenuOriginalAsync(identity, token) : null,
+                        entry => Build(entry, resolving: false, existing: menu));
+                return menu;
             });
             latestFinding.DoubleTapped += (_, e) =>
             {
@@ -2105,11 +2132,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 OpenActions.Start(OpenFindingGalleryAsync, "booru.watcher.gallery");
             };
             if (ShowWatcherFindings is null && _showInMedia != null
-                && (watcher.LatestPostSaved ?? _isPostSavedInMedia?.Invoke(identity) ?? false))
+                && HasSavedOriginal())
                 panel.Children.Add(CreateShowInMediaAction(WatcherShowInMediaPrefix + watcher.WatcherId,
                     Texts.T("booru.ui.watcher.showInMediaFor", latest, watcher.Query), identity,
                     CurrentFinding, AuthorizeFindingAsync));
-            if (BooruPostLinks.TryCanonical(identity, out string latestUrl))
+            if (findingUrl is { } latestUrl)
                 panel.Children.Add(CreateLinkActions(WatcherOpenPrefix + watcher.WatcherId, WatcherCopyPrefix + watcher.WatcherId, latestUrl,
                     Texts.T("booru.ui.watcher.latestOpenFor", latest, watcher.Query),
                     Texts.T("booru.ui.watcher.latestCopyFor", latest, watcher.Query), binding.Source.ProviderName, AuthorizeFindingAsync));

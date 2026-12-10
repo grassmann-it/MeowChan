@@ -142,7 +142,7 @@ internal sealed partial class BooruWorkbenchView
         bool Activate() => OwnsTarget() && result.IsCurrent() && CanOpenResultMedia(result) && OpenGallery(postId);
         ContextMenuHost.InstallForMedia(card, () =>
         {
-            ContextMenu built = BuildResultMediaMenu(result, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu);
+            ContextMenu built = BuildResultMediaMenu(result, card, OwnsTarget, Activate, otherSources: true, extendMenu: extendMenu);
             built.Closed += (_, _) => Dispatcher.UIThread.Post(() => RestoreHitFocusAfterMenuClose(card, built, result, postId),
                 DispatcherPriority.Background);
             return built;

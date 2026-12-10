@@ -280,6 +280,9 @@ public partial class MainWindow
         _archivePage.BuildPanelTagMenu = BuildSidebarTagMenu;
         _archivePage.DecisionFor = DecisionFor;
         _archivePage.CopyFilePathAsync = CopyFilePathAsync;
+        _archivePage.CopyOriginalFileAsync = CopyMediaFileAsync;
+        _archivePage.OpenMediaPostSourceAsync = OpenGalleryProviderPostAsync;
+        _archivePage.CopyMediaPostSourceAsync = CopyGalleryProviderPostAsync;
         _archivePage.OpenMediaExternallyAsync = OpenMediaFileExternallyAsync;
         _archivePage.FindSimilarMediaRequested = OpenSimilarPhotos;
         _archivePage.ManageSavedRatingsFromTagsAsync = ManageMediaRatingsAsync;

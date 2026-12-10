@@ -49,6 +49,9 @@ public partial class ArchivePage
     internal Func<TagContext, QuickTagPopoverOptions>? TagPopoverOptions { get; set; }
     /// <summary>Copies a saved file's path to the clipboard and says so; supplied by the shell.</summary>
     internal Func<string, Task>? CopyFilePathAsync { get; set; }
+    internal Func<GalleryEntry, Task>? CopyOriginalFileAsync { get; set; }
+    internal Func<GalleryEntry, Task>? OpenMediaPostSourceAsync { get; set; }
+    internal Func<GalleryEntry, Task>? CopyMediaPostSourceAsync { get; set; }
     internal Func<GalleryEntry, Task>? OpenMediaExternallyAsync { get; set; }
     /// <summary>Opens the local similarity results for the chosen archive/reader medium (supplied by the shell).</summary>
     internal Action<GalleryEntry>? FindSimilarMediaRequested { get; set; }
@@ -828,7 +831,7 @@ public partial class ArchivePage
         bool CanShowInThread() => target?.Post != null && !severalPosts;
         MediaMenuFacts facts = new(surface, target == null ? null : severalPosts ? MediaMenuTarget.OfFile(target) : MediaMenuTarget.Of(target))
         {
-            Present = target != null,
+            Present = MediaFileActions.IsPresent(target),
             GalleryWired = galleryTarget != null ? OpenMediaGallery != null : readerKey == null || OpenGallery != null,
             InGallerySequence = galleryTarget != null || readerKey != null,
             Favorite = favorite == null ? MediaMenuFavorite.Unknown : favorite == true ? MediaMenuFavorite.On : MediaMenuFavorite.Off,
@@ -844,10 +847,15 @@ public partial class ArchivePage
             QueueKeyReachesTarget = target != null,
             FolderWired = CanShowInFolder(),
             CopyPathWired = CanCopyPath(),
+            CopyFileWired = CopyOriginalFileAsync != null,
             HasFileNames = fileNames.All(name => !string.IsNullOrWhiteSpace(name)),
             OpenExternalWired = OpenMediaExternallyAsync != null,
             OpenExternalBlocked = selection is { Length: > 1 } ? MediaMenuReasons.SeveralSelected : MediaFileActions.DefaultProgramBlockedReason(target?.Asset.Path),
             Posts = severalPosts ? MediaMenuPostScope.Several : postIds.Length == 1 ? MediaMenuPostScope.Single : MediaMenuPostScope.None,
+            ProviderMedia = !severalPosts,
+            ProviderPostKnown = target != null && PostMenuText.Link(target) != null,
+            ProviderWired = OpenMediaPostSourceAsync != null,
+            ProviderCopyWired = CopyMediaPostSourceAsync != null,
             ShowInThreadWired = postIds.Length != 1 || CanShowInThread() // one post: the entry is on exactly when its handler can run
         };
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
@@ -891,6 +899,9 @@ public partial class ArchivePage
                 TryShowMediaInFolder(target!.Asset);
                 return Task.CompletedTask;
             }),
+            [MediaMenuAction.CopyFile] = () => CopyOriginalFileAsync!(target!),
+            [MediaMenuAction.OpenProviderPost] = () => OpenMediaPostSourceAsync!(target!),
+            [MediaMenuAction.CopyProviderPost] = () => CopyMediaPostSourceAsync!(target!),
             [MediaMenuAction.CopyPath] = When(MediaMenuAction.CopyPath, CanCopyPath, () => CopyFilePathAsync!(target!.Asset.Path)),
             [MediaMenuAction.CopyFileName] = () => MenuClipboard.CopyAsync(origin, string.Join(Environment.NewLine, fileNames), reportError),
             [MediaMenuAction.OpenExternal] = When(MediaMenuAction.OpenExternal, () => target != null && OpenMediaExternallyAsync != null,

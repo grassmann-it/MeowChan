@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,9 +9,13 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
+using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -108,6 +113,72 @@ public partial class MainWindow
         return action == InspectorPreviewAction.Gallery
             ? OpenInspectorGalleryAsync(entry, origin)
             : RunInspectorFileActionAsync(action, entry);
+    }
+
+    private ContextMenu BuildInspectorMediaMenu(GalleryEntry entry, Control origin, Func<bool> current,
+        Action openGallery, Action? showInThread, Func<MediaMenuAction, bool>? exclude = null)
+    {
+        bool Current() => !_isClosing && current() && _session.AllowsLocalMediaThread(entry.Key.Thread);
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new()
+        {
+            [MediaMenuAction.Open] = MediaSurfaceMenu.Action(openGallery)
+        };
+        if (showInThread != null) handlers[MediaMenuAction.ShowInThread] = MediaSurfaceMenu.Action(showInThread);
+        AddResolvedMediaActions(handlers, entry, origin, Current);
+        return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, MediaMenuTarget.Of(entry), Current, handlers,
+            present: MediaFileActions.IsPresent(entry), hasPost: entry.Post != null,
+            hasProviderPost: GalleryProviderPostUrl(entry) != null, exclude: exclude,
+            configure: facts => ResolvedMediaMenuFacts(facts, entry));
+    }
+
+    internal void AddResolvedMediaActions(IDictionary<MediaMenuAction, Func<Task>> handlers,
+        GalleryEntry entry, Control origin, Func<bool> current)
+    {
+        void AddFileAction(MediaMenuAction action, Func<Task> run) =>
+            handlers[action] = () => current() && MediaFileActions.IsPresent(entry) ? run() : Task.CompletedTask;
+
+        AddFileAction(MediaMenuAction.Favorite, () => WriteInspectorMediaFavoriteAsync(entry, FavoriteKeyAction.Toggle, current));
+        AddFileAction(MediaMenuAction.RateAndTag, () => OpenArchiveMediaTagPopoverAsync(entry, origin,
+            QuickTagPopoverContext.ContextOf(entry, [entry], null), current, new RateAndTagRequest()));
+        AddFileAction(MediaMenuAction.Queue, () => AddGalleryEntryToTagQueueAsync(entry));
+        AddFileAction(MediaMenuAction.Export, () => ExportResolvedMediaAsync(entry, origin));
+        AddFileAction(MediaMenuAction.CopyFile, () => CopyMediaFileAsync(entry));
+        AddFileAction(MediaMenuAction.CopyPath, () => CopyMediaPathAsync(entry));
+        if (MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path) is { Length: > 0 } name)
+            AddFileAction(MediaMenuAction.CopyFileName, () => CopyMediaFileNameAsync(origin, name));
+        AddFileAction(MediaMenuAction.ShowInFolder, MediaSurfaceMenu.Action(() => ShowMediaFolder(entry)));
+        AddFileAction(MediaMenuAction.OpenExternal, () => OpenMediaFileExternallyAsync(entry));
+        AddFileAction(MediaMenuAction.Details, () => ShowGalleryDetailsAsync(entry));
+        handlers[MediaMenuAction.OpenProviderPost] = () => OpenGalleryProviderPostAsync(entry);
+        handlers[MediaMenuAction.CopyProviderPost] = () => CopyGalleryProviderPostAsync(entry);
+    }
+
+    private Task ExportResolvedMediaAsync(GalleryEntry entry, Control? origin) => ArchivePage.OpenOriginalExportAsync(
+        [FavoriteExportAsset.From(entry.Key.Thread, entry.Manifest, entry.Asset)], origin,
+        scopeLabel: CommandCatalog.Label("media.export-original"));
+
+    private async Task CopyMediaFileNameAsync(Control origin, string name)
+    {
+        if (CopyTextForTests is { } copy) await copy(name);
+        else await MenuClipboard.CopyAsync(origin, name);
+    }
+
+    internal MediaMenuFacts ResolvedMediaMenuFacts(MediaMenuFacts facts, GalleryEntry entry)
+    {
+        bool unreadable = _session.FavoritesUnreadable;
+        string? tagsBlocked = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason) == null
+            ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+            : _session.GetPublishedPrivateTagSnapshot().Snapshot == null ? MediaMenuReasons.TagsUnknown : null;
+        return facts with
+        {
+            FavoriteWired = true,
+            Favorite = unreadable ? MediaMenuFavorite.Unknown : EffectiveArchiveFavorite(entry) ? MediaMenuFavorite.On : MediaMenuFavorite.Off,
+            FavoriteBlocked = unreadable ? Texts.T("archive.favoritesUnreadable") : null,
+            TagsWired = true,
+            TagsBlocked = tagsBlocked,
+            QueueBlocked = TagQueueActions.BlockedReason(entry),
+            OpenExternalBlocked = MediaFileActions.DefaultProgramBlockedReason(entry.Asset.Path)
+        };
     }
 
     private async Task RunInspectorTileActionAsync(InspectorPreviewAction action, GalleryEntry entry, Control origin,
