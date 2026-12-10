@@ -190,7 +190,8 @@ public sealed partial class MediaPage
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
         WorkView view = _workView;
-        if (!_openingHeaderMenu && _more.Flyout?.IsOpen != true) RefreshHeaderWorkView(view);
+        if (!_openingHeaderMenu && (_more.Flyout?.IsOpen != true || _toolbarWidth != _fittedToolbarWidth))
+            RefreshHeaderWorkView(view);
         // Filter fields.
         bool opened = _moreFilters.IsChecked == true, held = false;
         foreach (Control field in FilterFields())
@@ -223,6 +224,7 @@ public sealed partial class MediaPage
 
     private void RefreshHeaderWorkView(WorkView view)
     {
+        _fittedToolbarWidth = _toolbarWidth;
         _toolbarLevel = MediaToolbarLayout.For(_toolbarWidth);
         Control? headerFocus = HeaderFocusedAction();
         NavigationMethod headerFocusMethod = WorkspaceFocusInput.ForTransfer(

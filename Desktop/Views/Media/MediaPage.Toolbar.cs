@@ -23,6 +23,7 @@ public sealed partial class MediaPage
     private const double ToolbarGap = ActionToolBarPanel.ItemGap;
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
     private double _toolbarWidth;
+    private double _fittedToolbarWidth;
     private bool _toolbarStacked;
     private bool _headerFitPosted;
     private TopLevel? _toolbarScaleOwner;
