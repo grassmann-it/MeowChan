@@ -133,6 +133,8 @@ internal static class ArchiveFilterSurfaceChecks
         }
         if (height <= 500)
             Require(overlay, state + ": the filter surface did not use an overlay in the short window.");
+        if (height >= 850)
+            Require(!overlay, state + ": the filter surface used an overlay in the tall window.");
         Require(page.FindControl<TextBox>("ArchiveSearchText")!.IsEffectivelyVisible
             && page.FindControl<WrapPanel>("ArchiveAppliedFilters")!.IsEffectivelyVisible
             && Bounds(page.FindControl<WrapPanel>("ArchiveAppliedFilters")!).Bottom <= area.Top + 1,
