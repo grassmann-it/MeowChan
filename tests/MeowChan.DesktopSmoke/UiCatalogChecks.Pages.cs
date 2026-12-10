@@ -237,14 +237,14 @@ internal static partial class UiCatalogChecks
             await Settle(w, 500);
             await StepAsync("gallery-tagging-mode", () => PageAsync(w, "gallery-tagging-mode",
                 "Gallery Tag mode: decision strip (Back, Skip, Done, Stamp) and tag panel",
-                inspectNarrow: () => CheckNarrowGalleryTagging(viewer)));
+                verify: narrow => { if (narrow) CheckNarrowGalleryTagging(viewer); }));
             await StepAsync("gallery-tagging-cards", async () =>
             {
                 viewer.SetCardMode(true, persist: false);
                 await UntilAsync(() => viewer.IsCardMode && viewer.TaggingCardsRow.IsEffectivelyVisible, "the card mode did not show the cards");
                 await Settle(w, 500);
                 await PageAsync(w, "gallery-tagging-cards", "Gallery Tag mode with up to five decision cards (K)",
-                    inspectNarrow: () => CheckNarrowGalleryTagging(viewer));
+                    verify: narrow => { if (narrow) CheckNarrowGalleryTagging(viewer); });
                 viewer.SetCardMode(false, persist: false);
             });
         }
