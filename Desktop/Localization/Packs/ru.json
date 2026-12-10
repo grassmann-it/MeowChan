@@ -1852,6 +1852,7 @@
     "detail.dock.size.large": "Большая",
     "detail.dock.size.full": "Полная высота",
     "detail.dock.size.custom": "Своя высота",
+    "detail.dock.close": "Закрыть сведения",
     "detail.dock.collapse": "Свернуть сведения до полосы",
     "detail.dock.expand": "Развернуть сведения",
     "detail.dock.maximize": "Сведения на полную высоту",

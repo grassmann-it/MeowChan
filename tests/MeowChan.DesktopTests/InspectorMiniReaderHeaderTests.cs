@@ -4,9 +4,11 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -82,7 +84,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(active.IsEffectivelyVisible);
             Assert.All(bodies.Where(item => item.Item2 != body), item =>
                 Assert.False(fixture.Find<Control>(item.Item2).IsEffectivelyVisible));
-            Assert.InRange(Top(tabs) - Bottom(progress), 0, 9);
+            Assert.Equal(4, Top(tabs) - Bottom(progress), 0);
             Assert.InRange(Top(active) - Bottom(tabs), 0, 8);
             Assert.InRange(Bottom(surface) - Bottom(slot), 0, 1);
             Assert.InRange(Bottom(slot) - Bottom(active), 0, 8);
@@ -142,13 +144,13 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(In(actions).Right <= In(progress).Left);
         Assert.True(In(progress).Right > In(close).Left);
 
-        // The thin bar and the tabs follow at once.
+        // The thin bar and tabs share an edge and have a 4 DIP gap.
         Control bar = fixture.Find<Control>("InspectorProgressBar");
         Control tabsRow = fixture.Find<Control>("InspectorPreviewHeader");
         Assert.True(In(actions).Top >= In(pill).Bottom);
         Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("InspectorMoreActions")).Center.Y, 1);
         Assert.InRange(In(bar).Top - In(actions).Bottom, 0, 8);
-        Assert.InRange(In(tabsRow).Top - In(bar).Bottom, 0, 8);
+        Assert.Equal(4, In(tabsRow).Top - In(bar).Bottom, 0);
         Assert.True(In(tabsRow).Top <= 94, In(tabsRow).ToString());
 
         // Equal segments fill the space before the tab row's actions, with or without the Problems tab.
@@ -212,7 +214,8 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(Texts.T("detail.infoShowMedia"), ToolTip.GetTip(mediaTile));
         Assert.Equal(Texts.T("detail.infoShowMedia"), AutomationProperties.GetName(mediaTile));
         Assert.NotNull(mediaTile.Cursor);
-        mediaTile.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        AssertInspectorJumpFocus(window, mediaTile);
+        Press(window, Key.Enter, PhysicalKey.Enter);
         AssertSegments(media, [info, posts, media]);
         Assert.Same(media, fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
         Assert.True(fixture.Find<Control>("InspectorMediaBody").IsEffectivelyVisible);
@@ -605,12 +608,21 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.SelectInspectorTab("InspectorInfoTab");
+        ScrollViewer info = fixture.Find<ScrollViewer>("InspectorInfoBody");
+        Assert.Equal(ScrollBarVisibility.Visible, info.VerticalScrollBarVisibility);
+        Assert.False(info.AllowAutoHide);
+        ScrollBar scrollbar = Assert.Single(info.GetVisualDescendants().OfType<ScrollBar>(),
+            bar => bar.Orientation == Orientation.Vertical && bar.IsEffectivelyVisible);
+        double viewportWidth = info.Viewport.Width;
+        double scrollBarWidth = scrollbar.Bounds.Width;
+        Assert.True(scrollBarWidth > 0);
         fixture.Find<StackPanel>("InspectorInfoContent").MinHeight = 1200;
         fixture.Layout();
 
-        ScrollViewer info = fixture.Find<ScrollViewer>("InspectorInfoBody");
         Grid slot = fixture.Find<Grid>("InspectorPreviewSlot");
         Assert.True(info.Extent.Height > info.Viewport.Height);
+        Assert.Equal(viewportWidth, info.Viewport.Width, 0);
+        Assert.Equal(scrollBarWidth, scrollbar.Bounds.Width, 0);
         Assert.Equal(slot.Bounds.Height, info.Bounds.Height, 1);
         info.Offset = new Vector(0, 100);
         Assert.Equal(100, info.Offset.Y);
@@ -654,7 +666,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Button postsTile = fixture.Find<Button>("InspectorInfoPostsTile");
             Assert.True(postsTile.IsEffectivelyVisible);
             Assert.Equal(Texts.T("detail.infoShowPosts"), ToolTip.GetTip(postsTile));
-            Assert.True(postsTile.Focus());
+            AssertInspectorJumpFocus(fixture.Window, postsTile);
             Press(fixture.Window, Key.Enter, PhysicalKey.Enter);
             fixture.Layout();
             TabItem postsTab = fixture.Find<TabItem>("InspectorPostTab");

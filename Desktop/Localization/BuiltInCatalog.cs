@@ -456,6 +456,7 @@ internal static class BuiltInCatalog
         ("detail.dock.size.large", "Large", "Groß"),
         ("detail.dock.size.full", "Full height", "Volle Höhe"),
         ("detail.dock.size.custom", "Custom", "Eigene"),
+        ("detail.dock.close", "Close details", "Details schließen"),
         ("detail.dock.collapse", "Collapse details to a bar", "Details zur Leiste einklappen"),
         ("detail.dock.expand", "Expand details", "Details aufklappen"),
         ("detail.dock.maximize", "Details at full height", "Details in voller Höhe"),

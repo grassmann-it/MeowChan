@@ -620,6 +620,11 @@
                             <Style Selector="Grid.inspector-info-fact > .inspector-info-value">
                                 <Setter Property="Grid.Column" Value="1" />
                             </Style>
+                            <Style Selector="ScrollViewer.inspector-info-surface">
+                                <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+                                <Setter Property="VerticalScrollBarVisibility" Value="Visible" />
+                                <Setter Property="AllowAutoHide" Value="False" />
+                            </Style>
                             <Style Selector="ScrollViewer.inspector-info-narrow Grid.inspector-info-fact">
                                 <Setter Property="RowSpacing" Value="{StaticResource Workspace.Space.4}" />
                             </Style>
@@ -703,7 +708,7 @@
                                 <Button x:Name="DownloadsDetailsCollapse" Classes="ghost icon-square" Click="OnDownloadsDetailsCollapse" />
                                 <Button x:Name="DownloadsDetailsFull" Classes="ghost icon-square" Click="OnDownloadsDetailsFull" />
                             </StackPanel>
-                                <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" Click="OnDetailsToggleClick" />
+                                <Button x:Name="InspectorCloseButton" Classes="ghost icon-square" Click="OnDetailsToggleClick" />
                             </StackPanel>
                             <StackPanel x:Name="InspectorSelection" IsVisible="False">
                                 <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
@@ -791,7 +796,7 @@
                                     Spacing="{StaticResource Workspace.Space.4}">
                             <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" MinHeight="0" />
                         </StackPanel>
-                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0"
+                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,4,12,0"
                                 Background="{DynamicResource Workspace.Raised}"
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsVisible="False">
                             <Grid x:Name="InspectorTabsLayout" ColumnDefinitions="Auto,*,Auto,Auto" MinHeight="{DynamicResource Workspace.Size.Control}">
@@ -901,8 +906,7 @@
                         </Border>
                         <Grid x:Name="InspectorPreviewSlot" Grid.Row="3" ClipToBounds="True">
                             <Grid x:Name="InspectorPreviewContent">
-                                <ScrollViewer x:Name="InspectorInfoBody" Classes="inspector-info-surface" HorizontalScrollBarVisibility="Disabled"
-                                              VerticalScrollBarVisibility="Visible" AllowAutoHide="False" IsVisible="False">
+                                <ScrollViewer x:Name="InspectorInfoBody" Classes="inspector-info-surface" IsVisible="False">
                                     <StackPanel x:Name="InspectorInfoContent" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.12}">
                                         <controls:WorkspaceBanner x:Name="InspectorInfoNotice" IsVisible="False">
                                             <StackPanel Spacing="{StaticResource Workspace.Space.4}">
@@ -1103,9 +1107,8 @@
                             <ListBox x:Name="InspectorProblemList" Grid.Row="2" Classes="inspector-recent-posts"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                         </Grid>
-                        <ScrollViewer x:Name="DownloadsWatcherInspector" Classes="inspector-info-surface" Grid.Row="3" IsVisible="False"
-                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible"
-                                      AllowAutoHide="False" Focusable="False">
+                        <ScrollViewer x:Name="DownloadsWatcherInspector" Classes="inspector-info-surface" Grid.Row="3"
+                                      IsVisible="False" Focusable="False">
                             <StackPanel Margin="12,4,12,8">
                                 <Border x:Name="DownloadsWatcherRemoval" Classes="workspace-warning" IsVisible="False">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.4}">

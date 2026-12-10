@@ -110,6 +110,20 @@ public sealed class DownloadsWatcherPolishTests
             window.UpdateLayout();
             return facts.Bounds.Width > 0 && Grid.GetColumn(facts) == (dockWidth == 880 ? 1 : 0);
         }, "the arranged watcher Info sections");
+        ScrollViewer watcherInfo = Find<ScrollViewer>("DownloadsWatcherInspector");
+        Assert.Equal(ScrollBarVisibility.Visible, watcherInfo.VerticalScrollBarVisibility);
+        Assert.False(watcherInfo.AllowAutoHide);
+        ScrollBar scrollbar = Assert.Single(watcherInfo.GetVisualDescendants().OfType<ScrollBar>(),
+            bar => bar.Orientation == Orientation.Vertical && bar.IsEffectivelyVisible);
+        Assert.True(scrollbar.Bounds.Width > 0);
+        Control inspectorLayout = Find<Control>("InspectorLayout");
+        Rect progress = BoundsIn(Find<ProgressBar>("InspectorProgressBar"), inspectorLayout);
+        Rect tabRow = BoundsIn(Find<Border>("InspectorPreviewHeader"), inspectorLayout);
+        Assert.Equal(4, tabRow.Top - progress.Bottom, 0);
+        Assert.Equal(language == "de" ? "Details schließen" : "Close details",
+            AutomationProperties.GetName(Find<Button>("InspectorCloseButton")));
+        Panel metrics = Find<Panel>("DownloadsWatcherInfoMetrics");
+        DownloadWindowFixture.AssertInspectorJumpFocus(window, Assert.IsType<Button>(metrics.Children[0]));
         Rect leadBounds = BoundsIn(lead, sections);
         Rect factBounds = BoundsIn(facts, sections);
         if (dockWidth == 880)

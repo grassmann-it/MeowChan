@@ -1546,6 +1546,7 @@
     "detail.dock.size.large": "Grande",
     "detail.dock.size.full": "Altura total",
     "detail.dock.size.custom": "Personalizada",
+    "detail.dock.close": "Fechar detalhes",
     "detail.dock.collapse": "Recolher os detalhes em uma barra",
     "detail.dock.expand": "Expandir os detalhes",
     "detail.dock.maximize": "Detalhes em altura total",

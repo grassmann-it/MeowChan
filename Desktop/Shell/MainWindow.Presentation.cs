@@ -381,7 +381,7 @@ public partial class MainWindow
         RefreshSpeedLabel();
         ShowStoreLimitWarning();
         LocalizeHeaderTagline();
-        string closeDetails = Texts.T("action.hideDetails");
+        string closeDetails = Texts.T("detail.dock.close");
         string closeDetailsTip = closeDetails + " · " + EscapeKeyDisplay();
         ToolTip.SetTip(InspectorCloseButton, closeDetailsTip);
         AutomationProperties.SetName(InspectorCloseButton, closeDetails);
