@@ -1,9 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 
 namespace MeowChan.DesktopTests;
 
-/// <summary>Source contracts only; native category/locale/focus behavior is covered centrally by settings smokes.</summary>
 public sealed class SettingsOverviewIntegrationTests
 {
     [Fact]
@@ -53,6 +54,38 @@ public sealed class SettingsOverviewIntegrationTests
         Assert.Contains("SettingsWorkViewOverviewHost.Content = null;", integration);
         Assert.DoesNotContain("Texts.Changed +=", integration);
     }
+
+    [Fact]
+    public void ShortCategoryStartsAtTheTopAfterLeavingTheFullHeightOverview() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using SettingsEditor editor = new();
+            Window host = new() { Content = editor, Width = 1100, Height = 940 };
+            try
+            {
+                host.Show();
+                Grid layout = editor.FindControl<Grid>("SettingsContentLayout")!;
+                Grid overview = editor.FindControl<Grid>("SettingsWorkViewsPage")!;
+                StackPanel content = editor.FindControl<StackPanel>("SettingsContent")!;
+                ScrollViewer scroll = editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
+
+                editor.SelectCategory("settings.workviews");
+                host.UpdateLayout();
+                Assert.True(overview.IsEffectivelyVisible);
+                Assert.Equal(ScrollBarVisibility.Disabled, scroll.VerticalScrollBarVisibility);
+                Assert.True(overview.Bounds.Height > 0);
+                Assert.InRange(overview.Bounds.Height, layout.Bounds.Height - 1, layout.Bounds.Height);
+
+                editor.SelectCategory("settings.updates");
+                host.UpdateLayout();
+                Assert.False(overview.IsEffectivelyVisible);
+                Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+                Assert.InRange(content.Bounds.Height, 1, scroll.Viewport.Height - 1);
+                Assert.InRange(content.Bounds.Top, 0, 1);
+            }
+            finally { host.Close(); }
+        });
 
     private static string Read(string suffix) => File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor." + suffix));
     private static string Root(string relative, [CallerFilePath] string path = "") =>

@@ -44,8 +44,9 @@ public partial class SettingsEditor
         bool changed = _selectedCategoryId != id;
         _selectedCategoryId = id;
         // The overview's table scrolls internally and needs the finite height of the page.
-        SettingsScrollViewer.VerticalScrollBarVisibility = id == "settings.workviews"
-            ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        bool showOverview = id == "settings.workviews";
+        SettingsContentLayout.RowDefinitions[0].Height = showOverview ? GridLength.Star : GridLength.Auto;
+        SettingsScrollViewer.VerticalScrollBarVisibility = showOverview ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         foreach (var item in CategoryPages()) item.Page.IsVisible = item.Id == id;
         foreach (Grid header in SettingsSectionHeaders.Children.OfType<Grid>()) header.IsVisible = Equals(header.Tag, id);
         foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
