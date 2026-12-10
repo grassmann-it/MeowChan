@@ -33,7 +33,7 @@ public partial class MainWindow
                     {
                         var moved = await _session.ParkLegacyTrashAsync(preview, token, key);
                         if (!_isClosing) RefreshTrashMediaViews([moved]);
-                    }), () => _session.Config.TrashPolicy));
+                    }), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory)));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
             finally
