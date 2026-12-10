@@ -30,7 +30,7 @@
                                     </WrapPanel>
                                 </StackPanel>
                                 <TextBlock x:Name="NoteLabel" Grid.Row="1" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBox x:Name="Note" Grid.Row="2" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                                <TextBox x:Name="Note" Grid.Row="2" AcceptsReturn="True" TextWrapping="Wrap" VerticalAlignment="Stretch" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" />
                             </Grid>
                         </Border>
                     </Grid>
