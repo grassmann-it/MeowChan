@@ -5273,6 +5273,7 @@
     "booru.media.tags.search.copied": "Okno Danbooru jest teraz niedostępne. Zamiast tego skopiowano zapytanie: {0}",
     "media.menu.reason.notSaved": "Brak zapisanej wersji tego pliku multimedialnego.",
     "media.menu.reason.unavailable": "Obecnie tu niedostępne.",
+    "media.menu.reason.alreadyInGallery": "Ten plik jest już otwarty w galerii.",
     "media.menu.reason.notInSequence": "Ten plik jest ukryty przez bieżący filtr, więc galeria nie może go otworzyć.",
     "media.menu.reason.severalSelected": "Zaznaczono kilka elementów. Zaznacz jeden element, aby użyć tej akcji.",
     "media.menu.reason.severalPosts": "Ten zapisany plik należy do kilku postów. Użyj tej akcji z właściwego postu.",

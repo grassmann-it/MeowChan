@@ -132,6 +132,7 @@ public sealed class PostMediaView : Panel
     internal ReaderInlineVideoController? VideoController { get; set; }
     internal Action<InspectorPreviewAction, GalleryEntry>? MediaAction { get; set; }
     internal Func<GalleryEntry, bool>? CanCopyPostLink { get; set; }
+    internal Func<GalleryEntry, Control, Func<bool>, Action, Action?, ContextMenu?>? MediaMenuFactory { get; set; }
     internal Func<GalleryEntry, Control, Func<bool>, ContextMenu?>? ContextMenuFactory { get; set; }
     internal string? PosterCacheDirectory { get; set; }
     internal string ShortcutContext { get; set; } = "downloads";
@@ -349,7 +350,9 @@ public sealed class PostMediaView : Panel
                 else if (action == InspectorPreviewAction.Reader) OpenReaderRequested?.Invoke(entry);
             }
             : null;
-        return InspectorPreviewActions.MediaMenu(entry, origin, isCurrent, openGallery, actionHandler,
+        return MediaMenuFactory?.Invoke(entry, origin, isCurrent, openGallery,
+                actionHandler == null ? null : () => actionHandler(InspectorPreviewAction.Reader))
+            ?? InspectorPreviewActions.MediaMenu(entry, origin, isCurrent, openGallery, actionHandler,
             CanCopyPostLink?.Invoke(entry) == true);
     }
 

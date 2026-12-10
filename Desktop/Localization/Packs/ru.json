@@ -5508,6 +5508,7 @@
     "booru.media.gallery.scope": "Danbooru · публикаций: {0}",
     "media.menu.reason.notSaved": "Сохранённая версия этого медиафайла недоступна.",
     "media.menu.reason.unavailable": "Сейчас здесь недоступно.",
+    "media.menu.reason.alreadyInGallery": "Этот файл уже открыт в галерее.",
     "media.menu.reason.notInSequence": "Этот файл скрыт текущим фильтром, поэтому галерея не может открыться на нём.",
     "media.menu.reason.severalSelected": "Выбрано несколько элементов. Выберите один элемент, чтобы использовать это действие.",
     "media.menu.reason.severalPosts": "Этот сохранённый файл относится к нескольким публикациям. Используйте действие у нужной публикации.",

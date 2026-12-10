@@ -89,8 +89,10 @@ internal sealed record MediaMenuFacts(MediaMenuSurface Surface, MediaMenuTarget?
 {
     /// <summary>The saved file is present (the target resolved to a recorded, readable file).</summary>
     internal bool Present { get; init; } = true;
+    internal string? FileUnavailableReason { get; init; }
     /// <summary>The surface can open the gallery for this target.</summary>
     internal bool GalleryWired { get; init; } = true;
+    internal bool GalleryUsesRemotePreview { get; init; }
     /// <summary>The target is part of the sequence the gallery would show (not hidden by a filter).</summary>
     internal bool InGallerySequence { get; init; } = true;
     /// <summary>Several items are selected on the surface, so a single-target action would be ambiguous.</summary>
@@ -173,6 +175,7 @@ internal static class MediaMenuReasons
 {
     internal static string NotSaved => Texts.T("media.menu.reason.notSaved");
     internal static string Unavailable => Texts.T("media.menu.reason.unavailable");
+    internal static string AlreadyInGallery => Texts.T("media.menu.reason.alreadyInGallery");
     internal static string NotInSequence => Texts.T("media.menu.reason.notInSequence");
     internal static string SeveralSelected => Texts.T("media.menu.reason.severalSelected");
     internal static string NoPost => Texts.T("gallery.noPost");
@@ -205,16 +208,17 @@ internal static class MediaMenuComposition
         ArgumentNullException.ThrowIfNull(facts);
         List<MediaMenuItemModel> items = new();
         bool inGallery = facts.Surface is MediaMenuSurface.Gallery or MediaMenuSurface.NativeVideoOverlay;
-        string? NeedsFile() => facts.Present ? null : MediaMenuReasons.NotSaved;
+        string? NeedsFile() => facts.Present ? null : facts.FileUnavailableReason ?? MediaMenuReasons.NotSaved;
         void Add(MediaMenuAction action, string? commandId, string label, bool available, string? reason, bool? isChecked = null,
             string? textKey = null, bool showShortcut = true) =>
             items.Add(new(action, commandId, textKey, label, available, available ? null : reason, isChecked)
                 { ShowShortcut = showShortcut });
 
-        string openReason = NeedsFile() ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
+        string openReason = (facts.GalleryUsesRemotePreview ? null : NeedsFile()) ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
+            : inGallery ? MediaMenuReasons.AlreadyInGallery
             : !facts.InGallerySequence ? MediaMenuReasons.NotInSequence : MediaMenuReasons.Unavailable);
         Add(MediaMenuAction.Open, "gallery.open", CommandCatalog.Label("gallery.open"),
-            !inGallery && facts.Present && facts.GalleryWired && facts.InGallerySequence && !facts.SeveralSelected,
+            !inGallery && (facts.Present || facts.GalleryUsesRemotePreview) && facts.GalleryWired && facts.InGallerySequence && !facts.SeveralSelected,
             openReason, showShortcut: !inGallery);
         string favoriteLabel = facts.Favorite switch
         {
@@ -261,9 +265,10 @@ internal static class MediaMenuComposition
                 : facts.Posts == MediaMenuPostScope.None ? MediaMenuReasons.NoPost
                 : facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.Unavailable);
         bool provider = facts.ProviderMedia && facts.ProviderPostKnown && !facts.SeveralSelected;
-        string providerReason = facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.ProviderPost;
-        Add(MediaMenuAction.OpenProviderPost, null, Texts.T("booru.media.openPost"), provider && facts.ProviderWired, providerReason, textKey: "booru.media.openPost");
-        Add(MediaMenuAction.CopyProviderPost, null, Texts.T("booru.media.copyPost"), provider && (facts.ProviderCopyWired ?? facts.ProviderWired), providerReason, textKey: "booru.media.copyPost");
+        string providerReason = facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
+            : facts.Posts == MediaMenuPostScope.Several ? MediaMenuReasons.SeveralPosts : MediaMenuReasons.ProviderPost;
+        Add(MediaMenuAction.OpenProviderPost, null, Texts.T("booru.media.openPost"), provider && facts.ProviderWired, providerReason, textKey: "booru.media.openPost", showShortcut: false);
+        Add(MediaMenuAction.CopyProviderPost, null, Texts.T("booru.media.copyPost"), provider && (facts.ProviderCopyWired ?? facts.ProviderWired), providerReason, textKey: "booru.media.copyPost", showShortcut: false);
         return new MediaMenuModel(facts.Surface, facts.Target, items);
     }
 }

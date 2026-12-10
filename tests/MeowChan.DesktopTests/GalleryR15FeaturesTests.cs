@@ -35,9 +35,8 @@ public sealed class GalleryR15FeaturesTests : IDisposable
 
     private static MediaMenuTarget Target() => new(Thread, "dir", "asset", "43", 0, "rev", "ab12", null);
 
-    private static GalleryEntry Entry(string fileName)
+    private static GalleryEntry Entry(string fileName, string folder = "/media/123")
     {
-        const string folder = "/media/123";
         string path = Path.Combine(folder, fileName);
         MediaAssetReference asset = new("asset-1", "media-1", "original", fileName, path, 128,
             new string('a', 64), "https://offline.invalid/1", fileName, true);
@@ -82,7 +81,9 @@ public sealed class GalleryR15FeaturesTests : IDisposable
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         bool allowsMedia = true;
         await using GalleryViewer viewer = new() { AllowsMedia = _ => allowsMedia };
-        GalleryEntry entry = Entry("fixture.png");
+        using TempDirectory folder = new();
+        GalleryEntry entry = Entry("fixture.png", folder.Path);
+        File.WriteAllBytes(entry.Asset.Path, new byte[128]);
         GalleryEntry? copied = null;
         viewer.CopyFileRequested += target => copied = target;
         Set(viewer, "_entry", entry);

@@ -13,6 +13,9 @@ namespace MeowChan.Desktop.Controls;
 
 internal enum InspectorPreviewAction { Reader, Gallery, Queue, CopyLink, ShowFile, OpenExternal }
 
+internal delegate ContextMenu InspectorMediaMenuFactory(GalleryEntry entry, Control origin, Func<bool> current,
+    Action openGallery, Action? showInThread);
+
 internal static class InspectorPreviewActions
 {
     private static (string Command, string Text) Describe(InspectorPreviewAction action) => action switch
@@ -74,38 +77,27 @@ internal static class InspectorPreviewActions
     }
 
     internal static ContextMenu MediaMenu(GalleryEntry entry, Control origin, Func<bool> current,
-        Action openGallery, Action<InspectorPreviewAction>? invoke = null, bool canCopy = false,
-        Func<MediaMenuAction, bool>? exclude = null, Func<Task>? toggleFavorite = null,
-        MediaMenuFavorite favorite = MediaMenuFavorite.Unknown, string? favoriteBlocked = null)
+        Action openGallery, Action<InspectorPreviewAction>? invoke = null, bool canCopy = false)
     {
         Dictionary<MediaMenuAction, Func<Task>> handlers = new() { [MediaMenuAction.Open] = MediaSurfaceMenu.Action(openGallery) };
-        List<Control>? extra = null;
         MediaSurfaceMenu.AddFileName(handlers, origin, entry);
         if (invoke != null)
         {
             handlers[MediaMenuAction.ShowInFolder] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.ShowFile));
-            if (TagQueueActions.BlockedReason(entry) == null)
-                handlers[MediaMenuAction.Queue] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Queue));
+            handlers[MediaMenuAction.OpenExternal] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.OpenExternal));
+            handlers[MediaMenuAction.Queue] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Queue));
             if (entry.Post != null)
                 handlers[MediaMenuAction.ShowInThread] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.Reader));
             if (canCopy)
-            {
-                MenuItem copy = CommandBindings.CreateMenuItem("post.copy-link",
-                    () => { if (current()) invoke(InspectorPreviewAction.CopyLink); }, current);
-                copy.Tag = "post.copy-link";
-                AutomationProperties.SetAutomationId(copy, "post.copy-link");
-                extra = [copy];
-            }
+                handlers[MediaMenuAction.CopyProviderPost] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.CopyLink));
         }
-        if (toggleFavorite != null && invoke != null)
-            handlers[MediaMenuAction.OpenExternal] = MediaSurfaceMenu.Action(() => invoke(InspectorPreviewAction.OpenExternal));
-        if (toggleFavorite != null) handlers[MediaMenuAction.Favorite] = toggleFavorite;
         return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, MediaMenuTarget.Of(entry),
-            current, handlers, hasPost: entry.Post != null, extraItems: extra, exclude: exclude,
-            configure: toggleFavorite != null ? facts => facts with
+            current, handlers, present: MediaFileActions.IsPresent(entry), hasPost: entry.Post != null, hasProviderPost: canCopy,
+            configure: facts => facts with
             {
-                FavoriteWired = true, Favorite = favorite, FavoriteBlocked = favoriteBlocked, QueueBlocked = TagQueueActions.BlockedReason(entry)
-            } : null);
+                QueueBlocked = TagQueueActions.BlockedReason(entry),
+                OpenExternalBlocked = MediaFileActions.DefaultProgramBlockedReason(entry.Asset.Path)
+            });
     }
 
     internal static ContextMenuBuilder Menu(bool primary, bool hasPost, bool canCopy, GalleryEntry? entry,

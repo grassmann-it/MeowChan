@@ -569,17 +569,13 @@ public partial class MainWindow
             MediaMenuAction.ShowInThread => entry.Post == null || InspectorMediaStage?.UsesHorizontalContentLayout == true || bar.OnRow(bar.Reader),
             _ => false
         };
-        void Invoke(InspectorPreviewAction action)
+        void ShowInThread()
         {
-            if (!Current() || (action == InspectorPreviewAction.Reader && TryInspectMediaPost(entry))) return;
-            OpenActions.Start(() => RunInspectorTileActionAsync(action, entry, origin, Current), "inspector.media-stage-action");
+            if (!TryInspectMediaPost(entry))
+                OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Reader, entry, origin, Current), "inspector.media-stage-action");
         }
-        bool unreadable = _session.FavoritesUnreadable;
-        return InspectorPreviewActions.MediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
-            Invoke, entry.Post is { } post && InspectorPostLink(post.PostId) != null,
-            exclude: overflow ? OnToolbar : null, toggleFavorite: () => WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle),
-            favorite: unreadable ? MediaMenuFavorite.Unknown : EffectiveArchiveFavorite(entry) ? MediaMenuFavorite.On : MediaMenuFavorite.Off,
-            favoriteBlocked: unreadable ? Texts.T("archive.favoritesUnreadable") : null);
+        return BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
+            entry.Post != null ? ShowInThread : null, overflow ? OnToolbar : null);
     }
 
     private void PresentInspectorMediaPosition()

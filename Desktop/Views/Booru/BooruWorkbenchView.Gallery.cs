@@ -64,7 +64,7 @@ internal sealed partial class BooruWorkbenchView
         {
             if (_gallery.CurrentPostId is not { } id || _gallery.TargetFor(id) is not { } target) return null;
             ResultActions result = new(this, target);
-            return BuildResultMediaMenu(result, () => _gallery.CurrentPostId == id && CurrentGalleryTarget(id) != null,
+            return BuildResultMediaMenu(result, stage, () => _gallery.CurrentPostId == id && CurrentGalleryTarget(id) != null,
                 () => CanOpenResultMedia(result) && OpenResultViewer(target));
         }, acceptSource: source => !ItemActivation.IsOwnedByInteractivePart(source, stage));
         stage.DoubleTapped += (_, e) =>
@@ -206,7 +206,7 @@ internal sealed partial class BooruWorkbenchView
         if (CurrentGalleryTarget(postId) is not { } target) return null;
         ResultActions result = new(this, target);
         bool Current() => cell.IsAttachedToVisualTree() && cell.IsEffectivelyVisible && _galleryHitsDock.IsBound(cell, postId);
-        return BuildResultMediaMenu(result, Current, () =>
+        return BuildResultMediaMenu(result, cell, Current, () =>
         {
             if (!Current() || !CanOpenResultMedia(result)) return false;
             MoveFromGalleryDock(postId);

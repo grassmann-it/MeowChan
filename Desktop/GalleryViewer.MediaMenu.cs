@@ -30,6 +30,7 @@ internal sealed partial class GalleryViewer
     internal MediaMenuSession? MediaMenuSession => _mediaMenuPresenter.Session;
     /// <summary>The post address of a downloaded provider medium, or null when it has none; supplied by the shell.</summary>
     internal Func<GalleryEntry, Uri?>? ProviderPostUrl { get; set; }
+    internal Func<GalleryEntry, bool?>? ReadMediaMenuFavorite { get; set; }
     internal Func<BooruCatalogSnapshot?>? ReadMediaMenuBooruCatalog { get; init; }
     internal Func<GalleryEntry, IEnumerable<string>?>? ReadMediaMenuOwnTags { get; init; }
     internal event Action<GalleryEntry>? ProviderPostOpenRequested;
@@ -67,11 +68,11 @@ internal sealed partial class GalleryViewer
 
     internal MediaMenuFacts MediaMenuFactsFor(GalleryEntry entry)
     {
-        bool provider = BooruMediaIdentity.IsBooruThread(entry.Key.Thread);
+        bool providerPostKnown = ProviderPostUrl?.Invoke(entry) != null;
         return new MediaMenuFacts(_nativeOverlayActive ? MediaMenuSurface.NativeVideoOverlay : MediaMenuSurface.Gallery,
             MediaMenuTarget.Of(entry))
         {
-            Present = true,
+            Present = MediaFileActions.IsPresent(entry),
             Favorite = _favoriteSelected ? MediaMenuFavorite.On : MediaMenuFavorite.Off,
             FavoriteWired = FavoriteToggleRequested != null && !_terminalRetirement,
             RatingWired = RatingSetRequested != null && !_detailsPending,
@@ -91,8 +92,8 @@ internal sealed partial class GalleryViewer
             DetailsWired = DetailsRequested != null,
             Posts = entry.Post != null ? MediaMenuPostScope.Single : MediaMenuPostScope.None,
             ShowInThreadWired = ReadPostRequested != null,
-            ProviderMedia = provider,
-            ProviderPostKnown = provider && ProviderPostUrl?.Invoke(entry) != null,
+            ProviderMedia = providerPostKnown,
+            ProviderPostKnown = providerPostKnown,
             ProviderWired = ProviderPostOpenRequested != null,
             ProviderCopyWired = ProviderPostCopyRequested != null
         };
@@ -112,17 +113,19 @@ internal sealed partial class GalleryViewer
             && (stripIndex is int index ? _filmstrip.IsEffectivelyVisible && ReferenceEquals(_filmstrip.EntryAt(index), entry)
                 : _entry is { } current && MediaMenuTarget.Of(current) == facts.Target);
         if (stripIndex is int tileIndex)
+        {
+            bool? tileFavorite = shown ? _favoriteSelected : ReadMediaMenuFavorite?.Invoke(entry);
             facts = facts with
             {
                 Surface = MediaMenuSurface.GalleryFilmstrip,
                 GalleryWired = tileIndex == _filmstrip.CurrentIndex
                     || (tileIndex < _filmstrip.CurrentIndex ? _galleryPreviousAvailable : _galleryNextAvailable),
-                FavoriteWired = shown && facts.FavoriteWired,
-                Favorite = shown ? facts.Favorite : MediaMenuFavorite.Unknown,
+                Favorite = tileFavorite switch { true => MediaMenuFavorite.On, false => MediaMenuFavorite.Off, _ => MediaMenuFavorite.Unknown },
                 RatingWired = shown ? facts.RatingWired : RateAndTagTileRequested != null,
                 RatingKnown = !shown || facts.RatingKnown,
                 TagsWired = shown && facts.TagsWired
             };
+        }
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
         MediaMenuSession session = new(model.Surface, model.Target, Current);
         string? fileName = MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path);

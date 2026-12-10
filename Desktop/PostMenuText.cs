@@ -17,6 +17,11 @@ internal static class PostMenuText
         return string.IsNullOrWhiteSpace(row.Subject) ? row.Body : row.Subject.Trim() + Environment.NewLine + row.Body;
     }
 
+    internal static bool HasKnownAnchor(ResourceId thread) => thread.Source is "4chan" or "8kun" or "endchan";
+
+    internal static string? Link(Gallery.GalleryEntry entry) => entry.Post is { } post
+        ? Link(entry.Key.Thread, entry.ThreadUrl, post.PostId) : null;
+
     /// <summary>Builds a post address for sources with a known anchor format.</summary>
     internal static string? Link(ResourceId thread, string? threadUrl, string postId)
     {

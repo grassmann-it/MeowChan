@@ -67,6 +67,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal event Action<GalleryEntry, ListBoxItem>? MediaOpenRequested;
     internal event Action<InspectorPreviewAction, string, GalleryEntry?, ListBoxItem>? ActionRequested;
     internal Func<string, bool>? CanCopyPostLink { get; set; }
+    internal InspectorMediaMenuFactory? MediaMenuFactory { get; set; }
     internal event Action<InspectorRecentPost?, IReadOnlyList<GalleryEntry>>? CurrentPostChanged;
     internal ThumbnailDecodeGate PreviewGate => _previewGate;
     internal InspectorVideoPosters VideoPosters { get; set; }
@@ -982,8 +983,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
             };
             _media.CanCopyPostLink = entry => entry.Post is { } post && _owner.CanCopyPostLink?.Invoke(post.PostId) == true;
+            _media.MediaMenuFactory = (entry, origin, current, openGallery, showInThread) =>
+                _owner.MediaMenuFactory?.Invoke(entry, origin, current, openGallery, showInThread);
             bool ThumbnailCurrent(GalleryEntry entry) => !_owner._paused && ReferenceEquals(_entry, entry)
-                && _thumbnailFrame.IsEffectivelyVisible;
+                && _thumbnailFrame.IsEffectivelyVisible && _owner.PreviewAllowed?.Invoke(entry) != false;
             void OpenThumbnail(GalleryEntry entry)
             {
                 if (ThumbnailCurrent(entry) && _owner.PreviewAllowed?.Invoke(entry) != false && Item is { } item)
@@ -997,8 +1000,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 OpenThumbnail(entry);
             };
             ContextMenuHost.InstallForMedia(_thumbnailFrame, () => _entry is { } entry
-                ? InspectorPreviewActions.MediaMenu(entry, _thumbnailFrame, () => ThumbnailCurrent(entry),
-                    () => OpenThumbnail(entry))
+                ? _owner.MediaMenuFactory?.Invoke(entry, _thumbnailFrame, () => ThumbnailCurrent(entry),
+                    () => OpenThumbnail(entry), Item is { DataContext: InspectorRecentPost post } item ? () => _owner.OpenPost(post, item) : null)
+                    ?? InspectorPreviewActions.MediaMenu(entry, _thumbnailFrame, () => ThumbnailCurrent(entry), () => OpenThumbnail(entry))
                 : null);
             _thumbnailFrame.AddHandler(DoubleTappedEvent, (_, e) =>
             {

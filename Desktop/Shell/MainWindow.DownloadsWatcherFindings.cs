@@ -496,32 +496,48 @@ public partial class MainWindow
                 continue;
             }
             var treatment = policy.For(row.Post);
-            GalleryEntry? entry = null;
-            if (treatment != BooruPreviewTreatment.Hide && catalog.VisiblePost(row.Post) is not null
-                && BooruMediaProjection.DirectoryOf(post) is { } directory && post.LocalAssetId is { } id)
-            {
-                try
-                {
-                    var manifest = await Manifest(directory, token).ConfigureAwait(false);
-                    if (manifest.FindById(id) is { } asset && BooruMediaProjection.IsTheOriginalOf(asset, row.Post))
-                    {
-                        var indexed = BooruMediaProjection.EntryOf(post, directory, asset);
-                        entry = await BooruMediaGallery.ResolveAsync(indexed, catalog, Manifest, token).ConfigureAwait(false);
-                        if (entry is not null)
-                        {
-                            await using var verified = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
-                        }
-                    }
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
-                {
-                    entry = null;
-                }
-            }
+            GalleryEntry? entry = treatment != BooruPreviewTreatment.Hide && catalog.VisiblePost(row.Post) != null
+                ? await ResolveBooruMenuOriginalAsync(catalog, post, row.Post, Manifest, token).ConfigureAwait(false)
+                : null;
             result[row.Post] = (post.LocalAssetId, post.LocalPath, entry, treatment);
         }
         return result;
     }
+
+    private static async Task<GalleryEntry?> ResolveBooruMenuOriginalAsync(BooruCatalogSnapshot catalog, BooruPostRecord post,
+        BooruPostKey key, Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest, CancellationToken token)
+    {
+        if (BooruMediaProjection.DirectoryOf(post) is not { } directory || post.LocalAssetId is not { } id) return null;
+        try
+        {
+            var manifest = await openManifest(directory, token).ConfigureAwait(false);
+            if (manifest.FindById(id) is not { } asset || !BooruMediaProjection.IsTheOriginalOf(asset, key)) return null;
+            var indexed = BooruMediaProjection.EntryOf(post, directory, asset);
+            var entry = await BooruMediaGallery.ResolveAsync(indexed, catalog, openManifest, token).ConfigureAwait(false);
+            if (entry == null) return null;
+            await using var verified = await GallerySidebarOriginal.OpenAsync(entry, token).ConfigureAwait(false);
+            return entry;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    internal Task<GalleryEntry?> ResolveBooruMenuOriginalAsync(BooruPostKey key, CancellationToken token) => Task.Run(async () =>
+    {
+        var session = _session;
+        try
+        {
+            if (session.CreateLocalBooruPreviewPolicy().For(key) == BooruPreviewTreatment.Hide
+                || session.ReadBooruCatalog() is not { } catalog || catalog.VisiblePost(key) is not { } post) return null;
+            return await ResolveBooruMenuOriginalAsync(catalog, post, key, session.OpenMediaManifestAsync, token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            return null;
+        }
+    }, token);
 
     private DownloadsWatcherFinding? WatcherTileFinding(BooruPostKey key) =>
         Array.Find(_shownWatcherFindings, row => row.Post == key);
@@ -573,53 +589,83 @@ public partial class MainWindow
         if (SelectedDownloadsWatcher is not { } target || WatcherTileFinding(key) is not { } finding) return null;
         bool Current() => mounted() && CanUseDownloadsWatchers && SelectedDownloadsWatcher is { } selected
             && selected.Key == target.Key && ReferenceEquals(selected.Owner, target.Owner) && CurrentDownloadsWatcherFinding(target, finding);
-        var menu = new ContextMenuBuilder().Named("#" + key.PostId);
-        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
-        if (finding.State == DownloadsWatcherFindingState.Local
-            || CanOpenBooru && finding.State != DownloadsWatcherFindingState.LocalUnavailable)
-            handlers[MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => OpenWatcherTile(key, origin));
-        if (finding.State == DownloadsWatcherFindingState.Local)
-        {
-            menu.Item("watcher.show-media", Texts.T("booru.ui.result.showInMedia"),
-                () => { if (Current()) RunDownloadsWatcherAction(target, WatcherAction.OpenOriginal, finding); },
-                availableWhen: Current, icon: "image");
-            handlers[MediaMenuAction.ShowInFolder] = () => WithCurrentPostAsync(post =>
-            {
-                if (BooruMediaProjection.DirectoryOf(post) is { } directory) OpenDirectory(directory);
-            });
-            menu.Section();
-        }
-        menu.Item("watcher.open-post", Texts.T("downloads.watcher.fetchPost"),
-            () => { if (Current()) RunDownloadsWatcherAction(target, WatcherAction.OpenPost, finding); },
-            availableWhen: () => Current() && CanOpenBooru, icon: "external-link");
-        handlers[MediaMenuAction.CopyProviderPost] = () => WithCurrentPostAsync(post =>
-        {
-            if (BooruMediaIdentity.PostUrl(key, post.Post.PostUrl) is { } uri)
-                OpenActions.Start(() => MenuClipboard.CopyAsync(this, uri.AbsoluteUri), "location.copy-url");
-        });
-        if (finding.State is DownloadsWatcherFindingState.Found or DownloadsWatcherFindingState.Cancelled or DownloadsWatcherFindingState.LocalUnavailable)
-        {
-            string label = Texts.T(finding.State == DownloadsWatcherFindingState.Found ? "downloads.watcher.details.requestOriginal" : "detail.infoRetry");
-            menu.Section().Command("watch.retry-media", () => OpenActions.Start(async () =>
-            {
-                if (_downloadsWatcherVisit is not { } visit || !Current()
-                    || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, key) || !Current()) return;
-                var result = await target.Owner.Services.Queue.RetryOriginalAsync(key.PostId, visit.Token);
-                ShowNotification(Texts.T("notification.session"), result.Code is { } code ? BooruText.CodeText(code) : Texts.T("booru.ui.load." + result.Status),
-                    result.Status == BooruLoadStatus.Queued ? Avalonia.Controls.Notifications.NotificationType.Success
-                        : Avalonia.Controls.Notifications.NotificationType.Warning, operation: "media.retry");
-                OnDownloadsWatcherChanged();
-            }, "media.retry"), availableWhen: Current, label: label);
-        }
-        MediaMenuTarget media = new(BooruMediaIdentity.Thread(key), null, null, key.PostId, null, null, null, null);
-        return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, media, Current, handlers,
-            hasProviderPost: true, extraItems: menu.ComposeItems());
+        var catalog = _downloadsWatcherDetails?.Catalog;
+        bool local = finding.State == DownloadsWatcherFindingState.Local;
+        bool canPreviewRemote = !local && finding.State != DownloadsWatcherFindingState.LocalUnavailable && CanOpenBooru;
+        GalleryEntry? cached = local ? _watcherPreviews.GetValueOrDefault(key).Entry : null;
+        bool pending = local && cached == null && catalog != null && !InspectorHidesMedia
+            && !_watcherPreviews.ContainsKey(key);
+        bool MenuCurrent() => Current() && ReferenceEquals(catalog, _downloadsWatcherDetails?.Catalog);
+        Uri? PostUrl(BooruPostRecord? post) => post == null ? null : BooruMediaIdentity.PostUrl(key, post.Post.PostUrl);
 
-        async Task WithCurrentPostAsync(Action<BooruPostRecord> action)
+        ContextMenu Build(GalleryEntry? entry, bool resolving, ContextMenu? existing = null)
         {
-            if (!Current() || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, key) || !Current()
+            var extras = new ContextMenuBuilder().Named("#" + key.PostId);
+            Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+            if (local || canPreviewRemote)
+                handlers[MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => OpenWatcherTile(key, origin));
+            if (local)
+            {
+                extras.Item("watcher.show-media", Texts.T("booru.ui.result.showInMedia"),
+                    () => { if (MenuCurrent()) RunDownloadsWatcherAction(target, WatcherAction.OpenOriginal, finding); },
+                    availableWhen: MenuCurrent, icon: "image");
+                extras.Section();
+            }
+            extras.Item("watcher.open-post", Texts.T("downloads.watcher.fetchPost"),
+                () => { if (MenuCurrent()) RunDownloadsWatcherAction(target, WatcherAction.OpenPost, finding); },
+                availableWhen: () => MenuCurrent() && CanOpenBooru, icon: "external-link");
+            if (finding.State is DownloadsWatcherFindingState.Found or DownloadsWatcherFindingState.Cancelled or DownloadsWatcherFindingState.LocalUnavailable)
+            {
+                string label = Texts.T(finding.State == DownloadsWatcherFindingState.Found ? "downloads.watcher.details.requestOriginal" : "detail.infoRetry");
+                extras.Section().Command("watch.retry-media", () => OpenActions.Start(async () =>
+                {
+                    if (_downloadsWatcherVisit is not { } visit || !MenuCurrent()
+                        || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, key) || !MenuCurrent()) return;
+                    var result = await target.Owner.Services.Queue.RetryOriginalAsync(key.PostId, visit.Token);
+                    ShowNotification(Texts.T("notification.session"), result.Code is { } code ? BooruText.CodeText(code) : Texts.T("booru.ui.load." + result.Status),
+                        result.Status == BooruLoadStatus.Queued ? Avalonia.Controls.Notifications.NotificationType.Success
+                            : Avalonia.Controls.Notifications.NotificationType.Warning, operation: "media.retry");
+                    OnDownloadsWatcherChanged();
+                }, "media.retry"), availableWhen: MenuCurrent, label: label);
+            }
+            bool FileCurrent() => MenuCurrent() && !InspectorHidesMedia && WatcherFindingEvidenceAllows(key)
+                && _session.AllowsLocalMediaThread(BooruMediaIdentity.Thread(key));
+            if (entry != null) AddResolvedMediaActions(handlers, entry, origin, FileCurrent);
+            handlers[MediaMenuAction.OpenProviderPost] = () => WithCurrentPostAsync(post =>
+                PostUrl(post) is { } uri ? ExternalLauncher.OpenAsync(uri.AbsoluteUri) : Task.CompletedTask);
+            handlers[MediaMenuAction.CopyProviderPost] = () => WithCurrentPostAsync(post =>
+                PostUrl(post) is { } uri ? MenuClipboard.CopyAsync(this, uri.AbsoluteUri) : Task.CompletedTask);
+            var media = entry != null ? MediaMenuTarget.Of(entry)
+                : new MediaMenuTarget(BooruMediaIdentity.Thread(key), null, null, key.PostId, null, null, null, null);
+            return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, media, MenuCurrent, handlers,
+                present: entry != null && FileCurrent() && MediaFileActions.IsPresent(entry),
+                hasProviderPost: PostUrl(catalog?.VisiblePost(key)) != null, extraItems: extras.ComposeItems(),
+                configure: facts => (entry != null ? ResolvedMediaMenuFacts(facts, entry) : facts) with
+                {
+                    GalleryUsesRemotePreview = canPreviewRemote,
+                    FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
+                }, existingMenu: existing);
+        }
+
+        ContextMenu menu = Build(cached, pending);
+        if (pending)
+        {
+            var session = _session;
+            MediaSurfaceMenu.ResolveWhenOpened(menu, MenuCurrent, async token =>
+            {
+                if (!await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, key) || !MenuCurrent()) return null;
+                var policy = session.CreateLocalBooruPreviewPolicy();
+                var entries = await Task.Run(() => ResolveWatcherOriginalsAsync(session, catalog!, [finding], policy, token), token);
+                return entries.GetValueOrDefault(key).Entry;
+            }, entry => Build(entry, resolving: false, existing: menu));
+        }
+        return menu;
+
+        async Task WithCurrentPostAsync(Func<BooruPostRecord, Task> action)
+        {
+            if (!MenuCurrent() || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, key) || !MenuCurrent()
                 || _downloadsWatcherDetails?.Catalog?.VisiblePost(key) is not { } post) return;
-            action(post);
+            await action(post);
         }
     }
 }

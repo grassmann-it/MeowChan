@@ -224,6 +224,22 @@ public partial class MainWindow
         else await ExternalLauncher.OpenAsync(uri.AbsoluteUri);
     }
 
+    internal async Task<GalleryEntry?> ResolveTaggingMenuEntryAsync(MediaLibraryEntry entry, Func<bool> current, CancellationToken token)
+    {
+        bool Current() => current() && TaggingEntryCurrent() && _session.ReadLocalMediaBoundary().Allows(entry);
+        try
+        {
+            return await MediaMenuIdentity.ResolveAsync(entry, _session.OpenArchiveReaderAsync,
+                _session.OpenMediaManifestAsync, Current, token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+                fromTagQueue: true, decisionOnly: true);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
     private async Task<GalleryEntry?> ResolveTaggingEntryAsync(TagQueueItem item)
     {
         MediaLibraryEntry indexed = item.ToLibraryEntry();

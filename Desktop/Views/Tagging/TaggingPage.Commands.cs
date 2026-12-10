@@ -209,32 +209,52 @@ public sealed partial class TaggingPage
         bool Current() => !_queueWork.Ended && IsEffectivelyVisible && ReferenceEquals(RowForPanel(row.Key), row)
             && selection.SequenceEqual(Selected) && Lead?.Key == row.Key
             && (panel == null || IsPanelShown && _panelRow?.Key == row.Key && !panel.IsShowingStalePicture);
-        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+        var shell = TopLevel.GetTopLevel(this) as MainWindow;
+        Control origin = (Control?)panel?.FrameArea ?? ActiveList.ContainerFromItem(row) as Control ?? ActiveList;
+        bool canResolve = shell != null && selection.Length <= 1 && RowsAllowed([row]);
         TaggingCommandContext context = CommandContext();
-        if (OpenGallery != null && (panel == null || _panelFileAvailable == true && !_tagBusy))
-            handlers[MediaMenuAction.Open] = panel == null ? () => OpenRowGalleryAsync(row, explain: false) : OpenPanelGalleryAsync;
-        void Add(MediaMenuAction action, string id)
+
+        ContextMenu Build(GalleryEntry? resolved, bool resolving, ContextMenu? existing = null)
         {
-            if (Lead?.Key == row.Key && TaggingRowCommands.Evaluate(id, context).Available)
-                handlers[action] = () => ExecuteRowCommandAsync(id);
+            Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+            if (resolved != null) shell!.AddResolvedMediaActions(handlers, resolved, origin, Current);
+            if (OpenGallery != null && (panel == null || !_tagBusy))
+                handlers[MediaMenuAction.Open] = panel == null ? () => OpenRowGalleryAsync(row, explain: false) : OpenPanelGalleryAsync;
+            void Add(MediaMenuAction action, string id)
+            {
+                if (Lead?.Key == row.Key && TaggingRowCommands.Evaluate(id, context).Available)
+                    handlers[action] = () => ExecuteRowCommandAsync(id);
+            }
+            if (TaggingRowCommands.Evaluate(context.Selected.Count > 1 ? TaggingCommands.TagTogether : TaggingCommands.Tag, context).Available)
+                handlers[MediaMenuAction.RateAndTag] = () => RateAndTagByKeyAsync(origin);
+            Add(MediaMenuAction.ShowInThread, TaggingCommands.ShowInThread);
+            Add(MediaMenuAction.ShowInFolder, TaggingCommands.ShowInFolder);
+            Add(MediaMenuAction.CopyPath, TaggingCommands.CopyPath);
+            Add(MediaMenuAction.CopyFileName, TaggingCommands.CopyFileName);
+            IReadOnlyList<Control>? extra = null;
+            if (ComposeRowMenu(context) is { } queue)
+            {
+                string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
+                    TaggingCommands.CopyPath, TaggingCommands.CopyFileName];
+                extra = queue.ComposeItems(new(queue.ToModel().Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
+                    .Where(item => !common.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
+            }
+            return MediaSurfaceMenu.Build(MediaMenuSurface.Tagging,
+                resolved != null ? MediaMenuTarget.Of(resolved) : MediaMenuTarget.Of(entry),
+                Current, handlers, present: canResolve ? MediaFileActions.IsPresent(resolved) : panel == null || _panelFileAvailable == true,
+                hasPost: entry.PostId != null, extraItems: extra, hasProviderPost: resolved != null && shell!.GalleryProviderPostUrl(resolved) != null,
+                configure: facts => (resolved == null ? facts : shell!.ResolvedMediaMenuFacts(facts, resolved)) with
+                {
+                    SeveralSelected = selection.Length > 1,
+                    FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
+                }, existingMenu: existing);
         }
-        if (TaggingRowCommands.Evaluate(context.Selected.Count > 1 ? TaggingCommands.TagTogether : TaggingCommands.Tag, context).Available)
-            handlers[MediaMenuAction.RateAndTag] = () => RateAndTagByKeyAsync(panel?.Frame ?? ActiveList.ContainerFromItem(row) as Control);
-        Add(MediaMenuAction.ShowInThread, TaggingCommands.ShowInThread);
-        Add(MediaMenuAction.ShowInFolder, TaggingCommands.ShowInFolder);
-        Add(MediaMenuAction.CopyPath, TaggingCommands.CopyPath);
-        Add(MediaMenuAction.CopyFileName, TaggingCommands.CopyFileName);
-        IReadOnlyList<Control>? extra = null;
-        if (ComposeRowMenu(context) is { } queue)
-        {
-            string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
-                TaggingCommands.CopyPath, TaggingCommands.CopyFileName];
-            extra = queue.ComposeItems(new(queue.ToModel().Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
-                .Where(item => !common.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
-        }
-        return MediaSurfaceMenu.Build(MediaMenuSurface.Tagging, MediaMenuTarget.Of(entry),
-            Current, handlers, present: panel == null || _panelFileAvailable == true,
-            hasPost: entry.PostId != null, extraItems: extra);
+
+        ContextMenu menu = Build(null, canResolve);
+        if (canResolve)
+            MediaSurfaceMenu.ResolveWhenOpened(menu, Current, token => shell!.ResolveTaggingMenuEntryAsync(entry, Current, token),
+                resolved => Build(resolved, resolving: false, existing: menu));
+        return menu;
     }
 
     private void OnRowGalleryDoubleTapped(object? sender, TappedEventArgs e)

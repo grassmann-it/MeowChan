@@ -42,6 +42,28 @@ public sealed class MediaMenuCompositionTests : IDisposable
         Assert.Equal(MediaMenuComposition.Order, Enum.GetValues<MediaMenuAction>());
     }
 
+    [Theory]
+    [InlineData(ShortcutPlatform.Windows)]
+    [InlineData(ShortcutPlatform.Linux)]
+    [InlineData(ShortcutPlatform.MacOS)]
+    public void CommonMenusReserveThePlatformCopyChordForTheFilePath(ShortcutPlatform platform)
+    {
+        var bindings = EffectiveShortcutBindings.Build(platform: platform);
+        foreach (MediaMenuSurface surface in All)
+        {
+            var model = MediaMenuComposition.Compose(Full(surface) with { ProviderMedia = true, ProviderPostKnown = true });
+            var shortcuts = model.Items.Where(item => item.ShowShortcut && item.CommandId != null)
+                .SelectMany(item => bindings.For(item.CommandId!).Select(gesture => (item.Id, Gesture: gesture.Resolve(platform))))
+                .ToArray();
+            Assert.Equal(shortcuts.Length, shortcuts.Select(item => (item.Gesture.Key, item.Gesture.KeyModifiers)).Distinct().Count());
+            var copy = Assert.Single(shortcuts, item => item.Gesture.Key == Avalonia.Input.Key.C
+                && item.Gesture.KeyModifiers == (Avalonia.Input.KeyModifiers.Shift |
+                    (platform == ShortcutPlatform.MacOS ? Avalonia.Input.KeyModifiers.Meta : Avalonia.Input.KeyModifiers.Control)));
+            Assert.Equal("media.copy-path", copy.Id);
+            Assert.Single(model.Items, item => item.Action == MediaMenuAction.CopyProviderPost && item.Available);
+        }
+    }
+
     [Fact]
     public void TheQueueActionIsInTheFirstGroupAndNamesWhyItIsUnavailable()
     {

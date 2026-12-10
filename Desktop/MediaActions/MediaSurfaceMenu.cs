@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Desktop.Controls;
@@ -14,13 +15,15 @@ internal static class MediaSurfaceMenu
     internal static ContextMenu Build(MediaMenuSurface surface, MediaMenuTarget? target, Func<bool> current,
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, bool present = true,
         bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false,
-        Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null)
-        => Build(surface, target, current, handlers, out _, present, hasPost, extraItems, hasProviderPost, configure, exclude);
+        Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null,
+        ContextMenu? existingMenu = null)
+        => Build(surface, target, current, handlers, out _, present, hasPost, extraItems, hasProviderPost, configure, exclude, existingMenu);
 
     internal static ContextMenu Build(MediaMenuSurface surface, MediaMenuTarget? target, Func<bool> current,
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, out MediaMenuSession session, bool present = true,
         bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false,
-        Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null)
+        Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null,
+        ContextMenu? existingMenu = null)
     {
         MediaMenuFacts facts = new(surface, target)
         {
@@ -45,11 +48,37 @@ internal static class MediaSurfaceMenu
             ProviderWired = handlers.ContainsKey(MediaMenuAction.OpenProviderPost),
             ProviderCopyWired = handlers.ContainsKey(MediaMenuAction.CopyProviderPost)
         };
-        MediaMenuModel model = MediaMenuComposition.Compose(configure?.Invoke(facts) ?? facts);
+        facts = configure?.Invoke(facts) ?? facts;
+        MediaMenuModel model = MediaMenuComposition.Compose(facts);
         if (exclude != null) model = model with { Items = model.Items.Where(item => !exclude(item.Action)).ToArray() };
         session = new(surface, model.Target, current);
         Func<Func<Task>, Task> run = action => OpenActions.RunAsync(action, "media.context-action");
-        return MediaMenuBuilder.Build(session, model, handlers, run, extraItems);
+        return MediaMenuBuilder.Build(session, model, handlers, run, extraItems, existingMenu: existingMenu);
+    }
+
+    /// <summary>Completes the frozen target in the same popup. Closing or recycling the origin retires the lookup.</summary>
+    internal static void ResolveWhenOpened(ContextMenu menu, Func<bool> current,
+        Func<CancellationToken, Task<GalleryEntry?>> resolve, Action<GalleryEntry?> refresh)
+    {
+        void Opened(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            menu.Opened -= Opened;
+            OpenActions.Start(async () =>
+            {
+                using CancellationTokenSource lifetime = new();
+                void Closed(object? _, Avalonia.Interactivity.RoutedEventArgs __) => lifetime.Cancel();
+                menu.Closed += Closed;
+                try
+                {
+                    if (!current()) return;
+                    GalleryEntry? entry = await resolve(lifetime.Token);
+                    if (!lifetime.IsCancellationRequested && menu.IsOpen && current()) refresh(entry);
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+                finally { menu.Closed -= Closed; }
+            }, "media.context-target");
+        }
+        menu.Opened += Opened;
     }
 
     internal static Func<Task> Action(Action action) => () =>

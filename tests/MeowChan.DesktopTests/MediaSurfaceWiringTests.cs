@@ -28,7 +28,7 @@ public sealed class MediaSurfaceWiringTests
     [InlineData("Inspector split media", "Shell/MainWindow.InspectorSplit.cs", "ContextMenuHost.InstallForMedia(sidebar,", "Shell/MainWindow.InspectorSplit.cs", "InspectorSplitMedia.GalleryRequested")]
     [InlineData("Inspector split filmstrip", "Shell/MainWindow.InspectorSplit.cs", "ContextMenuHost.InstallForMedia(sidebar.Strip", "Shell/MainWindow.InspectorSplit.cs", "InspectorSplitMedia.StripActivated")]
     [InlineData("Inline video", "Controls/PostMediaView.cs", "acceptSource: IsPictureSource", "ReaderInlineVideoSlot.cs", "area.DoubleTapped")]
-    [InlineData("Booru sidebar", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "return BuildResultMediaMenu(result, Current", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "picture.DoubleTapped += (_, e) => e.Handled = OpenSidebarGallery()")]
+    [InlineData("Booru sidebar", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "return BuildResultMediaMenu(result, picture, Current", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "picture.DoubleTapped += (_, e) => e.Handled = OpenSidebarGallery()")]
     [InlineData("Booru gallery panel", "Views/Booru/BooruWorkbenchView.Gallery.cs", "ContextMenuHost.InstallForMedia(stage", "Views/Booru/BooruWorkbenchView.Gallery.cs", "e.Handled = OpenStageMedia()")]
     [InlineData("Booru watcher", "Views/Booru/BooruWorkbenchView.cs", "ContextMenuHost.InstallForMedia(latestFinding", "Views/Booru/BooruWorkbenchView.cs", "latestFinding.DoubleTapped")]
     [InlineData("Downloads Booru watcher findings", "Shell/MainWindow.DownloadsWatcherFindings.cs", "MediaSurfaceMenu.Build(MediaMenuSurface.Watcher", "Controls/InspectorMediaGrid.cs", "KeyedOpenRequested?.Invoke(item.Key, origin)")]
@@ -84,7 +84,7 @@ public sealed class MediaSurfaceWiringTests
         string adapter = Source("MediaActions/MediaSurfaceMenu.cs");
         Assert.Contains("MediaMenuComposition.Compose(facts)", adapter);
         Assert.Contains("MediaMenuBuilder.Build(session, model, handlers, run", adapter);
-        string inspector = Source("Controls/InspectorPreviewActions.cs");
+        string inspector = Source("Shell/MainWindow.InspectorPreviewActions.cs");
         Assert.Contains("MediaSurfaceMenu.Build(MediaMenuSurface.Inspector", inspector);
         string booru = Source("Views/Booru/BooruWorkbenchView.CardMenus.cs");
         Assert.Contains("MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current", booru);

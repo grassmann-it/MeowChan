@@ -525,7 +525,7 @@ internal static class MediaMenuSurfacesChecks
         }).ToArray();
 
     private static string[] WithoutGallerySpecificAvailability(string[] snapshot) => snapshot.Where(line =>
-        !line.StartsWith("gallery.open|", StringComparison.Ordinal) && !line.StartsWith("media.copy-file|", StringComparison.Ordinal)).ToArray();
+        !line.StartsWith("gallery.open|", StringComparison.Ordinal)).ToArray();
 
     private static void RequireOrder(ContextMenu menu)
     {
