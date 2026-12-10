@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using MeowChan.Boards.Base;
 using MeowChan.Downloader;
@@ -140,6 +141,16 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
         finally { releaseIo.Set(); resume.TrySetResult(); host.BeforeFinalWriteIoForTests = null; await owner.WaitAsync(Deadline); }
     }
 
+    private static async Task<TimeSpan> WaitPhaseAsync(Task task, TimeSpan timeout, string phase, Func<string> describe)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        try { await task.WaitAsync(timeout); return sw.Elapsed; }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"Timed out after {sw.Elapsed.TotalMilliseconds:F0} ms (budget {timeout.TotalSeconds:F0} s) in {phase}: {describe()}", error);
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -149,47 +160,65 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
     {
         using TempDirectory directory = new(); Seed(directory.Path);
         await using DesktopSessionHost host = Host(directory.Path);
-        await host.StartAsync().WaitAsync(Deadline);
+        TimeSpan startElapsed = default, registeredElapsed = default, commandElapsed = default,
+            watermarkElapsed = default, exclusiveElapsed = default, ownerElapsed = default, successorElapsed = default;
+        Task prior = Task.CompletedTask, priorReading = Task.CompletedTask,
+            successor = Task.CompletedTask, successorReading = Task.CompletedTask,
+            command = Task.CompletedTask, owner = Task.CompletedTask;
+        TaskCompletionSource registered = Signal(), exclusive = Signal(), resume = Signal();
+        string Describe() =>
+            $"firstRun={firstRun}, lateAccepted={lateAccepted}, "
+            + $"phases(start={startElapsed.TotalMilliseconds:F0}ms, registered={registeredElapsed.TotalMilliseconds:F0}ms, "
+            + $"cmd={commandElapsed.TotalMilliseconds:F0}ms, wm={watermarkElapsed.TotalMilliseconds:F0}ms, "
+            + $"excl={exclusiveElapsed.TotalMilliseconds:F0}ms, owner={ownerElapsed.TotalMilliseconds:F0}ms, succ={successorElapsed.TotalMilliseconds:F0}ms), "
+            + $"tasks(cmd={command.Status}, prior={prior.Status}, priorReading={priorReading.Status}, "
+            + $"succ={successor.Status}, succReading={successorReading.Status}, excl={exclusive.Task.Status}, owner={owner.Status}), "
+            + host.DescribeFinalWriteFlushState();
+
+        startElapsed = await WaitPhaseAsync(host.StartAsync(), Deadline, "start", Describe);
         SemaphoreSlim commands = Field<SemaphoreSlim>(host, "_commands");
         Assert.True(await commands.WaitAsync(Deadline));
         bool held = true;
-        TaskCompletionSource registered = Signal(), exclusive = Signal(), resume = Signal();
         using ManualResetEventSlim accept = new();
         void HoldAcceptance() { registered.TrySetResult(); Assert.True(accept.Wait(Deadline)); }
         if (lateAccepted) host.BeforeCommandFinalWriteBindForTests = HoldAcceptance;
         else host.AfterCommandFinalWriteBindForTests = HoldAcceptance;
-        Task command = Task.CompletedTask, owner = Task.CompletedTask;
         try
         {
-            Task prior = host.SaveViewPreferencesAsync(c => c.WindowWidth = 1250);
-            Task priorReading = host.RememberReadingPositionAsync(Anchor, host.ReadingPositionGeneration);
+            prior = host.SaveViewPreferencesAsync(c => c.WindowWidth = 1250);
+            priorReading = host.RememberReadingPositionAsync(Anchor, host.ReadingPositionGeneration);
             command = Task.Run(async () =>
             {
                 if (firstRun) await host.CompleteFirstRunSetupAsync(new(host.Config.DownloadPath, 1048576, 5));
                 else { Config draft = host.Config.Clone(); draft.Theme = "Light"; await host.ApplySettingsAsync(draft); }
             });
-            await registered.Task.WaitAsync(Deadline); // Kernel accepted; marker exists, optionally still unbound.
+            registeredElapsed = await WaitPhaseAsync(registered.Task, Deadline, "command-registered", Describe); // Kernel accepted; marker exists, optionally still unbound.
             owner = host.RunWithProfileProducerExclusiveAsync(async _ =>
             {
                 exclusive.TrySetResult(); await resume.Task.WaitAsync(Deadline);
                 return ProfileExclusiveOutcome<bool>.SafeToResume(true);
             });
-            Task successor = host.SaveViewPreferencesAsync(c => c.WindowWidth = 1450);
+            successor = host.SaveViewPreferencesAsync(c => c.WindowWidth = 1450);
             LocalReadingPosition nextAnchor = Anchor with { Top = -30 };
-            Task successorReading = host.RememberReadingPositionAsync(nextAnchor, host.ReadingPositionGeneration);
+            successorReading = host.RememberReadingPositionAsync(nextAnchor, host.ReadingPositionGeneration);
             Assert.False(successor.IsCompleted); Assert.False(successorReading.IsCompleted);
+            Assert.Equal(2, host.FinalWriteAdmissionCounts.Parked);
             Assert.InRange(host.FinalWriteAdmissionCounts.Frozen, 0, 6);
             accept.Set(); commands.Release(); held = false;
-            await command.WaitAsync(Deadline);
-            await Task.WhenAll(prior, priorReading).WaitAsync(Deadline);
-            await exclusive.Task.WaitAsync(Deadline); // Would cycle if either core used the dynamic UI flush.
+            commandElapsed = await WaitPhaseAsync(command, Deadline, "command-return", Describe);
+            watermarkElapsed = await WaitPhaseAsync(Task.WhenAll(prior, priorReading), Deadline, "pre-cut-watermark", Describe);
+            exclusiveElapsed = await WaitPhaseAsync(exclusive.Task, Deadline, "exclusive-entered", Describe); // Would cycle if either core used the dynamic UI flush.
             Assert.False(successor.IsCompleted);
+            Assert.False(successorReading.IsCompleted);
+            Assert.Equal(2, host.FinalWriteAdmissionCounts.Parked);
             Config beforeResume = Config.LoadConfig(directory.Path);
             Assert.Equal(1250, beforeResume.WindowWidth);
             if (firstRun) { Assert.False(beforeResume.FirstRunSetupPending); Assert.Equal(1, beforeResume.FirstRunSetupVersion); }
             else Assert.Equal("Light", beforeResume.Theme);
-            resume.TrySetResult(); await owner.WaitAsync(Deadline);
-            await Task.WhenAll(successor, successorReading).WaitAsync(Deadline);
+            resume.TrySetResult();
+            ownerElapsed = await WaitPhaseAsync(owner, Deadline, "exclusive-resume", Describe);
+            successorElapsed = await WaitPhaseAsync(Task.WhenAll(successor, successorReading), Deadline, "parked-successor-replay", Describe);
+            Assert.Equal(0, host.FinalWriteAdmissionCounts.Parked);
             Assert.Equal(1450, Config.LoadConfig(directory.Path).WindowWidth);
             Assert.Equal(nextAnchor, await host.ReadReadingPositionAsync().WaitAsync(Deadline));
         }
@@ -197,7 +226,7 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
         {
             host.BeforeCommandFinalWriteBindForTests = null; host.AfterCommandFinalWriteBindForTests = null;
             accept.Set(); if (held) commands.Release(); resume.TrySetResult();
-            await Task.WhenAll(command, owner).WaitAsync(Deadline);
+            await WaitPhaseAsync(Task.WhenAll(command, owner), Deadline, "finally-drain", Describe);
         }
     }
 
