@@ -1055,7 +1055,8 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using TempDirectory root = new();
         using ProfileLease lease = ProfileLease.Acquire(root.Path);
         lease.Admission.CompleteStartup();
-        ManualDeadlineClock clock = new();
+        TimeSpan idleTimeout = TimeSpan.FromSeconds(1);
+        BudgetTime clock = new();
         using LateReadStream body = new();
         using DelayedContent content = new();
         using StubImageBoard board = StubImageBoardFactory.Create((_, _) => Task.FromResult(
@@ -1063,20 +1064,21 @@ public sealed class DownloadWorkerProfileAdmissionTests
             { Content = opening ? content : new StreamContent(body) }));
         DownloadItem item = Item(board, root.Path, lease);
         DownloadWorker worker = new(item, new BandwidthLimiter(long.MaxValue), new MediaStore(),
-            TimeSpan.FromSeconds(1), clock);
+            idleTimeout, clock);
         Task execution = worker.ExecuteAsync(CancellationToken.None);
         Task<ProfileAdmissionToken>? exclusive = null;
         try
         {
             await (opening ? content.Started.Task : body.Started.Task).WaitAsync(Deadline);
             exclusive = lease.Admission.EnterExclusiveAsync().AsTask();
-            clock.FireActiveTimers(); // Drives the real deadline callback, never a sleep-based ordering assertion.
+            Assert.True(clock.HasTimerAt(idleTimeout));
+            clock.Advance(idleTimeout);
             if (!opening) await body.Disposing.Task.WaitAsync(Deadline);
             Assert.False(execution.IsCompleted);
             Assert.False(exclusive.IsCompleted);
             if (opening) content.Body.TrySetResult(body);
             body.PendingRead.TrySetResult(0);
-            await Assert.ThrowsAsync<TimeoutException>(() => execution.WaitAsync(Deadline));
+            await Assert.ThrowsAsync<TimeoutException>(() => execution).WaitAsync(Deadline);
             await body.Disposing.Task.WaitAsync(Deadline);
             Assert.False(File.Exists(item.DestinationPath));
         }
@@ -1230,31 +1232,6 @@ public sealed class DownloadWorkerProfileAdmissionTests
         }
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new NotSupportedException();
         protected override bool TryComputeLength(out long length) { length = Payload.Length; return true; }
-    }
-
-    private sealed class ManualDeadlineClock : TimeProvider
-    {
-        private readonly object _sync = new();
-        private readonly List<DeadlineTimer> _timers = new();
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            DeadlineTimer timer = new(this, callback, state);
-            lock (_sync) _timers.Add(timer);
-            return timer;
-        }
-        public void FireActiveTimers()
-        {
-            DeadlineTimer[] active;
-            lock (_sync) active = _timers.ToArray();
-            foreach (DeadlineTimer timer in active) timer.Fire();
-        }
-        private sealed class DeadlineTimer(ManualDeadlineClock owner, TimerCallback callback, object? state) : ITimer
-        {
-            public void Fire() => callback(state);
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
-            public void Dispose() { lock (owner._sync) owner._timers.Remove(this); }
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-        }
     }
 
     private sealed class ProbeFilter : IOriginalMediaFilter, IOriginalMediaFilterLease
