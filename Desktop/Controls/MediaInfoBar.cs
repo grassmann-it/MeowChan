@@ -32,7 +32,6 @@ internal sealed class MediaInfoBar : Grid
     private readonly Grid _actions;
     private readonly StackPanel _editContent;
     private readonly MediaColorLabelEditor? _colorLabel;
-    private readonly DeferredLayoutUpdate _cellLayout;
     private int _tagCount;
     private string? _blocked;
     private bool _expanded = true;
@@ -88,7 +87,6 @@ internal sealed class MediaInfoBar : Grid
         };
         _empty.Click += (_, _) => edit(_empty);
         _actions = CreateActionGrid(rating, new Grid { Children = { _toggle, _empty } }, Horizontal(_edit, Expand));
-        _cellLayout = new(PlaceCells);
         if (colorLabel != null)
         {
             _actions.RowDefinitions = new RowDefinitions("Auto,Auto");
@@ -189,6 +187,8 @@ internal sealed class MediaInfoBar : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (!double.IsFinite(availableSize.Width)) return base.MeasureOverride(availableSize);
+
         double inset = availableSize.Width < 260 ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
         double width = Math.Max(0, availableSize.Width - 2 * inset);
         const double stars = 5 * WorkspaceMetrics.RatingStarMinWidth;
@@ -215,10 +215,9 @@ internal sealed class MediaInfoBar : Grid
         {
             colorLabel.Measure(new Size(width, double.PositiveInfinity));
             double editorWidth = colorLabel.DesiredSize.Width - colorLabel.Margin.Left - colorLabel.Margin.Right;
-            _labelBesideStars = width >= stars + editorWidth + tagButtonWidth + iconWidth + 3 * gap;
+            double returnRoom = _labelBesideStars ? 0 : WorkspaceMetrics.Space8;
+            _labelBesideStars = width >= stars + editorWidth + tagButtonWidth + iconWidth + 3 * gap + returnRoom;
             if (_labelBesideStars) labelSpace = editorWidth + 2 * gap;
-            if (GetRow(colorLabel) != (_labelBesideStars ? 0 : 1) || GetColumn(colorLabel) != (_labelBesideStars ? 1 : 0))
-                _cellLayout.Request();
         }
         double starArea = stars + labelSpace;
         bool label = width > 288 && width >= starArea + countWidth + gap + editWidth + 8;
@@ -234,23 +233,29 @@ internal sealed class MediaInfoBar : Grid
         _toggle.MaxWidth = _empty.MaxWidth = tagSpace;
         _tagIcon.IsVisible = _emptyTagIcon.IsVisible = tagSpace >= tagButtonWidth;
         _edit.Padding = new Thickness(label ? WorkspaceMetrics.Space12 : 0, 0);
-        _inline = labelSpace == 0 && _tagCount > 0 && width - starArea - countWidth - _edit.Width - 2 * gap >= 200;
+        double inlineRoom = _inline ? 200 : 200 + WorkspaceMetrics.Space8;
+        _inline = labelSpace == 0 && _tagCount > 0 && width - starArea - countWidth - _edit.Width - 2 * gap >= inlineRoom;
         _toggle.IsVisible = _tagCount > 0 && !_inline;
         _chips.IsVisible = _tagCount > 0 && (_expanded || _inline);
         _actions.Margin = new Thickness(inset, WorkspaceMetrics.Space4);
         _chips.Margin = _inline ? new Thickness(inset + starArea + gap, 0, inset + _edit.Width + gap + expandWidth, 0)
             : new Thickness(inset, 0, inset, WorkspaceMetrics.Space4);
-        if (GetRow(_chips) != (_inline ? 0 : 1)) _cellLayout.Request();
+        if (_chips.IsVisible)
+            _chips.SetFitWidth(Math.Max(0, availableSize.Width - _chips.Margin.Left - _chips.Margin.Right));
+        PlaceCells();
         return base.MeasureOverride(availableSize);
     }
 
     private void PlaceCells()
     {
-        SetRow(_chips, _inline ? 0 : 1);
+        int chipRow = _inline ? 0 : 1;
+        if (GetRow(_chips) != chipRow) SetRow(_chips, chipRow);
         if (_colorLabel is not { IsVisible: true } label) return;
-        SetRow(label, _labelBesideStars ? 0 : 1);
-        SetColumn(label, _labelBesideStars ? 1 : 0);
-        SetColumnSpan(label, _labelBesideStars ? 1 : _actions.ColumnDefinitions.Count);
+        int row = _labelBesideStars ? 0 : 1, column = _labelBesideStars ? 1 : 0;
+        int span = _labelBesideStars ? 1 : _actions.ColumnDefinitions.Count;
+        if (GetRow(label) != row) SetRow(label, row);
+        if (GetColumn(label) != column) SetColumn(label, column);
+        if (GetColumnSpan(label) != span) SetColumnSpan(label, span);
         const double gap = WorkspaceMetrics.Space4;
         label.Margin = _labelBesideStars ? new Thickness(gap, 0) : new Thickness(0, gap, 0, 0);
     }
@@ -306,14 +311,11 @@ internal sealed class MediaInfoBar : Grid
             _layoutUpdate.Request();
         }
 
-        protected override Size MeasureOverride(Size availableSize)
+        internal void SetFitWidth(double width)
         {
-            if (_measuredWidth != availableSize.Width)
-            {
-                _measuredWidth = availableSize.Width;
-                _layoutUpdate.Request();
-            }
-            return base.MeasureOverride(availableSize);
+            if (_measuredWidth == width) return;
+            _measuredWidth = width;
+            _layoutUpdate.Request();
         }
 
         private void FitTags()

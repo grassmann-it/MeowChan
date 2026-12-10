@@ -497,7 +497,7 @@ public sealed partial class MediaPage
 
     private double MediaPanelAvailableVertical(bool? toolbarShown = null)
     {
-        double hostHeight = _contentGrid?.Bounds.Height > 0 ? _contentGrid.Bounds.Height : _bodyRow?.Bounds.Height ?? 0;
+        double hostHeight = _bodyRow?.Bounds.Height ?? 0;
         bool headerVisible = _pageHeader.IsVisible && (toolbarShown ?? _plan?.Toolbar ?? true);
         return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, _pageHeader.Bounds.Height, headerVisible);
     }

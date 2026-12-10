@@ -350,7 +350,7 @@ public sealed partial class TaggingPage
         {
             Grid.SetRow(panel, atBottom ? 2 : 0);
             Grid.SetColumn(panel, pane);
-            panel.IsBottomDock = atBottom;
+            panel.SetDockPlacement(atBottom, Bounds.Width);
             panel.Padding = atBottom ? BottomPanelPadding : SidePanelPadding;
             double edge = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
             panel.BorderThickness = atBottom ? default : new Thickness(right ? edge : 0, 0, right ? 0 : edge, 0);

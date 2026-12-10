@@ -110,6 +110,10 @@ internal sealed class MediaSidebarFacts : Grid
         foreach (Field field in _fields)
         {
             field.IsVisible = false;
+            field.Label.PropertyChanged += (_, e) =>
+            {
+                if (IconLabel.IsTextMetricProperty(e.Property)) _layoutUpdate.Request();
+            };
             Children.Add(field);
         }
         foreach (TextBlock dot in _separators)
@@ -148,9 +152,11 @@ internal sealed class MediaSidebarFacts : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        _measuredWidth = availableSize.Width;
-        // A new measure can also reflect a font change at the same width. Update tracks after layout.
-        _layoutUpdate.Request();
+        if (double.IsFinite(availableSize.Width) && _measuredWidth != availableSize.Width)
+        {
+            _measuredWidth = availableSize.Width;
+            _layoutUpdate.Request();
+        }
         return base.MeasureOverride(availableSize);
     }
 
@@ -263,9 +269,9 @@ internal sealed class MediaSidebarFacts : Grid
 
     private static void SetCell(Control control, int row, int column, int span = 1)
     {
-        SetRow(control, row);
-        SetColumn(control, column);
-        SetColumnSpan(control, span);
+        if (GetRow(control) != row) SetRow(control, row);
+        if (GetColumn(control) != column) SetColumn(control, column);
+        if (GetColumnSpan(control) != span) SetColumnSpan(control, span);
     }
 
     private static double MeasureTextWidth(TextBlock block)

@@ -214,7 +214,12 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             Children = { _header, BuildTaggingFeedback(), BuildClearConfirmation() } };
         header.Children.Add(queueControls);
         header.Children.Add(_error);
-        header.SizeChanged += (_, e) => { if (e.HeightChanged) ApplyPanelLayout(); };
+        // Header height can only affect the bottom dock. A side dock leaves the
+        // header on the narrower queue column, whose wrapping is an output.
+        header.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged && _panelDockState.WasOnSide != true) ApplyPanelLayout();
+        };
         SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) ApplyPanelLayout(); };
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 

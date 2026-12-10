@@ -65,8 +65,10 @@ public partial class ArchivePage
             dialog.Opened += (_, _) => { if (!list.IsVisible) close.Focus(); else list.Focus(); };
             DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(jump, new Control[] { close }), fillBody: true), modal: true);
             _readerChangesDialog = dialog;
+            RefreshMediaSidebarToggle();
             string? target = await dialog.ShowDialog<string?>(owner);
             _readerChangesDialog = null;
+            RefreshMediaSidebarToggle();
             if (!_ended && request == _contentRequest && ReferenceEquals(current, _thread) && target != null)
             {
                 bool Current() => !_ended && request == _contentRequest && ReferenceEquals(current, _thread);
@@ -80,7 +82,12 @@ public partial class ArchivePage
         {
             if (!_ended && ReferenceEquals(current, _thread)) Message(Texts.T("reader.updateFailed", error.Message), true);
         }
-        finally { _readerChangesOpen = false; _readerChangesDialog = null; }
+        finally
+        {
+            _readerChangesOpen = false;
+            _readerChangesDialog = null;
+            RefreshMediaSidebarToggle();
+        }
     }
 
     private static string ReaderChangeLabel(ReaderPostChange change) => Texts.T(change.New ? "reader.changes.new" : change.Text switch

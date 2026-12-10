@@ -121,7 +121,7 @@ internal sealed class MediaFactGrid : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (_measuredWidth != availableSize.Width)
+        if (double.IsFinite(availableSize.Width) && _measuredWidth != availableSize.Width)
         {
             _measuredWidth = availableSize.Width;
             _layoutUpdate.Request();
