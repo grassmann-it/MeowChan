@@ -55,6 +55,16 @@ public sealed class DesignLintTests
     }
 
     [Fact]
+    public void ComboBoxPopupFooterUsesGridSpacing()
+    {
+        const string file = "Desktop/Theming/Controls/ComboBox.axaml";
+        XElement footer = XDocument.Load(Path.Combine(RepositoryRoot(), file)).Descendants()
+            .Single(element => (string?)element.Attribute("Name") == "PART_PopupFooter");
+        Assert.DoesNotContain(DesignLintScanner.ScanFile(file, footer.ToString()),
+            violation => violation.Rule == DesignRules.SpacingOffGrid);
+    }
+
+    [Fact]
     public void ScanSeesTheDesktopSources()
     {
         // Guards against the lint silently scanning nothing (moved folders, wrong root).

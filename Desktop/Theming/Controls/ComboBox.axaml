@@ -245,7 +245,7 @@
                                         BorderBrush="{DynamicResource Workspace.Divider}"
                                         BorderThickness="0,1,0,0"
                                         Margin="8,4,8,0"
-                                        Padding="25,6,0,4"
+                                        Padding="24,4,0,4"
                                         IsVisible="{TemplateBinding Property={x:Static controls:ComboBoxPopup.FooterTextProperty}, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock
                                             Name="PART_PopupFooterText"
