@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -300,6 +301,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             // Resize bottom dock height with PanelResizeGrip keyboard Up/Down and double-click reset; shared PanelWidth stays untouched.
             PanelResizeGrip grip = page.PanelResizeGrip;
             Assert.Equal(Orientation.Horizontal, grip.Orientation);
+            Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
+            Assert.Equal(Texts.T("media.sidebar.dock.resizeHint"), AutomationProperties.GetHelpText(grip));
             Assert.Equal(8, grip.Bounds.Height, 0.5);
             Assert.True(grip.ResizeKey!(Key.Up));
             MeasureAt(950, 900);
@@ -312,6 +315,15 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             grip.ResetRequested!();
             MeasureAt(950, 900);
             Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault, page.PanelDockHeight);
+
+            // Returning to Side updates grip accessibility label back to the side resize label (not inverted).
+            MeasureAt(1280, 900);
+            Assert.False(page.IsPanelAtBottom);
+            Assert.Equal(Texts.T("media.panel.resize"), AutomationProperties.GetName(grip));
+            Assert.Null(AutomationProperties.GetHelpText(grip));
+            MeasureAt(950, 900);
+            Assert.True(page.IsPanelAtBottom);
+            Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
 
             // Placement choice in the sidebar gear menu switches Bottom / Right / Auto and persists.
             MenuFlyout settingsMenu = Assert.IsType<MenuFlyout>(panel.SettingsButton.Flyout);
@@ -421,6 +433,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 probe.DetachedFromVisualTree += (_, _) => detachCount++;
                 sidebar.FrameArea.Children.Add(probe);
 
+                // Ensure Open is enabled before focusing (synthetic attachment has no file on disk yet),
+                // and verify focus inside the sidebar survives Side <-> Bottom umdocking (including with AutoHide on).
+                sidebar.Describe("No. 500", "clip0.mp4", "1280×720", canOpen: true);
                 Assert.True(sidebar.Open.Focus(NavigationMethod.Tab));
                 Assert.True(sidebar.IsKeyboardFocusWithin);
 
@@ -455,6 +470,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(0, livePlayer.PauseCalls);
                     Assert.Equal(0, livePlayer.DisposeCalls);
                     Assert.Equal(0, posts.SelectedIndex);
+                    Assert.True(sidebar.IsKeyboardFocusWithin, $"Focus survived umdocking at {width}x900 (large={largeReader})");
 
                     if (expectBottom)
                     {
@@ -466,6 +482,20 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                         Assert.True(detailsLeft >= cardRight - 0.5);
                     }
                 }
+
+                // Focus also survives Side <-> Bottom reparenting when MediaSidebarAutoHide is enabled.
+                page.ApplyReaderMediaPreferences(page.ReaderMedia with { MediaSidebarAutoHide = true });
+                sidebar.Describe("No. 500", "clip0.mp4", "1280×720", canOpen: true);
+                ResizeHost(1280, 900);
+                Assert.True(sidebar.Open.Focus(NavigationMethod.Tab));
+                ResizeHost(950, 900);
+                Assert.True(page.IsMediaSidebarAtBottom);
+                Assert.True(sidebar.IsKeyboardFocusWithin);
+                ResizeHost(1280, 900);
+                Assert.False(page.IsMediaSidebarAtBottom);
+                Assert.True(sidebar.IsKeyboardFocusWithin);
+                page.ApplyReaderMediaPreferences(page.ReaderMedia with { MediaSidebarAutoHide = false });
+                ResizeHost(950, 900);
 
                 // Resize Reader bottom dock height and verify persistence in Config.ReaderMediaSidebarDockHeight (without touching SidebarWidth).
                 PanelResizeGrip grip = Assert.IsType<PanelResizeGrip>(page.MediaSidebarResizeGrip);

@@ -45,14 +45,12 @@ public partial class ArchivePage
     // Where the sidebar sits now: the large reader's frame or the archive view's reader pane (null until it was first needed).
     private Grid? _mediaSidebarHost;
     private bool _mediaSidebarShown, _mediaSidebarRight, _mediaSidebarAtBottom, _mediaSidebarDirty, _movingMediaSidebar;
-    private bool _mediaSidebarSplitterConfiguredBottom;
     private DeferredLayoutUpdate? _mediaSidebarLayoutUpdate;
     // Width and height eligibility are local to each host and survive an explicit visibility toggle.
-    private bool? _archiveMediaSidebarCollapsedByWidth, _largeMediaSidebarCollapsedByWidth;
-    private bool? _archiveMediaSidebarAtBottomState, _largeMediaSidebarAtBottomState;
-    private double _mediaSidebarAppliedWidth = double.NaN, _mediaSidebarAppliedBottomHeight = double.NaN;
-    private double? _mediaSidebarBottomDragHeight;
-    private double _mediaSidebarBottomDragOrigin;
+    private readonly AdaptiveMediaDockState _archiveMediaSidebarDockState = new();
+    private readonly AdaptiveMediaDockState _largeMediaSidebarDockState = new();
+    private double _mediaSidebarAppliedWidth = double.NaN;
+    private AdaptiveMediaDockState ActiveMediaSidebarDockState => _largeReader ? _largeMediaSidebarDockState : _archiveMediaSidebarDockState;
     private int _paneSplitColumn = 2;
     private IDisposable? _frameTabScope;
     private bool _tabScopeOnFrame;
@@ -232,8 +230,8 @@ public partial class ArchivePage
         splitter.KeyUp += (_, _) => { if (!_mediaSidebarAtBottom) SaveMediaSidebarWidth(); };
         splitter.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !IsReaderDialogOpen
-                && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
+            if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+                && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
             {
                 e.Handled = true;
                 FocusSelectedPostOrList();
@@ -297,8 +295,9 @@ public partial class ArchivePage
         {
             if (!TryRouteSidebarVideoKey(e) && !TryRouteFavoriteKey(sidebar, e) && !RouteSidebarRatingKey(e) && !TryRouteArchiveMediaShortcut(sidebar, e))
             {
-                if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !IsReaderDialogOpen
-                    && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
+                if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+                    && CommandRouter.IsRoutingContextActive(sidebar, e.Source)
+                    && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
                 {
                     e.Handled = true;
                     if (!sidebar.InvalidateTagEditor()) FocusSelectedPostOrList();
@@ -431,9 +430,9 @@ public partial class ArchivePage
             _mediaSidebarHost = host;
             if (_largeReader) ReaderHostingStep("sidebar.18");
             _mediaSidebarAtBottom = false;
-            _mediaSidebarBottomDragHeight = null;
+            _archiveMediaSidebarDockState.ResetAppliedBottom();
+            _largeMediaSidebarDockState.ResetAppliedBottom();
             _mediaSidebarAppliedWidth = double.NaN;
-            _mediaSidebarAppliedBottomHeight = double.NaN;
             if (_largeReader) ReaderHostingStep("sidebar.19");
         }
         finally { _movingMediaSidebar = false; }
@@ -497,18 +496,21 @@ public partial class ArchivePage
         ReaderMediaPreferences media = ReaderMedia;
         // The archive view's pane hosts it only while it sits in the archive split and is on screen (not on its way to or from the large reader).
         bool ready = large ? host.Children.Contains(pane) : ReferenceEquals(pane.Parent, ArchiveSplit) && pane.IsVisible;
-        ref bool? previousCollapse = ref (large ? ref _largeMediaSidebarCollapsedByWidth : ref _archiveMediaSidebarCollapsedByWidth);
-        ref bool? previousBottom = ref (large ? ref _largeMediaSidebarAtBottomState : ref _archiveMediaSidebarAtBottomState);
+        AdaptiveMediaDockState dockState = ActiveMediaSidebarDockState;
+        bool? previousCollapse = dockState.WasOnSide.HasValue ? !dockState.WasOnSide.Value : null;
         double hostWidth = host.Bounds.Width;
         double readerWidth = MediaSidebarReaderWidth(hostWidth, previousCollapse);
-        double availableHeight = MediaSidebarAvailableHeight(host.Bounds.Height, previousBottom);
+        double availableHeight = MediaSidebarAvailableHeight(host.Bounds.Height, dockState.WasAtBottom);
         double gaps = ReaderMediaSidebarRules.Gaps(large);
-        AdaptiveMediaDockPlan dockPlan = ReaderMediaSidebarRules.ResolveDock(
-            media, large, readerWidth, availableHeight, _mediaSidebarBottomDragHeight, previousCollapse, previousBottom);
-        if (ready && double.IsFinite(hostWidth) && hostWidth > 0 && ReaderMediaSidebarRules.IsOn(media, large))
-            previousCollapse = !dockPlan.IsSide;
-        if (ready && double.IsFinite(availableHeight) && availableHeight > 0 && ReaderMediaSidebarRules.IsOn(media, large))
-            previousBottom = dockPlan.IsBottom ? true : dockPlan.CollapsedByHeight ? false : null;
+        AdaptiveMediaDockPlan dockPlan = dockState.Resolve(
+            panelEnabled: ReaderMediaSidebarRules.IsOn(media, large),
+            placement: media.SidebarPlacement,
+            hostWidth: readerWidth,
+            nominalSideWidth: ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: null, gaps),
+            hardMinimumSideWidth: ReaderMediaSidebarRules.HardMinimumReaderWidth(media, gaps),
+            availableHeight: availableHeight,
+            savedBottomHeight: media.SidebarDockHeight,
+            recordHistory: ready);
         bool shown = ready && dockPlan.IsShown;
         bool atBottom = shown && dockPlan.IsBottom;
         bool onSide = shown && dockPlan.IsSide;
@@ -528,15 +530,18 @@ public partial class ArchivePage
         double width = Math.Min(media.SidebarWidth, maximum);
         if (!force && shown == _mediaSidebarShown && atBottom == _mediaSidebarAtBottom && media.SidebarRight == _mediaSidebarRight
             && (!shown || (atBottom
-                ? dockPlan.BottomHeight == _mediaSidebarAppliedBottomHeight
+                ? dockPlan.BottomHeight == dockState.AppliedBottomHeight
                 : (width == _mediaSidebarAppliedWidth && maximum == side.MaxWidth && media.ContentMinimumWidth == postsTrack.MinWidth)))) return;
         bool focusLost = !shown && _mediaSidebarShown && (sidebar.IsKeyboardFocusWithin || splitter.IsFocused);
-        Func<Task>? keepReaderScroll = shown && _mediaSidebarShown && atBottom != _mediaSidebarAtBottom
+        bool dockEdgeChanged = shown && _mediaSidebarShown && atBottom != _mediaSidebarAtBottom;
+        Func<Task>? keepReaderScroll = dockEdgeChanged && !ArchiveMediaTab.IsSelected
             ? CaptureReaderCountLayoutCorrection() : null;
+        (int Index, double Offset)? keepMediaTileAnchor = dockEdgeChanged && ArchiveMediaTab.IsSelected && _mediaTiles
+            ? TilePanel()?.CaptureAnchor() : null;
         _mediaSidebarRight = media.SidebarRight;
         if (atBottom)
         {
-            _mediaSidebarAppliedBottomHeight = dockPlan.BottomHeight;
+            dockState.AppliedBottomHeight = dockPlan.BottomHeight;
             _mediaSidebarAppliedWidth = double.NaN;
             ConfigureMediaSidebarSplitterMode(atBottom: true);
             splitter.Margin = default;
@@ -588,8 +593,7 @@ public partial class ArchivePage
         }
         else
         {
-            _mediaSidebarBottomDragHeight = null;
-            _mediaSidebarAppliedBottomHeight = double.NaN;
+            dockState.ResetAppliedBottom();
             _mediaSidebarAppliedWidth = width;
             ConfigureMediaSidebarSplitterMode(atBottom: false);
             if (large)
@@ -650,6 +654,11 @@ public partial class ArchivePage
         UpdateLargeReaderTabScope(shown);
         if (shown != _mediaSidebarShown) SetMediaSidebarShown(shown);
         if (keepReaderScroll != null) _ = keepReaderScroll();
+        if (keepMediaTileAnchor is { } keptTile)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_ended) TilePanel()?.RestoreAnchor(keptTile.Index, keptTile.Offset);
+            }, DispatcherPriority.Loaded);
         if (focusLost) FocusSelectedPostOrList();
     }
 
@@ -700,6 +709,7 @@ public partial class ArchivePage
         _mediaSidebarDirty = false;
         CancelSidebarStripLoad();
         OfferSidebarVideo(null, null);
+        if (_sidebarVideo is { } video) OpenActions.Start(() => _inlineVideo.ReleaseAsync(video), "reader.video.release");
         if (keepPicture) _mediaSidebar?.ClearStrip();
         else ReleaseKeptMediaSidebarPicture();
     }
@@ -735,7 +745,7 @@ public partial class ArchivePage
         if (_ended) return;
         MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
         if (normalized == ReaderMedia.SidebarPlacement) return;
-        _mediaSidebarBottomDragHeight = null;
+        ActiveMediaSidebarDockState.ClearDrag();
         ApplyReaderMediaPreferences(ReaderMedia with { SidebarPlacement = normalized });
         if (save && SaveReaderMediaSwitches is { } saveSwitches)
             _ = SaveMediaSwitchAsync(saveSwitches(config => config.ReaderMediaSidebarPlacement = normalized, [SettingsFieldId.ReaderMediaSidebarPlacement]));
@@ -745,7 +755,7 @@ public partial class ArchivePage
     {
         if (_ended) return;
         int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
-        _mediaSidebarBottomDragHeight = null;
+        ActiveMediaSidebarDockState.ClearDrag();
         bool changed = clamped != ReaderMedia.SidebarDockHeight;
         ApplyReaderMediaPreferences(ReaderMedia with { SidebarDockHeight = clamped });
         if (save && changed && SaveReaderMediaSwitches is { } saveSwitches)
@@ -755,92 +765,26 @@ public partial class ArchivePage
     private void ConfigureMediaSidebarSplitterMode(bool atBottom)
     {
         if (_mediaSidebarSplitter is not { } splitter) return;
-        if (_mediaSidebarSplitterConfiguredBottom == atBottom && (!atBottom || splitter.ResizeMoved != null))
-            return;
-        _mediaSidebarSplitterConfiguredBottom = atBottom;
-        if (atBottom)
-        {
-            splitter.Orientation = Avalonia.Layout.Orientation.Horizontal;
-            splitter.ResizeDirection = GridResizeDirection.Rows;
-            splitter.Width = double.NaN;
-            splitter.Height = AdaptiveMediaDockRules.GripHeight;
-            splitter.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-            splitter.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-            LocalizeMediaSidebarSplitter(splitter);
-            splitter.ResizeStarted = () =>
-                _mediaSidebarBottomDragOrigin = double.IsFinite(_mediaSidebarAppliedBottomHeight) && _mediaSidebarAppliedBottomHeight > 0
-                    ? _mediaSidebarAppliedBottomHeight : ReaderMedia.SidebarDockHeight;
-            splitter.ResizeMoved = delta =>
+        AdaptiveMediaDockGrip.Configure(
+            splitter,
+            () => ActiveMediaSidebarDockState,
+            atBottom,
+            ReaderMediaSidebarRules.SplitterWidth,
+            () =>
             {
-                _mediaSidebarBottomDragHeight = _mediaSidebarBottomDragOrigin - delta;
-                LayoutMediaSidebar();
-            };
-            splitter.ResizeCompleted = () =>
-            {
-                if (_mediaSidebarBottomDragHeight is not { } raw) return;
-                _mediaSidebarBottomDragHeight = null;
                 Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
-                bool? previousBottom = _largeReader ? _largeMediaSidebarAtBottomState : _archiveMediaSidebarAtBottomState;
-                double available = MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, previousBottom);
-                int committed = AdaptiveMediaDockRules.ClampBottomHeight(AdaptiveMediaDockRules.EffectiveBottomHeight(raw, available));
-                ApplyMediaSidebarDockHeight(committed);
-            };
-            splitter.ResetRequested = () => ApplyMediaSidebarDockHeight(AdaptiveMediaDockRules.BottomHeightDefault);
-            splitter.ResizeKey = ResizeMediaSidebarBottomByKey;
-        }
-        else
-        {
-            splitter.ResizeStarted = null;
-            splitter.ResizeMoved = null;
-            splitter.ResizeCompleted = null;
-            splitter.ResetRequested = null;
-            splitter.ResizeKey = null;
-            splitter.Orientation = Avalonia.Layout.Orientation.Vertical;
-            splitter.ResizeDirection = GridResizeDirection.Columns;
-            splitter.Width = ReaderMediaSidebarRules.SplitterWidth;
-            splitter.Height = double.NaN;
-            splitter.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-            splitter.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-            LocalizeMediaSidebarSplitter(splitter);
-        }
+                return MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, ActiveMediaSidebarDockState.WasAtBottom);
+            },
+            () => ReaderMedia.SidebarDockHeight,
+            () => LayoutMediaSidebar(),
+            height => ApplyMediaSidebarDockHeight(height),
+            () => !_ended && _mediaSidebarShown && _mediaSidebarAtBottom,
+            "reader.sidebar.splitter",
+            sideToolTip: false);
     }
 
-    private void LocalizeMediaSidebarSplitter(PanelResizeGrip splitter)
-    {
-        if (_mediaSidebarSplitterConfiguredBottom)
-        {
-            splitter.SetText(Texts.T("media.sidebar.dock.resize"), Texts.T("media.sidebar.dock.resizeHint"));
-        }
-        else
-        {
-            string name = Texts.T("reader.sidebar.splitter");
-            Avalonia.Automation.AutomationProperties.SetName(splitter, name);
-            Avalonia.Automation.AutomationProperties.SetHelpText(splitter, null);
-            ToolTip.SetTip(splitter, null);
-        }
-    }
-
-    private bool ResizeMediaSidebarBottomByKey(Key key)
-    {
-        if (_ended || !_mediaSidebarShown || !_mediaSidebarAtBottom) return false;
-        Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
-        bool? previousBottom = _largeReader ? _largeMediaSidebarAtBottomState : _archiveMediaSidebarAtBottomState;
-        double available = MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, previousBottom);
-        double current = double.IsFinite(_mediaSidebarAppliedBottomHeight) && _mediaSidebarAppliedBottomHeight > 0
-            ? _mediaSidebarAppliedBottomHeight : ReaderMedia.SidebarDockHeight;
-        double target = key switch
-        {
-            Key.Enter => AdaptiveMediaDockRules.BottomHeightDefault,
-            Key.Home => AdaptiveMediaDockRules.MaximumBottomHeight(available),
-            Key.End => AdaptiveMediaDockRules.BottomHeightMinimum,
-            Key.Up => AdaptiveMediaDockRules.EffectiveBottomHeight(current + AdaptiveMediaDockRules.KeyStep, available),
-            Key.Down => AdaptiveMediaDockRules.EffectiveBottomHeight(current - AdaptiveMediaDockRules.KeyStep, available),
-            _ => -1
-        };
-        if (target < 0) return false;
-        ApplyMediaSidebarDockHeight(AdaptiveMediaDockRules.ClampBottomHeight(target));
-        return true;
-    }
+    private static void LocalizeMediaSidebarSplitter(PanelResizeGrip splitter) =>
+        AdaptiveMediaDockGrip.Localize(splitter, "reader.sidebar.splitter", sideToolTip: false);
 
     // ---- switch and commands -------------------------------------------------------------------------------------------------
 
@@ -869,8 +813,9 @@ public partial class ArchivePage
     private string? MediaSidebarHint()
     {
         ReaderMediaPreferences media = ReaderMedia;
-        bool? previousCollapse = _largeReader ? _largeMediaSidebarCollapsedByWidth : _archiveMediaSidebarCollapsedByWidth;
-        bool? previousBottom = _largeReader ? _largeMediaSidebarAtBottomState : _archiveMediaSidebarAtBottomState;
+        AdaptiveMediaDockState dockState = ActiveMediaSidebarDockState;
+        bool? previousCollapse = dockState.WasOnSide.HasValue ? !dockState.WasOnSide.Value : null;
+        bool? previousBottom = dockState.WasAtBottom;
         Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
         double width = MediaSidebarReaderWidth(host?.Bounds.Width ?? 0, previousCollapse);
         double availableHeight = MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, previousBottom);
@@ -879,10 +824,10 @@ public partial class ArchivePage
         AdaptiveMediaDockPlan dockPlan = ReaderMediaSidebarRules.ResolveDock(
             media with { Sidebar = true, SidebarAlways = true }, _largeReader, width, availableHeight,
             currentlyCollapsedByWidth: previousCollapse, currentlyAtBottom: previousBottom);
-        if (!dockPlan.IsShown && dockPlan.CollapsedByHeight)
-            return Texts.T("reader.sidebar.collapsedHeight", Math.Ceiling(AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false)));
-        if (!dockPlan.IsShown && dockPlan.CollapsedByWidth)
-            return Texts.T("reader.sidebar.collapsed", Math.Ceiling(ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true, gaps: gaps)));
+        if (!dockPlan.IsShown && AdaptiveMediaDockGrip.CollapseHint(dockPlan.CollapsedByWidth, dockPlan.CollapsedByHeight,
+                "reader.sidebar.collapsed", "reader.sidebar.collapsedHeight",
+                ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true, gaps: gaps)) is { } collapseHint)
+            return collapseHint;
         // The archive view while the sidebar shows only in the large reader: it says where it is (the switch shows it here too).
         if (!_largeReader && media.Sidebar && !on) return Texts.T("reader.sidebar.largeOnly");
         if (on) return null;

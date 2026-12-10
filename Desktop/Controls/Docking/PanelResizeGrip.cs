@@ -55,6 +55,7 @@ internal class PanelResizeGrip : GridSplitter
         }
         catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
     }
+    internal bool? AdaptiveDockBottomMode { get; set; }
     internal bool AllowShiftDrag { get; set; }
     internal bool ShiftDown { get; private set; }
     internal Action? ResizeStarted { get; set; }

@@ -40,11 +40,65 @@ internal readonly record struct AdaptiveMediaDockPlan(
 }
 
 /// <summary>
-/// Shared, pure dock-placement rule for media sidebars (Media page, Archive/Reader, and later Tagging/Booru):
+/// Shared, pure dock-placement rule for media sidebars (Media page, Archive/Reader, Tagging, Booru):
 /// docks on the side while horizontal room suffices (with hysteresis), otherwise docks at the bottom while vertical
 /// room suffices for content + grip + compact dock (with hysteresis), and hides only when neither fits or the user
 /// explicitly closed the sidebar.
 /// </summary>
+internal enum AdaptiveMediaDockKeyStep { Default, Maximum, Minimum, Grow, Shrink }
+
+internal sealed class AdaptiveMediaDockState
+{
+    internal bool? WasOnSide { get; set; }
+    internal bool? WasAtBottom { get; set; }
+    internal double? DragBottomHeight { get; set; }
+    internal double DragOrigin { get; set; }
+    internal double AppliedBottomHeight { get; set; } = double.NaN;
+
+    internal AdaptiveMediaDockPlan Resolve(
+        bool panelEnabled,
+        MediaSidebarPlacement placement,
+        double hostWidth,
+        double nominalSideWidth,
+        double hardMinimumSideWidth,
+        double availableHeight,
+        int savedBottomHeight,
+        bool recordHistory = true,
+        double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight)
+    {
+        AdaptiveMediaDockPlan plan = AdaptiveMediaDockRules.Resolve(
+            panelEnabled,
+            placement,
+            hostWidth,
+            nominalSideWidth,
+            hardMinimumSideWidth,
+            availableHeight,
+            DragBottomHeight ?? savedBottomHeight,
+            WasOnSide,
+            WasAtBottom,
+            contentMinimumHeight);
+        if (recordHistory && panelEnabled)
+        {
+            if (double.IsFinite(hostWidth) && hostWidth > 0)
+                WasOnSide = plan.IsSide;
+            if (double.IsFinite(availableHeight) && availableHeight > 0)
+                WasAtBottom = plan.IsBottom ? true : plan.CollapsedByHeight ? false : null;
+        }
+        return plan;
+    }
+
+    internal void ClearDrag() => DragBottomHeight = null;
+
+    internal void ResetAppliedBottom()
+    {
+        DragBottomHeight = null;
+        AppliedBottomHeight = double.NaN;
+    }
+
+    internal double CurrentBottomHeight(int fallback) =>
+        double.IsFinite(AppliedBottomHeight) && AppliedBottomHeight > 0 ? AppliedBottomHeight : fallback;
+}
+
 internal static class AdaptiveMediaDockRules
 {
     internal const double WidthHysteresis = 32;
@@ -122,6 +176,24 @@ internal static class AdaptiveMediaDockRules
 
     internal static double EffectiveBottomHeight(double desiredHeight, double availableHeight, double contentMinimumHeight = ContentMinimumHeight) =>
         Math.Clamp(ClampBottomHeight(desiredHeight), BottomHeightMinimum, MaximumBottomHeight(availableHeight, contentMinimumHeight));
+
+    internal static int StepBottomHeight(
+        AdaptiveMediaDockKeyStep step,
+        double currentHeight,
+        double availableHeight,
+        double contentMinimumHeight = ContentMinimumHeight)
+    {
+        double target = step switch
+        {
+            AdaptiveMediaDockKeyStep.Default => BottomHeightDefault,
+            AdaptiveMediaDockKeyStep.Maximum => MaximumBottomHeight(availableHeight, contentMinimumHeight),
+            AdaptiveMediaDockKeyStep.Minimum => BottomHeightMinimum,
+            AdaptiveMediaDockKeyStep.Grow => EffectiveBottomHeight(currentHeight + KeyStep, availableHeight, contentMinimumHeight),
+            AdaptiveMediaDockKeyStep.Shrink => EffectiveBottomHeight(currentHeight - KeyStep, availableHeight, contentMinimumHeight),
+            _ => BottomHeightDefault
+        };
+        return ClampBottomHeight(target);
+    }
 
     /// <summary>
     /// Available height below an optional header row. Before the first measure pass, a visible header reserves at least one input row.

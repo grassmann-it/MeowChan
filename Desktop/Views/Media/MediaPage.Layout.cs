@@ -61,15 +61,12 @@ public sealed partial class MediaPage
     private Border? _bodySurface;
     private Control? _chipRow;
     private bool _layoutInstalled, _statusAttention;
-    private double _appliedTagListWidth, _appliedPanelWidth, _appliedPanelBottomHeight, _panelEdge = SidebarMargin;
+    private double _appliedTagListWidth, _appliedPanelWidth, _panelEdge = SidebarMargin;
     private bool _panelHasItems = true;
-    private bool _panelHandleConfiguredBottom;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
-    private double? _panelBottomDragHeight;
-    private double _panelBottomDragOrigin;
+    private readonly AdaptiveMediaDockState _panelDockState = new();
     private bool _panelAtBottom, _panelCollapsedByHeight;
-    private bool? _panelWasOnSide, _panelWasAtBottom;
 
     /// <summary>Saves the layout of the profile (the tag list switch and the rest); null: nothing is saved.</summary>
     internal Func<MediaPageLayout, Task>? SaveLayoutAsync { get; set; }
@@ -180,15 +177,11 @@ public sealed partial class MediaPage
     }
 
     // The Layout menu's panel row reports the width or height needed to show the panel when collapsed by space.
-    private string? PanelHint()
-    {
-        if (_plan is not { } plan) return null;
-        if (_panelCollapsedByHeight)
-            return Texts.T("media.layout.panel.collapsedHeight", Math.Ceiling(AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false)));
-        if (_panelCollapsed)
-            return Texts.T("media.layout.panel.collapsed", MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar));
-        return null;
-    }
+    private string? PanelHint() => _plan is { } plan
+        ? AdaptiveMediaDockGrip.CollapseHint(_panelCollapsed, _panelCollapsedByHeight,
+            "media.layout.panel.collapsed", "media.layout.panel.collapsedHeight",
+            MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar))
+        : null;
 
     // The page host: tag list, handle and content column. The content column owns header and grid rows;
     // the media sidebar and its handle span both rows on the side, or dock below the grid row when narrow.
@@ -324,30 +317,24 @@ public sealed partial class MediaPage
         using var phase = PerformanceDiagnostics.Measure("media.page.layoutBody");
         LayoutTokens density = DesignTokenRuntime.Current(ActualThemeVariant).Layout;
         double bodyWidth = row.Bounds.Width;
-        double hostHeight = content.Bounds.Height > 0 ? content.Bounds.Height : row.Bounds.Height;
-        double availableVertical = AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, _pageHeader.Bounds.Height, headerVisible: true);
+        double availableVertical = MediaPanelAvailableVertical(plan.Toolbar);
         double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, plan.Toolbar);
         double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar);
-        double desiredBottomHeight = _panelBottomDragHeight ?? _panelDockHeight;
-        AdaptiveMediaDockPlan dockPlan = AdaptiveMediaDockRules.Resolve(
+        AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
             panelEnabled: _layout.Panel,
             placement: _panelPlacement,
             hostWidth: bodyWidth,
             nominalSideWidth: nominalSideWidth,
             hardMinimumSideWidth: hardMinSideWidth,
             availableHeight: availableVertical,
-            desiredBottomHeight: desiredBottomHeight,
-            currentlyOnSide: _panelWasOnSide,
-            currentlyAtBottom: _panelWasAtBottom);
-        if (double.IsFinite(bodyWidth) && bodyWidth > 0 && _layout.Panel)
-            _panelWasOnSide = dockPlan.IsSide;
-        if (double.IsFinite(availableVertical) && availableVertical > 0 && _layout.Panel)
-            _panelWasAtBottom = dockPlan.IsBottom ? true : dockPlan.CollapsedByHeight ? false : null;
+            savedBottomHeight: _panelDockHeight);
 
         _panelHasItems = _tiles.Count > 0;
         bool panelShown = dockPlan.IsShown && _panelHasItems;
         bool panelOnSide = dockPlan.IsSide && panelShown;
         bool panelAtBottom = dockPlan.IsBottom && panelShown;
+        (int Index, double Offset)? gridAnchor = panelShown && _panelShown && panelAtBottom != _panelAtBottom
+            ? TilePanel()?.CaptureAnchor() : null;
         MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar);
 
         bool right = plan.TagListSide == MediaTagListSide.Right, shown = MediaPanelColumns.TagListShown(_layout, bodyWidth, panelColumns, plan.Toolbar);
@@ -384,7 +371,7 @@ public sealed partial class MediaPage
         if (panelAtBottom)
         {
             while (contentRows.Count < 4) contentRows.Add(new RowDefinition(new GridLength(0)));
-            _appliedPanelBottomHeight = dockPlan.BottomHeight;
+            _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
             contentRows[1].MinHeight = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
                 Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
             contentRows[2].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
@@ -392,8 +379,7 @@ public sealed partial class MediaPage
         }
         else if (contentRows.Count > 2)
         {
-            _panelBottomDragHeight = null;
-            _appliedPanelBottomHeight = 0;
+            _panelDockState.ResetAppliedBottom();
             contentRows[1].MinHeight = 0;
             while (contentRows.Count > 2) contentRows.RemoveAt(contentRows.Count - 1);
         }
@@ -494,6 +480,11 @@ public sealed partial class MediaPage
         }
         AlignToolbarToGrid();
         ReapplyToolbarLabels(force: false);
+        if (gridAnchor is { } kept)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_lifetime.IsCancellationRequested) TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
+            }, DispatcherPriority.Loaded);
         if (focusLost || tagFocusLost) FocusGrid();
     }
 
@@ -516,7 +507,7 @@ public sealed partial class MediaPage
     // The same for the media panel's handle.
     private void CommitPanelWidth()
     {
-        if (!_panelShown || _contentGrid is not { } content || _plan is not { } plan || _lifetime.IsCancellationRequested) return;
+        if (!_panelShown || _panelAtBottom || _contentGrid is not { } content || _plan is not { } plan || _lifetime.IsCancellationRequested) return;
         double actual = content.ColumnDefinitions[plan.PanelSide == MediaPanelSide.Right ? 2 : 0].ActualWidth - _panelEdge;
         if (!double.IsFinite(actual) || actual <= 0) return;
         int width = Math.Clamp((int)Math.Round(actual), MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum);

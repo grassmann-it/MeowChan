@@ -42,7 +42,7 @@ internal sealed partial class ReaderMediaSidebar
         if (_details.IsEffectivelyVisible && _metadataSlot.Bounds.Height > 0)
         {
             _header.KeepLayout();
-            if (double.IsNaN(_metadataSlot.Height)) _metadataSlot.Height = _metadataSlot.Bounds.Height;
+            if (!_horizontalContentApplied && double.IsNaN(_metadataSlot.Height)) _metadataSlot.Height = _metadataSlot.Bounds.Height;
         }
     }
 

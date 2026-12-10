@@ -482,19 +482,14 @@ public sealed partial class MediaPage
         if (_panelShown) RefreshPanel();
     }
 
-    private void LocalizePanelHandle()
+    private void LocalizePanelHandle() =>
+        AdaptiveMediaDockGrip.Localize(_panelHandle, "media.panel.resize");
+
+    private double MediaPanelAvailableVertical(bool? toolbarShown = null)
     {
-        if (_panelAtBottom)
-        {
-            _panelHandle.SetText(Texts.T("media.sidebar.dock.resize"), Texts.T("media.sidebar.dock.resizeHint"));
-        }
-        else
-        {
-            string resize = Texts.T("media.panel.resize");
-            Avalonia.Automation.AutomationProperties.SetName(_panelHandle, resize);
-            Avalonia.Automation.AutomationProperties.SetHelpText(_panelHandle, null);
-            ToolTip.SetTip(_panelHandle, resize);
-        }
+        double hostHeight = _contentGrid?.Bounds.Height > 0 ? _contentGrid.Bounds.Height : _bodyRow?.Bounds.Height ?? 0;
+        bool headerVisible = _pageHeader.IsVisible && (toolbarShown ?? _plan?.Toolbar ?? true);
+        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, _pageHeader.Bounds.Height, headerVisible);
     }
 
     internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
@@ -511,7 +506,7 @@ public sealed partial class MediaPage
         MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
         if (normalized == _panelPlacement) return;
         _panelPlacement = normalized;
-        _panelBottomDragHeight = null;
+        _panelDockState.ClearDrag();
         if (_plan is { } plan) LayoutBody(plan);
         if (save) SavePanelDock();
     }
@@ -520,7 +515,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested) return;
         int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
-        _panelBottomDragHeight = null;
+        _panelDockState.ClearDrag();
         bool changed = clamped != _panelDockHeight;
         _panelDockHeight = clamped;
         if (_plan is { } plan) LayoutBody(plan);
@@ -533,77 +528,18 @@ public sealed partial class MediaPage
         _ = SaveQuietlyAsync(saveDock(_panelPlacement, _panelDockHeight));
     }
 
-    private void ConfigurePanelHandleMode(bool atBottom)
-    {
-        if (_panelHandleConfiguredBottom == atBottom && _panelHandle.Name == "MediaPanelHandle"
-            && (!atBottom || _panelHandle.ResizeMoved != null))
-        {
-            return;
-        }
-        _panelHandleConfiguredBottom = atBottom;
-        if (atBottom)
-        {
-            _panelHandle.Orientation = Avalonia.Layout.Orientation.Horizontal;
-            _panelHandle.ResizeDirection = GridResizeDirection.Rows;
-            _panelHandle.Width = double.NaN;
-            _panelHandle.Height = AdaptiveMediaDockRules.GripHeight;
-            _panelHandle.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-            _panelHandle.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-            _panelHandle.ResizeStarted = () =>
-                _panelBottomDragOrigin = _appliedPanelBottomHeight > 0 ? _appliedPanelBottomHeight : _panelDockHeight;
-            _panelHandle.ResizeMoved = delta =>
-            {
-                _panelBottomDragHeight = _panelBottomDragOrigin - delta;
-                if (_plan is { } plan) LayoutBody(plan);
-            };
-            _panelHandle.ResizeCompleted = () =>
-            {
-                if (_panelBottomDragHeight is not { } raw) return;
-                _panelBottomDragHeight = null;
-                double hostHeight = _contentGrid?.Bounds.Height > 0 ? _contentGrid.Bounds.Height : _bodyRow?.Bounds.Height ?? 0;
-                double available = AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, _pageHeader.Bounds.Height, headerVisible: true);
-                int committed = AdaptiveMediaDockRules.ClampBottomHeight(AdaptiveMediaDockRules.EffectiveBottomHeight(raw, available));
-                ApplyPanelDockHeight(committed);
-            };
-            _panelHandle.ResetRequested = () => ApplyPanelDockHeight(AdaptiveMediaDockRules.BottomHeightDefault);
-            _panelHandle.ResizeKey = ResizePanelBottomByKey;
-        }
-        else
-        {
-            _panelHandle.ResizeStarted = null;
-            _panelHandle.ResizeMoved = null;
-            _panelHandle.ResizeCompleted = null;
-            _panelHandle.ResetRequested = null;
-            _panelHandle.ResizeKey = null;
-            _panelHandle.Orientation = Avalonia.Layout.Orientation.Vertical;
-            _panelHandle.ResizeDirection = GridResizeDirection.Columns;
-            _panelHandle.Width = HandleWidth;
-            _panelHandle.Height = double.NaN;
-            _panelHandle.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-            _panelHandle.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-        }
-        LocalizePanelHandle();
-    }
-
-    private bool ResizePanelBottomByKey(Key key)
-    {
-        if (!_panelShown || !_panelAtBottom) return false;
-        double hostHeight = _contentGrid?.Bounds.Height > 0 ? _contentGrid.Bounds.Height : _bodyRow?.Bounds.Height ?? 0;
-        double available = AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, _pageHeader.Bounds.Height, headerVisible: true);
-        double current = _appliedPanelBottomHeight > 0 ? _appliedPanelBottomHeight : _panelDockHeight;
-        double target = key switch
-        {
-            Key.Enter => AdaptiveMediaDockRules.BottomHeightDefault,
-            Key.Home => AdaptiveMediaDockRules.MaximumBottomHeight(available),
-            Key.End => AdaptiveMediaDockRules.BottomHeightMinimum,
-            Key.Up => AdaptiveMediaDockRules.EffectiveBottomHeight(current + AdaptiveMediaDockRules.KeyStep, available),
-            Key.Down => AdaptiveMediaDockRules.EffectiveBottomHeight(current - AdaptiveMediaDockRules.KeyStep, available),
-            _ => -1
-        };
-        if (target < 0) return false;
-        ApplyPanelDockHeight(AdaptiveMediaDockRules.ClampBottomHeight(target));
-        return true;
-    }
+    private void ConfigurePanelHandleMode(bool atBottom) =>
+        AdaptiveMediaDockGrip.Configure(
+            _panelHandle,
+            () => _panelDockState,
+            atBottom,
+            HandleWidth,
+            () => MediaPanelAvailableVertical(),
+            () => _panelDockHeight,
+            () => { if (_plan is { } plan) LayoutBody(plan); },
+            height => ApplyPanelDockHeight(height),
+            () => _panelShown && _panelAtBottom,
+            "media.panel.resize");
 
     // ---- following the selection ----------------------------------------------------------------------------------------------------
 

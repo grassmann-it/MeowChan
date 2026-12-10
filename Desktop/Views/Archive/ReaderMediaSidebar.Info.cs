@@ -610,7 +610,23 @@ internal sealed partial class ReaderMediaSidebar
         Panel head = overlay ? _overlayLayer : _dockedHead;
         bool dockFoot = DockFoot;
         Panel foot = dockFoot ? _layout : _overlayLayer;
-        if (_headBar.Parent != head)
+        bool moveHead = _headBar.Parent != head;
+        bool moveDetails = _details.Parent != foot;
+        Control? focused = null;
+        NavigationMethod focusMethod = NavigationMethod.Unspecified;
+        Vector? metadataOffset = null;
+        if (moveHead || moveDetails)
+        {
+            if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control active
+                && ((moveHead && (InBar(_headBar, active) || InBar(_closeFace, active)))
+                    || (moveDetails && InBar(_details, active))))
+            {
+                focused = active;
+                focusMethod = WorkspaceFocusInput.ForTransfer(active);
+            }
+            if (moveDetails) metadataOffset = _metadataSlot.Offset;
+        }
+        if (moveHead)
         {
             (_headBar.Parent as Panel)?.Children.Remove(_headBar);
             (_closeFace.Parent as Panel)?.Children.Remove(_closeFace);
@@ -620,7 +636,7 @@ internal sealed partial class ReaderMediaSidebar
             _headBar[!BackgroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
             _card.Margin = overlay ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
         }
-        if (_details.Parent != foot)
+        if (moveDetails)
         {
             (_details.Parent as Panel)?.Children.Remove(_details);
             Grid.SetRow(_details, !dockFoot ? 0 : _horizontalContentApplied ? 1 : 2);
@@ -636,6 +652,18 @@ internal sealed partial class ReaderMediaSidebar
                 dockFoot && _horizontalContentApplied ? "Workspace.Radius.Control" : "Workspace.Radius.ControlBottom");
         }
         ApplyContentColumns();
+        if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
+        if (focused != null)
+        {
+            Control target = focused;
+            NavigationMethod method = focusMethod;
+            if (!target.IsEffectivelyVisible || !target.IsEffectivelyEnabled || !target.Focus(method))
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (target.IsAttachedToVisualTree() && target.IsEffectivelyVisible && target.IsEffectivelyEnabled)
+                        target.Focus(method);
+                }, DispatcherPriority.Loaded);
+        }
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
         _headBar.Padding = new Thickness(inset, WorkspaceMetrics.Space4);
         _closeFace.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
