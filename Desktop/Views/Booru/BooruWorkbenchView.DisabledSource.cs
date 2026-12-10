@@ -53,7 +53,9 @@ internal sealed partial class BooruWorkbenchView
         set
         {
             _enableDisabledSource = value;
-            RenderDisabledSourcePanel(_model.Search.View);
+            BooruSearchView current = _model.Search.View;
+            RenderDisabledSourcePanel(current);
+            if (_newTabState.IsVisible) UpdateNewTabSourceStates(current);
         }
     }
 

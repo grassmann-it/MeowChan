@@ -176,11 +176,26 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string PausedNoticeName = "BooruPausedNotice";
     private readonly StackPanel _noticeBand = new() { Name = NoticeBandName, Spacing = 4, IsVisible = false };
     internal const string StateHostName = "BooruStateHost";
+    private readonly ScrollViewer _stateScroll = new()
+    {
+        Name = "BooruStateScroll",
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        IsVisible = false
+    };
     private readonly StackPanel _stateHost = new()
     {
         Name = StateHostName, Spacing = 8, MaxWidth = 560, Margin = new Thickness(24),
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
+
+    private void UpdateStateScroll()
+    {
+        bool shown = false;
+        foreach (Control child in _stateHost.Children) shown |= child.IsVisible;
+        _stateScroll.IsVisible = shown;
+        _stateHost.MaxWidth = _newTabState.IsVisible ? 920 : 560;
+    }
     private readonly Border _pausedHost = new() { IsVisible = false };
     private readonly TextBlock _pausedText = new() { TextWrapping = TextWrapping.Wrap };
     private object? _toastedNotice;
@@ -562,17 +577,22 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetAutomationId(_pausedText, PausedNoticeName);
         AutomationProperties.SetLiveSetting(_pausedText, AutomationLiveSetting.Polite);
         _noticeBand.Children.AddRange([_inputIssue, _noticeHost, _pausedHost, BuildBulkStatus(), _previewPrivacyHint]);
-        // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area as one
-        // sentence with one action (booru-design-final 3.5); toolbar row 2 keeps its slots meanwhile.
+        // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area;
+        // toolbar row 2 keeps its slots meanwhile. Wrapping in a vertical ScrollViewer preserves centering when content fits
+        // and prevents clipping when many sources are listed in a short or narrow window.
         _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, BuildNewTabState()]);
         AutomationProperties.SetAutomationId(_stateHost, _stateHost.Name);
+        foreach (Control stateChild in _stateHost.Children)
+            stateChild.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateStateScroll(); };
+        _stateScroll.Content = _stateHost;
+        UpdateStateScroll();
         foreach (Control line in _noticeBand.Children)
             line.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateNoticeBand(); };
         AutomationProperties.SetAutomationId(_noticeBand, _noticeBand.Name);
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
-        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults(), _stateHost } };
+        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults(), _stateScroll } };
         Grid.SetRow(_noticeBand, 1);
         hits.Children.Add(_noticeBand);
         UpdateNoticeBand();

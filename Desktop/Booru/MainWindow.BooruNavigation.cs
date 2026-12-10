@@ -154,6 +154,8 @@ public partial class MainWindow
         page.View.EditContent = () => RequestBooruContentChoice();
         page.View.EnableDisabledSource = EnableDisabledBooruSourceFromWorkbenchAsync;
         DesktopSessionHost session = _session;
+        page.View.ResolveSourceMaturity = (pluginId, source) =>
+            ReferenceEquals(_session, session) ? session.Plugins?.GetBooruSourceMaturity(pluginId, source) : null;
         page.View.SwitchContentProfile = (id, revision) =>
             ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru
                 && CanOpenBooru && _profileDialog is null && !_booruContentDialogOpen
