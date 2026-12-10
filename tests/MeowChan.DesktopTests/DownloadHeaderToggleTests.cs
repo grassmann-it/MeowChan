@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Boards.FourChan;
@@ -178,9 +179,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Press(fixture, window, new KeyGesture(Key.Tab));
         Assert.True(status.IsKeyboardFocusWithin);
         Press(fixture, window, new KeyGesture(Key.Tab));
-        Assert.True(fixture.Find<Button>("AddUrlButton").IsKeyboardFocusWithin);
+        Assert.True(menuButton.IsFocused);
         Press(fixture, window, new KeyGesture(Key.Tab));
-        Assert.True(fixture.Find<Button>("DownloadsIntakeMenuButton").IsKeyboardFocusWithin);
+        Assert.True(fixture.Find<Button>("AddUrlButton").IsFocused);
 
         window.WindowState = WindowState.FullScreen;
         fixture.Layout();
@@ -251,6 +252,10 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         });
         Assert.InRange(add.Bounds.Width, 31, 33);
         Assert.InRange(menu.Bounds.Width, 31, 33);
+        Rect menuBounds = BoundsIn(menu, url);
+        Assert.True(new Rect(url.Bounds.Size).Contains(menuBounds));
+        Assert.True(BoundsIn(status, url).Right <= menuBounds.Left);
+        Assert.True(UrlViewport(url).Right <= BoundsIn(status, url).Left);
         Assert.Null(window.FindControl<CheckBox>("SubmitUrlsOnPasteCheckBox"));
         var intakeMenu = Assert.IsType<MenuFlyout>(menu.Flyout);
         intakeMenu.ShowAt(menu);
@@ -283,24 +288,51 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [InlineData(800, "en")]
     [InlineData(1280, "de")]
     [InlineData(1920, "fr")]
+    [InlineData(640, "de")]
+    [InlineData(640, "ru")]
+    [InlineData(640, "ko")]
     public void DownloadsStartWithOneIntakeRowAndKeepTheCountInTheTab(double width, string language) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         BooruReviewTestPlatform.Resize(fixture.Window, width);
-        fixture.Layout();
+        fixture.Window.SessionHost.Config.SubmitUrlsOnPaste = true;
+        fixture.CallWindow("RefreshSubmitOnPaste");
         Grid body = fixture.Find<Grid>("WorkspaceBody");
         Grid intake = fixture.Find<Grid>("DownloadsIntake");
         TextBox input = fixture.Find<TextBox>("UrlInput");
+        Button add = fixture.Find<Button>("AddUrlButton");
         TextBlock heading = fixture.Find<TextBlock>("DownloadsAccessibleHeading");
         Button more = fixture.Find<Button>("DownloadsIntakeMenuButton");
         string pageName = Texts.T("nav.downloads");
+
+        foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            fixture.Window.RequestedThemeVariant = variant;
+            fixture.Layout();
+            Assert.Equal(variant, more.ActualThemeVariant);
+            Assert.InRange(fixture.Window.Bounds.Width, width - 1, width + 1);
+            Rect menuBounds = BoundsIn(more, input);
+            Assert.True(new Rect(input.Bounds.Size).Contains(menuBounds));
+            Assert.InRange(input.Bounds.Width - menuBounds.Right, 1, 8);
+            Assert.InRange(Math.Abs(CenterY(more, fixture.Window) - CenterY(input, fixture.Window)), 0, 1);
+            Assert.True(input.Bounds.Right <= add.Bounds.Left);
+            Assert.InRange(Math.Abs(add.Bounds.Right - intake.Bounds.Width), 0, 1);
+            Assert.InRange(Math.Abs(BoundsIn(add, body).Right - BoundsIn(fixture.Find<Border>("DownloadsPanel"), body).Right), 0, 1);
+
+            var placeholder = Assert.Single(input.GetVisualDescendants().OfType<TextBlock>(),
+                control => control.Name == "PART_Placeholder");
+            Assert.True(placeholder.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("downloads.pasteSubmits.placeholder"), placeholder.Text);
+            Rect viewport = UrlViewport(input);
+            Assert.True(viewport.Right <= menuBounds.Left);
+            Assert.True(BoundsIn(placeholder, input).Left + placeholder.TextLayout.Width <= viewport.Right);
+            Assert.True(placeholder.TextLayout.Height <= viewport.Height);
+        }
 
         Assert.Null(fixture.Window.FindControl<Control>("DownloadsPageHeader"));
         Assert.InRange(intake.TranslatePoint(default, body)!.Value.Y, 0, 1);
         Assert.Equal(input.Bounds.Height, intake.Bounds.Height, precision: 0);
         Assert.Same(more, Assert.Single(intake.Children.OfType<Button>(), button => button.Flyout is MenuFlyout));
-        Assert.Equal(intake.Bounds.Width, more.Bounds.Right, precision: 0);
-        Assert.InRange(Math.Abs(CenterY(more, fixture.Window) - CenterY(input, fixture.Window)), 0, 1);
         Assert.Equal(Texts.T("downloads.threadsCount", 1), fixture.Find<TabItem>("ThreadsTab").Header);
         Assert.Equal(Texts.T("workview.pageActions", pageName), AutomationProperties.GetName(more));
         Assert.Equal(AutomationProperties.GetName(more), ToolTip.GetTip(more));
@@ -335,6 +367,19 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Press(fixture, TopLevel.GetTopLevel(recheck)!, new KeyGesture(Key.Escape));
         Assert.False(menu.IsOpen);
         Assert.True(intake.IsKeyboardFocusWithin);
+
+        TextBox input = fixture.Find<TextBox>("UrlInput");
+        Button add = fixture.Find<Button>("AddUrlButton");
+        Assert.True(input.Focus(NavigationMethod.Tab));
+        Press(fixture, fixture.Window, new KeyGesture(Key.Tab));
+        Assert.True(intake.IsFocused);
+        Press(fixture, fixture.Window, new KeyGesture(Key.Tab));
+        Assert.True(add.IsFocused);
+        Press(fixture, fixture.Window, new KeyGesture(Key.Tab, KeyModifiers.Shift));
+        Assert.True(intake.IsFocused);
+        Press(fixture, fixture.Window, new KeyGesture(Key.Enter));
+        PopupContentAssertions.Opened<MenuFlyoutPresenter>(fixture.Window, intake);
+        menu.Hide();
 
         return Task.CompletedTask;
     });
@@ -551,6 +596,12 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
 
     private static double CenterY(Control control, Visual relativeTo) =>
         control.TranslatePoint(new Point(0, control.Bounds.Height / 2), relativeTo)!.Value.Y;
+
+    private static Rect BoundsIn(Control control, Visual relativeTo) =>
+        new(control.TranslatePoint(default, relativeTo)!.Value, control.Bounds.Size);
+
+    private static Rect UrlViewport(TextBox input) => BoundsIn(
+        Assert.Single(input.GetVisualDescendants().OfType<ScrollViewer>(), viewer => viewer.Name == "PART_ScrollViewer"), input);
 
     [Fact]
     public void DownloadsSearchLeavesItsTextAndFocusWithAnActiveComposition() => RunWithGrid(fixture =>

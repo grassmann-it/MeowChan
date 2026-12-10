@@ -292,26 +292,32 @@
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
                     <TextBlock x:Name="StartupPreviewTitle" Classes="workspace-meta" TextWrapping="Wrap" />
                 </Border>
-                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                     <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" AcceptsReturn="True" TextWrapping="NoWrap"
                              Height="{DynamicResource Workspace.Size.Input}" VerticalContentAlignment="Center">
                         <TextBox.InnerRightContent>
-                            <Button x:Name="AdmissionStatusButton" AutomationProperties.AutomationId="AdmissionStatusButton"
-                                    wv:WorkViewElement.Id="downloads.results.repair" Classes="subtle intake-status"
-                                    IsVisible="False" VerticalAlignment="Center" Click="OnAdmissionStatusClick">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Layout.Space.IconText.Compact}">
-                                    <ContentControl x:Name="AdmissionStatusIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
-                                    <TextBlock x:Name="AdmissionStatusText" Grid.Column="1" Classes="workspace-meta"
-                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <controls:IconGlyph x:Name="AdmissionStatusChevron" Grid.Column="2" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}" />
-                                </Grid>
-                            </Button>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="AdmissionStatusButton" AutomationProperties.AutomationId="AdmissionStatusButton"
+                                        wv:WorkViewElement.Id="downloads.results.repair" Classes="subtle intake-status"
+                                        IsVisible="False" VerticalAlignment="Center" Click="OnAdmissionStatusClick">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Layout.Space.IconText.Compact}">
+                                        <ContentControl x:Name="AdmissionStatusIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                        <TextBlock x:Name="AdmissionStatusText" Grid.Column="1" Classes="workspace-meta"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <controls:IconGlyph x:Name="AdmissionStatusChevron" Grid.Column="2" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}" />
+                                    </Grid>
+                                </Button>
+                                <!-- Reserve space while keeping the menu's keyboard events outside the text editor. -->
+                                <Border Width="{Binding #DownloadsIntakeMenuButton.Width}" Margin="{Binding #DownloadsIntakeMenuButton.Margin}"
+                                        IsHitTestVisible="False" />
+                            </StackPanel>
                         </TextBox.InnerRightContent>
                     </TextBox>
+                    <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
+                            Classes="bar-flat icon-square" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Height="{StaticResource Workspace.Size.ControlCompact}" MinHeight="0" Margin="0,0,4,0" />
                     <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1"
                             Classes="primary tip-above" Height="{DynamicResource Workspace.Size.Input}" Click="OnAddUrl" />
-                    <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
-                            Grid.Column="2" Classes="bar-flat icon-square" VerticalAlignment="Center" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
                 <Border x:Name="DownloadsDisabledSourceBar" AutomationProperties.AutomationId="DownloadsDisabledSourceBar"
