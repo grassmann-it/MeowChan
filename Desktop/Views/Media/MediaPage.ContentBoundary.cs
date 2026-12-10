@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Automation;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -22,10 +24,55 @@ namespace MeowChan
         private long _stampBoundaryVersion;
         private LocalBooruPreviewPolicy? _booruPreviewPolicy;
         private LocalBooruPreviewPolicy? _preparedBooruPreviewPolicy;
+        private LocalPreviewPolicy? _localPreviewPolicy;
+        private IDisposable? _localPreviewAttachment;
+        private bool _localPreviewConfigured;
 
         internal Func<BooruContentProfileSnapshot>? ReadContentProfile { get; set; }
         internal Func<BooruContentProfileSnapshot>? ReadPublishedContentProfile { get; set; }
         internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? TileThumbnailDecoder { get; set; }
+
+        private bool HasLocalPreviewSessionItem => _localPreviewPolicy?.Scope.IsConfigured(LocalPreviewArea.Media) == true;
+
+        private MenuItem? CreateLocalPreviewSessionItem()
+        {
+            if (_localPreviewPolicy?.CreateSessionMenuItem() is not { } item) return null;
+            AutomationProperties.SetAutomationId(item, "mediaPrivacy.session");
+            return item;
+        }
+
+        internal void AttachLocalPreviewPrivacy(LocalPreviewScope? scope)
+        {
+            if (scope is null || _localPreviewAttachment is not null || _lifetime.IsCancellationRequested) return;
+            _localPreviewPolicy = scope.For(LocalPreviewArea.Media);
+            _localPreviewAttachment = _localPreviewPolicy.AttachTo(this);
+            scope.Changed += RefreshLocalPreviewPrivacy;
+            RefreshLocalPreviewPrivacy();
+        }
+
+        private void DetachLocalPreviewPrivacy()
+        {
+            if (_localPreviewPolicy is not { } policy) return;
+            policy.Scope.Changed -= RefreshLocalPreviewPrivacy;
+            _localPreviewPolicy = null;
+            _localPreviewAttachment?.Dispose();
+            _localPreviewAttachment = null;
+            _localPreviewConfigured = false;
+        }
+
+        private void RefreshLocalPreviewPrivacy()
+        {
+            if (_lifetime.IsCancellationRequested) return;
+            bool configured = HasLocalPreviewSessionItem;
+            if (!configured && !_localPreviewConfigured) return;
+            _localPreviewConfigured = configured;
+            _tileHoverPreview.Clear();
+            if (_more.Flyout?.IsOpen == true) _more.Flyout.Hide();
+            RefreshWorkView();
+            foreach (Control container in _grid.GetRealizedContainers())
+                if (container is ContentControl { Presenter.Child: MediaLibraryTileView tile })
+                    tile.RefreshLocalPreviewPrivacy();
+        }
 
         private BooruPreviewTreatment BooruPreviewTreatmentForTile(MediaLibraryTile tile) =>
             // A prepared policy reads preview privacy live and rejects changed profile revisions or catalog ratings itself.

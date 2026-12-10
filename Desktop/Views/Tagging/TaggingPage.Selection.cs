@@ -134,7 +134,7 @@ public sealed partial class TaggingPage
 
     private static string SelectionMenuName(int count) => count > 0
         ? Texts.T("tagging.page.selection.name") + " · " + MediaLibraryCatalog.SelectionCount(count)
-        : Texts.T("tagging.page.selection.name");
+        : Texts.T("workview.pageActions", Texts.T("tagging.page.title"));
 
     private ContextMenuBuilder? ComposeSelectionMenu(bool forHeader = false)
     {
@@ -210,13 +210,19 @@ public sealed partial class TaggingPage
     {
         ContextMenuBuilder? selection = ComposeSelectionMenu(forHeader: true);
         Button[] queue = _actions.Children.OfType<Button>().Where(IsQueueOverflowed).ToArray();
-        if (queue.Length == 0) return selection;
+        bool privacy = HasLocalPreviewSessionItem;
+        if (queue.Length == 0 && !privacy) return selection;
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(_selMore) ?? Texts.T("workview.more"));
+        if (privacy)
+        {
+            AddLocalPreviewSessionItem(menu);
+            if (selection != null || queue.Length > 0) menu.Section();
+        }
         if (selection != null)
         {
-            menu.GroupHeading("tagging.menu.selection-heading", Texts.T("tagging.page.selection.name"));
+            if (queue.Length > 0) menu.GroupHeading("tagging.menu.selection-heading", Texts.T("tagging.page.selection.name"));
             menu.Include(selection.ToModel());
-            menu.Section().GroupHeading("tagging.menu.queue-heading", Texts.T("queue.title"));
+            if (queue.Length > 0) menu.Section().GroupHeading("tagging.menu.queue-heading", Texts.T("queue.title"));
         }
         foreach (Button button in queue)
         {
@@ -326,7 +332,7 @@ public sealed partial class TaggingPage
 
         _selectionStampOffered = allowed && CanShowPinnedSelectionStamp(context) && IsSelectionStampPinned;
         if (_selectionStampOffered) UpdateSelectionStampAction(context);
-        _selectionMenuAllowed = allowed;
+        _selectionMenuAllowed = allowed || HasLocalPreviewSessionItem;
 
         // One primary goal per state: walkthrough leads without selection, tagging leads when rows are selected.
         _start.Classes.Set("primary", _emptyKind == TaggingEmptyKind.None && !hasSelection);

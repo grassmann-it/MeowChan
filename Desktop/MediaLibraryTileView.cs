@@ -157,6 +157,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     private Func<Bitmap?>? _readHoverThumbnail;
     internal TileHoverPreview? HoverPreview { get; set; }
+    private LocalPreviewPresentation? _localThumbnail;
+    private MediaLibraryTileRow? _localThumbnailRow;
+    private Control? _previousPictureHost;
 
     /// <summary>Set by the page: loads a verified thumbnail (image, or the local video poster) for a tile, or null when none can be shown.</summary>
     internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? ThumbnailLoader { get; set; }
@@ -492,14 +495,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     private void OnPicturePointerMoved(object? sender, PointerEventArgs e)
     {
-        if (_bitmap != null && _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Show
+        if (_bitmap != null && _localThumbnail is null && _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Show
             && HoverPreview is { Enabled: true } hover)
             hover.Track(_tile.PictureSlot, e, _readHoverThumbnail ??= ReadHoverThumbnail);
     }
 
     private Bitmap? ReadHoverThumbnail()
     {
-        if (!_visible || _bitmap == null || DataContext is not MediaLibraryTileRow row) return null;
+        if (!_visible || _bitmap == null || _localThumbnail is not null || DataContext is not MediaLibraryTileRow row) return null;
         try
         {
             return CurrentThumbnailTreatment == BooruPreviewTreatment.Show
@@ -658,6 +661,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         _rejectRow = null;
         CancelWindowResume();
+        ResetLocalPreviewPrivacy();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -871,13 +875,67 @@ internal sealed partial class MediaLibraryTileView : UserControl
         bool wasHidden = _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Hide;
         // An unbound container has already released its picture and needs no privacy overlay.
         BooruPreviewTreatment treatment = DataContext is MediaLibraryTileRow ? CurrentThumbnailTreatment : BooruPreviewTreatment.Show;
-        if (treatment != BooruPreviewTreatment.Show) HoverPreview?.Clear(_tile.PictureSlot);
+        if (treatment != BooruPreviewTreatment.Show)
+        {
+            HoverPreview?.Clear(_tile.PictureSlot);
+            ResetLocalPreviewPrivacy();
+        }
         _tile.SetPreviewTreatment(treatment, resetReveal);
+        BindLocalPreviewPrivacy(treatment);
         if (treatment == BooruPreviewTreatment.Hide)
         {
             if (_bitmap != null || _loading != null) Reset();
         }
         else if (wasHidden && resetReveal && _visible) StartLoad();
+    }
+
+    // A grouped thumbnail may have taken a poster or warm handover from a second occurrence.
+    // Until the loader reports its source, keep that thumbnail's reveal within its own slot.
+    internal static GalleryAssetKey? LocalPreviewAsset(MediaLibraryTile tile) =>
+        tile.Occurrences.Count == 1 && tile.Entry is { Directory: { } directory, AssetId: { } assetId } entry
+            ? new GalleryAssetKey(entry.Thread, directory, assetId) : null;
+
+    internal void RefreshLocalPreviewPrivacy()
+    {
+        BooruPreviewTreatment treatment = CurrentThumbnailTreatment;
+        if (_localThumbnail is not null && treatment != BooruPreviewTreatment.Show)
+            RefreshThumbnailTreatment();
+        else BindLocalPreviewPrivacy(treatment);
+    }
+
+    private void BindLocalPreviewPrivacy(BooruPreviewTreatment treatment)
+    {
+        if (LocalPreviewPolicy.Get(this) is not { IsActive: true } policy
+            || !_visible || DataContext is not MediaLibraryTileRow row || treatment != BooruPreviewTreatment.Show)
+        {
+            ResetLocalPreviewPrivacy();
+            return;
+        }
+        if (ReferenceEquals(_localThumbnailRow, row)) return;
+        ResetLocalPreviewPrivacy();
+        if (this.FindAncestorOfType<ListBoxItem>() is not { } focusHost) return;
+        LetterboxPanel slot = (LetterboxPanel)_tile.PictureSlot;
+        _previousPictureHost = slot.PictureHost;
+        Control picture = _previousPictureHost ?? slot.Children.OfType<Image>().First();
+        LocalPreviewIdentity identity = new(LocalPreviewAsset(row.Tile),
+            row.Entry is { Sha256: { } sha, Length: { } length } ? new LocalPreviewVersion(sha, length) : null);
+        LocalPreviewBinding binding = new(identity, BooruPreviewTreatment.Show,
+            () => _visible && _bitmap != null && ReferenceEquals(DataContext, row)
+                && CurrentThumbnailTreatment == BooruPreviewTreatment.Show && StillAllowed(row));
+        _localThumbnail = LocalPreviewPresentation.Bind(null, policy, binding, slot, picture, slot, focusHost,
+            hint: BooruPreviewHint.Badge);
+        _localThumbnailRow = row;
+        slot.PictureHost = _localThumbnail?.PictureHost ?? _previousPictureHost;
+    }
+
+    private void ResetLocalPreviewPrivacy()
+    {
+        if (_localThumbnail is not { } preview) return;
+        _localThumbnail = null;
+        _localThumbnailRow = null;
+        preview.Dispose();
+        ((LetterboxPanel)_tile.PictureSlot).PictureHost = _previousPictureHost;
+        _previousPictureHost = null;
     }
 
     /// <summary>
@@ -900,6 +958,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _loading?.Cancel(); _loading = null;
         _tile.SetLoading(false);
         _tile.Thumbnail = null;
+        ResetLocalPreviewPrivacy();
         if (_bitmap is { } bitmap)
         {
             PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.MediaGrid);

@@ -1,11 +1,15 @@
-using System.Threading;
+using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -15,6 +19,50 @@ public sealed partial class TaggingPage
 {
     private LocalBooruPreviewPolicy? _booruPreviewPolicy;
     private long _booruPreviewRevision, _booruPreviewAppliedRevision;
+    private LocalPreviewPolicy? _localPreviewPolicy;
+    private IDisposable? _localPreviewAttachment;
+    private bool _localPreviewConfigured;
+
+    private void AttachLocalPreviewPrivacy()
+    {
+        if (_queueWork.Ended || _localPreviewAttachment is not null || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        LocalPreviewScope scope = window.LocalMediaPreviewPrivacy;
+        _localPreviewPolicy = scope.For(LocalPreviewArea.Tagging);
+        _localPreviewAttachment = _localPreviewPolicy.AttachTo(this);
+        scope.Changed += RefreshLocalPreviewPrivacy;
+        RefreshLocalPreviewPrivacy();
+    }
+
+    private void DetachLocalPreviewPrivacy()
+    {
+        if (_localPreviewPolicy is not { } policy) return;
+        policy.Scope.Changed -= RefreshLocalPreviewPrivacy;
+        _localPreviewPolicy = null;
+        _localPreviewAttachment?.Dispose();
+        _localPreviewAttachment = null;
+        _localPreviewConfigured = false;
+    }
+
+    private bool HasLocalPreviewSessionItem => _localPreviewPolicy?.Scope.IsConfigured(LocalPreviewArea.Tagging) == true;
+
+    private void AddLocalPreviewSessionItem(ContextMenuBuilder menu)
+    {
+        if (!HasLocalPreviewSessionItem || _localPreviewPolicy is not { } policy) return;
+        menu.Check("mediaPrivacy.session", Texts.T("mediaPrivacy.session"), policy.IsActive,
+            () => policy.Scope.ToggleSession(policy.Area));
+    }
+
+    private void RefreshLocalPreviewPrivacy()
+    {
+        if (_queueWork.Ended) return;
+        bool configured = HasLocalPreviewSessionItem;
+        if (!configured && !_localPreviewConfigured) return;
+        _localPreviewConfigured = configured;
+        SyncOpenHeaderMenu();
+        UpdateSelectionBar();
+        foreach (TaggingThumbnail preview in this.GetVisualDescendants().OfType<TaggingThumbnail>())
+            preview.RefreshLocalPreviewPrivacy();
+    }
 
     private void AttachBooruPreviewPolicy()
     {

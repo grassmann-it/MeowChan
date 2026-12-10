@@ -70,6 +70,7 @@ internal sealed partial class GalleryViewer
     private bool _compactToolbar;
     private bool _contextOverPicture;
     private bool _overflowHadFocus;
+    private ToggleButton? _localPreviewSessionItem;
 
     internal Button OverflowButton => _overflowButton;
     internal Flyout OverflowFlyout => _overflowFlyout;
@@ -371,6 +372,7 @@ internal sealed partial class GalleryViewer
 
     private void RefreshOverflowItems()
     {
+        RefreshFilmstripPrivacyMenu();
         foreach (Button button in _overflowButtons)
         {
             if (button.Tag is not OverflowItem item) continue;
@@ -411,6 +413,32 @@ internal sealed partial class GalleryViewer
             .Select(button => button.Tag).OfType<OverflowItem>().Select(item => item.Root));
         RefreshWheelBrowseHelp();
         ApplyOverflowButtonText();
+    }
+
+    private void RefreshFilmstripPrivacyMenu()
+    {
+        if (!_filmstrip.HasLocalPreviewSessionItem)
+        {
+            if (_localPreviewSessionItem is not { } old) return;
+            _overflowPanel.Children.Remove(old);
+            _overflowButtons.Remove(old);
+            _localPreviewSessionItem = null;
+            return;
+        }
+        if (_localPreviewSessionItem is null)
+        {
+            ToggleButton item = new();
+            item.Click += (_, _) => _filmstrip.ToggleLocalPreviewSession();
+            _localPreviewSessionItem = AddOverflowItem(item, "mediaPrivacy.session", check: true,
+                label: () => Texts.T("mediaPrivacy.session"));
+        }
+        _localPreviewSessionItem.IsChecked = _filmstrip.LocalPreviewSessionChecked;
+    }
+
+    internal void ConfigureFilmstripLocalPreview(LocalPreviewPolicy policy)
+    {
+        _filmstrip.LocalPreviewSettingsChanged += RefreshFilmstripPrivacyMenu;
+        _filmstrip.SetLocalPreviewPolicy(policy);
     }
 
     private string? OverflowShortcut(string id) =>
