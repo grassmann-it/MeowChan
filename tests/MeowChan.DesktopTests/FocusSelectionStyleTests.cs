@@ -96,7 +96,7 @@ public sealed class FocusSelectionStyleTests
     {
         XElement[] styles = XDocument.Load(Root("Desktop/Views/Settings/SettingsEditor.axaml")).Descendants(A + "Style").ToArray();
         XElement idle = Assert.Single(styles.Where(style => (string?)style.Attribute("Selector") == "ToggleButton.settings-category"));
-        Assert.Equal("3,0,0,0", (string?)idle.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderThickness").Attribute("Value"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", (string?)idle.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderThickness").Attribute("Value"));
         Assert.Equal("Transparent", (string?)idle.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderBrush").Attribute("Value"));
         XElement chosen = Assert.Single(styles.Where(style => (string?)style.Attribute("Selector") == "ToggleButton.settings-category:checked /template/ ContentPresenter#PART_ContentPresenter"));
         Assert.Equal("{DynamicResource Workspace.Accent}", (string?)chosen.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderBrush").Attribute("Value"));
@@ -109,7 +109,7 @@ public sealed class FocusSelectionStyleTests
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-check", "Background"));
         Assert.Equal("{DynamicResource Workspace.OnAccent}", Setting("Path.tile-selection-glyph", "Stroke"));
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-ring", "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Radius.None}", Setting("Border.tile-selection-ring", "CornerRadius"));
+        Assert.Equal("{StaticResource Workspace.Shape.Radius.Band}", Setting("Border.tile-selection-ring", "CornerRadius"));
         foreach (string theme in new[] { "Dark", "Light" })
             Assert.True(Contrast(theme, "Workspace.OnAccent", "Workspace.Accent") >= 4.5, theme + ": the check on the accent");
         foreach (string selector in new[] { "Border.tile-selection-check", "Path.tile-selection-glyph", "Border.tile-selection-ring" })

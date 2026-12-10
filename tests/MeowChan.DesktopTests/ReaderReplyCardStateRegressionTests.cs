@@ -142,6 +142,8 @@ public sealed class ReaderReplyCardStateRegressionTests
             element => (string?)element.Attribute(X + "Key") == theme);
         Dictionary<string, Color> tokens = dictionary.Elements(A + "SolidColorBrush")
             .ToDictionary(element => (string)element.Attribute(X + "Key")!, element => Color.Parse(element.Value));
+        Dictionary<string, Thickness> thicknesses = Source("Desktop/Theming/DesignTokens.axaml").Elements(A + "Thickness")
+            .ToDictionary(element => (string)element.Attribute(X + "Key")!, element => Thickness.Parse(element.Value));
         XElement posts = Assert.Single(Source("Desktop/Views/Archive/ArchivePage.axaml").Descendants(Desktop + "ReaderPostList"),
             element => (string?)element.Attribute(X + "Name") == "ArchivePosts");
         StyleRoot root = new();
@@ -157,7 +159,11 @@ public sealed class ReaderReplyCardStateRegressionTests
                 string property = (string)setter.Attribute("Property")!;
                 string value = (string)setter.Attribute("Value")!;
                 if (property == "BorderThickness")
-                    style.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, Thickness.Parse(value)));
+                {
+                    Thickness thickness = value.StartsWith("{DynamicResource ", StringComparison.Ordinal)
+                        ? thicknesses[value[17..^1]] : Thickness.Parse(value);
+                    style.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, thickness));
+                }
                 else if (property is "Background" or "BorderBrush")
                 {
                     Color color = value.StartsWith("{DynamicResource ", StringComparison.Ordinal)

@@ -284,7 +284,7 @@ internal sealed partial class ThemeColorsDialog : Window
         }
         else halves.Children.Add(_theme == ThemeTokenTheme.Light ? light : dark);
         Border swatch = new() { Child = halves, ClipToBounds = true, BorderThickness = new Thickness(1) };
-        swatch[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        swatch[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         swatch[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         TextBlock caption = new() { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
         ToggleButton button = new()

@@ -140,14 +140,14 @@ internal sealed class ThemeColorPicker : StackPanel
         Width = ThemeColorsMetrics.PickerWidth;
         _colorView[!WidthProperty] = this[!WidthProperty];
 
-        _sample[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        _sample[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         _sample[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _componentsText[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
         _contrastCard[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
         _contrastCard[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
-        _contrastCard[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        _contrastCard[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         _contrastSample[!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl);
-        _contrastSample[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
+        _contrastSample[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _contrastSample[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _contrastAgainst[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
         AutomationProperties.SetAccessibilityView(_contrastSample, AccessibilityView.Raw);

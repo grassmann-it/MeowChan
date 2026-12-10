@@ -27,7 +27,7 @@ internal sealed partial class ThemeColorPreviewCard
     private readonly TextBlock _focusText = new();
     private readonly Border _table = new() { Name = "ThemeColorPreviewTable", BorderThickness = new Thickness(1) };
     private readonly Border[] _rows = [new() { Name = "ThemeColorPreviewTableHeader" }, new() { Name = "ThemeColorPreviewTableRowSelected" }, new() { Name = "ThemeColorPreviewTableRow" }];
-    private readonly Border _selectionBar = new() { Name = "ThemeColorPreviewSelectionBar", Width = 2, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Border _selectionBar = new() { Name = "ThemeColorPreviewSelectionBar", Width = DesignTokenBounds.SelectionBarWidthDip, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock[] _rowTexts = [new(), new(), new()];
     private readonly Border _dialog = new() { Name = "ThemeColorPreviewDialog", BorderThickness = new Thickness(1), Padding = new Thickness(12) };
     private readonly TextBlock _dialogTitle = new(), _dialogBody = new() { TextWrapping = TextWrapping.Wrap };

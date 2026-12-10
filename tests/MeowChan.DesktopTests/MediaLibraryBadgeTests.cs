@@ -184,7 +184,7 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 Assert.Equal(new Size(26, 26), toggle.Bounds.Size);
                 var presenter = Assert.Single(toggle.GetVisualDescendants().OfType<ContentPresenter>(), p => p.Name == "PART_ContentPresenter");
                 Assert.Equal(default, presenter.BorderThickness);
-                Assert.Equal(new CornerRadius(13), presenter.CornerRadius);
+                Assert.Equal(new CornerRadius(9999), presenter.CornerRadius);
                 Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color.A);
                 var heart = Assert.Single(presenter.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
                 Assert.Equal(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, WorkspaceIcons.KeyOf(heart));

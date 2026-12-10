@@ -930,7 +930,7 @@ internal static partial class BooruWorkbenchChecks
         await SettleAsync(owner);
         Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_RootBorder");
         Require(tabs.SelectedItem is TabItem active && active != first && active.Tag is int
-            && Marker(active).BorderThickness.Bottom == 2
+            && Marker(active).BorderThickness.Bottom == 3
             && Marker(active).BorderBrush is ISolidColorBrush activeMark && activeMark.Color.A != 0
             && Marker(first).BorderBrush is ISolidColorBrush previousMark && previousMark.Color.A == 0,
             "The accent marker did not move to the new search tab.");
@@ -949,7 +949,7 @@ internal static partial class BooruWorkbenchChecks
             Border marker = Marker(selected);
             static string Rgb(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
             Require(page.ActualThemeVariant == ThemeVariant.Dark && ReferenceEquals(Focused(page), input)
-                && marker.IsEffectivelyVisible && marker.BorderThickness.Bottom == 2
+                && marker.IsEffectivelyVisible && marker.BorderThickness.Bottom == 3
                 && Marker(first).BorderBrush is ISolidColorBrush inactiveMark && inactiveMark.Color.A == 0
                 && marker.BorderBrush is ISolidColorBrush mark && selected.Background is ISolidColorBrush activeFill
                 && page.FindResource(page.ActualThemeVariant, "Workspace.Background") is ISolidColorBrush inactiveFill

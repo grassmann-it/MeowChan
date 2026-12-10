@@ -178,10 +178,10 @@
                         <StackPanel x:Name="ContinueReadingGroup" Orientation="Horizontal" IsVisible="False">
                             <Button x:Name="ContinueReadingButton" Classes="subtle header-icon" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}"
-                                    CornerRadius="{DynamicResource Workspace.Radius.ControlStart}" BorderBrush="{DynamicResource Workspace.ControlBorder}" BorderThickness="1,1,0,1" />
+                                    CornerRadius="{DynamicResource Workspace.Shape.Radius.ControlStart}" BorderBrush="{DynamicResource Workspace.ControlBorder}" BorderThickness="1,1,0,1" />
                             <ToggleButton x:Name="ContinueReadingHistoryButton" Classes="subtle header-icon surface-toggle" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}" Padding="0"
-                                    CornerRadius="{DynamicResource Workspace.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
+                                    CornerRadius="{DynamicResource Workspace.Shape.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
                                 <controls:IconGlyph x:Name="ContinueReadingHistoryIcon" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
                             </ToggleButton>
                         </StackPanel>

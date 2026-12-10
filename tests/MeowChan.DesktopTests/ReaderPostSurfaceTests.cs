@@ -113,7 +113,7 @@ public sealed class ReaderPostSurfaceTests
         {
             XElement style = PostStyle(selector);
             Assert.Equal("{DynamicResource Reader.Link}", Setting(style, "BorderBrush"));
-            Assert.Equal("3,1,1,1", Setting(style, "BorderThickness"));
+            Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.CardThickness}", Setting(style, "BorderThickness"));
         }
         // R6: the selected card is the focused one whose media can be drawn larger; one selected style carries both.
         Assert.Equal("True", Setting(PostStyle("ListBoxItem:selected"), "desktop:ReaderPostLayout.Focused"));
@@ -339,8 +339,8 @@ public sealed class ReaderPostSurfaceTests
             > Array.IndexOf(order, "ListBoxItem.reader-op:pressed /template/ ContentPresenter"));
     }
 
-    // P8: the reader's local style blocks read sizes, type and spacing from the design tokens or sit on the space grid;
-    // only the documented geometry stays literal (selection edge 3,1,1,1 / 3,2,2,2, the post-column cap 1120).
+    // P8 / P5: the reader's local style blocks read sizes, type, selection edge and spacing from the design tokens or sit on the space grid;
+    // only the documented geometry stays literal (reader keyboard focus 3,2,2,2, the post-column cap 1120).
     [Fact]
     public void ReaderLocalStylesUseTokensAndTheSpaceGrid()
     {

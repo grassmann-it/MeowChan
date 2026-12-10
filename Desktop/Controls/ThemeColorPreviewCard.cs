@@ -46,11 +46,11 @@ internal sealed partial class ThemeColorPreviewCard : Border
         Padding = new Thickness(12);
         Width = ThemeColorsMetrics.PreviewWidth;
         VerticalAlignment = VerticalAlignment.Top;
-        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Group");
-        _card[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Group");
-        _button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
-        _chip[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Chip");
-        _errorSurface[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
+        _card[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
+        _button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+        _chip[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill");
+        _errorSurface[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         foreach (Path mark in new[] { _star, _rating })
         {
             mark.Stretch = Stretch.Uniform; mark.Width = 16; mark.Height = 16; mark.VerticalAlignment = VerticalAlignment.Center;

@@ -147,7 +147,7 @@ public sealed partial class MediaPage
         {
             Name = "MediaSelectionEndFrame", BorderThickness = new Thickness(1), IsHitTestVisible = false,
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.DividerStrong"),
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         Avalonia.Controls.Grid.SetColumn(divider, 1);
         Avalonia.Controls.Grid.SetColumn(_selClear, 2);

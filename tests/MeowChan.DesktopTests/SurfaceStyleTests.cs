@@ -23,7 +23,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("Border.workspace-card.workspace-card-active", "Background"));
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.workspace-card.workspace-card-active", "BorderBrush"));
-        Assert.Equal("3,1,1,1", Setting("Border.workspace-card.workspace-card-active", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.CardThickness}", Setting("Border.workspace-card.workspace-card-active", "BorderThickness"));
     }
 
     [Fact]
@@ -105,20 +105,25 @@ public sealed class SurfaceStyleTests
     public void EveryOverlaySemiDrawsHasTheGroupRadiusAndTheInWindowOverlayNoShadow()
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
-        string group = Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == "Workspace.Radius.Group")).Value.Trim();
+        XElement tokens = XDocument.Load(Root("Desktop/Theming/DesignTokens.axaml")).Root!;
+        string overlay = Assert.Single(tokens.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == "Workspace.Shape.Radius.Overlay")).Value.Trim();
         foreach (string key in new[] { "MenuFlyoutCornerRadius", "FlyoutCornerRadius", "ToolTipCornerRadius", "NotificationCardCornerRadius", "ComboBoxPopupBoxCornerRadius", "AutoCompleteBoxPopupCornerRadius" })
-            Assert.Equal(group, Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim());
+            Assert.Equal(overlay, Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim());
+        // Dialog section cards keep radius 8 (Overlay), while in-flow dialog banners use card radius 6 (Card).
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Overlay}", Setting("Border.dialog-section-card", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting("Border.dialog-banner", "CornerRadius"));
         // Measured (smoke "motion shadow cost"): a blurred shadow on an in-window overlay costs frames while the grid behind it scrolls.
         Assert.Null(Style("Border.workspace-overlay").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
     }
 
-    // MR-07: the details rows are flat; the selection is a tinted surface with a 2-px leading bar, and the nested post is an elevated card.
+    // MR-07 / P5: the details rows are flat; the 3-px leading selection bar is reserved transparently at rest so selecting never shifts text.
     [Fact]
     public void DetailsRowsAreFlatAndSelectedRowsAreTintedNotOutlined()
     {
-        Assert.Equal("0", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
+        Assert.Equal("Transparent", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
         Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
-        Assert.Equal("2,0,0,0", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderThickness"));
         Assert.Equal("NoWrap", Setting("ListBox.inspector-recent-posts TextBlock.inspector-recent-meta", "TextWrapping"));
         Assert.Contains("):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected", File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml")));
     }

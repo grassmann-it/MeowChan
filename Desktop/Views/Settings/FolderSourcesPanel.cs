@@ -254,7 +254,7 @@ internal sealed class FolderSourcesPanel : UserControl
         Border card = new()
         {
             Child = row, Padding = new Thickness(12),
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         card.Classes.Add("workspace-card");
         return card;

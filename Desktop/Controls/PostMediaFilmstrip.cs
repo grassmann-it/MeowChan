@@ -354,7 +354,7 @@ public sealed class PostMediaFilmstrip : ListBox
                 Child = content,
                 ClipToBounds = true
             };
-            frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+            frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             AutomationProperties.SetAutomationId(frame, frame.Name);
 
             string label = labelOf != null ? labelOf(index) : DefaultLabel(index, count, nameOf(index), video);

@@ -1547,7 +1547,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 Width = ThumbnailSize,
                 Height = ThumbnailSize,
                 ClipToBounds = true,
-                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control"),
+                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder"),
                 Child = new Grid { Children = { _preview, _placeholder } }
             };

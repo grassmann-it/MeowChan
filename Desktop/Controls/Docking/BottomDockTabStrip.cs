@@ -17,6 +17,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
@@ -220,8 +221,9 @@ internal sealed class BottomDockTabStrip : Border
         foreach (TabSlot slot in _slots)
         {
             bool highlighted = open && slot.Tab.IsVisible && string.Equals(slot.Tab.Id, _activeTabId, StringComparison.Ordinal);
-            if (slot.Indicator.IsVisible == highlighted) continue;
-            slot.Indicator.IsVisible = highlighted;
+            bool wasHighlighted = slot.Button.Classes.Contains("bottom-dock-tab-active");
+            if (wasHighlighted == highlighted) continue;
+            slot.Indicator.Opacity = highlighted ? 1 : 0;
             slot.Button.Classes.Set("bottom-dock-tab-active", highlighted);
             slot.Title.FontWeight = highlighted ? FontWeight.SemiBold : FontWeight.Normal;
         }
@@ -339,10 +341,10 @@ internal sealed class BottomDockTabStrip : Border
         Border indicator = new()
         {
             Name = "BottomDockTabIndicator_" + tab.Id,
-            Height = 2,
             IsHitTestVisible = false,
-            IsVisible = false
+            Opacity = 0
         };
+        indicator[!Layoutable.HeightProperty] = new DynamicResourceExtension(DesignTokenKeys.AccentSelectionBarWidth);
         indicator[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
 
         Grid layout = new()

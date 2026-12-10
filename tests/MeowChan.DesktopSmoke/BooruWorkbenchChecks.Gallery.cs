@@ -739,7 +739,7 @@ internal static partial class BooruWorkbenchChecks
 
         static bool Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>()
             .Any(border => border.Name == "PART_RootBorder" && border.IsEffectivelyVisible
-                && border.BorderThickness.Bottom == 2 && border.BorderBrush is ISolidColorBrush brush && brush.Color.A == 255);
+                && border.BorderThickness.Bottom == 3 && border.BorderBrush is ISolidColorBrush brush && brush.Color.A == 255);
     }
 
     internal static async Task CaptureForDialogGalleryAsync(MainWindow owner)

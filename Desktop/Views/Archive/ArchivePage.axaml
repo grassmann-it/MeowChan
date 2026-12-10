@@ -9,7 +9,7 @@
                         <Setter Property="Background" Value="{DynamicResource Reader.Code}" />
                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Border}" />
                         <Setter Property="BorderThickness" Value="1" />
-                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
+                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
                         <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
                     </Style>
                     <Style Selector="Button.reader-more-replies /template/ ContentPresenter">
@@ -33,7 +33,7 @@
                         <Style Selector="Button.reader-reply-card">
                             <Setter Property="Background" Value="{DynamicResource Reader.Code}" />
                             <Setter Property="BorderThickness" Value="0" />
-                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
+                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
                             <Setter Property="Padding" Value="8,4" />
                             <Setter Property="MinHeight" Value="0" />
                             <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
@@ -434,7 +434,7 @@
                                         <Border x:Name="ReaderNewPostsBar" IsVisible="False" Margin="8,4"
                                                 Background="{DynamicResource Workspace.Card}"
                                                 BorderThickness="1" BorderBrush="{DynamicResource Workspace.CardEdge}"
-                                                CornerRadius="{DynamicResource Workspace.Radius.Control}" Padding="8,4">
+                                                CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" Padding="8,4">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <Button x:Name="ReaderShowNewPosts" wv:WorkViewElement.Id="reader.status.show-new-posts"
                                                         Classes="subtle" IsVisible="False" VerticalAlignment="Center" Click="OnShowReaderUpdates" />
@@ -545,12 +545,12 @@
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
                                                         <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
-                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
-                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
@@ -618,7 +618,7 @@
                                                     </Style>
                                                     <Style Selector="ListBoxItem.reader-highlight:not(:selected):not(:focus-visible) /template/ ContentPresenter">
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Warning}" />
-                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
                                                     </Style>
                                                 </ListBox.Styles>
                                                 <ListBox.ItemTemplate>
@@ -758,7 +758,7 @@
                                             <!-- An external link opens only after this confirmation: the full address, its host in ASCII form and highlighted. -->
                                             <Border x:Name="ReaderLinkDialog" Grid.RowSpan="2" Grid.ColumnSpan="2" Margin="0,0,0,8" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" ZIndex="5">
                                                 <Border Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="1"
-                                                        CornerRadius="{DynamicResource Workspace.Radius.Control}" Padding="16" MaxWidth="520" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}" Padding="16" MaxWidth="520" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <StackPanel Spacing="{StaticResource Workspace.Space.12}">
                                                         <!-- MD4 overlay header: the question, then the cross (cancel) at the right edge like a dialog (HeaderBar end slot, OverlayFrame). -->
                                                         <controls:HeaderBar x:Name="ReaderLinkHeader">

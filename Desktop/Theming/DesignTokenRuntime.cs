@@ -39,14 +39,18 @@ internal static class DesignTokenRuntime
         "ComboBoxPopupBoxCornerRadius", "AutoCompleteBoxPopupCornerRadius", "DateTimePickerPopupCornerRadius"
     };
 
-    /// <summary>Page-side role keys (tab top, bottom dock edge, card) and the Semi mirror; window chrome is never written here.</summary>
+    /// <summary>Edge-flush/split shape roles derived from the shape scale and the Semi mirror; window chrome is never written here.</summary>
     private static void WriteShapeRoles(ResourceDictionary resources, ShapeTokens shape)
     {
         double r = shape.ControlDip;
-        resources[DesignTokenKeys.RadiusCard] = shape.Card;
-        resources[DesignTokenKeys.RadiusTabTop] = new CornerRadius(r, r, 0, 0);
-        resources[DesignTokenKeys.RadiusControlBottom] = new CornerRadius(0, 0, r, r);
-        resources[DesignTokenKeys.RadiusMicro] = shape.Micro;
+        resources[DesignTokenKeys.ShapeRadiusControlTop] = new CornerRadius(r, r, 0, 0);
+        resources[DesignTokenKeys.ShapeRadiusControlBottom] = new CornerRadius(0, 0, r, r);
+        (CornerRadius start, CornerRadius end) = shape.SplitControl;
+        resources[DesignTokenKeys.ShapeRadiusControlStart] = start;
+        resources[DesignTokenKeys.ShapeRadiusControlEnd] = end;
+        (CornerRadius pillStart, CornerRadius pillEnd) = DesignTokenContract.SplitCorners(shape.PillDip);
+        resources[DesignTokenKeys.ShapeRadiusPillStart] = pillStart;
+        resources[DesignTokenKeys.ShapeRadiusPillEnd] = pillEnd;
         foreach (string key in SemiControlRadiusKeys) resources[key] = shape.Control;
         foreach (string key in SemiCardRadiusKeys) resources[key] = shape.Card;
         foreach (string key in SemiOverlayRadiusKeys) resources[key] = shape.Overlay;
@@ -63,25 +67,8 @@ internal static class DesignTokenRuntime
         tokens.WriteThemeResources(resources);
         tokens.WriteSharedResources(resources);
 
-        ShapeTokens shape = tokens.Shape;
-        // Keep the existing dynamic geometry consumers on the same appearance as the control themes.
-        resources["Workspace.Radius.Control"] = shape.Control;
-        resources["Workspace.Radius.Badge"] = shape.Micro;
-        resources["Workspace.Radius.Group"] = shape.Overlay;
-        (CornerRadius start, CornerRadius end) = shape.SplitControl;
-        resources["Workspace.Radius.ControlStart"] = start;
-        resources["Workspace.Radius.ControlEnd"] = end;
-        double tagHeight = tokens.Layout.ControlHeightCompact;
-        double pillRadius = shape.Scale == 0 ? 0 : shape.PillDip;
-        resources["Workspace.Radius.Chip"] = shape.ForElement(pillRadius, 24);
-        resources["Workspace.Radius.ChipCompact"] = shape.ForElement(pillRadius, 18);
-        CornerRadius tagRadius = shape.ForElement(pillRadius, tagHeight);
-        resources["Workspace.Radius.TagPill"] = tagRadius;
-        (start, end) = DesignTokenContract.SplitCorners(tagRadius.TopLeft);
-        resources["Workspace.Radius.TagPillStart"] = start;
-        resources["Workspace.Radius.TagPillEnd"] = end;
-        resources["Workspace.Size.TagPill"] = tagHeight;
-        WriteShapeRoles(resources, shape);
+        resources["Workspace.Size.TagPill"] = tokens.Layout.ControlHeightCompact;
+        WriteShapeRoles(resources, tokens.Shape);
 
         WriteLayoutRoles(resources, tokens);
         WriteTypography(resources, tokens.Typography);

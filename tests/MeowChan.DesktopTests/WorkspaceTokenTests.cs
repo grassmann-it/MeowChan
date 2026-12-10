@@ -75,22 +75,32 @@ public sealed class WorkspaceTokenTests
     [InlineData("Workspace.Size.Icon", "16")]
     [InlineData("Workspace.Size.IconCaption", "10")]
     [InlineData("Workspace.Size.ControlCompact", "24")]
-    [InlineData("Workspace.Radius.None", "0")]
-    [InlineData("Workspace.Radius.Badge", "2")]
-    [InlineData("Workspace.Radius.Control", "4")]
-    [InlineData("Workspace.Radius.Group", "8")]
-    [InlineData("Workspace.Radius.Chip", "12")]
-    [InlineData("Workspace.Radius.ChipCompact", "9")]
+    [InlineData("Workspace.Shape.Radius.ControlTop", "4,4,0,0")]
+    [InlineData("Workspace.Shape.Radius.ControlBottom", "0,0,4,4")]
+    [InlineData("Workspace.Shape.Radius.ControlStart", "4,0,0,4")]
+    [InlineData("Workspace.Shape.Radius.ControlEnd", "0,4,4,0")]
+    [InlineData("Workspace.Shape.Radius.PillStart", "9999,0,0,9999")]
+    [InlineData("Workspace.Shape.Radius.PillEnd", "0,9999,9999,0")]
     [InlineData("Workspace.Inset.ChipCompact", "6,1")]
     [InlineData("Workspace.Size.TagPill", "28")]
     [InlineData("Workspace.Size.TagKey", "16")]
-    [InlineData("Workspace.Radius.TagPill", "14")]
     [InlineData("Workspace.Inset.TagPill", "12,0")]
     [InlineData("Workspace.Inset.TagPillKeyed", "8,0,12,0")]
     [InlineData("Workspace.Inset.Card", "12,10,12,12")]
     [InlineData("Workspace.Inset.Overlay", "12")]
     public void ThemeNeutralTokensKeepTheirDesignValues(string key, string value) =>
         Assert.Equal(value, Entry(Root(), key).Value.Trim());
+
+    [Theory]
+    [InlineData("Workspace.Shape.Radius.Outer", "0")]
+    [InlineData("Workspace.Shape.Radius.Band", "0")]
+    [InlineData("Workspace.Shape.Radius.Micro", "2")]
+    [InlineData("Workspace.Shape.Radius.Control", "4")]
+    [InlineData("Workspace.Shape.Radius.Card", "6")]
+    [InlineData("Workspace.Shape.Radius.Overlay", "8")]
+    [InlineData("Workspace.Shape.Radius.Pill", "9999")]
+    public void SingleRadiusFamilyCatalogTokensKeepTheirDesignValues(string key, string value) =>
+        Assert.Equal(value, Entry(XDocument.Load(Source("Desktop/Theming/DesignTokens.axaml")).Root!, key).Value.Trim());
 
     [Fact]
     public void TitleBarTokenMatchesTheCodeMirror() =>

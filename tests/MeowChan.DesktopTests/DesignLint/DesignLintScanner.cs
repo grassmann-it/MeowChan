@@ -38,14 +38,16 @@ internal static class DesignRules
     /// <summary>The page root does not take its inset from Workspace.Inset.Page.</summary>
     public const string PageInset = "page-inset";
     public const string PanelTextStyle = "panel-text-style";
-    /// <summary>A non-zero numeric CornerRadius literal (XAML attribute/setter or <c>new CornerRadius(4)</c>) instead of a Workspace.Radius.* / Workspace.Shape.Radius.* role (TS-20).</summary>
+    /// <summary>A non-zero numeric CornerRadius literal (XAML attribute/setter or <c>new CornerRadius(4)</c>) instead of a Workspace.Shape.Radius.* role (TS-20 / P6).</summary>
     public const string RadiusLiteral = "radius-literal";
+    /// <summary>A retired <c>Workspace.Radius.*</c> key instead of the single <c>Workspace.Shape.Radius.*</c> family (Fable P6).</summary>
+    public const string LegacyRadiusKey = "legacy-radius-key";
     /// <summary><c>{StaticResource}</c> on a structural token the runtime publishes live (radius roles, control/table sizes, insets, text sizes): the value freezes at startup and ignores shape/density/text changes (TS-70).</summary>
     public const string StaticStructuralToken = "static-structural-token";
 
     public static readonly string[] All =
     {
-        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, ChevronGeometry, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle, RadiusLiteral, StaticStructuralToken
+        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, ChevronGeometry, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle, RadiusLiteral, LegacyRadiusKey, StaticStructuralToken
     };
 }
 
@@ -95,8 +97,6 @@ internal static class DesignLintScanner
         new(DesignRules.GlyphIcon, "Desktop/Commands/EffectiveShortcutBindings.cs", "", "Modifier and navigation key symbols (⌘ ⌥ ⇧ ← ↑ ...) in shortcut gesture text."),
         // Reader navigation capsule (reader-navigation-bar): 32 dip buttons + 2 x 3 padding + 2 x 1 border = ReaderNavigationLayout.BarHeight 40.
         new(DesignRules.SpacingOffGrid, "Desktop/Views/Archive/ArchivePage.axaml", "Padding=\"3\"", "Reader navigation capsule inset: keeps the pinned 40 dip bar height (ReaderNavigationBarTests)."),
-        // Circles are not shape-scale controls: the radius is half the fixed element size (TS-20 keeps circles and masks out of shape.scale).
-        new(DesignRules.RadiusLiteral, "Desktop/GalleryVideoPlayer.cs", "CornerRadius(16)", "32 dip round play/pause button: a circle by half its fixed size."),
         new(DesignRules.GlyphIcon, "Desktop/Localization/PlatformKeyNames.cs", "", "The macOS Option key symbol (⌥) as the modifier name inside running texts, the same glyph as the shortcut labels."),
     };
 
@@ -232,12 +232,13 @@ internal static class DesignLintScanner
         bool xaml = relativePath.EndsWith(".axaml", StringComparison.Ordinal);
         if (relativePath == StylesFile)
         {
-            // The token file is exempt from the style rules, but its own styles must not freeze live tokens either.
+            // The token file is exempt from the style rules, but its own styles must not freeze live tokens or reintroduce retired radius keys.
             string styles = StripXamlComments(content);
             List<DesignViolation> frozen = new();
             LineIndex styleLines = new(styles);
             ScanStaticStructuralTokens(relativePath, styles, styleLines, frozen);
             ScanChevronGeometry(relativePath, styles, styleLines, frozen);
+            ScanLegacyRadiusKeys(relativePath, styles, styleLines, frozen);
             return frozen;
         }
         typeScale ??= FallbackTypeScale;
@@ -252,6 +253,7 @@ internal static class DesignLintScanner
         ScanChevronGeometry(relativePath, text, lines, found);
         ScanHeights(relativePath, text, xaml, lines, found);
         ScanRadiusLiterals(relativePath, text, xaml, lines, found);
+        ScanLegacyRadiusKeys(relativePath, text, lines, found);
         if (xaml) ScanStaticStructuralTokens(relativePath, text, lines, found);
         ScanPanelTextStyles(relativePath, text, xaml, lines, found);
         if (xaml) ScanPageInset(relativePath, text, found, mergedInsetOwner);
@@ -337,9 +339,11 @@ internal static class DesignLintScanner
             .Where(k => k.StartsWith("Workspace.Type.", StringComparison.Ordinal)
                 || (k.StartsWith("Workspace.Shape.Radius.", StringComparison.Ordinal)
                     && k is not ("Workspace.Shape.Radius.Outer" or "Workspace.Shape.Radius.Band"))
+                || k.StartsWith("Workspace.Accent.SelectionBar.", StringComparison.Ordinal)
+                || k == "Workspace.AccentRole.SelectionBarWidth"
                 || (k.StartsWith("Workspace.Layout.", StringComparison.Ordinal) && !k.StartsWith("Workspace.Layout.Band.", StringComparison.Ordinal))
                 || (resources[k] is double or Avalonia.Thickness or Avalonia.CornerRadius
-                && (k.StartsWith("Workspace.Radius.", StringComparison.Ordinal) || k.StartsWith("Workspace.Size.", StringComparison.Ordinal)
+                && (k.StartsWith("Workspace.Size.", StringComparison.Ordinal)
                     || k.StartsWith("Workspace.Inset.", StringComparison.Ordinal) || k.StartsWith("Workspace.Text.", StringComparison.Ordinal)
                     || k.StartsWith("Workspace.LineHeight.", StringComparison.Ordinal) || k.EndsWith("CornerRadius", StringComparison.Ordinal))))
             .ToHashSet(StringComparer.Ordinal);
@@ -359,12 +363,19 @@ internal static class DesignLintScanner
         @"(?:\bCornerRadius\s*=\s*""|Property\s*=\s*""CornerRadius""\s+Value\s*=\s*"")(?<v>[^""{]*)""", RegexOptions.Compiled);
     private static readonly Regex RadiusCode = new(
         @"\bnew\s+(?:[A-Za-z_]\w*\.)*CornerRadius\s*\((?<v>[^()]*)\)", RegexOptions.Compiled);
+    private static readonly Regex RadiusTargetTyped = new(
+        @"\bCornerRadius\s*=\s*new\s*\((?<v>[^()]*)\)", RegexOptions.Compiled);
+    private static readonly Regex LegacyRadiusKeyPattern = new(
+        @"\bWorkspace\.Radius\.[A-Za-z0-9_.]+\b", RegexOptions.Compiled);
 
-    /// <summary>TS-20: a non-zero numeric corner radius must come from a radius role so shape.scale reaches it. Zero (square) is allowed;
+    /// <summary>TS-20 / P6: a non-zero numeric corner radius must come from a Workspace.Shape.Radius.* role so shape.scale reaches it. Zero (square) is allowed;
     /// an argument list with anything but plain numbers (<c>DiscRadius</c>, <c>size / 2</c>) is computed geometry and not flagged.</summary>
     private static void ScanRadiusLiterals(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
     {
-        foreach (Match m in (xaml ? RadiusXaml : RadiusCode).Matches(text))
+        IEnumerable<Match> matches = xaml
+            ? RadiusXaml.Matches(text)
+            : RadiusCode.Matches(text).Concat(RadiusTargetTyped.Matches(text));
+        foreach (Match m in matches)
         {
             string[] parts = m.Groups["v"].Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (parts.Length == 0) continue;
@@ -376,6 +387,13 @@ internal static class DesignLintScanner
             found.Add(new DesignViolation(DesignRules.RadiusLiteral, file, lines.LineOf(m.Index),
                 xaml ? "CornerRadius=\"" + string.Join(",", parts) + "\"" : "CornerRadius(" + string.Join(", ", parts) + ")"));
         }
+    }
+
+    /// <summary>P6: only the single <c>Workspace.Shape.Radius.*</c> family is allowed; retired <c>Workspace.Radius.*</c> keys are flagged everywhere in Desktop/.</summary>
+    private static void ScanLegacyRadiusKeys(string file, string text, LineIndex lines, List<DesignViolation> found)
+    {
+        foreach (Match m in LegacyRadiusKeyPattern.Matches(text))
+            found.Add(new DesignViolation(DesignRules.LegacyRadiusKey, file, lines.LineOf(m.Index), m.Value));
     }
 
     private static void ScanPanelTextStyles(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
