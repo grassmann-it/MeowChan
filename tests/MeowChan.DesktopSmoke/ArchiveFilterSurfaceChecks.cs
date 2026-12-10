@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -46,9 +47,9 @@ internal static class ArchiveFilterSurfaceChecks
                 "Filter surface setup query failed.");
             foreach (ThemeVariant theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
             foreach (string code in new[] { "de", "en" })
-            foreach ((double width, double height) in new[] { (1520d, 920d), (760d, 500d), (640d, 480d) })
+            foreach ((double width, double height) in new[] { (1520d, 920d), (1380d, 850d), (760d, 500d), (640d, 480d) })
                 await CheckAsync(host, page, theme, code, width, height);
-            Console.WriteLine("SMOKE archive filter surface: toggle, anchored geometry, focus in/out, Tab cycle, Escape order, apply/invalid draft, DE/EN, Light/Dark, 1520/760/640 passed.");
+            Console.WriteLine("SMOKE archive filter surface: toggle, three result rows or overlay, fixed footer, focus in/out, Tab cycle, Escape order, apply/invalid draft, DE/EN, Light/Dark, 1520/1380/760/640 passed.");
         }
         finally
         {
@@ -71,7 +72,7 @@ internal static class ArchiveFilterSurfaceChecks
         Border results = page.FindControl<Border>("ArchiveResultsSurface")!;
         Grid listPane = page.FindControl<Grid>("ArchiveListPane")!;
         GridSplitter splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
-        bool expectSplit = width == 1520;
+        bool expectSplit = width >= 1000;
         TextBox search = page.FindControl<TextBox>("ArchiveSearchText")!;
         Button apply = page.FindControl<Button>("ArchiveFilterApply")!, close = surface.GetVisualDescendants().OfType<Button>()
             .Single(button => Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ArchiveFilterSurfaceClose");
@@ -109,16 +110,29 @@ internal static class ArchiveFilterSurfaceChecks
         filters.IsChecked = true;
         SmokeActionClick.Execute(filters);
         await Program.WaitUntilAsync(() => { host.UpdateLayout(); return surface.IsEffectivelyVisible && FocusIn(surface); });
-        Rect area = Bounds(surface), list = Bounds(listPane);
+        Rect area = Bounds(surface), list = Bounds(listPane), resultsOpen = Bounds(results);
+        ListBox threads = page.FindControl<ListBox>("ArchiveThreads")!;
         ScrollViewer scroll = page.FindControl<ScrollViewer>("ArchiveFilterSurfaceScroll")!;
         Console.WriteLine("SMOKE archive filter surface geometry: " + JsonSerializer.Serialize(new
         {
-            state, scale = host.RenderScaling, surface = area.ToString(), list = list.ToString(), results = resultsClosed.ToString(),
+            state, scale = host.RenderScaling, surface = area.ToString(), list = list.ToString(),
+            resultsClosed = resultsClosed.ToString(), resultsOpen = resultsOpen.ToString(),
             apply = Bounds(apply).ToString(), close = Bounds(close).ToString(), extent = scroll.Extent.Height, viewport = scroll.Viewport.Height
         }));
         Require(Contains(list, area) && Contains(client, area) && area.Top >= resultsClosed.Top - 1,
             state + ": filter surface leaves its list pane, the window or covers the search tools.");
-        Require(Same(Bounds(results), resultsClosed), state + ": opening the filter surface pushed the result list.");
+        bool overlay = area.Intersects(resultsOpen);
+        if (overlay)
+            Require(Same(resultsOpen, resultsClosed), state + ": the overlay compressed or moved the results.");
+        else
+        {
+            Require(area.Bottom <= resultsOpen.Top + 1 && Math.Abs(resultsOpen.Bottom - resultsClosed.Bottom) <= 1,
+                state + ": the inline filter moved the bottom of the results.");
+            await Program.WaitUntilAsync(() => VisibleThreadRowsBelow(threads, surface) >= 3,
+                () => state + ": fewer than three full thread rows below the filter surface.");
+        }
+        if (height <= 500)
+            Require(overlay, state + ": the filter surface did not use an overlay in the short window.");
         Require(page.FindControl<TextBox>("ArchiveSearchText")!.IsEffectivelyVisible
             && page.FindControl<WrapPanel>("ArchiveAppliedFilters")!.IsEffectivelyVisible
             && Bounds(page.FindControl<WrapPanel>("ArchiveAppliedFilters")!).Bottom <= area.Top + 1,
@@ -129,8 +143,13 @@ internal static class ArchiveFilterSurfaceChecks
         // Long content scrolls inside the surface; the last field stays reachable.
         Button useDeviceZone = page.FindControl<Button>("ArchiveUseDeviceZone")!;
         TextBlock dateTitle = page.FindControl<TextBlock>("ArchiveDateTitle")!;
+        Rect applyBeforeScroll = Bounds(apply), closeBeforeScroll = Bounds(close);
+        Require(scroll.Viewport.Height > 0 && scroll.Extent.Height > scroll.Viewport.Height,
+            state + ": the filter fields have no usable scrolling viewport.");
         scroll.Offset = new Vector(0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
         await Program.WaitUntilAsync(() => { host.UpdateLayout(); return useDeviceZone.IsEffectivelyVisible && Contains(Bounds(scroll), Bounds(useDeviceZone)); });
+        Require(Same(applyBeforeScroll, Bounds(apply)) && Same(closeBeforeScroll, Bounds(close)),
+            state + ": scrolling the fields moved the Apply button or the header close button.");
         scroll.Offset = default;
         Require(Equals(ToolTip.GetTip(dateTitle), Texts.T("archive.dateHint")), state + ": date basis lost its help text.");
         // UX round 2 #7: every filter field has a visible label above it and the same accessible name.
@@ -182,6 +201,8 @@ internal static class ArchiveFilterSurfaceChecks
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         Require(filters.IsChecked == true && ReferenceEquals(applied, page.AppliedSearchSpec),
             state + ": an invalid filter draft was applied or closed the surface.");
+        Require(Contains(Bounds(surface), Bounds(apply)) && Contains(client, Bounds(apply)) && scroll.Viewport.Height > 0,
+            state + ": the draft notice or validation clipped Apply filters or the scrolling fields.");
         start.RawText = string.Empty;
         ArchiveThreadSort target = applied.Sort == ArchiveThreadSort.Title ? ArchiveThreadSort.LatestCapture : ArchiveThreadSort.Title;
         sort.SelectedIndex = target == ArchiveThreadSort.Title ? 2 : 0;
@@ -217,5 +238,15 @@ internal static class ArchiveFilterSurfaceChecks
         bool resetShown = resetAll.IsAttachedToVisualTree() && resetAll.IsEffectivelyVisible;
         Require(badge.Count == 0 && !badge.IsBadgeVisible && !resetShown,
             state + ": Reset all must clear the applied filters and the badge: count " + badge.Count + ", badge " + badge.IsBadgeVisible + ", reset shown " + resetShown);
+    }
+
+    internal static int VisibleThreadRowsBelow(ListBox threads, Control filterSurface)
+    {
+        ScrollContentPresenter? viewport = threads.FindDescendantOfType<ScrollContentPresenter>();
+        if (viewport == null || filterSurface.TranslatePoint(default, viewport) is not { } filterPosition) return 0;
+        double top = Math.Max(0, filterPosition.Y + filterSurface.Bounds.Height);
+        return threads.GetRealizedContainers().OfType<ListBoxItem>().Count(row =>
+            row.IsEffectivelyVisible && row.Bounds.Height > 0 && row.TranslatePoint(default, viewport) is { } location
+            && location.Y >= top - 1 && location.Y + row.Bounds.Height <= viewport.Bounds.Height + 1);
     }
 }

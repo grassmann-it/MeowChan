@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:commands="clr-namespace:MeowChan.Desktop.Commands"
+             xmlns:archive="clr-namespace:MeowChan"
              xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" x:Class="MeowChan.ArchivePage" SizeChanged="OnSizeChanged">
     <UserControl.Resources>
         <DataTemplate x:Key="ReaderReplyCards" x:DataType="desktop:ArchivePostRow">
@@ -114,7 +115,7 @@
                     <!-- Collapsed search tools use only their content height;
                          expanded tools scroll at the cap instead of pushing results down. -->
                     <RowDefinition Height="Auto" MaxHeight="260" />
-                    <RowDefinition Height="2*" />
+                    <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <ScrollViewer x:Name="ArchiveSearchPanelScroll" MaxHeight="260" HorizontalScrollBarVisibility="Disabled"><Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="0">
                     <!-- AP2: one search field with its scope chip inside (Text / File name / SHA-256), the same as in the reader
@@ -127,8 +128,7 @@
                         <controls:SearchBox x:Name="ArchiveHashQuery" MaxLength="256" IsVisible="False" />
                         <Button x:Name="SearchArchiveButton" Grid.Column="1" Tag="archive.search" Classes="localized" Click="OnSearchClick" />
                     </Grid>
-                    <!-- P2/S2: the filter toggle is a ToggleButton with the active-filter count (IsChecked, command, draft marker);
-                         its fields open as ArchiveFilterSurface over the results instead of pushing them down inside this capped search area. -->
+                    <!-- The filter toggle shows the active-filter count and opens the separate filter surface below the search tools. -->
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
                         <controls:FilterToggleButton x:Name="ArchiveFilters" wv:WorkViewElement.Id="archive.filters.expander" HorizontalAlignment="Stretch" />
                         <Button x:Name="ArchivePageMenu" Grid.Column="1" AutomationProperties.AutomationId="ArchivePageMenu"
@@ -156,9 +156,8 @@
                         <Button x:Name="ArchiveThreadColumnsButton" desktop:ActionToolBar.Group="3" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="archive.results.columns" Content="Columns" ursa:ToolBar.OverflowMode="Never" IsVisible="False" />
                     </desktop:ActionToolBar>
                 </Grid></ScrollViewer>
-                <!-- P2: local filter surface anchored over the result list. Same controls and
-                     names as before; Search applies via the existing path, Escape closes. -->
-                <Border x:Name="ArchiveFilterSurface" AutomationProperties.AutomationId="ArchiveFilterSurface" Grid.Row="1" ZIndex="10" Classes="workspace-overlay" Padding="{StaticResource Workspace.Inset.Overlay}"
+                <archive:ArchiveFilterListLayout x:Name="ArchiveFilterLayout" Grid.Row="1" ClipToBounds="True">
+                <Border x:Name="ArchiveFilterSurface" AutomationProperties.AutomationId="ArchiveFilterSurface" ZIndex="10" Classes="workspace-overlay" Padding="{StaticResource Workspace.Inset.Overlay}"
                         VerticalAlignment="Top" IsVisible="{Binding #ArchiveFilters.IsChecked}"
                         KeyboardNavigation.TabNavigation="Cycle">
                     <!-- MD4 overlay header: an overlay card looks like a dialog, so its cross stands at the right edge after the surface's name (HeaderBar end slot, OverlayFrame); no back slot, no separator. -->
@@ -167,8 +166,8 @@
                             <TextBlock x:Name="ArchiveFilterSurfaceTitle" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                             <Button x:Name="ArchiveFilterSurfaceClose" AutomationProperties.AutomationId="ArchiveFilterSurfaceClose" controls:HeaderBar.IsEnd="True" Click="OnFilterCloseClick" />
                         </controls:HeaderBar>
-                        <ScrollViewer x:Name="ArchiveFilterSurfaceScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel x:Name="ArchiveFilterFields" Spacing="{StaticResource Workspace.Space.8}" Margin="0,0,12,0">
+                        <ScrollViewer x:Name="ArchiveFilterSurfaceScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="ArchiveFilterFields" Spacing="{StaticResource Workspace.Space.8}" Margin="0,0,12,8">
                                 <!-- Every field has a visible label above it, like Settings; the placeholders stay short.
                                      WV2: each field is a group with a work-view id. Where the view moves a group off the surface it
                                      goes into ArchiveMoreFilters ("More filters"); a field with a value or an error stays out of it. -->
@@ -257,7 +256,7 @@
                         </Grid>
                     </Grid>
                 </Border>
-                <Border x:Name="ArchiveResultsSurface" Grid.Row="1" Classes="workspace-section-flush">
+                <Border x:Name="ArchiveResultsSurface" Classes="workspace-section-flush">
                     <Grid RowDefinitions="*,Auto">
                         <controls:MountedListBox x:Name="ArchiveThreads" AutomationProperties.AutomationId="ArchiveThreads" Classes="workspace-selection-bar" Focusable="True" IsTabStop="False"
                                  SelectionMode="Multiple" SelectionChanged="OnThreadSelected" DoubleTapped="OnThreadDoubleTapped" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -360,12 +359,13 @@
                         </Border>
                     </Grid>
                 </Border>
-                <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" Grid.RowSpan="2" IsVisible="False">
+                <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" IsVisible="False">
                     <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
                     <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
                     <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
                     <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
                 </controls:WorkspaceEmptyState>
+                </archive:ArchiveFilterListLayout>
             </Grid>
             <GridSplitter x:Name="ArchiveSplitter" Grid.Column="1" Width="6" ResizeDirection="Columns" PointerReleased="OnArchiveSplitReleased" KeyUp="OnArchiveSplitKeyUp" />
             <Grid x:Name="ArchiveReaderPane" Grid.Column="2" RowSpacing="{StaticResource Workspace.Space.8}">
