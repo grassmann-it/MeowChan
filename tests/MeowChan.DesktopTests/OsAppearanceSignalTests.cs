@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -7,7 +8,11 @@ using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
@@ -185,36 +190,67 @@ public sealed class OsAppearanceSignalTests
         });
     });
 
-    [Fact]
-    public void RuntimeListensOnlyWhileFollowingAndUsesTheCurrentAccentWhenRestored() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RuntimeListensOnlyWhileFollowingAndUsesTheCurrentAccentWhenRestored(bool afterShell) =>
         BooruComponentDispatcher.Run(() =>
         {
             const string accent = "Workspace.Accent";
+            const BindingFlags staticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
             Color green = Color.Parse("#4CC38A"), builtin = Color.Parse("#82B3FF"), saved = Color.Parse("#6DC793");
-            TokenApplication app = TokenApplication.Bind();
+            using IDisposable? headless = afterShell ? BooruReviewTestPlatform.Enter() : null;
+            using IDisposable locator = AvaloniaLocator.EnterScope();
+            Application app = afterShell ? Application.Current! : TokenApplication.Bind();
             var initial = new PlatformColorValues { AccentColor1 = builtin };
             var platform = new TestPlatform(initial);
-            AvaloniaLocator.CurrentMutable.Bind<IPlatformSettings>().ToConstant(platform);
-            FieldInfo runtimeHost = typeof(ThemeRuntime).GetField("s_host", BindingFlags.Static | BindingFlags.NonPublic)!;
+            FieldInfo runtimeHost = typeof(ThemeRuntime).GetField("s_host", staticPrivate)!;
+            FieldInfo motionChanged = typeof(MotionPolicy).GetField(nameof(MotionPolicy.Changed), staticPrivate)!;
+            EventHandler refreshSignals = typeof(ThemeRuntime).GetMethod("OnMotionPolicyChanged", staticPrivate)!
+                .CreateDelegate<EventHandler>();
+            bool hadMotionHandler = (motionChanged.GetValue(null) as Delegate)?.GetInvocationList().Contains(refreshSignals) == true;
             object? previous = runtimeHost.GetValue(null);
+            EventHandler<PlatformColorValues>? systemSignals = null;
+            MainWindow? shell = null;
+            string phase = "preparing runtime fixture";
             runtimeHost.SetValue(null, null);
-            try
+
+            BooruComponentDispatcher.RunWithCleanup(
+                () => Diagnose(() =>
+                {
+                    if (afterShell)
+                    {
+                        AvaloniaSynchronizationContext.InstallIfNeeded();
+                        BooruComponentDispatcher.Wait(OpenAndCloseShellAsync());
+                        Assert.Null(shell!.PlatformImpl);
+                    }
+                    Exercise();
+                }),
+                Cleanup);
+
+            void Exercise()
             {
+                RecordPhase("installing theme runtime");
+                AvaloniaLocator.CurrentMutable.Bind<IPlatformSettings>().ToConstant(platform);
                 ThemeRuntime.Install(app);
                 Assert.True(ThemeRuntime.IsInstalled);
-                Delegate systemSignals = Assert.Single(platform.ColorSubscriptions);
+                systemSignals = Assert.IsType<EventHandler<PlatformColorValues>>(Assert.Single(platform.ColorSubscriptions));
                 var config = new Config
                 {
                     ThemeOverrides = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, saved),
                 };
+                RecordPhase("applying saved accent with following disabled");
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
                 Assert.Equal(systemSignals, Assert.Single(platform.ColorSubscriptions));
+                Assert.Equal(SystemAccentState.Off, SystemAccentService.Snapshot.State);
                 Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
 
+                RecordPhase("enabling system accent following");
                 config.FollowSystemAccent = true;
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
                 Delegate accentSignals = Assert.Single(platform.ColorSubscriptions, handler => handler != systemSignals);
                 Assert.Contains(systemSignals, platform.ColorSubscriptions);
+                Assert.Equal(SystemAccentState.Active, SystemAccentService.Snapshot.State);
                 Assert.Equal(builtin, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
 
                 var updated = new PlatformColorValues { AccentColor1 = green };
@@ -228,12 +264,14 @@ public sealed class OsAppearanceSignalTests
                 Assert.Equal(new[] { systemSignals, accentSignals }, platform.ColorSubscriptions);
 
                 // Live previews own their raw drafts until restoration. The latest platform color is read when following resumes.
+                RecordPhase("suspending following for the saved palette");
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides);
                 Assert.Equal(systemSignals, Assert.Single(platform.ColorSubscriptions));
                 Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
                 Publish(new PlatformColorValues { AccentColor1 = default });
                 Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
 
+                RecordPhase("restoring system accent following");
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
                 Assert.Equal(new[] { systemSignals, accentSignals }, platform.ColorSubscriptions);
                 Assert.Equal(SystemAccentState.Unavailable, SystemAccentService.Snapshot.State);
@@ -243,22 +281,122 @@ public sealed class OsAppearanceSignalTests
                 Publish(updated);
                 Assert.Equal(green, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
 
+                RecordPhase("disabling system accent following");
                 config.FollowSystemAccent = false;
                 ThemeRuntime.ApplyOverrides(config.EffectiveThemeOverrides, config.UsesSystemAccent);
                 Assert.Equal(systemSignals, Assert.Single(platform.ColorSubscriptions));
                 Assert.Equal(saved, ThemeRuntime.Current(ThemeVariant.Dark)!.Colors[accent]);
             }
-            finally
+
+            void Cleanup()
             {
-                ThemeRuntime.StopFollowingSystemAccent();
-                try { BooruComponentDispatcher.DrainJobs(); }
-                finally { runtimeHost.SetValue(null, previous); }
+                try
+                {
+                    Diagnose(() =>
+                    {
+                        RecordPhase("stopping accent observation");
+                        ThemeRuntime.StopFollowingSystemAccent();
+                        Assert.False(SystemAccentService.IsEnabled);
+                        Assert.Equal(SystemAccentSnapshot.Off, SystemAccentService.Snapshot);
+                        Assert.Null(ThemeRuntime.SystemAccent);
+                        RecordPhase("draining dispatcher after stopping accent observation");
+                        BooruComponentDispatcher.DrainJobs();
+                        if (systemSignals != null)
+                            Assert.Equal(systemSignals, Assert.Single(platform.ColorSubscriptions));
+                    });
+                }
+                finally
+                {
+                    RecordPhase("removing the fake subscriptions and restoring the theme host");
+                    if (systemSignals != null) platform.ColorValuesChanged -= systemSignals;
+                    if (!hadMotionHandler) MotionPolicy.Changed -= refreshSignals;
+                    ThemeRuntimeHost? installed = (ThemeRuntimeHost?)runtimeHost.GetValue(null);
+                    runtimeHost.SetValue(null, previous);
+                    if (installed?.Generated is { } generated) app.Resources.MergedDictionaries.Remove(generated);
+                }
+                Diagnose(() => Assert.Empty(platform.ColorSubscriptions));
+            }
+
+            async Task OpenAndCloseShellAsync()
+            {
+                RecordPhase("constructing the shell fixture");
+                using TempDirectory profile = new();
+                new Config
+                {
+                    DownloadPath = Path.Combine(profile.Path, "downloads"), FirstRunSetupVersion = 1,
+                    DownloadsPaused = true, AutomaticUpdateChecks = false, SaveUrlsOnExit = false,
+                    Language = "en", WorkspaceMode = "Advanced", WindowWidth = 1240, WindowHeight = 900,
+                }.SaveConfig(profile.Path);
+                await using DesktopSessionHost host = new(profile.Path, [],
+                    updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+                await using MainWindow window = new(host)
+                {
+                    ProfileRegistryPath = Path.Combine(profile.Path, "profiles.json"),
+                    Classes = { MotionPolicy.OffClass },
+                };
+                shell = window;
+                RecordPhase("showing the shell and restoring startup");
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask.WaitAsync(TimeSpan.FromSeconds(10), BooruComponentDispatcher.Cancellation);
+                RecordPhase("changing the shell theme variant and running layout");
+                window.RequestedThemeVariant = window.ActualThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+                window.UpdateLayout();
+                RecordPhase("closing the shell before the accent checks");
             }
 
             void Publish(PlatformColorValues values)
             {
+                string signal = $"accent={values.AccentColor1}, variant={values.ThemeVariant}";
+                RecordPhase($"publishing platform signal ({signal})");
                 platform.Publish(values);
+                RecordPhase($"draining dispatcher after platform signal ({signal})");
                 BooruComponentDispatcher.DrainJobs();
+            }
+
+            void RecordPhase(string next)
+            {
+                phase = next;
+                BooruComponentDispatcher.RecordPhase(next);
+            }
+
+            void Diagnose(Action action)
+            {
+                try { action(); }
+                catch (Exception error)
+                {
+                    // FollowApplied captures the workspace layout delegate. A surviving callback can belong to
+                    // a shell from an earlier fixture, even when this case did not create its own window.
+                    var applied = (Action?)typeof(ThemeRuntime).GetField(nameof(ThemeRuntime.Applied), staticPrivate)!.GetValue(null);
+                    string layoutOwners = string.Join(" | ", (applied?.GetInvocationList() ?? [])
+                        .Select(handler => handler.Target?.GetType().GetField("reapply", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                            ?.GetValue(handler.Target) as Action)
+                        .Select(callback => callback?.Target)
+                        .OfType<MainWindow>()
+                        .Select(DescribeWindow));
+                    var host = (ThemeRuntimeHost?)runtimeHost.GetValue(null);
+                    var variantHost = AvaloniaLocator.Current.GetService<IThemeVariantHost>();
+                    string dark = host?.Current(ThemeVariant.Dark)?.Colors[accent].ToString() ?? "none";
+                    string light = host?.Current(ThemeVariant.Light)?.Colors[accent].ToString() ?? "none";
+                    throw new InvalidOperationException(
+                        $"Accent fixture (afterShell={afterShell}), dispatcher phase: {phase}; fixture shell: {DescribeWindow(shell)}; "
+                        + $"shell layout subscribers: [{layoutOwners}]; "
+                        + $"app variant={app.ActualThemeVariant}, current app={ReferenceEquals(app, Application.Current)}, "
+                        + $"variant host={variantHost?.GetType().Name ?? "none"}, same variant host={ReferenceEquals(app, variantHost)}; "
+                        + $"runtime installed={host != null}, generated dictionary={host?.Generated != null}, "
+                        + $"dark tokens={host?.CurrentTokens(ThemeTokenTheme.Dark) != null}, "
+                        + $"light tokens={host?.CurrentTokens(ThemeTokenTheme.Light) != null}, dark accent={dark}, light accent={light}; "
+                        + $"system accent={SystemAccentService.Snapshot}, fake handlers={platform.ColorSubscriptions.Length}.", error);
+                }
+            }
+
+            static string DescribeWindow(MainWindow? window)
+            {
+                if (window == null) return "none";
+                string identity = $"{window.GetType().Name}#{RuntimeHelpers.GetHashCode(window):x}";
+                return window.Dispatcher.CheckAccess()
+                    ? $"{identity}, variant={window.ActualThemeVariant}, visible={window.IsVisible}, closed={window.PlatformImpl == null}"
+                    : $"{identity}, owned by a different dispatcher";
             }
         });
 
