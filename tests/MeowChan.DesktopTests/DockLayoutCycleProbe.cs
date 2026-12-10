@@ -17,11 +17,11 @@ internal sealed class DockLayoutCycleProbe : ILogSink, IDisposable
     internal void AssertNoCycles(string operation) =>
         Assert.True(_cycles.IsEmpty, $"{operation}: {_cycles.Count} Avalonia layout cycles.\n{string.Join("\n", _cycles)}");
 
-    internal static void AssertToolbarFit(ActionToolBar bar, int before, string operation)
+    internal static void AssertToolbarFit(ActionToolBar bar, int before, string operation, int maximum = 2)
     {
         ActionToolBarPanel host = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
         int fits = host.FitPassCount - before;
-        Assert.True(fits is >= 0 and <= 2, $"{operation}: {bar.Name} planned {fits} times.");
+        Assert.True(fits >= 0 && fits <= maximum, $"{operation}: {bar.Name} planned {fits} times, limit {maximum}.");
         if (bar.IsEffectivelyVisible && host.Bounds.Width > 0)
             Assert.InRange(bar.LabelDecisionWidth, host.Bounds.Width - 0.5, host.Bounds.Width + 0.5);
     }

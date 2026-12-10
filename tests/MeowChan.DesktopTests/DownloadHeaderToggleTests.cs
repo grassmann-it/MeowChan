@@ -968,10 +968,19 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         var intake = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
         Assert.DoesNotContain(intake.Items.OfType<MenuItem>(), item => CommandBindings.ActionId(item) == "watch.copy-all-links");
 
-        // Make even the compact action wider than the slot reserved for the single-action opener.
+        // Keep enough room for the rendered permanent actions and their single-action opener.
+        // A wide minimum on Copy makes the overflow transition independent of the test font.
         double copyMinWidth = copy.MinWidth;
-        copy.MinWidth = 72;
-        toolbar.MaxWidth = Math.Ceiling(toolbar.MeasureMinimumInlineWidth()) + 2;
+        double requiredWidth = toolbar.MoreWidth() + toolbar.Padding.Left + toolbar.Padding.Right
+            + toolbar.BorderThickness.Left + toolbar.BorderThickness.Right;
+        Control? previous = null;
+        foreach (Control control in toolbar.DirectHost!.Children.Where(control => control.IsVisible && control != copy))
+        {
+            requiredWidth += ActionToolBarPanel.LeadingGap(previous, control) + control.DesiredSize.Width;
+            previous = control;
+        }
+        toolbar.MaxWidth = Math.Ceiling(Math.Max(requiredWidth, toolbar.MeasureMinimumInlineWidth())) + 2;
+        copy.MinWidth = toolbar.MaxWidth + 1;
         BooruReviewTestPlatform.Resize(window, 800);
         fixture.Layout();
         Assert.Equal(800, window.ClientSize.Width);

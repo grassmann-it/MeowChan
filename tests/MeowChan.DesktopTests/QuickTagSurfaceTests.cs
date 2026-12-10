@@ -500,6 +500,20 @@ public sealed class QuickTagSurfaceTests : IDisposable
             var unbound = EffectiveShortcutBindings.Build(changed.Set(id, Array.Empty<ShortcutGesture>()), platform);
             Assert.Empty(rebound.Issues);
             Assert.Empty(unbound.Issues);
+            if (id == QuickTagCommands.FocusField)
+            {
+                string? PictureFocusBinding(KeyGesture key, EffectiveShortcutBindings snapshot) =>
+                    TagKeyScope.Classify(true, TagKeyLayer.Picture, true, false, false,
+                        new KeyEventArgs { Key = key.Key, KeyModifiers = key.KeyModifiers }, snapshot).CommandId;
+                foreach (var old in EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id), platform))
+                {
+                    Assert.NotEqual(id, PictureFocusBinding(old.Resolve(platform), rebound));
+                    Assert.NotEqual(id, PictureFocusBinding(old.Resolve(platform), unbound));
+                }
+                Assert.Equal(id, PictureFocusBinding(replacement.Resolve(platform), rebound));
+                Assert.NotEqual(id, PictureFocusBinding(replacement.Resolve(platform), unbound));
+                continue;
+            }
             foreach (QuickTagFocus focus in Enum.GetValues<QuickTagFocus>())
             {
                 QuickTagKeyRoute Route(KeyGesture key, EffectiveShortcutBindings snapshot) => QuickTagKeys.Route(key.Key,

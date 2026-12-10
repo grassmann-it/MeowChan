@@ -881,9 +881,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     {
         // The column gives the width now (the handle drags it), so an unset Width must not fall back to the default size.
         double width = double.IsFinite(Width) ? Math.Min(Width, availableSize.Width) : availableSize.Width;
-        if (!double.IsFinite(width)) return base.MeasureOverride(availableSize);
-        bool horizontal = _isBottomDock && _showPreview && AdaptiveMediaDockRules.FitsHorizontalContent(width, _horizontalContentFit);
-        if (_isBottomDock && _showPreview && width > 0) _horizontalContentFit = horizontal;
+        bool bounded = double.IsFinite(width);
+        if (!bounded) width = Bounds.Width > 0 ? Bounds.Width : Config.MediaPanelWidthDefault;
+        bool horizontal = _isBottomDock && _showPreview && (bounded
+            ? AdaptiveMediaDockRules.FitsHorizontalContent(width, _horizontalContentFit) : _horizontalContentApplied);
+        if (_isBottomDock && _showPreview && bounded && width > 0) _horizontalContentFit = horizontal;
         if (horizontal != _horizontalContentApplied)
             ApplyBodyLayout(horizontal);
         double detailsWidth = horizontal ? Math.Max(220, width * 0.55) : width;

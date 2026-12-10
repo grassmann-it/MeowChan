@@ -86,6 +86,7 @@ internal static class WorkspaceChips
     /// <summary>Keeps the two buttons of an assigned tag the same height when its text grows.</summary>
     internal static Grid JoinTagPill(Button chip, Button remove)
     {
+        chip.Margin = remove.Margin = default;
         Grid.SetColumn(remove, 1);
         return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), Children = { chip, remove } };
     }

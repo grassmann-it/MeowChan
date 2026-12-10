@@ -345,7 +345,7 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
             Assert.True(sidebar.Title.IsEffectivelyVisible && sidebar.Title.Bounds.Width > 0);
             Assert.Equal("No. 75", sidebar.Title.Text);
             Assert.Equal("No. 75", ToolTip.GetTip(sidebar.Title));
-            var card = Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(0));
+            var card = Assert.IsAssignableFrom<ListBoxItem>(posts.ContainerFromIndex(0));
             var number = Assert.Single(card.GetVisualDescendants().OfType<Button>(),
                 button => button.Classes.Contains("reader-post-number") && button.IsEffectivelyVisible);
             Assert.Equal(post.CopyNumberLabel, ToolTip.GetTip(number));

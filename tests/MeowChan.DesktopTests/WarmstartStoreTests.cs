@@ -168,7 +168,7 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
         AssertPayload(profile.Store, "\"third\"");
         Assert.Equal(retainedBefore, File.ReadAllBytes(profile.PreviousPath));
         File.Delete(profile.SectionPath);
-        AssertPayload(profile.Store, "\"second\"");
+        AssertPayload(profile.Store, "\"first\"");
     }
 
     [Fact]

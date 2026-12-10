@@ -235,7 +235,6 @@ internal static class BooruComponentDispatcher
         {
             var previous = _activeWait;
             Volatile.Write(ref _activeWait, new PendingWork(task, work));
-            Record($"pumping {work}");
             try
             {
                 owner.PushFrame(frame);

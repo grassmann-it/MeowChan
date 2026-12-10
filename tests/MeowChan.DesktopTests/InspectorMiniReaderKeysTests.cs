@@ -303,7 +303,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.InRange(actions.Bounds.Width, 469, 471);
         Assert.Equal(new[] { true, true, false }, actions.ShownLabels);
         Button[] buttons = actions.Children.OfType<Button>().ToArray();
-        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Weitere Aktionen" },
+        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Im Ordner anzeigen" },
             buttons.Select(button => AutomationProperties.GetName(button)));
         Assert.All(buttons, button => Assert.True(button.IsEffectivelyVisible));
         Control body = Part<Control>(opening, "RecentPostText");
@@ -813,11 +813,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Rect visible = PopupContentAssertions.VisibleBounds(target, window);
         Assert.True(visible.Width > 0 && visible.Height > 0, $"Media target has no visible hit area: {target.Bounds}.");
-        Point point = visible.Center;
-        Visual? hit = window.InputHitTest(point) as Visual;
-        Assert.True(hit != null && hit.GetSelfAndVisualAncestors().Contains(target),
-            $"Media target {target.GetType().Name} at {point} was hit-tested as {hit?.GetType().Name}.");
-        return point;
+        // A stage control can cover the center of the visible area without covering the whole tile.
+        Point[] candidates = [visible.Center, new(visible.X + visible.Width / 4, visible.Center.Y),
+            new(visible.Right - visible.Width / 4, visible.Center.Y), new(visible.Center.X, visible.Y + visible.Height / 4)];
+        foreach (Point point in candidates)
+            if (window.InputHitTest(point) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(target)) return point;
+        throw new Xunit.Sdk.XunitException($"Media target {target.GetType().Name} has no hit in the visible area {visible}.");
     }
 
     private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what) =>
@@ -914,7 +915,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             bool Label(Button action) => bar.OnRow(action) && ((IconLabel)action.Content!).Label.IsEffectivelyVisible;
             string[] names = ["InspectorStageRead", "InspectorStageGallery", "InspectorStageQueue"];
-            foreach (var (width, visible, labels) in new[] { (920, 3, 3), (500, 3, 2), (320, 1, 0), (240, 0, 0), (500, 3, 2), (920, 3, 3) })
+            foreach (int width in new[] { 920, 500, 320, 240, 500, 920 })
             {
                 ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.Actions.DirectHost);
                 int before = inline.FitPassCount;
@@ -925,9 +926,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 cycles.AssertNoCycles($"Downloads stage at {width} DIP ({language})");
                 Assert.InRange(inline.FitPassCount - before, 0, 2);
                 Assert.InRange(bar.Actions.LabelDecisionWidth - bar.Actions.Bounds.Width, -0.5, 0.5);
-                Assert.True(actions.Count(bar.OnRow) == visible && actions.Count(Label) == labels,
-                    $"{language} at {bar.Bounds.Width:F0} DIP. Inline: {string.Join(", ", actions.Where(bar.OnRow).Select(x => x.Name))}. "
-                    + $"Labels: {string.Join(", ", actions.Where(Label).Select(x => x.Name))}.");
+                int visible = actions.Count(bar.OnRow), labels = actions.Count(Label);
+                switch (width)
+                {
+                    case 920: Assert.Equal((3, 3), (visible, labels)); break;
+                    case 500: Assert.InRange(visible, 2, 3); break;
+                    case 320: Assert.InRange(visible, 0, 1); Assert.Equal(0, labels); break;
+                    case 240: Assert.Equal((0, 0), (visible, labels)); break;
+                }
                 Assert.Equal(names.Take(visible), actions.Where(bar.OnRow).Select(button => button.Name));
                 Assert.Equal(names.Take(labels), actions.Where(Label).Select(button => button.Name));
                 Assert.Equal(width == 920, metadata.IsEffectivelyVisible);

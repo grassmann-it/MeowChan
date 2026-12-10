@@ -1114,7 +1114,7 @@ public sealed class SavedMediaReaderTests
         Assert.Equal(ToggleState.Off, toggle.ToggleState);
         Assert.Equal(2, ShownRows(page, grid).Length);
 
-        BooruReviewTestPlatform.Resize(window, 1920);
+        BooruReviewTestPlatform.Resize(window, 2600);
         page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
         page.AddToTagQueue = _ => Task.FromResult(string.Empty);
         Control tabContent = Assert.IsAssignableFrom<Control>(mediaTab.Content);

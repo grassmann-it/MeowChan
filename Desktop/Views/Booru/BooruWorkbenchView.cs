@@ -1403,8 +1403,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             if (target is null && fallback is not null)
             {
                 if (panel.Children.Count > 0)
-                    target = panel.Children[Math.Min(card, panel.Children.Count - 1)].GetVisualDescendants().OfType<Button>()
-                        .FirstOrDefault(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible && button.Focusable);
+                {
+                    var buttons = panel.Children[Math.Min(card, panel.Children.Count - 1)].GetVisualDescendants().OfType<Button>()
+                        .Where(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible && button.Focusable);
+                    if (ReferenceEquals(panel, _watchers))
+                        target = buttons.FirstOrDefault(button => button.Name?.StartsWith(WatcherSearchPrefix, StringComparison.Ordinal) == true);
+                    target ??= buttons.FirstOrDefault();
+                }
                 target ??= fallback();
             }
             if (resultRevision != null) target?.BringIntoView();
@@ -2060,6 +2065,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             TextBlock latestFinding = new()
             {
+                Name = $"BooruWatcherLatest:{watcher.WatcherId}:{latest}",
                 Text = Texts.T("booru.ui.watcher.latest", latest),
                 Classes = { "workspace-meta" }, Focusable = true,
                 [!Control.FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner")

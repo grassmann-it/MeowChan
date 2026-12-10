@@ -587,10 +587,10 @@ internal sealed partial class ReaderMediaSidebar
     // A native Windows video draws over sibling controls. Keep them reachable while that player owns the frame.
     internal bool FitDockFrame { get; init; }
 
-    private bool UseOverlayBars => !_isBottomDock && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
+    private bool UseOverlayBars => (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
-    private bool DockFoot => !UseOverlayBars || Pinned && !FitDockFrame;
+    private bool DockFoot => _isBottomDock || !UseOverlayBars || Pinned && !FitDockFrame;
 
     private void ApplyContentColumns()
     {
@@ -603,6 +603,9 @@ internal sealed partial class ReaderMediaSidebar
             if (width > 0) _horizontalContentFit = horizontal;
         }
         if (horizontal == _horizontalContentApplied) return;
+        Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control active
+            && (InBar(_headBar, active) || InBar(_details, active) || ReferenceEquals(active, Open)) ? active : null;
+        NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
         _horizontalContentApplied = horizontal;
         _bottomColumns.HasDetails = horizontal;
         _bottomColumns.InvalidateMeasure();
@@ -668,6 +671,12 @@ internal sealed partial class ReaderMediaSidebar
         _configureBottomColorLabel?.Invoke();
         UpdateBottomTags();
         BottomDetailsVisibilityChanged?.Invoke();
+        if (focused != null && (!focused.IsFocused || !focused.IsAttachedToVisualTree() || !focused.IsEffectivelyVisible))
+        {
+            Control target = horizontal && ReferenceEquals(focused, Open) ? _bottomGallery
+                : !horizontal && ReferenceEquals(focused, _bottomGallery) ? Open : focused;
+            RestoreDockFocus(target, focusMethod, fallback: _frame);
+        }
     }
 
     private void PositionBars()
@@ -718,20 +727,21 @@ internal sealed partial class ReaderMediaSidebar
             else _details[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.ControlBottom");
         }
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
-        if (focused != null)
-        {
-            Control target = focused;
-            NavigationMethod method = focusMethod;
-            if (!target.IsEffectivelyVisible || !target.IsEffectivelyEnabled || !target.Focus(method))
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (target.IsAttachedToVisualTree() && target.IsEffectivelyVisible && target.IsEffectivelyEnabled)
-                        target.Focus(method);
-                }, DispatcherPriority.Loaded);
-        }
+        if (focused != null) RestoreDockFocus(focused, focusMethod);
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
         _headBar.Padding = new Thickness(inset, WorkspaceMetrics.Space4);
         _closeFace.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
+    }
+
+    private static void RestoreDockFocus(Control target, NavigationMethod method, Control? fallback = null)
+    {
+        bool TryFocus(Control control) => control.IsAttachedToVisualTree() && control.IsEffectivelyVisible
+            && control.IsEffectivelyEnabled && control.Focus(method);
+        if (TryFocus(target)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!TryFocus(target) && fallback != null) TryFocus(fallback);
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnPointerActivity()

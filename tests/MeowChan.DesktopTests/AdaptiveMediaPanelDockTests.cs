@@ -501,6 +501,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 void ResizeHost(int width, int height)
                 {
                     int before = toolbar.DirectHost!.FitPassCount;
+                    bool wasAtBottom = page.IsMediaSidebarAtBottom;
                     if (!largeReader)
                     {
                         // Size the reader pane to the exact matrix width/height when testing embedded reader directly.
@@ -514,7 +515,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     }
                     string operation = $"Reader at {width}×{height}, detached={largeReader}";
                     cycles.AssertNoCycles(operation);
-                    DockLayoutCycleProbe.AssertToolbarFit(toolbar, before, operation);
+                    // A dock-edge change gives the toolbar a new slot as well as a new window constraint.
+                    DockLayoutCycleProbe.AssertToolbarFit(toolbar, before, operation,
+                        maximum: wasAtBottom == page.IsMediaSidebarAtBottom ? 2 : 3);
+                    int settled = toolbar.DirectHost.FitPassCount;
+                    ContextGestures.Settle(window);
+                    DockLayoutCycleProbe.AssertToolbarFit(toolbar, settled, operation, maximum: 0);
+                    cycles.AssertNoCycles(operation);
                 }
 
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; live player, selection and focus survive!

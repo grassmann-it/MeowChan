@@ -51,7 +51,12 @@ public sealed class DownloadsDetailsDockTests
             fixture.Layout();
             fixture.Layout();
             cycles.AssertNoCycles($"Downloads {operation}");
-            DockLayoutCycleProbe.AssertToolbarFit(bar, before, $"Downloads {operation}");
+            // Moving the inspector changes the header slot, so both widths can need a fit and a metrics correction.
+            DockLayoutCycleProbe.AssertToolbarFit(bar, before, $"Downloads {operation}", maximum: 4);
+            int settled = bar.DirectHost.FitPassCount;
+            fixture.Layout();
+            DockLayoutCycleProbe.AssertToolbarFit(bar, settled, $"Downloads {operation} after settling", maximum: 0);
+            cycles.AssertNoCycles($"Downloads {operation} after settling");
         }
     });
 

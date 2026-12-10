@@ -253,7 +253,8 @@ public sealed class MediaPanelClickAndPositionTests
             {
                 videoStarts++;
                 return Task.FromResult<GalleryEntry?>(null);
-            }, page.PanelRow.Name, () => OpenActions.Start(page.OpenPanelMediaAsync, "test.media.panel.open"));
+            }, page.PanelRow.Name, () => OpenActions.Start(page.OpenPanelMediaAsync, "test.media.panel.open"),
+                posterKey: panel.DescribedMediumKey);
             ContextGestures.Settle(window);
 
             ContextGestures.Click(slot.Activator);

@@ -31,7 +31,8 @@ internal sealed class ReaderHeaderDetails : Panel
         favorite.Arrange(new Rect(0, 0, favoriteWidth, finalSize.Height));
         title.Arrange(new Rect(favoriteWidth, 0, titleWidth, finalSize.Height));
         double metadataStart = favoriteWidth + titleWidth;
-        metadata.Arrange(new Rect(metadataStart, 0, finalSize.Width - metadataStart, finalSize.Height));
+        double metadataWidth = Math.Min(metadata.DesiredSize.Width, finalSize.Width - metadataStart);
+        metadata.Arrange(new Rect(metadataStart, 0, metadataWidth, finalSize.Height));
         return finalSize;
     }
 }

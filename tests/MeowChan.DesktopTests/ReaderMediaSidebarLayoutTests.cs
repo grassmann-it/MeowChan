@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Platform;
 using Avalonia.Layout;
 using Avalonia.Styling;
@@ -50,7 +51,7 @@ public sealed class ReaderMediaSidebarLayoutTests
                 sidebar.ShowPicture(image, bitmap => bitmap.Dispose(), false, double.PositiveInfinity, double.PositiveInfinity,
                     "medium", image.PixelSize);
 
-                sidebar.SetDockPlacement(atBottom: true, width: window.Bounds.Width);
+                sidebar.SetDockPlacement(atBottom: true, width: window.Width);
                 ContextGestures.Settle(window);
                 ContextGestures.Settle(window);
                 Assert.True(sidebar.UsesHorizontalContentLayout);
@@ -103,11 +104,12 @@ public sealed class ReaderMediaSidebarLayoutTests
             () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
             (name, subjects, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, subjects, revision, token)),
             (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects, assigned, revision, token)));
-        ReaderMediaSidebar sidebar = new(keyboardActions: true) { IsBottomDock = true };
+        ReaderMediaSidebar sidebar = new(keyboardActions: true);
         Window window = new() { Content = sidebar, Width = 952, Height = 500 };
         try
         {
             window.Show();
+            sidebar.SetDockPlacement(atBottom: true, width: window.Width);
             sidebar.Describe("No. 1", "one.png", "", true, mediumKey: "one");
             sidebar.SetBottomTagTarget(subject, services);
             BooruComponentDispatcher.WaitUntil(() => InlineEditor() != null, "inline tag input for the selected file");

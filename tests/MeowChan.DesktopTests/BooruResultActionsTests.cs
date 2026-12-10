@@ -211,7 +211,9 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             BooruComponentDispatcher.RunWithCleanup(() =>
             {
                 BooruComponentDispatcher.Checkpoint($"waiting for the catalog writer for {sample}");
-                BooruComponentDispatcher.Wait(committing.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation), "catalog writer admission");
+                // The worker needs no dispatcher work to enter the catalog mutation. Start the measure
+                // before pumping UI callbacks that may be waiting for this same catalog lock.
+                committing.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation).GetAwaiter().GetResult();
                 BooruComponentDispatcher.Checkpoint($"changing tile size for {sample}");
                 long started = Stopwatch.GetTimestamp();
                 renderStarted.Set();
