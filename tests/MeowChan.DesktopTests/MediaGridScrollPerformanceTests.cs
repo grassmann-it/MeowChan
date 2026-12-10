@@ -281,7 +281,16 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             Assert.InRange(Math.Abs(details.Bounds.Center.Y - card.Bounds.Height / 2), 0, 1);
             Assert.Equal(attachment.FileLine, ToolTip.GetTip(preview.PreviewButton));
             Assert.DoesNotContain(preview.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == attachment.FileLine);
-            Assert.True(Card(1).Bounds.Height < card.Bounds.Height);
+            Assert.False(Assert.Single(card.Children.OfType<ArchiveListPreviewPlaceholder>()).IsVisible);
+
+            Grid cardWithoutMedia = Card(1);
+            ArchiveListPreviewPlaceholder placeholder = Assert.Single(cardWithoutMedia.Children.OfType<ArchiveListPreviewPlaceholder>());
+            StackPanel detailsWithoutMedia = Assert.Single(cardWithoutMedia.Children.OfType<StackPanel>());
+            Assert.True(placeholder.IsEffectivelyVisible);
+            Assert.False(placeholder.IsHitTestVisible);
+            Assert.Equal(preview.Bounds.Size, placeholder.Bounds.Size);
+            Assert.Equal(card.Bounds.Height, cardWithoutMedia.Bounds.Height);
+            Assert.Equal(details.Bounds.X, detailsWithoutMedia.Bounds.X);
 
             double normalHeight = list.ContainerFromIndex(0)!.Bounds.Height;
             DesignTokenRuntime.WriteResources(resources, normal with { Layout = normal.Layout with { Preset = DensityPreset.Compact } });
@@ -294,6 +303,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return requests.Count == 2; }, "the resized thread-list preview");
             Assert.Equal(new PixelSize(96, 96), requests[1]);
             Assert.Equal(new Size(64, 64), preview.Bounds.Size);
+            Assert.Equal(preview.Bounds.Size, placeholder.Bounds.Size);
+            Assert.Equal(details.Bounds.X, detailsWithoutMedia.Bounds.X);
             Assert.True(card.Bounds.Height > preview.Bounds.Height);
             Assert.Equal(details.Bounds.Height, card.Bounds.Height);
 
@@ -301,6 +312,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return requests.Count == 3; }, "the thread-list preview at 2x scaling");
             Assert.Equal(new PixelSize(128, 128), requests[2]);
             Assert.Equal(new Size(64, 64), preview.Bounds.Size);
+            Assert.Equal(preview.Bounds.Size, placeholder.Bounds.Size);
         }
         finally
         {

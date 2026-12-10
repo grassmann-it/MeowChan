@@ -9,19 +9,18 @@ namespace MeowChan.Archive;
 
 /// <summary>
 /// Catalog-only metadata for an archive list row. An attachment does not imply that its file exists.
-/// <see cref="FirstAttachment"/> is the opening post's first attachment by position; <see cref="Attachments"/> lists the opening
-/// post's attachments in that order (at most 32), so a list row can pick the first one whose file is actually saved.
+/// <see cref="FirstPostId"/> identifies the opening post when present, or the first stored post otherwise.
+/// <see cref="FirstAttachment"/> and <see cref="Attachments"/> describe that post's attachments in position order (at most 32).
 /// </summary>
 public sealed record ArchiveThreadPreview(ResourceId Id, string? FirstPostId,
     string FirstCapturedText, CapturedAttachment? FirstAttachment)
 {
     /// <summary>
-    /// The opening post's text, only when the first stored post really is the OP (its post ID equals the thread ID). A partial
-    /// archive that starts with a reply leaves this empty so a reply is never shown as the thread title.
+    /// The text of the post whose ID equals the thread ID. A partial archive without that post leaves this empty.
     /// </summary>
     public string OpeningText { get; init; } = string.Empty;
 
-    /// <summary>The opening post's attachments by position (ascending); empty when it has none.</summary>
+    /// <summary>The preview post's attachments by position (ascending); empty when it has none.</summary>
     public IReadOnlyList<CapturedAttachment> Attachments { get; init; } =
         FirstAttachment == null ? Array.Empty<CapturedAttachment>() : new[] { FirstAttachment };
 }
@@ -52,13 +51,17 @@ public sealed partial class ArchiveReader
     {
         Dictionary<ResourceId, ArchiveThreadPreview> previews = new();
         int version = ArchiveSql.GetPragma(connection, "user_version", transaction);
+        // Decimal sources can share ordinals across posts. Their text IDs do not sort in numeric order.
         using SqliteCommand postCommand = ArchiveSql.Command(connection, transaction, """
             SELECT p.post, substr(p.html,1,8192)
             FROM archive_threads t
             LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread
-                AND p.post=(SELECT first.post FROM archive_posts first
-                    WHERE first.source=t.source AND first.board=t.board AND first.thread=t.thread
-                    ORDER BY first.ordinal,first.post LIMIT 1)
+                AND p.post=COALESCE(
+                    (SELECT op.post FROM archive_posts op
+                        WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
+                    (SELECT first.post FROM archive_posts first
+                        WHERE first.source=t.source AND first.board=t.board AND first.thread=t.thread
+                        ORDER BY first.ordinal,first.post LIMIT 1))
             WHERE t.source=$source AND t.board=$board AND t.thread=$thread
             """);
         postCommand.Parameters.Add("$source", SqliteType.Text);

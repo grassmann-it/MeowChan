@@ -274,6 +274,10 @@
                                     </Border>
                                     <Grid Name="ArchiveThreadCard" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}"
                                           Margin="{DynamicResource Workspace.Inset.ListItem}" ClipToBounds="True">
+                                        <desktop:ArchiveListPreviewPlaceholder IsVisible="{Binding !HasPreviewAttachment}" VerticalAlignment="Center"
+                                            HorizontalAlignment="Left" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                                            Background="{DynamicResource Workspace.LoadingPlaceholder}" BorderBrush="{DynamicResource Workspace.CardEdge}"
+                                            BorderThickness="1" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" />
                                         <Panel IsVisible="{Binding HasPreviewAttachment}" VerticalAlignment="Center">
                                             <desktop:ArchiveAttachmentView DataContext="{Binding PreviewAttachment}" />
                                         </Panel>
