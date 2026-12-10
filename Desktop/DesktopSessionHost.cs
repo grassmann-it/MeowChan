@@ -319,9 +319,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "updates-done");
             upgradeCancellation.ThrowIfCancellationRequested();
             StartIoStats();
-            StartPerformanceMonitor();
             _booruHiddenRelease = PixelBufferRelease.Shared.RegisterHiddenRelease(ReleaseHiddenBooruCaches);
             StartPerformanceMinutes();
+            StartPerformanceMonitor();
         }
         catch
         {

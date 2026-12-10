@@ -70,7 +70,8 @@ public partial class PerformancePage : UserControl, IDisposable
         });
         CpuGraph.SizeChanged += (_, e) =>
         {
-            if (!e.WidthChanged || _resizeChartsQueued) return;
+            if (!e.WidthChanged || _resizeChartsQueued || _hub == null || !IsEffectivelyVisible
+                || _canApplySnapshot?.Invoke() == false) return;
             _resizeChartsQueued = true;
             Dispatcher.UIThread.Post(() =>
             {
@@ -320,6 +321,9 @@ public partial class PerformancePage : UserControl, IDisposable
             snapshot.HistoryCapacity.ToString("N0", Texts.Culture),
             snapshot.CompletedMinutesCount.ToString("N0", Texts.Culture),
             PerformanceUnits.Duration(latest.UptimeSeconds));
+        if (snapshot.HasRates && snapshot.RecordInBackground)
+            recording += " · " + Texts.T("perf.recording.backgroundInterval",
+                (snapshot.BackgroundIntervalMs / 1000).ToString("N0", Texts.Culture));
         SetText(RecordingSummaryText, snapshot.Series.Gaps.Length == 0
             ? recording : recording + " · " + Texts.T("perf.recording.gapLegend"));
 

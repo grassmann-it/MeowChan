@@ -189,15 +189,15 @@ public sealed class PerformanceMonitorHubTests
         int visibleBeforeTray = sampledEvents;
         Assert.Equal(3, visibleBeforeTray);
 
-        // Hide window to tray while Performance tab remains selected
-        sub.Mode = PerformanceMonitorMode.Hidden;
+        // Hide the window to the tray while Performance stays selected.
+        sub.Mode = PerformanceMonitorHub.ResolveMode(false, true, false, true);
         Assert.Equal(PerformanceMonitorMode.Hidden, hub.CurrentMode);
         Assert.Equal(1, hub.ActiveTimerCount);
 
         for (int i = 0; i < 5; i++)
         {
-            probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 500, diskReadDelta: 4L << 20, diskWriteDelta: 1L << 20, recheckDelta: 2L << 20);
-            clock.Advance(TimeSpan.FromSeconds(2));
+            probe.Step(TimeSpan.FromSeconds(10), cpuDeltaMs: 2500, diskReadDelta: 4L << 20, diskWriteDelta: 1L << 20, recheckDelta: 2L << 20);
+            clock.Advance(TimeSpan.FromSeconds(10));
         }
 
         // Tray refresh can read the current CPU without a performance-driven notification.
@@ -213,9 +213,166 @@ public sealed class PerformanceMonitorHubTests
         Assert.Equal(7, restored.Series.Count);
         Assert.Empty(restored.Series.Gaps);
         Assert.True(restored.HasRates);
+        Assert.Equal(10, restored.Latest.ElapsedSeconds);
         Assert.True(restored.Latest.CpuPct > 20.0);
         Assert.True(restored.Latest.DiskReadBytesPerMinute > 0.0);
         Assert.True(restored.Latest.RecheckBytesPerMinute > 0.0);
+    }
+
+    [Fact]
+    public void SessionRecordsBeforeThePageOpensAndSwitchesCadenceWithoutChangingRatesOrBreakingHistory()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock, activateGlobalCounters: false);
+        hub.StartSessionRecording();
+        using var page = hub.Subscribe(PerformanceMonitorHub.ResolveMode(false, false, true, false));
+        Assert.Equal(PerformanceMonitorMode.Hidden, hub.CurrentMode);
+        clock.Advance(TimeSpan.Zero);
+        for (int i = 0; i < 6; i++) Tick(10);
+
+        Assert.Equal(1, hub.Snapshot().CompletedMinutesCount);
+        Assert.Equal(1, hub.BuildExportTsv().RowCount);
+
+        page.Mode = PerformanceMonitorHub.ResolveMode(false, true, true, false);
+        PerformanceMonitorSnapshot opened = hub.Snapshot();
+        Assert.Equal(6, opened.Series.Count);
+        Assert.Equal(2000, opened.SampleIntervalMs);
+        Assert.Equal(10_000, opened.BackgroundIntervalMs);
+
+        Tick(2);
+        Assert.Equal(PerformanceMonitorMode.Visible, probe.LastMode);
+        page.Mode = PerformanceMonitorHub.ResolveMode(false, false, true, false);
+        Assert.Equal(PerformanceMonitorMode.Hidden, hub.CurrentMode);
+        Tick(10);
+        Assert.Equal(PerformanceMonitorMode.Hidden, probe.LastMode);
+
+        // Switch back late in a slow interval. The next fine reading is due immediately.
+        probe.Step(TimeSpan.FromSeconds(8), 800, 8L << 20, 0, 0);
+        clock.AdvanceWithoutCallbacks(TimeSpan.FromSeconds(8));
+        page.Mode = PerformanceMonitorMode.Visible;
+        clock.Advance(TimeSpan.Zero);
+        Assert.Equal(8, hub.Snapshot().Latest.ElapsedSeconds);
+        Tick(2);
+        PerformanceMonitorSnapshot resumed = hub.Snapshot();
+        Assert.Equal(10, resumed.Series.Count);
+        Assert.Empty(resumed.Series.Gaps);
+        Assert.Equal(50.0 / 72.0, resumed.Series.Positions[5], precision: 10);
+        Assert.Equal(2, resumed.Latest.ElapsedSeconds);
+        Assert.Equal(10, resumed.Latest.CpuPct);
+        Assert.Equal(60L << 20, resumed.Latest.DiskReadBytesPerMinute);
+
+        void Tick(int seconds)
+        {
+            var elapsed = TimeSpan.FromSeconds(seconds);
+            probe.Step(elapsed, seconds * 100, (long)seconds << 20, 0, 0);
+            clock.Advance(elapsed);
+        }
+    }
+
+    [Fact]
+    public void SwitchingToFineSamplingWhileAProbeIsRunningKeepsThatReadingAndDoesNotOverlapIt()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock, activateGlobalCounters: false);
+        hub.StartSessionRecording();
+        using var page = hub.Subscribe(PerformanceMonitorMode.None);
+        clock.Advance(TimeSpan.Zero);
+        int capturesWhileRunning = -1;
+        probe.AfterCapture = () =>
+        {
+            probe.AfterCapture = null;
+            page.Mode = PerformanceMonitorMode.Visible;
+            clock.Advance(TimeSpan.Zero);
+            capturesWhileRunning = probe.CaptureCount;
+        };
+        probe.Step(TimeSpan.FromSeconds(10), 0, 10L << 20, 0, 0);
+        clock.Advance(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(2, capturesWhileRunning);
+        Assert.Equal(1, hub.Snapshot().SampleCount);
+        Assert.Equal(1, clock.ActiveTimers);
+        probe.Step(TimeSpan.FromSeconds(2), 0, 2L << 20, 0, 0);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(3, probe.CaptureCount);
+        Assert.Equal(2, hub.Snapshot().Series.Count);
+        Assert.Empty(hub.Snapshot().Series.Gaps);
+    }
+
+    [Fact]
+    public void StandbyInBackgroundBreaksTheChartAndDoesNotConvertSleepingTimeIntoRates()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock, activateGlobalCounters: false);
+        hub.StartSessionRecording();
+        clock.Advance(TimeSpan.Zero);
+        Tick(10, 10, 10);
+        Tick(120, 10, 100); // The recording clock includes standby even if the timer clock pauses.
+        Assert.False(hub.Snapshot().HasRates);
+        Assert.Equal(1, hub.BuildExportTsv().RowCount);
+        Tick(10, 10, 10);
+
+        using var page = hub.Subscribe(PerformanceMonitorMode.Visible);
+        PerformanceMonitorSnapshot snapshot = hub.Snapshot();
+        Assert.Equal(PerformanceGapReason.Delayed, Assert.Single(snapshot.Series.Gaps).Reason);
+        Assert.Equal(60L << 20, snapshot.Latest.DiskReadBytesPerMinute);
+
+        void Tick(int elapsed, int timerSeconds, int diskMiB)
+        {
+            probe.Step(TimeSpan.FromSeconds(elapsed), 0, (long)diskMiB << 20, 0, 0);
+            clock.Advance(TimeSpan.FromSeconds(timerSeconds));
+        }
+    }
+
+    [Fact]
+    public void FullMinuteIsExportedInBackgroundEvenWhenTheIntervalDoesNotDivideAMinute()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { BackgroundIntervalSeconds = 59 }, activateGlobalCounters: false);
+        hub.StartSessionRecording();
+        clock.Advance(TimeSpan.Zero);
+        probe.Step(TimeSpan.FromSeconds(59), 0, 59L << 20, 0, 0);
+        clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Equal(0, hub.Snapshot().CompletedMinutesCount);
+        probe.Step(TimeSpan.FromSeconds(1), 0, 1L << 20, 0, 0);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, hub.Snapshot().CompletedMinutesCount);
+        Assert.Equal(60L << 20, hub.Snapshot().Latest.DiskReadBytesPerMinute);
+    }
+
+    [Fact]
+    public void MixedHistoryCoversTheConfiguredTimeWindowWhenTheMemoryBudgetFills()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock, new PerformanceMonitorOptions
+        {
+            HistoryMiB = 1, GraphMinutes = 10, SampleIntervalMs = 500
+        }, activateGlobalCounters: false);
+        hub.StartSessionRecording();
+        clock.Advance(TimeSpan.Zero);
+        for (int i = 0; i < 30; i++) Tick(TimeSpan.FromSeconds(10));
+        using var page = hub.Subscribe(PerformanceMonitorMode.Visible);
+        for (int i = 0; i < 800; i++) Tick(TimeSpan.FromMilliseconds(500));
+
+        PerformanceMonitorSnapshot snapshot = hub.Snapshot();
+        Assert.Equal(256, snapshot.HistoryCapacity);
+        Assert.InRange(snapshot.Series.Count, 2, 256);
+        Assert.Equal(600, snapshot.Series.SpanSeconds);
+        Assert.Equal(0, snapshot.Series.Positions[0]);
+        Assert.Equal(1, snapshot.Series.Positions[^1]);
+        Assert.Empty(snapshot.Series.Gaps);
+        Assert.Equal(120L << 20, snapshot.Latest.DiskReadBytesPerMinute, precision: 6);
+
+        void Tick(TimeSpan elapsed)
+        {
+            probe.Step(elapsed, 0, 2L * elapsed.Ticks * (1L << 20) / TimeSpan.TicksPerSecond, 0, 0);
+            clock.Advance(elapsed);
+        }
     }
 
     [Fact]
@@ -254,7 +411,7 @@ public sealed class PerformanceMonitorHubTests
     [InlineData(false, true, true, false, (int)PerformanceMonitorMode.Visible)]
     [InlineData(false, true, false, true, (int)PerformanceMonitorMode.Hidden)]
     [InlineData(false, true, false, false, (int)PerformanceMonitorMode.None)]
-    public void ResolveModeFollowsZeroCostAndTrayRecordingMatrix(
+    public void WindowClaimFollowsPerformanceVisibilityAndTrayMatrix(
         bool closing, bool segmentSelected, bool windowShown, bool shellHidden, int expected)
     {
         Assert.Equal((PerformanceMonitorMode)expected, PerformanceMonitorHub.ResolveMode(closing, segmentSelected, windowShown, shellHidden));
@@ -426,12 +583,14 @@ public sealed class PerformanceMonitorHubTests
     }
 
     [Fact]
-    public void TabPauseAndMissedTickCreateSeparateGapsAndExportRowsWhileJitterStaysConnected()
+    public void OptingOutRestoresTheTabPauseAndDelayedTicksStillMakeSeparateGaps()
     {
         IoManualClock clock = new(BaseUtc);
         FakePerformanceProbe probe = new(BaseUtc);
         using PerformanceMonitorHub hub = new(probe, clock,
-            new PerformanceMonitorOptions { SampleIntervalMs = 2000 });
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000, RecordInBackground = false });
+        hub.StartSessionRecording();
+        Assert.Equal(0, hub.ActiveTimerCount);
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
         Assert.True(hub.HasPhaseObserver);
         clock.Advance(TimeSpan.Zero);
@@ -890,6 +1049,7 @@ public sealed class PerformanceMonitorHubTests
         private long _recheckFiles = 2;
 
         internal int CaptureCount { get; private set; }
+        internal PerformanceMonitorMode LastMode { get; private set; }
         internal int ActiveDownloads { get; set; } = 3;
         internal Action? AfterCapture { get; set; }
         internal TimeSpan WallClockOffset { get; set; }
@@ -910,9 +1070,10 @@ public sealed class PerformanceMonitorHubTests
             if (recheckDelta > 0) _recheckFiles++;
         }
 
-        public PerformanceProbeReading Capture()
+        public PerformanceProbeReading Capture(PerformanceMonitorMode mode)
         {
             CaptureCount++;
+            LastMode = mode;
             DateTimeOffset ts = startUtc + _uptime + WallClockOffset;
             PerformanceMinuteReading minute = new(
                 TimestampUtc: ts,

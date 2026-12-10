@@ -510,6 +510,8 @@ public static class SettingsTransfer
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes,
             StatsMaxSources = source.StatsMaxSources,
             PerfSampleIntervalMs = source.PerfSampleIntervalMs,
+            PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds,
+            PerfRecordInBackground = source.PerfRecordInBackground,
             PerfHistorySamples = source.PerfHistorySamples,
             ReaderProjectionMiB = source.ReaderProjectionMiB,
             PerfHistoryMiB = source.PerfHistoryMiB,

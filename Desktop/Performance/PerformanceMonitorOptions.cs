@@ -11,6 +11,9 @@ internal sealed record PerformanceMonitorOptions
     internal static PerformanceMonitorOptions Default { get; } = new();
 
     internal int SampleIntervalMs { get; init; } = Config.PerfSampleIntervalMsDefault;
+    internal int BackgroundIntervalSeconds { get; init; } = Config.PerfBackgroundIntervalSecondsDefault;
+    internal bool RecordInBackground { get; init; } = true;
+    internal int BackgroundIntervalMs => BackgroundIntervalSeconds * 1000;
     internal int HistorySamples { get; init; } = Config.PerfHistorySamplesDefault;
     internal int HistoryMiB { get; init; } = Config.PerfHistoryMiBDefault;
     internal int GraphMinutes { get; init; } = Config.PerfGraphMinutesDefault;
@@ -20,7 +23,8 @@ internal sealed record PerformanceMonitorOptions
     private const int EstimatedLiveSampleBytes = 2048;
     private const int EstimatedExportRowBytes = 2048;
     internal int HistoryCapacity => Math.Min(HistoryMiB * 1048576 / (2 * EstimatedLiveSampleBytes),
-        Math.Max(HistorySamples, (int)Math.Ceiling(GraphMinutes * 60_000.0 / SampleIntervalMs) + 1));
+        Math.Max(HistorySamples, (int)Math.Ceiling(GraphMinutes * 60_000.0 /
+            (RecordInBackground ? Math.Min(SampleIntervalMs, BackgroundIntervalMs) : SampleIntervalMs)) + 1));
     internal int ExportMinutes { get; init; } = Config.PerfExportMinutesDefault;
     internal int ExportCapacity => Math.Min(ExportMinutes, HistoryMiB * 1048576 / (4 * EstimatedExportRowBytes));
     internal int UnattributedReadThresholdMiB { get; init; } = Config.PerfUnattributedReadThresholdMiBDefault;
@@ -32,6 +36,8 @@ internal sealed record PerformanceMonitorOptions
         return new PerformanceMonitorOptions
         {
             SampleIntervalMs = config.PerfSampleIntervalMs,
+            BackgroundIntervalSeconds = config.PerfBackgroundIntervalSeconds,
+            RecordInBackground = config.PerfRecordInBackground,
             HistorySamples = config.PerfHistorySamples,
             HistoryMiB = config.PerfHistoryMiB,
             GraphMinutes = config.PerfGraphMinutes,
@@ -45,6 +51,8 @@ internal sealed record PerformanceMonitorOptions
     internal PerformanceMonitorOptions Normalized() => this with
     {
         SampleIntervalMs = Math.Clamp(SampleIntervalMs, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum),
+        BackgroundIntervalSeconds = Math.Clamp(BackgroundIntervalSeconds,
+            Config.PerfBackgroundIntervalSecondsMinimum, Config.PerfBackgroundIntervalSecondsMaximum),
         HistorySamples = Math.Clamp(HistorySamples, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum),
         HistoryMiB = Math.Clamp(HistoryMiB, Config.PerfHistoryMiBMinimum, Config.PerfHistoryMiBMaximum),
         GraphMinutes = Math.Clamp(GraphMinutes, Config.PerfGraphMinutesMinimum, Config.PerfGraphMinutesMaximum),

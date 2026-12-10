@@ -195,7 +195,7 @@ internal sealed class PerformanceRing
 
     /// <summary>
     /// Computes rolling 60-second per-minute byte rates combining existing newest ring samples with an incoming sample
-    /// of <paramref name="elapsedSeconds"/> duration. Short initial windows scale proportionally (clamped at >= 1 s).
+    /// of <paramref name="elapsedSeconds"/> duration. Short initial windows scale by their measured duration.
     /// </summary>
     internal (double DiskReadPerMin, double DiskWritePerMin, double RecheckPerMin, double? ProcessDiskReadPerMin)
         ComputeRollingPerMinuteRates(double elapsedSeconds, long rawDiskRead, long rawDiskWrite, long rawRecheck,
@@ -230,28 +230,61 @@ internal sealed class PerformanceRing
         }
 
         if (windowSeconds <= 0.0) return (0.0, 0.0, 0.0, null);
-        double scale = RollingWindowSeconds / Math.Max(windowSeconds, 1.0);
+        double scale = RollingWindowSeconds / windowSeconds;
         return (diskRead * scale, diskWrite * scale, recheck * scale, processRead * scale);
     }
 
-    internal void Add(in PerformanceLiveSample sample)
+    internal void Add(in PerformanceLiveSample sample, double historySeconds = 0)
     {
+        if (_count > 2 && _count == _items.Length && historySeconds > 0
+            && At(1).UptimeExactSeconds > sample.UptimeExactSeconds - historySeconds)
+            ThinOlderSamples(sample.UptimeExactSeconds - RollingWindowSeconds);
+
         _items[_head] = sample;
         _head = (_head + 1) % _items.Length;
         if (_count < _items.Length) _count++;
         Version++;
     }
 
-    /// <summary>Resizes the ring buffer. Growing keeps everything; shrinking retains the newest samples.</summary>
-    internal void Resize(int capacity)
+    // Keep the first and last point of every recording segment and every point used for rolling rates.
+    // Drop alternate interior points in time order when the buffer would otherwise lose part of the window.
+    private bool ThinOlderSamples(double keepSince)
+    {
+        int start = (_head - _count + _items.Length) % _items.Length;
+        int kept = 1;
+        bool skippedPrevious = false;
+        for (int i = 1; i < _count; i++)
+        {
+            PerformanceLiveSample sample = _items[(start + i) % _items.Length];
+            bool skip = !skippedPrevious && i < _count - 1 && sample.UptimeExactSeconds < keepSince
+                && _items[(start + kept - 1) % _items.Length].RecordingGeneration == sample.RecordingGeneration
+                && _items[(start + i + 1) % _items.Length].RecordingGeneration == sample.RecordingGeneration;
+            if (!skip) _items[(start + kept++) % _items.Length] = sample;
+            skippedPrevious = skip;
+        }
+        bool changed = kept < _count;
+        while (_count > kept) _items[(start + --_count) % _items.Length] = default;
+        _head = (start + kept) % _items.Length;
+        return changed;
+    }
+
+    private ref readonly PerformanceLiveSample At(int index) =>
+        ref _items[(_head - _count + _items.Length + index) % _items.Length];
+
+    internal void Resize(int capacity, double historySeconds = 0)
     {
         if (capacity < 1) throw new ArgumentOutOfRangeException(nameof(capacity));
         if (capacity == _items.Length) return;
-        PerformanceLiveSample[] ordered = ToArray();
-        int keep = Math.Min(ordered.Length, capacity);
-        int skip = ordered.Length - keep;
-        _items = new PerformanceLiveSample[capacity];
-        Array.Copy(ordered, skip, _items, 0, keep);
+        if (historySeconds > 0 && _count > capacity)
+        {
+            double latest = At(_count - 1).UptimeExactSeconds;
+            while (_count > capacity && At(_count - capacity).UptimeExactSeconds > latest - historySeconds
+                && ThinOlderSamples(latest - RollingWindowSeconds)) { }
+        }
+        int keep = Math.Min(_count, capacity);
+        var items = new PerformanceLiveSample[capacity];
+        for (int i = 0; i < keep; i++) items[i] = At(_count - keep + i);
+        _items = items;
         _count = keep;
         _head = keep % capacity;
         Version++;
@@ -262,6 +295,7 @@ internal sealed class PerformanceRing
         Array.Clear(_items);
         _head = 0;
         _count = 0;
+        Version++;
     }
 
     internal PerformanceLiveSample[] ToArray()

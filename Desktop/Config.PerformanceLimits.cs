@@ -1,10 +1,14 @@
-using System;
-
 namespace MeowChan;
 
 public partial class Config
 {
     internal const int PerfGraphMinutesDefault = 6, PerfGraphMinutesMinimum = 1, PerfGraphMinutesMaximum = 60;
+
+    internal const int PerfBackgroundIntervalSecondsDefault = 10, PerfBackgroundIntervalSecondsMinimum = 2,
+        PerfBackgroundIntervalSecondsMaximum = 60;
+
+    public int PerfBackgroundIntervalSeconds { get; set; } = PerfBackgroundIntervalSecondsDefault;
+    public bool PerfRecordInBackground { get; set; } = true;
 
     public int PerfGraphMinutes { get; set; } = PerfGraphMinutesDefault;
     public bool PerfCpuSingleCore { get; set; }

@@ -17,6 +17,7 @@ public sealed class PerformanceSettingsTests
     private static readonly (string Property, int Default, int Minimum, int Maximum)[] Limits =
     [
         (nameof(Config.PerfSampleIntervalMs), 2000, 500, 60_000),
+        (nameof(Config.PerfBackgroundIntervalSeconds), 10, 2, 60),
         (nameof(Config.PerfHistorySamples), 180, 30, 3600),
         (nameof(Config.PerfGraphMinutes), 6, 1, 60),
         (nameof(Config.PerfExportMinutes), 180, 10, 1440),
@@ -64,6 +65,8 @@ public sealed class PerformanceSettingsTests
         PerformanceMonitorOptions defaults = PerformanceMonitorOptions.FromConfig(new Config());
         Assert.Equal(PerformanceMonitorOptions.Default, defaults);
         Assert.Equal((2000, 180, 180), (defaults.SampleIntervalMs, defaults.HistorySamples, defaults.ExportMinutes));
+        Assert.Equal(10, defaults.BackgroundIntervalSeconds);
+        Assert.True(defaults.RecordInBackground);
         Assert.Equal(6, defaults.GraphMinutes);
         Assert.False(defaults.CpuSingleCore);
         Assert.Equal(181, defaults.HistoryCapacity);
@@ -76,6 +79,7 @@ public sealed class PerformanceSettingsTests
         PerformanceMonitorOptions low = new PerformanceMonitorOptions
         {
             SampleIntervalMs = 1,
+            BackgroundIntervalSeconds = 1,
             HistorySamples = 1,
             GraphMinutes = 0,
             ExportMinutes = 1,
@@ -83,6 +87,7 @@ public sealed class PerformanceSettingsTests
             UnattributedReadMinutes = 0
         }.Normalized();
         Assert.Equal((500, 30, 10), (low.SampleIntervalMs, low.HistorySamples, low.ExportMinutes));
+        Assert.Equal(2, low.BackgroundIntervalSeconds);
         Assert.Equal(1, low.GraphMinutes);
         Assert.Equal(1, low.UnattributedReadThresholdMiB);
         Assert.Equal(1, low.UnattributedReadMinutes);
@@ -90,6 +95,7 @@ public sealed class PerformanceSettingsTests
         PerformanceMonitorOptions high = new PerformanceMonitorOptions
         {
             SampleIntervalMs = 999_999,
+            BackgroundIntervalSeconds = 999_999,
             HistorySamples = 999_999,
             GraphMinutes = 999_999,
             ExportMinutes = 999_999,
@@ -97,6 +103,7 @@ public sealed class PerformanceSettingsTests
             UnattributedReadMinutes = 999_999
         }.Normalized();
         Assert.Equal((60_000, 3600, 1440), (high.SampleIntervalMs, high.HistorySamples, high.ExportMinutes));
+        Assert.Equal(60, high.BackgroundIntervalSeconds);
         Assert.Equal(60, high.GraphMinutes);
         Assert.Equal(16384, high.UnattributedReadThresholdMiB);
         Assert.Equal(60, high.UnattributedReadMinutes);
@@ -109,6 +116,8 @@ public sealed class PerformanceSettingsTests
         Config original = new()
         {
             PerfSampleIntervalMs = 5000,
+            PerfBackgroundIntervalSeconds = 25,
+            PerfRecordInBackground = false,
             PerfHistorySamples = 600,
             PerfGraphMinutes = 30,
             PerfCpuSingleCore = true,
@@ -134,6 +143,8 @@ public sealed class PerformanceSettingsTests
             Assert.Equal(5000, candidate.PerfSampleIntervalMs);
             Assert.Equal(600, candidate.PerfHistorySamples);
             PerformanceMonitorOptions options = PerformanceMonitorOptions.FromConfig(candidate);
+            Assert.Equal(25, options.BackgroundIntervalSeconds);
+            Assert.False(options.RecordInBackground);
             Assert.Equal(30, options.GraphMinutes);
             Assert.True(options.CpuSingleCore);
             Assert.Equal(720, candidate.PerfExportMinutes);
@@ -141,6 +152,19 @@ public sealed class PerformanceSettingsTests
             Assert.Equal(5, candidate.PerfUnattributedReadMinutes);
             Assert.Equal(5, PerformanceMonitorOptions.FromConfig(candidate).UnattributedReadMinutes);
         }
+    }
+
+    [Fact]
+    public void ExistingProfilesDefaultToBackgroundRecordingAndClampEditedIntervals()
+    {
+        Config existing = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        Assert.True(existing.PerfRecordInBackground);
+        Assert.Equal(10, existing.PerfBackgroundIntervalSeconds);
+
+        Config low = JsonSerializer.Deserialize("""{"PerfBackgroundIntervalSeconds":0}""", ConfigJsonContext.Default.Config)!;
+        Config high = JsonSerializer.Deserialize("""{"PerfBackgroundIntervalSeconds":120}""", ConfigJsonContext.Default.Config)!;
+        Assert.Equal(2, low.PerfBackgroundIntervalSeconds);
+        Assert.Equal(60, high.PerfBackgroundIntervalSeconds);
     }
 
     [Fact]

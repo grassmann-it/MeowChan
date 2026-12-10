@@ -146,6 +146,59 @@ public sealed class PerformancePageTests
     });
 
     [Fact]
+    public void BackgroundSamplesDoNotReachThePageAndItsFirstSnapshotAlreadyShowsTheHistory() => Run(() =>
+    {
+        IoManualClock clock = new(BaseUtc);
+        StaticProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { BackgroundIntervalSeconds = 2 });
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Attach(hub);
+        page.IsVisible = false;
+        int callbacks = 0;
+        hub.Sampled += () =>
+        {
+            callbacks++;
+            page.Apply(page.TakeSnapshot(hub));
+        };
+        hub.StartSessionRecording();
+        clock.Advance(TimeSpan.Zero);
+        for (int i = 0; i < 4; i++) Tick();
+
+        const int probes = 20;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < probes; i++) Tick();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.Equal(0, callbacks);
+        Assert.Equal(0, page.CpuSparkline.SampleCount);
+        Assert.Equal(probes + 5, hub.HiddenSampleCount);
+        // Includes the fake clock and the phase observer, with no TSV bucket closing in the measured interval.
+        Assert.InRange(allocated, 0L, 1024L * probes);
+
+        using var pageClaim = hub.Subscribe(PerformanceMonitorMode.Visible);
+        page.IsVisible = true;
+        Settle(window);
+        page.Apply(page.TakeSnapshot(hub));
+        Assert.Equal(probes + 4, page.CpuSparkline.SampleCount);
+        Assert.Empty(page.CpuSparkline.Gaps);
+        Assert.Contains(Texts.T("perf.recording.backgroundInterval", "2"),
+            page.FindControl<TextBlock>("RecordingSummaryText")!.Text);
+
+        Tick();
+        Assert.Equal(1, callbacks);
+
+        void Tick()
+        {
+            var elapsed = TimeSpan.FromSeconds(2);
+            PerformanceDiagnostics.Record("media.file.hash");
+            probe.Advance(elapsed);
+            clock.Advance(elapsed);
+        }
+    });
+
+    [Fact]
     public void ExportTsvAndClearHistoryActionsWorkThroughPageBoundary() => Run(() =>
     {
         IoManualClock clock = new(BaseUtc);
@@ -914,7 +967,7 @@ public sealed class PerformancePageTests
             _diskRead += 1L << 20;
         }
 
-        public PerformanceProbeReading Capture()
+        public PerformanceProbeReading Capture(PerformanceMonitorMode mode)
         {
             PerformanceMinuteReading minute = new(
                 TimestampUtc: startUtc + _uptime,

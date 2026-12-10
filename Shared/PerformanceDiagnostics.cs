@@ -169,6 +169,24 @@ internal static class PerformanceDiagnostics
             return new(Stopwatch.Frequency, Volatile.Read(ref _totalEvents), Volatile.Read(ref _overflowEvents), phases.ToArray());
         }
 
+        // The session monitor owns two reusable buffers for the latest sample and the start of its TSV bucket.
+        internal (int Count, long TotalEvents, long OverflowEvents) CopyTotals(Span<PerformancePhaseTotal> phases)
+        {
+            int count = 0;
+            foreach (KeyValuePair<string, Bucket> entry in _buckets)
+                Copy(entry.Key, entry.Value, phases, ref count);
+            Copy(OverflowPhase, _overflow, phases, ref count);
+            return (count, Volatile.Read(ref _totalEvents), Volatile.Read(ref _overflowEvents));
+
+            static void Copy(string phase, Bucket bucket, Span<PerformancePhaseTotal> destination, ref int index)
+            {
+                long events = Volatile.Read(ref bucket.Count);
+                if (events > 0)
+                    destination[index++] = new(phase, events, Volatile.Read(ref bucket.DurationTicks),
+                        Volatile.Read(ref bucket.MaxDurationTicks), Volatile.Read(ref bucket.ValueSum));
+            }
+        }
+
         internal PerformancePhaseSnapshot TakeDelta()
         {
             lock (_deltaGate)
