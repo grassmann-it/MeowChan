@@ -315,7 +315,7 @@ internal static partial class BooruWorkbenchChecks
 
             // ---- load original: one explicit handover ----------------------------------------------------------------
             Button load101 = Find<Button>(page, BooruWorkbenchView.LoadPrefix + "101");
-            List<string> loadToasts = CaptureToasts(page);
+            List<string> pageToasts = CaptureToasts(page);
             load101.BringIntoView();
             await SettleAsync(owner);
             using (MediaNativeInput native = new(owner)) await native.ClickButtonAsync(load101);
@@ -325,7 +325,7 @@ internal static partial class BooruWorkbenchChecks
             Require(queuedAction.Name == BooruWorkbenchView.CancelLoadPrefix + "101" || !queuedAction.IsEnabled,
                 "The result action did not enter its queued/cancelled state after loading.");
             await CapturePaletteStateAsync(page, shots, "queued", "Added to the download queue.");
-            await CheckResultAnnouncementsAsync(page, loadToasts);
+            await CheckResultAnnouncementsAsync(page, pageToasts);
 
             // ---- a non-loadable original is explained and disabled ----------------------------------------------------
             h.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true,
@@ -403,7 +403,10 @@ internal static partial class BooruWorkbenchChecks
                 createGate.SetResult();
                 h.Watchers.CreateGate = null;
             }
-            await Program.WaitUntilAsync(() => Text(page).Contains("Watcher created for"), () => "created notice missing");
+            string createdNotice = Texts.T("booru.ui.watcher.created", "solo moon");
+            await Program.WaitUntilAsync(() => pageToasts.Contains(createdNotice), () => "watcher creation toast missing");
+            foreach (NotificationCard card in owner.GetVisualDescendants().OfType<NotificationCard>().ToArray())
+                if (card.Content is FeedbackToastContent creationToast && creationToast.Message == createdNotice) card.Close();
             Require(h.Watchers.Calls.Contains("create:solo moon"), "The watcher was not created for the exact query.");
             Require(h.Watchers.Checks == 0, "Creating a watcher ran a check.");
             Require(h.Queue.Loads.Count == 2, "Creating a watcher downloaded existing posts.");
