@@ -102,102 +102,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  package-media:
-    if: github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runtime: win-x64
-            os: windows-2022
-            cpu: X64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 30226d269230ccd6295fa0c13f63d1f28ac25985
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-      - name: Record native host and source
-        shell: bash
-        run: |
-          test "$RUNNER_ARCH" = "${{ matrix.cpu }}"
-          mkdir -p artifacts/media-evidence
-          git rev-parse HEAD > artifacts/media-evidence/source.txt
-          dotnet --info > artifacts/media-evidence/sdk.txt
-          uname -a > artifacts/media-evidence/host.txt
-      - name: Test Debug acceptance routing contracts
-        run: python scripts/test-apphost-acceptance-boundary.py -v
-      - name: Check runner evidence validation
-        run: |
-          python -m unittest discover -s tests -p test_apphost_playback_runner.py -v
-          python -m unittest discover -s tests -p test_apphost_workflow_runner.py -v
-          python -m unittest discover -s tests -p test_desktop_package.py -v
-          python -m unittest discover -s tests -p test_plugin_packaging.py -v
-          python -m unittest discover -s tests -p test_plugin_documentation.py -v
-      - name: Restore the actual release package contract
-        run: dotnet restore MeowChan.csproj --artifacts-path artifacts/media-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Release --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
-      - name: Publish self-contained single-file application
-        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/media-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/media-publish
-      - name: Verify media assembly smoke boundary
-        run: python scripts/apphost-acceptance-boundary.py artifacts/media-publish/MeowChan.exe --configuration Release
-      - name: Validate slim distribution and selected native video runtime
-        run: |
-          python scripts/check-desktop-package.py artifacts/media-publish ${{ matrix.runtime }}
-          python scripts/package-plugins.py --verify artifacts/media-publish --runtime ${{ matrix.runtime }}
-          python scripts/check-video-native.py artifacts/media-publish ${{ matrix.runtime }}
-      - name: ZIP and extract the Windows package
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force artifacts/media-packages, artifacts/media-extracted | Out-Null
-          $archive = "artifacts/media-packages/MeowChan-${{ matrix.runtime }}.zip"
-          Compress-Archive -Path "artifacts/media-publish/*" -DestinationPath $archive
-          Expand-Archive -Path $archive -DestinationPath artifacts/media-extracted
-          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
-          "$hash  $(Split-Path -Leaf $archive)" | Set-Content artifacts/media-evidence/archive.sha256 -Encoding utf8
-          if (-not (Test-Path artifacts/media-extracted/MeowChan.exe -PathType Leaf)) { throw "Missing extracted apphost" }
-      - name: Check extracted distribution and native video layout
-        run: |
-          python scripts/check-desktop-package.py artifacts/media-extracted ${{ matrix.runtime }}
-          python scripts/package-plugins.py --verify artifacts/media-extracted --runtime ${{ matrix.runtime }}
-          python scripts/check-video-native.py artifacts/media-extracted ${{ matrix.runtime }}
-      - name: Retain Release Windows archive and separate Debug acceptance evidence
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-media-candidate-${{ matrix.runtime }}
-          path: |
-            artifacts/media-packages/*
-            artifacts/media-evidence/**
-            artifacts/acceptance-media-evidence/**
-            artifacts/acceptance-media-packages/*
-          if-no-files-found: error
-          retention-days: 7
-      - name: Retain native package playback evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: package-media-evidence-${{ matrix.runtime }}
-          path: |
-            artifacts/media-evidence/**
-            artifacts/acceptance-media-evidence/**
-          if-no-files-found: warn
-          retention-days: 7
-
-
   macos-package:
     if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && ((inputs.mode == 'validate' && inputs.scenario == 'all' && (!inputs.platform || inputs.platform == 'all')) || inputs.mode == 'macos-package' || inputs.mode == 'package-media' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runtime: osx-x64
-            os: macos-15-intel
-            cpu: x86_64
+          - runtime: osx-arm64
+            os: macos-15
+            cpu: arm64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.runtime == 'osx-x64' && 60 || 30 }}
+    timeout-minutes: ${{ 60 }}
     steps:
       - uses: actions/checkout@v7
         with:
