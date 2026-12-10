@@ -48,6 +48,7 @@ public sealed partial class TaggingPage
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly HeldKeyLatch _panelFavoriteKey = new();
     private readonly AdaptiveMediaDockState _panelDockState = new();
+    private readonly MiddleClickTracker _panelMiddleClick = new();
     private ContextMenuHost? _panelPictureMenu;
     private PointerFocusReclaim? _panelPointerFocus;
     private ReaderMediaSidebar? _taggingPanel;
@@ -398,7 +399,7 @@ public sealed partial class TaggingPage
         {
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
-            ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", SingleClickActs = true, PixelOwner = PreviewOwner.TaggingSidebar,
+            ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar,
             // The sidebar adds Space4 inside its own header. Together these match the shared page heading inset.
             Padding = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset - WorkspaceMetrics.Space4,
                 WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
@@ -421,7 +422,7 @@ public sealed partial class TaggingPage
         AutomationProperties.SetAutomationId(panel.Badges, "ReaderMediaSidebarBadges");
         AutomationProperties.SetName(panel, CommandCatalog.Label(PanelCommand));
         panel.Open.Click += (_, _) => OpenPanelGallery();
-        panel.PictureActivated += (_, _) => OpenPanelGallery();
+        panel.PictureActivated += (_, _) => OnPanelPictureActivated();
         panel.GalleryRequested += (_, _) => OpenPanelGallery();
         InstallPanelPictureMenu(panel);
         panel.Close.Click += (_, _) =>
@@ -470,13 +471,62 @@ public sealed partial class TaggingPage
         panel.AddHandler(PointerPressedEvent, (_, e) =>
         {
             press.BeginPress();
-            if (e.Handled || !ContextClick.IsPress(e, panel) || !panel.IsMediaSurfaceSource(e.Source, _panelVideo)) return;
+            _panelMiddleClick.Cancel();
+            if (e.Handled) return;
+            Point position = e.GetPosition(panel);
+            if (!ContextClick.IsPress(e, panel)
+                && e.GetCurrentPoint(panel).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed
+                && _panelVideo?.Player is { } livePlayer
+                && e.Source is Visual source && (ReferenceEquals(source, livePlayer) || livePlayer.IsVisualAncestorOf(source))
+                && IsCurrentPanelMediaSurface(panel, source, position))
+            {
+                panel.Frame.Focusable = true;
+                panel.Frame.Focus();
+            }
+            if (IsPanelShown && !_tagBusy && _panelFileAvailable == true && _panelRow is { } middleRow
+                && MiddleClickTracker.IsPress(e, panel)
+                && IsCurrentPanelMediaSurface(panel, e.Source, position))
+                _panelMiddleClick.Pressed(middleRow);
+            if (!ContextClick.IsPress(e, panel) || !panel.IsMediaSurfaceSource(e.Source, _panelVideo)) return;
             press.MenuOpenedByPress(ContextClick.Button(e, panel));
             e.Handled = true;
-            if (panel.IsCurrentMediaSurface(e.Source, e.GetPosition(panel), _panelVideo)) menu.Show(atPointer: true);
+            if (IsCurrentPanelMediaSurface(panel, e.Source, position)) menu.Show(atPointer: true);
         }, RoutingStrategies.Tunnel);
+        panel.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (!MiddleClickTracker.IsRelease(e)) return;
+            TaggingQueueRow? row = !e.Handled && IsPanelShown && !_tagBusy && _panelFileAvailable == true
+                && IsCurrentPanelMediaSurface(panel, MiddleClickTracker.HitAt(e, panel), e.GetPosition(panel))
+                && RowForPanel(_panelRow?.Key) is { } current && ReferenceEquals(current, _panelRow) && Queue.Contains(current.Key)
+                && PanelMediaKey(current, EntryOf(current.Item)) == _panelMediaKey
+                && RowsAllowed([current])
+                ? current : null;
+            if (!_panelMiddleClick.Released(row) || row == null) return;
+            e.Handled = true;
+            OpenActions.Start(() => Leaving(OpenExternal, row.Item), "tagging.panel.middleClick");
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         frame.AddHandler(PointerReleasedEvent, (_, e) => press.Released(e.InitialPressMouseButton),
             RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private bool IsCurrentPanelMediaSurface(ReaderMediaSidebar panel, object? source, Point position) =>
+        _panelVideo?.Player is { } livePlayer
+            && source is Visual visual && (ReferenceEquals(visual, livePlayer) || livePlayer.IsVisualAncestorOf(visual))
+            ? !panel.IsShowingStalePicture && _panelRow is { } row
+                && _panelVideo.IsPlayerFor(livePlayer, PanelVideoKey(EntryOf(row.Item)))
+            : panel.IsCurrentMediaSurface(source, position, _panelVideo);
+
+    // R5: a single click stays in the preview, focusing the frame and toggling an offered video.
+    // Only double-click, Enter on the focused frame, or the explicit Open action leaves the panel.
+    private void OnPanelPictureActivated()
+    {
+        if (_taggingPanel is { } panel)
+        {
+            panel.Frame.Focusable = true;
+            panel.Frame.Focus();
+        }
+        if (_panelVideo is { IsOffered: true } slot)
+            OpenActions.Start(() => slot.ToggleAsync(), "tagging.panel.video.toggle");
     }
 
     private int PanelIndex(TagQueueKey key)
@@ -593,6 +643,7 @@ public sealed partial class TaggingPage
     internal void StopPanel()
     {
         _panelPictureMenu?.Close();
+        _panelMiddleClick.Cancel();
         CancelPanelLoad();
         CancelPanelFollow();
         _panelAnnounceTimer?.Stop();
@@ -664,6 +715,7 @@ public sealed partial class TaggingPage
         if (changed)
         {
             _panelPictureMenu?.Close();
+            _panelMiddleClick.Cancel();
             CancelPanelLoad();
             _panelMediaKey = key;
             _panelFileAvailable = null;

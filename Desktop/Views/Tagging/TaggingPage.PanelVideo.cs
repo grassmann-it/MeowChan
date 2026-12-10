@@ -106,6 +106,7 @@ public sealed partial class TaggingPage
         slot.Offer(offered ? _panelVideoController : null, offered ? PanelVideoKey(entry!) : null,
             offered ? token => ResolvePanelVideoAsync(entry!, token) : null, row?.Name ?? string.Empty, offered ? OpenPanelGallery : null,
             posterKey: _panelMediaKey);
+        if (_taggingPanel is { } sidebar) sidebar.SingleClickActs = slot.IsOffered;
         SchedulePanelVideoAutoplay(offered ? PanelVideoKey(entry!) : null);
     }
 
