@@ -160,7 +160,7 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => owner.SelectedPage == MainWindow.WorkspacePage.Downloads, () => "Downloads navigation refused");
             ledger.Record(RepairPluginId, RepairOld);
             page.View.Repair = BooruBuildRepair.None;
-            Require(navigate.Invoke(owner, new object[] { MainWindow.WorkspacePage.Booru, true }) is true, "Booru navigation refused");
+            Require(navigate.Invoke(owner, [MainWindow.WorkspacePage.Booru, true, null]) is true, "Booru navigation refused");
             await Program.WaitUntilAsync(() => page.View.Repair.Stage == BooruRepairStage.ConfirmedPending && page.View.Repair.MismatchObserved
                 && (search.Text.Text ?? "").StartsWith("Repair confirmed.", StringComparison.Ordinal), () => "reopening lost the confirmed state");
             Console.WriteLine("SMOKE booru repair route: " + JsonSerializer.Serialize(new

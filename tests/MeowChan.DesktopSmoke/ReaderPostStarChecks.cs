@@ -276,7 +276,7 @@ internal static class ReaderPostStarChecks
         window.GetVisualDescendants().OfType<T>().First(control => control.Name == name && control.IsEffectivelyVisible);
 
     private static void Navigate(MainWindow window, string page, bool activate) =>
-        typeof(MainWindow).GetMethod("NavigateWorkspace", Private)!.Invoke(window, [Enum.Parse(typeof(MainWindow.WorkspacePage), page), activate]);
+        typeof(MainWindow).GetMethod("NavigateWorkspace", Private)!.Invoke(window, [Enum.Parse(typeof(MainWindow.WorkspacePage), page), activate, null]);
 
     private static async Task Settle(Window window)
     {

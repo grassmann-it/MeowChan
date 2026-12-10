@@ -312,7 +312,7 @@ internal static partial class UiCatalogChecks
         try { await WorkViewBooruChecks.EnterAsync(w); }
         catch (InvalidOperationException)
         {
-            bool navigated = (bool)typeof(MainWindow).GetMethod("NavigateWorkspace", all)!.Invoke(w, [MainWindow.WorkspacePage.Booru, true])!;
+            bool navigated = (bool)typeof(MainWindow).GetMethod("NavigateWorkspace", all)!.Invoke(w, [MainWindow.WorkspacePage.Booru, true, null])!;
             Require(navigated, "the shell refused the Booru navigation");
             await Program.WaitUntilAsync(() => w.SelectedPage == MainWindow.WorkspacePage.Booru && w.BooruPageForTests is { IsEffectivelyVisible: true }
                 && w.FindControl<ContentControl>("BooruPageHost")!.IsVisible, () => "Booru did not open through the shell navigation.");

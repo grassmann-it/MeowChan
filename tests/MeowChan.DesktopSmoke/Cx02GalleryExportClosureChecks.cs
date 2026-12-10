@@ -256,7 +256,7 @@ internal static class Cx02GalleryExportClosureChecks
                 case "away-back":
                     C<Button>(window, "DownloadsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     // Do not reload: this proves away/back cannot revive the same content/request.
-                    Call(window, "NavigateWorkspace", Enum.Parse(typeof(MainWindow.WorkspacePage), "Archive"), false); break;
+                    Call(window, "NavigateWorkspace", Enum.Parse(typeof(MainWindow.WorkspacePage), "Archive"), false, null); break;
                 case "modal": C<Border>(page, "ArchiveExportDialog").IsVisible = true; break;
                 case "cancel": page.CancelPendingGalleryOpen(); break;
             }
@@ -304,7 +304,7 @@ internal static class Cx02GalleryExportClosureChecks
         {
             release.TrySetResult(); await Task.WhenAll(archive, downloads).WaitAsync(Deadline);
             Call(window, "CloseGallery", false); await window.GalleryCleanupTask.WaitAsync(Deadline);
-            Call(window, "NavigateWorkspace", MainWindow.WorkspacePage.Archive, false);
+            Call(window, "NavigateWorkspace", MainWindow.WorkspacePage.Archive, false, null);
         }
     }
 
