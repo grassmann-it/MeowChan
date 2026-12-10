@@ -66,7 +66,6 @@
                                 <TextBox x:Name="SetupBandwidthInput" Width="{StaticResource Setup.NumberFieldWidth}" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
                                          AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
                                 <TextBlock x:Name="SetupBandwidthUnit" Text="MiB/s" Classes="muted" VerticalAlignment="Center" />
-                                <TextBlock x:Name="SetupBandwidthUnlimited" Classes="workspace-help" VerticalAlignment="Center" />
                             </WrapPanel>
                             <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="{StaticResource Setup.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
                                      AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />

@@ -152,7 +152,7 @@ public partial class SettingsEditor
     private string FieldHelp(string field, string baseline) => _fieldHelpErrors.TryGetValue(field, out Func<string>? error) ? error() : baseline;
     public string DownloadPathHelp => FieldHelp(nameof(DownloadPathInput), PathHint);
     public string RecheckTimerHelp => FieldHelp(nameof(RecheckTimerInput), SecondsHelp);
-    public string BandwidthInputHelp => FieldHelp(nameof(BandwidthInput), BandwidthHelp + ". " + BandwidthUnlimitedLabel + ". " + BandwidthHint);
+    public string BandwidthInputHelp => FieldHelp(nameof(BandwidthInput), BandwidthHelp + ". " + BandwidthHint);
     public string ParallelDownloadsHelp => FieldHelp(nameof(ParallelDownloadsInput), Texts.T("settings.unitCount") + ". " + ParallelHint);
     public string ParallelDownloadsSafetyHelp => FieldHelp(nameof(ParallelDownloadsSafetyInput), Texts.T("settings.unitCount") + ". " + ParallelSafetyHint);
     public string ParallelDownloadsPerSourceHelp => FieldHelp(nameof(ParallelDownloadsPerSourceInput), Texts.T("settings.unitCount") + ". " + ParallelDownloadsPerSourceHint);

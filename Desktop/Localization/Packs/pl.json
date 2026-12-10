@@ -1797,7 +1797,7 @@
     "settings.unitMilliseconds": "Milisekundy",
     "settings.parallelLabel": "Równoległe pobierania",
     "settings.parallelHint": "Ile plików multimedialnych jest przesyłanych jednocześnie. Ogranicza to poniższy limit zasobów; obowiązuje mniejsza wartość. Dozwolone: od 1 do 256.",
-    "settings.bandwidthHint": "Maksymalna szybkość wszystkich pobrań razem. Domyślnie: 5 MiB/s. Zakres: 0–100000 MiB/s.",
+    "settings.bandwidthHint": "Maksymalna szybkość wszystkich pobrań razem. Domyślnie: 5 MiB/s. Zakres: 0–100000 MiB/s (0 = bez limitu).",
     "settings.bandwidthUnlimited": "0 = bez limitu",
     "settings.parallelSafetyLimit": "Limit jednocześnie otwartych transferów mediów",
     "settings.parallelSafetyHint": "Ogranicza liczbę jednocześnie otwartych transferów plików multimedialnych, aby utrzymać w ryzach zużycie pamięci i buforów sieciowych; obserwowane wątki ani pliki w kolejce nie są ograniczane. Zmniejsz przy małej ilości RAM; powyżej 32 ustawiaj tylko na szybkim łączu z dużą ilością RAM (1–256, domyślnie 32).",

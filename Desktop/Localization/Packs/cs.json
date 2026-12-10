@@ -1798,7 +1798,7 @@
     "settings.unitMilliseconds": "Milisekundy",
     "settings.parallelLabel": "Souběžná stahování",
     "settings.parallelHint": "Kolik mediálních souborů se přenáší současně. Shora je omezuje níže uvedený limit prostředků; platí menší hodnota. Povoleno: 1 až 256.",
-    "settings.bandwidthHint": "Nejvyšší rychlost všech stahování dohromady. Výchozí hodnota: 5 MiB/s. Rozsah: 0–100000 MiB/s.",
+    "settings.bandwidthHint": "Nejvyšší rychlost všech stahování dohromady. Výchozí hodnota: 5 MiB/s. Rozsah: 0–100000 MiB/s (0 = bez omezení).",
     "settings.bandwidthUnlimited": "0 = bez omezení",
     "settings.parallelSafetyLimit": "Horní limit současně otevřených přenosů médií",
     "settings.parallelSafetyHint": "Omezuje počet současně otevřených přenosů mediálních souborů, aby spotřeba paměti a síťových vyrovnávacích pamětí zůstala pod kontrolou; sledovaná vlákna ani čekající soubory tím nejsou omezeny. Snižte na systémech s malou RAM; nad 32 zvyšujte jen na rychlém připojení s dostatkem RAM (1–256, výchozí 32).",

@@ -2059,7 +2059,7 @@
     "settings.parallelDownloadsPerSourceHint": "Chaque source peut utiliser jusqu’à ce nombre de places dans la limite globale. Avec la valeur par défaut de 256, seule la limite globale s’applique.",
     "settings.unitMilliseconds": "Millisecondes",
     "settings.parallelHint": "Combien de fichiers de médias sont transférés en même temps. Le plafond de ressources ci-dessous le limite ; la plus petite valeur s’applique. Autorisé : de 1 à 256.",
-    "settings.bandwidthHint": "Vitesse maximale de tous les téléchargements réunis. Valeur par défaut : 5 MiB/s. Plage : 0–100000 MiB/s.",
+    "settings.bandwidthHint": "Vitesse maximale de tous les téléchargements réunis. Valeur par défaut : 5 MiB/s. Plage : 0–100000 MiB/s (0 = sans limite).",
     "settings.bandwidthUnlimited": "0 = sans limite",
     "settings.parallelLabel": "Téléchargements parallèles",
     "settings.restoreSession": "Restaurer la session au démarrage",

@@ -970,7 +970,6 @@ namespace MeowChan
         public string ParallelDownloadsPerSourceHint => Texts.T("settings.parallelDownloadsPerSourceHint");
         public string ParallelHint => Texts.T("settings.parallelHint");
         public string BandwidthHint => Texts.T("settings.bandwidthHint");
-        public string BandwidthUnlimitedLabel => Texts.T("settings.bandwidthUnlimited");
         // Live from the two drafts: the smaller value is what the queue applies. Empty while
         // either draft is not a valid whole number (the field errors already say why).
         public string ParallelEffectiveText =>
@@ -1608,7 +1607,7 @@ namespace MeowChan
                     nameof(GalleryPlaybackModeHelp), nameof(GalleryMediaFocusLabel), nameof(GalleryOverlayControlsLabel),
                     nameof(GalleryAutoHideControlsLabel), nameof(GalleryOverlayPostContextLabel), nameof(GalleryOverlayHelp), nameof(GalleryPlaybackProfileHelp),
                     nameof(BehaviorTitle), nameof(DownloadPathLabel), nameof(BrowseLabel), nameof(PathHint),
-                    nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(BandwidthUnlimitedLabel), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
+                    nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
                     nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(StartInTrayLabel), nameof(StartInTrayHint), nameof(ThemeLabel), nameof(EffectsTitleLabel), nameof(AnimationsLabel), nameof(AnimationsHint),

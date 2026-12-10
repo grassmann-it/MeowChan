@@ -1775,7 +1775,7 @@
     "settings.unitMilliseconds": "Milissegundos",
     "settings.parallelLabel": "Downloads paralelos",
     "settings.parallelHint": "Quantos arquivos de mídia são transferidos ao mesmo tempo. O limite de recursos abaixo o restringe; vale o menor valor. Permitido: 1 a 256.",
-    "settings.bandwidthHint": "Velocidade máxima de todos os downloads juntos. Padrão: 5 MiB/s. Faixa: 0–100000 MiB/s.",
+    "settings.bandwidthHint": "Velocidade máxima de todos os downloads juntos. Padrão: 5 MiB/s. Faixa: 0–100000 MiB/s (0 = sem limite).",
     "settings.bandwidthUnlimited": "0 = sem limite",
     "settings.parallelSafetyLimit": "Limite de transferências de mídia abertas",
     "settings.parallelSafetyHint": "Limita quantas transferências de arquivos de mídia podem ficar abertas ao mesmo tempo para manter memória e buffers de rede sob controle; tópicos acompanhados e arquivos na fila não são limitados. Reduza em sistemas com pouca RAM; aumente acima de 32 apenas em conexões rápidas com bastante RAM (1–256, padrão 32).",

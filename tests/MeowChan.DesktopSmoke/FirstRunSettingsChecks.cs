@@ -96,9 +96,12 @@ internal static class FirstRunSettingsChecks
                 Require(dialog.IsVisible && host.Config.FirstRunSetupVersion == 0
                     && Config.LoadConfig(profile).FirstRunSetupPending, "Rejected setup completed or closed.");
                 dialog.FindControl<TextBox>("SetupBandwidthInput")!.Text = "0";
-                TextBlock unlimited = dialog.FindControl<TextBlock>("SetupBandwidthUnlimited")!;
-                await Program.WaitUntilAsync(() => unlimited.IsEffectivelyVisible);
-                Require(unlimited.Text == Texts.T("settings.bandwidthUnlimited"), "Setup did not label zero as unlimited.");
+                Require(dialog.FindControl<TextBlock>("SetupBandwidthUnlimited") == null,
+                    "Setup kept a separate unlimited text beside the bandwidth unit.");
+                TextBlock bandwidthHint = dialog.FindControl<TextBlock>("SetupBandwidthHint")!;
+                await Program.WaitUntilAsync(() => bandwidthHint.IsEffectivelyVisible);
+                Require(bandwidthHint.Text?.Contains(Texts.T("settings.bandwidthUnlimited"), StringComparison.Ordinal) == true,
+                    "Setup did not label zero as unlimited in the bandwidth description.");
                 dialog.FindControl<TextBox>("SetupBandwidthInput")!.Text = 2.5m.ToString(Texts.Culture);
                 Click(dialog.FindControl<Button>("SetupAcceptButton")!);
                 await Program.WaitUntilAsync(() => !dialog.IsWorking && host.Config.FirstRunSetupVersion == 1);

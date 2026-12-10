@@ -2031,7 +2031,7 @@
     "settings.unitMilliseconds": "毫秒",
     "settings.parallelLabel": "并行下载数",
     "settings.parallelHint": "同时传输的媒体文件数。下方的资源限制为其设置上限，以较小的值为准。允许范围：1 到 256。",
-    "settings.bandwidthHint": "所有下载合计的最高速度。默认值：5 MiB/s。范围：0–100000 MiB/s。",
+    "settings.bandwidthHint": "所有下载合计的最高速度。默认值：5 MiB/s。范围：0–100000 MiB/s（0 = 无限制）。",
     "settings.bandwidthUnlimited": "0 = 无限制",
     "settings.restoreSession": "启动时恢复会话",
     "settings.closeToTray": "关闭时最小化到托盘",

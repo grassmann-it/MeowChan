@@ -3,6 +3,9 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
@@ -146,6 +149,7 @@ public sealed class DownloadLimitSettingsTests
                 Assert.Contains("5 MiB/s", Texts.T("settings.bandwidthHint"));
                 Assert.Matches("0[–～~]100000", Texts.T("settings.bandwidthHint"));
                 Assert.StartsWith("0 = ", Texts.T("settings.bandwidthUnlimited"));
+                Assert.Contains(Texts.T("settings.bandwidthUnlimited"), Texts.T("settings.bandwidthHint"));
                 Assert.Contains("256", Texts.T("settings.parallelHint"));
                 Assert.Contains("65536", Texts.T("budgets.reserveHint"));
                 Assert.Contains("256", Texts.T("setup.positiveLimits"));
@@ -184,10 +188,18 @@ public sealed class DownloadLimitSettingsTests
         XElement Field(string name) => Assert.Single(markup.Descendants(), e => (string?)e.Attribute(x + "Name") == name);
         Assert.Equal(Config.BandwidthLimiterMaximumMiB.ToString(), (string?)Field("BandwidthInput").Attribute("Maximum"));
         Assert.Equal(Config.BandwidthLimiterMinimumMiB.ToString(), (string?)Field("BandwidthInput").Attribute("Minimum"));
-        XElement unlimited = Field("BandwidthUnlimitedStatus");
-        Assert.Equal("{Binding BandwidthUnlimitedLabel}", (string?)unlimited.Attribute("Text"));
-        Assert.Equal("workspace-field-label", (string?)unlimited.Attribute("Classes"));
-        Assert.Null(unlimited.Attribute("IsVisible"));
+        Assert.DoesNotContain(markup.Descendants(), e => (string?)e.Attribute(x + "Name") == "BandwidthUnlimitedStatus");
+        XElement bandwidthHint = Field("BandwidthHintText");
+        Assert.Equal("{Binding BandwidthHint}", (string?)bandwidthHint.Attribute("Text"));
+        Assert.Equal("workspace-help", (string?)bandwidthHint.Attribute("Classes"));
+        foreach (XElement zeroInput in markup.Descendants().Where(e =>
+            e.Name.LocalName == "SettingsNumberInput" && (string?)e.Attribute("Minimum") == "0"))
+        {
+            XElement parent = zeroInput.Parent!;
+            Assert.DoesNotContain(parent.Elements(), sibling =>
+                sibling.Name.LocalName == "TextBlock"
+                && !((string?)sibling.Attribute("Classes") ?? string.Empty).Contains("workspace-error", StringComparison.Ordinal));
+        }
         Assert.Equal(Config.MaxParallelDownloadsMaximum.ToString(), (string?)Field("ParallelDownloadsInput").Attribute("Maximum"));
         Assert.Equal(Config.MaxParallelDownloadsMinimum.ToString(), (string?)Field("ParallelDownloadsInput").Attribute("Minimum"));
         Assert.Equal(Config.MinimumFreeSpaceGiBMaximum.ToString(), (string?)Field("ReserveInput").Attribute("Maximum"));
@@ -196,6 +208,59 @@ public sealed class DownloadLimitSettingsTests
         Assert.Contains(markup.Descendants(), e => (string?)e.Attribute("Text") == "{Binding ParallelHint}");
         Assert.DoesNotContain(markup.Descendants(), e => (string?)e.Attribute("Maximum") == int.MaxValue.ToString());
     }
+
+    [Fact]
+    public void BandwidthZeroUnlimitedHintLivesInFieldDescriptionAndAccessibilityHelpWithoutLooseLine() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        string previous = Texts.Language;
+        using TempDirectory folder = new();
+        try
+        {
+            using SettingsEditor editor = new(new Config { DownloadPath = folder.Path, BandwidthLimiter = 5L * 1024 * 1024 });
+            FirstRunSetupWindow setup = new(new Config { DownloadPath = folder.Path },
+                _ => throw new InvalidOperationException("The layout check must not commit."));
+            try
+            {
+                Assert.Null(editor.FindControl<TextBlock>("BandwidthUnlimitedStatus"));
+                Assert.Null(setup.FindControl<TextBlock>("SetupBandwidthUnlimited"));
+                SettingsNumberInput settingsInput = editor.FindControl<SettingsNumberInput>("BandwidthInput")!;
+                TextBlock settingsHint = editor.FindControl<TextBlock>("BandwidthHintText")!;
+                StackPanel settingsEditorCell = Assert.IsType<StackPanel>(settingsInput.Parent);
+                Assert.Equal(2, settingsEditorCell.Children.Count);
+                Assert.Same(settingsInput, settingsEditorCell.Children[0]);
+                Assert.Equal("BandwidthInputError", settingsEditorCell.Children[1].Name);
+
+                TextBox setupInput = setup.FindControl<TextBox>("SetupBandwidthInput")!;
+                TextBlock setupHint = setup.FindControl<TextBlock>("SetupBandwidthHint")!;
+
+                foreach (string language in new[] { "en", "de" })
+                {
+                    Texts.SetLanguage(language);
+                    Dispatcher.UIThread.RunJobs();
+                    string zeroUnlimited = Texts.T("settings.bandwidthUnlimited");
+                    Assert.Contains(zeroUnlimited, settingsHint.Text ?? string.Empty);
+                    string settingsHelp = AutomationProperties.GetHelpText(settingsInput) ?? string.Empty;
+                    Assert.Contains(zeroUnlimited, settingsHelp);
+                    Assert.Equal(settingsHelp.IndexOf(zeroUnlimited, StringComparison.Ordinal),
+                        settingsHelp.LastIndexOf(zeroUnlimited, StringComparison.Ordinal));
+
+                    Assert.Contains(zeroUnlimited, setupHint.Text ?? string.Empty);
+                    string setupHelp = AutomationProperties.GetHelpText(setupInput) ?? string.Empty;
+                    Assert.Contains(zeroUnlimited, setupHelp);
+                    Assert.Equal(setupHelp.IndexOf(zeroUnlimited, StringComparison.Ordinal),
+                        setupHelp.LastIndexOf(zeroUnlimited, StringComparison.Ordinal));
+                }
+
+                editor.BandwidthLimiterMB = 0;
+                Assert.Equal(0m, editor.BandwidthLimiterMB);
+                Assert.Null(editor.FindControl<TextBlock>("BandwidthUnlimitedStatus"));
+            }
+            finally { setup.Close(); }
+        }
+        finally { Texts.SetLanguage(previous); }
+    });
 
     private static string RepositoryRoot([CallerFilePath] string path = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../.."));

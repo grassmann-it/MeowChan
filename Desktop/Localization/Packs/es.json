@@ -2059,7 +2059,7 @@
     "settings.parallelDownloadsPerSourceHint": "Cada fuente puede usar como máximo este número de plazas dentro del límite total. Con el valor predeterminado de 256 solo se aplica el límite total.",
     "settings.unitMilliseconds": "Milisegundos",
     "settings.parallelHint": "Cuántos archivos de medios se transfieren a la vez. El límite de recursos de abajo lo acota; se aplica el valor menor. Permitido: de 1 a 256.",
-    "settings.bandwidthHint": "Velocidad máxima de todas las descargas juntas. Valor predeterminado: 5 MiB/s. Intervalo: 0–100000 MiB/s.",
+    "settings.bandwidthHint": "Velocidad máxima de todas las descargas juntas. Valor predeterminado: 5 MiB/s. Intervalo: 0–100000 MiB/s (0 = sin límite).",
     "settings.bandwidthUnlimited": "0 = sin límite",
     "settings.parallelLabel": "Descargas paralelas",
     "settings.restoreSession": "Restaurar sesión al iniciar",

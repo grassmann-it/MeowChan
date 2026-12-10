@@ -1775,7 +1775,7 @@
     "settings.unitMilliseconds": "Millisecondi",
     "settings.parallelLabel": "Download paralleli",
     "settings.parallelHint": "Quanti file multimediali vengono trasferiti contemporaneamente. Il limite di risorse qui sotto lo restringe; vale il valore minore. Consentiti: da 1 a 256.",
-    "settings.bandwidthHint": "Velocità massima di tutti i download insieme. Valore predefinito: 5 MiB/s. Intervallo: 0–100000 MiB/s.",
+    "settings.bandwidthHint": "Velocità massima di tutti i download insieme. Valore predefinito: 5 MiB/s. Intervallo: 0–100000 MiB/s (0 = nessun limite).",
     "settings.bandwidthUnlimited": "0 = nessun limite",
     "settings.parallelSafetyLimit": "Limite trasferimenti multimediali aperti",
     "settings.parallelSafetyHint": "Limita quanti trasferimenti di file multimediali possono restare aperti contemporaneamente per mantenere entro limiti memoria e buffer di rete; i thread monitorati e i file in coda non vengono limitati. Riduci sui sistemi con poca RAM; supera 32 solo con connessioni veloci e molta RAM (1–256, predefinito 32).",
