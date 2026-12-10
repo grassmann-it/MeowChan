@@ -314,13 +314,10 @@ public partial class MainWindow
             PlayInspectorStageVideo();
         };
 
-        ReaderMediaSidebar view = new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, bottomDetails: true, bottomColorLabel: true)
-        {
-            Name = "InspectorMediaStage", TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
-            EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage",
-            Focusable = true, SingleClickActs = true, BottomDetailsMinimumWidth = Config.InspectorStageMinimumPaneWidth,
-            DecisionKeyContext = "downloads"
-        };
+        ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", dockDetails: true);
+        view.SingleClickActs = true;
+        view.BottomDetailsMinimumWidth = Config.InspectorStageMinimumPaneWidth;
+        view.DecisionKeyContext = "downloads";
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
         AutomationProperties.SetAutomationId(view, view.Name);

@@ -70,6 +70,7 @@ public partial class MainWindow
             _session.StateChanged -= OnPostFilterSessionStateChanged;
         if (_workspaceInitialized && !_isClosing && !InspectorPostFiltersReady) ClearInspectorPreviews();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
+        _archivePage?.RefreshArchiveDialogPreviewRules();
         RefreshSettingsPostFilters();
     }
 

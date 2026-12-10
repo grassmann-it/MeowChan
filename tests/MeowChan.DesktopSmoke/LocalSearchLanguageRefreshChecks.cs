@@ -113,11 +113,18 @@ internal static class LocalSearchLanguageRefreshChecks
                     string row = Expected("filename.search.row", code, Needle + ".png", "synthetic", "g", "101", "102",
                         "preview", 0, Expected("filename.search.unknown", code), 7L,
                         Expected("filename.search.notDeleted", code), Expected("filename.search.notDeleted", code));
-                    Require(results.SelectedItem?.ToString() == row, "filename selected row translation stale");
                     results.ScrollIntoView(results.SelectedItem!); await SettleAsync(dialog);
-                    TextBlock renderedRow = results.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == row);
-                    CheckAttached(dialog, renderedRow);
-                    Require(Fits(renderedRow, results), "filename translated result outside viewport");
+                    string location = Expected("filename.search.location", code, "synthetic", "g", "101", "102");
+                    TextBlock renderedLocation = results.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == location);
+                    CheckAttached(dialog, renderedLocation);
+                    Require(Fits(renderedLocation, results), "filename translated result outside viewport");
+                    var details = Named<SelectableTextBlock>(dialog, "FilenameSearchDetails");
+                    var toggle = Named<Expander>(dialog, "FilenameSearchDetailsToggle");
+                    Require(!details.IsEffectivelyVisible, "filename result showed technical details before disclosure");
+                    toggle.IsExpanded = true;
+                    await SettleAsync(dialog);
+                    Require(details.IsEffectivelyVisible && details.Text == row, "filename selected details translation stale");
+                    toggle.IsExpanded = false;
                     Console.WriteLine(Marker + "FILENAME_REFRESH_OK locale=" + code);
                     await MinimumAsync(dialog);
                     foreach (string action in new[] { "search", "cancel", "previous", "next", "select", "close" })

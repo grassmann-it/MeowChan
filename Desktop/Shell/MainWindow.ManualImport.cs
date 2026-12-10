@@ -8,6 +8,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using Serilog;
@@ -113,7 +114,9 @@ public partial class MainWindow
             DateTimeOffset.Now);
         session.MaximumTags = _session.Config.ImportMaxTagsPerBatch;
         using ManualImportDialog dialog = new(session, () => _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
-            _session.ReadBooruCatalog, changeTarget: ShowManualImportDestinationSettings)
+            _session.ReadBooruCatalog, changeTarget: ShowManualImportDestinationSettings,
+            privacy: LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), fit: ReaderSettingsPreferences.Gallery(_config),
+            profileDirectory: _session.ProfileDirectory, video: _inspectorVideoController)
         {
             ShowBatch = ShowManualImportBatch,
             MaximumDropRoots = _session.Config.ImportMaxFilesPerBatch

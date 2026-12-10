@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Ratings;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -21,7 +23,7 @@ namespace MeowChan.DesktopTests;
 public sealed class ListRowsAndConflictCardsTests
 {
     [Fact]
-    public void FavoritesOverviewHidesChecksumInRowRevealsItInDetailsAndTooltipAndKeepsKeyboardActivation() => BooruComponentDispatcher.Run(async () =>
+    public void FavoritesGridKeepsIdentityInSelectionDetailsAndUsesTheRemainingFilterWidth() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
@@ -59,61 +61,39 @@ public sealed class ListRowsAndConflictCardsTests
             await BooruTestSupport.WaitAsync(() => list.ItemCount == entries.Length, "favorites rows loaded");
             ContextGestures.Settle(dialog);
 
-            TextBlock[] labels = list.GetVisualDescendants().OfType<TextBlock>()
-                .Where(block => block.Name == "FavoriteRowLabel").ToArray();
-            SelectableTextBlock[] details = list.GetVisualDescendants().OfType<SelectableTextBlock>()
-                .Where(block => block.Name == "FavoriteRowDetails").ToArray();
-            DisclosureButton[] toggles = list.GetVisualDescendants().OfType<DisclosureButton>()
-                .Where(button => button.Name == "FavoriteRowDetailsToggle").ToArray();
-
-            Assert.Equal(2, labels.Length);
-            Assert.Equal(2, details.Length);
-            Assert.Equal(2, toggles.Length);
-
-            // Default row shows place, filename and size only; asset ID and SHA-256 stay in the tooltip and Details.
-            Assert.Equal("4chan /g/ 123 · dialog-frame-0.png · 1 KiB", labels[0].Text);
-            Assert.Equal("4chan /g/ 123 · dialog-frame-1.png · 2 KiB", labels[1].Text);
-            Assert.All(labels, label =>
+            Assert.IsType<InspectorMediaGrid>(list);
+            Point rightSearch = search.TranslatePoint(new Point(search.Bounds.Width, 0), dialog)!.Value;
+            Point rightList = list.TranslatePoint(new Point(list.Bounds.Width, 0), dialog)!.Value;
+            Assert.InRange(Math.Abs(rightSearch.X - rightList.X), 0, 1);
+            for (int i = 0; i < entries.Length; i++)
             {
-                Assert.DoesNotContain(sha0, label.Text ?? string.Empty, StringComparison.Ordinal);
-                Assert.DoesNotContain(sha1, label.Text ?? string.Empty, StringComparison.Ordinal);
-                Assert.DoesNotContain("asset0", label.Text ?? string.Empty, StringComparison.Ordinal);
-                Assert.DoesNotContain("asset1", label.Text ?? string.Empty, StringComparison.Ordinal);
-            });
-            Assert.All(details, detail => Assert.False(detail.IsVisible));
-
-            StackPanel firstRowRoot = Assert.IsType<StackPanel>(Assert.IsType<Grid>(labels[0].Parent).Parent);
-            string firstTip = Assert.IsType<string>(ToolTip.GetTip(firstRowRoot));
-            Assert.Contains("asset0", firstTip, StringComparison.Ordinal);
-            Assert.Contains(sha0, firstTip, StringComparison.Ordinal);
-            Assert.Equal(Texts.T("action.details") + ", " + labels[0].Text, AutomationProperties.GetName(toggles[0]));
-
-            IconGlyph firstChevron = Assert.Single(toggles[0].GetVisualDescendants().OfType<IconGlyph>());
-            Assert.Equal(WorkspaceIcons.ChevronRight, firstChevron.Role);
-
-            // Details toggle and selectable checksum stay interactive parts so Enter/double-click never open the gallery.
-            Assert.True(ItemActivation.IsOwnedByInteractivePart(toggles[0], list));
-            Assert.True(ItemActivation.IsOwnedByInteractivePart(details[0], list));
-            Assert.False(ItemActivation.IsOwnedByInteractivePart(labels[0], list));
-
-            // Expanding Details on row 0 reveals the full identity and SHA-256 without opening row 1.
-            toggles[0].IsChecked = true;
+                Control tile = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(i));
+                Assert.Equal(entries[i].OriginalFileName, ToolTip.GetTip(tile));
+                Assert.Equal(entries[i].OriginalFileName, AutomationProperties.GetName(tile));
+            }
+            list.SelectedIndex = 0;
             ContextGestures.Settle(dialog);
-            Assert.True(details[0].IsVisible);
-            Assert.True(details[0].IsEffectivelyVisible);
-            Assert.Contains("asset0", details[0].Text ?? string.Empty, StringComparison.Ordinal);
-            Assert.Contains(sha0, details[0].Text ?? string.Empty, StringComparison.Ordinal);
-            Assert.Equal(WorkspaceIcons.ChevronDown, firstChevron.Role);
-            Assert.False(details[1].IsVisible);
+            var details = Assert.Single(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                block => block.Name == "FavoriteRowDetails");
+            var toggle = Assert.Single(dialog.GetVisualDescendants().OfType<Expander>(),
+                control => control.Name == "FavoriteRowDetailsToggle");
+            Assert.False(details.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("action.details") + " · " + entries[0].OriginalFileName, AutomationProperties.GetName(toggle));
 
-            // Filtering preserves the expanded state for matching rows.
+            toggle.IsExpanded = true;
+            ContextGestures.Settle(dialog);
+            Assert.True(details.IsEffectivelyVisible);
+            Assert.Contains("asset0", details.Text ?? string.Empty, StringComparison.Ordinal);
+            Assert.Contains(sha0, details.Text ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain(sha1, details.Text ?? string.Empty, StringComparison.Ordinal);
+
             search.Text = "dialog-frame-0";
             ContextGestures.Settle(dialog);
             Assert.Equal(1, list.ItemCount);
-            SelectableTextBlock filteredDetails = Assert.Single(list.GetVisualDescendants().OfType<SelectableTextBlock>(),
-                block => block.Name == "FavoriteRowDetails");
-            Assert.True(filteredDetails.IsVisible);
-            Assert.Contains(sha0, filteredDetails.Text ?? string.Empty, StringComparison.Ordinal);
+            Assert.Equal(0, list.SelectedIndex);
+            Assert.True(toggle.IsExpanded);
+            Assert.True(details.IsEffectivelyVisible);
+            Assert.Contains(sha0, details.Text ?? string.Empty, StringComparison.Ordinal);
 
             // Escape closes the dialog cleanly even with row details expanded.
             dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
@@ -132,6 +112,55 @@ public sealed class ListRowsAndConflictCardsTests
             page.EndLifetime();
             Texts.Initialize();
             Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void FavoriteSelectionUsesLocalPictureAndEscapeClosesTheStageBeforeTheDialog() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+        string path = Path.Combine(folder.Path, "favorite.png");
+        File.WriteAllBytes(path, png);
+        string sha = Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant();
+        ResourceId thread = new("4chan", "g", "123");
+        MediaAssetReference asset = new("a", "m", "original", "favorite.png", path, png.Length, sha, "", "favorite.png", true);
+        MediaAssetSnapshot manifest = new(folder.Path, MediaManifestStatus.Available, null, null, [asset]);
+        FavoriteExportAsset available = FavoriteExportAsset.From(thread, manifest, asset);
+        FavoriteEntry favorite = new(available.Key, png.Length, "favorite.png");
+        ArchivePage page = new()
+        {
+            GetFavorites = () => [favorite],
+            ResolveFavoriteAssets = (_, _) => Task.FromResult(new FavoriteResolutionSnapshot([available], []))
+        };
+        Window owner = new() { Width = 1000, Height = 750, Content = page };
+        owner.Show();
+        Task shown = page.OpenFavoritesOverviewAsync();
+        try
+        {
+            Window dialog = Assert.Single(owner.OwnedWindows, window => window.Name == "FavoritesOverviewDialog");
+            InspectorMediaGrid grid = Assert.Single(dialog.GetVisualDescendants().OfType<InspectorMediaGrid>());
+            DialogMediaStage stage = Assert.Single(dialog.GetVisualDescendants().OfType<DialogMediaStage>());
+            await BooruTestSupport.WaitAsync(() => grid.ItemCount == 1, "local favorite loaded");
+            ContextGestures.Settle(dialog);
+            Assert.False(stage.IsVisible);
+            grid.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() => stage.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null),
+                "favorite stage decoded the selected original");
+            Assert.True(stage.IsVisible);
+            dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.False(stage.IsVisible);
+            Assert.True(dialog.IsVisible);
+            Assert.Equal(0, grid.SelectedIndex);
+            dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            await shown.WaitAsync(BooruComponentDispatcher.Cancellation);
+        }
+        finally
+        {
+            foreach (Window dialog in owner.OwnedWindows.ToArray()) dialog.Close();
+            owner.Close();
+            page.EndLifetime();
         }
     });
 

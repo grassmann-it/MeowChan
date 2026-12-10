@@ -33,7 +33,8 @@ internal static class ArchiveListThumbnails
     }
 
     internal static async Task<Bitmap?> LoadAsync(ArchiveAssetRow row, string? posterCacheDirectory, CancellationToken token,
-        ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null, bool lowPriority = false, PixelSize? target = null)
+        ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null, bool lowPriority = false, PixelSize? target = null,
+        bool verifyOccurrence = false)
     {
         token.ThrowIfCancellationRequested();
         PixelSize size = target ?? DefaultTarget;
@@ -47,10 +48,22 @@ internal static class ArchiveListThumbnails
                 : Poster(gate)).ConfigureAwait(false);
         }
         if (Kind(row) != SavedMediaKind.Image) return null;
+        if (verifyOccurrence)
+        {
+            // A warm tile from another occurrence cannot stand in for a missing or changed selected file.
+            async Task<bool> VerifyAsync()
+            {
+                await using var source = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId,
+                    MediaTileThumbnails.Verified, allowsMedia, token).ConfigureAwait(false);
+                return true;
+            }
+            if (gate != null) await gate.RunAsync(ThumbnailDecodePriority.Image, VerifyAsync, token).ConfigureAwait(false);
+            else await VerifyAsync().ConfigureAwait(false);
+        }
         // P-063: rows missing the same key share one decode (each with its own lease); it uses the shared decode's token.
         Task<Bitmap?> Decode(CancellationToken decodeToken) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
             : ArchivePage.DecodeThumbnailAsync(row, decodeToken, size.Width, size.Height, MediaTileThumbnails.Verified,
-                persistTile: true, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority);
+                persistTile: !verifyOccurrence, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority);
         // A visible view cannot inherit a prefetch's hard limit through a shared flight.
         return await (lowPriority
             ? MediaTileThumbnails.KeepGatedAsync(MediaTileThumbnails.Cache, PrefetchInflight, gate, ThumbnailDecodePriority.Prefetch, key, Decode, token)
