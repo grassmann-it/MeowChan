@@ -249,6 +249,10 @@ internal static class FilenameSearchChecks
                     ShippedFilenameText("filename.search.search", language), "Search label differs from shipped catalog/pack.");
                 Require(C<TextBlock>(dialog, "FilenameSearchStatus").Text ==
                     ShippedFilenameText("filename.search.ready", language, Total, 100, 0), "Count label differs from shipped catalog/pack.");
+                if (MediaVariantText.KeyOf(exact.Variant) is { } variantKey)
+                    Require(FilenameSearchDialog.DescribeHit(exact, (key, args) => FilenameSearchCatalog.T(key, args))
+                        .Contains(ShippedFilenameText(variantKey, language), StringComparison.Ordinal),
+                        "Localized variant word differs from shipped catalog/pack.");
                 await CheckRenderedFirstAsync(dialog, exact);
             }
             Console.WriteLine("SMOKE filename-search localization: actual EN/DE/ES bundled translations refresh, no extra search, exact selection retained checked.");
@@ -420,7 +424,7 @@ internal static class FilenameSearchChecks
         await UntilAsync(() => list.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label));
         Require(label.Contains(hit.OriginalName, StringComparison.Ordinal) && label.Contains(hit.Thread.Source, StringComparison.Ordinal)
             && label.Contains(hit.Thread.Board, StringComparison.Ordinal) && label.Contains(hit.Thread.Thread!, StringComparison.Ordinal)
-            && label.Contains(hit.Post, StringComparison.Ordinal) && label.Contains(hit.Variant, StringComparison.Ordinal), "Rendered identity coverage is incomplete.");
+            && label.Contains(hit.Post, StringComparison.Ordinal) && label.Contains(MediaVariantText.Label(hit.Variant), StringComparison.Ordinal), "Rendered identity coverage is incomplete.");
         Require(label.Contains(hit.AttachmentRevisionKey ?? FilenameSearchCatalog.T("filename.search.unknown"), StringComparison.Ordinal)
             && label.Contains("7", StringComparison.Ordinal)
             && label.Contains(FilenameSearchCatalog.T(hit.PostIsDeleted ? "filename.search.deleted" : "filename.search.notDeleted"), StringComparison.Ordinal),

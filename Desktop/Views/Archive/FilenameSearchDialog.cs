@@ -292,7 +292,7 @@ internal sealed class FilenameSearchDialog : Window
     }
     internal static string DescribeHit(ArchiveFilenameHit hit, Func<string, object?[], string> text) =>
         text("filename.search.row", new object?[] { hit.OriginalName, hit.Thread.Source, hit.Thread.Board,
-            hit.Thread.Thread, hit.Post, hit.Variant, hit.Position,
+            hit.Thread.Thread, hit.Post, MediaVariantText.Label(hit.Variant, text), hit.Position,
             hit.AttachmentRevisionKey ?? text("filename.search.unknown", Array.Empty<object?>()), hit.CatalogThreadRevision,
             text(hit.PostIsDeleted ? "filename.search.deleted" : "filename.search.notDeleted", Array.Empty<object?>()),
             text(hit.AttachmentIsDeleted ? "filename.search.deleted" : "filename.search.notDeleted", Array.Empty<object?>()) });

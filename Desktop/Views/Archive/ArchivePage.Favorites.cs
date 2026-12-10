@@ -33,11 +33,14 @@ public partial class ArchivePage
     internal Func<FavoriteEntry, Task>? RemoveFavoriteAsync { get; set; }
     internal Func<IReadOnlyList<GalleryEntry>, GalleryEntryKey, Action, Task>? OpenFavoritesGallery { get; set; }
     private sealed record FavoriteOverviewState(int Scope, string Search, FavoriteAssetKey? Selected);
+    internal static string FavoriteIdentity(FavoriteAssetKey key) =>
+        key.MediaIdentifier + " · " + MediaVariantText.Label(key.Variant) + " · "
+            + Texts.T("archive.media.sha256", key.Sha256);
+
     private sealed record FavoriteOverviewRow(FavoriteEntry Entry, bool Missing)
     {
         public string Label => (Missing ? Texts.T("viewer.favorites.missing") + " · " : string.Empty) + FavoriteLabel(Entry);
-        public string Identity => Entry.Key.MediaIdentifier + " · " + Entry.Key.Variant + " · "
-            + Texts.T("archive.media.sha256", Entry.Key.Sha256);
+        public string Identity => FavoriteIdentity(Entry.Key);
     }
 
     private enum FavoriteScope { CurrentThread, SelectedThreads, FilteredThreads, All }
