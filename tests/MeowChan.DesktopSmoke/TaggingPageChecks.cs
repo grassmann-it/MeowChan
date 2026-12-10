@@ -307,7 +307,7 @@ internal static class TaggingPageChecks
             tagging.ClearYesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => window.SessionHost.GetTagQueue()!.Count == 0 && tagging.Rows.Count == 0);
             Require(!tagging.StartButton.IsEnabled, "Start stays enabled on an empty queue.");
-            CheckProgress(tagging, open: 0, finished: 0);
+            CheckProgress(tagging, open: 0, finished: 0, visible: false);
             Program.CaptureWindow(window, "smoke-tagging-page-empty.png");
             await CheckQueueWalkProgressAsync(window, tagging);
             await CheckGalleryCommandAsync(window, tagging);
@@ -460,12 +460,13 @@ internal static class TaggingPageChecks
         tagging.Refresh();
     }
 
-    private static void CheckProgress(TaggingPage tagging, int open, int finished, int skipped = 0)
+    private static void CheckProgress(TaggingPage tagging, int open, int finished, int skipped = 0, bool visible = true)
     {
         int total = open + finished + skipped;
         int decided = finished + skipped;
-        Require(tagging.ProgressText.IsEffectivelyVisible
-            && tagging.ProgressText.Text == Texts.T("tagging.page.progress.compact", decided, total),
+        Require(tagging.ProgressText.IsEffectivelyVisible == visible,
+            $"Progress visibility should be {visible} for {total} entries.");
+        Require(tagging.ProgressText.Text == Texts.T("tagging.page.progress.compact", decided, total),
             "Progress: " + tagging.ProgressText.Text);
         Require(Equals(ToolTip.GetTip(tagging.ProgressText), Texts.T("tagging.page.progress", open, finished, skipped)), "Missing progress breakdown.");
         double expected = total == 0 ? 0 : (double)decided / total * 100;
