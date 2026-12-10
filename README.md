@@ -92,48 +92,35 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 Earlier highlights: 1.1.3 added side-by-side reading of text-only posts, animated GIFs in the media sidebars, picture look-ups with SauceNAO, IQDB or Google Lens, and background cycling with **B** in the Gallery. [1.1.3 release notes](docs/releases/v1.1.3.md)
 
-## Take a look around · 1.1.3 captures
-
-In the **Gallery**, the heart and five stars mark this cat portrait as a favourite. Choose another photo from the filmstrip below. [All 12 screenshots and capture notes](docs/screenshots/1.1.3/README.md)
-
-[![Five-star favourite beneath pink flowers, with a filmstrip of saved photos below](docs/screenshots/1.1.3/gallery-overview.png)](docs/screenshots/1.1.3/gallery-overview.png)
-
-| Reader · meet Pirate | Media · sort by rating |
-| --- | --- |
-| [![Pirate curled up in a blanket, with the original post beside the photo](docs/screenshots/1.1.3/reader-pirate.png)](docs/screenshots/1.1.3/reader-pirate.png) | [![Cat photos sorted by rating with the selected portrait in the light sidebar](docs/screenshots/1.1.3/media-rating-sort-de.png)](docs/screenshots/1.1.3/media-rating-sort-de.png) |
-
-| Booru · resize the sidebar | Tagging · queue and ratings |
-| --- | --- |
-| [![A widened Danbooru preview beside the search results, with a tooltip on the divider](docs/screenshots/1.1.3/booru-sidebar-divider.png)](docs/screenshots/1.1.3/booru-sidebar-divider.png) | [![A five-star favourite selected in a grid of cat photos queued for tagging](docs/screenshots/1.1.3/tagging-grid.png)](docs/screenshots/1.1.3/tagging-grid.png) |
-
-| Archive · favourite threads | Gallery · transparency |
-| --- | --- |
-| [![Hearts beside saved threads with Pirate’s post open in the Reader](docs/screenshots/1.1.3/archive-favourite-hearts.png)](docs/screenshots/1.1.3/archive-favourite-hearts.png) | [![A checkerboard behind the cat’s ears and whiskers with the background menu open](docs/screenshots/1.1.3/gallery-checkerboard.png)](docs/screenshots/1.1.3/gallery-checkerboard.png) |
-
-[Earlier captures](docs/screenshots/) · [1.2.0 gallery plan](Assets/screenshots/1.2.0/README.md) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
-
-<!-- Publish this section after the four final release screenshots are in place.
-
 ## Take a look around · 1.2.0
 
-[Full 1.2.0 gallery](Assets/screenshots/1.2.0/README.md#release-screenshots)
+[1.2.0 screenshots and capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
 
 <a href="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png" alt="Downloads shows a saved cat photo with the reply expanded underneath."></a>
 
 *Read the reply right below the cat photo while you stay in Downloads.*
 
+<a href="Assets/screenshots/1.2.0/rc-05-downloads-thread-media-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-05-downloads-thread-media-en-dark.png" alt="The Downloads Media tab shows a grid of saved cat photos next to the selected watch."></a>
+
+*The Media tab gathers the photos from this cat thread in one grid.*
+
+<a href="Assets/screenshots/1.2.0/rc-13-downloads-media-stage-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-13-downloads-media-stage-en-dark.png" alt="A selected cat photo sits large on the stage above the grid of the thread’s saved photos."></a>
+
+*Select a tile to see it large on the stage while the grid stays below.*
+
+<a href="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png" alt="A cat portrait fills the Gallery above the filmstrip of the thread’s saved photos."></a>
+
+*Open a photo in the Gallery and browse the saved shots in the filmstrip.*
+
 <a href="Assets/screenshots/1.2.0/rc-02-booru-danbooru-gallery-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-02-booru-danbooru-gallery-en-dark.png" alt="A large Danbooru cat image sits beside its source tags and the current page’s thumbnails."></a>
 
 *One Danbooru post up close, with its source tags and the rest of the page beside it.*
 
-<a href="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png" alt="A night photo from the Recent Photo Thread fills the Gallery above its filmstrip."></a>
+### 1.1.3 captures
 
-*Open a photo from Media and browse the saved shots in the filmstrip.*
+[![Five-star favourite beneath pink flowers, with a filmstrip of saved photos below](docs/screenshots/1.1.3/gallery-overview.png)](docs/screenshots/1.1.3/gallery-overview.png)
 
-<a href="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png"><img src="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png" alt="A narrow German Downloads window shows the post and photo side by side below the download list."></a>
-
-*At 900 pixels wide, the photo and its replies sit below the download list.*
--->
+[All 12 screenshots from 1.1.3](docs/screenshots/1.1.3/README.md) · [Earlier captures](docs/screenshots/) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
 
 ## Quick start
 
