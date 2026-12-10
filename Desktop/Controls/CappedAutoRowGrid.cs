@@ -8,6 +8,7 @@ namespace MeowChan.Desktop.Controls;
 /// A <see cref="Grid"/> that lets one <c>Auto</c> row (<see cref="CappedRow"/>) size to its content without
 /// starving a following star row: when measured with finite height, the capped row's children receive at most
 /// <see cref="MaxShare"/> (default half) of the height remaining after all other non-star rows and row spacing.
+/// Star rows also retain their explicit minimum heights.
 /// </summary>
 public sealed class CappedAutoRowGrid : Grid
 {
@@ -57,11 +58,13 @@ public sealed class CappedAutoRowGrid : Grid
             if (double.IsFinite(availableSize.Height))
             {
                 double fixedHeight = RowSpacing * Math.Max(0, rowCount - 1);
+                double starMinimumHeight = 0;
                 bool hasVisibleStarChild = false;
                 for (int row = 0; row < rowCount; row++)
                 {
                     if (RowDefinitions[row].Height.IsStar)
                     {
+                        starMinimumHeight += RowDefinitions[row].MinHeight;
                         foreach (Control child in Children)
                             if (child.IsVisible && Math.Clamp(GetRow(child), 0, rowCount - 1) == row)
                                 hasVisibleStarChild = true;
@@ -83,9 +86,8 @@ public sealed class CappedAutoRowGrid : Grid
                     }
                     fixedHeight += rowHeight;
                 }
-                cap = hasVisibleStarChild
-                    ? ComputeCap(availableSize.Height, fixedHeight, MaxShare)
-                    : Math.Max(0, Math.Floor(availableSize.Height - fixedHeight));
+                cap = Math.Max(0, Math.Floor(availableSize.Height - fixedHeight - starMinimumHeight));
+                if (hasVisibleStarChild) cap = Math.Min(cap, ComputeCap(availableSize.Height, fixedHeight, MaxShare));
             }
 
             foreach (Control child in Children)
