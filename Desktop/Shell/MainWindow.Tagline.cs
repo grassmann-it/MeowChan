@@ -37,7 +37,6 @@ public partial class MainWindow
     private TaglineHistory _taglineHistory = new();
     private DateOnly? _taglineDay;
     private bool _taglineDailyChoice, _taglineReleasePending, _taglineAwaitingDisplay, _taglineDisplayQueued;
-    private DeferredLayoutUpdate? _taglineLayoutUpdate;
     private DispatcherTimer? _taglineDailyTimer;
     private DispatcherTimer? _taglineHistoryTimer;
     private string _savedTaglineHistory = string.Empty, _savedTaglineVersion = string.Empty;
@@ -131,9 +130,10 @@ public partial class MainWindow
         QueueTaglineDisplay();
     }
 
+    // SizeChanged fires only for a real change of the column, so the text is measured (or served from the cache) once per resize step.
     private void OnTaglineHostSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (e.WidthChanged) (_taglineLayoutUpdate ??= new(UpdateHeaderTagline)).Request();
+        if (e.WidthChanged) UpdateHeaderTagline();
     }
 
     private void OnTaglineScalingChanged(object? sender, EventArgs e) => UpdateHeaderTagline();
