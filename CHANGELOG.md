@@ -260,6 +260,17 @@
   disabled autoplay can use a sequence of stills when available. Explicit
   playback has priority over hover previews.
 
+- **Adaptive media bottom dock in Media and Reader**
+  When a window is too narrow for the media sidebar beside the Media grid or
+  Reader posts, the same sidebar docks below the content instead of
+  disappearing, keeping active video playback, selection, focus and scroll
+  position intact.
+
+  In bottom-dock mode, the preview sits on the left with scrollable file
+  details and tags beside it, a top grip resizes and remembers each page's
+  bottom height independently, and the sidebar gear menu offers **Automatic**,
+  **Right** and **Bottom** placement.
+
 - **Booru image and page navigation**
   Step between results or change pages independently in the shared Booru
   toolbar. Enter a page number to jump directly to it. In Gallery, the

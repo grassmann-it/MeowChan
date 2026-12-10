@@ -8751,6 +8751,11 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · beta. Podaj tablicę bezpośrednio. Brak automatycznego webringu.",
     "plugins.override.sevenchan.info.maturity": "MeowChan · eksperymentalne. Analiza HTML z zaokrąglonymi rozmiarami plików; bieżąca dostępność nie jest obietnicą stabilności.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · eksperymentalne. Niezweryfikowane na żywo; aktywny JSON jest obecnie chroniony wyzwaniem.",
-    "plugins.override.fchan.info.maturity": "MeowChan · eksperymentalne. Źródło HTML wyłącznie po HTTP bez automatycznej obsługi plików cookie ostrzeżenia."
+    "plugins.override.fchan.info.maturity": "MeowChan · eksperymentalne. Źródło HTML wyłącznie po HTTP bez automatycznej obsługi plików cookie ostrzeżenia.",
+    "media.layout.panel.collapsedHeight": "Ukryty, dopóki ani szerokość, ani wysokość ({0} DIP) nie mieszczą panelu bocznego mediów. Wybór zostaje zachowany.",
+    "media.sidebar.placement": "Położenie panelu bocznego",
+    "media.sidebar.dock.resize": "Zmień wysokość panelu bocznego mediów",
+    "media.sidebar.dock.resizeHint": "Przeciągnij lub użyj klawiszy Góra/Dół. Dwukrotne kliknięcie przywraca domyślną wysokość.",
+    "reader.sidebar.collapsedHeight": "Ukryty, dopóki ani szerokość czytnika, ani wysokość ({0} px) nie mieszczą panelu bocznego mediów."
   }
 }

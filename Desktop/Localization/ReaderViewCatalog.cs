@@ -45,6 +45,7 @@ internal static class ReaderViewCatalog
         ("reader.sidebar.regionEmpty", "Post media: none", "Medien des Posts: keine"),
         ("reader.sidebar.largeOnly", "Shown in the Reader.", "Wird im Reader angezeigt."),
         ("reader.sidebar.collapsed", "Hidden while the reader is narrower than {0} px.", "Ausgeblendet, solange der Reader schmaler als {0} px ist."),
+        ("reader.sidebar.collapsedHeight", "Hidden while neither the reader width nor the height ({0} px) fits the media sidebar.", "Ausgeblendet, solange weder die Reader-Breite noch die Höhe ({0} px) für die Medienleiste reicht."),
         ("reader.sidebar.splitter", "Media sidebar width", "Breite der Medienleiste"),
         ("reader.sidebar.loading", "Loading…", "Wird geladen…"),
         // Several files in one post (R11): the strip's name, its items and the hint on the View menu entry.

@@ -8679,6 +8679,11 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · beta. Indica direttamente la board. Nessun webring automatico.",
     "plugins.override.sevenchan.info.maturity": "MeowChan · sperimentale. Analisi HTML con dimensioni file arrotondate; la disponibilità attuale non è una promessa di stabilità.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · sperimentale. Non verificata dal vivo; il JSON live è attualmente protetto da challenge.",
-    "plugins.override.fchan.info.maturity": "MeowChan · sperimentale. Fonte HTML solo via HTTP senza gestione automatica dei cookie di avviso."
+    "plugins.override.fchan.info.maturity": "MeowChan · sperimentale. Fonte HTML solo via HTTP senza gestione automatica dei cookie di avviso.",
+    "media.layout.panel.collapsedHeight": "Nascosta finché né la larghezza né l’altezza ({0} DIP) bastano per la barra laterale multimediale. La tua scelta viene mantenuta.",
+    "media.sidebar.placement": "Posizione della barra laterale",
+    "media.sidebar.dock.resize": "Ridimensiona l’altezza della barra laterale multimediale",
+    "media.sidebar.dock.resizeHint": "Trascina o usa i tasti freccia su/giù. Il doppio clic ripristina l’altezza predefinita.",
+    "reader.sidebar.collapsedHeight": "Nascosta finché né la larghezza del lettore né l’altezza ({0} px) bastano per la barra laterale multimediale."
   }
 }

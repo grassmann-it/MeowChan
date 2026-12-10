@@ -8532,6 +8532,11 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · ベータ。板を直接指定してください。自動ウェブリングには対応しません。",
     "plugins.override.sevenchan.info.maturity": "MeowChan · 試験的。丸められたファイルサイズを用いる HTML 解析です。現在の接続可否は安定性の保証ではありません。",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · 試験的。実機未検証です。ライブ JSON は現在チャレンジで保護されています。",
-    "plugins.override.fchan.info.maturity": "MeowChan · 試験的。免責事項 Cookie を自動処理しない HTTP 専用 HTML ソースです。"
+    "plugins.override.fchan.info.maturity": "MeowChan · 試験的。免責事項 Cookie を自動処理しない HTTP 専用 HTML ソースです。",
+    "media.layout.panel.collapsedHeight": "幅も高さ（{0} DIP）もメディアサイドバーに足りない間は非表示です。設定は保持されます。",
+    "media.sidebar.placement": "サイドバーの位置",
+    "media.sidebar.dock.resize": "メディアサイドバーの高さを変更",
+    "media.sidebar.dock.resizeHint": "ドラッグするか上下キーを使用します。ダブルクリックで高さをリセットします。",
+    "reader.sidebar.collapsedHeight": "リーダーの幅も高さ（{0} px）もメディアサイドバーに足りない間は非表示です。"
   }
 }

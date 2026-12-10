@@ -8730,6 +8730,11 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · бета. Указывайте доску напрямую. Автоматический веб-ринг не поддерживается.",
     "plugins.override.sevenchan.info.maturity": "MeowChan · экспериментальный. Разбор HTML с округлёнными размерами файлов; текущая доступность не гарантирует стабильности.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · экспериментальный. Не проверен вживую; живой JSON сейчас закрыт проверкой вызова.",
-    "plugins.override.fchan.info.maturity": "MeowChan · экспериментальный. HTML-источник только по HTTP без автоматической обработки cookie предупреждения."
+    "plugins.override.fchan.info.maturity": "MeowChan · экспериментальный. HTML-источник только по HTTP без автоматической обработки cookie предупреждения.",
+    "media.layout.panel.collapsedHeight": "Скрыта, пока ни ширина, ни высота ({0} DIP) не вмещают боковую панель медиа. Ваш выбор сохраняется.",
+    "media.sidebar.placement": "Расположение боковой панели",
+    "media.sidebar.dock.resize": "Изменить высоту боковой панели медиа",
+    "media.sidebar.dock.resizeHint": "Потяните или используйте стрелки вверх и вниз. Двойной щелчок сбрасывает высоту.",
+    "reader.sidebar.collapsedHeight": "Скрыта, пока ни ширина читалки, ни высота ({0} пкс) не вмещают боковую панель медиа."
   }
 }

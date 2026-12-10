@@ -8532,6 +8532,11 @@
     "plugins.override.capybarachan.info.maturity": "MeowChan · 测试版。请直接指定版块。不支持自动网站环。",
     "plugins.override.sevenchan.info.maturity": "MeowChan · 实验性。基于 HTML 解析且文件大小为近似值；当前可用性不构成稳定性承诺。",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · 实验性。尚未经过实测验证；实时 JSON 目前受质询页面限制。",
-    "plugins.override.fchan.info.maturity": "MeowChan · 实验性。仅限 HTTP 的 HTML 来源，不自动处理免责声明 Cookie。"
+    "plugins.override.fchan.info.maturity": "MeowChan · 实验性。仅限 HTTP 的 HTML 来源，不自动处理免责声明 Cookie。",
+    "media.layout.panel.collapsedHeight": "当宽度与高度（{0} DIP）均不足以容纳媒体侧栏时隐藏。你的选择会保留。",
+    "media.sidebar.placement": "侧栏位置",
+    "media.sidebar.dock.resize": "调整媒体侧栏高度",
+    "media.sidebar.dock.resizeHint": "拖动或按上下方向键。双击可重置高度。",
+    "reader.sidebar.collapsedHeight": "当阅读器宽度与高度（{0} 像素）均不足以容纳媒体侧栏时隐藏。"
   }
 }
