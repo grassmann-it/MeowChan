@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:plugins="using:MeowChan.Desktop.Plugins" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" x:Class="MeowChan.PluginsPage" SizeChanged="OnPageSizeChanged">
+             xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:docking="clr-namespace:MeowChan.Desktop.Controls.Docking" xmlns:plugins="using:MeowChan.Desktop.Plugins" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" x:Class="MeowChan.PluginsPage" SizeChanged="OnPageSizeChanged">
   <UserControl.Styles>
     <Style Selector="Border#PluginErrorBanner.compact-detail">
       <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
@@ -245,6 +245,7 @@
           </Border>
         </Grid>
       </Border>
+      <docking:PanelResizeGrip x:Name="PluginSplitGrip" AutomationProperties.AutomationId="PluginSplitGrip" IsVisible="False" />
     </Grid>
   </Grid>
 </UserControl>

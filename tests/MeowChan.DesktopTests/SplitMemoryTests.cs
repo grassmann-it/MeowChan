@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
 using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
@@ -117,6 +118,8 @@ public sealed class SplitMemoryTests
         Config config = new();
         config.ColumnWidths[DiagnosticsPage.RightSplitSpec.Key] = 440;
         config.ColumnWidths[DiagnosticsPage.BottomSplitSpec.Key] = 300;
+        config.ColumnWidths[PluginsPage.ListSplitSpec.Key] = 416;
+        config.ColumnWidths[SourcesPage.ListSplitSpec.Key] = 480;
         config.Validate();
 
         string json = JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config);
@@ -124,6 +127,8 @@ public sealed class SplitMemoryTests
         restored.Validate();
         Assert.Equal(440, restored.ColumnWidths[DiagnosticsPage.RightSplitSpec.Key]);
         Assert.Equal(300, restored.ColumnWidths[DiagnosticsPage.BottomSplitSpec.Key]);
+        Assert.Equal(416, restored.ColumnWidths[PluginsPage.ListSplitSpec.Key]);
+        Assert.Equal(480, restored.ColumnWidths[SourcesPage.ListSplitSpec.Key]);
     }
 
     [Fact]
@@ -320,6 +325,192 @@ public sealed class SplitMemoryTests
             Texts.SetLanguage(previousLanguage);
         }
     });
+
+    [Fact]
+    public void PluginsAndSourcesPagesRememberSeparateSplitWidthsAndNarrowDrillDownNeverWrites() => BooruComponentDispatcher.Run(() =>
+    {
+        string previousLanguage = Texts.Language;
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        var store = new Dictionary<string, double>(StringComparer.Ordinal);
+        int writes = 0;
+        double? Read(string key) => store.TryGetValue(key, out double value) ? value : null;
+        Task Write(string key, double? value)
+        {
+            writes++;
+            if (value is double stored) store[key] = stored;
+            else store.Remove(key);
+            return Task.CompletedTask;
+        }
+
+        Window? firstWindow = null;
+        Window? secondWindow = null;
+        SourcesPage? firstSources = null;
+        SourcesPage? secondSources = null;
+        try
+        {
+            Texts.SetLanguage("en");
+            firstSources = CreateSourcesPage(Read, Write);
+            firstWindow = new Window { Width = 1280, Height = 800, Content = firstSources };
+            firstWindow.Show();
+            Layout(firstWindow);
+
+            Grid sourcesSplit = firstSources.FindControl<Grid>("SourcesSplit")!;
+            PanelResizeGrip sourcesGrip = firstSources.FindControl<PanelResizeGrip>("SourcesSplitGrip")!;
+            PluginsPage plugins = firstSources.PluginManagement;
+            Grid pluginsSplit = plugins.FindControl<Grid>("PluginSplit")!;
+            PanelResizeGrip pluginsGrip = plugins.FindControl<PanelResizeGrip>("PluginSplitGrip")!;
+
+            Assert.Equal(2, sourcesSplit.ColumnDefinitions.Count);
+            Assert.True(sourcesGrip.IsVisible);
+            Assert.False(pluginsGrip.IsVisible);
+            Assert.Equal(PluginsPage.ListPaneWidth, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+
+            // Resize Sources list via keyboard: persists only sources.split.left.
+            Assert.True(sourcesGrip.Focus());
+            Press(sourcesGrip, Key.Right);
+            Press(sourcesGrip, Key.Right);
+            Layout(firstWindow);
+            Assert.Equal(392, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(392, store[SourcesPage.ListSplitSpec.Key]);
+            Assert.False(store.ContainsKey(PluginsPage.ListSplitSpec.Key));
+
+            // Narrow drill-down (<= 900) hides grip, collapses col 0, and never writes.
+            int writesBeforeNarrow = writes;
+            ResizeWindow(firstWindow, 800, 800);
+            Assert.Equal(writesBeforeNarrow, writes);
+            Assert.False(sourcesGrip.IsVisible);
+            Assert.Equal(0, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(0, sourcesSplit.ColumnSpacing, 1);
+            Assert.Equal(392, store[SourcesPage.ListSplitSpec.Key]);
+
+            // Widening restores Sources width without writing.
+            ResizeWindow(firstWindow, 1280, 800);
+            Assert.Equal(writesBeforeNarrow, writes);
+            Assert.True(sourcesGrip.IsVisible);
+            Assert.Equal(392, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+
+            // Switch to All Plugins: Plugins grip appears with default 360 and saves independently.
+            plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            Layout(firstWindow);
+            Assert.True(pluginsGrip.IsVisible);
+            Assert.Equal(PluginsPage.ListPaneWidth, pluginsSplit.ColumnDefinitions[0].Width.Value, 1);
+
+            Assert.True(pluginsGrip.Focus());
+            Press(pluginsGrip, Key.Right);
+            Layout(firstWindow);
+            Assert.Equal(376, pluginsSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(376, store[PluginsPage.ListSplitSpec.Key]);
+            Assert.Equal(392, store[SourcesPage.ListSplitSpec.Key]);
+
+            // Narrow drill-down on Plugins hides grip and never writes.
+            int writesBeforeNarrowPlugins = writes;
+            ResizeWindow(firstWindow, 800, 800);
+            Assert.Equal(writesBeforeNarrowPlugins, writes);
+            Assert.False(pluginsGrip.IsVisible);
+            Assert.Equal(0, pluginsSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(376, store[PluginsPage.ListSplitSpec.Key]);
+
+            // Light/Dark theme switch in wide mode keeps grips visible.
+            ResizeWindow(firstWindow, 1280, 800);
+            firstWindow.RequestedThemeVariant = ThemeVariant.Light;
+            Layout(firstWindow);
+            Assert.True(pluginsGrip.IsVisible);
+            firstWindow.RequestedThemeVariant = ThemeVariant.Dark;
+            Layout(firstWindow);
+            Assert.True(pluginsGrip.IsVisible);
+
+            // Simulated restart: fresh SourcesPage restores both independent widths.
+            firstWindow.Close();
+            firstWindow = null;
+            firstSources.EndLifetime();
+            firstSources = null;
+
+            secondSources = CreateSourcesPage(Read, Write);
+            secondWindow = new Window { Width = 1280, Height = 800, Content = secondSources };
+            secondWindow.Show();
+            Layout(secondWindow);
+
+            Grid restoredSourcesSplit = secondSources.FindControl<Grid>("SourcesSplit")!;
+            PanelResizeGrip restoredSourcesGrip = secondSources.FindControl<PanelResizeGrip>("SourcesSplitGrip")!;
+            PluginsPage restoredPlugins = secondSources.PluginManagement;
+            Grid restoredPluginsSplit = restoredPlugins.FindControl<Grid>("PluginSplit")!;
+            PanelResizeGrip restoredPluginsGrip = restoredPlugins.FindControl<PanelResizeGrip>("PluginSplitGrip")!;
+
+            Assert.Equal(392, restoredSourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.True(restoredSourcesGrip.Focus());
+            Press(restoredSourcesGrip, Key.Enter);
+            Layout(secondWindow);
+            Assert.Equal(PluginsPage.ListPaneWidth, restoredSourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.False(store.ContainsKey(SourcesPage.ListSplitSpec.Key));
+
+            restoredPlugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            Layout(secondWindow);
+            Assert.Equal(376, restoredPluginsSplit.ColumnDefinitions[0].Width.Value, 1);
+            restoredPluginsGrip.ResetRequested!.Invoke();
+            Layout(secondWindow);
+            Assert.Equal(PluginsPage.ListPaneWidth, restoredPluginsSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.False(store.ContainsKey(PluginsPage.ListSplitSpec.Key));
+        }
+        finally
+        {
+            firstWindow?.Close();
+            secondWindow?.Close();
+            firstSources?.EndLifetime();
+            secondSources?.EndLifetime();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("ru")]
+    [InlineData("ko")]
+    public void PluginsAndSourcesGripsExposeLocalizedAccessibleNamesAndHints(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        string previousLanguage = Texts.Language;
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Window? window = null;
+        SourcesPage? sources = null;
+        try
+        {
+            Texts.SetLanguage(language);
+            sources = CreateSourcesPage(null, null);
+            window = new Window { Width = 1280, Height = 800, Content = sources };
+            window.Show();
+            Layout(window);
+
+            PanelResizeGrip sourcesGrip = sources.FindControl<PanelResizeGrip>("SourcesSplitGrip")!;
+            PanelResizeGrip pluginsGrip = sources.PluginManagement.FindControl<PanelResizeGrip>("PluginSplitGrip")!;
+            Assert.Equal(Texts.T("sources.split.resize"), AutomationProperties.GetName(sourcesGrip));
+            Assert.Equal(Texts.T("split.resizeHorizontalHint"), AutomationProperties.GetHelpText(sourcesGrip));
+            Assert.Equal(Texts.T("plugins.split.resize"), AutomationProperties.GetName(pluginsGrip));
+            Assert.Equal(Texts.T("split.resizeHorizontalHint"), AutomationProperties.GetHelpText(pluginsGrip));
+        }
+        finally
+        {
+            window?.Close();
+            sources?.EndLifetime();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    private static SourcesPage CreateSourcesPage(Func<string, double?>? read, Func<string, double?, Task>? write)
+    {
+        SourcesPage page = new();
+        page.AttachSplitStore(read, write);
+        page.PluginManagement.AttachSplitStore(read, write);
+        ProviderDescriptor[] providers =
+        [
+            new("4chan", "4chan", new Uri("https://boards.4chan.org"),
+                ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog, Array.Empty<string>(), null, false),
+            new("8kun", "8kun", new Uri("https://8kun.top"),
+                ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog, Array.Empty<string>(), null, false)
+        ];
+        page.Refresh(providers, new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), available: true);
+        return page;
+    }
 
     private static DiagnosticsPage CreateDiagnosticsPage(Func<string, double?>? read, Func<string, double?, Task>? write)
     {

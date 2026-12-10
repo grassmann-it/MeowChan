@@ -528,6 +528,7 @@ public partial class MainWindow
             // The media folders live in Settings › Storage and limits since 14.11.2026; a hint under the source list leads there.
             OpenMediaFolders = () => ShowSettingsAt(SettingsFieldId.MediaFolders)
         };
+        _sourcesPage.AttachSplitStore(ReadSplitPreference, SaveSplitPreferenceAsync);
         _sourcesPage.BusyChanged += OnSettingsBusyChanged;
         _sourcesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
         SourcesPageHost.Content = _sourcesPage;
