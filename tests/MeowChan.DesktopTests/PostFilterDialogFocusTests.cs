@@ -7,6 +7,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 
@@ -284,5 +285,134 @@ public sealed class PostFilterDialogFocusTests
             Assert.Same(posts, keys.Focused); // nothing left: the tab
         }
         finally { dialog.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DraftFormUsesEqualThreeColumnGridAndRuleActionsShareEqualWidthAtRightEdge(bool minimum) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("de");
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        PostFilterDialogModel model = await Open(directory, lease, ["kurz", "ein etwas längerer suchtext", "dritte regel"], []);
+        PostFilterDialog dialog = new(model);
+        if (minimum)
+        {
+            dialog.Width = dialog.MinWidth;
+            dialog.Height = dialog.MinHeight;
+        }
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+
+            T Find<T>(string name) where T : Control =>
+                dialog.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+
+            Rect BoundsInDialog(Control control) => new(control.TranslatePoint(default, dialog)!.Value, control.Bounds.Size);
+
+            Border draftCard = Find<Border>("PostFilterDraftCard");
+            TextBox pattern = Find<TextBox>("PostFilterPattern");
+            Grid formGrid = Find<Grid>("PostFilterFormGrid");
+            ComboBox field = Find<ComboBox>("PostFilterField");
+            ComboBox match = Find<ComboBox>("PostFilterMatch");
+            ComboBox action = Find<ComboBox>("PostFilterAction");
+            ComboBox scope = Find<ComboBox>("PostFilterScope");
+            CheckBox replies = Find<CheckBox>("PostFilterReplies");
+            Button add = Find<Button>("PostFilterAdd");
+            EqualWidthWrapPanel editActions = Find<EqualWidthWrapPanel>("PostFilterEditActions");
+            Button cancelEdit = Find<Button>("PostFilterCancelEdit");
+            Button save = Find<Button>("PostFilterSave");
+
+            Assert.Equal(3, formGrid.ColumnDefinitions.Count);
+            Assert.All(formGrid.ColumnDefinitions, col => Assert.Equal(GridUnitType.Star, col.Width.GridUnitType));
+
+            Rect patternRect = BoundsInDialog(pattern);
+            Rect fieldRect = BoundsInDialog(field);
+            Rect matchRect = BoundsInDialog(match);
+            Rect actionRect = BoundsInDialog(action);
+            Rect scopeRect = BoundsInDialog(scope);
+            Rect repliesRect = BoundsInDialog(replies);
+            Rect addRect = BoundsInDialog(add);
+            Rect cardRect = BoundsInDialog(draftCard);
+
+            Assert.True(patternRect.Width > 0 && fieldRect.Width > 0);
+            Assert.Equal(patternRect.Left, fieldRect.Left, 1);
+            Assert.Equal(patternRect.Right, actionRect.Right, 1);
+            Assert.Equal(fieldRect.Width, matchRect.Width, 1);
+            Assert.Equal(matchRect.Width, actionRect.Width, 1);
+            Assert.Equal(fieldRect.Top, matchRect.Top, 1);
+            Assert.Equal(matchRect.Top, actionRect.Top, 1);
+
+            Assert.True(scopeRect.Top > fieldRect.Bottom);
+            Assert.Equal(fieldRect.Left, scopeRect.Left, 1);
+            Assert.Equal(fieldRect.Width, scopeRect.Width, 1);
+            Assert.Equal(matchRect.Left, repliesRect.Left, 1);
+            Assert.Equal(actionRect.Left, addRect.Left, 1);
+            Assert.Equal(actionRect.Right, addRect.Right, 1);
+            Assert.Equal(actionRect.Width, addRect.Width, 1);
+            Assert.Contains("primary", add.Classes);
+            Assert.Equal(scopeRect.Bottom, addRect.Bottom, 1);
+            Assert.Equal(scopeRect.Bottom, repliesRect.Bottom, 1);
+            Assert.False(editActions.IsVisible);
+
+            Assert.Equal(Texts.T("postFilter.pattern"), AutomationProperties.GetName(pattern));
+            Assert.Equal(Texts.T("postFilter.replies"), AutomationProperties.GetName(replies));
+            Assert.Equal(Texts.T("postFilter.add"), AutomationProperties.GetName(add));
+            Assert.NotNull(AutomationProperties.GetLabeledBy(field));
+            Assert.NotNull(AutomationProperties.GetLabeledBy(match));
+            Assert.NotNull(AutomationProperties.GetLabeledBy(action));
+            Assert.NotNull(AutomationProperties.GetLabeledBy(scope));
+
+            List<Button> edits = Buttons(dialog, "postFilter.edit");
+            List<Button> removes = Buttons(dialog, "postFilter.remove");
+            Assert.Equal(3, edits.Count);
+            Assert.Equal(3, removes.Count);
+            for (int index = 0; index < edits.Count; index++)
+            {
+                Rect editRect = BoundsInDialog(edits[index]);
+                Rect removeRect = BoundsInDialog(removes[index]);
+                Assert.True(editRect.Width > 0 && removeRect.Width > 0);
+                Assert.Equal(editRect.Width, removeRect.Width, 1);
+                Assert.Equal(editRect.Height, removeRect.Height, 1);
+                Assert.Equal(editRect.Top, removeRect.Top, 1);
+                Assert.True(editRect.Right < removeRect.Left);
+                Assert.Equal(cardRect.Right, removeRect.Right, 1);
+            }
+
+            // Editing replaces the single Add button with symmetric Cancel/Save actions and Escape leaves edit mode.
+            Keys keys = new(dialog);
+            keys.TabTo(edits[0]);
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Assert.True(model.IsEditing);
+            Assert.False(add.IsVisible);
+            Assert.True(editActions.IsVisible);
+            Assert.Contains("primary", save.Classes);
+            Rect cancelRect = BoundsInDialog(cancelEdit);
+            Rect saveRect = BoundsInDialog(save);
+            Assert.Equal(cancelRect.Width, saveRect.Width, 1);
+            Assert.Equal(cancelRect.Height, saveRect.Height, 1);
+            Assert.True(cancelRect.Right < saveRect.Left);
+            Assert.Same(pattern, keys.Focused);
+
+            keys.Press(Key.Escape, PhysicalKey.Escape);
+            Assert.False(model.IsEditing);
+            Assert.True(dialog.IsVisible);
+            Assert.True(add.IsVisible);
+            Assert.False(editActions.IsVisible);
+            Assert.Same(pattern, keys.Focused);
+        }
+        finally
+        {
+            dialog.Close();
+            Texts.SetLanguage("en");
+        }
     });
 }
