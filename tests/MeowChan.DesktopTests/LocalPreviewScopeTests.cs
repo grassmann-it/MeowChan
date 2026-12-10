@@ -92,6 +92,35 @@ public sealed class LocalPreviewScopeTests
     });
 
     [Fact]
+    public void LosingActivationConcealsThePreviewAndRearmsTheNextPressWithoutKeyUp() => OnUi(() =>
+    {
+        using TestWindow host = new();
+        Slot slot = host.Add(Identity("one"));
+        host.Show();
+        Assert.True(slot.Frame.Focus());
+        host.Down();
+        Assert.True(slot.Exposed);
+
+        host.Scope.ResetInput();
+        Assert.False(slot.Exposed);
+        host.Down();
+        Assert.False(slot.Exposed);
+        host.Up();
+        host.Down();
+        Assert.True(slot.Exposed);
+
+        host.Window.PlatformImpl!.Deactivated?.Invoke();
+        Assert.False(slot.Exposed);
+        // V is released outside this window, so the next event is a fresh press.
+        host.Window.PlatformImpl!.Activated?.Invoke();
+        Assert.True(slot.Frame.Focus());
+        host.Down();
+        Assert.True(slot.Exposed);
+        host.Up();
+        Assert.False(slot.Exposed);
+    });
+
+    [Fact]
     public void EachReceiverChecksPermissionAndRejectsLateAuthorizationAfterRebindOrRelease() => OnUi(() =>
     {
         using TestWindow host = new();
