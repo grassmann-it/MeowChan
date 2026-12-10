@@ -3636,6 +3636,8 @@
     "reader.anchorUnavailable": "之前的帖子已不在此已保存视图中。正在显示最近的本地已保存帖子。",
     "reader.liveHint": "无需点击，自动显示此关注串中新保存的帖子。需要启用帖子抓取。不会开始下载或来源检查。",
     "reader.live.stateOn": "正在自动显示新帖子",
+    "reader.download.progress": "监视中 · {0}/{1}",
+    "reader.download.retryMedia": "重新下载媒体",
     "reader.newPostsCount": "{0} 个新保存的帖子",
     "reader.changes.title": "查看改动…",
     "reader.changes.unavailable": "当前阅读器视图无法查看改动。",

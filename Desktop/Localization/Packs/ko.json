@@ -3636,6 +3636,8 @@
     "reader.anchorUnavailable": "이전 게시물이 이 저장된 보기에 더 이상 없습니다. 가장 가까운 로컬 저장 게시물을 표시합니다.",
     "reader.liveHint": "감시 중인 이 스레드에 새로 저장된 게시물을 클릭 없이 자동으로 표시합니다. 게시물 캡처가 필요합니다. 다운로드나 소스 확인을 시작하지 않습니다.",
     "reader.live.stateOn": "새 게시물 자동 표시 중",
+    "reader.download.progress": "감시 중 · {1}개 중 {0}개",
+    "reader.download.retryMedia": "미디어 다시 다운로드",
     "reader.newPostsCount": "새로 저장된 게시물 {0}개",
     "reader.changes.title": "변경 사항 확인…",
     "reader.changes.unavailable": "현재 리더 화면에서는 변경 사항을 확인할 수 없습니다.",

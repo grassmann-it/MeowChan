@@ -3636,6 +3636,8 @@
     "reader.anchorUnavailable": "前の投稿はこの保存済みの表示にはもうありません。最も近いローカル保存済みの投稿を表示しています。",
     "reader.liveHint": "この監視中のスレッドで新しく保存された投稿を、クリックせずに自動で表示します。投稿の取得が必要です。ダウンロードやソースの確認は開始しません。",
     "reader.live.stateOn": "新しい投稿を自動で表示中",
+    "reader.download.progress": "監視中 · {1} 件中 {0} 件",
+    "reader.download.retryMedia": "メディアを再ダウンロード",
     "reader.newPostsCount": "新しく保存された投稿 {0}件",
     "reader.changes.title": "変更を確認…",
     "reader.changes.unavailable": "現在のリーダー表示では変更を確認できません。",

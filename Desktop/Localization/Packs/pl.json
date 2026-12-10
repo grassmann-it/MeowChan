@@ -3303,6 +3303,8 @@
     "reader.anchorUnavailable": "Poprzedniego postu nie ma już w tym zapisanym widoku. Wyświetlany jest najbliższy lokalnie zapisany post.",
     "reader.liveHint": "Automatycznie, bez klikania, pokazuje nowo zapisane posty w tym obserwowanym wątku. Wymaga przechwytywania postów. Nie uruchamia pobierania ani sprawdzania źródła.",
     "reader.live.stateOn": "Nowe posty są pokazywane automatycznie",
+    "reader.download.progress": "Obserwowany · {0} z {1}",
+    "reader.download.retryMedia": "Pobierz multimedia ponownie",
     "reader.newPostsCount": "Nowe zapisane posty: {0}",
     "reader.changes.title": "Przejrzyj zmiany…",
     "reader.changes.unavailable": "W bieżącym widoku czytnika nie można przejrzeć zmian.",

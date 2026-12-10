@@ -3275,6 +3275,8 @@
     "reader.anchorUnavailable": "A postagem anterior não está mais nesta visualização salva. Mostrando a postagem salva localmente mais próxima.",
     "reader.liveHint": "Mostra automaticamente, sem clique, as postagens recém-salvas deste tópico acompanhado. Requer captura de postagens. Não inicia downloads nem verificações da fonte.",
     "reader.live.stateOn": "Mostrando novas postagens automaticamente",
+    "reader.download.progress": "Em acompanhamento · {0} de {1}",
+    "reader.download.retryMedia": "Baixar mídia novamente",
     "reader.newPostsCount": "{0} novas postagens salvas",
     "reader.changes.title": "Revisar alterações…",
     "reader.changes.unavailable": "Não é possível revisar as alterações na visualização atual do leitor.",
