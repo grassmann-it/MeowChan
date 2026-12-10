@@ -147,7 +147,7 @@ public partial class ArchivePage
     private void UpdateReaderThreadFavorite()
     {
         ResourceId? id = _thread?.Summary.Id;
-        ArchiveReaderTitleFavorite.IsVisible = _largeReader && id != null;
+        ArchiveReaderTitleFavorite.IsVisible = id != null;
         if (id == null) _detailThreadFavoriteRow = null;
         else if (_detailThreadFavoriteRow?.Summary.Id != id)
         {
