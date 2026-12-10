@@ -7,6 +7,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop.Motion;
 
 namespace MeowChan.Desktop.Theming;
@@ -58,12 +59,15 @@ internal static class DesignTokenRuntime
 
     internal static void WriteResources(ResourceDictionary resources, ResolvedDesignTokens tokens)
     {
+        // Transitions validate against Avalonia's UI dispatcher. Check before writing any resources.
+        Dispatcher.UIThread.VerifyAccess();
         WriteStructuralResources(resources, tokens);
         WriteMotionResources(resources, tokens.Motion);
     }
 
     internal static void WriteStructuralResources(ResourceDictionary resources, ResolvedDesignTokens tokens)
     {
+        resources.VerifyAccess();
         tokens.WriteThemeResources(resources);
         tokens.WriteSharedResources(resources);
 

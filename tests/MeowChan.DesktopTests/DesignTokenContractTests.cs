@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -6,7 +7,6 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
@@ -41,7 +41,7 @@ public sealed class DesignTokenContractTests
     }
 
     [Fact]
-    public void CatalogSharesKeysAndVersionsWithXaml()
+    public void CatalogSharesKeysAndVersionsWithXaml() => BooruComponentDispatcher.Run(() =>
     {
         XElement root = XDocument.Load(PathFromHere("Desktop/Theming/DesignTokens.axaml")).Root!;
         XName key = XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml");
@@ -79,7 +79,7 @@ public sealed class DesignTokenContractTests
         Assert.Equal(new Avalonia.Thickness(1, 1, 1, 3), published[DesignTokenKeys.AccentSelectionBarSegment]);
         Assert.Equal(new Avalonia.Thickness(3, 1, 1, 1), published[DesignTokenKeys.AccentSelectionBarCard]);
         Assert.Equal(new Avalonia.Thickness(9, 4, 12, 4), published["Workspace.Inset.ListItem"]);
-    }
+    });
 
     [Fact]
     public void PersonalOverridesAndSystemSignalsKeepTheirPrecedence()
@@ -174,7 +174,7 @@ public sealed class DesignTokenContractTests
     }
 
     [Fact]
-    public void PublicationIsAtomicAndAnUnchangedPreferenceKeepsTheSameSnapshot()
+    public void PublicationIsAtomicAndAnUnchangedPreferenceKeepsTheSameSnapshot() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         var runtime = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
@@ -190,6 +190,7 @@ public sealed class DesignTokenContractTests
 
         Assert.True(runtime.TryApplyConfiguration(null, ThemeColorOverrides.Empty, personal, SystemDesignSignals.None, out _));
         Assert.Same(before, runtime.CurrentTokens(ThemeTokenTheme.Dark));
+        Assert.Same(published, Assert.Single(resources.MergedDictionaries));
         ThemeTokenDocument bad = ThemeTokenDocumentFile.Parse("""
             {"format":"meowchan-theme","version":2,"tokens":1,"meta":{"id":"example.test","name":"Test","version":"1.0.0"},
              "variants":{"Dark":{"elevation":{"e0":"#151515"}},"Light":{"elevation":{"e0":"#1D1C1A"}}}}
@@ -197,40 +198,60 @@ public sealed class DesignTokenContractTests
         Assert.False(runtime.TryApplyConfiguration(bad, ThemeColorOverrides.Empty, personal, SystemDesignSignals.None, out _));
         Assert.Same(before, runtime.CurrentTokens(ThemeTokenTheme.Dark));
         Assert.Same(published, Assert.Single(resources.MergedDictionaries));
-    }
+    });
 
     [Fact]
-    public void InstallationReadsTheOsMotionSignalAndRepublishesPublishedResourcesWhenItChanges()
+    public void InstallationReadsTheOsMotionSignalAndRepublishesPublishedResourcesWhenItChanges() => BooruComponentDispatcher.Run(() =>
     {
-        BooruComponentDispatcher.Run(() =>
+        const BindingFlags privateStatic = BindingFlags.NonPublic | BindingFlags.Static;
+        const string motionEnvironment = "MEOWCHAN_MOTION", reducedEnvironment = "MEOWCHAN_REDUCED_MOTION";
+        TokenApplication app = TokenApplication.Bind();
+        FieldInfo host = typeof(ThemeRuntime).GetField("s_host", privateStatic)!;
+        FieldInfo runtimeMotion = typeof(ThemeRuntime).GetField("s_motionSetting", privateStatic)!;
+        FieldInfo motionHandlers = typeof(MotionPolicy).GetField(nameof(MotionPolicy.Changed), privateStatic)!;
+        object? previousHost = host.GetValue(null);
+        object? previousRuntimeMotion = runtimeMotion.GetValue(null);
+        object? previousHandlers = motionHandlers.GetValue(null);
+        string previousSetting = MotionPolicy.Setting;
+        bool previousOsReduced = MotionPolicy.OsReduced;
+        string? previousEnvironment = Environment.GetEnvironmentVariable(motionEnvironment);
+        string? previousReducedEnvironment = Environment.GetEnvironmentVariable(reducedEnvironment);
+        try
         {
-            TokenApplication app = TokenApplication.Bind();
-            var host = typeof(ThemeRuntime).GetField("s_host", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-            object? previous = host.GetValue(null);
+            // An install on this dispatcher must not notify observers from a previous fixture.
+            motionHandlers.SetValue(null, null);
             host.SetValue(null, null);
-            try
-            {
-                MotionPolicy.SetOsReduced(false);
-                ThemeRuntime.Install(app);
-                ResourceDictionary published = Assert.IsType<ResourceDictionary>(Assert.Single(app.Resources.MergedDictionaries));
-                ResourceDictionary dark = Assert.IsType<ResourceDictionary>(published.ThemeDictionaries[ThemeVariant.Dark]);
-                Assert.Equal(240d, Assert.IsType<double>(dark[DesignTokenKeys.MotionSlowMs]));
-                Assert.Equal(TimeSpan.FromMilliseconds(168), Assert.IsType<TimeSpan>(dark[DesignTokenKeys.MotionSlowExitDuration]));
+            runtimeMotion.SetValue(null, MotionPolicy.System);
+            Environment.SetEnvironmentVariable(motionEnvironment, null);
+            Environment.SetEnvironmentVariable(reducedEnvironment, null);
+            MotionPolicy.SetSetting(MotionPolicy.System);
+            MotionPolicy.SetOsReduced(false);
+            ThemeRuntime.Install(app);
+            ResourceDictionary initial = Assert.IsType<ResourceDictionary>(Assert.Single(app.Resources.MergedDictionaries));
+            ResourceDictionary dark = Assert.IsType<ResourceDictionary>(initial.ThemeDictionaries[ThemeVariant.Dark]);
+            Assert.Equal(240d, Assert.IsType<double>(dark[DesignTokenKeys.MotionSlowMs]));
+            Assert.Equal(TimeSpan.FromMilliseconds(168), Assert.IsType<TimeSpan>(dark[DesignTokenKeys.MotionSlowExitDuration]));
 
-                MotionPolicy.SetOsReduced(true);
-                Dispatcher.UIThread.RunJobs();
-                published = Assert.IsType<ResourceDictionary>(Assert.Single(app.Resources.MergedDictionaries));
-                dark = Assert.IsType<ResourceDictionary>(published.ThemeDictionaries[ThemeVariant.Dark]);
-                Assert.Equal(0d, Assert.IsType<double>(dark[DesignTokenKeys.MotionSlowMs]));
-                Assert.Equal(TimeSpan.Zero, Assert.IsType<TimeSpan>(dark[DesignTokenKeys.MotionSlowExitDuration]));
-            }
-            finally
-            {
-                host.SetValue(null, previous);
-                MotionPolicy.SetOsReduced(false);
-            }
-        });
-    }
+            MotionPolicy.SetOsReduced(true);
+            BooruComponentDispatcher.DrainJobs();
+            ResourceDictionary republished = Assert.IsType<ResourceDictionary>(Assert.Single(app.Resources.MergedDictionaries));
+            Assert.NotSame(initial, republished);
+            dark = Assert.IsType<ResourceDictionary>(republished.ThemeDictionaries[ThemeVariant.Dark]);
+            Assert.Equal(0d, Assert.IsType<double>(dark[DesignTokenKeys.MotionSlowMs]));
+            Assert.Equal(TimeSpan.Zero, Assert.IsType<TimeSpan>(dark[DesignTokenKeys.MotionSlowExitDuration]));
+        }
+        finally
+        {
+            motionHandlers.SetValue(null, null);
+            host.SetValue(null, previousHost);
+            runtimeMotion.SetValue(null, previousRuntimeMotion);
+            Environment.SetEnvironmentVariable(motionEnvironment, previousEnvironment);
+            Environment.SetEnvironmentVariable(reducedEnvironment, previousReducedEnvironment);
+            MotionPolicy.SetSetting(previousSetting);
+            MotionPolicy.SetOsReduced(previousOsReduced);
+            motionHandlers.SetValue(null, previousHandlers);
+        }
+    });
 
     [Fact]
     public void SettingsPersistAndTheirBoundsAreAppliedWhenRead()
