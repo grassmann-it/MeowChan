@@ -28,9 +28,9 @@ internal static class IconButtons
     /// Draws the catalog icon <paramref name="icon"/> before the string label of <paramref name="button"/> (a tool button that keeps its text),
     /// without replacing the string: whatever sets or reads <c>Content</c> (the language refresh, a test, a smoke) is unchanged. Idempotent.
     /// </summary>
-    internal static Button WithText(Button button, string icon)
+    internal static Button WithText(Button button, string icon, bool wrapLabel = false)
     {
-        CommandBindings.EnsureIconBeforeText(button, icon);
+        CommandBindings.EnsureIconBeforeText(button, icon, wrapLabel: wrapLabel);
         return button;
     }
 

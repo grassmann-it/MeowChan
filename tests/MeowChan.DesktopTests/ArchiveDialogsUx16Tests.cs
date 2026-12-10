@@ -204,8 +204,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(row.Focus(NavigationMethod.Tab));
             row.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
             Assert.True(firstRead.IsCancellationRequested);
-            Button ActionButton() => reclaim ? Find<Button>(dialog, "MediaConflictsReclaim")
-                : dialog.RowsForTests.Children[1].GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MediaConflictPromote");
+            Button ActionButton() => Find<Button>(dialog, reclaim ? "MediaConflictsReclaim" : "MediaConflictPromote");
 
             object? initialText = ActionButton().Content;
             Click(ActionButton());

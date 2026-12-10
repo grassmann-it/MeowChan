@@ -273,24 +273,33 @@ public sealed class ListRowsAndConflictCardsTests
                 BooruReviewTestPlatform.Resize(dialog, WorkspaceMetrics.DialogPreferredSize(DialogSize.XL).Width);
                 ContextGestures.Settle(dialog);
 
-                double defaultWidth = AssertTwoColumnCards(dialog, rows);
+                double defaultWidth = AssertConflictCardsAndDecisionRow(dialog, rows);
 
-                // Arming Promote confirmation stretches all three buttons in the card together; Escape restores them.
-                Button firstPromote = dialog.RowsForTests.Children[0].GetVisualDescendants().OfType<Button>()
+                // Arming Promote confirmation keeps all three buttons on one equal-width, equal-height row; Escape restores them.
+                Button promote = dialog.GetVisualDescendants().OfType<Button>()
                     .Single(button => button.Name == "MediaConflictPromote");
-                firstPromote.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                promote.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 ContextGestures.Settle(dialog);
-                AssertTwoColumnCards(dialog, rows);
+                AssertConflictCardsAndDecisionRow(dialog, rows);
 
                 dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 ContextGestures.Settle(dialog);
                 Assert.True(dialog.IsVisible);
-                Assert.InRange(AssertTwoColumnCards(dialog, rows), defaultWidth - 1, defaultWidth + 1);
+                Assert.InRange(AssertConflictCardsAndDecisionRow(dialog, rows), defaultWidth - 1, defaultWidth + 1);
 
-                // At minimum width (stacked preview below the list), cards stay two-column with equal button widths.
+                // At minimum width (stacked preview below the list), cards stay two-column (thumbnails + info)
+                // and the single decision row below the comparison keeps equal button widths and heights.
                 BooruReviewTestPlatform.Resize(dialog, WorkspaceMetrics.DialogMinimumSize(DialogSize.XL).Width);
                 ContextGestures.Settle(dialog);
-                AssertTwoColumnCards(dialog, rows);
+                AssertConflictCardsAndDecisionRow(dialog, rows);
+
+                promote.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Settle(dialog);
+                AssertConflictCardsAndDecisionRow(dialog, rows);
+
+                dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                ContextGestures.Settle(dialog);
+                Assert.True(dialog.IsVisible);
 
                 dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 ContextGestures.Settle(dialog);
@@ -305,46 +314,69 @@ public sealed class ListRowsAndConflictCardsTests
         }
     });
 
-    private static double AssertTwoColumnCards(MediaConflictsDialog dialog, MediaConflictRow[] rows)
+    private static double AssertConflictCardsAndDecisionRow(MediaConflictsDialog dialog, MediaConflictRow[] rows)
     {
-        double? sharedButtonWidth = null;
+        TextBlock listTitle = dialog.GetVisualDescendants().OfType<TextBlock>()
+            .Single(block => block.Name == "MediaConflictsListTitle");
+        Assert.Equal(Texts.T("transfer.conflicts.listCount", rows.Length), listTitle.Text);
+
         for (int index = 0; index < rows.Length; index++)
         {
             Border card = Assert.IsType<Border>(dialog.RowsForTests.Children[index]);
+            StackPanel thumbs = card.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "MediaConflictThumbnails");
+            Border activeThumb = thumbs.GetVisualDescendants().OfType<Border>().Single(frame => frame.Name == "MediaConflictActiveThumbnail");
+            Border candidateThumb = thumbs.GetVisualDescendants().OfType<Border>().Single(frame => frame.Name == "MediaConflictCandidateThumbnail");
             StackPanel info = card.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "MediaConflictInfo");
-            StackPanel actions = card.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "MediaConflictActions");
             TextBlock location = card.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "MediaConflictLocation");
             TextBlock status = card.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "MediaConflictStatus");
-            TextBlock activeSize = card.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "MediaConflictActiveSize");
-            TextBlock candidateSize = card.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "MediaConflictCandidateSize");
-            Button keep = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
-            Button promote = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictPromote");
-            Button discard = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictDiscard");
 
-            Assert.Equal(0, Grid.GetColumn(info));
-            Assert.Equal(1, Grid.GetColumn(actions));
+            Assert.Empty(card.GetVisualDescendants().OfType<Button>());
+            Assert.Equal(0, Grid.GetColumn(thumbs));
+            Assert.Equal(1, Grid.GetColumn(info));
+            Assert.Equal(36, activeThumb.Bounds.Width);
+            Assert.Equal(36, activeThumb.Bounds.Height);
+            Assert.Equal(36, candidateThumb.Bounds.Width);
+            Assert.Equal(36, candidateThumb.Bounds.Height);
+            Point thumbsOrigin = Assert.IsType<Point>(thumbs.TranslatePoint(default, card));
             Point infoOrigin = Assert.IsType<Point>(info.TranslatePoint(default, card));
-            Point actionsOrigin = Assert.IsType<Point>(actions.TranslatePoint(default, card));
-            Assert.True(actionsOrigin.X >= infoOrigin.X + info.Bounds.Width - 0.5,
-                $"Expected two-column layout, got info right {infoOrigin.X + info.Bounds.Width} and actions left {actionsOrigin.X}.");
-
-            Assert.True(keep.Bounds.Width > 0);
-            Assert.InRange(Math.Abs(keep.Bounds.Width - promote.Bounds.Width), 0, 0.5);
-            Assert.InRange(Math.Abs(keep.Bounds.Width - discard.Bounds.Width), 0, 0.5);
-            if (sharedButtonWidth is { } expectedWidth)
-                Assert.InRange(Math.Abs(keep.Bounds.Width - expectedWidth), 0, 0.5);
-            else
-                sharedButtonWidth = keep.Bounds.Width;
+            Assert.True(infoOrigin.X >= thumbsOrigin.X + thumbs.Bounds.Width - 0.5,
+                $"Expected thumbnails left of info, got thumbs right {thumbsOrigin.X + thumbs.Bounds.Width} and info left {infoOrigin.X}.");
 
             Assert.Equal($"{rows[index].Resource.Source} /{rows[index].Resource.Board}/ {rows[index].Resource.Thread}", location.Text);
             Assert.DoesNotContain("·", location.Text ?? string.Empty, StringComparison.Ordinal);
             Assert.Equal(Texts.T("transfer.conflicts.status.open"), status.Text);
-            Assert.Equal(Texts.T("transfer.conflicts.compare.active") + " " + SizeText.Format(rows[index].ActiveBytes), activeSize.Text);
-            Assert.Equal(Texts.T("transfer.conflicts.compare.candidate") + " " + SizeText.Format(rows[index].CandidateBytes), candidateSize.Text);
             string tip = Assert.IsType<string>(ToolTip.GetTip(card));
-            Assert.Contains(rows[index].CandidateSha256, tip, StringComparison.Ordinal);
+            string accessibleName = AutomationProperties.GetName(card) ?? string.Empty;
+            Assert.DoesNotContain(rows[index].CandidateSha256[..12], tip, StringComparison.Ordinal);
+            Assert.DoesNotContain(rows[index].ActiveSha256[..12], tip, StringComparison.Ordinal);
+            Assert.DoesNotContain(rows[index].CandidateSha256[..12], accessibleName, StringComparison.Ordinal);
+            Assert.DoesNotContain(rows[index].ActiveSha256[..12], accessibleName, StringComparison.Ordinal);
         }
-        return sharedButtonWidth!.Value;
+
+        Grid actions = dialog.GetVisualDescendants().OfType<Grid>().Single(panel => panel.Name == "MediaConflictActions");
+        ScrollViewer comparison = dialog.GetVisualDescendants().OfType<ScrollViewer>().Single(panel => panel.Name == "MediaConflictComparisonScroll");
+        Button discard = actions.Children.OfType<Button>().Single(button => button.Name == "MediaConflictDiscard");
+        Button promote = actions.Children.OfType<Button>().Single(button => button.Name == "MediaConflictPromote");
+        Button keep = actions.Children.OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
+
+        Point comparisonOrigin = Assert.IsType<Point>(comparison.TranslatePoint(default, dialog));
+        Point actionsOrigin = Assert.IsType<Point>(actions.TranslatePoint(default, dialog));
+        Assert.True(actionsOrigin.Y >= comparisonOrigin.Y + comparison.Bounds.Height - 0.5);
+
+        Assert.True(discard.Bounds.Width > 0);
+        Assert.InRange(Math.Abs(discard.Bounds.Width - promote.Bounds.Width), 0, 0.5);
+        Assert.InRange(Math.Abs(discard.Bounds.Width - keep.Bounds.Width), 0, 0.5);
+        Assert.InRange(Math.Abs(discard.Bounds.Height - promote.Bounds.Height), 0, 0.5);
+        Assert.InRange(Math.Abs(discard.Bounds.Height - keep.Bounds.Height), 0, 0.5);
+        Point discardOrigin = Assert.IsType<Point>(discard.TranslatePoint(default, actions));
+        Point promoteOrigin = Assert.IsType<Point>(promote.TranslatePoint(default, actions));
+        Point keepOrigin = Assert.IsType<Point>(keep.TranslatePoint(default, actions));
+        Assert.InRange(Math.Abs(discardOrigin.Y - promoteOrigin.Y), 0, 0.5);
+        Assert.InRange(Math.Abs(discardOrigin.Y - keepOrigin.Y), 0, 0.5);
+        Assert.True(promoteOrigin.X > discardOrigin.X + discard.Bounds.Width - 0.5);
+        Assert.True(keepOrigin.X > promoteOrigin.X + promote.Bounds.Width - 0.5);
+
+        return discard.Bounds.Width;
     }
 
     private static string CreateProfile(string root)

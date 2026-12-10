@@ -133,12 +133,39 @@ internal static partial class DialogFrameChecks
 
     private static async Task MediaConflictsAsync(MainWindow owner)
     {
-        string active = new('d', 64);
+        string previewFolder = Path.Combine(TemporaryWorkspacePaths.TempRoot,
+            "meowchan-dialog-frame-conflicts-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(previewFolder);
+        byte[] activePng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
+        byte[] candidatePng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
+        string activePath = Path.Combine(previewFolder, "active.png");
+        string candidatePath = Path.Combine(previewFolder, "candidate.png");
+        File.WriteAllBytes(activePath, activePng);
+        File.WriteAllBytes(candidatePath, candidatePng);
+        string activeSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(activePng)).ToLowerInvariant();
+        string candidateSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(candidatePng)).ToLowerInvariant();
+        string activeMd5 = Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(activePng));
+        string candidateMd5 = Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(candidatePng));
+        DateTimeOffset savedAt = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+        MediaConflictPreview BuildPreview(MeowChan.ResourceId resource, string name, string path, int length, string sha256, string md5, int width, int height)
+        {
+            MeowChan.Storage.MediaAssetReference asset = new(name, "100", "original", name, path, length, sha256, string.Empty, name, true) { Md5 = md5 };
+            MeowChan.Storage.MediaAssetSnapshot manifest = new(previewFolder, MeowChan.Storage.MediaManifestStatus.Available, 1, "fixture", [asset]);
+            return new(new MeowChan.Gallery.GalleryEntry(new(resource, previewFolder, name), manifest, asset, null, null, false, true),
+                null, width, height, savedAt);
+        }
+
         MediaConflictRow[] rows = Enumerable.Range(0, 14).Select(index =>
         {
             string id = index.ToString("x2", System.Globalization.CultureInfo.InvariantCulture).PadLeft(64, 'c');
-            return new MediaConflictRow(id, new("4chan", "g", (100 + index).ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                active, id, 10, 20 + index, MediaConflictUserStatus.Open);
+            MeowChan.ResourceId resource = new("4chan", "g", (100 + index).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            MediaConflictPreview activePreview = BuildPreview(resource, "active.png", activePath, activePng.Length, activeSha, activeMd5, 17, 11);
+            MediaConflictPreview candidatePreview = BuildPreview(resource, "candidate.png", candidatePath, candidatePng.Length, candidateSha, candidateMd5, 8, 8);
+            return new MediaConflictRow(id, resource, activeSha, id, activePng.Length, candidatePng.Length + index, MediaConflictUserStatus.Open)
+            {
+                ReadPreviews = _ => Task.FromResult<(MediaConflictPreview?, MediaConflictPreview?)>((activePreview, candidatePreview))
+            };
         }).ToArray();
         int reloads = 0;
         MediaConflictActionOutcome next = MediaConflictActionOutcome.Applied;
@@ -155,12 +182,16 @@ internal static partial class DialogFrameChecks
         try
         {
             await TransferWaitAsync(() => dialog.IsVisible && dialog.RowsForTests.Children.Count == rows.Length);
+            await TransferWaitAsync(() => dialog.RowsForTests.Children.OfType<Control>().First()
+                .GetVisualDescendants().OfType<Image>().All(image => image.Source != null));
             await VerifyFrameAsync(dialog, "media conflicts", "media-conflicts");
             VerifyConflictCardLayout(dialog, "media conflicts");
+            Button keep = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
             // A refused decision must survive the reload that follows it. Count the reloads so the
             // assertion cannot pass on the status written before the list was read again.
             next = MediaConflictActionOutcome.NotAllowed;
-            KeepOf(dialog, 0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SelectConflictRow(dialog, 0);
+            keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await TransferWaitAsync(() => dialog.StatusForTests.Text == Texts.T("transfer.conflicts.error.action"));
             await TransferWaitAsync(() => reloads >= 2);
             await Settle();
@@ -168,18 +199,22 @@ internal static partial class DialogFrameChecks
                 "media conflicts: the list reload erased a refused decision without an explanation.");
             // An unavailable promotion keeps its own, more specific explanation across the reload.
             next = MediaConflictActionOutcome.Unavailable;
-            KeepOf(dialog, 1).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SelectConflictRow(dialog, 1);
+            keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await TransferWaitAsync(() => dialog.StatusForTests.Text == Texts.T("transfer.conflicts.error.promoteUnavailable"));
             await TransferWaitAsync(() => reloads >= 3);
             await Settle();
             Require(dialog.StatusForTests.Text == Texts.T("transfer.conflicts.error.promoteUnavailable"),
                 "media conflicts: the reload erased the promotion-specific failure.");
-            // A recorded decision clears its own outcome again.
+            // A recorded decision clears its own outcome again and advances selection to the next open conflict.
             next = MediaConflictActionOutcome.Applied;
-            KeepOf(dialog, 2).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SelectConflictRow(dialog, 2);
+            keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await TransferWaitAsync(() => reloads >= 4 && dialog.StatusForTests.Text == string.Empty);
-            Console.WriteLine("SMOKE media conflicts: a refused decision and an unavailable promotion stay visible across the list reload; a recorded decision clears only its own outcome.");
-            // The polite status stays in the footer, above Reclaim/Close; the row actions stay in the body.
+            Require(dialog.SelectedRow?.Id == rows[3].Id,
+                "media conflicts: a recorded decision did not advance selection to the next open conflict.");
+            Console.WriteLine("SMOKE media conflicts: a refused decision and an unavailable promotion stay visible across the list reload; a recorded decision clears its outcome and jumps to the next open conflict.");
+            // The polite status stays in the footer, above Reclaim/Close; the single decision row stays below the comparison.
             Button reclaim = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictsReclaim");
             reclaim.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await TransferWaitAsync(() => dialog.StatusForTests.Text == Texts.T("transfer.conflicts.reclaim.none"));
@@ -190,36 +225,48 @@ internal static partial class DialogFrameChecks
             dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             await TransferWaitAsync(() => !dialog.IsVisible);
         }
-        finally { if (dialog.IsVisible) dialog.Close(); }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            try { Directory.Delete(previewFolder, recursive: true); } catch { }
+        }
     }
 
-    private static Button KeepOf(MediaConflictsDialog dialog, int row)
-    {
-        Control border = dialog.RowsForTests.Children.OfType<Control>().ElementAt(row);
-        return border.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
-    }
+    private static void SelectConflictRow(MediaConflictsDialog dialog, int row) =>
+        dialog.RowsForTests.Children.OfType<Control>().ElementAt(row).Focus(NavigationMethod.Tab);
 
     private static void VerifyConflictCardLayout(MediaConflictsDialog dialog, string scene)
     {
         Control card = dialog.RowsForTests.Children.OfType<Control>().First();
+        Control thumbs = card.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaConflictThumbnails");
         Control info = card.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaConflictInfo");
-        Control actions = card.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaConflictActions");
         TextBlock location = card.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaConflictLocation");
         TextBlock status = card.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaConflictStatus");
-        Button keep = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
-        Button promote = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictPromote");
-        Button discard = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictDiscard");
+        Require(!card.GetVisualDescendants().OfType<Button>().Any(),
+            scene + ": conflict list card still contains decision buttons.");
+        Point thumbsOrigin = thumbs.TranslatePoint(default, card) ?? throw new InvalidOperationException(scene + ": thumbnails not attached.");
         Point infoOrigin = info.TranslatePoint(default, card) ?? throw new InvalidOperationException(scene + ": info not attached.");
-        Point actionsOrigin = actions.TranslatePoint(default, card) ?? throw new InvalidOperationException(scene + ": actions not attached.");
-        Require(actionsOrigin.X >= infoOrigin.X + info.Bounds.Width - 0.5,
-            scene + ": conflict card info and action column are not side by side.");
-        Require(keep.Bounds.Width > 0
-            && Math.Abs(keep.Bounds.Width - promote.Bounds.Width) <= 0.5
-            && Math.Abs(keep.Bounds.Width - discard.Bounds.Width) <= 0.5,
-            scene + $": conflict card buttons differ in width ({keep.Bounds.Width:0.#}, {promote.Bounds.Width:0.#}, {discard.Bounds.Width:0.#}).");
+        Require(infoOrigin.X >= thumbsOrigin.X + thumbs.Bounds.Width - 0.5,
+            scene + ": conflict card thumbnails and info column are not side by side.");
         Require(!(location.Text ?? string.Empty).Contains("·", StringComparison.Ordinal)
             && !string.IsNullOrWhiteSpace(status.Text),
             scene + ": conflict heading still embeds status or hash instead of separating status onto its own line.");
+
+        Control actions = dialog.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaConflictActions");
+        Button discard = actions.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictDiscard");
+        Button promote = actions.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictPromote");
+        Button keep = actions.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaConflictKeep");
+        Point discardOrigin = discard.TranslatePoint(default, actions) ?? throw new InvalidOperationException(scene + ": discard not attached.");
+        Point promoteOrigin = promote.TranslatePoint(default, actions) ?? throw new InvalidOperationException(scene + ": promote not attached.");
+        Point keepOrigin = keep.TranslatePoint(default, actions) ?? throw new InvalidOperationException(scene + ": keep not attached.");
+        Require(discard.Bounds.Width > 0
+            && Math.Abs(discard.Bounds.Width - promote.Bounds.Width) <= 0.5
+            && Math.Abs(discard.Bounds.Width - keep.Bounds.Width) <= 0.5
+            && Math.Abs(discard.Bounds.Height - promote.Bounds.Height) <= 0.5
+            && Math.Abs(discard.Bounds.Height - keep.Bounds.Height) <= 0.5
+            && Math.Abs(discardOrigin.Y - promoteOrigin.Y) <= 0.5
+            && Math.Abs(discardOrigin.Y - keepOrigin.Y) <= 0.5,
+            scene + $": conflict decision buttons are not one equal-width row ({discard.Bounds.Width:0.#}, {promote.Bounds.Width:0.#}, {keep.Bounds.Width:0.#}).");
     }
 
     private static async Task TransferAtMinimumAsync(Window dialog, string label, string capture, Action? atMinimum = null)
