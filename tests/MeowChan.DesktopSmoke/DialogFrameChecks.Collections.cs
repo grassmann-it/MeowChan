@@ -165,13 +165,21 @@ internal static partial class DialogFrameChecks
             string store = Path.Combine(profile, "archive-searches.json");
             await File.WriteAllTextAsync(store, "{ not json");
             File.Delete(store + ".bak");
+            SavedArchiveSearchSnapshot unreadable = await host.LoadSavedArchiveSearchesAsync();
+            Require(unreadable.State == SavedSearchStoreState.Failed && !string.IsNullOrEmpty(unreadable.Error),
+                "saved searches: unreadable store fixture did not fail.");
             (dialog, closed) = await OpenSavedSearchesAsync(window, page, host);
             string statusText = dialog.FindControl<TextBlock>("SavedSearchStatus")!.Text ?? "";
-            Require(statusText.Length > 0 && statusText != Texts.T("savedSearch.hint"), "saved searches: unreadable store fixture did not fail.");
+            Require(statusText == Texts.T("savedSearch.readonly") + " " + Texts.T("savedSearch.readonly.reload"),
+                "saved searches: unreadable store did not show localized read-only guidance.");
             await VerifyErrorStripAsync(dialog, "saved searches unreadable store", statusText);
             Capture(dialog, "collections-saved-searches-error");
             SavedArchiveSearchesDialog failed = dialog;
-            await CollectionsAtMinimumAsync(failed, () => VerifyErrorStripAsync(failed, "saved searches unreadable store minimum", statusText));
+            await CollectionsAtMinimumAsync(failed, async () =>
+            {
+                await VerifyErrorStripAsync(failed, "saved searches unreadable store minimum", statusText);
+                await VerifyErrorDetailsAsync(failed, "saved searches unreadable store minimum", unreadable.Error!);
+            });
             dialog.FindControl<Button>("SavedSearchClose")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await closed; dialog = null;
         }

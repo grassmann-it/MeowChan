@@ -60,6 +60,8 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private readonly Border _identityCard;
     private readonly TextBlock _summary = new() { Name = "MediaRatingsSummary", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Name = "MediaRatingsError", TextWrapping = TextWrapping.Wrap };
+    private readonly DialogFrame.ErrorDetails _errorDetails;
+    private readonly Button _retry = new() { Name = "MediaRatingsReload", IsVisible = false };
     private readonly Button _remove;
     private readonly Button _confirm = new() { Name = "MediaRatingsConfirmRemove", IsVisible = false, IsEnabled = false };
     private readonly Button _cancel = new() { IsVisible = false };
@@ -69,8 +71,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private bool _closed;
     private bool _loaded;
     private bool _loadError;
-    private Func<string>? _errorLabel;
-    private string? _errorDetails;
+    private DialogErrorText? _failure;
     private bool _busy;
     private bool _pendingBoundaryRefresh;
     internal MediaRatingsManagerDialog(DesktopSessionHost host, Func<MediaContentBoundary>? readBoundary = null)
@@ -115,7 +116,11 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _confirm.Click += async (_, _) => await ConfirmAsync();
         _cancel.Click += (_, _) => EndConfirmation();
         _close.Click += (_, _) => Close();
-        AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive); _error.Classes.Add("workspace-error");
+        _retry.Click += (_, _) =>
+        {
+            if (!_loadError || _busy) return;
+            (Reload() ? (Control)_search : _retry).Focus();
+        };
         _remove.Classes.Add("danger"); _confirm.Classes.Add("danger");
         _identity.MaxHeight = 120;
         AutomationProperties.SetLabeledBy(_identity, _identityHeading);
@@ -140,7 +145,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto") };
         _empty.IsVisible = false;
         body.Children.Add(_list); body.Children.Add(_empty); body.Children.Add(_identityCard); Grid.SetRow(_identityCard, 1);
-        Grid frame = DialogFrame.Build(header, DialogFrame.Body(body), buttons, DialogFrame.ErrorStrip(_error), fillBody: true);
+        Grid frame = DialogFrame.Build(header, DialogFrame.Body(body), buttons, DialogFrame.ErrorStrip(_error, out _errorDetails, _retry), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true);
         _router = new(this);
         _router.RegisterOwned(new("media.rating.remove-selected", this, () => IsVisible,
@@ -191,6 +196,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _confirm.Content = MediaRatingText.Catalog("media.rating.removeThis");
         _cancel.Content = MediaRatingText.Catalog("media.rating.cancel");
         _close.Content = Texts.T("action.close");
+        _retry.Content = Texts.T("action.reload");
         // Refresh presentations in place: no refilter, reload, selection or focus changes.
         foreach (Row row in _list.Items.OfType<Row>()) row.RefreshTexts();
         RefreshSummary();
@@ -200,8 +206,12 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         RefreshErrorText();
     }
 
-    private void RefreshErrorText() =>
-        _error.Text = _errorLabel == null ? string.Empty : MediaRatingText.FormatError(_errorLabel(), _errorDetails);
+    private void RefreshErrorText()
+    {
+        _error.Text = _failure?.Render() ?? string.Empty;
+        _errorDetails.Update(_failure?.Details);
+        _retry.IsVisible = _loadError;
+    }
 
     private void RefreshSummary()
     {
@@ -219,7 +229,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private bool CanRemoveSelected() => _loaded && !_busy && _frozen == null && _list.SelectedItem is Row;
 
     private string? RemoveUnavailableReason() => _busy ? Texts.T("menu.unavailable.busy")
-        : !_loaded ? (_errorLabel != null ? _errorLabel() : Texts.T("menu.unavailable.selection"))
+        : !_loaded ? Texts.T(_failure?.Key ?? "menu.unavailable.selection")
         : _frozen != null || _list.SelectedItem is Row ? null
         : Texts.T("menu.unavailable.selection");
 
@@ -250,8 +260,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
             if (_loadError)
             {
                 _loadError = false;
-                _errorLabel = null;
-                _errorDetails = null;
+                _failure = null;
                 RefreshErrorText();
             }
             return true;
@@ -274,8 +283,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _confirm.IsVisible = _cancel.IsVisible = false;
         _confirm.IsEnabled = false;
         _remove.IsVisible = _close.IsVisible = true;
-        _errorDetails = error.Message;
-        _errorLabel = () => MediaRatingText.Catalog("media.rating.error.load");
+        _failure = DialogErrorText.FromException("media.rating.error.load", error);
         _list.SelectedItem = null;
         _list.ItemsSource = Array.Empty<Row>();
         _list.IsEnabled = false;
@@ -391,14 +399,13 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         int removedIndex = _list.SelectedIndex;
         if (removedIndex < 0)
             removedIndex = _list.Items.OfType<Row>().ToList().FindIndex(row => row.Entry == entry);
-        _busy = true; _loadError = false; _confirm.IsEnabled = _cancel.IsEnabled = _close.IsEnabled = false; _errorLabel = null; _errorDetails = null; RefreshErrorText();
+        _busy = true; _loadError = false; _confirm.IsEnabled = _cancel.IsEnabled = _close.IsEnabled = false; _failure = null; RefreshErrorText();
         bool success = false;
         try { await _host.SetMediaRatingAsync(entry.Key, null); success = true; }
         catch (Exception error)
         {
             _loadError = false;
-            _errorDetails = error.Message;
-            _errorLabel = () => MediaRatingText.Catalog("media.rating.error.remove");
+            _failure = DialogErrorText.FromException("media.rating.error.remove", error);
             RefreshErrorText();
         }
         finally { _busy = false; _confirm.IsEnabled = _loaded && _frozen != null; _cancel.IsEnabled = true; _close.IsEnabled = true; }

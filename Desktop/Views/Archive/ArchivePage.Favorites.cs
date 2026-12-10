@@ -14,6 +14,7 @@ using MeowChan.Gallery;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
@@ -92,10 +93,22 @@ public partial class ArchivePage
         SelectableTextBlock status = new() { Name = "FavoritesStatus", TextWrapping = TextWrapping.Wrap, Focusable = true };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
         TextBlock error = new() { Name = "FavoritesError", TextWrapping = TextWrapping.Wrap };
+        Button retry = new() { Name = "FavoritesReload", Content = Texts.T("action.reload"), IsVisible = false };
+        Border errorStrip = DialogFrame.ErrorStrip(error, out DialogFrame.ErrorDetails errorDetails, retry);
         // One message at a time, as before: failures in the local strip, notices in the footer.
-        void Notice(string text) { status.Text = text; error.Text = string.Empty; }
-        void Fail(string text) { status.Text = string.Empty; error.Text = text; }
-        void FailWith(Exception failure) => Fail(FavoriteOverviewError(failure));
+        void Notice(string text)
+        {
+            status.Text = text; error.Text = string.Empty;
+            errorDetails.Update(null);
+            retry.IsVisible = false;
+        }
+        void FailWith(string key, Exception failure, bool canReload = false)
+        {
+            DialogErrorText presentation = FavoriteOverviewError(key, failure);
+            status.Text = string.Empty; error.Text = presentation.Render();
+            errorDetails.Update(presentation.Details);
+            retry.IsVisible = canReload;
+        }
         Button export = CommandBindings.CreateButton("favorites.export-originals", () => { });
         export.Name = "FavoritesExportOriginals";
         MeowChan.Desktop.Controls.IconButtons.WithText(export, CommandCatalog.Get("favorites.export-originals").Icon);
@@ -121,7 +134,7 @@ public partial class ArchivePage
             statusAbove: true, leading: new Control[] { export });
         // Scope and search stay fixed; the list keeps its own virtualized scrolling and fills the body exactly (fillBody).
         Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header, MeowChan.Desktop.Controls.DialogFrame.Body(content), footer,
-            MeowChan.Desktop.Controls.DialogFrame.ErrorStrip(error), fillBody: true);
+            errorStrip, fillBody: true);
         MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, layout, modal: true);
         close.Click += (_, _) => dialog.Close();
         clearSearch.Click += (_, _) => { search.Text = string.Empty; search.Focus(); };
@@ -221,8 +234,14 @@ public partial class ArchivePage
                 Render();
             }
             catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-            catch (Exception ex) { FailWith(ex); scopeLoading = false; Render(); }
+            catch (Exception ex) { FailWith("viewer.favorites.loadFailed", ex, canReload: true); scopeLoading = false; Render(); }
         }
+        retry.Click += async (_, _) =>
+        {
+            if (!retry.IsVisible || scopeLoading || actionRunning || loading.IsCancellationRequested) return;
+            scope.Focus();
+            await TrackAsync(LoadScopeAsync(scopeChanged: false));
+        };
         scope.SelectionChanged += async (_, _) => await TrackAsync(LoadScopeAsync());
         search.PropertyChanged += (_, args) => { if (args.Property == TextBox.TextProperty) Render(); };
         export.Click += async (_, _) => await TrackAsync(ExportAsync());
@@ -239,7 +258,7 @@ public partial class ArchivePage
                 await OpenOriginalExportAsync(resolved.Available, export, resolved.Missing.Count, label);
             }
             catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-            catch (Exception ex) { FailWith(ex); }
+            catch (Exception ex) { FailWith("viewer.favorites.exportFailed", ex); }
             finally { actionRunning = false; RefreshActions(); }
         }
         remove.Click += async (_, _) => await TrackAsync(RemoveAsync());
@@ -256,7 +275,7 @@ public partial class ArchivePage
                 if (list.ItemCount > 0) list.SelectedIndex = Math.Min(index, list.ItemCount - 1);
                 selection = (list.SelectedItem as FavoriteOverviewRow)?.Entry.Key;
             }
-            catch (Exception failure) { FailWith(failure); }
+            catch (Exception failure) { FailWith("viewer.favorites.removeFailed", failure); }
             finally { actionRunning = false; RefreshActions(); }
         }
         view.Click += async (_, _) => await TrackAsync(ViewAsync());
@@ -285,7 +304,7 @@ public partial class ArchivePage
                 dialog.Close();
             }
             catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-            catch (Exception failure) { FailWith(failure); }
+            catch (Exception failure) { FailWith("viewer.favorites.openFailed", failure); }
             finally { actionRunning = false; RefreshActions(); }
         }
         void RefreshOverview()
@@ -318,9 +337,8 @@ public partial class ArchivePage
     /// <summary>What one finished scope load publishes: the favorites in the scope and which of those have no intact original.</summary>
     private sealed record FavoriteScopeLoad(FavoriteEntry[] Scoped, HashSet<FavoriteAssetKey> Missing);
 
-    /// <summary>The overview's failure sentence: the host's English "busy" refusal becomes a localized one, any other message stays as it is.</summary>
-    private static string FavoriteOverviewError(Exception failure) =>
-        failure is DesktopSessionBusyException ? Texts.T("queue.error.busy") : failure.Message;
+    internal static DialogErrorText FavoriteOverviewError(string key, Exception failure) =>
+        DialogErrorText.FromException(key, failure);
 
     private async Task<HashSet<ResourceId>> FilteredFavoriteThreadsAsync(MeowChan.Archive.ArchiveSearchRequest query,
         IReadOnlySet<string>? eligibleUrls, CancellationToken token)

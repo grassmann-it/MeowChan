@@ -54,7 +54,9 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
         {
             string error = expected[key] + "\n" + expected["media.rating.error.details"] + payload;
             Assert.Equal(error, MediaRatingText.FormatError(MediaRatingText.Catalog(key), payload));
-            Assert.Equal(error, MediaRatingText.LocalizedError(key, new Exception(payload)));
+            string summary = MediaRatingText.LocalizedError(key, new Exception(payload));
+            Assert.Equal(expected[key] + " " + Texts.T("dialog.error.retry"), summary);
+            Assert.DoesNotContain(payload, summary);
         }
 
     }
@@ -125,7 +127,7 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
             Assert.Contains(required, apply);
         Assert.Contains("new Binding(nameof(Row.ValueText)) { Source = row }", source);
         Assert.Contains("new Binding(nameof(Row.AccessibleText)) { Source = row }", source);
-        Assert.Contains("MediaRatingText.FormatError(_errorLabel(), _errorDetails)", source);
+        Assert.Contains("_error.Text = _failure?.Render()", source);
     }
 
     [Fact]
@@ -156,9 +158,11 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
     {
         string source = ReadSource("MediaRatingsManagerDialog");
         Assert.DoesNotContain("MediaRatingText.Get(", source);
-        Assert.Contains("_errorDetails = error.Message;", source);
+        Assert.Contains("DialogErrorText.FromException(\"media.rating.error.load\", error)", source);
+        Assert.Contains("DialogErrorText.FromException(\"media.rating.error.remove\", error)", source);
         string refresh = Between(source, "private void RefreshErrorText()", "private void RefreshSummary()");
-        Assert.Contains("MediaRatingText.FormatError(_errorLabel(), _errorDetails)", refresh);
+        Assert.Contains("_error.Text = _failure?.Render()", refresh);
+        Assert.Contains("_errorDetails.Update(_failure?.Details)", refresh);
         Assert.DoesNotContain(".Message", refresh);
         Assert.DoesNotContain("Texts.T", refresh);
         Assert.DoesNotContain("MediaRatingText.Catalog", refresh);

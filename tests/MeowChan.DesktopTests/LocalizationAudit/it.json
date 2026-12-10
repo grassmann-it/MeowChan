@@ -85,6 +85,7 @@
   "media.breakdown.summary": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.fact.file": {"text": "File", "reason": "“File” is conventional Italian UI terminology for a media file."},
   "media.fact.post": {"text": "Post", "reason": "Italian imageboard label for a forum post."},
+  "mediaTrash.pendingBooru": {"text": "Booru · Post {0}", "reason": "Italian imageboard label and identifier for a Booru post."},
   "media.fact.sizeHint": {"text": "{0} {1} ({2})", "reason": "Shared formatting for the provider size, unit and precision."},
   "media.filter.board": {"text": "Board", "reason": "Imageboard term retained in this locale."},
   "media.filter.boardOfSource": {"text": "/{0}/ ({1})", "reason": "Board identifier and count in shared imageboard notation."},

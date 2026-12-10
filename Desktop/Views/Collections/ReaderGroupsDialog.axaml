@@ -2,11 +2,7 @@
         x:Class="MeowChan.ReaderGroupsDialog">
   <Grid RowDefinitions="Auto,*,Auto" Margin="{DynamicResource Workspace.Inset.DialogTop}" KeyboardNavigation.TabNavigation="Cycle">
     <Border x:Name="DialogFrameErrorStrip" Padding="{DynamicResource Workspace.Inset.DialogError}" IsVisible="False">
-      <Border Classes="workspace-error">
-        <ScrollViewer MaxHeight="96" HorizontalScrollBarVisibility="Disabled">
-          <TextBlock x:Name="GroupError" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
-        </ScrollViewer>
-      </Border>
+      <TextBlock x:Name="GroupError" />
     </Border>
     <ScrollViewer x:Name="DialogFrameBody" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
       <Border Classes="workspace-dialog-body">

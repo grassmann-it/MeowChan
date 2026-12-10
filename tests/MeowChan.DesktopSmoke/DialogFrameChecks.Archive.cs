@@ -135,12 +135,13 @@ internal static partial class DialogFrameChecks
         Task shown = page.OpenFavoritesOverviewAsync();
         await Program.WaitUntilAsync(() => host.OwnedWindows.Any(window => window.Name == "FavoritesOverviewDialog"));
         Window dialog = host.OwnedWindows.Single(window => window.Name == "FavoritesOverviewDialog");
-        await Program.WaitUntilAsync(() => Find<TextBlock>(dialog, "FavoritesError")?.Text?.Contains("fixture favorite resolution failure") == true);
-        await VerifyErrorStripAsync(dialog, "favorites overview failure", "fixture favorite resolution failure");
+        string summary = Texts.T("viewer.favorites.loadFailed") + " " + Texts.T("dialog.error.fileAccess");
+        await Program.WaitUntilAsync(() => Find<TextBlock>(dialog, "FavoritesError")?.Text == summary);
+        await VerifyErrorStripAsync(dialog, "favorites overview failure", summary);
         Capture(dialog, "favorites-overview-error");
+        await VerifyErrorDetailsAsync(dialog, "favorites overview failure", "IOException: fixture favorite resolution failure");
         fail = false;
-        ComboBox scope = Find<ComboBox>(dialog, "FavoritesScope")!;
-        scope.SelectedIndex = 0; scope.SelectedIndex = 3;
+        SmokeActionClick.Execute(Part<Button>(dialog, "FavoritesReload", "favorites overview failure"));
         ListBox list = Find<ListBox>(dialog, "FavoritesList")!;
         await Program.WaitUntilAsync(() => list.ItemCount == entries.Length && string.IsNullOrEmpty(Find<TextBlock>(dialog, "FavoritesError")!.Text));
         await VerifyFrameAsync(dialog, "favorites overview", "favorites-overview");
