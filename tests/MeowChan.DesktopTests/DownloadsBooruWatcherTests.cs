@@ -613,7 +613,7 @@ public sealed class DownloadsBooruWatcherTests
         // A second store on the same lease writes the durable observations the open surfaces will read.
         BooruCatalogStore catalog = new(profile.Path, session.ProfileLeaseForTests);
         BooruPostClaim general = new("danbooru", "41", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
-        foreach (string id in new[] { "41", "42", "43" })
+        foreach (string id in new[] { "40", "41", "42", "43" })
             catalog.RecordObservation(general with { PostId = id }, Now.AddSeconds(int.Parse(id)), BooruFindingKind.Watcher, watcherId, "cat",
                 _ => BooruOriginalIntent.Requested);
 
@@ -623,12 +623,16 @@ public sealed class DownloadsBooruWatcherTests
         await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the paused watcher");
         watchers.SelectedIndex = 0;
         window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorMediaTab")!;
-        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 3, "the three pending findings in the inspector");
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 4 && findings.ContainerFromIndex(0) is { IsEffectivelyVisible: true },
+            "the four pending findings and the first inspector tile");
         Assert.Equal("43", Assert.IsType<InspectorKeyedMediaItem>(findings.SelectedItem).Key.PostId);
+        Assert.True(Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(0)).Focus(NavigationMethod.Tab));
 
         await ReclassifyAsync("43");
-        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 2, "the inspector to drop the newly blocked finding");
-        Assert.Equal(new[] { "42", "41" }, findings.Items.Cast<InspectorKeyedMediaItem>().Select(row => row.Key.PostId));
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 3 && findings.ContainerFromIndex(0) is { IsKeyboardFocusWithin: true },
+            "the inspector to drop the newly blocked finding and focus the nearest tile");
+        Assert.Equal(new[] { "42", "41", "40" }, findings.Items.Cast<InspectorKeyedMediaItem>().Select(row => row.Key.PostId));
+        Assert.Equal("42", Assert.IsType<InspectorKeyedMediaItem>(findings.SelectedItem).Key.PostId);
         Assert.All(findings.Items.OfType<InspectorKeyedMediaItem>(), item => Assert.Equal(DownloadsWatcherFindingState.Pending, item.Finding.State));
 
         Button openBooru = window.FindControl<Button>("DownloadsWatcherOpenBooru")!;
@@ -642,6 +646,10 @@ public sealed class DownloadsBooruWatcherTests
         BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
         Button CardAction(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(),
             button => button.Name == prefix + watcherId && button.IsEffectivelyVisible);
+        TextBlock? LatestFinding(string id) => page.GetVisualDescendants().OfType<TextBlock>()
+            .SingleOrDefault(item => item.IsEffectivelyVisible && item.Text == Texts.T("booru.ui.watcher.latest", id));
+        Border WatcherCard() => Assert.Single(page.GetVisualDescendants().OfType<Border>(),
+            card => card.Name == "BooruWatcher:" + watcherId && card.IsEffectivelyVisible);
         Assert.Equal(Texts.T("downloads.watcher.runSearch"), CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
         Assert.NotEqual(Assert.IsType<GalleryToolbarActionContent>(openBooru.Content).Text, CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
         Assert.Equal(Texts.T("downloads.watcher.viewFindings"), CardAction(BooruWorkbenchView.WatcherFindingsPrefix).Content);
@@ -662,19 +670,38 @@ public sealed class DownloadsBooruWatcherTests
         MenuItem retiredCopy = WatcherMenuItem(actions, BooruWorkbenchView.MenuCopyLink);
         var oldCopyCommand = Assert.IsAssignableFrom<System.Windows.Input.ICommand>(retiredCopy.Command);
         Assert.True(oldCopyCommand.CanExecute(retiredCopy.CommandParameter));
+        Assert.True(retiredCopy.Focus(NavigationMethod.Tab));
+        Border oldCard = WatcherCard();
+        bool closedBeforeDetach = false;
+        actions.Closed += (_, _) =>
+        {
+            closedBeforeDetach = oldCard.Parent is Panel panel && panel.Children.Contains(oldCard) && oldCard.IsAttachedToVisualTree();
+            // A queued notification can reach the renderer while the old popup is closing.
+            page.View.RefreshWatcherPresentation();
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Send);
+        };
         await ReclassifyAsync("42");
-        await BooruTestSupport.WaitAsync(() => !actions.IsOpen && page.Model.Watchers.View.Rows.Any(row => row.Watcher.LatestPostId == "41"),
-            "the old popup to close and the new latest finding to publish");
+        await BooruTestSupport.WaitAsync(() => !actions.IsOpen && LatestFinding("41") is not null && WatcherCard().IsKeyboardFocusWithin,
+            "the old popup to close, the new finding to publish and focus to return to the watcher card");
+        Assert.True(closedBeforeDetach);
+        Assert.False(oldCard.IsAttachedToVisualTree());
         Assert.False(oldCopyCommand.CanExecute(retiredCopy.CommandParameter));
         BooruWatcherView refreshed = Assert.Single(page.Model.Watchers.View.Rows).Watcher;
-        Assert.Equal((1, "41"), (refreshed.HitCount, refreshed.LatestPostId));
+        Assert.Equal((2, "41"), (refreshed.HitCount, refreshed.LatestPostId));
+        Assert.Null(LatestFinding("42"));
         Assert.DoesNotContain("42", footer.Text!);
         Assert.Same(before, content.Snapshot);
         actions = OpenBooruWatcherCardMenu(page, watcherId);
         ContextGestures.Click(WatcherMenuItem(actions, BooruWorkbenchView.MenuCopyLink));
         await BooruCompositionHostTests.WaitAsync(
             async () => await window.Clipboard!.TryGetTextAsync() == "https://danbooru.donmai.us/posts/41",
-            "the copy of the remaining allowed finding");
+            "the copy of the new latest finding");
+
+        Assert.True(Assert.IsType<TextBlock>(LatestFinding("41")).Focus(NavigationMethod.Tab));
+        await ReclassifyAsync("41");
+        await BooruTestSupport.WaitAsync(() => LatestFinding("40") is not null && CardAction(BooruWorkbenchView.WatcherSearchPrefix).IsFocused,
+            "the card to show the last allowed finding and focus its search action after losing the focused link");
+        Assert.Null(LatestFinding("41"));
 
         BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
         content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
