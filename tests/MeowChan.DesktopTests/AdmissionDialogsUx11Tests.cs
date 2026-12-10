@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
@@ -100,6 +104,148 @@ public sealed class AdmissionDialogsUx11Tests
             owner.Close();
         }
     });
+
+    [Fact]
+    public void BoardAdmissionUsesSinglePreviewScrollMovesPermanentProseToHelpPopoverAndShowsFourRowsAtDefaultSize() => Run(() =>
+    {
+        const string board = "https://boards.4chan.org/g/";
+        var policy = new BoardAdmissionPolicy([new(ThreadTextField.Title, ThreadTextAction.Include, "cat")]);
+        BoardCatalogThread[] threads = Enumerable.Range(1, 12)
+            .Select(i => new BoardCatalogThread(i.ToString(), board + "thread/" + i, "cat thread " + i, "Opening post " + i))
+            .ToArray();
+        using var dialog = new BoardAdmissionWindow([board], _ => policy,
+            (url, _) => Task.FromResult(new BoardAdmissionPreview(url, "Technology", policy, threads)),
+            showWizard: true);
+        var owner = new Window { Width = 1280, Height = 900 };
+        owner.Show();
+        try
+        {
+            Task<BoardAdmissionSelection?> selection = dialog.ShowDialog<BoardAdmissionSelection?>(owner);
+            dialog.PlatformImpl!.Activated?.Invoke();
+            Size preferred = WorkspaceMetrics.DialogPreferredSize(DialogSize.XL);
+            dialog.PlatformImpl!.Resize(preferred, WindowResizeReason.Application);
+            Layout(dialog);
+
+            foreach (string language in new[] { "en", "de" })
+            {
+                Texts.SetLanguage(language);
+                Layout(dialog);
+
+                // Outer DialogFrameBody is non-scrolling; only BoardAdmissionPreview's inner viewport scrolls vertically.
+                ScrollViewer outerBody = ByName<ScrollViewer>(dialog, DialogFrame.BodyName);
+                Assert.Equal(ScrollBarVisibility.Disabled, outerBody.VerticalScrollBarVisibility);
+                Assert.True(outerBody.Extent.Height <= outerBody.Viewport.Height + 0.5,
+                    $"Outer body overflowed in {language}: extent={outerBody.Extent.Height}, viewport={outerBody.Viewport.Height}");
+
+                ListBox preview = ByName<ListBox>(dialog, "BoardAdmissionPreview");
+                ScrollViewer[] activeVerticalScrollers = dialog.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Where(scroller => scroller.IsEffectivelyVisible && scroller.Extent.Height > scroller.Viewport.Height + 0.5)
+                    .ToArray();
+                ScrollViewer listScroller = Assert.Single(activeVerticalScrollers);
+                Assert.True(preview.IsVisualAncestorOf(listScroller));
+
+                // No duplicate URL line below the tab; the TabItem carries the full URL tooltip.
+                Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    block => block.IsEffectivelyVisible && block.Text == board);
+                TabItem tab = Assert.Single(dialog.GetVisualDescendants().OfType<TabItem>());
+                Assert.Equal("boards.4chan.org/g/", tab.Header);
+                Assert.Equal(board, ToolTip.GetTip(tab));
+
+                // Permanent prose is out of the inline layout; field tooltips and the "?" HelpPopover carry the guidance.
+                string intervalHint = Texts.T("wizard.watcher.intervalHint",
+                    Config.BoardWatcherIntervalMinutesMinimum, Config.BoardWatcherIntervalMinutesMaximum);
+                Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                    block => block.IsEffectivelyVisible && (block.Text == Texts.T("wizard.intro")
+                        || block.Text == Texts.T("wizard.clearTextRulesHint")
+                        || block.Text == intervalHint));
+                TextBox interval = ByAutomationId<TextBox>(dialog, "BoardAdmissionWatcherInterval");
+                Assert.Equal(intervalHint, ToolTip.GetTip(interval));
+                Assert.Equal(intervalHint, AutomationProperties.GetHelpText(interval));
+
+                HelpButton help = ByName<HelpButton>(dialog, "BoardAdmissionHelpButton");
+                Assert.True(help.IsEffectivelyVisible);
+                HelpContent content = Assert.IsType<HelpContent>(help.Resolve());
+                Assert.Equal(Texts.T("help.admissionRules.p1"), Assert.Single(content.Paragraphs));
+                Assert.Equal(2, content.Bullets.Count);
+                Assert.Equal(Texts.T("help.admissionRules.li1"), content.Bullets[0]);
+                Assert.Equal(Texts.T("help.admissionRules.li2"), content.Bullets[1]);
+
+                // At 980x720, at least 4 complete preview rows are visible inside BoardAdmissionPreview.
+                Rect listBounds = BoundsInWindow(preview, dialog);
+                int visibleRows = preview.GetVisualDescendants().OfType<CheckBox>()
+                    .Where(box => box.Name == "BoardAdmissionInclude" && box.IsEffectivelyVisible)
+                    .Select(box => box.FindAncestorOfType<ListBoxItem>() is Control item ? item : box)
+                    .Distinct()
+                    .Count(row => BoundsInWindow(row, dialog) is Rect rowRect
+                        && rowRect.Top >= listBounds.Top - 1 && rowRect.Bottom <= listBounds.Bottom + 1);
+                Assert.True(visibleRows >= 4, $"Expected at least 4 visible preview rows at 980x720 in {language}, got {visibleRows}.");
+            }
+
+            // Invalid interval reveals the inline error under the row and hides it again once corrected.
+            TextBox watcherInterval = ByAutomationId<TextBox>(dialog, "BoardAdmissionWatcherInterval");
+            string invalidText = Texts.T("wizard.watcher.intervalInvalid",
+                Config.BoardWatcherIntervalMinutesMinimum, Config.BoardWatcherIntervalMinutesMaximum);
+            watcherInterval.Text = "0";
+            Layout(dialog);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsEffectivelyVisible && block.Text == invalidText);
+            watcherInterval.Text = string.Empty;
+            Layout(dialog);
+            Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsEffectivelyVisible && block.Text == invalidText);
+
+            // At minimum size (640x560), outer body still does not scroll and fixed controls + preview rows fit cleanly.
+            Size minimum = WorkspaceMetrics.DialogMinimumSize(DialogSize.XL);
+            dialog.Width = minimum.Width;
+            dialog.Height = minimum.Height;
+            dialog.PlatformImpl!.Resize(minimum, WindowResizeReason.User);
+            Layout(dialog);
+            ScrollViewer minBody = ByName<ScrollViewer>(dialog, DialogFrame.BodyName);
+            Assert.True(minBody.Extent.Height <= minBody.Viewport.Height + 0.5,
+                $"Outer body overflowed at minimum size: extent={minBody.Extent.Height}, viewport={minBody.Viewport.Height}");
+            ListBox minPreview = ByName<ListBox>(dialog, "BoardAdmissionPreview");
+            Rect minListBounds = BoundsInWindow(minPreview, dialog);
+            int minVisibleChecks = minPreview.GetVisualDescendants().OfType<CheckBox>()
+                .Count(box => box.Name == "BoardAdmissionInclude" && box.IsEffectivelyVisible
+                    && BoundsInWindow(box, dialog) is Rect boxRect
+                    && boxRect.Top >= minListBounds.Top - 1 && boxRect.Bottom <= minListBounds.Bottom + 1);
+            Assert.True(minVisibleChecks >= 1, "Expected at least 1 visible preview checkbox at minimum size.");
+            Assert.True(BoundsInWindow(ByName<CheckBox>(dialog, "BoardAdmissionDirectFuture"), dialog).Bottom <= dialog.ClientSize.Height);
+            Assert.True(BoundsInWindow(ByName<Button>(dialog, "BoardAdmissionApply"), dialog).Bottom <= dialog.ClientSize.Height);
+
+            // Esc closes the open HelpPopover first and returns focus to "?"; a second Esc dismisses the dialog without applying.
+            HelpButton helpButton = ByName<HelpButton>(dialog, "BoardAdmissionHelpButton");
+            helpButton.Popover.ShowAt(helpButton);
+            dialog.UpdateLayout();
+            Layout(dialog);
+            dialog.UpdateLayout();
+            Assert.True(helpButton.Popover.IsOpen);
+            StackPanel popoverBody = Assert.IsType<StackPanel>(helpButton.Popover.Content);
+            Assert.True(popoverBody.IsFocused);
+
+            TopLevel focusRoot = TopLevel.GetTopLevel(popoverBody) ?? dialog;
+            focusRoot.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            (focusRoot.PlatformImpl != null ? focusRoot : dialog).KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Layout(dialog);
+            Assert.False(helpButton.Popover.IsOpen);
+            Assert.True(dialog.IsVisible);
+            Assert.False(selection.IsCompleted);
+            Assert.True(helpButton.IsFocused);
+
+            dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Layout(dialog);
+            Assert.False(dialog.IsVisible);
+            Assert.Null(BooruComponentDispatcher.Wait(selection));
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            owner.Close();
+        }
+    });
+
+    private static Rect BoundsInWindow(Control control, Window window) =>
+        new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(window)!.Value);
 
     [Fact]
     public void BoardArchiveUsesLeadingFooterIconsEmptyStateEllipsisTooltipsAndActivatesRowsWithEnterAndDoubleClick() => Run(() =>
