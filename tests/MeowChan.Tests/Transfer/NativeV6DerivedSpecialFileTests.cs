@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -12,11 +11,9 @@ using MeowChan.Transfer;
 namespace MeowChan.Tests.Transfer;
 
 // W32a synthetic manifest-reader fixtures, NOT a journalled importer or publication witness.
-// All files belong to TempDirectory. FIFO regressions are contained by a child-vstest watchdog.
+// All files belong to TempDirectory. FIFO regressions are contained by a subprocess watchdog.
 public sealed class NativeV6DerivedSpecialFileTests
 {
-    internal const string ProbeVariable = "MEOWCHAN_V6_DERIVED_FIFO_PROBE";
-    private const string ProbeRootVariable = "MEOWCHAN_V6_DERIVED_FIFO_ROOT";
     internal const string DeviceOptInVariable = "MEOWCHAN_TEST_DEVICE_NODES";
     private const long FileCap = 1024L * 1024 * 1024;
     private static readonly byte[] Signature = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -245,59 +242,27 @@ public sealed class NativeV6DerivedSpecialFileTests
     }
 
     [NativeV6FifoProbeFact]
-    public async Task FifoChildProbe()
+    public Task FifoChildProbe() => CoreProcessProbe.ServeAsync<bool>(async (_, workspace, poster, steps) =>
     {
-        bool poster = Environment.GetEnvironmentVariable(ProbeVariable) switch
-        { "poster" => true, "preview" => false, _ => throw new InvalidOperationException("Missing FIFO role.") };
-        string root = Environment.GetEnvironmentVariable(ProbeRootVariable)
-            ?? throw new InvalidOperationException("Missing parent-owned FIFO workspace.");
-        Fixture fixture = await CreateAsync(root, Poster, poster);
+        Fixture fixture = await CreateAsync(workspace, Poster, poster);
         MediaAssetSnapshot snapshot = await OpenAsync(fixture);
         await AssertBytesAsync(snapshot, fixture.Member, Poster);
         File.Delete(fixture.PayloadPath);
         Assert.True(MkFifo(fixture.PayloadPath, 0x180) == 0, $"mkfifo errno={Marshal.GetLastPInvokeError()}.");
         FileStamp before = Stamp(fixture.PayloadPath, 0x1000);
         // No writer or rescue handle exists. Parent kills the complete child tree on a blocking open.
+        steps.EnterOperation();
         InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(
             () => ReadAndDisposeAsync(snapshot, fixture.Member));
+        steps.OperationReturned();
         Assert.Contains("regular file", error.Message);
         Assert.Equal(before, Stamp(fixture.PayloadPath, 0x1000));
         await AssertManifestUnchangedAsync(fixture);
-        await File.WriteAllTextAsync(Path.Combine(root, "completed"), "derived-fifo-rejected");
-    }
+    });
 
-    private static async Task RunFifoChildAsync(bool poster)
-    {
-        using TempDirectory temp = new();
-        ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-        { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add("vstest"); // Existing built assembly only, never restore/build.
-        start.ArgumentList.Add(typeof(NativeV6DerivedSpecialFileTests).Assembly.Location);
-        start.ArgumentList.Add("--TestCaseFilter:FullyQualifiedName=MeowChan.Tests.Transfer.NativeV6DerivedSpecialFileTests.FifoChildProbe");
-        start.Environment[ProbeVariable] = poster ? "poster" : "preview";
-        start.Environment[ProbeRootVariable] = temp.Path;
-        using Process child = Process.Start(start) ?? throw new InvalidOperationException("Could not start FIFO probe.");
-        Task<string> output = child.StandardOutput.ReadToEndAsync(), errors = child.StandardError.ReadToEndAsync();
-        TimeSpan reap = TimeSpan.FromSeconds(10);
-        try
-        {
-            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
-            try { await child.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException)
-            {
-                if (!child.HasExited) child.Kill(entireProcessTree: true);
-                await child.WaitForExitAsync().WaitAsync(reap);
-                Assert.Fail($"Derived FIFO probe exceeded 30s; process tree killed.\n{await output.WaitAsync(reap)}\n{await errors.WaitAsync(reap)}");
-            }
-            Assert.True(child.ExitCode == 0, $"Derived FIFO child failed.\n{await output.WaitAsync(reap)}\n{await errors.WaitAsync(reap)}");
-            Assert.Equal("derived-fifo-rejected", await File.ReadAllTextAsync(Path.Combine(temp.Path, "completed")));
-        }
-        finally
-        {
-            if (!child.HasExited)
-            { child.Kill(entireProcessTree: true); await child.WaitForExitAsync().WaitAsync(reap); }
-        }
-    }
+    private static Task RunFifoChildAsync(bool poster) =>
+        CoreProcessProbe.RunOnceAsync(typeof(NativeV6DerivedSpecialFileTests), nameof(FifoChildProbe), poster,
+            poster ? "derived poster FIFO" : "derived preview FIFO");
 
     private sealed record Fixture(string Directory, string ManifestPath, byte[] ManifestBytes,
         string PayloadPath, MediaOriginalEvidence Evidence, MediaDerivedRepresentation Member);
@@ -441,7 +406,7 @@ public sealed class NativeV6FifoProbeFactAttribute : FactAttribute
     public NativeV6FifoProbeFactAttribute()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) Skip = "FIFO child needs Linux/macOS.";
-        else if (Environment.GetEnvironmentVariable(NativeV6DerivedSpecialFileTests.ProbeVariable) == null)
+        else if (!CoreProcessProbe.IsChild(typeof(NativeV6DerivedSpecialFileTests), nameof(NativeV6DerivedSpecialFileTests.FifoChildProbe)))
             Skip = "Watchdog child entry point; covered by the two parent FIFO theories, not standalone.";
     }
 }
