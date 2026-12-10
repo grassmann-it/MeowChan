@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.WorkViews;
 
@@ -45,8 +44,8 @@ public sealed partial class TaggingPage
     private void OnToolbarCustomizationChanged()
     {
         if (_queueWork.Ended) return;
-        if (Dispatcher.UIThread.CheckAccess()) RefreshWorkView();
-        else Dispatcher.UIThread.Post(RefreshWorkView);
+        if (Dispatcher.CheckAccess()) RefreshWorkView();
+        else Dispatcher.Post(RefreshWorkView);
     }
 
     /// <summary>Applies <paramref name="view"/> (when the page is built and whenever the window changes its view).</summary>

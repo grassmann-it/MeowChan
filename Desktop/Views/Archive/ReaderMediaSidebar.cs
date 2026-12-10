@@ -1243,6 +1243,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _imageVerified = verified;
         if (!CanUseMediaActions)
         {
+            _editTags.IsEnabled = false;
             _localPicture?.Reset();
             InvalidateTagEditor();
         }

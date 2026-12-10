@@ -1663,6 +1663,7 @@
         <!-- The single-line editor can scroll horizontally. The hint is limited to the viewport. -->
         <Setter Property="MaxWidth" Value="{Binding Viewport.Width, RelativeSource={RelativeSource FindAncestor, AncestorType=ScrollViewer}}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="ToolTip.Tip" Value="{ReflectionBinding Text, RelativeSource={RelativeSource Self}}" />
     </Style>
     <!-- A checkbox in a horizontal control row (filter rows: Diagnostics, Reader status line, toolbars) sits on the row's
          centre line with the 32 dip inputs and buttons beside it, not at the top of the line. Vertical lists are unaffected. -->
