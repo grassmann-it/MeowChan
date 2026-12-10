@@ -148,9 +148,9 @@ public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
             PostFieldPresence.All, Attachments: Enumerable.Range(0, 64).Select(position =>
                 Attachment(position, $"{post}-{position}", $"{post}-{position}.png")).ToArray())).ToArray();
         await CaptureAsync(temp.Path, large, "Large thread", Path.Combine(temp.Path, "media", "large"), posts);
-        await Start(temp.Path).RefreshAsync();
+        await Task.Run(() => WaitForSnapshotOperation(() => Start(temp.Path).RefreshAsync()));
         ArchiveIndexSession restarted = Start(temp.Path);
-        await (Task)restarted.ReadAsync(CancellationToken.None);
+        var previousResult = await Task.Run(() => WaitForSnapshotOperation(() => restarted.ReadAsync(CancellationToken.None)));
         MediaLibraryEntry unchanged = ObserveUnchangedEntry(restarted);
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
@@ -160,26 +160,31 @@ public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
             var before = restarted.Generations;
             output.WriteLine($"Round {round + 1} observed={before.Current}, before={before}");
             string title = "Replaced " + round;
-            await ReplaceGenerationAsync(restarted, catalog, large, title, force: round == 0);
+            await catalog.UpdateObservedTitleAsync(large, title);
+            bool force = round == 0;
+            var nextResult = await Task.Run(() => WaitForSnapshotOperation(() =>
+                force ? restarted.RefreshAsync(force: true) : restarted.ReconcileAsync()));
+            await restarted.DrainAsync();
             var after = restarted.Generations;
             output.WriteLine($"Round {round + 1} observed={before.Current}, current={after.Current}, saved={after.Saved}, "
                 + $"refused={after.Refused}, task result={after.LastResult}");
             Assert.NotEqual(before.Current, after.Current);
             Assert.Equal(after.Current, after.LastResult);
             AssertGeneration(restarted, large, title, unchanged);
-            AssertCollected(snapshot, entry);
+            AssertCollected(before.Current, snapshot, entry, previousResult);
+            previousResult = nextResult;
         }
         GC.KeepAlive(restarted);
     }
 
+    // Let the result-bearing task leave the stack before the fixture can start another round.
+    // The test awaits the pool task, whose result is only a weak reference to the operation.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task ReplaceGenerationAsync(ArchiveIndexSession index, ArchiveCatalog catalog,
-        ResourceId thread, string title, bool force)
+    private static WeakReference<Task> WaitForSnapshotOperation(Func<Task> start)
     {
-        await catalog.UpdateObservedTitleAsync(thread, title);
-        Task work = force ? index.RefreshAsync(force: true) : index.ReconcileAsync();
-        await work;
-        await index.DrainAsync();
+        Task work = start();
+        work.GetAwaiter().GetResult();
+        return new(work);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -195,19 +200,31 @@ public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void AssertCollected(WeakReference<MediaLibrarySnapshot> snapshot, WeakReference<MediaLibraryEntry> entry)
+    private void AssertCollected(long generation, WeakReference<MediaLibrarySnapshot> snapshot,
+        WeakReference<MediaLibraryEntry> entry, WeakReference<Task> result)
     {
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
+        bool snapshotAlive = IsAlive(snapshot);
+        bool entryAlive = IsAlive(entry);
+        bool resultAlive = IsAlive(result);
+        bool resultHoldsSnapshot = ResultHoldsSnapshot(result, snapshot);
+        output.WriteLine($"Retired generation {generation} after GC: snapshot alive={snapshotAlive}, entry alive={entryAlive}, "
+            + $"result task alive={resultAlive}, result task holds snapshot={resultHoldsSnapshot}");
         // Give an attached debugger the first survivor with no strong reference from the test's probe.
-        if (Debugger.IsAttached && (IsAlive(snapshot) || IsAlive(entry))) Debugger.Break();
-        Assert.False(snapshot.TryGetTarget(out _));
-        Assert.False(entry.TryGetTarget(out _));
+        if (Debugger.IsAttached && (snapshotAlive || entryAlive)) Debugger.Break();
+        Assert.False(snapshotAlive);
+        Assert.False(entryAlive);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool IsAlive<T>(WeakReference<T> reference) where T : class => reference.TryGetTarget(out _);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool ResultHoldsSnapshot(WeakReference<Task> result, WeakReference<MediaLibrarySnapshot> snapshot) =>
+        result.TryGetTarget(out var task) && task is Task<MediaLibrarySnapshot> { IsCompletedSuccessfully: true } completed
+        && snapshot.TryGetTarget(out var target) && ReferenceEquals(completed.Result, target);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<MediaLibrarySnapshot>, WeakReference<MediaLibraryEntry>) ObserveGeneration(
