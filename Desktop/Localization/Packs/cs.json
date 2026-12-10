@@ -1609,7 +1609,7 @@
     "detail.stageClose": "Zavřít scénu",
     "detail.stageResize": "Změnit velikost scény a mřížky",
     "detail.stageResizeHint": "Táhněte nebo použijte šipky; dvojklik obnoví výchozí",
-    "detail.stageKeys": "Šipky doleva a doprava procházejí média. Enter otevře galerii, Esc zavře scénu.",
+    "detail.stageKeys": "Šipky doleva a doprava procházejí média. Mezerník spustí nebo pozastaví video. Enter otevře galerii, Esc zavře scénu.",
     "detail.previewSettings": "Nastavení panelu podrobností",
     "detail.split": "Čtení + média",
     "detail.splitMode": "Rozložení čtení",

@@ -183,8 +183,15 @@ public partial class MainWindow
     {
         _legacyMediaRebuildPending = true;
         RebuildMediaAfterLegacyReturn();
-        _archivePage?.RefreshParkedMedia(changed.Select(entry =>
-            LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null));
+        var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
+        _archivePage?.RefreshParkedMedia(threads);
+        if (_inspectorMediaStamp is { } stamp && threads.Contains(stamp.Thread))
+        {
+            CancelInspectorMediaRead();
+            InspectorReads.Reset();
+            _inspectorMediaNeedsRead = true;
+            RefreshWorkspaceInspector();
+        }
     }
 
     private void StartMediaTrashRetention()

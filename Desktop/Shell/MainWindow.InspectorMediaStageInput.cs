@@ -1,0 +1,125 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
+using Avalonia.Input;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private readonly HeldKeyLatch _inspectorStageHeldKeys = new();
+    private GalleryEntry? _inspectorStageTrashEntry;
+
+    private void OnInspectorStageWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || e.Delta.Y == 0
+            || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)
+            || _inspectorStageMenu?.OpenMenu != null) return;
+        e.Handled = true;
+        StepInspectorStage(-_inspectorStageWheel.Add(e.Delta.Y, DateTime.UtcNow));
+    }
+
+    private void OnInspectorStageMiddlePressed(object? sender, PointerPressedEventArgs e)
+    {
+        _inspectorStageMiddleClick.Pressed(sender is Control frame && !e.Handled
+            && MiddleClickTracker.IsPress(e, frame) && _inspectorStagedEntry is { } entry
+            && InspectorStageIsCurrent(entry) ? entry : null);
+    }
+
+    private void OnInspectorStageMiddleReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (sender is not Control frame || e.Handled || !MiddleClickTracker.IsRelease(e)) return;
+        GalleryEntry? entry = new Rect(frame.Bounds.Size).Contains(e.GetPosition(frame)) ? _inspectorStagedEntry : null;
+        if (!_inspectorStageMiddleClick.Released(entry) || entry == null || !InspectorStageIsCurrent(entry)) return;
+        e.Handled = true;
+        OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.OpenExternal, entry, frame),
+            "inspector.media-stage-middle-click");
+    }
+
+    private bool TryRouteInspectorStageMediaCommand(KeyEventArgs e, GalleryEntry entry, Control stage)
+    {
+        if (CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
+        using var context = EffectiveShortcutBindings.EnterKeyContext("media");
+        FavoriteKeyAction favorite = FavoriteKeys.Classify(id => CommandBindings.Matches(e, id));
+        if (favorite != FavoriteKeyAction.None)
+            return Run(() => WriteInspectorStageFavoriteAsync(entry, favorite), "inspector.media-stage-favorite", once: true);
+        if (CommandBindings.Matches(e, "media.rating.edit"))
+            return Run(() => OpenArchiveMediaTagPopoverAsync(entry, stage,
+                QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null), () => InspectorStageIsCurrent(entry),
+                new RateAndTagRequest(QuickTagInitialFocus.Rating)), "media.rating.edit");
+        if (CommandBindings.Matches(e, "media.rating.clear"))
+            return Run(() => RateMediaPageEntryAsync(entry, null), "media.rating.clear");
+        for (int stars = 1; stars <= 5; stars++)
+        {
+            string id = "media.rating.set-" + stars;
+            if (!CommandBindings.Matches(e, id)) continue;
+            int value = stars;
+            return Run(() => RateMediaPageEntryAsync(entry, value), id);
+        }
+        if (CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash))
+            return Run(() => TrashInspectorStageMediaAsync(entry), CommandCatalog.MoveMediaToTrash, once: true);
+        if (CommandBindings.Matches(e, "media.show-in-folder"))
+            return Run(() => RunInspectorTileActionAsync(InspectorPreviewAction.ShowFile, entry, stage), "media.show-in-folder");
+        if (CommandBindings.Matches(e, "post.copy-link"))
+            return Run(() => RunInspectorTileActionAsync(InspectorPreviewAction.CopyLink, entry, stage), "post.copy-link");
+        return false;
+
+        bool Run(Func<Task> action, string operation, bool once = false)
+        {
+            e.Handled = true;
+            if (once)
+            {
+                _inspectorStageHeldKeys.Observe(stage);
+                if (_inspectorStageHeldKeys.IsRepeat(e.Key)) return true;
+            }
+            OpenActions.Start(action, operation);
+            return true;
+        }
+    }
+
+    private async Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action)
+    {
+        await _session.WaitForPassiveMetadataAsync(CancellationToken.None);
+        if (!InspectorStageIsCurrent(entry)) return;
+        if (_session.FavoritesUnreadable)
+        {
+            ShowNotification(Texts.T("notification.error"), Texts.T("archive.favoritesUnreadable"),
+                NotificationType.Warning, operation: "inspector.media-stage-favorite");
+            return;
+        }
+        foreach (var (_, selected) in FavoriteKeys.Writes(action, [EffectiveArchiveFavorite(entry)]))
+            await SetGalleryFavoriteAsync(entry, selected);
+    }
+
+    private async Task TrashInspectorStageMediaAsync(GalleryEntry entry)
+    {
+        if (_inspectorStageTrashEntry != null || !GalleryViewer.IsTrashable(entry) || !InspectorStageIsCurrent(entry)) return;
+        _inspectorStageTrashEntry = entry;
+        ReaderInlineVideoSlot? video = entry.Kind == SavedMediaKind.Video ? InspectorMediaStageVideo : null;
+        bool resumeVideo = video?.Player?.IsPlaybackRequested == true;
+        try
+        {
+            bool Current() => InspectorStageIsCurrent(entry);
+            await MoveMediaToTrashAsync(async token =>
+            {
+                if (video != null) await video.ReleaseAsync();
+                if (!Current()) return [];
+                var occurrence = await _session.ResolveGalleryTrashOccurrenceAsync(entry, token);
+                return [await _session.PrepareLegacyTrashAsync(occurrence, token)];
+            }, Current, CancellationToken.None);
+        }
+        finally
+        {
+            _inspectorStageTrashEntry = null;
+            if (resumeVideo && InspectorStageIsCurrent(entry)) PlayInspectorStageVideo();
+        }
+    }
+}

@@ -80,7 +80,7 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
         Player.CleanupDiagnostic += message => Failed?.Invoke(message);
         Player.UserPlaybackRequested += playing => UserPlayback?.Invoke(playing);
         Player.ShortcutFocusRequested += () => ShortcutFocusRequested?.Invoke();
-        // A click on the picture plays or pauses it (and never reaches the frame below, which would open the gallery).
+        // The slot owns picture clicks, independently of the transport hosted below the frame.
         Player.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
         {
             if (e.InitialPressMouseButton != MouseButton.Left) return;
@@ -389,7 +389,9 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Task ActivationTask { get; private set; } = Task.CompletedTask;
     internal Action? HostHidden { get; set; }
     internal Action? PresentationChanged { get; set; }
-    internal Action? PreviewActivated { get; set; }
+    internal Action? PictureActivated { get; init; }
+    internal bool ContainVideoFrame { get; init; }
+    internal bool ForceSoftwareVideo { get; init; }
     internal ReaderHoverVideoInfo? HoverPreviewInfo { get; set; }
 
     private bool InViewport()
@@ -461,8 +463,12 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         _openGallery = usable ? openGallery : null;
         RefreshActivationLabel();
         RefreshActivationHelp();
-        if (!usable) ShowError(null);
-        UpdatePresentation();
+        if (!usable)
+        {
+            _live.Text = string.Empty;
+            ShowError(null);
+        }
+        else UpdatePresentation();
     }
 
     /// <summary>Click, Enter or autoplay: plays the offered video here (creating its player if the bound allows), or resumes it.</summary>
@@ -542,8 +548,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                 player.Clicked += () =>
                 {
                     if (!ReferenceEquals(_player, player)) return;
-                    if (_silentPreview) PreviewActivated?.Invoke();
-                    else OpenActions.Start(() => controller.ToggleAsync(this), "reader.video.toggle");
+                    if (PictureActivated is { } activate) activate();
+                    else if (!_silentPreview) OpenActions.Start(() => controller.ToggleAsync(this), "reader.video.toggle");
                 };
                 _player = player;
                 _playerKey = key;
@@ -587,13 +593,16 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             : null;
         try
         {
-            return new(_area, Activator, _transportHost, entry, options,
+            GalleryInlineVideoPlayer player = new(_area, Activator, _transportHost, entry, options,
                 _activatorWhenIdle ? ReaderInlineVideoRules.StartMutedViewer(options, controller.SessionMuted)
                     : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
                 _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery,
                 viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache, shortcutContext: ShortcutContext,
                 videoDecoding: controller.PlaybackGate?.VideoDecoding, fixedFrame: _trackViewport || _silentPreview,
-                silentPreview: _silentPreview, hover: hover, hoverPixels: pixels);
+                silentPreview: _silentPreview, hover: hover, hoverPixels: pixels, forceSoftwareVideo: ForceSoftwareVideo);
+            if (ContainVideoFrame) player.Player.FitInlineFrame(crop: false);
+            if (PictureActivated != null) player.Player.Focusable = false;
+            return player;
         }
         catch
         {
@@ -750,7 +759,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     {
         bool live = _player != null;
         _transportHost.IsVisible = !_silentPreview && live && _current;
-        Activator.IsVisible = !_silentPreview && IsOffered && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
+        Activator.IsVisible = !_silentPreview && PictureActivated == null && IsOffered
+            && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
         Row.IsVisible = !_silentPreview && (_transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text));
         PresentationChanged?.Invoke();
     }

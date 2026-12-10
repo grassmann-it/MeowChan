@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -25,6 +26,9 @@ public partial class MainWindow
     private PanelCloseButton? _inspectorMediaStageClose;
     private (int Index, int Count)? _lastInspectorMediaPosition;
     private Control? _inspectorMediaStagePictureHost;
+    private ContextMenuHost? _inspectorStageMenu;
+    private readonly MiddleClickTracker _inspectorStageMiddleClick = new();
+    private readonly WheelSteps _inspectorStageWheel = new();
     private DispatcherTimer? _inspectorMediaStageUpdate;
     private GalleryEntry? _inspectorStagedEntry;
     private bool _inspectorStageGalleryOpening;
@@ -55,10 +59,10 @@ public partial class MainWindow
 
     private void InitializeInspectorMediaStage()
     {
-        InspectorMediaGrid.SelectionChanged += (_, _) =>
+        InspectorMediaGrid.PreviewSelectionChanged += () =>
         {
             EndInspectorVideoHover(resumeStage: false);
-            if (InspectorMediaStageHost.IsVisible && InspectorMediaGrid.SelectedIndex >= 0)
+            if (InspectorMediaStageHost.IsVisible && InspectorMediaGrid.PreviewIndex >= 0)
                 _inspectorStagePendingAnchor = null;
             UpdateInspectorMediaLayout();
         };
@@ -127,8 +131,7 @@ public partial class MainWindow
         bool bottom = _downloadsDetailsAtBottom;
         Size slotSize = InspectorPreviewSlot.Bounds.Size;
         bool fits = tabVisible && InspectorStageFits(bottom, slotSize.Width, slotSize.Height);
-        bool hasSelection = InspectorMediaGrid.IsVisible && InspectorMediaGrid.ItemCount > 0
-            && InspectorMediaGrid.SelectedItem is GalleryEntry;
+        bool hasSelection = InspectorMediaGrid.IsVisible && InspectorMediaGrid.PreviewSelection != null;
         bool showStage = fits && hasSelection;
         bool wasSplit = wasShowing || gridInSplitSlot;
         bool returnFocus = !showStage && (InspectorMediaStageHost.IsKeyboardFocusWithin || InspectorMediaStageGrip.IsFocused);
@@ -210,7 +213,7 @@ public partial class MainWindow
             if (pendingAnchor is { } saved && (saved.Index > 0 || saved.Offset < -0.5))
                 InspectorMediaGrid.RestoreScrollAnchor(saved);
             if (reveal && InspectorMediaStageHost.IsEffectivelyVisible)
-                InspectorMediaGrid.RevealSelectedCell();
+                InspectorMediaGrid.RevealPreviewCell();
         }, DispatcherPriority.Loaded);
     }
 
@@ -254,7 +257,7 @@ public partial class MainWindow
         if (ActiveInspectorTab != InspectorDetailTab.Media || !InspectorMediaBody.IsEffectivelyVisible)
             return false;
         if (!InspectorMediaStageHost.IsVisible
-            && !(InspectorMediaGrid.IsKeyboardFocusWithin && InspectorMediaGrid.SelectedIndex >= 0))
+            && !(InspectorMediaGrid.IsKeyboardFocusWithin && InspectorMediaGrid.PreviewIndex >= 0))
             return false;
         CloseInspectorMediaStage();
         return true;
@@ -264,7 +267,7 @@ public partial class MainWindow
     {
         if (InspectorMediaGrid.SelectedIndex < 0 && !InspectorMediaStageHost.IsVisible && !InspectorMediaStageGrip.IsVisible) return;
         bool returnFocus = InspectorMediaStageHost.IsKeyboardFocusWithin || InspectorMediaStageGrip.IsFocused;
-        InspectorMediaGrid.SelectedIndex = -1;
+        InspectorMediaGrid.SelectPreviewIndex(-1);
         UpdateInspectorMediaLayout();
         if (returnFocus && !InspectorMediaGrid.IsKeyboardFocusWithin
             && !InspectorMediaGrid.FocusCursorContainer(NavigationMethod.Tab))
@@ -296,10 +299,13 @@ public partial class MainWindow
         view.GalleryRequested += (_, _) => OpenInspectorStageGallery(view);
         view.Open.Click += (_, _) => OpenInspectorStageGallery(view.Open);
         view.Frame.SizeChanged += (_, _) => QueueInspectorStageUpdate();
-        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false, silentPreview: true)
+        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false)
         {
-            ShortcutContext = "downloads", PreviewActivated = () => OpenInspectorStageGallery(view)
+            // A native Windows drawable receives pointer input outside the stage's Avalonia route.
+            ShortcutContext = "downloads", ContainVideoFrame = true, ForceSoftwareVideo = true,
+            PictureActivated = () => OpenInspectorStageGallery(view), PointerPlayFocus = () => view.Focus(NavigationMethod.Pointer)
         };
+        view.VideoRow.Children.Add(video.Below);
         view.Open.Classes.Add(WorkspaceIcons.SquareClass);
         CommandBindings.Apply(view.Open, "gallery.open", iconOnly: true);
 
@@ -329,7 +335,17 @@ public partial class MainWindow
         {
             RowDefinitions = new("*,Auto"), RowSpacing = WorkspaceMetrics.Space4, Children = { picture, navigation }
         };
+        bool InStage(object? source) => source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
+        _inspectorStageMenu = ContextMenuHost.ForMedia(content, () =>
+        {
+            if (_inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)) return null;
+            return InspectorMediaGrid.BuildMediaMenu(entry, view, () => InspectorStageIsCurrent(entry),
+                () => OpenInspectorStageGallery(entry, view));
+        }, resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage);
         content.AddHandler(KeyDownEvent, OnInspectorStageKey, RoutingStrategies.Tunnel);
+        view.Frame.AddHandler(PointerWheelChangedEvent, OnInspectorStageWheel, RoutingStrategies.Tunnel);
+        view.Frame.AddHandler(PointerPressedEvent, OnInspectorStageMiddlePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        view.Frame.AddHandler(PointerReleasedEvent, OnInspectorStageMiddleReleased, RoutingStrategies.Tunnel);
 
         _inspectorMediaStagePictureHost = picture;
         _inspectorMediaPosition = position;
@@ -353,10 +369,13 @@ public partial class MainWindow
     private bool CanPresentInspectorStage(GalleryEntry entry) => InspectorMediaStageHost.IsEffectivelyVisible
         && CanPresentInspectorMedia(entry);
 
+    private bool InspectorStageIsCurrent(GalleryEntry entry) => !_isClosing && ReferenceEquals(entry, _inspectorStagedEntry)
+        && CanPresentInspectorStage(entry);
+
     private void RefreshInspectorStagedEntry()
     {
         if (InspectorMediaStage is not { } view || InspectorMediaStageVideo is not { } video || !InspectorMediaStageHost.IsVisible) return;
-        if (InspectorMediaGrid.SelectedItem is not GalleryEntry entry || !CanPresentInspectorStage(entry))
+        if (InspectorMediaGrid.PreviewSelection is not { } entry || !CanPresentInspectorStage(entry))
         {
             ClearInspectorStagedEntry();
             return;
@@ -365,6 +384,8 @@ public partial class MainWindow
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
         if (!ReferenceEquals(entry, _inspectorStagedEntry) || fit != _inspectorStageFit)
         {
+            _inspectorStageMenu?.Close();
+            _inspectorStageMiddleClick.Cancel();
             CancelInspectorStagePicture();
             _lastInspectorMediaPosition = null;
             _inspectorStagedEntry = entry;
@@ -374,7 +395,7 @@ public partial class MainWindow
             view.Describe(string.Empty, InspectorSplitFileName(entry), string.Empty, canOpen: true, mediumKey: key);
             view.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
                 ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
-                : null);
+                : null, reservedTransportHeight: entry.Asset.PreviewOnly ? 0 : ReaderInlineVideoSlot.ReservedTransportHeight);
             if (entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
                 video.Offer(_inspectorVideoController, key,
                     token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && ReferenceEquals(_inspectorStagedEntry, entry)
@@ -389,7 +410,7 @@ public partial class MainWindow
     {
         if (_inspectorMediaPosition is not { } position || InspectorMediaStage is not { } stage
             || _inspectorStagedEntry == null) return;
-        int index = InspectorMediaGrid.SelectedIndex + 1;
+        int index = InspectorMediaGrid.PreviewIndex + 1;
         int count = InspectorMediaGrid.ItemCount;
         if (index < 1 || count < 1)
         {
@@ -410,12 +431,31 @@ public partial class MainWindow
 
     private void OnInspectorStageKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || e.KeyModifiers != KeyModifiers.None || ShortcutService.IsCapturing) return;
+        if (e.Handled || ShortcutService.IsCapturing || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
+        if (sender is Control content && InspectorMediaStage is { } stageView && CommandRouter.IsRoutingContextActive(content, e.Source)
+            && TryRouteInspectorStageMediaCommand(e, entry, stageView)) return;
+        if (e.KeyModifiers != KeyModifiers.None) return;
         switch (e.Key)
         {
             case Key.Left:
             case Key.Right:
-                StepInspectorStage(e.Key == Key.Right ? 1 : -1);
+                if (e.Source is GalleryTransportSlider && InspectorMediaStageVideo?.Player is { } player)
+                    player.SeekByStep(forward: e.Key == Key.Right);
+                else StepInspectorStage(e.Key == Key.Right ? 1 : -1);
+                e.Handled = true;
+                break;
+            case Key.Space when entry.Kind == SavedMediaKind.Video
+                && (ReferenceEquals(e.Source, InspectorMediaStage) || e.Source is GalleryTransportSlider):
+                if (InspectorMediaStageVideo is { IsOffered: true } video)
+                {
+                    if (video.Player is { } stagePlayer)
+                        OpenActions.Start(stagePlayer.TogglePlaybackAsync, "inspector.stage-video-toggle");
+                    else
+                    {
+                        EndInspectorVideoHover(resumeStage: false);
+                        OpenActions.Start(() => video.PlayAsync(muted: true), "inspector.stage-video");
+                    }
+                }
                 e.Handled = true;
                 break;
             case Key.Enter:
@@ -429,15 +469,23 @@ public partial class MainWindow
 
     private void StepInspectorStage(int delta)
     {
-        if (_inspectorMediaPosition is not { } position) return;
+        int index = InspectorMediaGrid.PreviewIndex;
+        if (_inspectorMediaPosition is not { } position || index < 0) return;
+        int target = (int)Math.Clamp(index + (long)delta, 0, InspectorMediaGrid.ItemCount - 1);
+        if (target == index) return;
         Button? focusedArrow = position.Previous.IsFocused ? position.Previous : position.Next.IsFocused ? position.Next : null;
-        InspectorMediaGrid.SelectAndReveal(ReaderMediaSidebarRules.Step(InspectorMediaGrid.SelectedIndex, InspectorMediaGrid.ItemCount, delta));
+        InspectorMediaGrid.SelectAndReveal(target);
         if (focusedArrow is { IsEnabled: false }) InspectorMediaStage?.Focus(NavigationMethod.Directional);
     }
 
     private void OpenInspectorStageGallery(Control origin)
     {
-        if (_inspectorStageGalleryOpening || _inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)) return;
+        if (_inspectorStagedEntry is { } entry) OpenInspectorStageGallery(entry, origin);
+    }
+
+    private void OpenInspectorStageGallery(GalleryEntry entry, Control origin)
+    {
+        if (_inspectorStageGalleryOpening || !InspectorStageIsCurrent(entry)) return;
         _inspectorStageGalleryOpening = true;
         OpenActions.Start(async () =>
         {
@@ -504,6 +552,7 @@ public partial class MainWindow
     {
         if (MotionPolicy.Reduced || ReaderMotion.Reduced || VideoPosterDecoder.NativeReleaseFailed
             || _inspectorVideoHover != null || _inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)
+            || ReferenceEquals(entry, _inspectorStageTrashEntry)
             || InspectorMediaStage is not { Frame.Bounds: { Width: > 0, Height: > 0 } }
             || InspectorMediaStageVideo is not { IsOffered: true, IsLive: false } video) return;
         OpenActions.Start(() => video.PlayAsync(muted: true), "inspector.stage-video");
@@ -521,9 +570,13 @@ public partial class MainWindow
     private void ClearInspectorStagedEntry()
     {
         if (_inspectorStagedEntry == null) return;
+        _inspectorStageMenu?.Close();
+        _inspectorStageMiddleClick.Cancel();
+        _inspectorStageWheel.Reset();
         _inspectorStagedEntry = null;
         CancelInspectorStagePicture();
         InspectorMediaStageVideo?.WithdrawPreview();
+        InspectorMediaStage?.SetVideoFrameAspect(null);
         InspectorMediaStage?.ShowEmpty();
         if (_inspectorMediaPosition is { } position) position.IsVisible = false;
     }

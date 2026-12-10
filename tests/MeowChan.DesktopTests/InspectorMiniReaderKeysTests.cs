@@ -1200,32 +1200,242 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         });
 
+    [Theory]
+    [InlineData(ThreadPreviewPlacement.Right)]
+    [InlineData(ThreadPreviewPlacement.Bottom)]
+    public Task MediaStageVideoUsesTheSharedTransportInANarrowDock(ThreadPreviewPlacement placement) => RunAsync(async (window, downloads, _) =>
+    {
+        if (placement == ThreadPreviewPlacement.Bottom)
+            window.PlatformImpl!.Resize(new Size(800, 800), WindowResizeReason.User);
+        else downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(Config.DownloadsInspectorDockWidthMinimum);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the unselected media grid");
+        Assert.Null(window.InspectorMediaStage);
+        GalleryEntry selected = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Kind == SavedMediaKind.Video);
+        media.SelectedItem = selected;
+        await UntilAsync(downloads, () => window.InspectorMediaStageVideo?.Player is
+            { IsPlaybackRequested: true, CanSeekNow: true, MinimalBar: { IsEffectivelyVisible: true, Bounds.Width: > 0 } },
+            "the autoplaying video and its transport");
+        ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(window.InspectorMediaStageVideo);
+        GalleryVideoPlayer player = Assert.IsType<GalleryVideoPlayer>(slot.Player);
+        InlineVideoBarPanel bar = Assert.IsType<InlineVideoBarPanel>(player.MinimalBar);
+        Assert.False(slot.IsSilentPreview);
+        Assert.True(player.Muted);
+        Assert.False(slot.Activator.IsEffectivelyVisible);
+        Assert.True(stage.VideoRow.IsVisualAncestorOf(player.TransportControl));
+        Assert.Null(window.InspectorSplitVideo.Player);
+
+        static Rect BoundsIn(Control child, Control parent) => new(child.TranslatePoint(default, parent)!.Value, child.Bounds.Size);
+        Rect transport = BoundsIn(bar, stageHost);
+        Assert.True(new Rect(stageHost.Bounds.Size).Inflate(1).Contains(transport));
+        Assert.True(BoundsIn(stage.Frame, stageHost).Bottom <= transport.Top + 1);
+        foreach (string name in new[] { "InspectorMediaPosition", "ReaderMediaSidebarOpen", "InspectorMediaStageClose" })
+        {
+            Control navigation = stageHost.GetVisualDescendants().OfType<Control>().Single(control => control.Name == name);
+            Assert.True(transport.Bottom <= BoundsIn(navigation, stageHost).Top + 1, name);
+        }
+        Assert.True(bar.Seek.IsEffectivelyVisible);
+        Assert.True(bar.Mute.IsEffectivelyVisible);
+        Assert.True(bar.Current.Time);
+
+        void Click(Control control, double fraction = 0.5)
+        {
+            Point point = control.TranslatePoint(new Point(control.Bounds.Width * fraction, control.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+        }
+
+        Click(bar.Play);
+        await UntilAsync(downloads, () => !player.IsPlaybackRequested, "pausing via the transport");
+        Assert.False(gallery.IsVisible);
+        Assert.True(stage.Focus());
+        Press(window, Key.Space);
+        await UntilAsync(downloads, () => player.IsPlaybackRequested, "resuming with Space on the stage");
+        Press(window, Key.Space);
+        await UntilAsync(downloads, () => !player.IsPlaybackRequested, "pausing with Space on the stage");
+        Assert.Same(selected, media.SelectedItem);
+        Assert.False(gallery.IsVisible);
+
+        Click(bar.Seek, 0.75);
+        await UntilAsync(downloads, () => player.PositionMs > 6_000 && !player.IsSeekInteracting, "the timeline jump");
+        Assert.False(gallery.IsVisible);
+
+        Click(stage.Frame);
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
+            "the gallery at the clicked stage video");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && slot.Player?.TransportControl.IsEffectivelyVisible == true,
+            "the video and transport returning after gallery close");
+        media.SelectedItem = media.Items.OfType<GalleryEntry>().First(entry => entry.Kind == SavedMediaKind.Image);
+        await UntilAsync(downloads, () => slot.Player == null && !stage.VideoRow.IsEffectivelyVisible, "the image replacing the video and its transport");
+        media.SelectedItem = selected;
+        await UntilAsync(downloads, () => slot.Player?.TransportControl.IsEffectivelyVisible == true, "the transport after reselecting the video");
+        downloads.SelectInspectorTab("InspectorPostTab");
+        await UntilAsync(downloads, () => slot.Player == null && !slot.Below.IsEffectivelyVisible, "release on leaving Media");
+    }, videoOnNewestPost: true, configure: config =>
+    {
+        config.ThreadPreviewPlacement = placement;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.InspectorStageBottomPercent = Config.InspectorStagePercentMinimum;
+        config.Animations = MotionPolicy.On;
+        config.VideoStartMuted = false;
+        config.ReaderSidebarVideoStartMuted = false;
+    });
+
     [Fact]
-    public Task MediaStageAutoplaysTheSavedVideoMutedWithoutTransport() => RunAsync(async (window, downloads, _) =>
+    public Task MediaStageImageContextFollowsTheStageWhileTheRasterSelectsAnotherTile() =>
+        CheckStageContextMenuAsync(video: false);
+
+    [Fact]
+    public Task MediaStageVideoAndTransportUseTheStagedMediaContextMenu() =>
+        CheckStageContextMenuAsync(video: true);
+
+    private static Task CheckStageContextMenuAsync(bool video) => RunAsync(async (window, downloads, _) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
-        await UntilAsync(downloads, () => media.ItemCount == 6, "the unselected media grid");
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the media grid");
+        var entries = media.Items.OfType<GalleryEntry>().ToArray();
+        GalleryEntry staged = entries.First(entry => entry.Kind == (video ? SavedMediaKind.Video : SavedMediaKind.Image));
+        GalleryEntry other = entries.First(entry => entry.Kind == SavedMediaKind.Image && !ReferenceEquals(entry, staged));
+        int otherIndex = Array.IndexOf(entries, other);
+
+        Point Center(Control control) => control.TranslatePoint(new Rect(control.Bounds.Size).Center, window)!.Value;
+        ContextMenu RightClick(Control hit, Control menuOwner)
+        {
+            Point point = Center(hit);
+            window.MouseDown(point, MouseButton.Right);
+            ContextMenu menu = Assert.IsType<ContextMenu>(menuOwner.ContextMenu);
+            Assert.True(menu.IsOpen);
+            window.MouseUp(point, MouseButton.Right);
+            downloads.Layout();
+            Assert.Same(menu, menuOwner.ContextMenu);
+            Assert.True(menu.IsOpen);
+            Assert.False(gallery.IsVisible);
+            return menu;
+        }
+
+        static (string Id, bool Enabled)[] Actions(ContextMenu menu) => menu.Items.OfType<MenuItem>()
+            .Select(item => (Assert.IsType<string>(item.Tag), item.IsEnabled)).ToArray();
+
+        media.ScrollIntoView(otherIndex);
+        await UntilAsync(downloads, () => media.ContainerFromIndex(otherIndex) is ListBoxItem, "the raster tile");
+        ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(otherIndex));
+        RightClick(tile, tile).Close();
+        Assert.Same(other, media.SelectedItem);
+        Assert.Null(media.PreviewSelection);
         Assert.Null(window.InspectorMediaStage);
-        media.SelectedItem = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Kind == SavedMediaKind.Video);
-        await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true
-            && window.InspectorMediaStageVideo?.Player is { Muted: true }, "muted inline video startup on selection");
-        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(window.InspectorMediaStageVideo);
-        Assert.True(slot.IsSilentPreview);
-        Assert.False(slot.Activator.IsEffectivelyVisible);
-        Assert.False(slot.Below.IsEffectivelyVisible);
-        Assert.False(slot.Player!.TransportControl.IsEffectivelyVisible);
-        await slot.ExecuteAsync(ReaderVideoAction.Mute);
-        Assert.True(slot.Player.Muted);
-        Assert.Null(window.InspectorSplitVideo.Player);
-        downloads.SelectInspectorTab("InspectorPostTab");
-        await UntilAsync(downloads, () => slot.Player == null, "release on leaving Media");
-    }, videoOnNewestPost: true, configure: config =>
+
+        media.SelectAndReveal(Array.IndexOf(entries, staged));
+        await UntilAsync(downloads, () => video
+            ? window.InspectorMediaStageVideo?.Player is
+                { CanSeekNow: true, MinimalBar: { IsEffectivelyVisible: true, Bounds.Width: > 0 } }
+            : window.InspectorMediaStage is { Shown: not null },
+            "the staged picture or playable video");
+        ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+        media.ScrollIntoView(otherIndex);
+        await UntilAsync(downloads, () => media.ContainerFromIndex(otherIndex) is ListBoxItem, "the other raster tile beside the stage");
+        tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(otherIndex));
+        ContextMenu tileMenu = RightClick(tile, tile);
+        var tileActions = Actions(tileMenu);
+        tileMenu.Close();
+        Assert.Same(other, media.SelectedItem);
+        Assert.Same(staged, media.PreviewSelection);
+
+        GalleryVideoPlayer? player = window.InspectorMediaStageVideo?.Player;
+        Control picture = video ? Assert.IsType<GalleryVideoPlayer>(player) : stage.Frame;
+        var stageMenu = RightClick(picture, stage);
+        Assert.Equal(tileActions, Actions(stageMenu));
+        stageMenu.Close();
+        if (video)
+        {
+            InlineVideoBarPanel bar = Assert.IsType<InlineVideoBarPanel>(player!.MinimalBar);
+            Assert.Equal(tileActions, Actions(RightClick(bar.Seek, stage)));
+            stage.ContextMenu!.Close();
+            Assert.Same(player, window.InspectorMediaStageVideo?.Player);
+        }
+
+        foreach (var (key, modifiers) in new[] { (Key.Apps, KeyModifiers.None), (Key.F10, KeyModifiers.Shift) })
+        {
+            Assert.True(stage.Focus());
+            Press(window, key, modifiers);
+            ContextMenu menu = Assert.IsType<ContextMenu>(stage.ContextMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Equal(PlacementMode.BottomEdgeAlignedLeft, menu.Placement);
+            Assert.Equal(tileActions, Actions(menu));
+            menu.Close();
+        }
+
+        Assert.True(stage.Focus());
+        string? copiedLink = null;
+        window.CopyTextForTests = value => { copiedLink = value; return Task.CompletedTask; };
+        KeyGesture copy = Assert.IsType<KeyGesture>(CommandBindings.Gesture("post.copy-link"));
+        Press(window, copy.Key, copy.KeyModifiers);
+        await UntilAsync(downloads, () => copiedLink != null, "the staged post link");
+        Assert.EndsWith($"#p{staged.Post!.PostId}", Assert.IsType<string>(copiedLink));
+
+        if (!video)
+        {
+            string? openedFile = null;
+            window.OpenFileForTests = path => { openedFile = path; return Task.CompletedTask; };
+            Point center = Center(stage.Frame);
+            window.MouseDown(center, MouseButton.Middle);
+            window.MouseUp(center, MouseButton.Middle);
+            await UntilAsync(downloads, () => openedFile != null, "the middle-clicked stage picture in its default program");
+            Assert.Equal(staged.Asset.Path, openedFile);
+            Assert.Same(other, media.SelectedItem);
+            Assert.False(gallery.IsVisible);
+
+            int index = media.PreviewIndex;
+            int direction = index + 1 < media.ItemCount ? 1 : -1;
+            window.MouseWheel(center, new Vector(0, -direction), RawInputModifiers.None);
+            Assert.Equal(index + direction, media.PreviewIndex);
+            window.MouseWheel(center, new Vector(0, direction), RawInputModifiers.None);
+            Assert.Equal(index, media.PreviewIndex);
+            Assert.False(gallery.IsVisible);
+            media.ScrollIntoView(otherIndex);
+            await UntilAsync(downloads, () => media.ContainerFromIndex(otherIndex) is ListBoxItem, "the other tile after wheel navigation");
+            tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(otherIndex));
+            RightClick(tile, tile).Close();
+        }
+
+        ContextMenu openMenu = RightClick(picture, stage);
+        MenuItem open = Assert.Single(openMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "gallery.open"));
+        Assert.True(open.Command!.CanExecute(null));
+        open.Command.Execute(null);
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == staged.EntryKey,
+            "the gallery at the staged medium despite the other selected tile");
+    }, videoOnNewestPost: video, configure: config =>
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
-        config.VideoStartMuted = false;
-        config.ReaderSidebarVideoStartMuted = false;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.Animations = MotionPolicy.On;
+    });
+
+    [Fact]
+    public Task MediaStageAnimatesASavedGifWithTheSidebarPicturePlayer() => RunAsync(async (window, downloads, _) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the media grid with a saved GIF");
+        media.SelectedItem = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Asset.OriginalFileName == "f.gif");
+        await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: { } poster, Picture.Source: Bitmap frame }
+            && !ReferenceEquals(poster, frame), "an animated GIF frame on the stage");
+        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(window.InspectorMediaStageVideo);
+        Assert.Null(slot.Player);
+        Assert.False(slot.Below.IsEffectivelyVisible);
+    }, gifOnNewestPost: true, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.Animations = MotionPolicy.On;
     });
 
     [Fact]
@@ -1814,7 +2024,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
-        bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false)
+        bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false,
+        bool gifOnNewestPost = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -1838,7 +2049,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             try
             {
                 // Every attachment matches its asset by id and URL (a legacy capture).
-                CapturedAttachment[] attachments = await MediaAsync(media, videoOnNewestPost, mixedPost, extraMedia);
+                CapturedAttachment[] attachments = await MediaAsync(media, videoOnNewestPost, mixedPost, extraMedia, gifOnNewestPost);
                 CapturedAttachment[] finalAttachments = attachments[5..];
                 DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
                 CapturedPost[] posts =
@@ -1904,7 +2115,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         return Task.CompletedTask;
     }
 
-    private static async Task<CapturedAttachment[]> MediaAsync(string directory, bool videoOnNewestPost, bool mixedPost, bool extraMedia)
+    private static async Task<CapturedAttachment[]> MediaAsync(string directory, bool videoOnNewestPost, bool mixedPost, bool extraMedia,
+        bool gifOnNewestPost)
     {
         Dictionary<string, object> entries = new();
         List<CapturedAttachment> attachments = new();
@@ -1915,8 +2127,20 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         for (int i = 0; i < names.Count; i++)
         {
             bool video = videoOnNewestPost && i == 5 || mixedPost && i == 4;
-            string name = video ? Path.ChangeExtension(names[i], ".webm") : names[i];
-            byte[] bytes = video ? await File.ReadAllBytesAsync(VideoFixturePath()) : BooruUiFixtures.Png(i + 1);
+            bool gif = gifOnNewestPost && i == 5;
+            string name = names[i];
+            byte[] bytes;
+            if (video)
+            {
+                name = Path.ChangeExtension(name, ".webm");
+                bytes = await File.ReadAllBytesAsync(MediaFixturePath("gallery-playback-vp8.webm"));
+            }
+            else if (gif)
+            {
+                name = Path.ChangeExtension(name, ".gif");
+                bytes = await File.ReadAllBytesAsync(MediaFixturePath("gif-playback/animated-loop.gif"));
+            }
+            else bytes = BooruUiFixtures.Png(i + 1);
             await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
             string url = "https://fixture.invalid/" + name;
             string identifier = (601 + i).ToString();
@@ -1933,8 +2157,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         return attachments.ToArray();
     }
 
-    private static string VideoFixturePath([System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFile)!, "../Fixtures/gallery-playback-vp8.webm"));
+    private static string MediaFixturePath(string fixture, [System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFile)!, "../Fixtures", fixture));
 
     private sealed class OfflineTransport : HttpMessageHandler
     {

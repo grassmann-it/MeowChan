@@ -1608,7 +1608,7 @@
     "detail.stageClose": "Zamknij scenę",
     "detail.stageResize": "Zmień rozmiar sceny i siatki",
     "detail.stageResizeHint": "Przeciągnij lub użyj klawiszy strzałek; dwuklik przywraca domyślne",
-    "detail.stageKeys": "Strzałki w lewo i w prawo zmieniają plik. Enter otwiera galerię, a Esc zamyka scenę.",
+    "detail.stageKeys": "Strzałki w lewo i w prawo zmieniają plik. Spacja wznawia lub wstrzymuje odtwarzanie filmu. Enter otwiera galerię, a Esc zamyka scenę.",
     "detail.previewSettings": "Ustawienia panelu szczegółów",
     "detail.split": "Czytanie + multimedia",
     "detail.splitMode": "Układ czytania",

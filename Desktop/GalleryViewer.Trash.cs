@@ -13,7 +13,7 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class GalleryViewer
 {
-    private static bool IsTrashable(GalleryEntry entry) => MediaRejectStore.KeyOf(entry) != null
+    internal static bool IsTrashable(GalleryEntry entry) => MediaRejectStore.KeyOf(entry) != null
         && !FolderSourceIdentity.IsFolderThread(entry.Key.Thread)
         && (entry.Attachment != null && entry.Post != null || BooruMediaIdentity.IsBooruThread(entry.Key.Thread)
             || Import.ManualImportIdentity.IsImportThread(entry.Key.Thread));
