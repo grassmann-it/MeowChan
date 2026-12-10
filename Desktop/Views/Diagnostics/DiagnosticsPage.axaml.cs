@@ -373,10 +373,11 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
 
         if (wide)
         {
+            bool showDetail = detail.IsVisible;
             double rightWidth = _rightSplit.Effective(RightSplitAvailableMax());
-            split.ColumnDefinitions[1].Width = new GridLength(rightWidth);
+            split.ColumnDefinitions[1].Width = showDetail ? new GridLength(rightWidth) : new GridLength(0);
             split.RowDefinitions[1].Height = GridLength.Auto;
-            split.ColumnSpacing = SplitGap;
+            split.ColumnSpacing = showDetail ? SplitGap : 0;
             split.RowSpacing = 0;
             detail.Height = double.NaN;
             Grid.SetColumn(detail, 1);
@@ -386,17 +387,18 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         }
         else
         {
+            bool showDetail = detail.IsVisible;
             double bottomHeight = _bottomSplit.Effective(BottomSplitAvailableMax());
             split.ColumnDefinitions[1].Width = new GridLength(0);
-            split.RowDefinitions[1].Height = detail.IsVisible ? new GridLength(bottomHeight) : GridLength.Auto;
+            split.RowDefinitions[1].Height = showDetail ? new GridLength(bottomHeight) : GridLength.Auto;
             split.ColumnSpacing = 0;
-            split.RowSpacing = SplitGap;
-            detail.Height = detail.IsVisible ? bottomHeight : double.NaN;
+            split.RowSpacing = showDetail ? SplitGap : 0;
+            detail.Height = showDetail ? bottomHeight : double.NaN;
             Grid.SetColumn(detail, 0);
             Grid.SetRow(detail, 1);
             SplitMemory.PlaceInGap(grip, column: 0, row: 1, Orientation.Horizontal, SplitGap);
             double availableSplit = DiagnosticSplitAvailableHeight();
-            listGrid.MaxHeight = detail.IsVisible && availableSplit > 0
+            listGrid.MaxHeight = showDetail && availableSplit > 0
                 ? Math.Max(ListMinimumHeight, availableSplit - bottomHeight - SplitGap)
                 : Math.Max(viewport, 480);
         }
@@ -406,12 +408,13 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
             listGrid.Focus();
         grip.IsVisible = showGrip;
     }
-    private void RefreshSelection()
+    private void RefreshSelection(DataGrid? focusFallback = null, Avalonia.Input.NavigationMethod? focusMethod = null)
     {
         DiagnosticEntry? selected = Selected;
         TextBlock hint = this.FindControl<TextBlock>("DiagnosticSelectionHint")!;
-        hint.Text = Texts.T(_diagnosticSelectionRemoved ? "diagnostics.selectionGone" : "diagnostics.choose");
-        hint.IsVisible = selected == null;
+        bool showSelectionGone = selected == null && _diagnosticSelectionRemoved;
+        hint.Text = showSelectionGone ? Texts.T("diagnostics.selectionGone") : string.Empty;
+        hint.IsVisible = showSelectionGone;
         TextBlock title = this.FindControl<TextBlock>("DiagnosticSelectionTitle")!;
         title.Text = selected?.Summary ?? string.Empty;
         title.IsVisible = selected != null;
@@ -419,10 +422,19 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         context.Text = selected == null ? string.Empty : selected.Category + " · " + selected.Resource
             + (selected.ResourceId == null ? string.Empty : " · " + selected.ResourceId.Source + " /" + selected.ResourceId.Board + "/ " + selected.ResourceId.Thread);
         context.IsVisible = selected != null;
-        this.FindControl<TextBox>("DiagnosticDetails")!.Text = selected?.Details ?? string.Empty;
-        this.FindControl<TextBox>("DiagnosticDetails")!.IsVisible = selected != null;
-        AutomationProperties.SetName(this.FindControl<TextBox>("DiagnosticDetails")!,
-            selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
+        TextBox details = this.FindControl<TextBox>("DiagnosticDetails")!;
+        details.Text = selected?.Details ?? string.Empty;
+        details.IsVisible = selected != null;
+        AutomationProperties.SetName(details, selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
+        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        bool detailHadFocus = selected == null && (detailPane.IsVisible && detailPane.IsKeyboardFocusWithin || grip.IsFocused);
+        detailPane.IsVisible = selected != null;
+        if (detailHadFocus)
+        {
+            Control target = focusFallback is { IsEffectivelyVisible: true } ? focusFallback : DiagnosticGrid;
+            target.Focus(focusMethod ?? MeowChan.Desktop.Controls.WorkspaceFocusInput.Current);
+        }
         Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
         copy.IsEnabled = !_ended && _copy != null && selected != null;
         ToolTip.SetShowOnDisabled(copy, true);
@@ -453,7 +465,19 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
             _ => CommandBindings.Tooltip("watch.check", retryReason, retryLabel, "diagnostics"),
             keyContext: "diagnostics");
         RefreshDiagnosticBatchControls();
+        SyncDiagnosticsSectionHosts();
         RenderDiagnosticActionFeedback();
+    }
+
+    private void SyncDiagnosticsSectionHosts()
+    {
+        this.FindControl<StackPanel>("DiagnosticStatusMessages")!.IsVisible =
+            this.FindControl<TextBlock>("DiagnosticFilterSummary")!.IsVisible
+            || this.FindControl<TextBlock>("DiagnosticSelectionHint")!.IsVisible;
+        this.FindControl<StackPanel>("DiagnosticLowerSections")!.IsVisible =
+            this.FindControl<Expander>("DiagnosticOverviewSection")!.IsVisible
+            || this.FindControl<Expander>("DiagnosticPlatformSection")!.IsVisible
+            || this.FindControl<Expander>("SessionFeedbackSection")!.IsVisible;
     }
     private int BeginDiagnosticAction()
     {

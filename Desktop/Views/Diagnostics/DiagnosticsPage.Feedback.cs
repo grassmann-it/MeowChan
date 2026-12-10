@@ -38,6 +38,7 @@ public partial class DiagnosticsPage
         bool focusLeaves = entries.Length == 0 && section.IsVisible && section.IsKeyboardFocusWithin;
         NavigationMethod method = WorkspaceFocusInput.Current;
         section.IsVisible = entries.Length > 0;
+        SyncDiagnosticsSectionHosts();
         if (focusLeaves)
         {
             Control diagnostics = this.FindControl<Control>("DiagnosticsGrid")!;

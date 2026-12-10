@@ -35,11 +35,31 @@ public partial class DiagnosticsPage
         if (DiagnosticFilterOwnsInput()) return true;
         if (escape)
         {
-            e.Handled = TryDismissDiagnosticFilters();
+            e.Handled = TryDismissDiagnosticFilters() || TryClearDiagnosticSelection();
             return e.Handled;
         }
         FocusSearch();
         e.Handled = true;
+        return true;
+    }
+
+    internal bool TryClearDiagnosticSelection()
+    {
+        if (_ended || !IsEffectivelyVisible || Selected == null) return false;
+        DataGrid platformGrid = this.FindControl<DataGrid>("PlatformGrid")!;
+        if (DiagnosticGrid.ContextMenu?.IsOpen == true || platformGrid.ContextMenu?.IsOpen == true) return false;
+        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
+        Control grip = this.FindControl<Control>("DiagnosticSplitGrip")!;
+        if (!detailPane.IsKeyboardFocusWithin && !grip.IsFocused
+            && !DiagnosticGrid.IsKeyboardFocusWithin && !platformGrid.IsKeyboardFocusWithin)
+            return false;
+        bool fromPlatform = CurrentDiagnosticLead == null && platformGrid.SelectedItem != null;
+        _diagnosticSelection = [];
+        _diagnosticLead = null;
+        _diagnosticSelectionRemoved = false;
+        ClearOtherSelection(DiagnosticGrid);
+        ClearOtherSelection(platformGrid);
+        RefreshSelection(fromPlatform ? platformGrid : DiagnosticGrid, NavigationMethod.Tab);
         return true;
     }
 
