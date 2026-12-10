@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using MeowChan.Transfer;
@@ -29,6 +30,12 @@ internal sealed record MediaConflictPage(int Total, IReadOnlyList<MediaConflictR
 
 internal sealed partial class DesktopSessionHost
 {
+    // Both dialogs use a placeholder whenever the current content rules disallow clear pixels.
+    internal bool AllowsClearMediaDialogPreview(ResourceId resource, CancellationToken token) =>
+        !BooruMediaIdentity.IsProviderNamespace(resource)
+        || ReadInspectorBooruTreatment(resource, published: null, LocalMediaContent.PreviewPrivacyEnabled, token)
+            == BooruPreviewTreatment.Show;
+
     internal async Task<MediaConflictPage> ListMediaConflictsAsync(int offset, int limit, CancellationToken token)
     {
         EnsureReady();

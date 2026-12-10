@@ -75,6 +75,8 @@ internal sealed class MediaConflictsDialog : Window
     private readonly Button _reclaim = new() { Name = "MediaConflictsReclaim" };
     private readonly Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? _previewReclaim;
     private readonly Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? _doReclaim;
+    private readonly LocalPreviewPolicy? _localPreview;
+    private readonly Func<ResourceId, CancellationToken, bool>? _allowsBooruPreview;
     private MeowChan.Archive.MediaReclaimSummary? _reclaimQuote;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly List<MediaConflictRow> _loaded = new();
@@ -101,9 +103,12 @@ internal sealed class MediaConflictsDialog : Window
         Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> decide,
         Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? previewReclaim = null,
         Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? reclaim = null,
-        int pageSize = DefaultPageSize)
+        int pageSize = DefaultPageSize, LocalPreviewPolicy? localPreview = null,
+        Func<ResourceId, CancellationToken, bool>? allowsBooruPreview = null)
     {
         _previewReclaim = previewReclaim; _doReclaim = reclaim;
+        _localPreview = localPreview;
+        _allowsBooruPreview = allowsBooruPreview;
         _list = list ?? throw new ArgumentNullException(nameof(list));
         _decide = decide ?? throw new ArgumentNullException(nameof(decide));
         _pageSize = Math.Clamp(pageSize, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
@@ -157,6 +162,7 @@ internal sealed class MediaConflictsDialog : Window
         {
             _closed = true;
             Texts.Changed -= OnLanguageChanged;
+            if (_localPreview != null) _localPreview.Scope.Changed -= RefreshPreviewPrivacy;
             StopPreview();
             _lifetime.Cancel();
             _lifetime.Dispose();
@@ -168,6 +174,7 @@ internal sealed class MediaConflictsDialog : Window
             _confirming = null; _confirmingPromote = null; _reclaimQuote = null; Render(); return true;
         }, isBusy: () => _busy);
         Texts.Changed += OnLanguageChanged;
+        if (_localPreview != null) _localPreview.Scope.Changed += RefreshPreviewPrivacy;
         Render();
     }
 
@@ -534,7 +541,7 @@ internal sealed class MediaConflictsDialog : Window
     {
         StopPreview();
         _previewRow = null;
-        await Task.WhenAll(_previewReads).WaitAsync(_lifetime.Token);
+        await Task.WhenAll(_previewReads).WaitAsync(TimeSpan.FromSeconds(15), _lifetime.Token);
         _previewReads.Clear();
     }
 
@@ -548,6 +555,19 @@ internal sealed class MediaConflictsDialog : Window
         pane.PlaceholderKey = null;
     }
 
+    internal void RefreshBooruPreviewPrivacy()
+    {
+        if (_previewRow is { } row && BooruMediaIdentity.IsProviderNamespace(row.Resource)) RefreshPreviewPrivacy();
+    }
+
+    private void RefreshPreviewPrivacy()
+    {
+        if (_closed || _previewRow is not { } row) return;
+        StopPreview();
+        _previewRow = null;
+        SetPreview(row);
+    }
+
     private void SetPreview(MediaConflictRow? row)
     {
         if (_busy || ReferenceEquals(_previewRow, row)) return;
@@ -555,11 +575,10 @@ internal sealed class MediaConflictsDialog : Window
         _previewRow = row;
         _view = MediaComparisonView.Fit;
         if (row == null) return;
-        _active.PlaceholderKey = _candidate.PlaceholderKey = row.ReadPreviews == null
-            ? "transfer.conflicts.compare.missing" : "media.compare.loading";
-        UpdatePreviewText(_active, row.ActiveBytes);
-        UpdatePreviewText(_candidate, row.CandidateBytes);
-        if (row.ReadPreviews == null) return;
+        bool hidden = _localPreview?.IsActive == true;
+        SetPreviewPlaceholders(row, hidden ? "booru.previewPrivacy.hidden" : row.ReadPreviews == null
+            ? "transfer.conflicts.compare.missing" : "media.compare.loading");
+        if (hidden || row.ReadPreviews == null) return;
         CancellationTokenSource request = new();
         _previewLoad = request;
         Task running = OpenActions.StartObserved(() => LoadPreviewAsync(row, request), "media.conflicts.preview");
@@ -567,9 +586,18 @@ internal sealed class MediaConflictsDialog : Window
         if (!running.IsCompleted) _previewReads.Add(running);
     }
 
+    private void SetPreviewPlaceholders(MediaConflictRow row, string key)
+    {
+        _active.PlaceholderKey = _candidate.PlaceholderKey = key;
+        UpdatePreviewText(_active, row.ActiveBytes);
+        UpdatePreviewText(_candidate, row.CandidateBytes);
+    }
+
     private async Task LoadPreviewAsync(MediaConflictRow row, CancellationTokenSource request)
     {
         CancellationToken token = request.Token;
+        bool booru = BooruMediaIdentity.IsProviderNamespace(row.Resource);
+        Task<bool> AllowsBooruPreviewAsync() => Task.Run(() => _allowsBooruPreview?.Invoke(row.Resource, token) == true, token);
         try
         {
             if (_previewStarted is { } started)
@@ -578,19 +606,31 @@ internal sealed class MediaConflictsDialog : Window
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, token);
             }
             _previewStarted = Stopwatch.GetTimestamp();
-            var (active, candidate) = await row.ReadPreviews!(token);
+            if (booru && !await AllowsBooruPreviewAsync())
+            {
+                token.ThrowIfCancellationRequested();
+                SetPreviewPlaceholders(row, "booru.previewPrivacy.hidden");
+                return;
+            }
             token.ThrowIfCancellationRequested();
-            await Task.WhenAll(LoadPaneAsync(_active, active, row.ActiveBytes, token),
-                LoadPaneAsync(_candidate, candidate, row.CandidateBytes, token));
+            var (active, candidate) = await row.ReadPreviews!(token);
+            if (booru && !await AllowsBooruPreviewAsync())
+            {
+                token.ThrowIfCancellationRequested();
+                SetPreviewPlaceholders(row, "booru.previewPrivacy.hidden");
+                return;
+            }
+            token.ThrowIfCancellationRequested();
+            Func<Task<bool>>? canPublish = booru ? AllowsBooruPreviewAsync : null;
+            await Task.WhenAll(LoadPaneAsync(_active, active, row.ActiveBytes, canPublish, token),
+                LoadPaneAsync(_candidate, candidate, row.CandidateBytes, canPublish, token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or InvalidOperationException or OperationCanceledException or Microsoft.Data.Sqlite.SqliteException)
         {
             if (token.IsCancellationRequested) return;
-            _active.PlaceholderKey = _candidate.PlaceholderKey = "transfer.conflicts.compare.unreadable";
-            UpdatePreviewText(_active, row.ActiveBytes);
-            UpdatePreviewText(_candidate, row.CandidateBytes);
+            SetPreviewPlaceholders(row, "transfer.conflicts.compare.unreadable");
         }
         finally
         {
@@ -599,7 +639,8 @@ internal sealed class MediaConflictsDialog : Window
         }
     }
 
-    private async Task LoadPaneAsync(PreviewPane pane, MediaConflictPreview? preview, long bytes, CancellationToken token)
+    private async Task LoadPaneAsync(PreviewPane pane, MediaConflictPreview? preview, long bytes,
+        Func<Task<bool>>? canPublish, CancellationToken token)
     {
         pane.OriginalSize = new Size(preview?.Width ?? 0, preview?.Height ?? 0);
         pane.SavedAt = preview?.SavedAt;
@@ -629,12 +670,18 @@ internal sealed class MediaConflictsDialog : Window
             token.ThrowIfCancellationRequested();
             if (bitmap != null)
             {
-                pane.ImageSize = preview?.Original?.Kind == SavedMediaKind.Video
-                    ? new Size(bitmap.PixelSize.Width, bitmap.PixelSize.Height) : pane.OriginalSize;
-                pane.Image.Source = bitmap;
-                bitmap = null;
-                reason = null;
-                SetView(_view);
+                bool allowed = canPublish == null || await canPublish();
+                token.ThrowIfCancellationRequested();
+                if (allowed)
+                {
+                    pane.ImageSize = preview?.Original?.Kind == SavedMediaKind.Video
+                        ? new Size(bitmap.PixelSize.Width, bitmap.PixelSize.Height) : pane.OriginalSize;
+                    pane.Image.Source = bitmap;
+                    bitmap = null;
+                    reason = null;
+                    SetView(_view);
+                }
+                else reason = "booru.previewPrivacy.hidden";
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }

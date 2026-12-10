@@ -120,6 +120,48 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void MediaConflictPreviewReadsOnlyWhenPrivacyAllowsClearPixels(bool booru) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using LocalPreviewScope privacy = new();
+        privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = !booru, LocalMediaPreviewPrivacyArchive = true });
+        int reads = 0;
+        bool allowBooru = false;
+        ResourceId resource = booru ? BooruMediaIdentity.Thread("100") : new("4chan", "g", "100");
+        MediaConflictRow row = new("conflict", resource, new string('a', 64), new string('b', 64), 100, 200, MediaConflictUserStatus.Open)
+        {
+            ReadPreviews = _ =>
+            {
+                reads++;
+                return Task.FromResult<(MediaConflictPreview?, MediaConflictPreview?)>((null, null));
+            }
+        };
+        MediaConflictsDialog dialog = new((_, _, _) => Task.FromResult(new MediaConflictPage(1, [row])),
+            (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied), localPreview: privacy.For(LocalPreviewArea.Archive),
+            allowsBooruPreview: (_, _) => Volatile.Read(ref allowBooru));
+        dialog.Show();
+        try
+        {
+            TextBlock active = Find<TextBlock>(dialog, "MediaConflictActivePlaceholder");
+            TextBlock candidate = Find<TextBlock>(dialog, "MediaConflictCandidatePlaceholder");
+            await BooruTestSupport.WaitAsync(() => active.Text == Texts.T("booru.previewPrivacy.hidden"), "conflict preview hidden");
+            Assert.Equal(active.Text, candidate.Text);
+            Assert.Equal(0, reads);
+
+            if (booru)
+            {
+                Volatile.Write(ref allowBooru, true);
+                dialog.RefreshBooruPreviewPrivacy();
+            }
+            else privacy.ToggleSession(LocalPreviewArea.Archive);
+            await BooruTestSupport.WaitAsync(() => reads == 1, "conflict preview allowed to read");
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void MediaConflictMutationWaitsForSupersededPreviewToFinish(bool reclaim) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

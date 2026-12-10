@@ -963,6 +963,73 @@ public sealed class LegacyTrashWindowTests
     });
 
     [Fact]
+    public void ProtectedTrashPreviewsNeverOpenThePayloadAndRecheckPrivacyLive() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            using var temp = new TempDirectory();
+            LegacyTrashEntry parked = ParkedEntryOnDisk(temp.Path, "protected.mp4", Guid.NewGuid().ToByteArray()) with
+            {
+                OwnerRevision = EntryWithOwner("protected.mp4", LegacyTrashPhase.Parked,
+                    BooruMediaIdentity.Thread("901"), booruPostId: "901").OwnerRevision
+            };
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+            catalog.UpsertPost(new BooruPostClaim("danbooru", "901", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UtcNow);
+            BooruContentProfileStore store = new(host.ProfileLeaseForTests);
+            void SaveTreatment(BooruPreviewTreatment treatment)
+            {
+                BooruContentProfileSnapshot snapshot;
+                using (ProfileAdmissionToken writer = host.ProfileLeaseForTests.Admission.EnterOrdinaryWriter())
+                    snapshot = store.SaveAdmitted(new(BooruPostClaimRating.Explicit, string.Empty, []) { SensitivePreviewTreatment = treatment },
+                        store.Load().Revision, writer);
+                host.LocalMediaContent.Publish(snapshot);
+            }
+
+            SaveTreatment(BooruPreviewTreatment.Hide);
+            int decodes = 0;
+            byte[] poster = EncodeTestPng(32, 24, SKColors.MediumSeaGreen);
+            var actions = ReadOnly(() => [parked]) with
+            {
+                AllowsPreview = host.AllowsLegacyTrashPreview,
+                LocalPreview = shell.LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media)
+            };
+            using var dialog = new LegacyTrashWindow(actions)
+            {
+                VideoPosterDecoderForTests = (_, _, _) =>
+                {
+                    Interlocked.Increment(ref decodes);
+                    return Task.FromResult<byte[]?>(poster);
+                }
+            };
+            dialog.Show();
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Hidden,
+                    "automatically selected private trash entry remains hidden");
+                Assert.Null(Find<Image>(dialog, "LegacyTrashPreviewImage").Source);
+                Assert.Equal(0, Volatile.Read(ref decodes));
+
+                SaveTreatment(BooruPreviewTreatment.Blur);
+                Assert.False(host.AllowsLegacyTrashPreview(parked, CancellationToken.None));
+                SaveTreatment(BooruPreviewTreatment.Show);
+                host.LocalMediaContent.SetPreviewPrivacy(true);
+                Assert.False(host.AllowsLegacyTrashPreview(parked, CancellationToken.None));
+                host.LocalMediaContent.SetPreviewPrivacy(false);
+                dialog.RefreshBooruPreviewPrivacy();
+                await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.VideoPoster,
+                    "unprotected trash entry shows its decoded poster");
+                Assert.NotNull(Find<Image>(dialog, "LegacyTrashPreviewImage").Source);
+                Assert.Equal(1, Volatile.Read(ref decodes));
+
+                shell.LocalMediaPreviewPrivacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true, LocalMediaPreviewPrivacyMedia = true });
+                Assert.Equal(LegacyTrashWindow.PreviewStatus.Hidden, dialog.CurrentPreviewStatusForTests);
+                Assert.Null(Find<Image>(dialog, "LegacyTrashPreviewImage").Source);
+                Assert.Equal(1, Volatile.Read(ref decodes));
+            }
+            finally { dialog.Close(); }
+        });
+
+    [Fact]
     public void MissingParkedFileShowsPlaceholderEvenWhenThumbnailCacheIsWarm() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

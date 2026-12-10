@@ -46,6 +46,7 @@ internal sealed partial class LegacyTrashWindow
         Loading,
         Image,
         VideoPoster,
+        Hidden,
         Missing,
         Unavailable,
         VideoUnavailable
@@ -242,6 +243,11 @@ internal sealed partial class LegacyTrashWindow
         _previewKind = SavedMediaTypes.Classify(_previewFileName);
         _previewDuration = null;
         AutomationProperties.SetName(_previewHost, Texts.T("legacyTrash.preview", _previewFileName));
+        if (_actions.LocalPreview?.IsActive == true)
+        {
+            ShowHiddenPreview();
+            return;
+        }
         ShowPreviewPlaceholder(PreviewStatus.Loading, PlaceholderIconFor(_previewKind), Texts.T("legacyTrash.previewLoading"));
 
         long now = _previewClock.ElapsedMilliseconds;
@@ -255,6 +261,20 @@ internal sealed partial class LegacyTrashWindow
         timer.Stop();
         timer.Interval = TimeSpan.FromMilliseconds(_previewThrottle.Remaining(now));
         timer.Start();
+    }
+
+    private void RefreshPreviewPrivacy()
+    {
+        if (_closed) return;
+        ClearPreview();
+        ResumePreviewIfNeeded();
+    }
+
+    internal void RefreshBooruPreviewPrivacy()
+    {
+        if (Selected is { } entry && LegacyTrashSelection.TryReadOwner(entry, out LegacyTrashOwner? owner)
+            && owner != null && (owner.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(owner.Entry.Thread)))
+            RefreshPreviewPrivacy();
     }
 
     private DispatcherTimer CreatePreviewFollowTimer()
@@ -298,8 +318,24 @@ internal sealed partial class LegacyTrashWindow
         PreviewResult result = default;
         try
         {
-            result = await Task.Run(() =>
-                LoadPreviewCoreAsync(entry, posterCacheDirectory, customVideoDecoder, cts.Token), cts.Token);
+            result = await Task.Run(async () =>
+            {
+                bool Allowed() => _actions.AllowsPreview?.Invoke(entry, cts.Token) != false;
+                if (!Allowed()) return new PreviewResult(PreviewStatus.Hidden);
+                PreviewResult loaded = await LoadPreviewCoreAsync(entry, posterCacheDirectory, customVideoDecoder, cts.Token)
+                    .ConfigureAwait(false);
+                if (loaded.Bitmap is not { } bitmap) return loaded;
+                bool publish = false;
+                try
+                {
+                    publish = !cts.IsCancellationRequested && Allowed();
+                    return publish ? loaded : new PreviewResult(PreviewStatus.Hidden);
+                }
+                finally
+                {
+                    if (!publish) MediaTileThumbnails.Release(bitmap);
+                }
+            }, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -345,6 +381,9 @@ internal sealed partial class LegacyTrashWindow
         ReleasePreviewBitmap();
         switch (result.Status)
         {
+            case PreviewStatus.Hidden:
+                ShowHiddenPreview();
+                break;
             case PreviewStatus.Missing:
                 ShowPreviewPlaceholder(PreviewStatus.Missing, "x-circle", Texts.T("legacyTrash.previewMissing"));
                 break;
@@ -356,6 +395,9 @@ internal sealed partial class LegacyTrashWindow
                 break;
         }
     }
+
+    private void ShowHiddenPreview() =>
+        ShowPreviewPlaceholder(PreviewStatus.Hidden, PlaceholderIconFor(_previewKind), Texts.T("booru.previewPrivacy.hidden"));
 
     private void ShowPreviewPlaceholder(PreviewStatus status, string iconKey, string text)
     {
@@ -423,7 +465,7 @@ internal sealed partial class LegacyTrashWindow
         CancelInFlightPreview();
         if (_previewStatus == PreviewStatus.Loading) _previewKey = null;
         // A superseded request can still own a payload handle while its decoder unwinds.
-        await Task.WhenAll(_previewReads).WaitAsync(token);
+        await Task.WhenAll(_previewReads).WaitAsync(TimeSpan.FromSeconds(15), token);
         _previewReads.Clear();
     }
 

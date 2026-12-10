@@ -72,6 +72,13 @@ public partial class MainWindow
         _mediaPage?.SetBooruPreviewPolicy(policy);
         SetBooruFilmstripPreviewPolicy(policy);
         RefreshSimilarPhotosPreviewPresentation();
+        RefreshBooruDialogPreviews();
+    }
+
+    private void RefreshBooruDialogPreviews()
+    {
+        _legacyTrashDialog?.RefreshBooruPreviewPrivacy();
+        _archivePage?.RefreshBooruConflictPreview();
     }
 
     private void SetBooruFilmstripPreviewPolicy(LocalBooruPreviewPolicy policy)

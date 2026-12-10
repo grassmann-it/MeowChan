@@ -107,6 +107,7 @@ public partial class MainWindow
             Interlocked.Exchange(ref _inspectorObservationRefreshPending, 0);
             if (_isClosing) return;
             _archivePage?.RevokeReaderHoverContent();
+            RefreshBooruDialogPreviews();
             if (DownloadsWatcherTabShowing)
             {
                 RenderDownloadsWatcherInspector();

@@ -69,7 +69,7 @@ internal sealed record SimilarPhotoPresentationPolicy(Func<MediaLibraryEntry, Bo
     Func<bool>? IsCurrent = null)
 {
     internal static bool IsBooru(MediaLibraryEntry entry) =>
-        entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+        entry.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(entry.Thread);
 }
 
 /// <summary>Pure display helpers for perceptual-hash distance, similarity percentage, index coverage and locations.</summary>
@@ -901,7 +901,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     {
         var policy = _services.CreatePresentationPolicy?.Invoke();
         return !token.IsCancellationRequested && ReadTreatment(entry, policy) == BooruPreviewTreatment.Blur
-            && policy?.IsCurrent?.Invoke() != false;
+            && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy?.IsCurrent?.Invoke() != false);
     }, token);
 
     private void OnContentChanged()
@@ -1223,6 +1223,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _actionStatusSource = source;
         ApplyActionStatus();
     }
+
+    internal void ShowComparisonPreviewHidden() => ShowActionStatus(static () => Texts.T("booru.previewPrivacy.hidden"));
 
     private void ApplyActionStatus()
     {
@@ -1636,11 +1638,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             }
             ClearBitmap();
             _bitmap = bitmap;
+            _preview.SetTreatment(treatment, resetReveal: false);
             _image.Source = bitmap;
             _placeholderKey = null;
             _placeholder.Text = string.Empty;
             _placeholder.IsVisible = false;
-            _preview.SetTreatment(treatment, resetReveal: false);
         }
 
         internal void ShowPreviewUnavailable()

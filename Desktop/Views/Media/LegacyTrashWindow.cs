@@ -34,7 +34,8 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         bool CanPurge,
         Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashConflictObservation>> InspectConflict,
         Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)>>? FilterVisible = null,
-        MigrationActions? Migration = null, Func<MediaTrashPolicy>? ReadPolicy = null, string? PosterCacheDirectory = null);
+        MigrationActions? Migration = null, Func<MediaTrashPolicy>? ReadPolicy = null, string? PosterCacheDirectory = null,
+        LocalPreviewPolicy? LocalPreview = null, Func<LegacyTrashEntry, CancellationToken, bool>? AllowsPreview = null);
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
@@ -142,6 +143,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         };
         Closing += (_, e) => { if (_busy && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true; };
         Closed += (_, _) => EndLifetime();
+        if (_actions.LocalPreview is { } preview) preview.Scope.Changed += RefreshPreviewPrivacy;
         RenderSelection();
         SetMessage(_status, null);
         SetMessage(_error, null);
@@ -580,7 +582,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             await execute(token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) when (IsOperationError(error)) { ReportError(error); }
+        catch (Exception error) when (error is TimeoutException || IsOperationError(error)) { ReportError(error); }
         finally
         {
             bool refreshPending = _boundaryRefreshPending;
@@ -668,6 +670,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        if (_actions.LocalPreview is { } preview) preview.Scope.Changed -= RefreshPreviewPrivacy;
         DisposePreview();
         _lifetime.Cancel();
     }
