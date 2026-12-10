@@ -187,7 +187,7 @@ public partial class MainWindow
 
         DesktopSessionProjection complete = _applyingSessionProjection!;
         _appliedSessionProjection = complete;
-        _liveDownloadsDisplayed = complete.View.State == DesktopSessionState.Ready && !complete.IsStale;
+        _liveDownloadsDisplayed |= complete.View.State == DesktopSessionState.Ready && !complete.IsStale;
         _appliedRowLanguages = _applyingRowLanguages;
         _applyingSessionProjection = null;
         _threadReconciliation = null; _boardReconciliation = null;
@@ -208,7 +208,8 @@ public partial class MainWindow
         RefreshDiagnosticPage(complete.View); RefreshSourcesPage(complete.View);
         // Keep only the newest pending frame. Yield at a completed frame before beginning it, so inputs can
         // consume complete rows even when progress continues faster than a large reconciliation can finish.
-        if (_pendingSessionProjection != null || DownloadSearchNeedsReconciliation || !ReferenceEquals(_appliedRowLanguages, Texts.Languages))
+        if (_pendingSessionProjection != null || _appliedSessionProjection == null
+            || DownloadSearchNeedsReconciliation || !ReferenceEquals(_appliedRowLanguages, Texts.Languages))
         {
             _pendingSessionProjection = null;
             _sessionRefresh.RequestImmediate();
