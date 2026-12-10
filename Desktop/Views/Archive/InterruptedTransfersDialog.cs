@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -25,8 +23,8 @@ internal sealed class InterruptedTransfersDialog : Window
     private readonly TextBlock _explanation = new() { Name = "InterruptedTransfersExplanation", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Border _confirmPanel = new() { Name = "InterruptedTransfersConfirmPanel", Classes = { "workspace-section" }, IsVisible = false };
     private readonly TextBlock _confirmText = new() { Name = "InterruptedTransfersConfirmText", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly Button _cancelConfirm = new() { Name = "InterruptedTransfersCancelConfirm" };
-    private readonly Button _confirmDiscard = new() { Name = "InterruptedTransfersConfirmDiscard", Classes = { "danger" } };
+    private readonly Button _cancelConfirm = new() { Name = "InterruptedTransfersCancelConfirm", Classes = { "stretch-action" } };
+    private readonly Button _confirmDiscard = new() { Name = "InterruptedTransfersConfirmDiscard", Classes = { "danger", "stretch-action" } };
     private readonly StackPanel _rows = new() { Name = "InterruptedTransfersRows", Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _discard = new() { Name = "InterruptedTransfersDiscard" };
     private readonly Button _keep = new() { Name = "InterruptedTransfersKeep" };
@@ -52,13 +50,8 @@ internal sealed class InterruptedTransfersDialog : Window
         _keep.Click += (_, _) => Close();
         // Separate confirmation section in the body, away from the footer's Discard button: a double-click
         // or double-Enter at Discard never confirms, and focus lands on Cancel first.
-        WrapPanel confirmActions = new() { Classes = { "workspace-toolbar" } };
-        confirmActions.Children.Add(_cancelConfirm);
-        confirmActions.Children.Add(_confirmDiscard);
-        StackPanel confirmContent = new() { Spacing = 8 };
-        confirmContent.Children.Add(_confirmText);
-        confirmContent.Children.Add(confirmActions);
-        _confirmPanel.Child = confirmContent;
+        EqualWidthWrapPanel confirmActions = new() { MinColumns = 2, Children = { _cancelConfirm, _confirmDiscard } };
+        _confirmPanel.Child = new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _confirmText, confirmActions } };
         StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Children = { _confirmPanel, _rows } };
         DialogWindow.Frame(this, DialogFrame.Build(_explanation, DialogFrame.Body(body),
             DialogFooter.Build(_keep, new Control[] { _discard })), modal: true);
@@ -73,6 +66,7 @@ internal sealed class InterruptedTransfersDialog : Window
         });
         Texts.Changed += OnLanguageChanged;
         Render();
+        RenderStep();
     }
 
     /// <summary>True only after confirming via the separate confirmation button; false for Keep, Escape or closing.</summary>
@@ -87,10 +81,7 @@ internal sealed class InterruptedTransfersDialog : Window
     {
         if (_confirming) return;
         _confirming = true;
-        Render();
-        if (_confirmPanel.FindAncestorOfType<ScrollViewer>() is { } scroll)
-            scroll.Offset = new Vector(scroll.Offset.X, 0);
-        _confirmPanel.BringIntoView();
+        RenderStep();
         _cancelConfirm.Focus();
     }
 
@@ -98,7 +89,7 @@ internal sealed class InterruptedTransfersDialog : Window
     {
         if (!_confirming) return;
         _confirming = false;
-        Render();
+        RenderStep();
         _keep.Focus();
     }
 
@@ -113,17 +104,11 @@ internal sealed class InterruptedTransfersDialog : Window
     {
         Title = Texts.T("transfer.interrupted.title");
         _explanation.Text = Texts.T("transfer.interrupted.explanation");
-        string confirmation = Texts.T("transfer.interrupted.confirmWithSize",
-            _operations.Count, SizeText.Format(_operations.Sum(operation => operation.CandidateBytes)));
-        _discard.IsEnabled = !_confirming;
-        _confirmPanel.IsVisible = _confirming;
-        _confirmText.Text = _confirming ? confirmation : string.Empty;
-        _cancelConfirm.IsEnabled = _confirming;
-        _confirmDiscard.IsEnabled = _confirming;
+        RenderQuestion();
         _discard.Content = Texts.T("transfer.interrupted.discard");
         _keep.Content = Texts.T("transfer.interrupted.keep");
         _cancelConfirm.Content = Texts.T("action.cancel");
-        _confirmDiscard.Content = confirmation;
+        _confirmDiscard.Content = Texts.T("transfer.interrupted.confirmDiscard");
         // Accessible names follow the visible button words; the polite confirmation text keeps its own text.
         AutomationProperties.SetName(_discard, (string)_discard.Content);
         AutomationProperties.SetName(_keep, (string)_keep.Content);
@@ -146,4 +131,18 @@ internal sealed class InterruptedTransfersDialog : Window
             _rows.Children.Add(DialogSections.Section(null, row));
         }
     }
+
+    private void RenderStep()
+    {
+        _discard.IsEnabled = _discard.IsVisible = !_confirming;
+        _rows.IsVisible = !_confirming;
+        _confirmPanel.IsVisible = _confirming;
+        _cancelConfirm.IsEnabled = _confirmDiscard.IsEnabled = _confirming;
+        RenderQuestion();
+    }
+
+    private void RenderQuestion() => _confirmText.Text = _confirming
+        ? Texts.T("transfer.interrupted.confirmWithSize",
+            _operations.Count, SizeText.Format(_operations.Sum(operation => operation.CandidateBytes)))
+        : string.Empty;
 }

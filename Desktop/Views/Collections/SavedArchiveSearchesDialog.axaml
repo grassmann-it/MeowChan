@@ -1,4 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
         x:Class="MeowChan.SavedArchiveSearchesDialog">
     <!-- R15 modal pass + B6: DialogFrame with subtitle header, local error strip, fillBody master-detail (list actions above
          list + growing details) and a lean footer (list: Reload/Recover leading, Close and Apply right-most; editor: Cancel and
@@ -14,12 +15,12 @@
             <Border Classes="workspace-dialog-body">
                 <Grid x:Name="SavedSearchBody">
                     <Grid x:Name="SavedSearchWorkspace" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
-                        <WrapPanel x:Name="SavedSearchListActions" Classes="workspace-tool-group">
-                            <Button x:Name="SavedSearchCreate" />
-                            <Button x:Name="SavedSearchRename" />
-                            <Button x:Name="SavedSearchReplace" />
-                            <Button x:Name="SavedSearchDelete" Classes="danger" />
-                        </WrapPanel>
+                        <controls:EqualWidthWrapPanel x:Name="SavedSearchListActions" MinColumns="2" BalanceRows="True">
+                            <Button x:Name="SavedSearchCreate" Classes="stretch-action" />
+                            <Button x:Name="SavedSearchRename" Classes="stretch-action" />
+                            <Button x:Name="SavedSearchReplace" Classes="stretch-action" />
+                            <Button x:Name="SavedSearchDelete" Classes="danger stretch-action wrap-action-text" />
+                        </controls:EqualWidthWrapPanel>
                         <Grid x:Name="SavedSearchSplit" Grid.Row="1" ColumnDefinitions="1.1*,*" ColumnSpacing="{StaticResource Workspace.Space.16}" RowSpacing="{StaticResource Workspace.Space.12}">
                             <ListBox x:Name="SavedSearchList" Focusable="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                             <Border x:Name="SavedSearchSelectionCard" Grid.Column="1" Classes="dialog-section-card">

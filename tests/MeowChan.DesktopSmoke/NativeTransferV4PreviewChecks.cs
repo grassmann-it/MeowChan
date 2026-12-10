@@ -441,13 +441,15 @@ internal static class NativeTransferV4PreviewChecks
         await SettleAsync(confirmDialog);
         Button discard = confirmDialog.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "InterruptedTransfersDiscard");
         Button confirmDiscard = confirmDialog.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "InterruptedTransfersConfirmDiscard");
+        TextBlock question = confirmDialog.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "InterruptedTransfersConfirmText");
         string expectedConfirm = Texts.T("transfer.interrupted.confirmWithSize", 1, SizeText.Format(2048));
         Require(Equals(discard.Content, Texts.T("transfer.interrupted.discard")), "The interrupted-transfer action is not labeled.");
         Require(!confirmDiscard.IsEffectivelyVisible, "The separate discard confirmation was visible before Discard was clicked.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => confirmDiscard.IsEffectivelyVisible && Equals(confirmDiscard.Content, expectedConfirm));
-        Require(!discard.IsEnabled && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
-            "The original discard button was not disabled while confirming.");
+        await WaitUntilAsync(() => confirmDiscard.IsEffectivelyVisible && question.Text == expectedConfirm
+            && Equals(confirmDiscard.Content, Texts.T("transfer.interrupted.confirmDiscard")));
+        Require(!discard.IsEnabled && !discard.IsEffectivelyVisible && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
+            "The original discard button stayed available while confirming.");
         Require(!confirmDialog.Decision.IsCompleted, "The first press already decided.");
         // A second click at the original Discard button must not confirm.
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -456,10 +458,12 @@ internal static class NativeTransferV4PreviewChecks
             "A second click on Discard already decided.");
         confirmDialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(confirmDialog);
-        Require(confirmDialog.IsVisible && !confirmDialog.Decision.IsCompleted && discard.IsEnabled && !confirmDiscard.IsEffectivelyVisible,
+        Require(confirmDialog.IsVisible && !confirmDialog.Decision.IsCompleted && discard.IsEnabled
+            && discard.IsEffectivelyVisible && !confirmDiscard.IsEffectivelyVisible,
             "Escape did not only cancel the discard confirmation.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => confirmDiscard.IsEffectivelyVisible && Equals(confirmDiscard.Content, expectedConfirm));
+        await WaitUntilAsync(() => confirmDiscard.IsEffectivelyVisible && question.Text == expectedConfirm
+            && Equals(confirmDiscard.Content, Texts.T("transfer.interrupted.confirmDiscard")));
         confirmDiscard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(await confirmDialog.Decision.WaitAsync(TimeSpan.FromSeconds(5)), "The confirmed discard did not answer true.");
         foreach (string way in new[] { "keep", "escape" })

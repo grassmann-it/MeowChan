@@ -68,8 +68,10 @@ public partial class SavedArchiveSearchesDialog : Window
         errorHost.Child = null;
         DialogFrame.AttachErrorStrip(errorHost, DialogFrame.ErrorStrip(_error, out _errorDetails, maxHeight: ErrorSummaryMaxHeight));
         // I1b: the secondary tools carry a catalog icon before their text (Delete, Close and the name editor stay text).
-        MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchRename"), "edit-2"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReplace"), "search"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReload"), "refresh-cw");
-        IconButtons.WithText(Button("SavedSearchCreate"), CommandCatalog.Get("archive.saved-searches.save-current").Icon);
+        IconButtons.WithText(Button("SavedSearchRename"), "edit-2", wrapLabel: true);
+        IconButtons.WithText(Button("SavedSearchReplace"), "search", wrapLabel: true);
+        IconButtons.WithText(Button("SavedSearchReload"), "refresh-cw");
+        IconButtons.WithText(Button("SavedSearchCreate"), CommandCatalog.Get("archive.saved-searches.save-current").Icon, wrapLabel: true);
         IconButtons.WithText(Button("SavedSearchApply"), CommandCatalog.Get("archive.saved-searches.apply").Icon);
         IconButtons.WithText(Button("SavedSearchRecover"), "rotate-ccw");
         // R15 modal pass + B6: L-step modal dialog; list management sits above the list, and the footer swaps between

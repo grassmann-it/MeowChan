@@ -170,7 +170,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly TextBlock _inputIssue = new() { Name = InputIssueName, Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Border _statusHost = new() { Name = StatusName };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _retry = new() { Name = RetryName, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Button _retry = new() { Name = RetryName, Classes = { "stretch-action" } };
     private readonly Border _noticeHost = new();
     internal const string NoticeBandName = "BooruNoticeBand";
     internal const string PausedNoticeName = "BooruPausedNotice";
@@ -1141,6 +1141,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ApplyTone(_statusHost, tone);
         bool restoredSearch = view.Status == BooruSearchStatus.Idle && view.NeedsLoad;
         _retry.Content = Texts.T(restoredSearch ? "booru.ui.search" : view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
+        AutomationProperties.SetName(_retry, (string)_retry.Content);
         string retryIcon = restoredSearch ? "search" : CardMenuIcons.Retry;
         if (IconButtons.KeyOf(_retry) != retryIcon) CommandBindings.ShowIconBeforeText(_retry, retryIcon);
         // Searching again before the restart fails the same way, so the repair route replaces retry.

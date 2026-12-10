@@ -8,6 +8,7 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
@@ -358,12 +359,22 @@ internal static class DownloadsFeedbackChecks
                 Add("not a url", MeowChan.AdmissionStatus.Invalid);
                 Add("https://example.invalid/x", MeowChan.AdmissionStatus.Unsupported);
                 refresh.Invoke(window, null);
-                TextBox report = Report(await OpenReportAsync(window));
+                ScrollViewer scroll = await OpenReportAsync(window);
+                TextBox report = Report(scroll);
                 CheckBox problemsOnly = tools.Children.OfType<CheckBox>().Single();
-                Button putBack = tools.Children.OfType<Button>().Single(button => button is not Avalonia.Controls.Primitives.ToggleButton);
-                Require(tools.IsVisible && problemsOnly.IsVisible, "The problem tools are hidden although URLs were rejected.");
+                EqualWidthWrapPanel actions = tools.Children.OfType<EqualWidthWrapPanel>().Single();
+                Button putBack = actions.Children.OfType<Button>().Single(button => button.Name == "AdmissionPutBack");
+                Button copy = actions.Children.OfType<Button>().Single(button => button.Name == "AdmissionCopyReport");
+                Require(putBack.IsEffectivelyVisible && problemsOnly.IsEffectivelyVisible, "The problem tools are hidden although URLs were rejected.");
                 Require(Equals(problemsOnly.Content, Texts.T("admission.problemsOnly", 2)) && Equals(AutomationProperties.GetName(putBack), Texts.T("admission.putBack")),
                     "The problem tools do not show their " + current + " labels.");
+                Require(AutomationProperties.GetName(copy) == Texts.T("admission.details.copy"), "Copy needs its localized accessible name.");
+                await CheckAdmissionActionLayoutAsync(scroll, actions, putBack, copy);
+                Require(copy.Focus(NavigationMethod.Tab), "Copy report is missing from keyboard navigation.");
+                Press(copy, Key.Escape);
+                Require(!window.AdmissionFlyoutForTests.IsOpen && Status(window).IsKeyboardFocusWithin,
+                    "Escape on a report action did not return focus to the report opener.");
+                await OpenReportAsync(window);
                 Require(AutomationProperties.GetName(Status(window)) == PlatformKeyNames.AdmissionDetailsOpen(CountPhrases.AdmissionSummary(6, 0, 2)), "The result counters changed.");
                 Require(report.Text!.Split('\n').Length == 8, "The unfiltered report does not list all eight results.");
                 problemsOnly.IsChecked = true;
@@ -371,12 +382,14 @@ internal static class DownloadsFeedbackChecks
                     "The filter does not reduce the visible report to the two rejected URLs.");
                 SmokeActionClick.Execute(putBack);
                 Require(field.Text == "not a url" + Environment.NewLine + "https://example.invalid/x", "The rejected URLs were not put back into the Add field.");
-                // Nothing rejected: the tools disappear again.
+                // Nothing rejected: Copy still occupies the row and both rejection tools disappear.
                 results.Clear();
                 for (int index = 1; index <= 3; index++) Add("https://boards.4chan.org/g/thread/" + index, MeowChan.AdmissionStatus.Added);
                 refresh.Invoke(window, null);
                 await OpenReportAsync(window);
-                Require(!tools.IsVisible, "The problem tools stay visible without a rejected URL.");
+                await Program.WaitUntilAsync(() => actions.Columns == 1 && Math.Abs(copy.Bounds.Width - actions.Bounds.Width) <= 1);
+                Require(!putBack.IsEffectivelyVisible && !problemsOnly.IsEffectivelyVisible && copy.IsEffectivelyVisible,
+                    "Only Copy should be visible without a rejected URL.");
                 window.AdmissionFlyoutForTests.Hide();
             }
             await Task.CompletedTask;
@@ -389,6 +402,28 @@ internal static class DownloadsFeedbackChecks
             refresh.Invoke(window, null);
             Texts.SetLanguage(language);
         }
+    }
+
+    private static async Task CheckAdmissionActionLayoutAsync(ScrollViewer scroll, EqualWidthWrapPanel actions, Button putBack, Button copy)
+    {
+        await Program.WaitUntilAsync(() => actions.Columns == 2 && copy.Bounds.Width > 0);
+        Require(Math.Abs(putBack.Bounds.Width - copy.Bounds.Width) <= 1
+            && putBack.Bounds.Top == copy.Bounds.Top && putBack.Bounds.Height == copy.Bounds.Height
+            && putBack.Bounds.Left <= 1 && Math.Abs(copy.Bounds.Right - actions.Bounds.Width) <= 1,
+            "The two report actions must split the full row equally.");
+        double width = scroll.Width;
+        try
+        {
+            scroll.Width = 128;
+            await Program.WaitUntilAsync(() => actions.Columns == 1 && copy.Bounds.Top > putBack.Bounds.Bottom);
+            Require(putBack.Bounds.Left <= 1 && copy.Bounds.Left <= 1
+                && Math.Abs(putBack.Bounds.Width - actions.Bounds.Width) <= 1
+                && Math.Abs(copy.Bounds.Width - actions.Bounds.Width) <= 1
+                && putBack.Bounds.Height == copy.Bounds.Height,
+                "Both report actions must fill the row when stacked.");
+        }
+        finally { scroll.Width = width; }
+        await Program.WaitUntilAsync(() => actions.Columns == 2 && Math.Abs(copy.Bounds.Right - actions.Bounds.Width) <= 1);
     }
 
     /// <summary>

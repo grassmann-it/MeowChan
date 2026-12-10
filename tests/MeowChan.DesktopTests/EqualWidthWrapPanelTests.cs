@@ -77,4 +77,28 @@ public sealed class EqualWidthWrapPanelTests
         Assert.Equal(1, panel.Columns);
         Assert.All(panel.Children, child => Assert.True(child.Bounds.Right <= 100));
     }
+
+    [Fact]
+    public void BalancedRowsKeepTwoCompleteRowsAtIntermediateWidthsAndEqualHeightsAtEveryWidth()
+    {
+        EqualWidthWrapPanel panel = new() { MinColumns = 2, BalanceRows = true };
+        panel.Children.Add(new Border { Child = new Border { Width = 160, Height = 48 } });
+        for (int index = 0; index < 3; index++)
+            panel.Children.Add(new Border { Child = new Border { Width = 96, Height = 32 } });
+
+        foreach ((double width, int columns) in new[] { (280d, 2), (550d, 2), (700d, 4), (280d, 2) })
+        {
+            panel.Measure(new Size(width, 400));
+            panel.Arrange(new Rect(0, 0, width, panel.DesiredSize.Height));
+            Assert.Equal(columns, panel.Columns);
+            Assert.All(panel.Children, child =>
+            {
+                Assert.Equal(panel.Children[0].Bounds.Width, child.Bounds.Width, 1);
+                Assert.Equal(48, child.Bounds.Height, 1);
+            });
+            Assert.Equal(width, panel.Children[columns - 1].Bounds.Right, 1);
+            Assert.Equal(width, panel.Children[^1].Bounds.Right, 1);
+            Assert.Equal(columns == 2 ? 56 : 0, panel.Children[^1].Bounds.Y, 1);
+        }
+    }
 }

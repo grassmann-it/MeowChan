@@ -98,6 +98,10 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
             tabs.SelectedIndex = 2;
             await BooruTestSupport.WaitAsync(() => retry.IsVisible && hint.Classes.Contains("workspace-error"),
                 "the license read error and retry button");
+            window.UpdateLayout();
+            Assert.True(retry.Bounds.Width > 0);
+            Assert.InRange(Math.Abs(search.Bounds.Width - retry.Bounds.Width), 0, 1);
+            Assert.Equal(Avalonia.Layout.HorizontalAlignment.Center, retry.HorizontalContentAlignment);
             Assert.Equal(1, Volatile.Read(ref loadStarts));
             Assert.Equal(Texts.T("action.retry"), retry.Content);
             Assert.Equal(Texts.T("action.retry"), AutomationProperties.GetName(retry));

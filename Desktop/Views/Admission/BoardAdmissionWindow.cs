@@ -151,7 +151,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             list.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
             { Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) } });
-            var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left }, c => c.Content = Texts.T("wizard.retry"));
+            var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false, Classes = { "stretch-action" } }, c => c.Content = Texts.T("wizard.retry"));
             var add = Localized(new Button { Name = "BoardAdmissionAddRule" }, c =>
             {
                 c.Content = Texts.T("wizard.ruleAdd");

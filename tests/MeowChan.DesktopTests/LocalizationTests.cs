@@ -33,6 +33,29 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
+    public void InterruptedTransferConfirmationHasItsOwnShortActionInEveryShippedLanguage()
+    {
+        Texts.Initialize();
+        (string Code, string Discard)[] labels =
+        [
+            ("en", "Discard"), ("de", "Verwerfen"), ("cs", "Zahodit"), ("es", "Descartar"),
+            ("fr", "Abandonner"), ("it", "Scarta"), ("ja", "破棄"), ("ko", "버리기"),
+            ("pl", "Odrzuć"), ("pt-BR", "Descartar"), ("ru", "Отбросить"), ("zh-Hans", "丢弃")
+        ];
+        Assert.Equal(Texts.Languages.Select(language => language.Code).Order(), labels.Select(label => label.Code).Order());
+        foreach (var (code, discard) in labels)
+        {
+            Texts.SetLanguage(code);
+            Assert.Equal(discard, Texts.Own("transfer.interrupted.confirmDiscard"));
+            Assert.False(string.IsNullOrWhiteSpace(Texts.Own("archive.cleanup.error.inventory")));
+            string question = Texts.T("transfer.interrupted.confirmWithSize", 12, "24 KiB");
+            Assert.Contains("12", question);
+            Assert.Contains("24 KiB", question);
+            Assert.True(question.EndsWith('?') || question.EndsWith('？'));
+        }
+    }
+
+    [Fact]
     public void ClearSelectionUsesDeselectWordingInEveryShippedLanguage()
     {
         Texts.Initialize();
@@ -195,7 +218,7 @@ public sealed class LocalizationTests : IDisposable
         Assert.Empty(Texts.Warnings);
         Assert.Equal("fr", Texts.Language);
         Assert.Equal("Mes préférences", Texts.T("settings.title"));
-        Assert.Equal("Confirm: discard the interrupted operations (1) and delete 1,5 KiB",
+        Assert.Equal("Discard the interrupted operations (1) and delete 1,5 KiB?",
             Texts.T("transfer.interrupted.confirmWithSize", 1, SizeText.Format(1536)));
     }
 

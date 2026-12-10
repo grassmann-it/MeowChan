@@ -6,7 +6,6 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -28,7 +27,7 @@ public partial class MainWindow
     private readonly SelectableTextBlock _admissionRepair = new() { Name = "AdmissionRepairText", TextWrapping = TextWrapping.Wrap };
     private readonly SelectableTextBlock _admissionSources = new() { Name = "AdmissionSourcesHelp", TextWrapping = TextWrapping.Wrap };
     private TextBox? _admissionReport;
-    private readonly Button _copyAdmissionReport = new();
+    private readonly Button _copyAdmissionReport = new() { Name = "AdmissionCopyReport", Classes = { "subtle", "stretch-action" } };
     private readonly TextBlock _admissionHelp = new() { TextWrapping = TextWrapping.Wrap };
     private IDisposable? _admissionStatusTimeout;
     private Control? _admissionAnchor;
@@ -46,7 +45,7 @@ public partial class MainWindow
         _admissionLinkStrip = new StackPanel { Name = "AdmissionShowInListLinks", Spacing = 4 };
         var rows = new StackPanel { Spacing = 8, Children =
         {
-            _admissionRepair.MetaText(), _admissionProblemTools!, _copyAdmissionReport, _admissionLinkStrip,
+            _admissionRepair.MetaText(), _admissionProblemTools!, _admissionLinkStrip,
             _admissionSources.MetaText(), _archiveBridgeHint!, _admissionHelp.MetaText()
         }};
         // One scroll area only: the report TextBox grows with its text (its own scroller is off) and this viewer scrolls everything.
@@ -100,8 +99,6 @@ public partial class MainWindow
             else UrlInput.Focus();
             ScheduleAdmissionStatusTimeout();
         };
-        _copyAdmissionReport.Classes.Add("subtle");
-        _copyAdmissionReport.HorizontalAlignment = HorizontalAlignment.Left;
         _copyAdmissionReport.Click += async (_, _) => await CopyUrlsAsync([_admissionReport?.Text ?? string.Empty]);
     }
 
@@ -142,7 +139,8 @@ public partial class MainWindow
     {
         if (_admissionReport is { } report) AutomationProperties.SetName(report, Texts.T("admission.results"));
         _copyAdmissionReport.Content = Texts.T("admission.details.copy");
-        CommandBindings.EnsureIconBeforeText(_copyAdmissionReport, "copy");
+        AutomationProperties.SetName(_copyAdmissionReport, (string)_copyAdmissionReport.Content);
+        CommandBindings.EnsureIconBeforeText(_copyAdmissionReport, "copy", wrapLabel: true);
         _admissionHelp.Text = string.Join(Environment.NewLine, Texts.T("help.admissionResults.li1"), Texts.T("help.admissionResults.li2"));
         if (_admissionFlyout.IsOpen) RefreshAdmissionReport();
     }
