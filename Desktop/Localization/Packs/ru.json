@@ -1759,6 +1759,7 @@
     "downloads.watcher.details.query": "Поиск",
     "downloads.watcher.details.source": "Источник",
     "downloads.watcher.details.hidden": "Скрыто правилами контента: {0}",
+    "downloads.watcher.details.globalSettings": "Общие настройки отслеживания…",
     "downloads.watcher.details.interval": "Каждые {0} мин",
     "downloads.watcher.details.new": "Новые",
     "downloads.watcher.details.queued": "Запрошено",

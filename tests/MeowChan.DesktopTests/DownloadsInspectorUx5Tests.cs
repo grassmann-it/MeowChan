@@ -304,7 +304,7 @@ public sealed class DownloadsInspectorUx5Tests
             Assert.IsType<InspectorMediaGrid>(findings).UseDecodeGate(decodeGate);
             var report = infoPane.GetVisualDescendants().OfType<BooruWatcherCheckReportExpander>().Single();
             await BooruTestSupport.WaitAsync(() => report.IsEffectivelyVisible
-                && infoPane.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Name == "DownloadsWatcherMetric0" && label.Text == "2"),
+                && infoPane.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Name == "DownloadsWatcherMetric0" && label.Text == Texts.T("downloads.watcher.findingsCount", 2)),
                 "the Info metrics and last check report");
             Assert.False(report.IsExpanded);
             report.IsExpanded = true;
@@ -312,16 +312,22 @@ public sealed class DownloadsInspectorUx5Tests
             Assert.Single(groups.Children.OfType<MinLineWrapPanel>());
             Assert.Equal(2, Assert.Single(groups.Children.OfType<MinLineWrapPanel>()).Children.OfType<Button>().Count());
             var showCheck = infoPane.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "DownloadsWatcherShowCheckFindings");
-            showCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(showCheck.Focus());
+            ContextGestures.KeyStroke(showCheck, Key.Enter, PhysicalKey.Enter);
             Assert.Same(results, tabs.SelectedItem);
+            Assert.True(results.IsFocused);
             Button reportFilter = window.FindControl<Button>("DownloadsWatcherReportFilter")!;
             Assert.True(reportFilter.IsVisible);
             reportFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(reportFilter.IsVisible);
             tabs.SelectedItem = info;
-            Grid metrics = window.FindControl<Grid>("DownloadsWatcherInfoMetrics")!;
-            Assert.IsType<Button>(metrics.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Panel metrics = window.FindControl<Panel>("DownloadsWatcherInfoMetrics")!;
+            Assert.Equal(3, metrics.Children.Count);
+            Button local = Assert.IsType<Button>(metrics.Children[1]);
+            Assert.True(local.Focus());
+            ContextGestures.KeyStroke(local, Key.Space, PhysicalKey.Space);
             Assert.Same(results, tabs.SelectedItem);
+            Assert.True(results.IsFocused);
             Assert.Equal(localKey, Assert.IsType<InspectorKeyedMediaItem>(Assert.Single(findings.Items)).Key);
             window.FindControl<ComboBox>("DownloadsWatcherStateFilter")!.SelectedIndex = 0;
 

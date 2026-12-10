@@ -116,6 +116,14 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         Assert.Equal(entries.Select(entry => entry.WatchId).Order(), Window.UrlList.Select(row => row.WatchId).Order());
     }
 
+    internal void SetSessionPaused(bool paused)
+    {
+        DesktopSessionProjection current = host.Projection;
+        Publish(host, current with { Version = current.Version + 1, IsPaused = paused });
+        CallWindow("RefreshSession");
+        Layout();
+    }
+
     internal void Select(params long[] ids)
     {
         Threads.SelectedItems.Clear();

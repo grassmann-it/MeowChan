@@ -1716,6 +1716,7 @@
     "downloads.watcher.details.query": "搜索",
     "downloads.watcher.details.source": "来源",
     "downloads.watcher.details.hidden": "内容规则已隐藏 {0} 项",
+    "downloads.watcher.details.globalSettings": "全局监视设置…",
     "downloads.watcher.details.interval": "每 {0} 分钟",
     "downloads.watcher.details.new": "新增",
     "downloads.watcher.details.queued": "已请求",

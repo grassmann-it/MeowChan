@@ -1716,6 +1716,7 @@
     "downloads.watcher.details.query": "検索",
     "downloads.watcher.details.source": "ソース",
     "downloads.watcher.details.hidden": "コンテンツルールで {0} 件を非表示",
+    "downloads.watcher.details.globalSettings": "検索監視の全体設定…",
     "downloads.watcher.details.interval": "{0} 分ごと",
     "downloads.watcher.details.new": "新規",
     "downloads.watcher.details.queued": "要求済み",

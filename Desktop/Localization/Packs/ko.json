@@ -1716,6 +1716,7 @@
     "downloads.watcher.details.query": "검색",
     "downloads.watcher.details.source": "출처",
     "downloads.watcher.details.hidden": "콘텐츠 규칙으로 {0}개 숨김",
+    "downloads.watcher.details.globalSettings": "전체 감시 설정…",
     "downloads.watcher.details.interval": "{0}분마다",
     "downloads.watcher.details.new": "새 항목",
     "downloads.watcher.details.queued": "요청됨",

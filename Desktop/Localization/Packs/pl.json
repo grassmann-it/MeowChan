@@ -1474,6 +1474,7 @@
     "downloads.watcher.details.query": "Wyszukiwanie",
     "downloads.watcher.details.source": "Źródło",
     "downloads.watcher.details.hidden": "Ukryte przez reguły treści: {0}",
+    "downloads.watcher.details.globalSettings": "Globalne ustawienia obserwacji…",
     "downloads.watcher.details.interval": "Co {0} min",
     "downloads.watcher.details.new": "Nowe",
     "downloads.watcher.details.queued": "Zlecone",

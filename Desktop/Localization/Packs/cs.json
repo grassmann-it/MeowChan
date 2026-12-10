@@ -1475,6 +1475,7 @@
     "downloads.watcher.details.query": "Hledání",
     "downloads.watcher.details.source": "Zdroj",
     "downloads.watcher.details.hidden": "Skryto pravidly obsahu: {0}",
+    "downloads.watcher.details.globalSettings": "Globální nastavení sledování…",
     "downloads.watcher.details.interval": "Každých {0} min",
     "downloads.watcher.details.new": "Nové",
     "downloads.watcher.details.queued": "Vyžádané",

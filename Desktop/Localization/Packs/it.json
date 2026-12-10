@@ -1453,6 +1453,7 @@
     "downloads.watcher.details.query": "Ricerca",
     "downloads.watcher.details.source": "Fonte",
     "downloads.watcher.details.hidden": "{0} nascosti dalle regole sui contenuti",
+    "downloads.watcher.details.globalSettings": "Impostazioni globali di monitoraggio…",
     "downloads.watcher.details.interval": "Ogni {0} min",
     "downloads.watcher.details.new": "Nuovi",
     "downloads.watcher.details.queued": "Richiesti",

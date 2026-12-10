@@ -196,8 +196,9 @@ internal static class DownloadsBooruWatcherChecks
             SelectFilter("Paused");
             Require(watchers.ItemCount == 1, "Paused did not isolate the second watcher.");
             watchers.SelectedIndex = 0;
-            await Program.WaitUntilAsync(() => WatcherInfoText("DownloadsWatcherMetric0").Text == "10"
-                && WatcherInfoText("DownloadsWatcherMetric1").Text == "2" && WatcherInfoText("DownloadsWatcherMetric2").Text == "1");
+            await Program.WaitUntilAsync(() => WatcherInfoText("DownloadsWatcherMetric0").Text == Texts.T("downloads.watcher.findingsCount", 10)
+                && WatcherInfoText("DownloadsWatcherMetric1").Text == Texts.T("downloads.watcher.count.Local", 2)
+                && WatcherInfoText("DownloadsWatcherMetric2").Text == Texts.T("downloads.watcher.count.Pending", 1));
             var report = Find<Control>("DownloadsWatcherInfoBody").GetVisualDescendants().OfType<BooruWatcherCheckReportExpander>().Single();
             Require(!Find<TextBlock>("DownloadsWatcherVisitNotice").IsEffectivelyVisible
                 && report is { IsEffectivelyVisible: true, IsExpanded: false }

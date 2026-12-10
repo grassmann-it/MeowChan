@@ -51,12 +51,24 @@ public partial class MainWindow
         DownloadsTabs.SelectionChanged += (_, e) =>
         {
             if (!ReferenceEquals(e.Source, DownloadsTabs)) return;
+            Control? infoOrigin = InspectorInfoBody.IsKeyboardFocusWithin || DownloadsWatcherInfoBody.IsKeyboardFocusWithin
+                ? FocusManager?.GetFocusedElement() as Control : null;
             if (WorkspaceListActions.More is { } more) more.IsChecked = false;
             DownloadsIntakeMenuButton.Flyout?.Hide();
             DownloadFilterButton.Flyout?.Hide();
             InspectorMoreActions.Flyout?.Hide();
             ArrangeDownloadsInspectorInset();
             RememberDownloadsView(pageChanged: true);
+            if (infoOrigin == null) return;
+            int tab = DownloadsTabs.SelectedIndex;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosing || _selectedPage != WorkspacePage.Downloads || DownloadsTabs.SelectedIndex != tab
+                    || FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true } focused
+                        && !ReferenceEquals(focused, infoOrigin) && !ReferenceEquals(focused, this)) return;
+                if (!FocusInspectorPreviewTabs() && DownloadsTabs.SelectedItem is TabItem selectedTab)
+                    selectedTab.Focus();
+            }, DispatcherPriority.Loaded);
         };
         ThreadsDataGrid.Sorting += (_, _) => PostRememberDownloadsView();
         BoardsDataGrid.Sorting += (_, _) => PostRememberDownloadsView();

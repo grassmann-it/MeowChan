@@ -564,6 +564,7 @@ public partial class MainWindow
             RefreshInspectorThreadInfo(infoThread);
         else if (!keepThreadFacts)
             RefreshInspectorThreadInfo(null);
+        if (single && selected is BoardRow infoBoard) RefreshInspectorBoardInfo(infoBoard);
         if (selected == null)
         {
             InspectorMediaSection.IsVisible = false;
@@ -639,7 +640,7 @@ public partial class MainWindow
         InspectorCheckButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy && canCheck;
         _inspectorCheckIsThread = isThread;
         ApplyInspectorCheck(canCheck);
-        RefreshInspectorInfoNotice(problemThread, single && isThread ? problems : []);
+        RefreshInspectorInfoNotice(single ? selected : null, problems);
     }
 
     private void RefreshInspectorProgress(ThreadRow[] threads)

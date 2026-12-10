@@ -34,12 +34,14 @@ public partial class MainWindow
 
     private void RefreshInspectorThreadInfo(ThreadRow? row)
     {
-        InspectorInfoWatchCard.IsVisible = row != null;
+        InspectorInfoWatchCard.IsVisible = InspectorInfoWatchSettings.IsVisible = row != null;
+        SetInspectorInfoValue(InspectorInfoBoardStatus, InspectorInfoBoardStatus, null);
         if (row == null)
         {
             ClearInspectorThreadInfo();
             SetInspectorInfoFact(InspectorInfoLastCheck, null);
             SetInspectorInfoFact(InspectorInfoNextCheck, null);
+            InspectorInfoChecks.IsVisible = false;
             SetInspectorInfoFact(InspectorInfoInterval, null);
             SetInspectorInfoFact(InspectorInfoCapture, null);
             SetInspectorInfoFact(InspectorInfoRulesSummary, null);
@@ -51,6 +53,8 @@ public partial class MainWindow
         SetInspectorInfoFact(InspectorInfoLastCheck, TimestampText.Detail(snapshot.LastCheckAtUtc));
         SetInspectorInfoFact(InspectorInfoNextCheck, _session.Projection.IsPaused ? Texts.T("detail.infoPaused")
             : row.NextCheckText.Length == 0 ? null : TimestampText.Detail(snapshot.NextCheckAtUtc));
+        InspectorInfoChecks.IsVisible = InspectorInfoLastCheck.Parent is Control { IsVisible: true }
+            || InspectorInfoNextCheck.Parent is Control { IsVisible: true };
         string intervalText = snapshot.Content != null && _config.GetAdaptiveRecheckSettings() is { } interval
             ? Texts.T("detail.infoAdaptiveInterval", interval.Minimum.TotalSeconds, FormatSeconds(interval.Maximum.TotalSeconds))
             : FormatSeconds(_config.RecheckTimer);
@@ -75,6 +79,15 @@ public partial class MainWindow
         OpenActions.Start(() => ReadInspectorThreadInfoAsync(key, token), "inspector.thread-info");
     }
 
+    private void RefreshInspectorBoardInfo(BoardRow board)
+    {
+        SetInspectorInfoValue(InspectorInfoBoardStatus, InspectorInfoBoardStatus,
+            _session.Projection.IsPaused && board.Snapshot.LastCheckFailure == null ? Texts.T("detail.infoPaused") : board.Status);
+        SetInspectorInfoFact(InspectorInfoRulesSummary, FormatInspectorRules(board.Snapshot.Id));
+        InspectorInfoWatchCard.IsVisible = true;
+        InspectorInfoWatchSettings.IsVisible = false;
+    }
+
     private bool CanIncludeInspectorInfoPosts(ResourceId id) => InspectorPostFiltersReady
         && !BooruMediaIdentity.IsProviderNamespace(id) && !InspectorPostFilters.AppliesTo(id);
 
@@ -93,7 +106,7 @@ public partial class MainWindow
             bytes = await Task.Run(async () =>
             {
                 excerpt = ArchivePage.ShortenText(InspectorPostProjection.VisibleText(html, key.Spoilers), 4, 480);
-                return await ReadInspectorStoredBytesAsync(directories, token).ConfigureAwait(false);
+                return await ReadInspectorStoredBytesAsync(directories, key.Thread.Saved, token).ConfigureAwait(false);
             }, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
@@ -112,7 +125,7 @@ public partial class MainWindow
             ApplyInspectorThreadFacts(row);
     }
 
-    private static async Task<double?> ReadInspectorStoredBytesAsync(string[] directories, CancellationToken token)
+    private static async Task<double?> ReadInspectorStoredBytesAsync(string[] directories, int saved, CancellationToken token)
     {
         InspectorManifestSet set = await InspectorThreadReads.ReadManifestSetAsync(directories, null,
             (directory, _, cancellation) => MediaAssetReader.OpenForBudgetedPreviewAsync(directory, cancellation), token).ConfigureAwait(false);
@@ -120,14 +133,19 @@ public partial class MainWindow
         if (!set.Manifests.Any(manifest => manifest.Status == MediaManifestStatus.Available)) return null;
 
         double bytes = 0;
+        long assets = 0;
         foreach (MediaAssetSnapshot manifest in set.Manifests)
+        {
+            assets += manifest.Count;
             for (int offset = 0; offset < manifest.Count; offset += 500)
             {
                 token.ThrowIfCancellationRequested();
                 foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
                     bytes += asset.Length;
             }
-        return bytes;
+        }
+        // A manifest set with fewer assets than the watch already recorded cannot explain its storage use.
+        return assets < saved ? null : bytes;
     }
 
     private void ApplyInspectorThreadFacts(ThreadRow? row)
@@ -176,8 +194,10 @@ public partial class MainWindow
         container.IsVisible = !string.IsNullOrWhiteSpace(text);
     }
 
-    private void RefreshInspectorInfoNotice(ThreadRow? row, InspectorProblem[] problems)
+    private void RefreshInspectorInfoNotice(object? selected, InspectorProblem[] problems)
     {
+        ThreadRow? row = selected as ThreadRow;
+        BoardRow? board = selected as BoardRow;
         string? text = null;
         string? action = null;
         NotificationType severity = NotificationType.Information;
@@ -190,10 +210,11 @@ public partial class MainWindow
             action = "work.confirmLocation";
             severity = NotificationType.Warning;
         }
-        else if (row?.Snapshot.LastCheckFailure is { } failure)
+        else if ((row?.Snapshot.LastCheckFailure ?? board?.Snapshot.LastCheckFailure) is { } failure)
         {
-            text = Texts.T("status.checkFailed", DiagnosticFailurePresentation.Headline(failure, DiagnosticOperation.Thread));
-            if (checkOffered) action = "check.action";
+            DiagnosticOperation operation = board == null ? DiagnosticOperation.Thread : DiagnosticOperation.Board;
+            text = Texts.T("status.checkFailed", DiagnosticFailurePresentation.Headline(failure, operation));
+            if (checkOffered) action = board == null ? "check.action" : "check.boardAction";
             severity = NotificationType.Error;
         }
         else if (row?.Snapshot.Work is { CapturePending: true, ArchiveOnce: false })
@@ -207,7 +228,7 @@ public partial class MainWindow
             text = problems.FirstOrDefault()?.Cause ?? row.Status;
             severity = NotificationType.Warning;
         }
-        else if (row != null && paused)
+        else if (selected != null && paused)
         {
             text = Texts.T("detail.infoSessionPaused");
             showProblems = false;
@@ -262,8 +283,8 @@ public partial class MainWindow
     {
         if (!InspectorInfoNoticeAction.IsEffectivelyVisible || !InspectorInfoNoticeAction.IsEffectivelyEnabled
             || WorkspaceCommandBusy || CaptureInspectorMenuSelection() is not { Target.WatchIds.Length: 1 } menu
-            || !CanUseInspectorMenu(menu) || SingleSelectedThread() is not { } row) return;
-        if (row.NeedsLocationConfirmation)
+            || !CanUseInspectorMenu(menu)) return;
+        if (SingleSelectedThread() is { NeedsLocationConfirmation: true })
         {
             if (!_confirmingStorage)
                 OpenActions.Start(() => ConfirmStorageAsync([menu.Target.Url]), "downloads.confirmLocation");
@@ -282,10 +303,11 @@ public partial class MainWindow
     private static string FormatSeconds(double seconds) =>
         Texts.T("perf.duration.seconds", seconds.ToString("N0", Texts.Culture));
 
-    private string? FormatInspectorRules(ResourceId id)
+    private string FormatInspectorRules(ResourceId id)
     {
-        if (id.Thread is not { } thread) return null;
-        EffectiveMediaRule rule = _session.ResolveRules(MediaRuleScope.ForThread(id.Source, id.Board, thread));
+        MediaRuleScope scope = id.Thread is { } thread ? MediaRuleScope.ForThread(id.Source, id.Board, thread)
+            : MediaRuleScope.ForBoard(id.Source, id.Board);
+        EffectiveMediaRule rule = _session.ResolveRules(scope);
         string? activeFilter = rule.ImageFilter.Mode == MediaImageFilterMode.Plugin
             ? Texts.T("rules.overview.filter", rule.ImageFilter.FilterKey) : null;
         return string.Join(" · ", new[] { RulesOverviewModel.TypesChip(rule.Types),

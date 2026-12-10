@@ -186,11 +186,14 @@ public sealed class DownloadsLightModeThemingTests
                     Assert.NotNull(posts.FocusAdorner);
                     Assert.Equal(new Thickness(), fixture.Find<Border>("InspectorInfoWatchCard").BorderThickness);
 
-                    Color cardEdge = ReadBrushColor(window, "Workspace.CardEdge");
-                    Grid watcherMetrics = fixture.Find<Grid>("DownloadsWatcherInfoMetrics");
-                    Button watcherTile = Assert.IsType<Button>(watcherMetrics.Children[0]);
-                    Assert.Equal(new Thickness(1), watcherTile.BorderThickness);
-                    Assert.Equal(cardEdge, Assert.IsAssignableFrom<ISolidColorBrush>(watcherTile.BorderBrush).Color);
+                    Panel watcherMetrics = fixture.Find<Panel>("DownloadsWatcherInfoMetrics");
+                    Assert.Equal(3, watcherMetrics.Children.Count);
+                    Assert.All(watcherMetrics.Children, item =>
+                    {
+                        Button jump = Assert.IsType<Button>(item);
+                        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(jump.BorderBrush).Color);
+                        Assert.NotNull(jump.FocusAdorner);
+                    });
                 }
 
                 // High-contrast top-level class reinforces chrome dividers and inspector surfaces.
@@ -225,6 +228,7 @@ public sealed class DownloadsLightModeThemingTests
         string inspectorStyles = inspectorLayout.Elements().First(e => e.Name.LocalName == "Grid.Styles").ToString();
         Assert.Contains("inspector-info-jump", inspectorStyles, StringComparison.Ordinal);
         Assert.DoesNotContain("inspector-info-jump:focus", inspectorStyles, StringComparison.Ordinal);
+        Assert.DoesNotContain("inspector-info-metric", inspectorStyles, StringComparison.Ordinal);
         Assert.DoesNotContain(inspectorInfoBody.Elements(), e => e.Name.LocalName == "ScrollViewer.Styles");
 
         // No opacity-dimmed titlebar badges or milky DropOverlay backdrop; ShellHelpText scales with LineHeight.Body.

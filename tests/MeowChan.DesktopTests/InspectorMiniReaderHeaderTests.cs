@@ -15,6 +15,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Rules;
 using MeowChan.Storage;
@@ -768,6 +769,93 @@ public sealed class InspectorMiniReaderHeaderTests
     });
 
     [Fact]
+    public void StorageConfirmationTakesPriorityOverSessionPauseAndSourceEnd() => RunWithGrid(fixture =>
+    {
+        DesktopThreadEntry healthy = Thread(1);
+        healthy = healthy with { Snapshot = healthy.Snapshot with { NextCheckAtUtc = DateTimeOffset.UtcNow.AddMinutes(2) } };
+        DesktopThreadEntry blocked = Thread(2, status: MediaWorkStatus.NeedsIntervention);
+        blocked = blocked with { Snapshot = blocked.Snapshot with
+        {
+            SourceState = ThreadSourceState.NotFound,
+            Work = blocked.Snapshot.Work! with { Source = ThreadSourceStateValue.NotFound }
+        } };
+        fixture.ShowThreads([healthy, blocked]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        Assert.False(fixture.Find<Control>("InspectorInfoNotice").IsEffectivelyVisible);
+
+        fixture.SetSessionPaused(true);
+        var notice = fixture.Find<TextBlock>("InspectorInfoNoticeText");
+        Assert.Equal(Texts.T("detail.infoSessionPaused"), notice.Text);
+        Assert.Equal(Texts.T("detail.infoPaused"), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
+        fixture.Select(2);
+        Assert.Equal(Texts.T("work.confirmLocationSummary", 1), notice.Text);
+        Button confirm = fixture.Find<Button>("InspectorInfoNoticeAction");
+        Assert.True(confirm.IsEffectivelyVisible && confirm.IsEffectivelyEnabled);
+        Assert.Equal(Texts.T("work.confirmLocation"), AutomationProperties.GetName(confirm));
+        Assert.True(fixture.Find<Control>("InspectorInfoNoticeProblems").IsEffectivelyVisible);
+        Assert.Equal(Texts.T("detail.infoPaused"), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void BoardInfoUsesItsOwnStatusAndRulesAndClearsThreadActions() => Run(async fixture =>
+    {
+        ResourceId boardId = new("4chan", "g");
+        MediaRuleScope boardScope = MediaRuleScope.ForBoard(boardId.Source, boardId.Board);
+        DesktopThreadEntry thread = Thread(1);
+        RequestPolicyProgress request = new(RequestPolicyPhase.Sending, null, 1);
+        DesktopBoardEntry board = new(2, new(boardId, "https://boards.4chan.org/g/", "Technology",
+            fixture.Window.SessionHost.Config.DownloadPath, request, null), "4chan", "/g/");
+        fixture.ShowRows([thread], [board]);
+        fixture.Select(thread.WatchId);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        Button gallery = fixture.Find<Button>("InspectorInfoGallery");
+        Assert.True(gallery.Focus());
+        TabControl downloads = fixture.Find<TabControl>("DownloadsTabs");
+        downloads.SelectedItem = fixture.Find<TabItem>("BoardsTab");
+        fixture.Find<DataGrid>("BoardsDataGrid").SelectedItem = Assert.Single(fixture.Window.BoardsList);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            fixture.Layout();
+            return fixture.Find<TextBlock>("InspectorInfoBoardStatus").IsEffectivelyVisible;
+        }, "the selected board in Info");
+
+        Assert.False(gallery.IsEffectivelyVisible);
+        Assert.False(fixture.Find<TextBlock>("InspectorInfoLastCheckLabel").IsEffectivelyVisible);
+        Assert.False(fixture.Find<TextBlock>("InspectorInfoNextCheckLabel").IsEffectivelyVisible);
+        Assert.False(fixture.Find<TextBlock>("InspectorInfoIntervalLabel").IsEffectivelyVisible);
+        Assert.Equal(Texts.T("request.checking"), fixture.Find<TextBlock>("InspectorInfoBoardStatus").Text);
+        Assert.Equal(".png", fixture.Find<TextBlock>("InspectorInfoRulesSummary").Text.Split(" · ")[0]);
+        Assert.Equal(board.Snapshot.Url, fixture.Find<SelectableTextBlock>("InspectorUrl").Text);
+        Assert.False(gallery.IsFocused);
+
+        Button rules = fixture.Find<Button>("InspectorInfoRules");
+        Assert.True(rules.Focus());
+        Press(fixture.Window, Key.Space, PhysicalKey.Space);
+        fixture.Layout();
+        Assert.Equal(boardScope, Assert.IsType<RulesPage>(fixture.Find<ContentControl>("RulesPageHost").Content).ActiveScope);
+
+        fixture.Find<Button>("DownloadsNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        downloads.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
+        fixture.Select(thread.WatchId);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        Assert.True(gallery.IsEffectivelyVisible);
+        Assert.False(fixture.Find<TextBlock>("InspectorInfoBoardStatus").IsEffectivelyVisible);
+        Assert.DoesNotContain(".png", fixture.Find<TextBlock>("InspectorInfoRulesSummary").Text!);
+    }, preparePlatform: () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), seed: async profile =>
+    {
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        MediaRuleStore store = new(profile, lease);
+        await store.LoadAsync();
+        await store.SaveAsync([new MediaRule(MediaRuleScope.ForBoard("4chan", "g"),
+            types: new(MediaTypeSelectionMode.Selected, ["png"]))], store.Current.Revision);
+    });
+
+    [Fact]
     public void InfoShowsArchivedFactsAndKeepsProblemsInTheirOwnTab()
     {
         DesktopThreadEntry healthy = Thread(1, "https://boards.4chan.org/a/thread/1");
@@ -1100,6 +1188,9 @@ public sealed class InspectorMiniReaderHeaderTests
                 TextBlock value = fixture.Find<TextBlock>("InspectorInfoInterval");
                 if (width == 320)
                 {
+                    Control last = fixture.Find<Control>("InspectorInfoLastCheck");
+                    Control next = fixture.Find<Control>("InspectorInfoNextCheck");
+                    Assert.True(At(next).Y >= At(last).Y + last.Bounds.Height);
                     Assert.Equal(At(label).X, At(value).X, 0);
                     Assert.True(At(value).Y >= At(label).Y + label.Bounds.Height);
                 }

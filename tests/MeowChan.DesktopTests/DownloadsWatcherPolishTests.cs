@@ -100,8 +100,32 @@ public sealed class DownloadsWatcherPolishTests
         window.UpdateLayout();
         ContextGestures.KeyStroke(Assert.IsType<ListBoxItem>(watchers.ContainerFromIndex(0)), Key.Enter, PhysicalKey.Enter);
         details.SelectedItem = info;
-        await BooruTestSupport.WaitAsync(() => check.IsEffectivelyEnabled && Find<Grid>("DownloadsWatcherInfoMetrics").IsEffectivelyVisible,
+        await BooruTestSupport.WaitAsync(() => check.IsEffectivelyEnabled && Find<Panel>("DownloadsWatcherInfoMetrics").IsEffectivelyVisible,
             "the shared watcher header and Info metrics");
+        var lead = Find<StackPanel>("DownloadsWatcherInfoLead");
+        var facts = Find<StackPanel>("DownloadsWatcherInfoFacts");
+        var sections = Find<Grid>("DownloadsWatcherInfoSections");
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            window.UpdateLayout();
+            return facts.Bounds.Width > 0 && Grid.GetColumn(facts) == (dockWidth == 880 ? 1 : 0);
+        }, "the arranged watcher Info sections");
+        Rect leadBounds = BoundsIn(lead, sections);
+        Rect factBounds = BoundsIn(facts, sections);
+        if (dockWidth == 880)
+        {
+            Assert.Equal(leadBounds.Top, factBounds.Top, 0);
+            Assert.Equal(16, factBounds.Left - leadBounds.Right, 0);
+        }
+        else
+        {
+            Assert.Equal(leadBounds.Left, factBounds.Left, 0);
+            Assert.Equal(12, factBounds.Top - leadBounds.Bottom, 0);
+        }
+        Button copyQuery = Assert.Single(facts.GetVisualDescendants().OfType<Button>(), button => button.Name == "DownloadsWatcherCopyQuery");
+        Assert.True(copyQuery.IsEffectivelyEnabled && copyQuery.Focus());
+        Assert.Equal(Texts.T("downloads.watcher.details.copyQuery"), AutomationProperties.GetName(copyQuery));
+        Assert.True(BoundsIn(copyQuery, sections).Right <= sections.Bounds.Width + 1);
         Assert.Same(info, details.SelectedItem);
         Assert.False(findings.IsEffectivelyVisible);
         ContextGestures.Click(results);
@@ -865,8 +889,14 @@ public sealed class DownloadsWatcherPolishTests
             string[] actions = menu.Items.OfType<MenuItem>().Select(item => (string)item.Tag!).ToArray();
             Assert.Contains("downloads.watcher.pauseForOneHour", actions);
             Assert.Contains("downloads.watcher.pauseUntilTomorrow", actions);
-            Assert.Contains("watcher.copy-query", actions);
+            Assert.DoesNotContain("watcher.copy-query", actions);
             Assert.Equal("watch.remove", actions[^1]);
+            menu.Close();
+            var previewTabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+            previewTabs.SelectedItem = window.FindControl<TabItem>("InspectorMediaTab");
+            Click(window, more);
+            menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+            Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "watcher.copy-query") && item.IsEnabled);
             watchers.SelectedIndex = 1;
             Assert.False(menu.IsOpen);
             BooruReviewTestPlatform.Resize(window, 550);

@@ -316,6 +316,7 @@ public partial class MainWindow
         InspectorDetailTab tab = ActiveInspectorTab;
         if (watcher)
         {
+            _downloadsWatcherDetailsMenu?.Close();
             _watcherInspectorSessionTab = tab;
             DownloadsWatcherInspector.Offset = default;
         }

@@ -144,6 +144,7 @@ public sealed class DownloadsInspectorCopyTests
             fixture.CallWindow("OpenWorkspaceDetails");
             fixture.Layout();
 
+            fixture.SelectInspectorTab("InspectorPostTab");
             var more = fixture.Find<Button>("InspectorMoreActions");
             var menu = Assert.IsType<MenuFlyout>(more.Flyout);
             Assert.True(more.IsEffectivelyVisible);
