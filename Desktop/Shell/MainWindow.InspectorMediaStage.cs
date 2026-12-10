@@ -146,19 +146,15 @@ public partial class MainWindow
         var rows = InspectorMediaContent.RowDefinitions;
         bool beside = showStage && bottom;
         bool above = showStage && !bottom;
-        int stagePercent = _config.InspectorStagePercent(bottom);
-
         columns[0].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;
         columns[2].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;
-        columns[0].Width = beside ? new GridLength(stagePercent, GridUnitType.Star) : GridLength.Star;
         columns[1].Width = new GridLength(beside ? DetailsDockRules.Grip : 0);
-        columns[2].Width = beside ? new GridLength(100 - stagePercent, GridUnitType.Star) : new GridLength(0);
+        ApplyInspectorStageShare(bottom: true, split: beside);
 
         rows[0].MinHeight = above ? Config.InspectorStageMinimumPaneHeight : 0;
         rows[2].MinHeight = above ? Config.InspectorStageMinimumPaneHeight : 0;
-        rows[0].Height = above ? new GridLength(stagePercent, GridUnitType.Star) : GridLength.Star;
         rows[1].Height = new GridLength(above ? DetailsDockRules.Grip : 0);
-        rows[2].Height = above ? new GridLength(100 - stagePercent, GridUnitType.Star) : new GridLength(0);
+        ApplyInspectorStageShare(bottom: false, split: above);
 
         Grid.SetRow(InspectorMediaStageHost, 0);
         Grid.SetColumn(InspectorMediaStageHost, 0);
@@ -229,7 +225,25 @@ public partial class MainWindow
     private void SetInspectorStagePercent(bool bottom, int percent)
     {
         _config.SetInspectorStagePercent(bottom, percent);
-        UpdateInspectorMediaLayout();
+        if (InspectorMediaStageGrip.IsVisible && _downloadsDetailsAtBottom == bottom)
+            ApplyInspectorStageShare(bottom, split: true);
+    }
+
+    private void ApplyInspectorStageShare(bool bottom, bool split)
+    {
+        int percent = _config.InspectorStagePercent(bottom);
+        GridLength stage = split ? new GridLength(percent, GridUnitType.Star) : GridLength.Star;
+        GridLength tiles = split ? new GridLength(100 - percent, GridUnitType.Star) : new GridLength(0);
+        if (bottom)
+        {
+            InspectorMediaContent.ColumnDefinitions[0].Width = stage;
+            InspectorMediaContent.ColumnDefinitions[2].Width = tiles;
+        }
+        else
+        {
+            InspectorMediaContent.RowDefinitions[0].Height = stage;
+            InspectorMediaContent.RowDefinitions[2].Height = tiles;
+        }
     }
 
     private void SaveInspectorStagePercent(bool bottom)
@@ -337,8 +351,8 @@ public partial class MainWindow
             () => _inspectorStagedEntry is { } entry && EffectiveArchiveFavorite(entry),
             () => _inspectorStagedEntry is { } entry ? WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle) : Task.CompletedTask,
             hold: () => !_isClosing && _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
-        var picture = new Panel { Children = { view, view.Open } };
-        picture.SizeChanged += (_, _) => SizeInspectorMediaStagePicture();
+        var picture = new Panel { ClipToBounds = true, Children = { view, view.Open } };
+        picture.SizeChanged += (_, e) => { if (e.HeightChanged) SizeInspectorMediaStagePicture(); };
         Grid.SetRow(navigation, 1);
         Grid content = new()
         {
