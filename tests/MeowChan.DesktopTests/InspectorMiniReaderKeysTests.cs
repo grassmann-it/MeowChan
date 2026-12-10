@@ -889,6 +889,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [InlineData("en")]
     public Task StageBar_ShowsActionsByWidth(string language) => RunAsync(async (window, downloads, _) =>
     {
+        using DockLayoutCycleProbe cycles = new();
         string previousLanguage = Texts.Language;
         try
         {
@@ -907,8 +908,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             string[] names = ["InspectorStageRead", "InspectorStageGallery", "InspectorStageQueue"];
             foreach (var (width, visible, labels) in new[] { (920, 3, 3), (500, 3, 2), (320, 1, 0), (240, 0, 0) })
             {
+                ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.Actions.DirectHost);
+                int before = inline.FitPassCount;
                 bar.Width = width;
                 await UntilAsync(downloads, () => Math.Abs(bar.Bounds.Width - width) <= 1, $"the {width} DIP stage bar to arrange");
+                cycles.AssertNoCycles($"Downloads stage at {width} DIP ({language})");
+                Assert.InRange(inline.FitPassCount - before, 0, 2);
                 Assert.True(actions.Count(bar.OnRow) == visible && actions.Count(Label) == labels,
                     $"{language} at {bar.Bounds.Width:F0} DIP. Inline: {string.Join(", ", actions.Where(bar.OnRow).Select(x => x.Name))}. "
                     + $"Labels: {string.Join(", ", actions.Where(Label).Select(x => x.Name))}.");
