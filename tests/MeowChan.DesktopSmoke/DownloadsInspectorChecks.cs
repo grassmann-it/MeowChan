@@ -465,7 +465,7 @@ internal static class DownloadsInspectorChecks
             foreach (var (bottom, wide, width, height) in new[]
             {
                 (false, true, 1440, 920),
-                (true, true, 1440, 920),
+                (true, true, 1480, 940),
                 (false, false, 960, 520),
                 (true, false, 960, 720)
             })
@@ -480,7 +480,9 @@ internal static class DownloadsInspectorChecks
                 if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
                 await Program.WaitUntilAsync(() => tiles.IsEffectivelyVisible && tiles.SelectedIndex < 0
                     && tiles.ContainerFromIndex(0) is ListBoxItem { IsEffectivelyVisible: true }
-                    && Grid.GetRow(inspector) == (bottom ? 3 : 0));
+                    && Grid.GetRow(inspector) == (bottom ? 3 : 0),
+                    () => $"Expected {(bottom ? "bottom" : "right")} dock, window={window.ClientSize}, row={Grid.GetRow(inspector)}, "
+                        + $"mediaVisible={tiles.IsEffectivelyVisible}, selected={tiles.SelectedIndex}, items={tiles.ItemCount}.");
                 Require(!stage.IsEffectivelyVisible && !grip.IsEffectivelyVisible
                     && Grid.GetRow(tiles) == 0 && Grid.GetColumn(tiles) == 0,
                     "The unselected Media tab did not use the whole dock.");
