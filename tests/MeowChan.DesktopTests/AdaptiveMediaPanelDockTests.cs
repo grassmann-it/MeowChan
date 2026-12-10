@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -699,11 +700,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(panel.Open.Focus(NavigationMethod.Tab));
                 Assert.True(panel.IsKeyboardFocusWithin);
 
-                // Both resizes can arrange before the dispatcher runs. An obsolete narrow size must never move the panel.
+                // Deliver and arrange each headless resize before running the deferred dock layout.
                 int rowChanges = 0;
                 panel.PropertyChanged += (_, e) => { if (e.Property == Grid.RowProperty) rowChanges++; };
                 window.PlatformImpl!.Resize(new Size(640, 900), WindowResizeReason.User);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
+                window.UpdateLayout();
+                Assert.Equal(640, page.Bounds.Width);
                 window.PlatformImpl!.Resize(new Size(1920, 900), WindowResizeReason.User);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
+                window.UpdateLayout();
+                Assert.Equal(1920, page.Bounds.Width);
                 Settle(window, 1920, 900);
                 Assert.Equal(0, rowChanges);
                 Assert.False(page.IsPanelAtBottom);
