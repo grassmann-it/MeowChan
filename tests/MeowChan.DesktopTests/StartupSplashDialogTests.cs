@@ -110,14 +110,14 @@ public sealed class StartupSplashDialogTests : IDisposable
                 window.UpdateLayout();
                 Assert.True(BoundsIn(support, window).Right <= BoundsIn(reportBug, window).Left);
                 Assert.InRange(Math.Abs(BoundsIn(support, window).Center.Y - BoundsIn(reportBug, window).Center.Y), 0, 1);
-                Assert.Equal(Texts.T("startup.splash.support"), support.Content);
+                Assert.Equal("Support development", support.Content);
                 Assert.Equal("Report a bug", reportBug.Content);
                 Assert.Equal(AboutWindow.DonationUrl, support.Tag);
                 Assert.Equal(AboutWindow.ReportIssueUrl, reportBug.Tag);
                 Assert.Empty(opened);
 
                 support.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await BooruTestSupport.WaitAsync(() => opened.Count == 1, "support link click to open donation URL");
+                await BooruTestSupport.WaitAsync(() => opened.Count == 1, "support link click to open the PayPal URL");
                 Assert.Equal([AboutWindow.DonationUrl], opened);
                 reportBug.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => opened.Count == 2, "bug report link click to open the About issue URL");
@@ -381,6 +381,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                 "profile.startup.loadingSettings",
                 "profile.startup.preparingSession",
                 "reader.link.failed",
+                "about.donate",
                 .. StartupSplashCatalog.Entries.Select(entry => entry.Key)
             ];
 
@@ -424,6 +425,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                     Assert.Equal(Texts.T("profile.state.checking"), status.Text);
                     Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
                     Assert.Equal(Texts.T("startup.splash.support"), support.Content);
+                    Assert.Equal(Texts.T("about.donate"), support.Content);
                     Assert.Equal(Texts.T("startup.splash.reportBug"), reportBug.Content);
                     Assert.Equal(Texts.T("action.cancel"), cancel.Content);
                     Assert.Equal(TaglineCatalog.Available().Single(entry => entry.Id == taglineId).Text, tagline.Text);
@@ -479,7 +481,9 @@ public sealed class StartupSplashDialogTests : IDisposable
             try
             {
                 about.Show();
-                Assert.Equal(AboutWindow.DonationUrl, about.FindControl<Button>("DonationLink")!.Tag);
+                Button support = about.FindControl<Button>("DonationLink")!;
+                Assert.Equal("Support development", support.Content);
+                Assert.Equal(AboutWindow.DonationUrl, support.Tag);
                 Assert.Equal(AboutWindow.ReportIssueUrl, about.FindControl<Button>("ReportIssueLink")!.Tag);
             }
             finally { about.Close(); }

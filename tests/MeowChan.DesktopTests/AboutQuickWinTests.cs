@@ -41,6 +41,7 @@ public sealed class AboutQuickWinTests : IDisposable
             Assert.Contains("tnum", version.Classes);
             Assert.Equal("folder", IconButtons.KeyOf(openLogFolder));
             Assert.Contains("mono", licenseText.Classes);
+            Assert.Equal("Entwicklung unterstützen", window.FindControl<Button>("DonationLink")!.Content);
 
             Border header = window.FindControl<Border>("DialogFrameHeader")!;
             Border errorStrip = window.FindControl<Border>("DialogFrameErrorStrip")!;

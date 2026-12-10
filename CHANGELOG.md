@@ -234,7 +234,7 @@
 - **Redesigned startup dialog**
   A theme-aware mascot sits beside the app name, version and tagline. The
   dialog follows the startup phases, shows highlights from this changelog
-  and includes links to report a problem or support development.
+  and offers **Report a bug** and **Support development** (via PayPal).
 
 - **Calmer workspace layout**
   A clearer hierarchy for surfaces, type and bars leaves more room for content.

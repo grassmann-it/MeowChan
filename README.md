@@ -147,7 +147,7 @@ To report a problem, include your MeowChan version, operating system, package an
 
 For code changes, run `dotnet test MeowChan.sln -c Release`. For desktop changes, the smoke harness also exercises the interface with local fixtures. [Desktop smoke instructions](tests/MeowChan.DesktopSmoke/README.md) · [Dependency updates](docs/platform-support.md#dependency-restores-and-updates)
 
-You can also support development through the About window or [donate via PayPal](https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN).
+You can also support development through the About window or [via PayPal](https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN).
 
 ## Use and sources
 
