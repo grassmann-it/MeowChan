@@ -74,9 +74,9 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 - **Gallery in every theme.** The Gallery, filmstrip and media controls follow the active theme, Light included. In the Reader and the mini reader, hovering over a saved video can play a muted loop. [Reader and workflow](docs/releases/v1.2.0.md#reader-and-workflow)
 - **Booru gallery with the whole page in view.** Gallery keeps one image large with its source tags, and the rest of the page sits in the **Posts** dock as tiles or a list. Step between images and pages separately, or play supported clips in the preview. [Booru setup](docs/Help.md#set-up-booru) · [Source tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
 
-### Faster and calmer
+### Startup and background work
 
-- **Start working from the first frame.** All main pages are available as soon as the main window appears. On a warm start, Downloads shows your saved list until the live rows arrive.
+- **Main pages available at once.** All main pages are available as soon as the main window appears. On a warm start, Downloads shows your saved list until the live rows arrive.
 - **Less work in the background.** MeowChan skips rereading files it has already verified and paces background checks with a read budget. During 1.2.0 development on Linux, this and other changes cut background CPU use by about 90% compared with an earlier internal 1.2.0 build. We have not measured it against 1.1.3. [Performance measurements](docs/releases/v1.2.0.md#performance)
 
 ### And more
