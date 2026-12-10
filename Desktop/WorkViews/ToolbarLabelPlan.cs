@@ -5,7 +5,7 @@ namespace MeowChan.Desktop.WorkViews;
 
 internal sealed record ToolbarLabelPlan(string Key, string[] Core, string[] Secondary, string[] Never,
     string[]? Always = null, (string Show, string Label)[]? ShowAfterLabel = null, string[]? CoreIcons = null,
-    bool CompactRequiredLabels = false)
+    bool CompactRequiredLabels = false, bool AllowBackfill = true)
 {
     internal (ToolbarLabelClass Class, int Rank) RankOf(string? id)
     {

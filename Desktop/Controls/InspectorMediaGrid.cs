@@ -128,6 +128,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     internal void DismissLargePreview() => _largePreview.Clear();
 
     internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
+    internal Func<GalleryEntry, bool>? IsFavorite { get; set; }
 
     internal bool AllowsLargePreview => _allowsLargePreview?.Invoke() == true;
 
@@ -336,6 +337,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         foreach (Control container in GetRealizedContainers())
             SetTileName(container, IndexFromContainer(container));
         foreach (Tile tile in _realized) tile.Localize();
+    }
+
+    internal void RefreshFavoriteBadges()
+    {
+        foreach (Tile tile in _realized) tile.RefreshFavoriteBadge();
     }
 
     private void SetTileName(Control container, int index)
@@ -635,6 +641,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         private readonly MediaBadgeView? _findingBadge;
+        private readonly MediaBadgeView? _favoriteBadge;
         private readonly Border _newBadge = new()
         {
             Name = "InspectorMediaTileNewBadge",
@@ -703,6 +710,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 tile.Children.Add(_findingBadge);
                 tile.Children.Add(_newBadge);
                 SizeChanged += (_, _) => RefreshBadge();
+            }
+            if (owner.IsFavorite != null)
+            {
+                _favoriteBadge = new() { Name = "InspectorMediaTileFavorite" };
+                tile.Children.Add(_favoriteBadge);
+                SizeChanged += (_, _) => RefreshFavoriteBadge();
             }
             tile.Children.Add(_more);
             Child = tile;
@@ -832,6 +845,14 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _placeholder.IsVisible = item is null && _image.Source is null;
         }
 
+        internal void RefreshFavoriteBadge()
+        {
+            if (_favoriteBadge == null) return;
+            bool favorite = _previewEntry is { } entry && _owner.PreviewAllowed?.Invoke(entry) != false
+                && _owner.IsFavorite?.Invoke(entry) == true;
+            _favoriteBadge.Apply(new MediaBadgeState(Favorite: favorite), Bounds.Size, MediaBadgeOptions.ArchiveTile);
+        }
+
         internal void Refresh(bool preservePreview = false)
         {
             var item = DataContext as InspectorKeyedMediaItem;
@@ -847,6 +868,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _previewEntry = entry;
             _protectedPreview?.SetTreatment(treatment);
             RefreshBadge();
+            RefreshFavoriteBadge();
             if (entry is null)
             {
                 _loadingSkeleton.IsLoading = !_owner._paused && item?.Presentation.Loading == true;

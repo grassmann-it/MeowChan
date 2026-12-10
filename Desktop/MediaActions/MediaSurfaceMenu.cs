@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Desktop.Controls;
@@ -12,12 +13,14 @@ internal static class MediaSurfaceMenu
 {
     internal static ContextMenu Build(MediaMenuSurface surface, MediaMenuTarget? target, Func<bool> current,
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, bool present = true,
-        bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false)
-        => Build(surface, target, current, handlers, out _, present, hasPost, extraItems, hasProviderPost);
+        bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false,
+        Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null)
+        => Build(surface, target, current, handlers, out _, present, hasPost, extraItems, hasProviderPost, configure, exclude);
 
     internal static ContextMenu Build(MediaMenuSurface surface, MediaMenuTarget? target, Func<bool> current,
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, out MediaMenuSession session, bool present = true,
-        bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false)
+        bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false,
+        Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null)
     {
         MediaMenuFacts facts = new(surface, target)
         {
@@ -42,7 +45,8 @@ internal static class MediaSurfaceMenu
             ProviderWired = handlers.ContainsKey(MediaMenuAction.OpenProviderPost),
             ProviderCopyWired = handlers.ContainsKey(MediaMenuAction.CopyProviderPost)
         };
-        MediaMenuModel model = MediaMenuComposition.Compose(facts);
+        MediaMenuModel model = MediaMenuComposition.Compose(configure?.Invoke(facts) ?? facts);
+        if (exclude != null) model = model with { Items = model.Items.Where(item => !exclude(item.Action)).ToArray() };
         session = new(surface, model.Target, current);
         Func<Func<Task>, Task> run = action => OpenActions.RunAsync(action, "media.context-action");
         return MediaMenuBuilder.Build(session, model, handlers, run, extraItems);

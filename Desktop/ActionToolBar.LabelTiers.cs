@@ -221,7 +221,7 @@ public sealed partial class ActionToolBar
             if (index >= 0) dependencies.Add(index, Array.IndexOf(ids, label));
         }
         ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap,
-            dependencies, labels.CompactRequiredLabels);
+            dependencies, labels.CompactRequiredLabels, OverflowContextMenu != null, labels.AllowBackfill);
         _spacePlan = plan;
         _spacePlanKey = key;
         return plan;

@@ -206,15 +206,20 @@ internal static class DownloadsInspectorScaleChecks
                                 ? stageBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= gridBounds.Left + 1
                                 : stageBounds.Bottom <= gripBounds.Top + 1 && gripBounds.Bottom <= gridBounds.Top + 1,
                             "The stage, divider and grid overlap.");
-                        Control position = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaPosition");
-                        Control openGallery = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "ReaderMediaSidebarOpen");
-                        Control closeStage = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaStageClose");
-                        Require(Within(position, stageHost) && Within(openGallery, stageHost) && Within(closeStage, stageHost),
+                        InspectorStageBar bar = stageHost.GetVisualDescendants().OfType<InspectorStageBar>().Single();
+                        Require(Within(bar, stageHost) && Math.Abs(bar.Bounds.Height - WorkspaceMetrics.InputHeight) <= 1,
+                            "The stage bar is outside the stage or taller than one row.");
+                        Control position = bar.Children.OfType<ItemStepper>().Single();
+                        Control closeStage = bar.Children.OfType<PanelCloseButton>().Single();
+                        Control more = bar.Actions.More!;
+                        Control[] actions = new Control[] { bar.Favorite, bar.Reader, bar.Gallery, bar.Queue }
+                            .Where(bar.OnRow).Append(more).ToArray();
+                        Control[] navigation = actions.Prepend(position).Append(closeStage).ToArray();
+                        Require(navigation.All(control => control.IsEffectivelyVisible && Within(control, bar)),
                             $"The stage navigation controls overflowed the stage in {language}/{theme} (bottom={bottom}).");
-                        Rect positionBounds = BoundsIn(position, stageHost);
-                        Rect openBounds = BoundsIn(openGallery, stageHost);
-                        Rect closeBounds = BoundsIn(closeStage, stageHost);
-                        Require(positionBounds.Right <= openBounds.Left + 1 && openBounds.Right <= closeBounds.Left + 1,
+                        Rect[] bounds = navigation.Select(control => BoundsIn(control, bar)).ToArray();
+                        Require(Math.Abs(bounds[0].Left) <= 1 && Math.Abs(bounds[^1].Right - bar.Bounds.Width) <= 1
+                            && bounds.Zip(bounds.Skip(1), (left, right) => left.Right <= right.Left + 1).All(fits => fits),
                             $"The stage navigation controls overlapped in {language}/{theme} (bottom={bottom}).");
                         if (language == "en")
                             Program.CaptureWindow(window, $"downloads-inspector-stage-{(bottom ? "bottom" : "right")}-{theme.ToLowerInvariant()}.png");

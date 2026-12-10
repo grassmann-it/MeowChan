@@ -110,7 +110,8 @@ public partial class MainWindow
             : RunInspectorFileActionAsync(action, entry);
     }
 
-    private async Task RunInspectorTileActionAsync(InspectorPreviewAction action, GalleryEntry entry, Control origin)
+    private async Task RunInspectorTileActionAsync(InspectorPreviewAction action, GalleryEntry entry, Control origin,
+        Func<bool>? stillRequested = null)
     {
         if (_inspectorMediaStamp is not { } stamp || entry.Key.Thread != stamp.Thread) return;
         GalleryEntry[] entries = _inspectorMediaEntries;
@@ -118,7 +119,7 @@ public partial class MainWindow
         CompiledPostFilters filters = InspectorPostFilters;
         bool mediaOnly = InspectorMediaOnly;
         bool FiltersCurrent() => InspectorPostFiltersReady && filters == InspectorPostFilters && mediaOnly == InspectorMediaOnly;
-        bool Current() => visit == _inspectorMediaVisit && stamp == _inspectorMediaStamp && FiltersCurrent()
+        bool Current() => stillRequested?.Invoke() != false && visit == _inspectorMediaVisit && stamp == _inspectorMediaStamp && FiltersCurrent()
             && !InspectorHidesMedia && AllowsInspectorPixels(stamp.Thread) && InspectorMediaBody.IsVisible
             && ReferenceEquals(entries, _inspectorMediaEntries) && CanActivateInspectorThread(stamp);
         if (!Current() || !entries.Any(item => item.EntryKey == entry.EntryKey && item.Asset == entry.Asset)) return;
@@ -129,7 +130,8 @@ public partial class MainWindow
                 long generation = InspectorReads.Select(stamp);
                 ArchivedThreadView? thread = await InspectorReads.ReadThreadAsync(generation, CancellationToken.None);
                 if (thread != null && InspectorReads.Accept(generation) && Current())
-                    await OpenInspectorReaderAtAsync(thread, post.PostId, origin, FiltersCurrent);
+                    await OpenInspectorReaderAtAsync(thread, post.PostId, origin,
+                        stillRequested == null ? FiltersCurrent : () => FiltersCurrent() && stillRequested());
                 break;
             case InspectorPreviewAction.Gallery:
                 await OpenMediaGalleryAsync(entries, entry.EntryKey, origin, stillRequested: Current);

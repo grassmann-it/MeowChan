@@ -22,7 +22,7 @@ public partial class MainWindow
     {
         if (e.Handled || e.KeyModifiers != KeyModifiers.None || e.Delta.Y == 0
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)
-            || _inspectorStageMenu?.OpenMenu != null) return;
+            || _inspectorStageMenu?.OpenMenu != null || _inspectorStageBar?.Actions.More?.ContextMenu is { IsOpen: true }) return;
         e.Handled = true;
         StepInspectorStage(-_inspectorStageWheel.Add(e.Delta.Y, DateTime.UtcNow));
     }

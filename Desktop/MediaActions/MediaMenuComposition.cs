@@ -97,6 +97,7 @@ internal sealed record MediaMenuFacts(MediaMenuSurface Surface, MediaMenuTarget?
     internal bool SeveralSelected { get; init; }
     internal MediaMenuFavorite Favorite { get; init; } = MediaMenuFavorite.Unknown;
     internal bool FavoriteWired { get; init; } = true;
+    internal string? FavoriteBlocked { get; init; }
     internal bool RatingWired { get; init; } = true;
     /// <summary>False while ratings cannot be read; a nonempty <see cref="RatingBlocked"/> overrides the generic reason.</summary>
     internal bool RatingKnown { get; init; } = true;
@@ -222,8 +223,9 @@ internal static class MediaMenuComposition
             _ => CommandCatalog.Label("favorites.toggle")
         };
         Add(MediaMenuAction.Favorite, "favorites.toggle", favoriteLabel,
-            facts.Present && facts.FavoriteWired && facts.Favorite != MediaMenuFavorite.Unknown,
-            NeedsFile() ?? MediaMenuReasons.Unavailable, facts.Favorite == MediaMenuFavorite.Unknown ? null : facts.Favorite == MediaMenuFavorite.On);
+            facts.Present && facts.FavoriteWired && facts.Favorite != MediaMenuFavorite.Unknown && facts.FavoriteBlocked == null,
+            NeedsFile() ?? facts.FavoriteBlocked ?? MediaMenuReasons.Unavailable,
+            facts.Favorite == MediaMenuFavorite.Unknown ? null : facts.Favorite == MediaMenuFavorite.On);
         // "Rate and tag…" is the one entry of the combined surface (Tom's decision of 15.11.: no rating submenu, no second tag entry): the favourite and
         // stars row with the tag field under it. It keeps the id and the default key R of the former rating command. It can run while either half
         // can: a medium that cannot be rated still gets the tags, a medium that cannot be tagged still gets the stars (its popover says why as text).

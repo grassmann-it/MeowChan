@@ -76,6 +76,7 @@ public partial class MainWindow
         InspectorMediaGrid.FitCellsToViewport(_config.InspectorTileMinimumEdge, _config.InspectorTileMaximumEdge);
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.PreviewAllowed = entry => InspectorPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
+        InspectorMediaGrid.IsFavorite = entry => !_isClosing && _session.IsFavorite(entry);
         InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorMediaGrid.OpenRequested = (entry, origin) => RunInspectorTileActionAsync(InspectorPreviewAction.Gallery, entry, origin);
         InspectorMediaGrid.ActionRequested += (action, entry, origin) =>

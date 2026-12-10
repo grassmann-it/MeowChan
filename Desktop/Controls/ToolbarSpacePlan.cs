@@ -30,10 +30,11 @@ internal sealed class ToolbarSpacePlan
     private readonly IReadOnlyList<ToolbarSpaceItem> _items;
     private readonly int[][] _units;
     private readonly IReadOnlyDictionary<int, int> _showAfterLabel;
+    private readonly bool _allowBackfill;
 
     private ToolbarSpacePlan(bool[] baseShown, bool[] baseLabelled, ToolbarSpaceStep[] steps, Phase[] phases,
         double[] needs, double fixedWidth, Func<bool[], bool[], double> measure, IReadOnlyList<ToolbarSpaceItem> items,
-        int[][] units, IReadOnlyDictionary<int, int> showAfterLabel)
+        int[][] units, IReadOnlyDictionary<int, int> showAfterLabel, bool allowBackfill)
     {
         _baseShown = baseShown;
         _baseLabelled = baseLabelled;
@@ -45,6 +46,7 @@ internal sealed class ToolbarSpacePlan
         _items = items;
         _units = units;
         _showAfterLabel = showAfterLabel;
+        _allowBackfill = allowBackfill;
     }
 
     internal IReadOnlyList<ToolbarSpaceStep> Steps => _steps;
@@ -52,11 +54,12 @@ internal sealed class ToolbarSpacePlan
     internal double FixedWidth { get; }
     internal double WidthOf(bool[] shown, bool[] labelled) => _measure(shown, labelled);
 
-    internal bool CanBackfillStep(int prefix, int index) => prefix < _phases.Length && index >= prefix
+    internal bool CanBackfillStep(int prefix, int index) => _allowBackfill && prefix < _phases.Length && index >= prefix
         && index < _phases.Length && _phases[prefix] != Phase.Always && _phases[prefix] == _phases[index];
 
     internal static ToolbarSpacePlan Build(IReadOnlyList<ToolbarSpaceItem> items, double moreWidth, double itemGap, double groupGap,
-        IReadOnlyDictionary<int, int>? showAfterLabel = null, bool compactRequiredLabels = false)
+        IReadOnlyDictionary<int, int>? showAfterLabel = null, bool compactRequiredLabels = false,
+        bool reserveMore = false, bool allowBackfill = true)
     {
         showAfterLabel ??= new Dictionary<int, int>();
         int[] offered = Enumerable.Range(0, items.Count).Where(i => items[i].Mode != ToolbarSpaceMode.Unavailable).ToArray();
@@ -111,7 +114,7 @@ internal sealed class ToolbarSpacePlan
             ShowDependents();
         }
         return new ToolbarSpacePlan(baseShown, baseLabelled, steps.ToArray(), phases.ToArray(), needs.ToArray(),
-            fixedWidth, Need, items, units, showAfterLabel);
+            fixedWidth, Need, items, units, showAfterLabel, allowBackfill);
 
         void ShowDependents()
         {
@@ -140,7 +143,8 @@ internal sealed class ToolbarSpacePlan
         double Need(bool[] visible, bool[] withLabel)
         {
             double row = RowWidth(visible, withLabel);
-            double menu = offered.Any(i => !visible[i]) ? (row > 0 ? moreWidth : Math.Max(0, moreWidth - itemGap)) : 0;
+            double menu = reserveMore || offered.Any(i => !visible[i])
+                ? (row > 0 ? moreWidth : Math.Max(0, moreWidth - itemGap)) : 0;
             return row + menu - fixedWidth;
         }
 
