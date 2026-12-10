@@ -79,14 +79,23 @@ internal sealed class WarmstartStore : IWarmstartReader
             return _updatingPolicy || _invalidatingAll || _budget.CacheBytes == 0 ? null : _memory.TryReserve(bytes, _budget.MemoryBytes);
     }
 
-    public WarmstartRead TryRead(string section, int schema, CancellationToken token)
+    public WarmstartRead TryRead(string section, int schema, CancellationToken token) =>
+        TryRead(section, schema, token, accept: null);
+
+    /// <summary>
+    /// Reads the current generation and, when it misses or its payload is rejected by
+    /// <paramref name="accept"/>, the retained previous generation. A busy profile monitor is
+    /// reported as <see cref="WarmstartMissReason.LeaseBusy"/> so the startup reader can retry.
+    /// </summary>
+    internal WarmstartRead TryRead(string section, int schema, CancellationToken token,
+        Func<ReadOnlyMemory<byte>, bool>? accept)
     {
         if (!ValidSection(section) || schema < 1) return Miss(WarmstartMissReason.Schema);
         if (token.IsCancellationRequested) return Miss(WarmstartMissReason.Io);
         try
         {
-            return _lease.TryRunExclusive(() => ReadCore(section, schema, token), out WarmstartRead result)
-                ? result : Miss(WarmstartMissReason.Io);
+            return _lease.TryRunExclusive(() => ReadWithPrevious(section, schema, token, accept), out WarmstartRead result)
+                ? result : Miss(WarmstartMissReason.LeaseBusy);
         }
         catch (FileNotFoundException) { return Miss(WarmstartMissReason.Missing); }
         catch (DirectoryNotFoundException) { return Miss(WarmstartMissReason.Missing); }
@@ -94,7 +103,31 @@ internal sealed class WarmstartStore : IWarmstartReader
         catch (Exception error) when (IsCacheError(error)) { return Miss(WarmstartMissReason.Io); }
     }
 
-    private WarmstartRead ReadCore(string section, int schema, CancellationToken token)
+    private WarmstartRead ReadWithPrevious(string section, int schema, CancellationToken token,
+        Func<ReadOnlyMemory<byte>, bool>? accept)
+    {
+        WarmstartRead primary = ReadFile(section, schema, token, SectionPath(section), accept);
+        if (primary.IsHit) return primary;
+        if (primary.Reason is WarmstartMissReason.Disabled or WarmstartMissReason.LeaseBusy) return primary;
+        string previous = PreviousPath(section);
+        if (RegularProfileFile.TryGetIdentity(previous) is null) return primary;
+        WarmstartRead retained = ReadFile(section, schema, token, previous, accept);
+        if (retained.IsHit) return retained;
+        return primary.Reason == WarmstartMissReason.Missing ? retained : primary;
+    }
+
+    private WarmstartRead ReadFile(string section, int schema, CancellationToken token, string path,
+        Func<ReadOnlyMemory<byte>, bool>? accept)
+    {
+        try { return ReadCore(section, schema, token, path, accept); }
+        catch (FileNotFoundException) { return Miss(WarmstartMissReason.Missing); }
+        catch (DirectoryNotFoundException) { return Miss(WarmstartMissReason.Missing); }
+        catch (JsonException) { return Miss(WarmstartMissReason.Parse); }
+        catch (Exception error) when (IsCacheError(error)) { return Miss(WarmstartMissReason.Io); }
+    }
+
+    private WarmstartRead ReadCore(string section, int schema, CancellationToken token, string path,
+        Func<ReadOnlyMemory<byte>, bool>? accept)
     {
         WarmstartBudget budget;
         long generation;
@@ -108,7 +141,6 @@ internal sealed class WarmstartStore : IWarmstartReader
             return Miss(WarmstartMissReason.Identity);
         string directoryIdentity = ReadProfileDirectoryIdentity();
         if (!TreatAsDirectory(_root)) return Miss(WarmstartMissReason.Missing);
-        string path = SectionPath(section);
         RejectLink(path);
         var directory = ProfileDirectoryIdentity.Capture(_root);
         using var rootHandle = directory.OpenMatchingDirectory(_root);
@@ -158,6 +190,7 @@ internal sealed class WarmstartStore : IWarmstartReader
         WarmstartEnvelope.ValidatePayload(payload, token);
         directory.EnsureMatches(_root);
         if (ReadProfileDirectoryIdentity() != directoryIdentity) return Miss(WarmstartMissReason.Identity);
+        if (accept is not null && !accept(payload)) return Miss(WarmstartMissReason.Parse);
 
         lock (_state)
             return generation == CurrentGeneration(section) && Allows(section)
@@ -194,10 +227,18 @@ internal sealed class WarmstartStore : IWarmstartReader
             var directory = ProfileDirectoryIdentity.Capture(_root);
             RemoveOrphanTemps(token);
             long required = metadata.Length + (long)frozen.Length + WarmstartEnvelope.Overhead;
-            if (CacheSize(budget.CacheBytes, token) > budget.CacheBytes - required) return false;
+            // The retained previous generation is replaced by the current primary, so only the
+            // new primary consumes additional budget; its old copy is freed by the same rotation.
+            string previous = PreviousPath(section);
+            long replaceable = RegularProfileFile.TryGetIdentity(previous)?.Size ?? 0;
+            long cacheSize = CacheSize(budget.CacheBytes, token);
+            // CacheSize reports the limit plus one once the directory is already over budget;
+            // do not let a large retained file mask that overflow.
+            if (cacheSize > budget.CacheBytes || cacheSize - replaceable > budget.CacheBytes - required) return false;
 
             string path = SectionPath(section);
             RejectLinkedOrSpecialFile(path);
+            RejectLinkedOrSpecialFile(previous);
             string temp = Path.Combine(_root, ".warmstart-" + Guid.NewGuid().ToString("N") + ".tmp");
             RegularProfileFileIdentity? temporaryIdentity = null;
             bool ownsTemp = false;
@@ -232,6 +273,14 @@ internal sealed class WarmstartStore : IWarmstartReader
                     RejectLinkedOrSpecialFile(path);
                     if (RegularProfileFile.TryGetIdentity(temp) != temporaryIdentity)
                         throw new IOException("Warmstart temporary file changed.");
+                    // Demote only a fully verified primary generation. A corrupt current file is
+                    // replaced without touching an already valid retained generation.
+                    if (RegularProfileFile.TryGetIdentity(path) is not null
+                        && ReadCore(section, schema, token, path, accept: null).IsHit)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        File.Move(path, previous, overwrite: true);
+                    }
                     File.Move(temp, path, overwrite: true);
                     ownsTemp = false;
                 }
@@ -343,13 +392,15 @@ internal sealed class WarmstartStore : IWarmstartReader
         if (section != null)
         {
             DeleteRegularFile(SectionPath(section));
+            DeleteRegularFile(PreviousPath(section));
             return;
         }
         foreach (string path in Directory.EnumerateFiles(_root))
         {
             string file = Path.GetFileName(path);
-            if (file.EndsWith(".json", StringComparison.Ordinal) && ValidSection(file[..^5]))
-                DeleteRegularFile(path);
+            string? name = file.EndsWith(".json.prev", StringComparison.Ordinal) ? file[..^10]
+                : file.EndsWith(".json", StringComparison.Ordinal) ? file[..^5] : null;
+            if (name != null && ValidSection(name)) DeleteRegularFile(path);
         }
     }
 
@@ -491,6 +542,7 @@ internal sealed class WarmstartStore : IWarmstartReader
     }
 
     private string SectionPath(string section) => Path.Combine(_root, section + ".json");
+    private string PreviousPath(string section) => Path.Combine(_root, section + ".json.prev");
 
     internal static bool ValidSection(string? section) => section is { Length: > 0 and <= 48 }
         && section[0] is >= 'a' and <= 'z'
