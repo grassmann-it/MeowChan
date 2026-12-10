@@ -242,7 +242,7 @@ public partial class ArchivePage
     // Bubble, after the strip and the video had their keys: whatever of the reader's navigation is left reaches the reader from any focus in the sidebar.
     private void OnSidebarNavigationKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !ReaderVideoKeys.IsNavigationKey(e.Key)) return;
+        if (e.Handled || IsInlineMediaTagSource(e.Source) || !ReaderVideoKeys.IsNavigationKey(e.Key)) return;
         TryNavigateFromViewer(e);
     }
 

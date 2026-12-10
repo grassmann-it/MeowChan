@@ -838,6 +838,7 @@ public partial class MainWindow : Window
 
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_archivePage?.IsInlineMediaTagSource(e.Source) == true) return;
         if (RouteWorkspaceShortcut(e)) return;
         if (e.Handled || HasBlockingPageDecision() || IsNativeShortcutSource(e.Source) || !IsEnabled || _largeReaderOpen || (_gallery != null && !_gallerySuspended)) return;
         TextBox urlInput = UrlInput;

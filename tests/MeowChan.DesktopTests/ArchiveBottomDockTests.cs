@@ -1,10 +1,18 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using MeowChan.Tags;
 using static MeowChan.DesktopTests.ReaderMediaSidebarLayoutTests;
 
 namespace MeowChan.DesktopTests;
@@ -20,6 +28,90 @@ public sealed class ArchiveBottomDockTests
             Attachments: attachMedia && index % 2 == 0 ? new[] { new CapturedAttachment(0, "m" + index, OriginalFileName: index + ".png") } : null))
             .ToArray(),
         decimalPostOrder: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InlineTagsReceiveKeysBeforeArchiveAndLargeReaderCommands(bool largeReader) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        ShortcutBindingsSection saved = ShortcutService.CurrentSection;
+        ShortcutService.Publish(new());
+        ArchivePage page = Page();
+        Window window = new() { Content = page, Width = 1440, Height = 900 };
+        try
+        {
+            page.IsAvailable = true;
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with
+            {
+                Sidebar = true, SidebarAlways = true, SidebarPlacement = MediaSidebarPlacement.Bottom
+            });
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ArchivedThreadView thread = View(3);
+            await page.LoadThreadAsync(thread.Summary.Id, true, thread);
+            await page.WaitForReaderViewAsync();
+            if (largeReader) window.Content = page.DetachReader();
+            ContextGestures.Settle(window);
+            await page.MediaSidebarTask;
+            ContextGestures.Settle(window);
+            Assert.True(page.IsMediaSidebarAtBottom);
+
+            var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            string hash = new('a', 64);
+            MediaLibraryEntry entry = new(thread.Summary.Id, "Thread", 1, DateTimeOffset.UtcNow, null,
+                "100", 1, null, 0, "att-v1:" + hash, "/dir", "asset", hash, 1, "m1", "original", "one.png",
+                SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+            var subject = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(entry));
+            store.DefineAndSetMediaSubjects("portrait", [subject], null, default);
+            MediaSelectionTagServices services = new(
+                () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+                (name, subjects, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, subjects, revision, token)),
+                (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects, assigned, revision, token)));
+            sidebar.SetPostWithoutMedia(false);
+            sidebar.Describe("No. 100", "one.png", "", true, mediumKey: "one");
+            sidebar.SetImageVerification(true);
+            sidebar.SetBottomTagTarget(subject, services);
+            await BooruTestSupport.WaitAsync(() => sidebar.GetVisualDescendants().OfType<QuickTagSurface>()
+                .Any(editor => editor.AssignedButtons.Count == 1), "the assigned chip in the inline tag editor");
+            var editor = Assert.Single(sidebar.GetVisualDescendants().OfType<QuickTagSurface>());
+            Assert.True(sidebar.UsesHorizontalContentLayout);
+
+            var received = new List<(Key Key, bool Handled)>();
+            var editorHost = Assert.IsAssignableFrom<Control>(editor.GetVisualParent());
+            editorHost.AddHandler(InputElement.KeyDownEvent, (_, e) => received.Add((e.Key, e.Handled)),
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            Button chip = Assert.Single(editor.AssignedButtons).Chip;
+            Assert.True(chip.Focus());
+            Assert.True(CommandRouter.IsRoutingContextActive(sidebar, chip));
+            Assert.False(CommandRouter.IsNativeInput(chip, Key.R));
+            Key[] keys = [Key.I, Key.R, Key.D1, Key.D2, Key.D3, Key.D4, Key.D5, Key.D0, Key.F, Key.G, Key.M, Key.U, Key.H];
+            foreach (Key key in keys) Press(chip, key, key == Key.I ? KeyModifiers.Shift : KeyModifiers.None);
+            Assert.Equal(keys.Select(key => (key, false)), received);
+
+            editor.FocusField();
+            Assert.True(editor.Input.IsKeyboardFocusWithin);
+            window.KeyTextInput("ir123450fgmuh");
+            Assert.Equal("ir123450fgmuh", editor.Input.Text);
+            Assert.True(Press(sidebar, Key.I, KeyModifiers.Shift).Handled);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+            ShortcutService.Publish(saved);
+        }
+
+        static KeyEventArgs Press(Control source, Key key, KeyModifiers modifiers)
+        {
+            KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Source = source, Key = key, KeyModifiers = modifiers };
+            source.RaiseEvent(press);
+            return press;
+        }
+    });
 
     [Fact]
     public void EmbeddedAndLargeReaderShowPostsWithoutABottomDock() => BooruComponentDispatcher.Run(async () =>

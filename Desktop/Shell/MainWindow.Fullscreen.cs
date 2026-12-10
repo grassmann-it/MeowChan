@@ -867,6 +867,12 @@ public partial class MainWindow
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
         if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
+        bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+        if (!escape && _archivePage?.IsInlineMediaTagSource(e.Source) == true)
+        {
+            _titleBarAltKey = Key.None;
+            return;
+        }
         QuickTagPopover? popover = QuickTagPopover.Current;
         bool tagPopover = popover?.HasKeyScope(this) == true || popover?.OwnsKeySource(e.Source) == true;
         GalleryViewer? gallery = _gallerySuspended ? null : _gallery;
@@ -878,7 +884,6 @@ public partial class MainWindow
             && (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Alt) ? e.Key : Key.None;
         if (ShortcutService.IsCapturing) return;
         if (e.Handled || _isClosing || !IsEnabled || HasVisibleShellDialog()) return;
-        bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
         // Every text filter, including the work-view filter, keeps Escape while its IME
         // composition is active. Let the editor finish the composition before shell routing.
         if (escape && EscapeBelongsToTextComposition(e.Source)) return;

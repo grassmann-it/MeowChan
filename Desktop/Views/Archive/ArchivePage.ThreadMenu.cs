@@ -246,7 +246,8 @@ public partial class ArchivePage
     /// </summary>
     internal bool TryRouteReaderThreadKey(KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key) || IsReaderDialogOpen || _ended || _thread == null) return false;
+        if (e.Handled || IsInlineMediaTagSource(e.Source) || ShortcutService.IsCapturing
+            || CommandRouter.IsNativeInput(e.Source, e.Key) || IsReaderDialogOpen || _ended || _thread == null) return false;
         if (ShortcutService.Current.Matches(e, "thread.tags", "reader") && ThreadMenuReady
             && CommandRouter.IsRoutingContextActive(ArchiveReaderPane, e.Source))
         {

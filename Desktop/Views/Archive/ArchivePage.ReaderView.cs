@@ -191,7 +191,7 @@ public partial class ArchivePage
     private void OnReaderViewKeyDown(object? sender, KeyEventArgs e)
     {
         Control context = sender as Control ?? ArchiveReaderPane;
-        if (e.Handled || _ended || ShortcutService.IsCapturing || CascadingMenu.IsMenuSource(e.Source)
+        if (e.Handled || _ended || IsInlineMediaTagSource(e.Source) || ShortcutService.IsCapturing || CascadingMenu.IsMenuSource(e.Source)
             || !CommandRouter.IsRoutingContextActive(context, e.Source)
             || IsReaderDialogOpen || _thread == null || ReaderSelectionOwnsActivationKey(e)
             // Reader view options are page commands, but a selecting control still owns

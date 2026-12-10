@@ -60,7 +60,7 @@ public partial class ArchivePage
         // rating binding uses one of those gestures.
         pane.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (!ReaderSelectionOwnsActivationKey(e)) _ratingCommands?.Route(e);
+            if (!ReaderSelectionOwnsActivationKey(e)) RouteSidebarRatingKey(e);
         }, RoutingStrategies.Tunnel);
     }
 
@@ -92,8 +92,8 @@ public partial class ArchivePage
         e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Space && e.Source is Visual source
         && source.GetSelfAndVisualAncestors().Any(node => node is ListBoxItem or DataGridRow);
 
-    /// <summary>The rating keys from the media sidebar, which sits beside the pane in the large reader (in the archive view its keys bubble to the pane).</summary>
-    private bool RouteSidebarRatingKey(KeyEventArgs e) => _ratingCommands?.Route(e) == true;
+    /// <summary>The pane and the media sidebar share a rating router. The inline tag editor owns its own keys.</summary>
+    private bool RouteSidebarRatingKey(KeyEventArgs e) => !IsInlineMediaTagSource(e.Source) && _ratingCommands?.Route(e) == true;
     private async Task ExecuteRatingCommandAsync(int? value)
     {
         if (FocusedRatingTarget() is not { } target) return;

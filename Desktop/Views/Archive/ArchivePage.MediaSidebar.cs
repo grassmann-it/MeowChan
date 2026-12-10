@@ -86,6 +86,7 @@ public partial class ArchivePage
 
     /// <summary>The sidebar view (smoke seam); null until the large reader was opened once or the archive view showed it.</summary>
     internal ReaderMediaSidebar? MediaSidebar => _mediaSidebar;
+    internal bool IsInlineMediaTagSource(object? source) => _mediaSidebar?.IsInlineTagSource(source) == true;
     /// <summary>Whether the sidebar is on screen now (switched on for this view, the reader wide or tall enough).</summary>
     internal bool IsMediaSidebarShown => _mediaSidebarShown;
     /// <summary>Whether the sidebar is currently docked at the bottom of the reader host rather than on the side.</summary>
@@ -303,6 +304,7 @@ public partial class ArchivePage
         }, RoutingStrategies.Tunnel);
         sidebar.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (sidebar.IsInlineTagSource(e.Source)) return;
             if (!TryRouteSidebarVideoKey(e) && !TryRouteFavoriteKey(sidebar, e) && !RouteSidebarRatingKey(e) && !TryRouteArchiveMediaShortcut(sidebar, e))
             {
                 if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
@@ -347,7 +349,7 @@ public partial class ArchivePage
     // slot handler. The sidebar can be a sibling of the pane, so it must route configured reader view options too.
     private bool TryRouteSidebarSelectionShortcut(ReaderMediaSidebar sidebar, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || _ended || _obscuredByGallery || IsReaderDialogOpen) return false;
+        if (e.Handled || sidebar.IsInlineTagSource(e.Source) || ShortcutService.IsCapturing || _ended || _obscuredByGallery || IsReaderDialogOpen) return false;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && sidebar.InvalidateTagEditor())
         {
             e.Handled = true;
@@ -925,7 +927,7 @@ public partial class ArchivePage
 
     private void OnMediaSidebarStepKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || _ended || _busy || _obscuredByGallery || IsReaderDialogOpen
+        if (e.Handled || IsInlineMediaTagSource(e.Source) || ShortcutService.IsCapturing || _ended || _busy || _obscuredByGallery || IsReaderDialogOpen
             || !_mediaSidebarShown || sender is not Control owner || e.Source is not Visual source
             || !source.GetSelfAndVisualAncestors().Contains(owner)
             || !CommandRouter.IsRoutingContextActive(owner, source)) return;

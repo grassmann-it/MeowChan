@@ -1068,7 +1068,7 @@ public partial class ArchivePage
     {
         if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
         if (IsThreadFindSource(e.Source)) return;
-        if (IsReplyDraftSource(e.Source) || IsReaderReferenceSource(e.Source)) return;
+        if (IsReplyDraftSource(e.Source) || IsReaderReferenceSource(e.Source) || IsInlineMediaTagSource(e.Source)) return;
         if (e.Handled || ShortcutService.IsCapturing) return;
         // The link confirmation is a dialog (IsReaderDialogOpen), but its Escape comes first and works in both readers.
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsExternalLinkDialogOpen)
