@@ -519,7 +519,7 @@ public partial class MainWindow
                 if (_downloadsWatcherFilter != DownloadsWatcherFilter.All && state != _downloadsWatcherFilter) continue;
                 rows.Add(new(source, DownloadsWatcherKey.From(search, row.WatcherId), name, watcher.Query,
                     Texts.T("downloads.watcher.state." + state),
-                    DownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession), state));
+                    FormatDownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession), state));
             }
         }
         if (!ReplaceDownloadsWatcherRows(rows))
@@ -583,7 +583,7 @@ public partial class MainWindow
         if (moveFocus && !DownloadsWatcherBrowse.Focus()) FocusDownloadsWatcherList();
     }
 
-    private static string? DownloadsWatcherNextCheck(BooruWatcherView watcher, DateTimeOffset? retry, bool blocked, bool pausedBySession)
+    private static string? FormatDownloadsWatcherNextCheck(BooruWatcherView watcher, DateTimeOffset? retry, bool blocked, bool pausedBySession)
     {
         if (watcher.PauseUntilUtc is { } pauseUntil)
             return Texts.T("downloads.watcher.pausedUntil", BooruText.Time(pauseUntil));

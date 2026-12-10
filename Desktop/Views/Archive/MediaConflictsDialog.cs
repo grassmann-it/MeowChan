@@ -638,19 +638,21 @@ internal sealed class MediaConflictsDialog : Window
     private static async Task<Bitmap?> ReadPosterAsync(GalleryEntry entry, Storage.MediaDerivedRepresentation? poster,
         GalleryDecodeRequest.Fit fit, CancellationToken token)
     {
-        if (poster is { Blob: { } blob } && blob.Actual.Length <= GalleryImageDecoder.MaximumBytes)
+        Config.MediaDecoderOptions limits = Config.MediaDecoderOptions.Current;
+        if (poster is { Blob: { } blob } && blob.Actual.Length <= limits.ImageBytes)
         {
             return await Task.Run(async () =>
             {
                 await using (await entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, MediaTileThumbnails.Verified, token)
                     .ConfigureAwait(false)) { }
                 await using Stream input = await entry.Manifest.OpenVerifiedDerivedReadAsync(poster, token).ConfigureAwait(false);
-                GalleryImageInfo info = GalleryImageDecoder.Inspect(input, token: token);
+                GalleryImageInfo info = GalleryImageDecoder.Inspect(input, limits.ImagePixels, token: token,
+                    configuredMegapixels: limits.ImageMP);
                 using IDisposable lease = await PixelDecodeAdmission.Shared.AcquireAsync(info.Pixels * 8, token, foreground: true)
                     .ConfigureAwait(false);
                 input.Position = 0;
                 token.ThrowIfCancellationRequested();
-                return GalleryImageDecoder.DecodeFit(input, GalleryFitTarget.Calculate(info, fit));
+                return GalleryImageDecoder.DecodeFit(input, GalleryFitTarget.Calculate(info, fit), limits.ImagePixels);
             }, token).ConfigureAwait(false);
         }
         using IDisposable inputLease = await VideoPosterCache.PreviewInputs

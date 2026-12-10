@@ -623,7 +623,7 @@
                             <Style Selector="Grid.inspector-info-fact">
                                 <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" />
                             </Style>
-                            <Style Selector="Grid.inspector-info-fact > .inspector-info-value">
+                            <Style Selector="Grid.inspector-info-fact > :is(Control).inspector-info-value">
                                 <Setter Property="Grid.Column" Value="1" />
                             </Style>
                             <Style Selector="ScrollViewer.inspector-info-surface">
@@ -637,12 +637,12 @@
                             <Style Selector="ScrollViewer.inspector-info-surface:not(.inspector-info-narrow) TextBlock.inspector-info-label, ScrollViewer.inspector-info-surface:not(.inspector-info-narrow) Grid.inspector-info-source-label">
                                 <Setter Property="Width" Value="108" />
                             </Style>
-                            <Style Selector="ScrollViewer.inspector-info-narrow Grid.inspector-info-fact > .inspector-info-value">
+                            <Style Selector="ScrollViewer.inspector-info-narrow Grid.inspector-info-fact > :is(Control).inspector-info-value">
                                 <Setter Property="Grid.Column" Value="0" />
                                 <Setter Property="Grid.Row" Value="1" />
                                 <Setter Property="Grid.ColumnSpan" Value="2" />
                             </Style>
-                            <Style Selector="ScrollViewer.inspector-info-narrow .inspector-info-label, ScrollViewer.inspector-info-narrow Grid.inspector-info-source-label">
+                            <Style Selector="ScrollViewer.inspector-info-narrow TextBlock.inspector-info-label, ScrollViewer.inspector-info-narrow Grid.inspector-info-source-label">
                                 <Setter Property="Grid.ColumnSpan" Value="2" />
                             </Style>
                             <Style Selector="ScrollViewer.inspector-info-narrow Grid.inspector-info-check">

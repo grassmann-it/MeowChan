@@ -34,7 +34,7 @@ internal static class InspectorPreviewActions
         string icon = CommandCatalog.Get(Describe(action).Command).Icon;
         Control glyph = CommandBindings.NamedIcon(icon);
         IconLabel content = toolbar
-            ? new(glyph, new TextBlock { Name = name + ":Label", Classes = { "panel-action-label" } }) { IsHitTestVisible = false }
+            ? new IconLabel(glyph, new TextBlock { Name = name + ":Label", Classes = { "panel-action-label" } }) { IsHitTestVisible = false }
             : new GalleryToolbarActionContent(glyph, string.Empty);
         content.Label.Classes.Add("compact-action-label");
         Button button = new() { Name = name, Classes = { "panel-action" }, Content = content };

@@ -254,7 +254,7 @@ internal static class GalleryImageDecoder
     // native scaling (such as PNG) still need a source-sized temporary buffer.
     internal static Bitmap DecodeFit(Stream stream, PixelSize target) => DecodeFit(stream, target, ImageOrientation.MaximumPixels);
 
-    private static Bitmap DecodeFit(Stream stream, PixelSize target, long maximumPixels)
+    internal static Bitmap DecodeFit(Stream stream, PixelSize target, long maximumPixels)
     {
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec codec = ImageOrientation.OpenCodec(managed);

@@ -38,8 +38,6 @@ internal sealed partial class LegacyTrashWindow
     private const int PreviewImageDecodeHeight = 180;
     private const int PreviewPosterDecodeWidth = MediaTileThumbnails.PosterWidth * 2;
     private const int PreviewPosterDecodeHeight = MediaTileThumbnails.PosterHeight * 2;
-    private const long MaxPreviewImageBytes = 64L * 1024 * 1024;
-    private const long MaxPreviewImagePixels = 40_000_000;
     private const int WindowsPathNotFoundHResult = unchecked((int)0x80070003);
 
     internal enum PreviewStatus
@@ -629,38 +627,38 @@ internal sealed partial class LegacyTrashWindow
         if (stream == null)
             return missing ? MissingOrUnavailable(entry, SavedMediaKind.Image) : new PreviewResult(PreviewStatus.Unavailable);
 
-        if (evidence.Length > MaxPreviewImageBytes)
+        Config.MediaDecoderOptions limits = Config.MediaDecoderOptions.Current;
+        if (evidence.Length > limits.ImageBytes)
             return new PreviewResult(PreviewStatus.Unavailable);
 
         if (!await VerifyPayloadStreamAsync(payloadPath, stream, evidence, token).ConfigureAwait(false))
             return new PreviewResult(PreviewStatus.Unavailable);
 
         string cacheKey = shaLower + ":" + evidence.Length;
-        if (MediaTileThumbnails.Cache.TryAcquire(cacheKey) is { } warm)
-            return new PreviewResult(PreviewStatus.Image, warm);
-
-        Bitmap? decoded = await DecodeImageFromVerifiedStreamAsync(stream, cacheKey, token).ConfigureAwait(false);
+        Bitmap? decoded = await DecodeImageFromVerifiedStreamAsync(stream, cacheKey, limits.ImagePixels, token).ConfigureAwait(false);
         return decoded != null
             ? new PreviewResult(PreviewStatus.Image, decoded)
             : new PreviewResult(PreviewStatus.Unavailable);
     }
 
     private static async Task<Bitmap?> DecodeImageFromVerifiedStreamAsync(
-        FileStream stream, string cacheKey, CancellationToken token)
+        FileStream stream, string cacheKey, long maximumPixels, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using BudgetedMediaReadStream? budgeted = BudgetedMediaReadStream.ForVerification(stream, token, nativeCallbacks: true);
         using GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(stream, lane: MediaReadLane.Image) : null;
-        using SKManagedStream managed = new((Stream?)budgeted ?? metered ?? stream, disposeManagedStream: false);
+        using SKManagedStream managed = new((Stream?)budgeted ?? (Stream?)metered ?? stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
         budgeted?.CheckRead();
         if (codec == null) return null;
 
         PixelSize shown = ImageOrientation.DisplaySize(codec);
         if (shown.Width <= 0 || shown.Height <= 0
-            || (long)shown.Width * shown.Height > MaxPreviewImagePixels
+            || (long)shown.Width * shown.Height > maximumPixels
             || (long)shown.Height > (long)PreviewImageDecodeHeight * shown.Width)
             return null;
+
+        if (MediaTileThumbnails.Cache.TryAcquire(cacheKey) is { } warm) return warm;
 
         int width = Math.Min(shown.Width,
             Math.Min(PreviewImageDecodeWidth, Math.Max(1, (int)((long)PreviewImageDecodeHeight * shown.Width / shown.Height))));
@@ -673,7 +671,7 @@ internal sealed partial class LegacyTrashWindow
         Bitmap? decoded = null;
         try
         {
-            decoded = ImageOrientation.DecodeScaled(codec, target);
+            decoded = ImageOrientation.DecodeScaled(codec, target, maximumPixels);
             budgeted?.CheckRead();
             token.ThrowIfCancellationRequested();
             Bitmap? leased = MediaTileThumbnails.Cache.Keep(cacheKey, decoded);

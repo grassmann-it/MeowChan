@@ -349,6 +349,8 @@ internal static class BuiltInCatalog
         ("postMedia.filmstripItem", "Show medium {0} of {1}: {2}", "Medium {0} von {1} anzeigen: {2}"),
         ("postMedia.filmstripVideoItem", "Show video {0} of {1}: {2}", "Video {0} von {1} anzeigen: {2}"),
         ("gallery.post.media", "Media in this post ({0})", "Medien in diesem Post ({0})"),
+        ("detail.showSource", "Show URL and folder", "URL und Ordner anzeigen"),
+        ("detail.hideSource", "Hide URL and folder", "URL und Ordner ausblenden"),
         ("detail.boardPreview", "Select a thread on this board to preview its posts and media.", "Wähle einen Thread dieses Boards, um seine Posts und Medien zu sehen."),
         ("detail.selectOneThread", "Select one thread to see its posts and media.", "Wähle einen einzelnen Thread, um seine Posts und Medien zu sehen."),
         ("detail.postsLoading", "Loading posts…", "Posts werden geladen…"),

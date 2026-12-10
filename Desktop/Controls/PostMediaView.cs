@@ -1217,12 +1217,9 @@ public sealed class PostMediaView : Panel
             Video?.WithdrawPreview();
             ClearPoster();
             ReleasePicture();
-            if (_localPreview is { } preview)
-            {
-                preview.PictureExposureChanged -= OnLocalExposureChanged;
-                preview.Dispose();
-                _localPreview = null;
-            }
+            if (_localPreview != null) _localPreview.PictureExposureChanged -= OnLocalExposureChanged;
+            _localPreview?.Dispose();
+            _localPreview = null;
         }
 
         private void ReleasePicture()

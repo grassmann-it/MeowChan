@@ -6,6 +6,9 @@ namespace MeowChan;
 public partial class MainWindow
 {
     internal LocalPreviewScope LocalMediaPreviewPrivacy { get; } = new();
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "DisposeLocalMediaPreviewPrivacy disposes the attachment on window close or constructor failure.")]
+    private IDisposable? _inspectorPrivacyRoot;
 
     private void InitializeLocalMediaPreviewPrivacy()
     {
@@ -19,6 +22,8 @@ public partial class MainWindow
     private void DisposeLocalMediaPreviewPrivacy()
     {
         Closed -= OnLocalMediaPreviewPrivacyClosed;
+        _inspectorPrivacyRoot?.Dispose();
+        _inspectorPrivacyRoot = null;
         LocalMediaPreviewPrivacy.Dispose();
     }
 }

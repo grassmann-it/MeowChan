@@ -1018,12 +1018,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _pending = null;
             _loadingSkeleton.IsLoading = false;
             _image.Source = null;
-            if (_localPreview is { } preview)
-            {
-                preview.PictureExposureChanged -= OnLocalExposureChanged;
-                preview.Dispose();
-                _localPreview = null;
-            }
+            if (_localPreview != null) _localPreview.PictureExposureChanged -= OnLocalExposureChanged;
+            _localPreview?.Dispose();
+            _localPreview = null;
             _previewEntry = null;
             _decodeTarget = null;
             if (_playMark != null) _playMark.IsVisible = false;

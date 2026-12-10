@@ -62,8 +62,7 @@ public partial class MainWindow
     private void InitializeInspectorMedia()
     {
         LocalPreviewPolicy privacy = LocalMediaPreviewPrivacy.For(LocalPreviewArea.Downloads);
-        IDisposable privacyRoot = privacy.AttachTo(InspectorPreviewSlot);
-        Closed += (_, _) => privacyRoot.Dispose();
+        _inspectorPrivacyRoot = privacy.AttachTo(InspectorPreviewSlot);
         InspectorQuotePreview.PrivacyPolicy = privacy;
         ArchivePageHost.PropertyChanged += (_, change) =>
         {

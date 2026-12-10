@@ -512,7 +512,8 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
             || _loading != null || _motionLoading != null || _gif != null || _videos.IsLive(this)) return;
         int request = _request;
         ReaderInlineVideoOptions options = _readerVideo;
-        var loading = _motionLoading = new CancellationTokenSource();
+        CancellationTokenSource loading = new();
+        _motionLoading = loading;
         Task work = OpenActions.StartObserved(async () =>
         {
             try { await StartMotionAsync(row, request, loading, options); }

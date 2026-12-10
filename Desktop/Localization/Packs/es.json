@@ -1885,6 +1885,8 @@
     "detail.openRecentPost": "Abrir en el lector",
     "detail.openingMedia": "Imagen de la publicación inicial",
     "detail.postLimit": "Máximo de publicaciones recientes",
+    "detail.showSource": "Mostrar URL y carpeta",
+    "detail.hideSource": "Ocultar URL y carpeta",
     "detail.boardPreview": "Selecciona un hilo de este tablón para ver sus publicaciones y archivos multimedia.",
     "detail.selectOneThread": "Selecciona un solo hilo para ver sus publicaciones y archivos multimedia.",
     "detail.postsLoading": "Cargando publicaciones…",
@@ -8722,19 +8724,16 @@
     "plugins.override.sevenchan.info.maturity": "MeowChan · experimental. Análisis HTML con tamaños de archivo redondeados; la disponibilidad actual no garantiza estabilidad.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · experimental. Sin verificación en vivo; el JSON en vivo está actualmente protegido por un desafío.",
     "plugins.override.fchan.info.maturity": "MeowChan · experimental. Fuente HTML solo por HTTP sin gestión automática de cookies de aviso.",
-<<<<<<< HEAD
     "diagnostics.split.resizeWidth": "Cambiar el ancho de los detalles de diagnóstico",
     "diagnostics.split.resizeHeight": "Cambiar la altura de los detalles de diagnóstico",
     "plugins.split.resize": "Cambiar el ancho de la lista de complementos",
     "sources.split.resize": "Cambiar el ancho de la lista de fuentes",
     "split.resizeHorizontalHint": "Arrastra o usa las flechas izquierda/derecha, Inicio/Fin, Intro o doble clic para restablecer",
-    "split.resizeVerticalHint": "Arrastra o usa las flechas arriba/abajo, Inicio/Fin, Intro o doble clic para restablecer"
-=======
+    "split.resizeVerticalHint": "Arrastra o usa las flechas arriba/abajo, Inicio/Fin, Intro o doble clic para restablecer",
     "media.layout.panel.collapsedHeight": "Oculta mientras ni el ancho ni la altura ({0} DIP) alcancen para la barra lateral de medios. Tu elección se conserva.",
     "media.sidebar.placement": "Ubicación de la barra lateral",
     "media.sidebar.dock.resize": "Cambiar la altura de la barra lateral de medios",
     "media.sidebar.dock.resizeHint": "Arrastra o usa las flechas arriba y abajo. El doble clic restablece la altura.",
     "reader.sidebar.collapsedHeight": "Oculta mientras ni el ancho del lector ni la altura ({0} px) alcancen para la barra lateral de medios."
->>>>>>> z120-r58-adaptive-media-panel
   }
 }

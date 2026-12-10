@@ -39,7 +39,7 @@ internal static class ThumbnailViewport
         }
     }
 
-    internal static void TrackWindow(Control tile, Action<bool> setVisible, bool resumeAfterInput = false)
+    internal static Action? TrackWindow(Control tile, Action<bool> setVisible, bool resumeAfterInput = false, bool removable = false)
     {
         Window? window = null;
         List<Visual> ancestors = new();
@@ -106,8 +106,19 @@ internal static class ThumbnailViewport
             setVisible(false);
         }
 
-        tile.AttachedToVisualTree += (_, _) => Attach();
-        tile.DetachedFromVisualTree += (_, _) => Detach();
+        void OnAttached(object? sender, VisualTreeAttachmentEventArgs e) => Attach();
+        void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => Detach();
+
+        tile.AttachedToVisualTree += OnAttached;
+        tile.DetachedFromVisualTree += OnDetached;
         if (tile.IsAttachedToVisualTree()) Attach();
+        return removable ? Stop : null;
+
+        void Stop()
+        {
+            tile.AttachedToVisualTree -= OnAttached;
+            tile.DetachedFromVisualTree -= OnDetached;
+            Detach();
+        }
     }
 }

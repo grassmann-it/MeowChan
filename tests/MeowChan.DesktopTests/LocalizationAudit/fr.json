@@ -10,6 +10,7 @@
   "archive.filter.capture": {"text": "Capture", "reason": "Same-spelling French term “Capture” in this context."},
   "archive.filter.source": {"text": "Source", "reason": "Same-spelling French term “Source” in this context."},
   "archive.version": {"text": "Version (SHA-256)", "reason": "Same-spelling French version label with the standard hash name."},
+  "booru.empty.newTab.sources": {"text": "Sources", "reason": "Same-spelling French term for the source list."},
   "booru.media.badge": {"text": "Danbooru", "reason": "Provider name."},
   "booru.media.source": {"text": "Danbooru", "reason": "Provider name."},
   "booru.media.variants.heading": {"text": "Versions", "reason": "Same-spelling French term “Versions” in this context."},

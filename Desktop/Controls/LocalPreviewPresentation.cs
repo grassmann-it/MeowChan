@@ -33,11 +33,14 @@ internal sealed class LocalPreviewPresentation : IDisposable
     private readonly bool _addedHitSurface;
     private LocalPreviewBinding _binding;
     private BooruPreviewReveal? _reveal;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "This field tracks the active request. The authorization task disposes its source in finally after cancellation has been observed.")]
     private CancellationTokenSource? _authorization;
     private object _ticket = new();
     private Point? _lastPointer;
     private Key? _keyboard;
-    private bool _disposed, _detaching;
+    private bool _disposed, _detaching, _visible;
+    private Action? _stopObservingVisibility;
 
     private LocalPreviewPresentation(LocalPreviewPolicy policy, Panel container, Control picture,
         Control pointerHost, Control keyboardHost, BooruPreviewHint hint)
@@ -74,7 +77,6 @@ internal sealed class LocalPreviewPresentation : IDisposable
         pointerHost.PointerExited += OnPointerExited;
         pointerHost.AttachedToVisualTree += OnAttached;
         pointerHost.DetachedFromVisualTree += OnDetached;
-        picture.IsEffectivelyVisibleChanged += OnVisibilityChanged;
         UpdateHelp();
     }
 
@@ -115,6 +117,7 @@ internal sealed class LocalPreviewPresentation : IDisposable
         Disconnect();
         _binding = binding;
         if (mediaName is not null) UpdateMediaName(mediaName);
+        _stopObservingVisibility ??= ThumbnailViewport.TrackWindow(_picture, OnVisibilityChanged, removable: true);
         Connect();
     }
 
@@ -132,7 +135,7 @@ internal sealed class LocalPreviewPresentation : IDisposable
         Connect();
     }
 
-    private bool InView => !_disposed && !_detaching && _policy.IsActive
+    private bool InView => !_disposed && !_detaching && _visible && _policy.IsActive
         && _picture.IsEffectivelyVisible && _pointerHost.IsAttachedToVisualTree();
 
     private bool MayReveal => InView && _pointerHost.IsEffectivelyEnabled
@@ -176,8 +179,10 @@ internal sealed class LocalPreviewPresentation : IDisposable
         Disconnect();
     }
 
-    private void OnVisibilityChanged(object? sender, EventArgs e)
+    private void OnVisibilityChanged(bool visible)
     {
+        if (_disposed) return;
+        _visible = visible;
         if (InView) Connect();
         else Disconnect();
     }
@@ -312,7 +317,8 @@ internal sealed class LocalPreviewPresentation : IDisposable
         if (_disposed) return;
         _disposed = true;
         Disconnect();
-        _picture.IsEffectivelyVisibleChanged -= OnVisibilityChanged;
+        _stopObservingVisibility?.Invoke();
+        _stopObservingVisibility = null;
         _pointerHost.AttachedToVisualTree -= OnAttached;
         _pointerHost.DetachedFromVisualTree -= OnDetached;
         _pointerHost.PointerMoved -= OnPointerMoved;
