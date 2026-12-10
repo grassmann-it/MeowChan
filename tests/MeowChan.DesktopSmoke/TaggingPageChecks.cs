@@ -881,15 +881,19 @@ internal static class TaggingPageChecks
             .Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop));
         Require(stops.Length > 0, $"{stage}/{width}: header produced no tab stops.");
 
-        // Step out of the header to its real predecessor so Tab enters at the geometrically first stop even when Start wraps to row 2.
+        // Step out of the header to its real predecessor via native Shift+Tab so Tab enters at the
+        // geometrically first stop even when Start wraps to row 2 (FocusManager.TryMoveFocus walks
+        // logical parents against visual children and skips into TaggingPage's own template content).
         Require(tagging.StartButton.Focus(NavigationMethod.Tab), $"{stage}/{width}: Start button could not take focus.");
         await SettleAsync(window);
         int backSteps = 0;
         while (tagging.Header.IsKeyboardFocusWithin && backSteps++ < stops.Length + 8)
-            Require(window.FocusManager?.TryMoveFocus(NavigationDirection.Previous) == true,
-                $"{stage}/{width}: could not leave the header to its preceding tab stop.");
+        {
+            await native.ShiftKeyAsync(MediaNativeInput.Tab);
+            await SettleAsync(window);
+        }
         Control? predecessor = window.FocusManager?.GetFocusedElement() as Control;
-        Require(predecessor != null && !tagging.Header.IsVisualAncestorOf(predecessor),
+        Require(predecessor != null && !tagging.IsVisualAncestorOf(predecessor),
             $"{stage}/{width}: failed to establish a tab predecessor before the header (focus: {DescribeFocus(predecessor)}).");
 
         foreach (Control stop in stops)

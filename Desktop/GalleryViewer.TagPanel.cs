@@ -199,6 +199,7 @@ internal sealed partial class GalleryViewer
     private void PresentTagPanel(QuickTagSurface surface)
     {
         _announcedBlockedTagKey = false;
+        surface.IsVisible = true;
         surface.PresentLayer(TagLayer, _tagging != null);
         _filmstrip.SetTaggingViewOpen(true); // the filmstrip's "no tags yet" mark follows the tagging view
         _hoverContextOpen = false; // an edge-hover opened post panel would otherwise close the slot behind the tags
@@ -238,8 +239,9 @@ internal sealed partial class GalleryViewer
         CancelMarkedDecisionsRead();
         _filmstrip.SetTaggingViewOpen(false);
         _sidePanel.Segment = GallerySidePanelSegment.Post;
-        // Keep the queue's editor and undo state. When Tags returns, mount the editor
-        // again so its normal attach path restores focus after the field is realized.
+        // Keep the queue's editor and undo state. Hide the parked surface before detaching it so
+        // IsEffectivelyVisible stays false while unmounted, and let re-mounting restore focus.
+        surface.IsVisible = false;
         _sidePanel.TagContent = null;
         _contextDirty = true;
         ApplyChrome();
@@ -292,6 +294,7 @@ internal sealed partial class GalleryViewer
             if (surface != null) { surface.ExtraUndo = null; surface.DecisionContent = null; }
             _decisionRow = null;
         }
+        if (surface != null) surface.IsVisible = false;
         if (ReferenceEquals(_sidePanel.TagContent, surface)) _sidePanel.TagContent = null;
         _sidePanel.Segment = GallerySidePanelSegment.Post;
         if (_threadSection != null) _threadSection.Refreshed -= RefreshThreadDockSummary;

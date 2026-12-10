@@ -12,6 +12,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Storage;
@@ -37,7 +38,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly ListBox _entries = new() { MinHeight = 96 };
+    private readonly ListBox _entries = new() { MinHeight = 96, Focusable = true, IsTabStop = false };
     private readonly Border _detailCard = new() { IsVisible = false, Classes = { "dialog-section-card" } };
     private readonly StackPanel _details = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly Expander _recoveryDetails = new()
@@ -590,8 +591,8 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
                 SetMessage(_status, null);
                 UpdateActions();
                 ResumePreviewIfNeeded();
-                if (focusEntriesOnLoad && _shown.Count > 0 && _entries is { IsVisible: true, IsEffectivelyEnabled: true })
-                    _entries.Focus();
+                if (focusEntriesOnLoad)
+                    FocusEntries();
                 if (FocusManager?.GetFocusedElement() == null)
                 {
                     if (previousFocus is not { IsVisible: true, IsEffectivelyEnabled: true } || !previousFocus.Focus())
@@ -601,6 +602,19 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
                     OpenActions.Start(() => RunAsync(RefreshAsync), "legacy-trash.content-boundary");
             }
         }
+    }
+
+    private void FocusEntries()
+    {
+        if (_shown.Count == 0 || _entries is not { IsVisible: true, IsEffectivelyEnabled: true }) return;
+        if (Selected is { } selected && _entries.ContainerFromItem(selected) is Control container && container.Focus()) return;
+        if (_entries.Focus())
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_closed && !_busy && _entries.IsFocused
+                    && Selected is { } current && _entries.ContainerFromItem(current) is Control row)
+                    row.Focus();
+            }, DispatcherPriority.Loaded);
     }
 
     private static bool IsOperationError(Exception error) =>
