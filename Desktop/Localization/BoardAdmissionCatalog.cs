@@ -91,7 +91,7 @@ internal static class BoardAdmissionCatalog
         ("wizard.ruleText", "Rule search text", "Suchtext der Regel"),
         ("wizard.removeRule", "Remove rule", "Regel entfernen"),
         ("wizard.boardSummary", "{0} threads in the catalog · {1} to watch · {2} excluded", "{0} Threads im Katalog · {1} zum Beobachten · {2} ausgeschlossen"),
-        ("wizard.matches", "Text-rule matches: {0} · Previously excluded: {1}. Matching threads appear first; select excluded threads to include them again.", "Textregel-Treffer: {0} · Zuvor ausgeschlossen: {1}. Passende Threads stehen zuerst; ausgeschlossene Threads können wieder aufgenommen werden."),
+        ("wizard.matches", "Text-rule matches: {0} · Previously excluded: {1}", "Textregel-Treffer: {0} · Zuvor ausgeschlossen: {1}"),
         ("wizard.reinclude", "Include {0} previously excluded matches again", "{0} zuvor ausgeschlossene Treffer wieder aufnehmen"),
         ("wizard.empty", "No threads in the current catalog. Saved rules will apply to future discoveries.", "Keine Threads im aktuellen Katalog. Gespeicherte Regeln gelten für künftige Entdeckungen."),
         ("wizard.invalid", "Enter search text for every rule, or remove the empty rule.", "Für jede Regel Suchtext eingeben oder die leere Regel entfernen."),
