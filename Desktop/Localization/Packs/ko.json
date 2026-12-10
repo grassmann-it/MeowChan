@@ -1395,7 +1395,7 @@
     "mediahash.failed": "캡처 목록 검색을 완료할 수 없었습니다. 파일 검증은 시도하지 않았습니다.",
     "mediahash.canceled": "검색이 취소되었습니다. 선택된 결과가 없습니다.",
     "urltext.export.open": "링크 목록 내보내기",
-    "urltext.export.title": "보관된 스레드 페이지 URL을 텍스트로 내보내기",
+    "urltext.export.title": "스레드 URL 내보내기",
     "urltext.export.scope": "범위: 저장된 보관함 스레드 하나, 페이지 URL 하나. 확정된 대상은 선택이 바뀌어도 고정됩니다.",
     "urltext.export.source": "소스: {0}",
     "urltext.export.board": "게시판: {0}",

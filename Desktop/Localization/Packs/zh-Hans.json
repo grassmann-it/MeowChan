@@ -1395,7 +1395,7 @@
     "mediahash.failed": "无法完成抓取清单的搜索。未尝试进行文件验证。",
     "mediahash.canceled": "搜索已取消。未选择任何结果。",
     "urltext.export.open": "导出链接列表",
-    "urltext.export.title": "将已归档串的页面 URL 导出为文本",
+    "urltext.export.title": "导出串 URL",
     "urltext.export.scope": "范围：一个已保存的归档串，一个页面 URL。即使选择发生变化，已确认的目标也保持不变。",
     "urltext.export.source": "来源：{0}",
     "urltext.export.board": "版块：{0}",

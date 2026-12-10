@@ -10,22 +10,16 @@ namespace MeowChan.DesktopSmoke;
 // listed under "Not captured" and the run goes on. Closing is always Cancel/Escape/Close, never a confirmation.
 internal static partial class DialogGalleryChecks
 {
-    // MEOWCHAN_DIALOG_GALLERY_CELLS="ru:Dark,ja:Dark" replaces the default cells, for length and glyph checks in other languages.
-    private static readonly (string Language, string Theme)[] Cells = ReadCells();
-
-    private static (string Language, string Theme)[] ReadCells()
-    {
-        string configured = Environment.GetEnvironmentVariable("MEOWCHAN_DIALOG_GALLERY_CELLS") ?? "";
-        (string, string)[] cells = [.. configured.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(cell => cell.Split(':', 2, StringSplitOptions.TrimEntries))
-            .Select(parts => (parts[0], parts.Length > 1 && parts[1].Equals("Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark"))];
-        return cells.Length > 0 ? cells : [("en", "Light"), ("en", "Dark"), ("de", "Light"), ("de", "Dark")];
-    }
+    // MEOWCHAN_DIALOG_GALLERY_CELLS="ru:Dark,ja:Dark", "packs" / "packs:Light" (all ten bundled packs), or "all"
+    // replaces the default Light/Dark x EN/DE cells, for length and glyph checks in other languages.
+    private static (string Language, string Theme)[] ReadCells() =>
+        DialogGalleryCells.Parse(Environment.GetEnvironmentVariable(DialogGalleryCells.EnvironmentVariable));
 
     private static readonly (string Group, string Name, Func<MainWindow, Task> Run)[] Scenes = BuildScenes();
 
     internal static async Task RunAsync(MainWindow owner)
     {
+        (string Language, string Theme)[] cells = ReadCells();
         string output = Environment.GetEnvironmentVariable("MEOWCHAN_DIALOG_GALLERY_OUTPUT") is { Length: > 0 } configured
             ? configured : Path.Combine(AppContext.BaseDirectory, "dialog-gallery");
         string only = Environment.GetEnvironmentVariable("MEOWCHAN_DIALOG_GALLERY_SCENES") ?? "";
@@ -35,7 +29,7 @@ internal static partial class DialogGalleryChecks
         DialogGallery.Begin(output);
         try
         {
-            foreach ((string cellLanguage, string cellTheme) in Cells)
+            foreach ((string cellLanguage, string cellTheme) in cells)
             {
                 Texts.SetLanguage(cellLanguage);
                 Application.Current.RequestedThemeVariant = cellTheme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;

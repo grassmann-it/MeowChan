@@ -59,7 +59,7 @@ public sealed class SearchScopeChip : Button
             Width = 1,
             Height = WorkspaceMetrics.Space16,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0),
+            Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0),
             IsHitTestVisible = false,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
         };
@@ -74,8 +74,8 @@ public sealed class SearchScopeChip : Button
         // Inside the SearchBox (InnerLeftContent): no own frame or Tab stop; the field opens the menu with Alt+Down / F4.
         Background = Brushes.Transparent;
         BorderThickness = new Thickness(0);
-        Padding = new Thickness(WorkspaceMetrics.Space4 + WorkspaceMetrics.Space2, WorkspaceMetrics.Space2);
-        Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0);
+        Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2);
+        Margin = new Thickness(0);
         MinHeight = 0; MinWidth = 0;
         PopupToggle.Prepare(this);
         IsTabStop = false;
