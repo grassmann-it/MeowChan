@@ -38,7 +38,7 @@ internal static class YtDlpCatalog
         ("ytdlp.settings.path", "yt-dlp executable path", "Pfad zu yt-dlp"),
         ("ytdlp.settings.path.hint", "Optional full path to yt-dlp. Leave blank to search PATH.", "Optionaler vollständiger Pfad zu yt-dlp. Leer lassen, um im PATH zu suchen."),
         ("ytdlp.settings.path.placeholder", "Search PATH (default)", "Im PATH suchen (Standard)"),
-        ("ytdlp.settings.path.invalid", "Enter a full path without control characters, or leave the field blank.", "Gib einen vollständigen Pfad ohne Steuerzeichen ein oder lass das Feld leer."),
+        ("ytdlp.settings.path.invalid", "Enter a full path without special characters, or leave the field blank.", "Gib einen vollständigen Pfad ohne Sonderzeichen ein oder lass das Feld leer."),
         ("ytdlp.settings.socketTimeout", "yt-dlp socket timeout", "yt-dlp-Netzwerkfrist"),
         ("ytdlp.settings.socketTimeout.hint", "Maximum wait per socket operation in seconds. Default: {0} (range: {1}–{2}).", "Maximale Wartezeit je Netzwerkoperation in Sekunden. Standard: {0} (Bereich: {1}–{2}).")
     ];

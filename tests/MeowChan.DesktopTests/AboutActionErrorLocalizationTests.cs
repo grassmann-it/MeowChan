@@ -498,6 +498,10 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                 Assert.True(ToolTip.GetShowOnDisabled(checkButton));
                 string disabledTip = UpdatePresentation.Status(updates.View) + Environment.NewLine + Texts.T("updates.privacy");
                 Assert.Equal(disabledTip, ToolTip.GetTip(checkButton));
+                TextBlock statusText = window.FindControl<TextBlock>("UpdateStatusText")!;
+                Assert.DoesNotContain(UpdatePresentation.EnvironmentDisableAssignment, statusText.Text ?? string.Empty, StringComparison.Ordinal);
+                Assert.Equal(UpdatePresentation.EnvironmentDisableAssignment, ToolTip.GetTip(statusText));
+                Assert.Equal(UpdatePresentation.EnvironmentDisableAssignment, AutomationProperties.GetHelpText(statusText));
 
                 Texts.SetLanguage("de");
                 string localizedDisabledTip = Texts.T("updates.disabled") + Environment.NewLine + Texts.T("updates.privacy");
@@ -506,6 +510,8 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                     && Equals(guide.Tag, germanGuide), "localized About links");
                 Assert.Equal(localizedDisabledTip, ToolTip.GetTip(checkButton));
                 Assert.Equal(localizedDisabledTip, AutomationProperties.GetHelpText(checkButton));
+                Assert.DoesNotContain(UpdatePresentation.EnvironmentDisableAssignment, statusText.Text ?? string.Empty, StringComparison.Ordinal);
+                Assert.Equal(UpdatePresentation.EnvironmentDisableAssignment, ToolTip.GetTip(statusText));
                 Assert.Equal(Texts.T("help.userGuide"), AutomationProperties.GetName(guide));
                 Assert.Equal(germanGuide, ToolTip.GetTip(guide));
                 Assert.Equal(germanGuide, AutomationProperties.GetHelpText(guide));

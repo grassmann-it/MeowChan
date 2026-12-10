@@ -33,8 +33,32 @@ public partial class SettingsEditor
                 : Texts.T("destination.normalized", result.NormalizedPath);
         }
     }
+    public bool ShowNormalizedDestinationPreview
+    {
+        get
+        {
+            DownloadDestinationResult result = DownloadDestinationValidator.Normalize(DownloadPath, _config.DownloadPathBaseDirectory);
+            if (result.NormalizedPath == null) return true;
+            string trimmed = DownloadPath?.Trim() ?? string.Empty;
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return !string.Equals(trimmed, result.NormalizedPath, comparison);
+        }
+    }
     public bool IsCheckingDestination => _isCheckingDestination;
+    public bool HasDestinationStatus => _destinationStatus != null;
     public string DestinationStatusText => Texts.T("destination." + (_destinationStatus?.ToString() ?? "NotChecked"));
+
+    private void NotifyDestinationPreviewChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NormalizedDestination)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowNormalizedDestinationPreview)));
+    }
+
+    private void NotifyDestinationStatusChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasDestinationStatus)));
+    }
     public string DestinationCleanupWarning => DownloadDestinationValidator.Shared.HasCleanupFailure ? Texts.T("destination.cleanupWarning", DownloadDestinationValidator.Shared.LastCleanupFailurePath ?? Texts.T("destination.unknownProbe")) : string.Empty;
 
     private void OnDestinationCleanupFailed() => Dispatcher.UIThread.Post(() =>
@@ -92,7 +116,7 @@ public partial class SettingsEditor
                 _config.DownloadPathBaseDirectory, checked((long)reserveGiB * (1L << 30)), TimeSpan.FromSeconds(5), cancellation);
             if (_isClosed || !CanEditDraft || revision != _draftRevision) return null;
             _destinationStatus = result.Status;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+            NotifyDestinationStatusChanged();
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationCleanupWarning)));
             if (!result.CanApply) ShowDestinationError("destination." + result.Status);
             return result;

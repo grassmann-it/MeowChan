@@ -160,7 +160,7 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         var identity = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _source, _board, _thread, _url } };
         _labels.Children.Add(DialogSections.Section(null, identity));
         var notes = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
-        foreach (string key in new[] { "scope", "excluded", "privacy", "noClient", "availability" })
+        foreach (string key in new[] { "excluded", "privacy" })
         {
             var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
             notes.Children.Add(note);

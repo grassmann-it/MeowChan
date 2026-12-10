@@ -590,7 +590,8 @@ public partial class SettingsEditor
         ResetNumber(ParallelDownloadsPerSourceInput, defaults.ParallelDownloadsPerSource);
         ResetNumber(BandwidthInput, BandwidthLimiterMB.Value);
         _destinationStatus = null;
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(DestinationStatusText)));
+        NotifyDestinationPreviewChanged();
+        NotifyDestinationStatusChanged();
     }
 
     private void ResetGroupNumber(NumericUpDown input, decimal value)

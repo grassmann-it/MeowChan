@@ -102,7 +102,11 @@ public sealed class ComboBoxThemeQuickWinTests
             var popup = Part<Popup>(combo, "PART_Popup");
             Assert.True(popup.IsUsingOverlayLayer);
             var frame = Assert.IsType<Border>(PopupContentAssertions.Rendered(popup, "ComboBox template"));
-            var scroll = Assert.IsType<ScrollViewer>(frame.Child);
+            var layout = Assert.IsType<DockPanel>(frame.Child);
+            var footer = Assert.IsType<Border>(layout.Children[0]);
+            Assert.Equal("PART_PopupFooter", footer.Name);
+            Assert.False(footer.IsVisible);
+            var scroll = Assert.IsType<ScrollViewer>(layout.Children[1]);
             var comboOrigin = combo.TranslatePoint(default, window)!.Value;
             var frameOrigin = frame.TranslatePoint(default, window)!.Value;
             Assert.Equal(comboOrigin.X, frameOrigin.X, 1);
@@ -123,6 +127,57 @@ public sealed class ComboBoxThemeQuickWinTests
             var secondLabel = Assert.IsType<TextBlock>(Part<ContentPresenter>(second, "PART_ContentPresenter").Child);
             Assert.Equal(TextWrapping.Wrap, secondLabel.TextWrapping);
             Assert.Equal(longLabel, secondLabel.Bounds.Height > firstLabel.Bounds.Height);
+        });
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void OpenPopupFooterAppearsOnceBelowOptionsWhenFooterTextIsSet(bool dark) =>
+        RunWithTheme(dark, (window, _) =>
+        {
+            var combo = new ComboBox
+            {
+                Items =
+                {
+                    new ComboBoxItem { Content = "Minimal" },
+                    new ComboBoxItem { Content = "Simple" },
+                    new ComboBoxItem { Content = "Advanced" }
+                },
+                SelectedIndex = 1
+            };
+            const string initialFooter = "Same session, more detail";
+            const string updatedFooter = "Dieselbe Sitzung, mehr Details";
+            ComboBoxPopup.SetFooterText(combo, initialFooter);
+            window.Content = combo;
+            window.Show();
+            Settle(window);
+            combo.IsDropDownOpen = true;
+            Settle(window);
+
+            var popup = Part<Popup>(combo, "PART_Popup");
+            var frame = Assert.IsType<Border>(PopupContentAssertions.Rendered(popup, "ComboBox template"));
+            var layout = Assert.IsType<DockPanel>(frame.Child);
+            var footer = Assert.IsType<Border>(layout.Children[0]);
+            var footerText = Assert.IsType<TextBlock>(footer.Child);
+            var scroll = Assert.IsType<ScrollViewer>(layout.Children[1]);
+
+            Assert.Equal("PART_PopupFooter", footer.Name);
+            Assert.Equal("PART_PopupFooterText", footerText.Name);
+            Assert.True(footer.IsVisible);
+            Assert.False(footer.Focusable);
+            Assert.Equal(initialFooter, footerText.Text);
+            Assert.True(footer.TranslatePoint(default, frame)!.Value.Y >=
+                        scroll.TranslatePoint(new Point(0, scroll.Bounds.Height), frame)!.Value.Y - 1);
+            Assert.Equal(1, frame.GetVisualDescendants().OfType<TextBlock>()
+                .Count(text => text.IsEffectivelyVisible && text.Text == initialFooter));
+
+            ComboBoxPopup.SetFooterText(combo, updatedFooter);
+            Settle(window);
+            Assert.Equal(updatedFooter, footerText.Text);
+            Assert.Equal(1, frame.GetVisualDescendants().OfType<TextBlock>()
+                .Count(text => text.IsEffectivelyVisible && text.Text == updatedFooter));
+
+            ComboBoxPopup.SetFooterText(combo, null);
+            Settle(window);
+            Assert.False(footer.IsVisible);
         });
 
     [Theory, InlineData(false), InlineData(true)]

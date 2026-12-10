@@ -52,7 +52,7 @@ internal static class ReaderGroupsCatalog
         ("readerGroups.cancel", "Cancel", "Abbrechen"),
         ("readerGroups.newGroup", "New group", "Neue Gruppe"),
         ("readerGroups.nameRequired", "Enter a group name.", "Bitte einen Gruppennamen eingeben."),
-        ("readerGroups.nameInvalid", "Use at most 120 characters, without control characters.", "Höchstens 120 Zeichen ohne Steuerzeichen verwenden."),
+        ("readerGroups.nameInvalid", "Use at most 120 characters, without special characters.", "Höchstens 120 Zeichen ohne Sonderzeichen verwenden."),
         ("readerGroups.localPosts", "Local posts", "Lokale Posts"),
         ("readerGroups.watchedNoPosts", "Watched, no local posts yet", "Beobachtet, noch keine lokalen Posts"),
         ("readerGroups.unavailableLocally", "Not available locally", "Lokal nicht verfügbar"),

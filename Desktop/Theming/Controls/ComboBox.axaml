@@ -238,14 +238,32 @@
                             <Border
                                 Name="PopupBorder"
                                 Theme="{StaticResource Workspace.ChoicePopupFrame}">
-                                <ScrollViewer
-                                    HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
-                                    IsDeferredScrollingEnabled="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}"
-                                    VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
-                                    <ItemsPresenter
-                                        Name="PART_ItemsPresenter"
-                                        ItemsPanel="{TemplateBinding ItemsPanel}" />
-                                </ScrollViewer>
+                                <DockPanel>
+                                    <Border
+                                        Name="PART_PopupFooter"
+                                        DockPanel.Dock="Bottom"
+                                        BorderBrush="{DynamicResource Workspace.Divider}"
+                                        BorderThickness="0,1,0,0"
+                                        Margin="8,4,8,0"
+                                        Padding="25,6,0,4"
+                                        IsVisible="{TemplateBinding Property={x:Static controls:ComboBoxPopup.FooterTextProperty}, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                        <TextBlock
+                                            Name="PART_PopupFooterText"
+                                            Text="{TemplateBinding Property={x:Static controls:ComboBoxPopup.FooterTextProperty}}"
+                                            TextWrapping="Wrap"
+                                            Foreground="{DynamicResource Workspace.Muted}"
+                                            FontSize="{DynamicResource Workspace.Type.Caption.Size}"
+                                            LineHeight="{DynamicResource Workspace.Type.Caption.LineHeight}" />
+                                    </Border>
+                                    <ScrollViewer
+                                        HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                        IsDeferredScrollingEnabled="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}"
+                                        VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                                        <ItemsPresenter
+                                            Name="PART_ItemsPresenter"
+                                            ItemsPanel="{TemplateBinding ItemsPanel}" />
+                                    </ScrollViewer>
+                                </DockPanel>
                             </Border>
                         </Popup>
                     </Grid>

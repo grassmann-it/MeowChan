@@ -2374,10 +2374,10 @@
                                 <Button x:Name="CheckDestinationButton" Grid.Column="1" Content="{Binding CheckDestinationLabel}" AutomationProperties.Name="{Binding CheckDestinationLabel}" Click="OnCheckDestinationClick" />
                             </Grid>
                         </Grid>
-                        <TextBlock x:Name="NormalizedDestinationPreview" Text="{Binding NormalizedDestination}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding DestinationScopeHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding DestinationPolicyHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock x:Name="DestinationCheckStatus" Text="{Binding DestinationStatusText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="NormalizedDestinationPreview" Text="{Binding NormalizedDestination}" IsVisible="{Binding ShowNormalizedDestinationPreview}" Classes="workspace-help" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DestinationScopeHintText" Text="{Binding DestinationScopeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DestinationPolicyHintText" Text="{Binding DestinationPolicyHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DestinationCheckStatus" Text="{Binding DestinationStatusText}" IsVisible="{Binding HasDestinationStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock Text="{Binding DestinationCleanupWarning}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                         <TextBlock x:Name="DownloadPathInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                         <Button x:Name="ManageDownloadStorageButton" AutomationProperties.AutomationId="ManageDownloadStorageButton"
@@ -4025,7 +4025,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" ToolTip.Tip="{Binding UpdateDisabledTooltip}" AutomationProperties.HelpText="{Binding UpdateDisabledTooltip}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />

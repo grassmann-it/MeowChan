@@ -307,8 +307,8 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     if (_config != null)
                     {
-                        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NormalizedDestination)));
-                        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+                        NotifyDestinationPreviewChanged();
+                        NotifyDestinationStatusChanged();
                     }
                 }
                 if (applyChanged)
@@ -764,6 +764,7 @@ namespace MeowChan
         public string IncludePrereleaseUpdatesLabel => Texts.T("updates.prereleases");
         public string UpdatePrivacyHint => Texts.T("updates.privacy");
         public string UpdateDisabledReason => Texts.T("updates.disabled");
+        public string UpdateDisabledTooltip => UpdatePresentation.EnvironmentDisableAssignment;
         public bool UpdatesDisabled => Updates?.View.EnvironmentDisabled ?? Environment.GetEnvironmentVariable("MEOWCHAN_DISABLE_UPDATE_CHECK") == "1";
         public bool UpdatesEnabled => !UpdatesDisabled;
         public string ReserveLabel => Texts.T("budgets.reserve");
@@ -2275,8 +2276,8 @@ namespace MeowChan
                     _destinationStatus = null;
                     if (!_isClosed && _config != null)
                     {
-                        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NormalizedDestination)));
-                        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+                        NotifyDestinationPreviewChanged();
+                        NotifyDestinationStatusChanged();
                     }
                 }
                 if (!_isClosed)

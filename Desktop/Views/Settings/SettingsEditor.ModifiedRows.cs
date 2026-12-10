@@ -197,7 +197,8 @@ public partial class SettingsEditor
     private void OnModifiedPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_isClosed || _refreshingLanguageLabels || _suppressModifiedRefresh) return;
-        if (e.PropertyName is nameof(NormalizedDestination) or nameof(DestinationStatusText)
+        if (e.PropertyName is nameof(NormalizedDestination) or nameof(ShowNormalizedDestinationPreview)
+            or nameof(DestinationStatusText) or nameof(HasDestinationStatus)
             or nameof(BusyStatusMessage) or nameof(StatusMessage) or nameof(ErrorMessage)
             or nameof(HasError) or nameof(ErrorDetails) or nameof(CanForgetReadingPosition)
             or nameof(ParallelEffectiveText) or nameof(CanEditDraft) or nameof(CanApplySettings)
