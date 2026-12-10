@@ -219,7 +219,8 @@ public sealed class TagFilterPickerTests : IDisposable
         (FilterTermPicker picker, List<MediaFilterTerm> picked) = FullPicker(wip);
         Assert.True(picker.IsEnabled);
         Assert.Equal(Texts.T("media.filter.add"), AutomationProperties.GetName(picker));
-        Assert.Contains("chip-available", picker.Classes); // "+ Filter" is an offered chip
+        Assert.Contains("subtle", picker.Classes);
+        Assert.DoesNotContain("chip", picker.Classes);
         Assert.Equal("FilterTermPickerSearch", picker.Search.Name);
         Type(picker, "vid");
         Type(picker, "/g/", KeyModifiers.Shift);

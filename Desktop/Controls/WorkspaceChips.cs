@@ -58,7 +58,7 @@ internal static class WorkspaceChips
 
     /// <summary>
     /// F05: gives an item of a filter chip row the common height, the common vertical inset (none: the height centres the content) and a
-    /// vertically centred label, so chips, the "+ Filter" pill and the "Reset filters" link stand level whatever their own style says.
+    /// vertically centred label, so the chips, "+ Filter" button and "Reset filters" link stand level.
     /// </summary>
     internal static T MarkRowItem<T>(T control) where T : Control
     {
