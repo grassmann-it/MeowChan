@@ -72,6 +72,10 @@ public partial class SettingsEditor
 
     private static readonly string[] HitClasses = { "settings-search-hit" };
     private long _searchMarkRevision;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "CancelTemporaryHighlightClear disposes this timer from MarkSearchTarget and EndSearchVisit (called by Dispose).")]
+    private IDisposable? _temporaryHighlightTimer;
+    private Action? _cancelTemporaryHighlightWait;
 
     private void InitializeSearch()
     {
@@ -287,15 +291,7 @@ public partial class SettingsEditor
         // An older empty query releases the groups opened by the previous search visit.
         // Finish it before this explicit jump opens the new target's group.
         _searchBox?.FlushQuery();
-        JumpToSearchTarget(target, focus: true, inputName: SettingsFieldId.InputName(id));
-        if (temporaryHighlight)
-        {
-            long revision = _searchMarkRevision;
-            DispatcherTimer.RunOnce(() =>
-            {
-                if (!_isClosed && _searchMarkRevision == revision) MarkSearchTarget(null);
-            }, TimeSpan.FromSeconds(2));
-        }
+        JumpToSearchTarget(target, focus: true, inputName: SettingsFieldId.InputName(id), temporaryHighlight: temporaryHighlight);
         return true;
     }
 
@@ -533,7 +529,7 @@ public partial class SettingsEditor
     }
 
     // The group opens, collapsed sections unfold, the row is marked and scrolled into view; a commit also moves focus into it.
-    private void JumpToSearchTarget(SearchTarget target, bool focus, string? inputName = null)
+    private void JumpToSearchTarget(SearchTarget target, bool focus, string? inputName = null, bool temporaryHighlight = false)
     {
         if (_isClosed) return;
         if (IsModifiedFilterActive && IsHiddenByModifiedFilter(target.Element))
@@ -549,6 +545,7 @@ public partial class SettingsEditor
         }
         finally { _searchJumping = false; }
         MarkSearchTarget(target.Element);
+        long revision = _searchMarkRevision;
         void Reveal()
         {
             if (_isClosed) return;
@@ -556,7 +553,17 @@ public partial class SettingsEditor
             if (focus) FocusSearchTarget(target.Element, inputName);
         }
         // The group may have just become visible: scrolling and focus need its layout.
-        Dispatcher.UIThread.Post(() => { Reveal(); Dispatcher.UIThread.Post(() => { if (!_isClosed) target.Element.BringIntoView(); }, DispatcherPriority.Background); }, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() =>
+        {
+            Reveal();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                target.Element.BringIntoView();
+                if (temporaryHighlight && _searchMarkRevision == revision)
+                    ArmTemporaryHighlightClear(target.Element, revision);
+            }, DispatcherPriority.Background);
+        }, DispatcherPriority.Loaded);
     }
 
     // Spacing tokens (Workspace.Space.N), read once; the number itself is the fallback when the resource is missing.
@@ -600,11 +607,66 @@ public partial class SettingsEditor
 
     private void MarkSearchTarget(Control? element)
     {
+        CancelTemporaryHighlightClear();
         _searchMarkRevision++;
         if (ReferenceEquals(_searchMarked, element)) return;
         _searchMarked?.Classes.Remove(HitClasses[0]);
         _searchMarked = element;
         element?.Classes.Add(HitClasses[0]);
+    }
+
+    private void CancelTemporaryHighlightClear()
+    {
+        _cancelTemporaryHighlightWait?.Invoke();
+        _cancelTemporaryHighlightWait = null;
+        _temporaryHighlightTimer?.Dispose();
+        _temporaryHighlightTimer = null;
+    }
+
+    // Start the temporary highlight countdown only after the revealed row has actually been laid out
+    // so first-time layout of a collapsed settings group cannot consume the highlight before it is shown.
+    private void ArmTemporaryHighlightClear(Control element, long revision)
+    {
+        if (_isClosed || _searchMarkRevision != revision) return;
+        bool IsLaidOut() => element.IsEffectivelyVisible && element.Bounds.Width > 0 && element.Bounds.Height > 0
+            && element.IsMeasureValid && element.IsArrangeValid;
+        void StartTimer()
+        {
+            if (_isClosed || _searchMarkRevision != revision) return;
+            _temporaryHighlightTimer?.Dispose();
+            _temporaryHighlightTimer = DispatcherTimer.RunOnce(() =>
+            {
+                if (!_isClosed && _searchMarkRevision == revision) MarkSearchTarget(null);
+            }, TimeSpan.FromSeconds(2));
+        }
+        if (IsLaidOut())
+        {
+            StartTimer();
+            return;
+        }
+        EventHandler? onLayout = null;
+        void CancelWait()
+        {
+            if (onLayout != null)
+            {
+                element.LayoutUpdated -= onLayout;
+                onLayout = null;
+            }
+        }
+        onLayout = (_, _) =>
+        {
+            if (_isClosed || _searchMarkRevision != revision)
+            {
+                CancelWait();
+                return;
+            }
+            if (!IsLaidOut()) return;
+            CancelWait();
+            _cancelTemporaryHighlightWait = null;
+            StartTimer();
+        };
+        _cancelTemporaryHighlightWait = CancelWait;
+        element.LayoutUpdated += onLayout;
     }
 
     private static void FocusSearchTarget(Control element, string? inputName = null)

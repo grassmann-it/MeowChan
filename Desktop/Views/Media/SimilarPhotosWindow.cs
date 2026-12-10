@@ -1299,8 +1299,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
             case SimilarPhotosViewState.Ready when _lastResult is { } ready:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, ready.IndexedCount, ready.EligibleCount);
-                _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, _items.Length);
-                _summary.IsVisible = _items.Length > 0 && !string.IsNullOrEmpty(_summary.Text);
+                // Keep empty-state text in the centered empty panel only; the polite summary live region stays empty when no matches exist.
+                _summary.Text = _items.Length > 0
+                    ? SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, _items.Length)
+                    : string.Empty;
+                _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
                 _indexProgress.IsVisible = false;
                 SetEmptyText(Texts.T("phash.results.empty"));
                 _emptyPanel.IsVisible = _items.Length == 0;
@@ -1308,8 +1311,10 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
             case SimilarPhotosViewState.Indexing when _lastResult is { } indexing:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, indexing.IndexedCount, indexing.EligibleCount);
-                _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _items.Length);
-                _summary.IsVisible = _items.Length > 0 && !string.IsNullOrEmpty(_summary.Text);
+                _summary.Text = _items.Length > 0
+                    ? SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _items.Length)
+                    : string.Empty;
+                _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
                 int total = indexing.EligibleCount + (indexing.VideoPosters?.WithPoster ?? 0);
                 int indexed = indexing.IndexedCount + (indexing.VideoPosters?.Indexed ?? 0);
                 _indexProgress.Maximum = Math.Max(1, total);
