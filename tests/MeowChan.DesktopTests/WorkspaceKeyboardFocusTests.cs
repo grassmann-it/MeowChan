@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -10,11 +11,12 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using Ursa.Controls;
+using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
-public sealed class WorkspaceKeyboardFocusTests
+public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
 {
     [Fact]
     public void ToolbarOverflowPreservesMouseAndKeyboardFocusWhenAnActionMoves() => BooruComponentDispatcher.Run(() =>
@@ -38,14 +40,12 @@ public sealed class WorkspaceKeyboardFocusTests
             Click(window, more);
             Assert.True(action.IsFocused);
             Assert.DoesNotContain(":focus-visible", action.Classes);
-            BooruReviewTestPlatform.Resize(window, 420);
-            ContextGestures.Settle(window);
-            Assert.True(action.IsFocused);
+            string expanded = ResizeWithFocusTrace(window, 420);
+            Assert.True(action.IsFocused, expanded);
             Assert.DoesNotContain(":focus-visible", action.Classes);
 
-            BooruReviewTestPlatform.Resize(window, 148);
-            ContextGestures.Settle(window);
-            Assert.True(more.IsFocused);
+            string collapsed = ResizeWithFocusTrace(window, 148);
+            Assert.True(more.IsFocused, collapsed);
             Assert.DoesNotContain(":focus-visible", more.Classes);
             Assert.True(leading.Focus());
             Tab(window);
@@ -58,9 +58,8 @@ public sealed class WorkspaceKeyboardFocusTests
             Assert.Contains(":focus-visible", more.Classes);
 
             Press(window, Key.Enter, PhysicalKey.Enter);
-            BooruReviewTestPlatform.Resize(window, 420);
-            ContextGestures.Settle(window);
-            Assert.True(action.IsFocused);
+            string expandedByKeyboard = ResizeWithFocusTrace(window, 420);
+            Assert.True(action.IsFocused, expandedByKeyboard);
             Assert.Contains(":focus-visible", action.Classes);
         }
         finally { window.Close(); }
@@ -150,6 +149,7 @@ public sealed class WorkspaceKeyboardFocusTests
     public void SelectedPostSegmentUsesAFillAndShowsAFocusRingOnlyAfterTab() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        WorkspaceFocusInput.Install();
         MediaSidebarTabs tabs = new("FocusSegments");
         tabs.Localize();
         Button previous = new() { Content = "Previous" };
@@ -174,9 +174,14 @@ public sealed class WorkspaceKeyboardFocusTests
             tabs.SelectTags(false);
 
             Assert.True(previous.Focus());
+            RecordFocus(window, "before Tab");
             Tab(window);
-            Assert.True(tabs.Post.IsFocused);
-            Assert.Single(VisibleRings(window));
+            string afterTab = RecordFocus(window, "after Tab");
+            WorkspaceFocusRing[] rings = VisibleRings(window).ToArray();
+            output.WriteLine($"Visible focus rings after Tab={rings.Length}; adorned elements=" +
+                string.Join(", ", rings.Select(ring => DescribeElement(AdornerLayer.GetAdornedElement(ring)))));
+            Assert.True(tabs.Post.IsFocused, afterTab);
+            Assert.Single(rings);
             Assert.Equal(ColorOf(Token("Workspace.AccentSurface")), ColorOf(presenter.Background));
         }
         finally { window.Close(); }
@@ -186,6 +191,31 @@ public sealed class WorkspaceKeyboardFocusTests
 
     private static IEnumerable<WorkspaceFocusRing> VisibleRings(Window window) =>
         window.GetVisualDescendants().OfType<WorkspaceFocusRing>().Where(ring => ring.IsEffectivelyVisible);
+
+    private string ResizeWithFocusTrace(Window window, double width)
+    {
+        string before = RecordFocus(window, $"before resizing to {width} DIP");
+        BooruReviewTestPlatform.Resize(window, width);
+        ContextGestures.Settle(window);
+        string after = RecordFocus(window, $"after layout at {width} DIP");
+        return $"{before}{Environment.NewLine}{after}";
+    }
+
+    private string RecordFocus(Window window, string phase)
+    {
+        IInputElement? focused = window.FocusManager?.GetFocusedElement();
+        TopLevel? root = focused is Visual visual ? TopLevel.GetTopLevel(visual) : null;
+        string state = $"{phase}: client width={window.ClientSize.Width}, active={window.IsActive}, " +
+            $"focused={DescribeElement(focused)}, focus root={root?.GetType().Name ?? "<none>"}, " +
+            $"input={WorkspaceFocusInput.Current}, focus-visible={(focused as Control)?.Classes.Contains(":focus-visible")}";
+        output.WriteLine(state);
+        return state;
+    }
+
+    private static string DescribeElement(object? element) => element is Control control
+        ? $"{control.GetType().Name}(Name={control.Name}, AutomationId={AutomationProperties.GetAutomationId(control)}, " +
+            $"Content={(control as ContentControl)?.Content})"
+        : element?.GetType().Name ?? "<none>";
 
     private static void Tab(Window window) => Press(window, Key.Tab, PhysicalKey.Tab);
 

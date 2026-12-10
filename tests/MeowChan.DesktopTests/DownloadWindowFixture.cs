@@ -70,10 +70,11 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
     }
 
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,
-        string workspaceMode = "Advanced", string language = "en", bool compactDensity = false, Func<string, Task>? seed = null) =>
+        string workspaceMode = "Advanced", string language = "en", bool compactDensity = false, Func<string, Task>? seed = null,
+        bool? macOS = null) =>
         BooruComponentDispatcher.Run(() =>
         {
-            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
             preparePlatform?.Invoke();
             using TempDirectory profile = new();
             new Config

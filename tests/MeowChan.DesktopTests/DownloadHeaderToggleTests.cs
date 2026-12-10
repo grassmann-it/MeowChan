@@ -736,10 +736,19 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             new(control.TranslatePoint(default, fixture.Window)!.Value, control.Bounds.Size);
     });
 
-    [Fact]
-    public void EmptySessionCopyPassesTheShortcutAndEditorsKeepNativeCopy() => RunWithGrid(async fixture =>
+    [Theory]
+    [InlineData(true, KeyModifiers.Meta)]
+    [InlineData(false, KeyModifiers.Control)]
+    public void EmptySessionCopyPassesTheShortcutAndEditorsKeepNativeCopy(bool macOS, KeyModifiers primary) => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
+        var hotkeys = Application.Current!.PlatformSettings!.HotkeyConfiguration;
+        KeyGesture editorCopy = new(Key.C, primary);
+        output.WriteLine($"Host OS={Environment.OSVersion}; window platform={window.PlatformImpl?.GetType().Name}; " +
+            $"macOS model={macOS}; command modifier={hotkeys.CommandModifiers}; " +
+            $"configured copy gestures={string.Join(", ", hotkeys.Copy)}; injected gesture={editorCopy}");
+        Assert.Equal(editorCopy, TextBox.CopyGesture);
+
         fixture.ShowRows([], []);
         window.FocusDownloadSearch();
         fixture.Layout();
@@ -753,21 +762,24 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         try
         {
             ShortcutService.Publish(original.Set("watch.copy-all-links", [ShortcutGesture.Parse("F8")]));
+            Assert.Equal(new KeyGesture(Key.F8), CommandBindings.Gesture("watch.copy-all-links"));
             KeyEventArgs emptyCopy = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F8 };
             window.RaiseEvent(emptyCopy);
             Assert.False(emptyCopy.Handled);
             Assert.Equal("clipboard sentinel", await clipboard.TryGetTextAsync());
 
             TextBox editor = fixture.Find<TextBox>("DownloadSearchInput");
-            editor.Text = "native editor text";
+            const string selectedText = "native editor text";
+            editor.Text = selectedText;
             Assert.True(editor.Focus());
             editor.SelectAll();
-            KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-            Press(fixture, window, new KeyGesture(Key.C, primary));
-            Assert.Equal("native editor text", await clipboard.TryGetTextAsync());
+            Assert.Same(editor, window.FocusManager?.GetFocusedElement());
+            Assert.Equal(selectedText, editor.SelectedText);
+            Press(fixture, window, editorCopy, PhysicalKey.C);
+            Assert.Equal(selectedText, await clipboard.TryGetTextAsync());
         }
         finally { ShortcutService.Publish(original); }
-    });
+    }, macOS: macOS);
 
     [Fact]
     public void CopyListUrlsEnablesAndCopiesThreeFilteredRowsWithoutASelection() => RunWithGrid(async fixture =>
@@ -1171,8 +1183,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.Single(EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS).For("input.focus-download-search"))
                 .Resolve(ShortcutPlatform.MacOS));
 
-    private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise, string workspaceMode = "Advanced", string language = "en") =>
-        Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), workspaceMode, language);
+    private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise, string workspaceMode = "Advanced", string language = "en",
+        bool? macOS = null) =>
+        Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), workspaceMode, language, macOS: macOS);
 
     private static T ById<T>(Visual root, string id) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
@@ -1186,12 +1199,12 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.Layout();
     }
 
-    private static void Press(DownloadWindowFixture fixture, TopLevel target, KeyGesture gesture)
+    private static void Press(DownloadWindowFixture fixture, TopLevel target, KeyGesture gesture, PhysicalKey physicalKey = PhysicalKey.None)
     {
         var modifiers = (RawInputModifiers)gesture.KeyModifiers;
-        target.KeyPress(gesture.Key, modifiers, PhysicalKey.None, null);
+        target.KeyPress(gesture.Key, modifiers, physicalKey, null);
         TopLevel receiver = target.PlatformImpl != null ? target : fixture.Window;
-        receiver.KeyRelease(gesture.Key, modifiers, PhysicalKey.None, null);
+        receiver.KeyRelease(gesture.Key, modifiers, physicalKey, null);
         fixture.Layout();
     }
 }
