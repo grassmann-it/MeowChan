@@ -20,6 +20,45 @@ public sealed class NativeTransferImportLifetimeTests
     private static readonly byte[] Payload = Encoding.UTF8.GetBytes("W30 synthetic retained native import lifetime");
     private static readonly string PayloadHash = Convert.ToHexString(SHA256.HashData(Payload)).ToLowerInvariant();
 
+    [Fact]
+    public async Task MediaConflictPreviewsResolveActiveBytesAndTheCommittedImportCandidate()
+    {
+        await using Fixture f = await Fixture.StartAsync();
+        byte[] alternative = Encoding.UTF8.GetBytes("Distinct original for the same attachment slot");
+        await ApplyAsync(await f.WritePackageAsync("v4", width: 640), NativeTransferImportScope.New);
+        await ApplyAsync(await f.WritePackageAsync("v4", alternative, width: 1280), NativeTransferImportScope.Merge);
+
+        MediaConflictPage page = await f.Host.ListMediaConflictsAsync(0, 10, CancellationToken.None).WaitAsync(Deadline);
+        MediaConflictRow row = Assert.Single(page.Rows);
+        Assert.Equal(MediaConflictUserStatus.Open, row.Status);
+        var (active, candidate) = await row.ReadPreviews!(CancellationToken.None).WaitAsync(Deadline);
+        Assert.NotNull(active?.Original);
+        Assert.NotNull(candidate?.Original);
+        Assert.Equal(PayloadHash, active!.Original!.Asset.Sha256);
+        Assert.Equal(row.CandidateSha256, candidate!.Original!.Asset.Sha256);
+        Assert.Equal(640, active.Width);
+        Assert.Equal(1280, candidate.Width);
+        Assert.NotNull(active.SavedAt);
+        Assert.NotNull(candidate.SavedAt);
+        await using ArchiveReader reader = await f.Host.OpenArchiveReaderAsync();
+        IReadOnlyList<string> registered = await reader.GetMediaDirectoriesAsync(Resource);
+        Assert.Contains(active.Original.Manifest.Directory, registered);
+        Assert.DoesNotContain(candidate.Original.Manifest.Directory, registered);
+        await using Stream input = await candidate.Original.Manifest.OpenVerifiedReadAsync(candidate.Original.Asset.AssetId);
+        using MemoryStream bytes = new();
+        await input.CopyToAsync(bytes);
+        Assert.Equal(alternative, bytes.ToArray());
+
+        async Task ApplyAsync(string source, NativeTransferImportScope scope)
+        {
+            await using NativeTransferImportSession session = f.Host.CreateNativeTransferImportSession(f.Work);
+            NativeTransferImportSnapshot ready = await session.InspectAsync(source, scope).WaitAsync(Deadline);
+            Assert.Equal(NativeTransferImportState.Ready, ready.State);
+            NativeTransferImportSnapshot done = await session.ApplyAsync(ready.Generation).WaitAsync(Deadline);
+            Assert.Equal(NativeTransferImportState.Completed, done.State);
+        }
+    }
+
     [Theory]
     [InlineData("private")]
     [InlineData("preview-only")]
@@ -602,24 +641,26 @@ public sealed class NativeTransferImportLifetimeTests
             catch { await f.DisposeAsync(); throw; }
         }
 
-        internal async Task<string> WritePackageAsync(string shape = "original")
+        internal async Task<string> WritePackageAsync(string shape = "original", byte[]? original = null, int? width = null)
         {
+            byte[] payload = original ?? Payload;
+            string hash = original == null ? PayloadHash : Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
             TransferThread Thread(ResourceId id)
             {
                 MediaProviderMetadata provider = new("8001", "original", "https://i.4cdn.org/g/8001.jpg",
-                    "synthetic.jpg", Payload.Length, null, PayloadHash);
+                    "synthetic.jpg", payload.Length, null, hash);
                 CapturedAttachment metadata = new(0, provider.MediaId, provider.Variant, provider.Url,
-                    provider.OriginalFileName, ExpectedSize: Payload.Length)
+                    provider.OriginalFileName, ExpectedSize: payload.Length)
                 {
-                    ExpectedSha256 = PayloadHash,
+                    ExpectedSha256 = hash, Width = width, Height = width * 3 / 4,
                     AttachmentRevisionKey = MediaRevisionKeys.CreateAttachmentKey(id, "15", 0, provider)
                 };
                 TransferAttachment attachment = new(metadata, shape == "preview-only" ? TransferMediaRole.Preview : TransferMediaRole.Original,
-                    TransferContentStatus.Contained, PayloadHash, null);
+                    TransferContentStatus.Contained, hash, null);
                 if (shape == "v4") attachment = attachment with
                 {
-                    OriginalByteVersion = new(Payload.Length, PayloadHash, Convert.ToBase64String(MD5.HashData(Payload)),
-                        Convert.ToBase64String(SHA1.HashData(Payload)))
+                    OriginalByteVersion = new(payload.Length, hash, Convert.ToBase64String(MD5.HashData(payload)),
+                        Convert.ToBase64String(SHA1.HashData(payload)))
                 };
                 TransferPost post = new(new("15", 1, PostFieldPresence.All, Html: "synthetic lifetime post",
                     Attachments: [metadata]), [attachment]);
@@ -630,8 +671,8 @@ public sealed class NativeTransferImportLifetimeTests
                 ? [Thread(Resource), Thread(new("4chan", "g", "7002"))] : [Thread(Resource)]);
             NativePrivateMetadataProjection? privateMetadata = shape == "private"
                 ? new([Resource], new(true, false, false), [Resource], [], []) : null;
-            TransferPayloadSource[] payloads = [new(new(Payload.Length, PayloadHash),
-                _ => Task.FromResult<Stream>(new MemoryStream(Payload, writable: false)))];
+            TransferPayloadSource[] payloads = [new(new(payload.Length, hash),
+                _ => Task.FromResult<Stream>(new MemoryStream(payload, writable: false)))];
             using MemoryStream bytes = new();
             TransferWriteResult written = await NativeTransferPackageWriter.WriteAsync(bytes, catalog, payloads,
                 Guid.NewGuid(), privateMetadata: privateMetadata).WaitAsync(Deadline);

@@ -1,36 +1,74 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// Lists recorded media alternatives (same place, different original bytes) and lets the user keep
-/// or discard each one. The active value is never changed here; every decision is explicit, and
-/// discarding needs a second confirmation that names the size.
+/// Compares the recorded versions of a media conflict alongside the explicit decision controls.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
     Justification = "Closed cancels and disposes the token source owned by the window.")]
 internal sealed class MediaConflictsDialog : Window
 {
     private const int DefaultPageSize = 100;
+    private const double StackedWidth = 900;
+    private const int PreviewIntervalMilliseconds = 120;
+    private sealed class PreviewPane(string name, string titleKey)
+    {
+        internal readonly Canvas Viewport = new()
+        {
+            Name = name, ClipToBounds = true, Focusable = true,
+            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
+            [!Control.FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner")
+        };
+        internal readonly TextBlock Title = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
+        internal readonly TextBlock Metadata = new() { Name = name + "Metadata", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" } };
+        internal readonly TextBlock Placeholder = new()
+        {
+            Name = name + "Placeholder", TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(WorkspaceMetrics.Space8),
+            IsHitTestVisible = false, Classes = { "workspace-meta" }
+        };
+        internal readonly Image Image = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
+        internal readonly string TitleKey = titleKey;
+        internal string? PlaceholderKey;
+        internal Size OriginalSize;
+        internal Size ImageSize;
+        internal DateTimeOffset? SavedAt;
+        internal MediaComparisonPane Dimensions => new(Viewport.Bounds.Size, ImageSize);
+    }
+
     private readonly Func<int, int, CancellationToken, Task<MediaConflictPage>> _list;
     private readonly Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> _decide;
     private readonly TextBlock _status = new() { Name = "MediaConflictsStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Name = "MediaConflictsError", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaConflictsEmpty", string.Empty, sentenceName: "MediaConflictsEmptyText");
     private readonly StackPanel _rows = new() { Name = "MediaConflictsRows", Spacing = WorkspaceMetrics.Space8 };
+    private readonly Grid _body = new() { RowSpacing = WorkspaceMetrics.Space12, ColumnSpacing = WorkspaceMetrics.Space12 };
+    private readonly Grid _comparison = new() { Name = "MediaConflictComparison", RowSpacing = WorkspaceMetrics.Space8, ColumnSpacing = WorkspaceMetrics.Space8 };
+    private readonly PreviewPane _active = new("MediaConflictActive", "transfer.conflicts.compare.active");
+    private readonly PreviewPane _candidate = new("MediaConflictCandidate", "transfer.conflicts.compare.candidate");
+    private readonly ScrollViewer _listScroll;
+    private readonly ScrollViewer _comparisonScroll;
     private readonly List<Button> _rowButtons = new();
     private readonly Button _more = new() { Name = "MediaConflictsMore" };
     private readonly Button _close = new() { Name = "MediaConflictsClose" };
@@ -50,6 +88,13 @@ internal sealed class MediaConflictsDialog : Window
     private bool _hasLoaded;
     private bool _readFailed;
     private bool _closed;
+    private int _selectedIndex = -1;
+    private MediaConflictRow? _previewRow;
+    private CancellationTokenSource? _previewLoad;
+    private long? _previewStarted;
+    private MediaComparisonView _view = MediaComparisonView.Fit;
+    private IPointer? _drag;
+    private Point _lastPosition;
 
     internal MediaConflictsDialog(Func<int, int, CancellationToken, Task<MediaConflictPage>> list,
         Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> decide,
@@ -63,7 +108,7 @@ internal sealed class MediaConflictsDialog : Window
         _pageSize = Math.Clamp(pageSize, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
         Name = "MediaConflictsDialog";
         // Modals plan MD2: a modal list dialog on the list step; the title stands in the title bar only, so there is no header.
-        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        DialogWindow.Configure(this, DialogSize.XL, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _status.Classes.Add("workspace-meta");
@@ -80,18 +125,41 @@ internal sealed class MediaConflictsDialog : Window
         content.Children.Add(_rows); content.Children.Add(_more);
         // "More" is a compact pager line under the rows, centred, not a full-width button.
         _more.HorizontalAlignment = HorizontalAlignment.Center;
-        Grid body = new();
-        body.Children.Add(content); body.Children.Add(_empty);
+        _listScroll = new() { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        _comparisonScroll = new()
+        {
+            Name = "MediaConflictComparisonScroll", Content = _comparison,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        AddPreviewPane(_active);
+        AddPreviewPane(_candidate);
+        _body.Children.AddRange([_listScroll, _comparisonScroll, _empty]);
+        SizeChanged += (_, e) => ArrangeComparison(e.NewSize.Width);
+        ArrangeComparison(Width);
         bool canReclaim = _previewReclaim != null && _doReclaim != null;
         Border footer = DialogFooter.Build(_close, status: _status, statusAbove: true,
             leading: canReclaim ? new Control[] { _reclaim } : null);
-        DialogWindow.Frame(this, DialogFrame.Build(header: null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        DialogWindow.Frame(this, DialogFrame.Build(header: null, DialogFrame.Body(_body), footer,
+            DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         Title = Texts.T("transfer.conflicts.title");
-        Opened += async (_, _) => await LoadAsync(append: false);
+        Opened += async (_, _) =>
+        {
+            await LoadAsync(append: false);
+            if (_selectedIndex >= 0 && FocusManager?.GetFocusedElement() == null)
+                FocusRow(_selectedIndex, NavigationMethod.Tab);
+        };
         // The title bar and programmatic Close() must observe the same busy guard as Escape.
         // Cancelling Closing keeps the dialog (and its operation's token source) alive.
         Closing += (_, e) => { if (_busy) e.Cancel = true; };
-        Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            Texts.Changed -= OnLanguageChanged;
+            StopPreview();
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+        };
         // Escape first withdraws a pending confirmation (discard, promote or reclaim), stays open while busy, then closes.
         DialogEscape.Attach(this, () =>
         {
@@ -134,7 +202,7 @@ internal sealed class MediaConflictsDialog : Window
         if (showLoading) _empty.Show(Texts.T("resume.history.loading"));
         else if (showEmpty) _empty.Show(Texts.T("transfer.conflicts.empty"));
         _empty.IsVisible = showLoading || showEmpty;
-        _rows.IsVisible = _loaded.Count > 0;
+        _listScroll.IsVisible = _comparisonScroll.IsVisible = _loaded.Count > 0;
     }
 
     private async Task LoadAsync(bool append)
@@ -195,6 +263,7 @@ internal sealed class MediaConflictsDialog : Window
                 var done = await _doReclaim(_lifetime.Token);
                 _reclaimQuote = null;
                 _statusBoard.Reclaim(MediaConflictStatus.Reclaimed(done.Bytes));
+                _previewRow = null; // Re-read the selected file after reclaim removed unreferenced roots.
             }
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
@@ -205,6 +274,9 @@ internal sealed class MediaConflictsDialog : Window
 
     private void Render()
     {
+        Control? focused = FocusManager?.GetFocusedElement() as Control;
+        Border? focusedRow = focused?.GetSelfAndVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Name == "MediaConflictRow");
+        string? selectedId = (_rows.Children.ElementAtOrDefault(_selectedIndex) as Control)?.Tag as string;
         _reclaim.Content = _reclaimQuote is { } q
             ? Texts.T("transfer.conflicts.reclaim.confirmWithSize", SizeText.Format(q.Bytes), q.Roots) : Texts.T("transfer.conflicts.reclaim");
         _reclaim.Classes.Set("danger", _reclaimQuote is not null);
@@ -230,10 +302,24 @@ internal sealed class MediaConflictsDialog : Window
         _status.Text = failure ? string.Empty : message;
         UpdateEmptyState();
         _status.IsVisible = !string.IsNullOrEmpty(_status.Text) && !(_empty.IsVisible && display.Key == "transfer.conflicts.empty");
-        foreach (MediaConflictRow row in _loaded) _rows.Children.Add(BuildRow(row));
+        for (int index = 0; index < _loaded.Count; index++) _rows.Children.Add(BuildRow(_loaded[index], index));
+        int restored = _loaded.FindIndex(row => row.Id == selectedId);
+        _selectedIndex = -1;
+        if (_loaded.Count > 0) SelectRow(Math.Max(0, restored));
+        else SetPreview(null);
+        UpdatePreviewText(_active, _previewRow?.ActiveBytes);
+        UpdatePreviewText(_candidate, _previewRow?.CandidateBytes);
+        if (focusedRow != null && _selectedIndex >= 0)
+        {
+            Control replacement = _rows.Children[_selectedIndex];
+            Button? action = selectedId == (replacement.Tag as string)
+                ? replacement.GetVisualDescendants().OfType<Button>()
+                    .FirstOrDefault(button => button.Name == focused?.Name && button.IsEnabled) : null;
+            (action ?? replacement).Focus(NavigationMethod.Tab);
+        }
     }
 
-    private Control BuildRow(MediaConflictRow row)
+    private Control BuildRow(MediaConflictRow row, int index)
     {
         TextBlock text = new()
         {
@@ -280,9 +366,313 @@ internal sealed class MediaConflictsDialog : Window
         actions.Children.Add(keep); actions.Children.Add(promote); actions.Children.Add(discard);
         StackPanel panel = new() { Spacing = WorkspaceMetrics.Space4 };
         panel.Children.Add(text); panel.Children.Add(actions);
-        Border border = new() { Child = panel, Name = "MediaConflictRow" };
-        border.Classes.Add("dialog-section-card");
+        Border border = new()
+        {
+            Child = panel, Name = "MediaConflictRow", Tag = row.Id, Focusable = true, IsTabStop = false,
+            Classes = { "workspace-card", "workspace-card-focusable" }
+        };
+        AutomationProperties.SetName(border, text.Text);
+        border.GotFocus += (_, _) => SelectRow(index);
+        border.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(border).Properties.IsLeftButtonPressed) return;
+            SelectRow(index);
+            if (e.Source is Visual source && !source.GetSelfAndVisualAncestors().OfType<Button>().Any())
+                border.Focus(NavigationMethod.Pointer);
+        }, RoutingStrategies.Tunnel);
+        border.AddHandler(KeyDownEvent, OnRowArrow, RoutingStrategies.Tunnel);
         return border;
+    }
+
+    private void ArrangeComparison(double width)
+    {
+        bool stacked = width < StackedWidth;
+        int columns = stacked ? 1 : 2;
+        if (_body.ColumnDefinitions.Count == columns) return;
+        _body.ColumnDefinitions = new(stacked ? "*" : "44*,56*");
+        _body.RowDefinitions = new(stacked ? "2*,3*" : "*");
+        Grid.SetColumn(_comparisonScroll, stacked ? 0 : 1);
+        Grid.SetRow(_comparisonScroll, stacked ? 1 : 0);
+        Grid.SetColumnSpan(_empty, stacked ? 1 : 2);
+        Grid.SetRowSpan(_empty, stacked ? 2 : 1);
+
+        _comparison.ColumnDefinitions = new(stacked ? "*" : "*,*");
+        _comparison.RowDefinitions = new(stacked ? "*,*" : "*");
+        Grid.SetColumn(_comparison.Children[1], stacked ? 0 : 1);
+        Grid.SetRow(_comparison.Children[1], stacked ? 1 : 0);
+    }
+
+    private void OnRowArrow(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Up or Key.Down) || _selectedIndex < 0) return;
+        int next = Math.Clamp(_selectedIndex + (e.Key == Key.Up ? -1 : 1), 0, _loaded.Count - 1);
+        FocusRow(next, NavigationMethod.Directional);
+        e.Handled = true;
+    }
+
+    private void FocusRow(int index, NavigationMethod navigation)
+    {
+        SelectRow(index);
+        Control row = _rows.Children[index];
+        row.Focus(navigation);
+        row.BringIntoView();
+    }
+
+    private void SelectRow(int index)
+    {
+        if (_closed || index == _selectedIndex || index >= _rows.Children.Count) return;
+        if (_selectedIndex >= 0)
+            _rows.Children[_selectedIndex].Classes.Set("workspace-card-active", false);
+        _selectedIndex = index;
+        _rows.Children[index].Classes.Set("workspace-card-active", true);
+        SetPreview(_loaded[index]);
+    }
+
+    private void AddPreviewPane(PreviewPane pane)
+    {
+        pane.Viewport.MinHeight = 76;
+        pane.Viewport.Children.Add(pane.Image);
+        Grid preview = new() { Children = { pane.Viewport, pane.Placeholder } };
+        Grid content = new() { RowDefinitions = new("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space4 };
+        Grid.SetRow(preview, 1);
+        Grid.SetRow(pane.Metadata, 2);
+        content.Children.AddRange([pane.Title, preview, pane.Metadata]);
+        _comparison.Children.Add(new Border { Child = content, Classes = { "workspace-card" } });
+
+        pane.Viewport.SizeChanged += (_, _) => SetView(_view);
+        pane.Viewport.PointerWheelChanged += (_, e) =>
+        {
+            if (pane.Image.Source == null || e.Delta.Y == 0) return;
+            // A plain wheel scrolls the stacked preview. Ctrl+wheel zooms either layout.
+            if (Bounds.Width < StackedWidth && !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            Point point = e.GetPosition(pane.Viewport);
+            Size bounds = pane.Viewport.Bounds.Size;
+            SetView(_view.ZoomBy(Math.Pow(1.25, e.Delta.Y), pane.Dimensions,
+                new Point(point.X - bounds.Width / 2, point.Y - bounds.Height / 2)));
+            e.Handled = true;
+        };
+        pane.Viewport.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(pane.Viewport).Properties.IsLeftButtonPressed) return;
+            pane.Viewport.Focus(NavigationMethod.Pointer);
+            if (pane.Image.Source == null || _drag != null || MediaComparisonView.IsFitZoom(_view.Zoom)) return;
+            _drag = e.Pointer;
+            _lastPosition = e.GetPosition(pane.Viewport);
+            e.Pointer.Capture(pane.Viewport);
+        };
+        pane.Viewport.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer != _drag) return;
+            Point position = e.GetPosition(pane.Viewport);
+            SetView(_view.Pan(pane.Dimensions, position - _lastPosition));
+            _lastPosition = position;
+        };
+        pane.Viewport.PointerReleased += (_, e) =>
+        {
+            if (e.Pointer == _drag) EndPan();
+        };
+        pane.Viewport.PointerCaptureLost += (_, e) =>
+        {
+            if (e.Pointer == _drag) _drag = null;
+        };
+        pane.Viewport.KeyDown += (_, e) =>
+        {
+            OnRowArrow(pane.Viewport, e);
+            if (e.Handled || pane.Image.Source == null || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)) return;
+            MediaComparisonView requested = e.Key switch
+            {
+                Key.Add or Key.OemPlus => _view.ZoomBy(1.25, pane.Dimensions, default),
+                Key.Subtract or Key.OemMinus => _view.ZoomBy(.8, pane.Dimensions, default),
+                Key.D0 or Key.NumPad0 => MediaComparisonView.Fit,
+                Key.Left => _view.Pan(pane.Dimensions, new Vector(40, 0)),
+                Key.Right => _view.Pan(pane.Dimensions, new Vector(-40, 0)),
+                _ => _view
+            };
+            if (requested == _view) return;
+            SetView(requested);
+            e.Handled = true;
+        };
+    }
+
+    private void EndPan()
+    {
+        IPointer? pointer = _drag;
+        _drag = null;
+        pointer?.Capture(null);
+    }
+
+    private void SetView(MediaComparisonView requested)
+    {
+        // A missing second image leaves the readable one independently zoomable and pannable.
+        MediaComparisonPane left = _active.Dimensions, right = _candidate.Dimensions;
+        _view = requested.Clamp(left.Image.Width > 0 ? left : right, right.Image.Width > 0 ? right : left);
+        PlacePreview(_active);
+        PlacePreview(_candidate);
+    }
+
+    private void PlacePreview(PreviewPane pane)
+    {
+        Rect bounds = _view.Place(pane.Dimensions);
+        Canvas.SetLeft(pane.Image, bounds.X);
+        Canvas.SetTop(pane.Image, bounds.Y);
+        pane.Image.Width = bounds.Width;
+        pane.Image.Height = bounds.Height;
+    }
+
+    private void StopPreview()
+    {
+        _previewLoad?.Cancel();
+        _previewLoad = null;
+        EndPan();
+        ResetPreview(_active);
+        ResetPreview(_candidate);
+    }
+
+    private static void ResetPreview(PreviewPane pane)
+    {
+        Bitmap? bitmap = pane.Image.Source as Bitmap;
+        pane.Image.Source = null;
+        bitmap?.Dispose();
+        pane.OriginalSize = pane.ImageSize = default;
+        pane.SavedAt = null;
+        pane.PlaceholderKey = null;
+    }
+
+    private void SetPreview(MediaConflictRow? row)
+    {
+        if (ReferenceEquals(_previewRow, row)) return;
+        StopPreview();
+        _previewRow = row;
+        _view = MediaComparisonView.Fit;
+        if (row == null) return;
+        _active.PlaceholderKey = _candidate.PlaceholderKey = row.ReadPreviews == null
+            ? "transfer.conflicts.compare.missing" : "media.compare.loading";
+        UpdatePreviewText(_active, row.ActiveBytes);
+        UpdatePreviewText(_candidate, row.CandidateBytes);
+        if (row.ReadPreviews == null) return;
+        CancellationTokenSource request = new();
+        _previewLoad = request;
+        OpenActions.Start(() => LoadPreviewAsync(row, request), "media.conflicts.preview");
+    }
+
+    private async Task LoadPreviewAsync(MediaConflictRow row, CancellationTokenSource request)
+    {
+        CancellationToken token = request.Token;
+        try
+        {
+            if (_previewStarted is { } started)
+            {
+                TimeSpan wait = TimeSpan.FromMilliseconds(PreviewIntervalMilliseconds) - Stopwatch.GetElapsedTime(started);
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, token);
+            }
+            _previewStarted = Stopwatch.GetTimestamp();
+            var (active, candidate) = await row.ReadPreviews!(token);
+            token.ThrowIfCancellationRequested();
+            await Task.WhenAll(LoadPaneAsync(_active, active, row.ActiveBytes, token),
+                LoadPaneAsync(_candidate, candidate, row.CandidateBytes, token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or InvalidOperationException or OperationCanceledException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            if (token.IsCancellationRequested) return;
+            _active.PlaceholderKey = _candidate.PlaceholderKey = "transfer.conflicts.compare.unreadable";
+            UpdatePreviewText(_active, row.ActiveBytes);
+            UpdatePreviewText(_candidate, row.CandidateBytes);
+        }
+        finally
+        {
+            if (ReferenceEquals(_previewLoad, request)) _previewLoad = null;
+            request.Dispose();
+        }
+    }
+
+    private async Task LoadPaneAsync(PreviewPane pane, MediaConflictPreview? preview, long bytes, CancellationToken token)
+    {
+        pane.OriginalSize = new Size(preview?.Width ?? 0, preview?.Height ?? 0);
+        pane.SavedAt = preview?.SavedAt;
+        UpdatePreviewText(pane, bytes);
+        Bitmap? bitmap = null;
+        string? reason = "transfer.conflicts.compare.missing";
+        try
+        {
+            if (preview?.Original is { } entry)
+            {
+                // Ask for a little more than the displayed fit so zoom reveals detail within the gallery's pixel budget.
+                Size target = MediaComparisonDecode.Initial(pane.Viewport.Bounds.Size, RenderScaling * 2);
+                GalleryDecodeRequest.Fit fit = new(Math.Min(2048, target.Width), Math.Min(2048, target.Height));
+                if (entry.Kind == SavedMediaKind.Video)
+                {
+                    bitmap = await ReadPosterAsync(entry, preview.Poster, fit, token);
+                    reason = "transfer.conflicts.compare.noPoster";
+                }
+                else
+                {
+                    GalleryImageInfo info;
+                    (bitmap, info) = await GalleryImageDecoder.DecodeAsync(entry, fit, token);
+                    token.ThrowIfCancellationRequested();
+                    pane.OriginalSize = new Size(info.Width, info.Height);
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            if (bitmap != null)
+            {
+                pane.ImageSize = preview?.Original?.Kind == SavedMediaKind.Video
+                    ? new Size(bitmap.PixelSize.Width, bitmap.PixelSize.Height) : pane.OriginalSize;
+                pane.Image.Source = bitmap;
+                bitmap = null;
+                reason = null;
+                SetView(_view);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException)
+        { reason = "transfer.conflicts.compare.unreadable"; }
+        finally { bitmap?.Dispose(); }
+        if (token.IsCancellationRequested) return;
+        pane.PlaceholderKey = reason;
+        UpdatePreviewText(pane, bytes);
+    }
+
+    private static async Task<Bitmap?> ReadPosterAsync(GalleryEntry entry, Storage.MediaDerivedRepresentation? poster,
+        GalleryDecodeRequest.Fit fit, CancellationToken token)
+    {
+        if (poster is { Blob: { } blob } && blob.Actual.Length <= GalleryImageDecoder.MaximumBytes)
+        {
+            return await Task.Run(async () =>
+            {
+                await using (await entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, MediaTileThumbnails.Verified, token)
+                    .ConfigureAwait(false)) { }
+                await using Stream input = await entry.Manifest.OpenVerifiedDerivedReadAsync(poster, token).ConfigureAwait(false);
+                GalleryImageInfo info = GalleryImageDecoder.Inspect(input, token: token);
+                using IDisposable lease = await PixelDecodeAdmission.Shared.AcquireAsync(info.Pixels * 8, token, foreground: true)
+                    .ConfigureAwait(false);
+                input.Position = 0;
+                token.ThrowIfCancellationRequested();
+                return GalleryImageDecoder.DecodeFit(input, GalleryFitTarget.Calculate(info, fit));
+            }, token).ConfigureAwait(false);
+        }
+        using IDisposable inputLease = await VideoPosterCache.PreviewInputs
+            .AcquireAsync(VideoPosterCache.MaximumPngBytes, token, foreground: true).ConfigureAwait(false);
+        byte[]? png = await VideoPosterCache.TryGetCachedPngAsync(entry.Manifest, entry.Asset, null, token, MediaTileThumbnails.Verified)
+            .ConfigureAwait(false);
+        return png == null ? null : await VideoPosterCache.DecodeBitmapAsync(png, entry.Asset.AssetId,
+            (int)fit.PhysicalWidth, (int)fit.PhysicalHeight, token).ConfigureAwait(false);
+    }
+
+    private static void UpdatePreviewText(PreviewPane pane, long? bytes)
+    {
+        pane.Title.Text = Texts.T(pane.TitleKey);
+        AutomationProperties.SetName(pane.Viewport, pane.Title.Text);
+        pane.Placeholder.IsVisible = pane.PlaceholderKey != null;
+        pane.Placeholder.Text = pane.PlaceholderKey == null ? null : Texts.T(pane.PlaceholderKey);
+        if (bytes is not { } length) return;
+        string dimensions = pane.OriginalSize.Width > 0 && pane.OriginalSize.Height > 0
+            ? $"{pane.OriginalSize.Width:0} × {pane.OriginalSize.Height:0}"
+            : Texts.T("transfer.conflicts.compare.dimensionsUnknown");
+        string date = pane.SavedAt?.ToLocalTime().ToString("g", Texts.Culture) ?? Texts.T("transfer.conflicts.compare.dateUnknown");
+        pane.Metadata.Text = $"{dimensions} · {SizeText.Format(length)} · {date}";
     }
 
     /// <summary>The accessible name of a row action: the action, then the place and the alternative's hash prefix.</summary>
