@@ -8,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls.Docking;
 using Semi.Avalonia.DataGrid;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
@@ -17,6 +18,43 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class DownloadsDetailsDockTests
 {
+    [Fact]
+    public void DockGeometryAndToolbarSettleAcrossWidths() => RunWithGrid(fixture =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        MainWindow window = fixture.Window;
+        window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+        Open(fixture, 1920, 900);
+        ActionToolBar bar = fixture.Find<ActionToolBar>("WorkspaceListActions");
+        Border panel = fixture.Find<Border>("WorkspaceInspector");
+        Grid side = fixture.Find<Grid>("WorkspaceContentGrid");
+        Grid bottom = fixture.Find<Grid>("WorkspaceBody");
+        HashSet<Visual?> hosts = [];
+        foreach (int width in new[] { 1920, 1440, 1280, 950, 640, 1280, 1920 })
+        {
+            CheckLayout(() => window.PlatformImpl!.Resize(new Size(width, 900), WindowResizeReason.User), $"resize to {width}");
+            Assert.True(panel.IsEffectivelyVisible);
+            hosts.Add(panel.GetVisualParent());
+            CheckLayout(() => fixture.CallWindow("ToggleWorkspaceDetails"), $"close at {width}");
+            Assert.False(panel.IsEffectivelyVisible);
+            CheckLayout(() => fixture.CallWindow("OpenWorkspaceDetails"), $"open at {width}");
+            Assert.True(panel.IsEffectivelyVisible);
+        }
+        Assert.Contains(side, hosts);
+        Assert.Contains(bottom, hosts);
+        return Task.CompletedTask;
+
+        void CheckLayout(Action change, string operation)
+        {
+            int before = bar.DirectHost!.FitPassCount;
+            change();
+            fixture.Layout();
+            fixture.Layout();
+            cycles.AssertNoCycles($"Downloads {operation}");
+            DockLayoutCycleProbe.AssertToolbarFit(bar, before, $"Downloads {operation}");
+        }
+    });
+
     [Theory]
     [InlineData(950, ThreadPreviewPlacement.Auto)]
     [InlineData(1280, ThreadPreviewPlacement.Bottom)]

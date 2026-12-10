@@ -17,8 +17,6 @@ public sealed partial class ActionToolBar
 {
     private const string CompactLabelClass = "bar-label-compact";
     private ActionWidth[]? _actionWidths;
-    private bool[]? _estimatedWidths;
-    private (long Revision, double Width)? _inlineCorrection;
     private bool[] _previousLabels = Array.Empty<bool>();
     private double _labelMeasureScale;
     private ToolbarLabelPlan? _labelPlan;
@@ -104,37 +102,28 @@ public sealed partial class ActionToolBar
         _labelMeasureScale = scale;
         _spacePlanKey = null;
         var widths = new ActionWidth[GeneratedItems.Length];
-        _estimatedWidths = new bool[widths.Length];
         for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
             bool adaptive = UsesLabelPlan && HasAdaptiveLabel(item);
             bool inline = item.IsAttachedToVisualTree() && item.GetVisualParent() is ActionToolBarPanel;
-            _estimatedWidths[i] = !inline;
-            widths[i] = inline ? MeasureInlineVariants(item, adaptive) : EstimateInlineVariants(item, adaptive);
+            ActionWidth estimate = adaptive || !inline ? EstimateInlineVariants(item, adaptive) : default;
+            if (inline)
+            {
+                item.Measure(Size.Infinity);
+                estimate = WithMeasuredVariant(item, estimate);
+            }
+            widths[i] = estimate;
         }
         return _actionWidths = widths;
     }
 
-    private static ActionWidth MeasureInlineVariants(Control item, bool adaptive)
+    private static ActionWidth WithMeasuredVariant(Control item, ActionWidth width)
     {
-        Control face = LabelTarget(item);
-        bool compact = IsCompactLabel(face);
-        if (adaptive) face.Classes.Set(CompactLabelClass, false);
-        item.Measure(Size.Infinity);
-        double text = item.DesiredSize.Width;
-        if (!adaptive) return new(text, text, false);
-
-        face.Classes.Set(CompactLabelClass, true);
-        item.Measure(Size.Infinity);
-        double icon = item.DesiredSize.Width;
-        if (!compact)
-        {
-            face.Classes.Set(CompactLabelClass, false);
-            item.Measure(Size.Infinity);
-        }
-        return new(text, icon, true);
+        double actual = item.DesiredSize.Width;
+        if (!width.Adaptive) return new(actual, actual, false);
+        return IsCompactLabel(LabelTarget(item)) ? width with { Icon = actual } : width with { Text = actual };
     }
 
     private static ActionWidth EstimateInlineVariants(Control item, bool adaptive)
@@ -169,6 +158,7 @@ public sealed partial class ActionToolBar
             double padding = control.Padding.Left + control.Padding.Right
                 + control.BorderThickness.Left + control.BorderThickness.Right;
             icon = face != null && menu ? WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact
+                + control.BorderThickness.Left + control.BorderThickness.Right
                 : Math.Max(icon, slot + (menu ? WorkspaceMetrics.ChevronCompact + gap : tail));
             if (!string.IsNullOrEmpty(caption) && (adaptive || !control.Classes.Contains("icon-only")))
             {
@@ -271,42 +261,25 @@ public sealed partial class ActionToolBar
     private static Control LabelTarget(Control item) =>
         item is SidebarToggleGroup { Children: [var button] } && GetPanelSlot(item) == ToolBarPanelSlot.None ? button : item;
 
-    // Measure newly attached templates before settling the projection. Each estimate can
-    // queue one correction, including when a previous correction just brought it inline.
-    internal bool RecordInlineActionWidths(double slot, bool exceedsSlot)
+    // Capture only the face already on screen. Changing the compact class to measure
+    // its alternative would invalidate the live template twice at the same width.
+    internal bool RecordInlineActionWidths(bool exceedsSlot)
     {
         if (_actionWidths is not { } widths || DirectHost is not { } host) return false;
-        bool changed = false, correctedEstimate = false;
+        bool changed = false;
         for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
             if (!item.IsVisible || !host.Children.Contains(item) || !item.IsAttachedToVisualTree()) continue;
             ActionWidth old = widths[i];
-            bool wasEstimated = _estimatedWidths![i];
-            ActionWidth actual;
-            if (wasEstimated)
-            {
-                actual = MeasureInlineVariants(item, old.Adaptive);
-                _estimatedWidths[i] = false;
-            }
-            else
-            {
-                double width = item.DesiredSize.Width;
-                actual = !old.Adaptive ? new(width, width, false)
-                    : IsCompactLabel(LabelTarget(item)) ? old with { Icon = width } : old with { Text = width };
-            }
+            ActionWidth actual = WithMeasuredVariant(item, old);
             if (Math.Abs(actual.Text - old.Text) <= ActionToolBarPanel.SlotTolerance
                 && Math.Abs(actual.Icon - old.Icon) <= ActionToolBarPanel.SlotTolerance) continue;
             widths[i] = actual;
             changed = true;
-            correctedEstimate |= wasEstimated;
         }
         if (!changed) return false;
         _spacePlanKey = null;
-        // A later template or visibility change can make the current row wider than its slot.
-        // Refit when a measured width changed again and the current projection would clip.
-        if (!correctedEstimate && !exceedsSlot && _inlineCorrection == (LayoutRevision, slot)) return false;
-        _inlineCorrection = (++LayoutRevision, slot);
-        return true;
+        return exceedsSlot;
     }
 }

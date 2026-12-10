@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
@@ -364,6 +365,8 @@ internal static class Program
             screenWidth = screen?.Bounds.Width, screenHeight = screen?.Bounds.Height, renderScaling = window.RenderScaling
         };
     }
+
+    internal static int LayoutCycleCount => ((SmokeLogSink)Avalonia.Logging.Logger.Sink!).LayoutCycleCount;
 
     private static string[] ReadStartupProfileFiles(string profile) => Directory.EnumerateFiles(profile, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal)
@@ -1061,22 +1064,34 @@ internal static class Program
     private sealed class SmokeLogSink : ILogSink
     {
         public ConcurrentQueue<string> Errors { get; } = new ConcurrentQueue<string>();
+        private int _layoutCycleCount;
+        public int LayoutCycleCount => Volatile.Read(ref _layoutCycleCount);
 
         public bool IsEnabled(LogEventLevel level, string area) => level >= LogEventLevel.Warning;
 
         public void Log(LogEventLevel level, string area, object? source, string messageTemplate)
-            => Record(level, area, messageTemplate);
+            => Record(level, area, messageTemplate, source as Visual);
 
         public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
-            => Record(level, area, messageTemplate + " " + string.Join(", ", propertyValues));
+            => Record(level, area, messageTemplate + " " + string.Join(", ", propertyValues),
+                propertyValues.OfType<Visual>().FirstOrDefault() ?? source as Visual);
 
-        private void Record(LogEventLevel level, string area, string message)
+        private void Record(LogEventLevel level, string area, string message, Visual? item)
         {
+            bool cycle = area == "Layout" && (message.Contains("cycle", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("loop", StringComparison.OrdinalIgnoreCase));
             string line = $"AVALONIA [{level}] [{area}] {message}";
+            if (cycle)
+            {
+                Interlocked.Increment(ref _layoutCycleCount);
+                if (item != null)
+                    line += " [" + string.Join(" > ", item.GetSelfAndVisualAncestors().Select(visual =>
+                        string.IsNullOrEmpty(visual.Name) ? visual.GetType().Name : $"{visual.GetType().Name}#{visual.Name}")) + "]";
+                if (item is Layoutable layout)
+                    line += $" (measure={LayoutInformation.GetPreviousMeasureConstraint(layout)}, bounds={layout.Bounds})";
+            }
             Console.WriteLine(line);
-            if (level >= LogEventLevel.Error || area == "Binding"
-                || area == "Layout" && (message.Contains("cycle", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("loop", StringComparison.OrdinalIgnoreCase)))
+            if (level >= LogEventLevel.Error || area == "Binding" || cycle)
                 Errors.Enqueue(line);
         }
     }

@@ -103,24 +103,14 @@ public partial class ArchivePage
     {
         RegisterViewOption("reader.sidebar.toggle", () => ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader), ToggleMediaSidebar, note: MediaSidebarHint);
         ReaderMediaSidebarToggle.Click += (_, e) => { e.Handled = true; ToggleMediaSidebar(); RefreshMediaSidebarToggle(); };
-        // The toolbar travels with the reader. Refresh on layout as well as preference changes:
-        // host, dialog, language and shortcut changes must not leave a stale On/Off action.
-        bool subscribed = false;
-        void OnSidebarToggleLayoutUpdated(object? sender, EventArgs e) => RefreshMediaSidebarToggle();
-        void SubscribeLayout(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
+        ReaderLinkDialog.PropertyChanged += (_, e) =>
         {
-            if (subscribed) return;
-            ReaderMediaSidebarToggle.LayoutUpdated += OnSidebarToggleLayoutUpdated;
-            subscribed = true;
-        }
-        void UnsubscribeLayout(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
+            if (e.Property == IsVisibleProperty) RefreshMediaSidebarToggle();
+        };
+        ArchiveExportDialog.PropertyChanged += (_, e) =>
         {
-            if (!subscribed) return;
-            ReaderMediaSidebarToggle.LayoutUpdated -= OnSidebarToggleLayoutUpdated;
-            subscribed = false;
-        }
-        ReaderMediaSidebarToggle.AttachedToVisualTree += SubscribeLayout;
-        ReaderMediaSidebarToggle.DetachedFromVisualTree += UnsubscribeLayout;
+            if (e.Property == IsVisibleProperty) RefreshMediaSidebarToggle();
+        };
         RefreshMediaSidebarToggle();
         ArchivePosts.SelectionChanged += (_, e) =>
         {
@@ -427,7 +417,7 @@ public partial class ArchivePage
             bool archiveView = ReferenceEquals(host, pane);
             if (_largeReader) ReaderHostingStep("sidebar.09");
             sidebar.IsVisible = splitter.IsVisible = false;
-            sidebar.IsBottomDock = false;
+            sidebar.SetDockPlacement(atBottom: false);
             if (_largeReader) ReaderHostingStep("sidebar.10");
             int rowSpan = Math.Max(1, host.RowDefinitions.Count);
             Grid.SetRow(sidebar, 0);
@@ -507,11 +497,14 @@ public partial class ArchivePage
     // Columns/rows, side/bottom, size, visibility and Tab scope from the preferences and the reader's dimensions.
     private void LayoutMediaSidebar(bool force = false)
     {
-        RefreshMediaSidebarToggle();
         if (_movingMediaSidebar) return;
         Grid pane = ArchiveReaderPane;
         bool large = _largeReader;
-        if ((large ? _largeReaderFrame : pane) is not { } host || !HasArchiveViewColumns) return;
+        if ((large ? _largeReaderFrame : pane) is not { } host || !HasArchiveViewColumns)
+        {
+            RefreshMediaSidebarToggle();
+            return;
+        }
         ReaderMediaPreferences media = ReaderMedia;
         // The archive view's pane hosts it only while it sits in the archive split and is on screen (not on its way to or from the large reader).
         bool ready = large ? host.Children.Contains(pane) : ReferenceEquals(pane.Parent, ArchiveSplit) && pane.IsVisible;
@@ -529,7 +522,8 @@ public partial class ArchivePage
             hardMinimumSideWidth: ReaderMediaSidebarRules.HardMinimumReaderWidth(media, gaps),
             availableHeight: availableHeight,
             savedBottomHeight: media.SidebarDockHeight,
-            recordHistory: ready);
+            recordHistory: ready && hostWidth > 0 && host.Bounds.Height > 0);
+        RefreshMediaSidebarToggle();
         bool shown = ready && dockPlan.IsShown;
         bool atBottom = shown && dockPlan.IsBottom;
         bool onSide = shown && dockPlan.IsSide;
@@ -547,10 +541,17 @@ public partial class ArchivePage
         ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
         double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, gaps, media.ContentMinimumWidth);
         double width = Math.Min(media.SidebarWidth, maximum);
+        double bottomContentMinimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
+            Math.Max(0, (large ? host.Bounds.Height : availableHeight) - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
         if (!force && shown == _mediaSidebarShown && atBottom == _mediaSidebarAtBottom && media.SidebarRight == _mediaSidebarRight
             && (!shown || (atBottom
                 ? dockPlan.BottomHeight == dockState.AppliedBottomHeight
-                : (width == _mediaSidebarAppliedWidth && maximum == side.MaxWidth && media.ContentMinimumWidth == postsTrack.MinWidth)))) return;
+                    && host.RowDefinitions[large ? 0 : 1].MinHeight == bottomContentMinimum
+                : (width == _mediaSidebarAppliedWidth && maximum == side.MaxWidth && media.ContentMinimumWidth == postsTrack.MinWidth))))
+        {
+            sidebar.SetDockPlacement(atBottom, readerWidth);
+            return;
+        }
         bool focusLost = !shown && _mediaSidebarShown && (sidebar.IsKeyboardFocusWithin || splitter.IsFocused);
         bool dockEdgeChanged = shown && _mediaSidebarShown && atBottom != _mediaSidebarAtBottom;
         Func<Task>? keepReaderScroll = dockEdgeChanged && !ArchiveMediaTab.IsSelected
@@ -574,8 +575,7 @@ public partial class ArchivePage
                 }
                 if (host.RowDefinitions.Count != 3) host.RowDefinitions = new RowDefinitions("*,0,0");
                 host.RowDefinitions[0].Height = GridLength.Star;
-                host.RowDefinitions[0].MinHeight = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
-                    Math.Max(0, host.Bounds.Height - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+                host.RowDefinitions[0].MinHeight = bottomContentMinimum;
                 host.RowDefinitions[1].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
                 host.RowDefinitions[2].Height = new GridLength(dockPlan.BottomHeight);
                 Grid.SetRow(pane, 0);
@@ -594,8 +594,7 @@ public partial class ArchivePage
                 pane.RowSpacing = 0;
                 if (ReaderHeaderRows is { } headerRows) headerRows.Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8);
                 while (pane.RowDefinitions.Count < 4) pane.RowDefinitions.Add(new RowDefinition(new GridLength(0)));
-                pane.RowDefinitions[1].MinHeight = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
-                    Math.Max(0, availableHeight - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+                pane.RowDefinitions[1].MinHeight = bottomContentMinimum;
                 pane.RowDefinitions[2].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
                 pane.RowDefinitions[3].Height = new GridLength(dockPlan.BottomHeight);
                 Grid.SetRow(splitter, 2);
@@ -605,7 +604,7 @@ public partial class ArchivePage
                 Grid.SetRowSpan(sidebar, 1);
                 Grid.SetColumn(sidebar, 0);
             }
-            sidebar.IsBottomDock = true;
+            sidebar.SetDockPlacement(atBottom: true, width: readerWidth);
             sidebar.BorderThickness = default;
             sidebar.Classes.Set(ToastHost.RightPaneClass, false);
             sidebar.Classes.Set(ToastHost.BottomBarClass, true);
@@ -630,7 +629,7 @@ public partial class ArchivePage
             Grid.SetRowSpan(sidebar, rowSpan);
             Grid.SetRow(splitter, 0);
             Grid.SetRowSpan(splitter, rowSpan);
-            sidebar.IsBottomDock = false;
+            sidebar.SetDockPlacement(atBottom: false);
             sidebar.Classes.Set(ToastHost.RightPaneClass, onSide && _mediaSidebarRight);
             sidebar.Classes.Set(ToastHost.BottomBarClass, false);
             if (!large && !onSide) CollapseArchiveViewColumns();

@@ -94,6 +94,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     }
 
     [Fact]
+    public void BottomContentWaitsForReturnRoomBeforePuttingPreviewBesideDetails()
+    {
+        Assert.False(AdaptiveMediaDockRules.FitsHorizontalContent(479, null));
+        Assert.True(AdaptiveMediaDockRules.FitsHorizontalContent(480, null));
+        Assert.True(AdaptiveMediaDockRules.FitsHorizontalContent(480, true));
+        Assert.False(AdaptiveMediaDockRules.FitsHorizontalContent(479, true));
+        Assert.False(AdaptiveMediaDockRules.FitsHorizontalContent(487, false));
+        Assert.True(AdaptiveMediaDockRules.FitsHorizontalContent(488, false));
+    }
+
+    [Fact]
     public void SharedRuleResolvesAutoRightBottomAndManualClose()
     {
         // Manually closed stays closed regardless of dimensions or placement.
@@ -257,6 +268,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         MediaTileEnterTests.Run(fixture =>
         {
+            using DockLayoutCycleProbe cycles = new();
             MediaPage page = fixture.Page;
             page.PanelMinimumPageWidthSource = () => 1000;
             int sharedPanelWidth = 372;
@@ -280,6 +292,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     page.Arrange(new Rect(0, 0, width, height));
                     BooruComponentDispatcher.DrainJobs();
                 }
+                cycles.AssertNoCycles($"Media at {width}×{height}");
             }
 
             MeasureAt(1280, 900);
@@ -300,7 +313,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             panel.FrameArea.Children.Add(probe);
 
             // Matrix at 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom (same panel & live player!).
-            foreach ((int width, bool expectBottom) in new[] { (1920, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
+            foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
             {
                 MeasureAt(width, 900);
                 Assert.Same(panel, page.Panel);
@@ -391,6 +404,16 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 MeasureAt(w, h);
                 Assert.False(page.IsPanelShown);
             }
+            foreach (int width in new[] { 640, 950, 1280, 1440, 1920 })
+            {
+                MeasureAt(width, 900);
+                page.TogglePanelByShortcut();
+                MeasureAt(width, 900);
+                Assert.True(page.IsPanelShown);
+                page.TogglePanelByShortcut();
+                MeasureAt(width, 900);
+                Assert.False(page.IsPanelShown);
+            }
         });
     }
 
@@ -403,6 +426,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DockLayoutCycleProbe cycles = new();
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
             FieldInfo largeField = typeof(ArchivePage).GetField("_largeReader", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Config saved = new()
@@ -445,6 +469,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 window.Show();
                 await page.LoadThreadAsync(view.Summary.Id, true, view);
                 ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+                ActionToolBar toolbar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
                 posts.SelectedIndex = 0;
                 Settle(window, 1920, 900);
 
@@ -470,6 +495,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
                 void ResizeHost(int width, int height)
                 {
+                    int before = toolbar.DirectHost!.FitPassCount;
                     if (!largeReader)
                     {
                         // Size the reader pane to the exact matrix width/height when testing embedded reader directly.
@@ -481,10 +507,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     {
                         Settle(window, width, height);
                     }
+                    string operation = $"Reader at {width}×{height}, detached={largeReader}";
+                    cycles.AssertNoCycles(operation);
+                    DockLayoutCycleProbe.AssertToolbarFit(toolbar, before, operation);
                 }
 
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; live player, selection and focus survive!
-                foreach ((int width, bool expectBottom) in new[] { (1920, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
+                foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
                 {
                     ResizeHost(width, 900);
                     Assert.Same(sidebar, page.MediaSidebar);
@@ -557,6 +586,23 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 page.CloseMediaSidebar();
                 ResizeHost(1920, 900);
                 Assert.False(page.IsMediaSidebarShown);
+
+                foreach (int width in new[] { 640, 950, 1280, 1440, 1920 })
+                {
+                    ResizeHost(width, 900);
+                    ToggleAndCheck(true);
+                    ToggleAndCheck(false);
+
+                    void ToggleAndCheck(bool visible)
+                    {
+                        int before = toolbar.DirectHost!.FitPassCount;
+                        page.ToggleMediaSidebar();
+                        ResizeHost(width, 900);
+                        Assert.Equal(visible, page.IsMediaSidebarShown);
+                        DockLayoutCycleProbe.AssertToolbarFit(toolbar, before,
+                            $"Reader panel visible={visible} at {width} DIP, detached={largeReader}");
+                    }
+                }
             }
             finally
             {
@@ -574,6 +620,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DockLayoutCycleProbe cycles = new();
             using TempDirectory profile = new();
             new Config
             {
@@ -639,9 +686,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(panel.IsKeyboardFocusWithin);
 
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; same panel, live video, focus & selection survive.
-                foreach ((int width, bool expectBottom) in new[] { (1920, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
+                foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, true), (640, true), (1280, false), (950, true) })
                 {
                     Settle(window, width, 900);
+                    cycles.AssertNoCycles($"Tagging at {width}×900");
                     Assert.Same(panel, page.PanelForTests);
                     Assert.True(page.IsPanelShown, $"Tagging shown at {width}x900");
                     Assert.Equal(expectBottom, page.IsPanelAtBottom);
@@ -667,7 +715,6 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                         Assert.True(detailsLeft >= cardRight - 0.5, $"Preview left ({cardRight}) of details ({detailsLeft}) at {width}x900");
                     }
                 }
-
                 // PanelResizeGrip resizes and resets TaggingPanelDockHeight separately from shared MediaLayout.PanelWidth.
                 PanelResizeGrip grip = page.PanelResizeGrip;
                 Assert.Equal(Orientation.Horizontal, grip.Orientation);
@@ -734,6 +781,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Settle(window, w, h);
                     Assert.False(page.IsPanelShown);
                 }
+                foreach (int width in new[] { 640, 950, 1280, 1440, 1920 })
+                {
+                    Settle(window, width, 900);
+                    page.TogglePanel();
+                    Settle(window, width, 900);
+                    Assert.True(page.IsPanelShown);
+                    page.TogglePanel();
+                    Settle(window, width, 900);
+                    Assert.False(page.IsPanelShown);
+                    cycles.AssertNoCycles($"Tagging panel open and close at {width} DIP");
+                }
             }
             finally
             {
@@ -749,6 +807,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     public void BooruMediaSidebarDocksAcrossMatrixKeepsInfoPostsDockAndPrivacyIntact() =>
         BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
         {
+            using DockLayoutCycleProbe cycles = new();
             int sharedWidth = 372;
             List<int> savedWidths = [];
             List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
@@ -781,9 +840,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.False(presentation.IsPictureExposed);
 
             // 900 DIP height: 1920, 1280, 950 -> Side (>= 728 DIP); 640 -> Bottom (horizontal preview + details).
-            foreach ((int width, bool expectBottom) in new[] { (1920, false), (1280, false), (950, false), (640, true), (1280, false), (640, true) })
+            foreach ((int width, bool expectBottom) in new[] { (1920, false), (1440, false), (1280, false), (950, false), (640, true), (1280, false), (640, true) })
             {
                 Settle(window, width, 900);
+                cycles.AssertNoCycles($"Booru at {width}×900");
                 Assert.True(view.IsMediaSidebarShown, $"Booru shown at {width}x900");
                 Assert.Equal(expectBottom, view.IsMediaSidebarAtBottom);
                 Assert.Equal(expectBottom, sidebar.IsBottomDock);
@@ -906,6 +966,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             {
                 Settle(window, w, h);
                 Assert.False(view.IsMediaSidebarShown);
+            }
+            foreach (int width in new[] { 640, 950, 1280, 1440, 1920 })
+            {
+                Settle(window, width, 900);
+                view.RestoreMediaSidebar(open: true);
+                Settle(window, width, 900);
+                Assert.True(view.IsMediaSidebarShown);
+                view.RestoreMediaSidebar(open: false);
+                Settle(window, width, 900);
+                Assert.False(view.IsMediaSidebarShown);
+                cycles.AssertNoCycles($"Booru panel open and close at {width} DIP");
             }
         });
 

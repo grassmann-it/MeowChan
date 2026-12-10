@@ -70,8 +70,6 @@ internal sealed partial class BooruWorkbenchView
     private bool _mediaSidebarOpen;
     private bool _sidebarShown;
     private (BooruResultRevision Revision, BooruPostKey Post)? _sidebarPreviewTarget;
-    private double _mediaSidebarPageWidth;
-    private double _mediaSidebarPageHeight;
     private int _savingSidebarFacts;
     private Grid? _mediaLayout;
     private Grid? _mediaHitsHost;
@@ -235,8 +233,6 @@ internal sealed partial class BooruWorkbenchView
         DeferredLayoutUpdate resizeSidebar = new(() =>
         {
             if (_closed || !layout.IsAttachedToVisualTree()) return;
-            _mediaSidebarPageWidth = layout.Bounds.Width;
-            _mediaSidebarPageHeight = layout.Bounds.Height;
             RenderMediaSidebar(_model.Search.View);
         });
         layout.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) resizeSidebar.Request(); };
@@ -419,15 +415,11 @@ internal sealed partial class BooruWorkbenchView
         FocusHit(postId);
     }
 
-    private double MediaSidebarHostWidth() => _mediaSidebarPageWidth > 0
-        ? _mediaSidebarPageWidth
-        : _mediaLayout is { Bounds.Width: > 0 } layout ? layout.Bounds.Width : 0;
+    private double MediaSidebarHostWidth() => _mediaLayout?.Bounds.Width ?? 0;
 
     private double MediaSidebarAvailableHeight()
     {
-        double hostHeight = _mediaSidebarPageHeight > 0
-            ? _mediaSidebarPageHeight
-            : _mediaLayout is { Bounds.Height: > 0 } layout ? layout.Bounds.Height : 0;
+        double hostHeight = _mediaLayout?.Bounds.Height ?? 0;
         return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, 0, headerVisible: false);
     }
 

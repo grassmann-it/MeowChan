@@ -212,7 +212,6 @@ public sealed partial class MediaPage
             if (!_lifetime.IsCancellationRequested && _plan is { } plan) LayoutBody(plan);
         });
         row.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) resizeBody.Request(); };
-        content.SizeChanged += (_, e) => { if (e.HeightChanged) resizeBody.Request(); };
         _pageHeader.SizeChanged += (_, e) => { if (e.HeightChanged) resizeBody.Request(); };
         return row;
     }
@@ -421,8 +420,10 @@ public sealed partial class MediaPage
         if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, gridFirst ? 2 : 0);
         // The surface keeps the page margin on a side where nothing is shown, the smaller gap beside a handle.
         bool leftBlock = shown && !right || panelOnSide && !panelRight, rightBlock = shown && right || panelOnSide && panelRight;
-        surface.Margin = new Thickness(leftBlock ? density.SpaceControlGap : density.SpacePageInset, 0,
-            rightBlock ? density.SpaceControlGap : density.SpacePageInset, panelAtBottom ? 0 : density.MediaGridGap);
+        double leftInset = leftBlock ? density.SpaceControlGap : density.SpacePageInset;
+        double rightInset = rightBlock ? density.SpaceControlGap : density.SpacePageInset;
+        Thickness bottomMargin = new(leftInset, 0, rightInset, 0);
+        surface.Margin = new Thickness(leftInset, 0, rightInset, panelAtBottom ? 0 : density.MediaGridGap);
         _panelAtBottom = panelAtBottom;
         _panelCollapsed = dockPlan.CollapsedByWidth && !dockPlan.IsShown;
         _panelCollapsedByHeight = dockPlan.CollapsedByHeight && !dockPlan.IsShown;
@@ -446,7 +447,8 @@ public sealed partial class MediaPage
             Avalonia.Controls.Grid.SetRow(panel, panelAtBottom ? 3 : 0);
             Avalonia.Controls.Grid.SetRowSpan(panel, panelAtBottom ? 1 : 2);
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
-            panel.IsBottomDock = panelAtBottom;
+            double tagListRoom = shown ? width + SidebarMargin + HandleWidth : 0;
+            panel.SetDockPlacement(panelAtBottom, Math.Max(0, bodyWidth - tagListRoom - leftInset - rightInset));
             double hairline = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
             panel.BorderThickness = panelAtBottom ? default : new Thickness(panelRight ? hairline : 0, 0, panelRight ? 0 : hairline, 0);
             panel.IsVisible = panelShown;
@@ -467,8 +469,7 @@ public sealed partial class MediaPage
         {
             if (panelAtBottom)
             {
-                aligned.Margin = new Thickness(leftBlock ? density.SpaceControlGap : density.SpacePageInset, 0,
-                    rightBlock ? density.SpaceControlGap : density.SpacePageInset, 0);
+                aligned.Margin = bottomMargin;
                 aligned.Classes.Set(ToastHost.RightPaneClass, false);
                 aligned.Classes.Set(ToastHost.BottomBarClass, true);
             }

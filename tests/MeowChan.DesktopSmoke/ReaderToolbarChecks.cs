@@ -906,6 +906,7 @@ internal static class ReaderToolbarChecks
                 SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum
             });
             await SizeAsync(page, window, "Advanced", 1280);
+            ActionToolBarPanel inline = bar.DirectHost!;
             string closed = ToolbarState(bar);
             var archiveList = ArchiveListState(page);
             var readerHeader = ReaderHeaderRowsState(page);
@@ -913,6 +914,8 @@ internal static class ReaderToolbarChecks
             for (int toggle = 0; toggle < 40; toggle++)
             {
                 bool show = toggle % 2 == 0;
+                int fitsBefore = inline.FitPassCount;
+                int cyclesBefore = Program.LayoutCycleCount;
                 string initial = ToolbarState(bar);
                 var states = new List<string> { initial };
                 List<string> widths = [$"{bar.Bounds.Width:F0} DIP, bottom={page.IsMediaSidebarAtBottom}"];
@@ -948,6 +951,11 @@ internal static class ReaderToolbarChecks
                 string expected = show ? open! : closed;
                 Require(initial != expected && states.SequenceEqual(new[] { initial, expected }),
                     $"Media panel toggle {toggle + 1} produced {string.Join(" -> ", states)} ({string.Join(" -> ", widths)}).");
+                int fits = inline.FitPassCount - fitsBefore;
+                int cycles = Program.LayoutCycleCount - cyclesBefore;
+                Require(fits is >= 1 and <= 2 && cycles == 0 && Math.Abs(bar.LabelDecisionWidth - inline.Bounds.Width) <= 0.5,
+                    $"Media panel toggle {toggle + 1}: {fits} plans, {cycles} layout cycles, "
+                    + $"plan width {bar.LabelDecisionWidth:0.##} DIP / slot {inline.Bounds.Width:0.##} DIP.");
                 if (toggle < 2)
                     Program.CaptureWindow(window, $"smoke-aff-01-reader-1280-media-{(show ? "open" : "closed")}.png");
             }

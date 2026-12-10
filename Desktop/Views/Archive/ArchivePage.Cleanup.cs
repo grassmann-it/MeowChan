@@ -68,6 +68,7 @@ public partial class ArchivePage
             Height = Math.Max(380, Math.Min(700, owner.ClientSize.Height - 32))
         };
         _cleanupDialog = dialog; UpdateArchiveCleanupAction();
+        RefreshMediaSidebarToggle();
         _mediaSidebar?.InvalidateTagEditor();
         try
         {
@@ -77,6 +78,7 @@ public partial class ArchivePage
         finally
         {
             _cleanupDialog = null;
+            RefreshMediaSidebarToggle();
             if (!_ended)
             {
                 UpdateArchiveCleanupAction();

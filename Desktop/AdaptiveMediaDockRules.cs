@@ -110,7 +110,14 @@ internal static class AdaptiveMediaDockRules
     internal const double ContentMinimumHeight = 296;
     internal const double MinimumHeaderFallbackHeight = 36;
     internal const double HorizontalContentMinimumWidth = 480;
+    internal const double HorizontalContentReturnRoom = 8;
     internal const double KeyStep = DetailsDockRules.KeyStep;
+
+    internal static bool FitsHorizontalContent(double width, bool? currentlyHorizontal)
+    {
+        if (!double.IsFinite(width) || width <= 0) return currentlyHorizontal ?? false;
+        return width >= HorizontalContentMinimumWidth + (currentlyHorizontal == false ? HorizontalContentReturnRoom : 0);
+    }
 
     /// <summary>
     /// Width threshold for side placement with hysteresis, never below <paramref name="hardMinimumSideWidth"/>.

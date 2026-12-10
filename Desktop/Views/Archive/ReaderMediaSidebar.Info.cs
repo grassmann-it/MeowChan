@@ -115,19 +115,28 @@ internal sealed partial class ReaderMediaSidebar
     private bool _overlayHidden;
     private bool _postWithoutMedia;
     private bool _isBottomDock;
+    private double _bottomDockWidth;
     private bool _horizontalContentApplied;
+    private bool? _horizontalContentFit;
 
-    internal bool IsBottomDock
+    internal bool IsBottomDock => _isBottomDock;
+
+    internal void SetDockPlacement(bool atBottom, double width = 0)
     {
-        get => _isBottomDock;
-        set
+        double bottomWidth = atBottom ? width : 0;
+        if (_isBottomDock == atBottom)
         {
-            if (_isBottomDock == value) return;
-            _isBottomDock = value;
-            _metadataSlot.ClearValue(HeightProperty);
-            PositionBars();
-            RevealBars();
+            if (_bottomDockWidth == bottomWidth) return;
+            _bottomDockWidth = bottomWidth;
+            ApplyContentColumns();
+            return;
         }
+        _isBottomDock = atBottom;
+        _bottomDockWidth = bottomWidth;
+        _horizontalContentFit = null;
+        _metadataSlot.ClearValue(HeightProperty);
+        PositionBars();
+        RevealBars();
     }
 
     internal bool UsesHorizontalContentLayout => _horizontalContentApplied;
@@ -158,7 +167,8 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void ConfigureInfo(ReaderMediaPreferences preferences)
     {
-        if (_infoPreferences != preferences) _metadataSlot.ClearValue(HeightProperty);
+        if (_infoPreferences == preferences) return;
+        _metadataSlot.ClearValue(HeightProperty);
         _infoPreferences = preferences;
         PositionBars();
         RevealBars();
@@ -413,7 +423,6 @@ internal sealed partial class ReaderMediaSidebar
             resetMetadataHeight = refreshFacts = false;
             if (!this.IsAttachedToVisualTree()) return;
             if (resetHeight) _metadataSlot.ClearValue(HeightProperty);
-            _hoverSurface.Width = _details.Bounds.Width;
             PositionBars();
             UpdateExpansion(refreshFacts: rebuildFacts);
         });
@@ -554,7 +563,11 @@ internal sealed partial class ReaderMediaSidebar
             if (_expandedRows.Parent is Border previous) previous.Child = null;
             parent.Child = _expandedRows;
         }
-        if (hover) _hoverPopup.IsOpen = true;
+        if (hover)
+        {
+            _hoverSurface.Width = _details.Bounds.Width;
+            _hoverPopup.IsOpen = true;
+        }
         _infoBar.Expand.IsVisible = content;
         _infoBar.ShowExpansion(open, docked);
     }
@@ -572,12 +585,16 @@ internal sealed partial class ReaderMediaSidebar
 
     private bool DockFoot => !UseOverlayBars || Pinned && !FitDockFrame;
 
-    private bool WantsHorizontalContent => _isBottomDock && !_frameOnly && !_postWithoutMedia && _details.IsVisible
-        && (Bounds.Width <= 0 || Bounds.Width >= AdaptiveMediaDockRules.HorizontalContentMinimumWidth);
-
     private void ApplyContentColumns()
     {
-        bool horizontal = WantsHorizontalContent;
+        bool horizontal = false;
+        if (_isBottomDock && !_frameOnly && !_postWithoutMedia && _details.IsVisible)
+        {
+            // The host allocates this width before the panel is arranged.
+            double width = _bottomDockWidth;
+            horizontal = AdaptiveMediaDockRules.FitsHorizontalContent(width, _horizontalContentFit);
+            if (width > 0) _horizontalContentFit = horizontal;
+        }
         if (horizontal == _horizontalContentApplied) return;
         _horizontalContentApplied = horizontal;
         _metadataSlot.ClearValue(HeightProperty);

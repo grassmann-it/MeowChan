@@ -96,8 +96,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     /// <summary>Use the full slot supplied by the parent's measure constraint while retaining ranked labels.</summary>
     public bool FillAvailableWidth { get; set; }
 
-    /// <summary>On a stretching toolbar, fit actions to the slot confirmed by arrange.</summary>
+    /// <summary>For parents whose arrange slot can differ from their measure constraint.</summary>
     internal bool FitToArrangedWidth { get; set; }
+
+    /// <summary>The parent gives the stretching toolbar its final slot during measure.</summary>
+    internal bool FitToMeasuredSlot { get; set; }
+
+    internal bool HasLayoutSlot => FitToArrangedWidth || FitToMeasuredSlot;
 
     private double _headerActionWidth = double.PositiveInfinity;
     internal double HeaderActionWidth => Parent is PageHeader ? _headerActionWidth : double.PositiveInfinity;
@@ -414,7 +419,10 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
                 ?? AutomationProperties.GetName(OverflowPresentation(action)) ?? OverflowAccessibleName(1);
             string? icon = action is Button button ? IconButtons.KeyOf(button) ?? MenuIcons.KeyOf((content as IconLabel)?.Icon) : null;
             if (icon is null or WorkspaceIcons.More or "more-horizontal") icon = WorkspaceIcons.ChevronDown;
-            WorkViewMoreSurface.ApplyActionIcon(More, icon, label, ToolTip.GetTip(action) as string);
+            string actionTip = ToolTip.GetTip(action) as string ?? label;
+            if (MenuIcons.KeyOf(More.Content as Control) != icon || AutomationProperties.GetName(More) != label
+                || !Equals(ToolTip.GetTip(More), actionTip))
+                WorkViewMoreSurface.ApplyActionIcon(More, icon, label, actionTip);
             return;
         }
         if (WorkspaceIcons.KeyOf(More.Content) != WorkspaceIcons.More)
@@ -590,7 +598,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     internal bool Moving(Control control, bool toOverflow)
     {
-        if (FitToArrangedWidth) CloseDisplacedActionPopups(control);
+        if (HasLayoutSlot) CloseDisplacedActionPopups(control);
         Control presentation = IsInOverflow(control) ? OverflowPresentation(control) : control;
         if (!presentation.IsKeyboardFocusWithin) return false;
         Control focused = TopLevel.GetTopLevel(presentation)?.FocusManager?.GetFocusedElement() as Control ?? control;
@@ -875,15 +883,20 @@ public sealed class ActionToolBarPanel : StackPanel
     }
 
     internal bool KeepsActionFit => _lastFit is { } fit && Owner is { } owner
-        && (owner.FitToArrangedWidth
-            ? owner.HoldsInlineActionAnchor || owner.HoldsActionProjection && fit.Width == _arrangedWidth
+        && (owner.HasLayoutSlot
+            ? owner.HoldsInlineActionAnchor || owner.HoldsActionProjection && SameSlot(fit.Width, LayoutSlot(owner))
             : owner.HoldsActionProjection || _popupFit != null && !NeedsPopupRefit(owner));
+
+    private double LayoutSlot(ActionToolBar owner) =>
+        owner.FitToArrangedWidth || !double.IsFinite(_measureWidth) ? _arrangedWidth : _measureWidth;
+
+    private static bool SameSlot(double first, double second) =>
+        first == second || Math.Abs(first - second) <= SlotTolerance;
 
     private bool NeedsPopupRefit(ActionToolBar owner)
     {
         if (_popupFit is not { } fit) return false;
-        if (owner.FitToArrangedWidth) return !owner.HoldsInlineActionAnchor
-            && (!owner.HoldsActionProjection || _lastFit?.Width != _arrangedWidth);
+        if (owner.HasLayoutSlot) return !KeepsActionFit;
         if (owner.HoldsActionProjection) return false;
         // A PageHeader's auto column can keep the old arranged width while More is open.
         return fit.InputsRevision != owner.ActionInputsRevision || fit.HeaderWidth != owner.HeaderActionWidth
@@ -896,6 +909,7 @@ public sealed class ActionToolBarPanel : StackPanel
         // and reserve extra room only when bringing actions or labels back.
         double margin = owner.UsesLabelPlan
             ? ToolbarLabelTiers.LabelReturnRoom : Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
+        if (double.IsFinite(owner.Width) && double.IsFinite(_measureWidth)) return !SameSlot(previousWidth, _measureWidth);
         return _arrangedWidth + SlotTolerance < previousWidth
             || _arrangedWidth - previousWidth > Math.Max(SlotTolerance, margin);
     }
@@ -911,8 +925,7 @@ public sealed class ActionToolBarPanel : StackPanel
         double width = _measureWidth;
         if (owner.FitToArrangedWidth)
         {
-            // A grid can measure the toolbar with several constraints during one dock resize.
-            // Project the actions using the slot that ArrangeOverride actually allocated.
+            // Some parents probe at a width other than the slot they will arrange.
             width = _arrangedWidth;
         }
         else if (owner.FillAvailableWidth)
@@ -926,64 +939,81 @@ public sealed class ActionToolBarPanel : StackPanel
             width = _slotCorrection?.Slot ?? width;
             if (!double.IsFinite(width)) width = _arrangedWidth;
         }
-        if (owner.UsesArrangedWidthForOpenOverflow && double.IsFinite(_arrangedWidth)) width = _arrangedWidth;
+        if (!owner.HasLayoutSlot && owner.UsesArrangedWidthForOpenOverflow && double.IsFinite(_arrangedWidth)) width = _arrangedWidth;
         owner.MeasuringActions = true;
         try
         {
-            if (KeepsActionFit)
+            // A natural-width probe must not replace the projection of a stretched row.
+            bool probing = owner.FitToMeasuredSlot && !double.IsFinite(_measureWidth);
+            if (KeepsActionFit || probing && _lastFit != null)
             {
                 foreach ((Control item, Rect slot) in _arrangedActions)
                     if (item.IsVisible && !item.IsMeasureValid) item.Measure(slot.Size);
                 _separatorLayer.Measure(Size.Infinity);
-                double desired = owner.FitToArrangedWidth && double.IsFinite(_measureWidth) ? _measureWidth : width;
+                double desired = double.IsFinite(_measureWidth) ? _measureWidth : width;
                 return new Size(owner.FillAvailableWidth && double.IsFinite(desired) ? desired : _fittedWidth, _measuredHeight);
             }
             if (_popupFit is { } fit)
             {
                 // PageHeader supplies the finite budget. Its auto column can
                 // still be arranged to the old, menu-sized projection.
-                if (!owner.FitToArrangedWidth && !double.IsFinite(owner.HeaderActionWidth)
+                if (!owner.HasLayoutSlot && double.IsNaN(owner.Width) && !double.IsFinite(owner.HeaderActionWidth)
                     && PopupWidthChanged(owner, fit.Width)) width = _arrangedWidth;
                 _popupFit = null;
             }
             Control[] items = owner.GeneratedItems;
             Size more = owner.MeasureMore();
             _moreSlot = more.Width;
-            // Before the first arrange, measure the row for height and desired size only.
-            bool canFit = !owner.FitToArrangedWidth || double.IsFinite(width);
+            bool canFit = !owner.HasLayoutSlot || double.IsFinite(width) && !probing;
             if (canFit && FitActions(owner, items, width, _moreSlot)) ApplyProjection(owner, items);
-            bool showMore = owner.OverflowContextMenu != null || _overflow.Count > 0;
-            double height = showMore ? more.Height : 0;
-            double inlineWidth = 0;
-            Control? previous = null;
-            foreach (Control item in Children)
+            Size measured = MeasureProjection(owner, more);
+            if (canFit && owner.RecordInlineActionWidths(measured.Width > width + SlotTolerance))
             {
-                if (!item.IsVisible) continue;
-                item.Measure(Size.Infinity);
-                height = Math.Max(height, item.DesiredSize.Height);
-                inlineWidth += LeadingGap(previous, item) + item.DesiredSize.Width;
-                previous = item;
+                // A newly inline control can replace an estimate with its styled width.
+                // Correct the projection here, within the same measure and with the same slot.
+                FitActions(owner, items, width, _moreSlot, correctMetrics: true);
+                ApplyProjection(owner, items);
+                measured = MeasureProjection(owner, more);
+                owner.RecordInlineActionWidths(exceedsSlot: false);
             }
-            double measuredWidth = inlineWidth + ActionOverflowLayout.MenuSlot(showMore, inlineWidth, _moreSlot);
-            if (canFit && owner.RecordInlineActionWidths(width, measuredWidth > width + SlotTolerance)) QueueFitCorrection();
+            if (canFit) _fittedWidth = measured.Width;
             _separatorLayer.Measure(Size.Infinity);
-            _measuredHeight = height;
-            double desiredWidth = double.IsFinite(_measureWidth) ? _measureWidth : canFit ? width : measuredWidth;
-            return new Size(owner.FillAvailableWidth && double.IsFinite(desiredWidth) ? desiredWidth : _fittedWidth, height);
+            _measuredHeight = measured.Height;
+            double desiredWidth = double.IsFinite(_measureWidth) ? _measureWidth : width;
+            return new Size(owner.FillAvailableWidth && double.IsFinite(desiredWidth) ? desiredWidth : measured.Width, measured.Height);
         }
         finally { owner.MeasuringActions = false; }
     }
 
-    private bool FitActions(ActionToolBar owner, Control[] items, double width, double moreWidth)
+    private Size MeasureProjection(ActionToolBar owner, Size more)
+    {
+        bool showMore = owner.OverflowContextMenu != null || _overflow.Count > 0;
+        double height = showMore ? more.Height : 0;
+        double inlineWidth = 0;
+        Control? previous = null;
+        foreach (Control item in Children)
+        {
+            if (!item.IsVisible) continue;
+            item.Measure(Size.Infinity);
+            height = Math.Max(height, item.DesiredSize.Height);
+            inlineWidth += LeadingGap(previous, item) + item.DesiredSize.Width;
+            previous = item;
+        }
+        return new Size(inlineWidth + ActionOverflowLayout.MenuSlot(showMore, inlineWidth, _moreSlot), height);
+    }
+
+    private bool FitActions(ActionToolBar owner, Control[] items, double width, double moreWidth, bool correctMetrics = false)
     {
         double scale = TopLevel.GetTopLevel(owner)?.RenderScaling ?? 1;
-        var fit = (width, owner.LayoutRevision, scale, owner.OverflowHysteresis, moreWidth);
-        if (_lastFit == fit) return false;
+        long revision = owner.LayoutRevision;
+        double hysteresis = owner.OverflowHysteresis;
+        if (!correctMetrics && _lastFit is { } previous && SameSlot(previous.Width, width)
+            && previous.Revision == revision && previous.Scale == scale
+            && previous.Margin == hysteresis && previous.MoreWidth == moreWidth) return false;
         ActionToolBar.ActionWidth[] widths = owner.GetActionWidths(scale);
         owner.LabelDecisionWidth = width;
         EnsureScratch(items.Length);
-        double margin = owner.UsesLabelPlan
-            ? Math.Max(owner.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom) : owner.OverflowHysteresis;
+        double margin = owner.UsesLabelPlan ? Math.Max(hysteresis, ToolbarLabelTiers.OverflowReturnRoom) : hysteresis;
         for (int i = 0; i < items.Length; i++)
             _visible[i] = items[i].IsVisible && !ActionToolBar.IsOmitted(items[i]);
         LoadPlacement(owner, items, margin);
@@ -1001,17 +1031,16 @@ public sealed class ActionToolBarPanel : StackPanel
         if (owner.UsesLabelPlan)
         {
             for (int i = 0; i < items.Length; i++) _overflowed[i] = _visible[i] && !_plannedShown[i];
-            _fittedWidth = owner.ProjectedActionWidth;
         }
         else
         {
             for (int i = 0; i < items.Length; i++) _itemWidths[i] = widths[i].Text;
-            double inlineWidth = ActionOverflowLayout.Fit(items.Length, _itemWidths, _groups, _segments, _modes, _visible,
+            ActionOverflowLayout.Fit(items.Length, _itemWidths, _groups, _segments, _modes, _visible,
                 width, moreWidth, owner.PrioritizedOverflow ? _priorities : null,
                 _overflowed, _order, _preferred, _returning, margin, _fitScratch);
-            _fittedWidth = ResolveMenuSlot(items, inlineWidth, width, moreWidth, margin);
+            RestoreSingleIfFits(items, width, margin);
         }
-        _lastFit = fit;
+        _lastFit = (width, revision, scale, hysteresis, moreWidth);
         return true;
     }
 
@@ -1031,20 +1060,17 @@ public sealed class ActionToolBarPanel : StackPanel
         }
     }
 
-    private double ResolveMenuSlot(Control[] items, double width, double available, double moreWidth, double margin)
+    private void RestoreSingleIfFits(Control[] items, double available, double margin)
     {
         int count = 0, single = -1;
         for (int i = 0; i < items.Length && count < 2; i++)
             if (_overflowed[i]) { single = i; count++; }
-        if (count == 0) return width;
         if (count == 1 && !ActionToolBar.IsExplicitMenuAction(items[single]))
         {
             double room = available - (_returning[single] ? margin : 0);
-            double direct = ActionOverflowLayout.RestoreSingle(items.Length, single, _itemWidths[single], room,
+            ActionOverflowLayout.RestoreSingle(items.Length, single, _itemWidths[single], room,
                 _itemWidths, _groups, _segments, _visible, _overflowed);
-            if (!_overflowed[single]) return direct;
         }
-        return width + ActionOverflowLayout.MenuSlot(true, width, moreWidth);
     }
 
     private void ApplyProjection(ActionToolBar owner, Control[] items)
@@ -1119,9 +1145,9 @@ public sealed class ActionToolBarPanel : StackPanel
             QueueFitCorrection();
             return finalSize;
         }
-        if (hasArranged && NeedsPopupRefit(owner)) QueueFitCorrection();
+        if (hasArranged && !owner.FitToMeasuredSlot && NeedsPopupRefit(owner)) QueueFitCorrection();
         // Keep the prior slots through dismissal while the popup fit remains valid.
-        bool keepPositions = owner.FitToArrangedWidth ? _popupFit != null : KeepsActionFit;
+        bool keepPositions = KeepsActionFit;
         if (hasArranged && keepPositions)
         {
             foreach ((Control item, Rect slot) in _arrangedActions)
@@ -1195,7 +1221,7 @@ public sealed class ActionToolBarPanel : StackPanel
         }
         _shown.Clear();
         if (previousMoreWidth != ArrangedMoreWidth || (showMore && Math.Abs(previousMoreOffset - MoreOffset) > SlotTolerance))
-            owner.InvalidateMorePlacement();
+            owner.ArrangeMorePlacement();
         if (owner.HoldsActionProjection) HoldActionFit();
         UpdateGroupSeparators();
         _separatorLayer.Arrange(new Rect(finalSize));
@@ -1207,7 +1233,8 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool NeedsSlotCorrection()
     {
         if (Owner is not { } owner || !double.IsFinite(_arrangedWidth)) return false;
-        if (owner.FitToArrangedWidth) return _lastFit?.Width != _arrangedWidth;
+        if (owner.FitToMeasuredSlot) return false;
+        if (owner.FitToArrangedWidth) return _lastFit is not { } last || !SameSlot(last.Width, _arrangedWidth);
         return _lastFit is { } fit
             && (_slotCorrection is not { } correction || Math.Abs(_arrangedWidth - correction.Slot) > SlotTolerance)
             && (owner.UsesArrangedWidthForOpenOverflow

@@ -66,7 +66,7 @@ public partial class ArchivePage
             if (e.Property != ToggleButton.IsCheckedProperty && ActionToolBar.IsActionSizeProperty(e.Property))
                 ReaderToolbar.InvalidateActionMetrics();
         };
-        ReaderToolbar.FitToArrangedWidth = true;
+        ReaderToolbar.FitToMeasuredSlot = true;
         ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
         ReaderMediaTools.UseLabelPlan(WorkViewPolicy.ReaderMediaToolLabels);
         ReaderMediaActions.UseLabelPlan(WorkViewPolicy.ReaderMediaActionLabels);
