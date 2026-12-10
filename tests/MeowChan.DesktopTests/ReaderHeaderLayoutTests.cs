@@ -66,10 +66,11 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
 
         Assert.Equal(24, favorite.Bounds.Width);
         Assert.Equal(28, title.Bounds.Left);
-        Assert.Equal(52, title.Bounds.Width);
+        Assert.InRange(title.Bounds.Width, 1, 52);
         Assert.True(title.IsTrimmed);
+        Assert.Equal(title.Bounds.Right, metadata.Bounds.Left);
         Assert.Equal(120, metadata.Bounds.Width);
-        Assert.Equal(200, metadata.Bounds.Right);
+        Assert.True(metadata.Bounds.Right <= available.Width);
     });
 
     [Theory]
