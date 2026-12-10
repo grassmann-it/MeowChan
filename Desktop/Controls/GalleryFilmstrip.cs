@@ -83,7 +83,7 @@ internal sealed class GalleryFilmstrip : Border
         Focusable = true;
         IsTabStop = true;
         Height = GalleryFilmstripPlan.BandHeight(_tile);
-        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         BorderThickness = new Thickness(1);
         BorderBrush = Brushes.Transparent;
         Padding = new Thickness(WorkspaceMetrics.Space4, 0);
@@ -841,17 +841,17 @@ internal sealed class GalleryFilmstrip : Border
         private readonly Border _inner = new()
         {
             ClipToBounds = true,
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         private readonly Border _frame = new()
         {
             IsHitTestVisible = false, BorderBrush = Brushes.Transparent,
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         private readonly Border _frameInner = new()
         {
             IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Micro")
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro")
         };
         private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
@@ -871,7 +871,7 @@ internal sealed class GalleryFilmstrip : Border
         internal FilmstripTile()
         {
             Focusable = true;
-            this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+            this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _frame.Child = _frameInner;
             _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
             _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");

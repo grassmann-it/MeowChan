@@ -32,7 +32,7 @@ internal static class ReaderFocusedMedia
     {
         Border edge = new() { BorderThickness = new Avalonia.Thickness(1), IsHitTestVisible = false, IsVisible = false };
         edge[!Border.BorderBrushProperty] = new DynamicResourceExtension(brushKey);
-        edge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        edge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         return edge;
     }
 }

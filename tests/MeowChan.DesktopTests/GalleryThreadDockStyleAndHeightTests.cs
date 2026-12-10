@@ -127,7 +127,7 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
         Assert.Equal("{DynamicResource Workspace.Raised}", Value(dock, "Background"));
         Assert.Equal("{DynamicResource Workspace.CardEdge}", Value(dock, "BorderBrush"));
         Assert.Equal("0,1,0,0", Value(dock, "BorderThickness"));
-        Assert.Equal("{DynamicResource Workspace.Radius.ControlBottom}", Value(dock, "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.ControlBottom}", Value(dock, "CornerRadius"));
         Assert.DoesNotContain(dock.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "BoxShadow");
 
         XElement shadow = Style("Border.thread-dock-shadow");

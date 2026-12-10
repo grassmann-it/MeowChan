@@ -461,7 +461,7 @@ public sealed class ArchiveAttachmentView : UserControl
         _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         _provenance[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         _placeholder.BorderThickness = new Thickness(1);
-        _placeholder[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
+        _placeholder[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
         ApplyPlaceholderSurface(compact: false);
         _placeholder.Bind(IsVisibleProperty, _status.GetObservable(IsVisibleProperty));
         // Flat: no raised box around the thumbnail. Semi's hover/pressed tint and the shared focus adorner remain the interaction

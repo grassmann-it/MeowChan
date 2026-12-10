@@ -1556,7 +1556,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             Name = "BooruPreviewFrame:" + row.Post.PostId,
             Width = size, Height = size, ClipToBounds = true,
             VerticalAlignment = tileStretch.HasValue ? VerticalAlignment.Stretch : VerticalAlignment.Top,
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         AutomationProperties.SetAutomationId(frame, frame.Name);
         Image image = tileStretch is { } stretch

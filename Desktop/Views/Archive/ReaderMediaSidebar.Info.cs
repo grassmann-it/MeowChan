@@ -50,13 +50,13 @@ internal sealed partial class ReaderMediaSidebar
 
     private readonly ArchiveFavoriteButton _headerFavorite = new() { Name = "ReaderMediaSidebarFavorite" };
     internal ToggleButton InfoToggle { get; } = new() { Name = "ReaderMediaSidebarInfoToggle" };
-    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, "Workspace.Radius.TabTop");
-    private readonly Border _details = OverlayBar("ReaderMediaSidebarOverlay", VerticalAlignment.Bottom, "Workspace.Radius.ControlBottom");
+    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, "Workspace.Shape.Radius.ControlTop");
+    private readonly Border _details = OverlayBar("ReaderMediaSidebarOverlay", VerticalAlignment.Bottom, "Workspace.Shape.Radius.ControlBottom");
     private readonly Border _closeFace = new()
     {
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
         Classes = { "media-sidebar-close" },
-        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
     };
     internal Control Details => _details;
     private readonly DispatcherTimer _hideOverlay = new() { Interval = TimeSpan.FromMilliseconds(50) };

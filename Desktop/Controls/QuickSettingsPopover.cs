@@ -310,7 +310,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
         _tabGrid.AddHandler(KeyDownEvent, OnTabKey, RoutingStrategies.Bubble);
         Border bar = new() { Padding = new Thickness(4), Child = _tabGrid, Name = _name + "TabBar" };
         bar[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Hover");
-        bar[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Group");
+        bar[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         return bar;
     }
 
@@ -332,7 +332,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
                 Padding = new Thickness(8, 4), IsChecked = tab.Id == _activeTab
             };
-            button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+            button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             AutomationProperties.SetName(button, title);
             button.Click += OnTabClick;
             _tabGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -447,7 +447,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
         Border card = new() { BorderThickness = new Thickness(1), Padding = new Thickness(12, 8), Child = body };
         card[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
         card[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
-        card[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Group");
+        card[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         if (heading != null)
         {
             Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8, Name = heading.Name + "Head" };
@@ -467,7 +467,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
         _viewBadgeText = new TextBlock { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
         _viewBadge = new Border { Padding = new Thickness(8, 2), Child = _viewBadgeText, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, Name = _name + "ActiveFilters" };
         _viewBadge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.AccentSurface");
-        _viewBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Chip");
+        _viewBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill");
         head.Children.Add(_viewBadge); Grid.SetColumn(_viewBadge, 1);
         if (_session?.Reset == null) return;
         string label = Texts.T("quicksettings.reader.resetView"), tip = Texts.T("quicksettings.reader.resetView.tip");

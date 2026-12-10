@@ -51,7 +51,7 @@ public sealed class ChromeInvariantTests
             {
                 string property = (string?)setter.Attribute("Property") ?? "";
                 string value = ((string?)setter.Attribute("Value") ?? "").Trim();
-                if (property is "CornerRadius" && value is not ("0" or "{StaticResource Workspace.Radius.None}"))
+                if (property is "CornerRadius" && value is not ("0" or "{StaticResource Workspace.Shape.Radius.Outer}" or "{StaticResource Workspace.Shape.Radius.Band}"))
                     found.Add(selector + " CornerRadius=" + value);
                 if (property.Contains("Radius", StringComparison.Ordinal) && property != "CornerRadius")
                     found.Add(selector + " " + property + "=" + value);
@@ -71,7 +71,7 @@ public sealed class ChromeInvariantTests
             bool caption = element.AncestorsAndSelf().Any(e => (string?)e.Attribute(x + "Name") == "WindowCaptionButtons");
             if (!caption && !frames.Contains((string?)element.Attribute(x + "Name") ?? "")) continue;
             foreach (XAttribute attribute in element.Attributes().Where(a => a.Name.LocalName.Contains("Radius", StringComparison.Ordinal)))
-                if (attribute.Value.Trim() is not ("0" or "{StaticResource Workspace.Radius.None}"))
+                if (attribute.Value.Trim() is not ("0" or "{StaticResource Workspace.Shape.Radius.Outer}" or "{StaticResource Workspace.Shape.Radius.Band}"))
                     found.Add(element.Name.LocalName + " " + attribute.Name.LocalName + "=" + attribute.Value);
         }
         return found;
@@ -111,30 +111,30 @@ public sealed class ChromeInvariantTests
     }
 
     [Theory]
-    [InlineData("<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"Button.window-caption\"><Setter Property=\"CornerRadius\" Value=\"{DynamicResource Workspace.Radius.Control}\" /></Style></Styles>")]
+    [InlineData("<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"Button.window-caption\"><Setter Property=\"CornerRadius\" Value=\"{DynamicResource Workspace.Shape.Radius.Control}\" /></Style></Styles>")]
     [InlineData("<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"Border.shell-bar\"><Setter Property=\"CornerRadius\" Value=\"6\" /></Style></Styles>")]
-    [InlineData("<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"Button.window-caption:pointerover /template/ ContentPresenter\"><Setter Property=\"CornerRadius\" Value=\"{DynamicResource Workspace.Radius.Control}\" /></Style></Styles>")]
+    [InlineData("<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"Button.window-caption:pointerover /template/ ContentPresenter\"><Setter Property=\"CornerRadius\" Value=\"{DynamicResource Workspace.Shape.Radius.Control}\" /></Style></Styles>")]
     public void TheStyleCheckerCatchesARoundedCaption(string axaml) => Assert.NotEmpty(StyleViolations(axaml));
 
     [Fact]
     public void TheStyleCheckerIgnoresOtherClassesAndAcceptsZero()
     {
-        Assert.Empty(StyleViolations("<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"Button.card\"><Setter Property=\"CornerRadius\" Value=\"{DynamicResource Workspace.Radius.Card}\" /></Style>"
-            + "<Style Selector=\"Button.window-caption\"><Setter Property=\"CornerRadius\" Value=\"{StaticResource Workspace.Radius.None}\" /></Style></Styles>"));
+        Assert.Empty(StyleViolations("<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"Button.card\"><Setter Property=\"CornerRadius\" Value=\"{DynamicResource Workspace.Shape.Radius.Card}\" /></Style>"
+            + "<Style Selector=\"Button.window-caption\"><Setter Property=\"CornerRadius\" Value=\"{StaticResource Workspace.Shape.Radius.Outer}\" /></Style></Styles>"));
         Assert.NotEmpty(MarkupViolations("<Window xmlns=\"https://github.com/avaloniaui\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"WorkspaceTitleBarFrame\" CornerRadius=\"4\" /></Window>"));
         Assert.Empty(MarkupViolations("<Window xmlns=\"https://github.com/avaloniaui\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Border x:Name=\"WorkspaceTitleBarFrame\" CornerRadius=\"0\" /><Border CornerRadius=\"6\" /></Window>"));
     }
 
     [Theory]
     [InlineData("0", false)]
-    [InlineData("{DynamicResource Workspace.Radius.Control}", true)]
+    [InlineData("{DynamicResource Workspace.Shape.Radius.Control}", true)]
     public void HeaderToolsCanRoundWhileCaptionButtonsMustStaySquare(string captionRadius, bool violates)
     {
         string axaml = $$"""
             <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
               <Border x:Name="WorkspaceTitleBarFrame">
                 <Grid x:Name="WorkspaceTitleBar">
-                  <Button x:Name="HeaderTool" CornerRadius="{DynamicResource Workspace.Radius.ControlStart}" />
+                  <Button x:Name="HeaderTool" CornerRadius="{DynamicResource Workspace.Shape.Radius.ControlStart}" />
                   <StackPanel x:Name="WindowCaptionButtons">
                     <Button Classes="window-caption" CornerRadius="{{captionRadius}}" />
                   </StackPanel>

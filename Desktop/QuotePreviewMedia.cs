@@ -282,7 +282,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         };
         _count[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim");
         _count[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder");
-        _count[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        _count[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         _frame.Children.Add(_picture);
         _frame.Children.Add(_status);
         _frame.Children.Add(_count);

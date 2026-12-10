@@ -149,8 +149,8 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting(Shared, "BorderBrush"));
         Assert.Equal("{DynamicResource Workspace.Size.SplitMenu}", Setting("Button.split-menu", "Width"));
         Assert.Equal("-1,0,0,0", Setting("Button.split-menu", "Margin"));
-        Assert.Equal("{DynamicResource Workspace.Radius.ControlStart}", Setting("Button.split-main, ToggleButton.split-main", "CornerRadius"));
-        Assert.Equal("{DynamicResource Workspace.Radius.ControlEnd}", Setting("Button.split-menu", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.ControlStart}", Setting("Button.split-main, ToggleButton.split-main", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.ControlEnd}", Setting("Button.split-menu", "CornerRadius"));
         string overflow = ReadSource("Desktop/GalleryViewer.Overflow.cs");
         Assert.Contains("_slideshowToggle.Classes.Set(\"split-main\", true);", overflow);
         Assert.Contains("_slideshowToggle.Classes.Set(\"split-main\", false);", overflow);

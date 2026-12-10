@@ -109,7 +109,7 @@ public sealed class FocusSelectionStyleTests
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-check", "Background"));
         Assert.Equal("{DynamicResource Workspace.OnAccent}", Setting("Path.tile-selection-glyph", "Stroke"));
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-ring", "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Radius.None}", Setting("Border.tile-selection-ring", "CornerRadius"));
+        Assert.Equal("{StaticResource Workspace.Shape.Radius.Band}", Setting("Border.tile-selection-ring", "CornerRadius"));
         foreach (string theme in new[] { "Dark", "Light" })
             Assert.True(Contrast(theme, "Workspace.OnAccent", "Workspace.Accent") >= 4.5, theme + ": the check on the accent");
         foreach (string selector in new[] { "Border.tile-selection-check", "Path.tile-selection-glyph", "Border.tile-selection-ring" })

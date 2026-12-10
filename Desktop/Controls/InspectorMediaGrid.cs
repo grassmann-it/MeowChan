@@ -686,7 +686,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _new.Inlines = new InlineCollection { newDot };
             _newBadge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.SelectionSurface");
             _newBadge[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.SelectionBorder");
-            _newBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
+            _newBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
             _newBadge.Child = _new;
             _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, (Control?)_protectedPreview ?? _image } };
             if (!owner.UseKeyedItems) _frame.Background = Brushes.Transparent;

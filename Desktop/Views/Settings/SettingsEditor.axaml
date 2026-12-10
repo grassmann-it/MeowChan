@@ -236,7 +236,7 @@
                             <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <Button x:Name="AccentColorPickerButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
                                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                        <Border x:Name="AccentColorSwatch" Width="20" Height="20" BorderThickness="1" CornerRadius="{DynamicResource Workspace.Radius.Badge}" BorderBrush="{DynamicResource Workspace.ControlBorder}" VerticalAlignment="Center" />
+                                        <Border x:Name="AccentColorSwatch" Width="20" Height="20" BorderThickness="1" CornerRadius="{DynamicResource Workspace.Shape.Radius.Micro}" BorderBrush="{DynamicResource Workspace.ControlBorder}" VerticalAlignment="Center" />
                                         <TextBlock x:Name="AccentColorHexLabel" Grid.Column="1" Text="{Binding AccentColorHex}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Grid.Column="2" Text="{Binding AccentColorState}" Classes="muted" VerticalAlignment="Center" />
                                         <controls:IconGlyph Grid.Column="3" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />

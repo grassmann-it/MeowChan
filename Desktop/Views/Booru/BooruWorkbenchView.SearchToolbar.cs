@@ -124,7 +124,8 @@ internal sealed partial class BooruWorkbenchView
     private readonly CountedPopupOption[] _loadFilterOptions = [new(), new(), new()];
     private readonly Border _filterMark = new()
     {
-        Width = 6, Height = 6, CornerRadius = new(3),
+        Width = 6, Height = 6,
+        [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Pill"),
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
         Margin = new(0, 4, 4, 0), IsHitTestVisible = false, IsVisible = false,
         [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent")

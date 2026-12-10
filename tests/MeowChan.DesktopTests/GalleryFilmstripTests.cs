@@ -452,7 +452,7 @@ public sealed class GalleryFilmstripTests : IDisposable
     public void TheStripAndItsTileClippingAndOutlineFollowTheControlRadius() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        const string radiusKey = "Workspace.Radius.Control";
+        const string radiusKey = "Workspace.Shape.Radius.Control";
         GalleryFilmstrip strip = new() { ThumbnailLoader = (_, _, _) => Task.FromResult<Bitmap?>(null) };
         Window window = new() { Width = 400, Height = 160, Content = strip };
         window.Resources[radiusKey] = new CornerRadius(7);

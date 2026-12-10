@@ -63,7 +63,7 @@ internal sealed class ThemeColorRow : Border
             VerticalAlignment = VerticalAlignment.Top, Content = swatchContent };
         _swatchFill.Margin = new Thickness(WorkspaceMetrics.Space4);
         _swatchFill.BorderThickness = new Thickness(1);
-        _swatchFill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
+        _swatchFill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _swatchFill[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
         _hex = new TextBox { Name = "ThemeColorHex_" + role.Id, Width = ThemeColorsMetrics.HexField, MaxLength = 7, VerticalAlignment = VerticalAlignment.Top };
         _reset = new Button { Name = "ThemeColorReset_" + role.Id, VerticalAlignment = VerticalAlignment.Top };

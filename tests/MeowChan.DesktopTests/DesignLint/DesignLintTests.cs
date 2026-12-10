@@ -393,19 +393,21 @@ partial class MainWindow
     {
         // TS-70: these keys are republished on every shape/density/text change; a StaticResource freezes them at startup.
         string[] xaml = Run("Desktop/X.axaml",
-            "<Border CornerRadius=\"{StaticResource Workspace.Radius.Control}\" Padding=\"{StaticResource Workspace.Inset.Message}\" Width=\"{DynamicResource Workspace.Size.Input}\" />"
-            + "<Style Selector=\"Button.x\"><Setter Property=\"Height\" Value=\"{StaticResource Workspace.Size.Input}\" /><Setter Property=\"CornerRadius\" Value=\"{StaticResource Workspace.Radius.None}\" /></Style>");
-        Assert.Equal(new[] { "static-structural-token|StaticResource Workspace.Radius.Control", "static-structural-token|StaticResource Workspace.Size.Input" }, xaml);
-        // The token file itself is checked for this rule only.
+            "<Border CornerRadius=\"{StaticResource Workspace.Shape.Radius.Control}\" Padding=\"{StaticResource Workspace.Inset.Message}\" Width=\"{DynamicResource Workspace.Size.Input}\" />"
+            + "<Style Selector=\"Button.x\"><Setter Property=\"Height\" Value=\"{StaticResource Workspace.Size.Input}\" /><Setter Property=\"CornerRadius\" Value=\"{StaticResource Workspace.Shape.Radius.Outer}\" /></Style>");
+        Assert.Equal(new[] { "static-structural-token|StaticResource Workspace.Shape.Radius.Control", "static-structural-token|StaticResource Workspace.Size.Input" }, xaml);
+        // The token file itself is checked for static structural tokens and retired keys.
         Assert.Equal("StaticResource Workspace.Size.TableRow", Assert.Single(DesignLintScanner.ScanFile(DesignLintScanner.StylesFile,
             "<Styles><Style Selector=\"DataGridRow\"><Setter Property=\"Height\" Value=\"{StaticResource Workspace.Size.TableRow}\" />"
             + "<Setter Property=\"FontSize\" Value=\"19\" /><Setter Property=\"Padding\" Value=\"{StaticResource Workspace.Inset.Message}\" /></Style></Styles>")).Snippet);
         // Code is not scanned (FindResource at use time is dynamic by nature).
-        Assert.DoesNotContain(Run("Desktop/X.cs", "var r = \"{StaticResource Workspace.Radius.Control}\";"), v => v.StartsWith("static-structural-token", StringComparison.Ordinal));
+        Assert.DoesNotContain(Run("Desktop/X.cs", "var r = \"{StaticResource Workspace.Shape.Radius.Control}\";"), v => v.StartsWith("static-structural-token", StringComparison.Ordinal));
     }
 
     [Theory]
     [InlineData("CornerRadius", "Workspace.Shape.Radius.Control")]
+    [InlineData("CornerRadius", "Workspace.Shape.Radius.ControlStart")]
+    [InlineData("BorderThickness", "Workspace.Accent.SelectionBar.LeftThickness")]
     [InlineData("FontSize", "Workspace.Type.Caption.Size")]
     [InlineData("FontWeight", "Workspace.Type.Caption.Weight")]
     [InlineData("MinHeight", "Workspace.Layout.ControlHeight.Active")]
@@ -418,14 +420,35 @@ partial class MainWindow
     }
 
     [Fact]
+    public void LegacyRadiusKeysAreFlaggedInXamlCodeAndWorkspaceStyles()
+    {
+        Assert.Equal(
+            new[] { "legacy-radius-key|Workspace.Radius.Control", "legacy-radius-key|Workspace.Radius.Chip" },
+            Run("Desktop/X.axaml", "<Border CornerRadius=\"{DynamicResource Workspace.Radius.Control}\" /><Button CornerRadius=\"{DynamicResource Workspace.Radius.Chip}\" /><!-- Workspace.Radius.Group -->"));
+        Assert.Equal(
+            new[] { "legacy-radius-key|Workspace.Radius.Group", "legacy-radius-key|Workspace.Radius.Badge" },
+            Run("Desktop/X.cs", "var a = \"Workspace.Radius.Group\"; var b = \"Workspace.Radius.Badge\"; // Workspace.Radius.Card"));
+        Assert.Equal(
+            new[] { "legacy-radius-key|Workspace.Radius.None", "legacy-radius-key|Workspace.Radius.TagPill" },
+            DesignLintScanner.ScanFile(DesignLintScanner.StylesFile,
+                "<Styles><Styles.Resources><CornerRadius x:Key=\"Workspace.Radius.None\">0</CornerRadius></Styles.Resources>"
+                + "<Style Selector=\"Button.x\"><Setter Property=\"CornerRadius\" Value=\"{DynamicResource Workspace.Radius.TagPill}\" /></Style></Styles>")
+                .Select(v => v.Rule + "|" + v.Snippet).ToArray());
+        Assert.Empty(Run("Desktop/X.axaml", "<Border CornerRadius=\"{DynamicResource Workspace.Shape.Radius.Card}\" /><Border CornerRadius=\"{StaticResource Workspace.Shape.Radius.Band}\" />"));
+        Assert.Empty(Run("Desktop/X.cs", "var a = \"Workspace.Shape.Radius.Pill\";"));
+    }
+
+    [Fact]
     public void TheLiveStructuralKeySetIsTheOneTheRuntimePublishes()
     {
         IReadOnlyCollection<string> keys = DesignLintScanner.LiveStructuralTokenKeys;
-        foreach (string key in new[] { "Workspace.Radius.Control", "Workspace.Radius.Card", "Workspace.Size.Input", "Workspace.Size.TableRow", "Workspace.Inset.Page",
+        foreach (string key in new[] { "Workspace.Shape.Radius.Control", "Workspace.Shape.Radius.Card", "Workspace.Shape.Radius.ControlStart", "Workspace.Shape.Radius.Pill",
+                     "Workspace.Accent.SelectionBar.LeftThickness", "Workspace.Accent.SelectionBar.CardThickness", "Workspace.AccentRole.SelectionBarWidth",
+                     "Workspace.Size.Input", "Workspace.Size.TableRow", "Workspace.Inset.Page",
                      "Workspace.Inset.DialogBody", "Workspace.Text.Body", "Workspace.LineHeight.Body", "MenuFlyoutCornerRadius" })
             Assert.Contains(key, keys);
-        // Constant structure stays static on purpose.
-        foreach (string key in new[] { "Workspace.Radius.None", "Workspace.Size.ChromeUtility", "Workspace.Size.Icon", "Workspace.Inset.Message" })
+        // Constant structure stays static on purpose; retired Workspace.Radius.* keys are no longer published.
+        foreach (string key in new[] { "Workspace.Shape.Radius.Outer", "Workspace.Shape.Radius.Band", "Workspace.Radius.None", "Workspace.Radius.Control", "Workspace.Size.ChromeUtility", "Workspace.Size.Icon", "Workspace.Inset.Message" })
             Assert.DoesNotContain(key, keys);
     }
 
@@ -528,11 +551,14 @@ partial class MainWindow
             [DesignRules.ColorCode] = "Workspace brushes",
             [DesignRules.SpacingOffGrid] = "P7: 0/2/4/8/12/16/24/32 or Inset token",
             [DesignRules.GlyphIcon] = "P6: catalog path icon",
+            [DesignRules.ChevronGeometry] = "IconCatalog chevron role",
             [DesignRules.RowHeightLiteral] = "P7: WorkspaceMetrics",
             [DesignRules.ControlHeightLiteral] = "P1: Workspace.Size token",
             [DesignRules.PageInset] = "P2: Workspace.Inset.Page",
             [DesignRules.PanelTextStyle] = "panel text class",
-            [DesignRules.RadiusLiteral] = "TS-20: Workspace.Radius.* role",
+            [DesignRules.RadiusLiteral] = "TS-20 / P6: Workspace.Shape.Radius.* role",
+            [DesignRules.LegacyRadiusKey] = "P6: Workspace.Shape.Radius.* family",
+            [DesignRules.StaticStructuralToken] = "TS-70: DynamicResource for live tokens",
         };
         foreach (string rule in DesignRules.All)
         {

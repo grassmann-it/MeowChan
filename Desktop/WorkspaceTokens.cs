@@ -17,8 +17,8 @@ internal static class WorkspaceTokens
     internal const string TextMeta = DesignTokenKeys.TypeSmallSize;
     internal const string TextSubtitle = DesignTokenKeys.TypeSubtitleSize;
     internal const string TextTitle = DesignTokenKeys.TypeTitleSize;
-    internal const string RadiusBadge = "Workspace.Radius.Badge";
-    internal const string RadiusControl = "Workspace.Radius.Control";
+    internal const string RadiusBadge = DesignTokenKeys.ShapeRadiusMicro;
+    internal const string RadiusControl = DesignTokenKeys.ShapeRadiusControl;
     internal const string SizeControl = "Workspace.Size.Control";
     internal const string ShadowDock = "Workspace.Shadow.Dock";
     internal const string ShadowPopup = "Workspace.Shadow.Popup";
@@ -112,7 +112,7 @@ internal static class WorkspaceTokens
         return control;
     }
 
-    /// <summary>Badge corners (Workspace.Radius.Badge) for a mark under 20 dip high.</summary>
+    /// <summary>Micro corners (Workspace.Shape.Radius.Micro) for a mark under 20 dip high.</summary>
     internal static Border BadgeCorners(this Border border)
     {
         border[!Border.CornerRadiusProperty] = new DynamicResourceExtension(RadiusBadge);
@@ -121,7 +121,7 @@ internal static class WorkspaceTokens
 
     /// <summary>
     /// The size of a button for a passive mark that stands beside buttons (Workspace.Size.Control, 32): at least a square of that size, exactly that high,
-    /// with the control corners (Workspace.Radius.Control). The mark then lines up with the buttons next to it instead of being a smaller badge.
+    /// with the control corners (Workspace.Shape.Radius.Control). The mark then lines up with the buttons next to it instead of being a smaller badge.
     /// </summary>
     internal static Border ControlSized(this Border border)
     {

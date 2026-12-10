@@ -198,7 +198,7 @@ internal sealed class TileHoverPreview
             Padding = new Thickness(FramePadding), BorderThickness = new Thickness(FrameBorderThickness), Child = _picture,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge"),
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         _canvas = new Canvas { Name = "TileHoverPreviewOverlay", Children = { _frame } };
         AutomationProperties.SetAccessibilityView(_canvas, AccessibilityView.Raw);

@@ -121,8 +121,8 @@ public sealed class WorkspaceControlThemeTests
 
                 Assert.Equal(32, button.MinHeight);
                 Assert.Equal(new CornerRadius(4), combo.CornerRadius);
-                Assert.Equal(new CornerRadius(14), chip.CornerRadius);
-                Assert.Equal(2, firstPart.BorderThickness.Bottom);
+                Assert.Equal(new CornerRadius(9999), chip.CornerRadius);
+                Assert.Equal(3, firstPart.BorderThickness.Bottom);
                 Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Accent")), ColorOf(firstPart.BorderBrush));
                 Assert.Equal(0, ColorOf(secondPart.BorderBrush).A);
 
@@ -135,11 +135,14 @@ public sealed class WorkspaceControlThemeTests
 
                 Assert.Equal(0, tokens.Shape.OuterDip);
                 Assert.Equal(0, tokens.Shape.BandDip);
-                Assert.All(new TemplatedControl[] { button, combo, row, first, segments.First, chip }, control =>
+                Assert.All(new TemplatedControl[] { button, combo, row, first, segments.First }, control =>
                 {
                     Assert.Equal(default, control.CornerRadius);
                     Assert.Equal(28, control.MinHeight);
                 });
+                // Chips stay full-round pills under default keepPill=true while still following compact density height.
+                Assert.Equal(new CornerRadius(9999), chip.CornerRadius);
+                Assert.Equal(28, chip.MinHeight);
                 Assert.Same(buttonPart, Part<ContentPresenter>(button, "PART_ContentPresenter"));
                 Assert.Same(editor, Part<TextBox>(combo, "PART_EditableTextBox"));
                 Assert.Same(rowPart, Part<ContentPresenter>(row, "PART_ContentPresenter"));

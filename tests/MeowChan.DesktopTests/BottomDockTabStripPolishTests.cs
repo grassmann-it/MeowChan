@@ -219,7 +219,7 @@ public sealed class BottomDockTabStripPolishTests : IDisposable
             setter => (string?)setter.Attribute("Property") == property).Attribute("Value");
 
         Assert.Equal("{DynamicResource Workspace.Text.Meta}", Setting("Button.bottom-dock-tab", "FontSize"));
-        Assert.Equal("{DynamicResource Workspace.Radius.Control}",
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}",
             Setting("Button.bottom-dock-tab /template/ ContentPresenter#PART_ContentPresenter", "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Hover}",
             Setting("Button.bottom-dock-tab.bottom-dock-tab-active:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter", "Background"));

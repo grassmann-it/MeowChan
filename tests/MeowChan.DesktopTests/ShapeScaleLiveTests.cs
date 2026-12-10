@@ -26,30 +26,53 @@ public sealed class ShapeScaleLiveTests
     }
 
     private static IEnumerable<string> RoleKeys(ResourceDictionary resources) =>
-        resources.Keys.OfType<string>().Where(k => resources[k] is CornerRadius && k != DesignTokenKeys.ShapeRadiusPill);
+        resources.Keys.OfType<string>().Where(k => resources[k] is CornerRadius
+            && k is not (DesignTokenKeys.ShapeRadiusPill or DesignTokenKeys.ShapeRadiusPillStart or DesignTokenKeys.ShapeRadiusPillEnd));
 
     [Fact]
     public void ScaleZeroPublishesOnlySquareRoleAndSemiRadii()
     {
         ResourceDictionary resources = Published(0);
         string[] keys = RoleKeys(resources).ToArray();
-        Assert.Contains(DesignTokenKeys.RadiusCard, keys);
-        Assert.Contains(DesignTokenKeys.RadiusTabTop, keys);
+        Assert.Contains(DesignTokenKeys.ShapeRadiusCard, keys);
+        Assert.Contains(DesignTokenKeys.ShapeRadiusControlTop, keys);
         Assert.Contains("TextBoxDefaultCornerRadius", keys);
         Assert.Contains("MenuFlyoutCornerRadius", keys);
         Assert.All(keys, key => Assert.Equal(default, (CornerRadius)resources[key]!));
+        // Default keepPill=true keeps full-round pills even at shape.scale 0; disabling keepPill squares them too.
+        Assert.Equal(new CornerRadius(9999), resources[DesignTokenKeys.ShapeRadiusPill]);
+        Assert.Equal(new CornerRadius(9999, 0, 0, 9999), resources[DesignTokenKeys.ShapeRadiusPillStart]);
+        Assert.Equal(new CornerRadius(0, 9999, 9999, 0), resources[DesignTokenKeys.ShapeRadiusPillEnd]);
+
+        ThemeTokenDocument squarePills = ThemeTokenDocumentFile.Parse("""
+            {"format":"meowchan-theme","version":2,"tokens":1,"base":"Light",
+             "meta":{"id":"example.squarepill","name":"SquarePill","version":"1.0.0"},
+             "shape":{"scale":0,"overrides":{"pill":"scale"}}}
+            """u8.ToArray()).Document!;
+        ResolvedDesignTokens squared = ThemeTokenResolver.Resolve(squarePills, ThemeTokenTheme.Light).Tokens!;
+        var squaredResources = new ResourceDictionary();
+        DesignTokenRuntime.WriteResources(squaredResources, squared);
+        Assert.Equal(default, (CornerRadius)squaredResources[DesignTokenKeys.ShapeRadiusPill]!);
+        Assert.Equal(default, (CornerRadius)squaredResources[DesignTokenKeys.ShapeRadiusPillStart]!);
+        Assert.Equal(default, (CornerRadius)squaredResources[DesignTokenKeys.ShapeRadiusPillEnd]!);
     }
 
     [Fact]
     public void DefaultScalePublishesTheDesignDirectionRadii()
     {
         ResourceDictionary resources = Published(100);
-        Assert.Equal(new CornerRadius(6), resources[DesignTokenKeys.RadiusCard]);
-        Assert.Equal(new CornerRadius(2), resources[DesignTokenKeys.RadiusMicro]);
-        Assert.Equal(new CornerRadius(4, 4, 0, 0), resources[DesignTokenKeys.RadiusTabTop]);
-        Assert.Equal(new CornerRadius(0, 0, 4, 4), resources[DesignTokenKeys.RadiusControlBottom]);
-        Assert.Equal(new CornerRadius(4, 0, 0, 4), resources["Workspace.Radius.ControlStart"]);
-        Assert.Equal(new CornerRadius(0, 4, 4, 0), resources["Workspace.Radius.ControlEnd"]);
+        Assert.Equal(new CornerRadius(6), resources[DesignTokenKeys.ShapeRadiusCard]);
+        Assert.Equal(new CornerRadius(2), resources[DesignTokenKeys.ShapeRadiusMicro]);
+        Assert.Equal(new CornerRadius(4), resources[DesignTokenKeys.ShapeRadiusControl]);
+        Assert.Equal(new CornerRadius(8), resources[DesignTokenKeys.ShapeRadiusOverlay]);
+        Assert.Equal(new CornerRadius(9999), resources[DesignTokenKeys.ShapeRadiusPill]);
+        Assert.Equal(new CornerRadius(4, 4, 0, 0), resources[DesignTokenKeys.ShapeRadiusControlTop]);
+        Assert.Equal(new CornerRadius(0, 0, 4, 4), resources[DesignTokenKeys.ShapeRadiusControlBottom]);
+        Assert.Equal(new CornerRadius(4, 0, 0, 4), resources[DesignTokenKeys.ShapeRadiusControlStart]);
+        Assert.Equal(new CornerRadius(0, 4, 4, 0), resources[DesignTokenKeys.ShapeRadiusControlEnd]);
+        Assert.Equal(new CornerRadius(9999, 0, 0, 9999), resources[DesignTokenKeys.ShapeRadiusPillStart]);
+        Assert.Equal(new CornerRadius(0, 9999, 9999, 0), resources[DesignTokenKeys.ShapeRadiusPillEnd]);
+        Assert.DoesNotContain(resources.Keys.OfType<string>(), key => key.StartsWith("Workspace.Radius.", StringComparison.Ordinal));
         foreach (string key in DesignTokenRuntime.SemiControlRadiusKeys) Assert.Equal(new CornerRadius(4), resources[key]);
         foreach (string key in DesignTokenRuntime.SemiCardRadiusKeys) Assert.Equal(new CornerRadius(6), resources[key]);
         foreach (string key in DesignTokenRuntime.SemiOverlayRadiusKeys) Assert.Equal(new CornerRadius(8), resources[key]);
@@ -59,8 +82,8 @@ public sealed class ShapeScaleLiveTests
     public void MaximumScaleGrowsRolesAndKeepsSidesConsistent()
     {
         ResourceDictionary resources = Published(150);
-        Assert.Equal(new CornerRadius(6, 6, 0, 0), resources[DesignTokenKeys.RadiusTabTop]);
-        Assert.Equal(new CornerRadius(9), resources[DesignTokenKeys.RadiusCard]);
+        Assert.Equal(new CornerRadius(6, 6, 0, 0), resources[DesignTokenKeys.ShapeRadiusControlTop]);
+        Assert.Equal(new CornerRadius(9), resources[DesignTokenKeys.ShapeRadiusCard]);
         Assert.Equal(new CornerRadius(12), resources["MenuFlyoutCornerRadius"]);
     }
 
@@ -82,9 +105,9 @@ public sealed class ShapeScaleLiveTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         var card = new Border();
-        card[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(DesignTokenKeys.RadiusCard);
+        card[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(DesignTokenKeys.ShapeRadiusCard);
         var tab = new Border();
-        tab[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(DesignTokenKeys.RadiusTabTop);
+        tab[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(DesignTokenKeys.ShapeRadiusControlTop);
         var window = new Window { Width = 200, Height = 120, Content = new StackPanel { Children = { card, tab } } };
         try
         {
@@ -162,24 +185,25 @@ public sealed class ShapeScaleLiveTests
     public void WorkspaceStylesBindEveryRadiusToARoleExceptNamedCircles()
     {
         string styles = File.ReadAllText(Path.Combine(Root(), "Desktop", "WorkspaceStyles.axaml"));
-        // Static bindings freeze the radius at startup; only the constant 0 role may stay static.
-        foreach (Match m in Regex.Matches(styles, @"\{StaticResource Workspace\.Radius\.(?<k>\w+)\}"))
-            Assert.Equal("None", m.Groups["k"].Value);
-        // Numeric setters: 0 (square) and the 26 dip circle of the tile favourite (radius 13 = half its fixed size).
+        // Static bindings freeze the radius at startup; only the constant 0 roles (Outer, Band) may stay static.
+        Assert.DoesNotMatch(@"Workspace\.Radius\.", styles);
+        foreach (Match m in Regex.Matches(styles, @"\{StaticResource Workspace\.Shape\.Radius\.(?<k>\w+)\}"))
+            Assert.Contains(m.Groups["k"].Value, new[] { "Outer", "Band" });
+        // Numeric setters: only 0 (square); circular buttons use Workspace.Shape.Radius.Pill.
         string[] literals = Regex.Matches(styles, @"Property=""CornerRadius""\s+Value=""(?<v>[0-9][^""]*)""")
             .Select(m => m.Groups["v"].Value).Where(v => v != "0").ToArray();
-        Assert.Equal(new[] { "13" }, literals);
+        Assert.Empty(literals);
     }
 
     [Fact]
     public void CodeBuiltControlsHaveNoLiteralRadiusOutsideCircles()
     {
-        string[] allowed = { "GalleryVideoPlayer.cs" };
         var offenders = new List<string>();
         foreach (string path in Directory.EnumerateFiles(Path.Combine(Root(), "Desktop"), "*.cs", SearchOption.AllDirectories))
         {
-            if (path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) || allowed.Contains(Path.GetFileName(path))) continue;
-            foreach (Match m in Regex.Matches(File.ReadAllText(path), @"new\s+CornerRadius\s*\(\s*(?:[0-9.]+[dDfF]?\s*,?\s*)+\)"))
+            if (path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)) continue;
+            string source = File.ReadAllText(path);
+            foreach (Match m in Regex.Matches(source, @"new\s+CornerRadius\s*\(\s*(?:[0-9.]+[dDfF]?\s*,?\s*)+\)|\bCornerRadius\s*=\s*new\s*\(\s*(?:[0-9.]+[dDfF]?\s*,?\s*)+\)"))
                 if (Regex.IsMatch(m.Value, @"[1-9]")) offenders.Add(Path.GetFileName(path) + ": " + m.Value);
         }
         Assert.Empty(offenders);
@@ -189,11 +213,11 @@ public sealed class ShapeScaleLiveTests
     public void LintRuleFlagsLiteralRadiiButNotZeroOrComputedGeometry()
     {
         IReadOnlyList<DesignViolation> found = DesignLintScanner.ScanFile("Desktop/Views/X.axaml.cs",
-            "var a = new CornerRadius(4); var b = new CornerRadius(0); var c = new CornerRadius(size / 2); var d = new CornerRadius(4, 4, 0, 0);");
-        Assert.Equal(new[] { "CornerRadius(4)", "CornerRadius(4, 4, 0, 0)" },
+            "var a = new CornerRadius(4); var b = new CornerRadius(0); var c = new CornerRadius(size / 2); var d = new CornerRadius(4, 4, 0, 0); Border e = new() { CornerRadius = new(3) };");
+        Assert.Equal(new[] { "CornerRadius(4)", "CornerRadius(4, 4, 0, 0)", "CornerRadius(3)" },
             found.Where(v => v.Rule == DesignRules.RadiusLiteral).Select(v => v.Snippet).ToArray());
         IReadOnlyList<DesignViolation> xaml = DesignLintScanner.ScanFile("Desktop/Views/X.axaml",
-            "<Border CornerRadius=\"6\" /><Border CornerRadius=\"0\" /><Border CornerRadius=\"{DynamicResource Workspace.Radius.Card}\" />");
+            "<Border CornerRadius=\"6\" /><Border CornerRadius=\"0\" /><Border CornerRadius=\"{DynamicResource Workspace.Shape.Radius.Card}\" />");
         Assert.Equal("CornerRadius=\"6\"", Assert.Single(xaml, v => v.Rule == DesignRules.RadiusLiteral).Snippet);
     }
 }

@@ -26,7 +26,7 @@ public sealed class SearchCarryOffer : Border
         IsVisible = false;
         Classes.Add("search-carry-offer");
         Padding = new Thickness(8, 4);
-        this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
+        this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
         BorderThickness = new Thickness(1);
         this[!BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border");
         AutomationProperties.SetLiveSetting(_text, AutomationLiveSetting.Polite);

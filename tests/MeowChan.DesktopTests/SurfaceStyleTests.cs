@@ -105,9 +105,13 @@ public sealed class SurfaceStyleTests
     public void EveryOverlaySemiDrawsHasTheGroupRadiusAndTheInWindowOverlayNoShadow()
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
-        string group = Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == "Workspace.Radius.Group")).Value.Trim();
+        XElement tokens = XDocument.Load(Root("Desktop/Theming/DesignTokens.axaml")).Root!;
+        string overlay = Assert.Single(tokens.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == "Workspace.Shape.Radius.Overlay")).Value.Trim();
         foreach (string key in new[] { "MenuFlyoutCornerRadius", "FlyoutCornerRadius", "ToolTipCornerRadius", "NotificationCardCornerRadius", "ComboBoxPopupBoxCornerRadius", "AutoCompleteBoxPopupCornerRadius" })
-            Assert.Equal(group, Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim());
+            Assert.Equal(overlay, Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim());
+        // Dialog section cards keep radius 8 (Overlay), while in-flow dialog banners use card radius 6 (Card).
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Overlay}", Setting("Border.dialog-section-card", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting("Border.dialog-banner", "CornerRadius"));
         // Measured (smoke "motion shadow cost"): a blurred shadow on an in-window overlay costs frames while the grid behind it scrolls.
         Assert.Null(Style("Border.workspace-overlay").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
     }

@@ -12,7 +12,7 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.BottomThickness}" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TabTop}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.ControlTop}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
@@ -46,15 +46,15 @@
         </Setter>
         <Style Selector="^[TabStripPlacement=Bottom]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.TopThickness}" />
-            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlBottom}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.ControlBottom}" />
         </Style>
         <Style Selector="^[TabStripPlacement=Left]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
-            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.ControlEnd}" />
         </Style>
         <Style Selector="^[TabStripPlacement=Right]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.RightThickness}" />
-            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.ControlStart}" />
         </Style>
         <Style Selector="^:pointerover">
             <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
