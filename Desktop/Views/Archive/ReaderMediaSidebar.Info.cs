@@ -97,14 +97,48 @@ internal sealed partial class ReaderMediaSidebar
     private bool TagsRequested => _expandedTagsRevision == _mediumRevision;
     private bool FactsVisible => _infoPreferences.MediaSidebarInfo != "Off" && _infoPreferences.MediaSidebarFacts;
     private bool SizesDiffer => _savedBytes.HasValue && _sourceBytes.HasValue && _savedBytes != _sourceBytes;
-    private readonly Grid _layout = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+    private readonly Grid _layout = new()
+    {
+        RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+        ColumnDefinitions = new ColumnDefinitions("*,0,0")
+    };
     private readonly OverlayLayer _overlayLayer = new() { ZIndex = 2 };
     private readonly Grid _dockedHead = new();
     internal ToggleButton SettingsButton { get; } = new() { Name = "ReaderMediaSidebarSettings" };
     internal Action<Action<Config>>? SaveSidebarSetting { get; set; }
     internal QuickSettingsHost? SidebarVideoSettings { get; set; }
+    private Func<MediaSidebarPlacement>? _readPlacement;
+    private Action<MediaSidebarPlacement>? _writePlacement;
+    private Func<bool>? _placementSideIsLeft;
+    private Separator? _placementSeparator;
+    private MenuItem? _placementAutoItem, _placementSideItem, _placementBottomItem;
     private bool _overlayHidden;
     private bool _postWithoutMedia;
+    private bool _isBottomDock;
+    private bool _horizontalContentApplied;
+
+    internal bool IsBottomDock
+    {
+        get => _isBottomDock;
+        set
+        {
+            if (_isBottomDock == value) return;
+            _isBottomDock = value;
+            _metadataSlot.ClearValue(HeightProperty);
+            PositionBars();
+            RevealBars();
+        }
+    }
+
+    internal bool UsesHorizontalContentLayout => _horizontalContentApplied;
+
+    internal void ConfigurePlacementChoice(Func<MediaSidebarPlacement> read, Action<MediaSidebarPlacement> write, Func<bool>? sideIsLeft = null)
+    {
+        _readPlacement = read ?? throw new ArgumentNullException(nameof(read));
+        _writePlacement = write ?? throw new ArgumentNullException(nameof(write));
+        _placementSideIsLeft = sideIsLeft;
+        EnsurePlacementMenuItems();
+    }
 
     internal void SetPostWithoutMedia(bool withoutMedia)
     {
@@ -189,9 +223,11 @@ internal sealed partial class ReaderMediaSidebar
         _settingsMenu.Opening += (_, _) =>
         {
             RefreshCheck(autoHide, "media.sidebar.autohide", CommandCatalog.Label("media.sidebar.autohide"), _infoPreferences.MediaSidebarAutoHide);
+            RefreshPlacementMenuItems();
         };
         _settingsMenu.Opened += (_, _) => SettingsButton.IsChecked = true;
         _settingsMenu.Closed += (_, _) => SettingsButton.IsChecked = false;
+        if (_readPlacement != null) EnsurePlacementMenuItems();
 
         MenuItem AddCheck(string tag, string automationId, Action toggle)
         {
@@ -241,6 +277,55 @@ internal sealed partial class ReaderMediaSidebar
             ToolTip.SetTip(item, tip);
             AutomationProperties.SetName(item, label);
             AutomationProperties.SetHelpText(item, tip);
+        }
+    }
+
+    private void EnsurePlacementMenuItems()
+    {
+        if (_placementSeparator != null || _settingsMenu.Items.Count == 0) return;
+        _placementSeparator = new Separator();
+        _settingsMenu.Items.Add(_placementSeparator);
+        _placementAutoItem = CreatePlacementRadio("ReaderMediaSidebarPlacementAuto", MediaSidebarPlacement.Auto);
+        _placementSideItem = CreatePlacementRadio("ReaderMediaSidebarPlacementRight", MediaSidebarPlacement.Right);
+        _placementBottomItem = CreatePlacementRadio("ReaderMediaSidebarPlacementBottom", MediaSidebarPlacement.Bottom);
+
+        MenuItem CreatePlacementRadio(string automationId, MediaSidebarPlacement value)
+        {
+            MenuItem item = new()
+            {
+                Name = automationId,
+                Tag = value,
+                ToggleType = MenuItemToggleType.Radio,
+                GroupName = "ReaderMediaSidebarPlacement",
+                Command = new DelegateCommand(() => _writePlacement?.Invoke(value))
+            };
+            AutomationProperties.SetAutomationId(item, automationId);
+            _settingsMenu.Items.Add(item);
+            return item;
+        }
+    }
+
+    private void RefreshPlacementMenuItems()
+    {
+        bool enabled = _readPlacement != null && _writePlacement != null;
+        if (_placementSeparator != null) _placementSeparator.IsVisible = enabled;
+        if (!enabled || _placementAutoItem == null || _placementSideItem == null || _placementBottomItem == null) return;
+        MediaSidebarPlacement current = _readPlacement!();
+        string groupLabel = Texts.T("media.sidebar.placement");
+        string sideKey = _placementSideIsLeft?.Invoke() == true ? "settings.reader.mediaSidebarSide.left" : "detail.previewPlacementRight";
+        Apply(_placementAutoItem, Texts.T("detail.previewPlacementAuto"), current == MediaSidebarPlacement.Auto);
+        Apply(_placementSideItem, Texts.T(sideKey), current == MediaSidebarPlacement.Right);
+        Apply(_placementBottomItem, Texts.T("detail.previewPlacementBottom"), current == MediaSidebarPlacement.Bottom);
+
+        void Apply(MenuItem item, string label, bool selected)
+        {
+            item.IsVisible = true;
+            item.Header = label;
+            item.IsChecked = selected;
+            string help = groupLabel + " · " + label;
+            AutomationProperties.SetName(item, label);
+            AutomationProperties.SetHelpText(item, help);
+            ToolTip.SetTip(item, help);
         }
     }
 
@@ -457,7 +542,9 @@ internal sealed partial class ReaderMediaSidebar
         if (open && !_expandedRows.IsVisible) PopulateExpandedTags();
         if (open && (!_expandedRows.IsVisible || refreshFacts)) RefreshAdditionalFacts();
         _extraFacts.IsVisible = _extraGrid.Children.Count > 0 || _provenanceNote.IsVisible;
-        _expandedRows.MaxHeight = Math.Max(0, Bounds.Height * _infoPreferences.MediaSidebarInfoMaximumShare / 100);
+        _expandedRows.MaxHeight = _horizontalContentApplied && docked
+            ? double.PositiveInfinity
+            : Math.Max(0, Bounds.Height * _infoPreferences.MediaSidebarInfoMaximumShare / 100);
         _expandedRows.IsVisible = open;
         // The hover popup layers above native video. Explicit expansion shares the pinned layout.
         if (!hover) _hoverPopup.IsOpen = false;
@@ -480,10 +567,42 @@ internal sealed partial class ReaderMediaSidebar
     // A native Windows video draws over sibling controls. Keep them reachable while that player owns the frame.
     internal bool FitDockFrame { get; init; }
 
-    private bool UseOverlayBars => !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
+    private bool UseOverlayBars => !_isBottomDock && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
     private bool DockFoot => !UseOverlayBars || Pinned && !FitDockFrame;
+
+    private bool WantsHorizontalContent => _isBottomDock && !_frameOnly && !_postWithoutMedia && _details.IsVisible
+        && (Bounds.Width <= 0 || Bounds.Width >= AdaptiveMediaDockRules.HorizontalContentMinimumWidth);
+
+    private void ApplyContentColumns()
+    {
+        bool horizontal = WantsHorizontalContent;
+        if (horizontal == _horizontalContentApplied) return;
+        _horizontalContentApplied = horizontal;
+        _metadataSlot.ClearValue(HeightProperty);
+        ColumnDefinitions columns = _layout.ColumnDefinitions;
+        columns[0].Width = horizontal ? new GridLength(45, GridUnitType.Star) : GridLength.Star;
+        columns[0].MinWidth = horizontal ? 180 : 0;
+        columns[1].Width = new GridLength(horizontal ? WorkspaceMetrics.Space8 : 0);
+        columns[2].Width = horizontal ? new GridLength(55, GridUnitType.Star) : new GridLength(0);
+        columns[2].MinWidth = horizontal ? 220 : 0;
+
+        int span = horizontal ? 3 : 1;
+        Grid.SetColumnSpan(_dockedHead, span);
+        Grid.SetColumnSpan(_emptyState, span);
+        Grid.SetColumn(_card, 0);
+        Grid.SetColumnSpan(_card, 1);
+        if (DockFoot && ReferenceEquals(_details.Parent, _layout))
+        {
+            Grid.SetRow(_details, horizontal ? 1 : 2);
+            Grid.SetColumn(_details, horizontal ? 2 : 0);
+            Grid.SetColumnSpan(_details, 1);
+            _details.VerticalAlignment = VerticalAlignment.Stretch;
+            _details[!CornerRadiusProperty] = new DynamicResourceExtension(
+                horizontal ? "Workspace.Radius.Control" : "Workspace.Radius.ControlBottom");
+        }
+    }
 
     private void PositionBars()
     {
@@ -504,14 +623,19 @@ internal sealed partial class ReaderMediaSidebar
         if (_details.Parent != foot)
         {
             (_details.Parent as Panel)?.Children.Remove(_details);
-            Grid.SetRow(_details, dockFoot ? 2 : 0);
+            Grid.SetRow(_details, !dockFoot ? 0 : _horizontalContentApplied ? 1 : 2);
+            Grid.SetColumn(_details, dockFoot && _horizontalContentApplied ? 2 : 0);
             // In the overlay layer the floating close action stays above both bars.
             if (foot == head) foot.Children.Insert(foot.Children.IndexOf(_closeFace), _details);
             else foot.Children.Add(_details);
             _details.Classes.Set("media-sidebar-overlay", !dockFoot);
             _details[!BackgroundProperty] = new DynamicResourceExtension(dockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
             _details.Margin = dockFoot ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
+            _details.VerticalAlignment = dockFoot ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
+            _details[!CornerRadiusProperty] = new DynamicResourceExtension(
+                dockFoot && _horizontalContentApplied ? "Workspace.Radius.Control" : "Workspace.Radius.ControlBottom");
         }
+        ApplyContentColumns();
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
         _headBar.Padding = new Thickness(inset, WorkspaceMetrics.Space4);
         _closeFace.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
@@ -589,6 +713,7 @@ internal sealed partial class ReaderMediaSidebar
             _expansionTimer.Stop();
             _hovered = false;
         }
+        ApplyContentColumns();
         UpdateExpansion(refreshFacts: factsChanged);
         UpdateBadges();
     }

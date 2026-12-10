@@ -356,6 +356,10 @@ public static class SettingsTransfer
             DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight,
             DownloadsDetailsListRows = source.DownloadsDetailsListRows,
             ThreadPreviewPlacement = source.ThreadPreviewPlacement,
+            MediaPanelPlacement = source.MediaPanelPlacement,
+            MediaPanelDockHeight = source.MediaPanelDockHeight,
+            ReaderMediaSidebarPlacement = source.ReaderMediaSidebarPlacement,
+            ReaderMediaSidebarDockHeight = source.ReaderMediaSidebarDockHeight,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             StartInTray = source.StartInTray,
@@ -976,6 +980,16 @@ public static class SettingsTransfer
                 : SettingsImportError.OutOfRange;
         }
 
+        if (type == typeof(MediaSidebarPlacement))
+        {
+            if (value.ValueKind != JsonValueKind.String)
+                return SettingsImportError.InvalidJson;
+            string text = value.GetString()!;
+            return Enum.TryParse(text, ignoreCase: true, out MediaSidebarPlacement placement) && Enum.IsDefined(placement)
+                ? SettingsImportError.None
+                : SettingsImportError.OutOfRange;
+        }
+
         return SettingsImportError.None;
     }
 
@@ -1007,6 +1021,10 @@ public static class SettingsTransfer
         nameof(Config.GalleryThreadDockHeight) => rawValue is >= Config.GalleryThreadDockHeightMinimum and <= Config.GalleryThreadDockHeightMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.BooruGalleryDockHeight) => rawValue is >= Config.BooruGalleryDockHeightMinimum and <= Config.BooruGalleryDockHeightMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MediaPanelDockHeight) => rawValue is >= Config.MediaPanelDockHeightMinimum and <= Config.MediaPanelDockHeightMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.ReaderMediaSidebarDockHeight) => rawValue is >= Config.ReaderMediaSidebarDockHeightMinimum and <= Config.ReaderMediaSidebarDockHeightMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MascotFileLimitKiB) => rawValue is >= Config.MascotFileLimitKiBMinimum and <= Config.MascotFileLimitKiBMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

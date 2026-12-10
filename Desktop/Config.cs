@@ -1559,6 +1559,7 @@ namespace MeowChan
             ReaderFocusedPostTopPaddingPercent = Math.Clamp(ReaderFocusedPostTopPaddingPercent, ReaderFocusedPostTopPaddingPercentMinimum, ReaderFocusedPostTopPaddingPercentMaximum);
             ReaderMediaSidebarWidth = Math.Clamp(ReaderMediaSidebarWidth, ReaderMediaSidebarWidthMinimum, ReaderMediaSidebarWidthMaximum);
             ReaderMediaSidebarMinimumWidth = Math.Clamp(ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthMinimum, ReaderMediaSidebarMinimumWidthMaximum);
+            ClampAdaptiveMediaDockSettings();
             ReaderContentMinimumWidth = Math.Clamp(ReaderContentMinimumWidth, ReaderDisplayPreferences.ContentWidthMinimum, ReaderDisplayPreferences.ContentWidthMaximum);
             ReaderInlineVideoMaxPlayers = Math.Clamp(ReaderInlineVideoMaxPlayers, ReaderInlineVideoMaxPlayersMinimum, ReaderInlineVideoMaxPlayersMaximum);
             ReaderInlineVideoMaxFileMiB = Math.Clamp(ReaderInlineVideoMaxFileMiB, ReaderInlineVideoMaxFileMiBMinimum, ReaderInlineVideoMaxFileMiBMaximum);
@@ -2824,6 +2825,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarWidth), "ReaderMediaSidebarWidth is outside its supported range.");
             if (ReaderMediaSidebarMinimumWidth is < ReaderMediaSidebarMinimumWidthMinimum or > ReaderMediaSidebarMinimumWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarMinimumWidth), "ReaderMediaSidebarMinimumWidth is outside its supported range.");
+            ValidateAdaptiveMediaDockSettings();
             if (ReaderContentMinimumWidth is < ReaderDisplayPreferences.ContentWidthMinimum or > ReaderDisplayPreferences.ContentWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderContentMinimumWidth), "ReaderContentMinimumWidth is outside its supported range.");
             if (ReaderInlineVideoMaxPlayers is < ReaderInlineVideoMaxPlayersMinimum or > ReaderInlineVideoMaxPlayersMaximum)
@@ -3527,6 +3529,10 @@ namespace MeowChan
                 DownloadsDetailsDockHeight = DownloadsDetailsDockHeight,
                 DownloadsDetailsListRows = DownloadsDetailsListRows,
                 ThreadPreviewPlacement = ThreadPreviewPlacement,
+                MediaPanelPlacement = MediaPanelPlacement,
+                MediaPanelDockHeight = MediaPanelDockHeight,
+                ReaderMediaSidebarPlacement = ReaderMediaSidebarPlacement,
+                ReaderMediaSidebarDockHeight = ReaderMediaSidebarDockHeight,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
                 WindowPositionX = WindowPositionX,
@@ -4000,6 +4006,10 @@ namespace MeowChan
             DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
             DownloadsDetailsListRows = source.DownloadsDetailsListRows;
             ThreadPreviewPlacement = source.ThreadPreviewPlacement;
+            MediaPanelPlacement = source.MediaPanelPlacement;
+            MediaPanelDockHeight = source.MediaPanelDockHeight;
+            ReaderMediaSidebarPlacement = source.ReaderMediaSidebarPlacement;
+            ReaderMediaSidebarDockHeight = source.ReaderMediaSidebarDockHeight;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;
             WindowPositionX = source.WindowPositionX;

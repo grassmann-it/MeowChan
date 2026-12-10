@@ -163,6 +163,8 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     internal int MediaSidebarInfoMaximumShare { get; init; } = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareDefault;
     internal bool SidebarRight { get; init; } = true;
     internal int SidebarWidth { get; init; } = ReaderDisplayPreferences.MediaSidebarWidthDefault;
+    internal MediaSidebarPlacement SidebarPlacement { get; init; } = MediaSidebarPlacement.Auto;
+    internal int SidebarDockHeight { get; init; } = AdaptiveMediaDockRules.BottomHeightDefault;
     /// <summary>Below this reader width the sidebar gives way to the posts (it stays chosen and returns when the reader is wider).</summary>
     internal int SidebarMinimumReaderWidth { get; init; } = ReaderDisplayPreferences.MediaSidebarReaderWidthDefault;
     internal int ContentMinimumWidth { get; init; } = ReaderDisplayPreferences.ContentWidthMinimum;
@@ -191,6 +193,8 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         MediaSidebarInfo = config.MediaSidebarInfo,
         MediaSidebarInfoMaximumShare = config.MediaSidebarInfoMaximumShare,
         SidebarWidth = config.ReaderMediaSidebarWidth,
+        SidebarPlacement = config.ReaderMediaSidebarPlacement,
+        SidebarDockHeight = config.ReaderMediaSidebarDockHeight,
         SidebarMinimumReaderWidth = config.ReaderMediaSidebarMinimumWidth,
         ContentMinimumWidth = config.ReaderContentMinimumWidth,
         Video = ReaderInlineVideoOptions.From(config),
@@ -210,6 +214,8 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         MediaSidebarInfo = Config.NormalizeSidebarInfo(MediaSidebarInfo),
         MediaSidebarInfoMaximumShare = Math.Clamp(MediaSidebarInfoMaximumShare, Config.MediaSidebarInfoMaximumShareMinimum, Config.MediaSidebarInfoMaximumShareMaximum),
         SidebarWidth = Math.Clamp(SidebarWidth, ReaderDisplayPreferences.MediaSidebarWidthMinimum, ReaderDisplayPreferences.MediaSidebarWidthMaximum),
+        SidebarPlacement = Enum.IsDefined(SidebarPlacement) ? SidebarPlacement : MediaSidebarPlacement.Auto,
+        SidebarDockHeight = Math.Clamp(SidebarDockHeight, AdaptiveMediaDockRules.BottomHeightMinimum, AdaptiveMediaDockRules.BottomHeightMaximum),
         SidebarMinimumReaderWidth = Math.Clamp(SidebarMinimumReaderWidth, ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum,
             ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum),
         ContentMinimumWidth = Math.Clamp(ContentMinimumWidth, ReaderDisplayPreferences.ContentWidthMinimum, ReaderDisplayPreferences.ContentWidthMaximum),
