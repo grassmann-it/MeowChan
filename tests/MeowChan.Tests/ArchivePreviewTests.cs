@@ -68,6 +68,35 @@ public sealed class ArchivePreviewTests
     }
 
     [Fact]
+    public async Task TwoChOpeningPostSuppliesTheListPreviewWhenAReplySortsFirstByStoredOrdinalAndTextId()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        ResourceId id = new("2ch", "gg", "649638");
+        DateTimeOffset captured = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://example.test/gg/res/649638.html", "Pinned thread",
+            ThreadSourceState.Archived, captured, directory.Path,
+            [
+                new CapturedPost("649638", 0, PostFieldPresence.PostedAt | PostFieldPresence.Html | PostFieldPresence.Attachments,
+                    PostedAt: new DateTimeOffset(2017, 1, 1, 0, 0, 0, TimeSpan.Zero), Html: "opening post",
+                    Attachments: [new CapturedAttachment(0, "op-image", OriginalFileName: "189223244.jpg")]),
+                new CapturedPost("2380017", 0, PostFieldPresence.Html, Html: "&gt;&gt;2380017"),
+                new CapturedPost("2380018", 0, PostFieldPresence.Attachments,
+                    Attachments: [new CapturedAttachment(0, "reply-image", OriginalFileName: "reply.jpg")])
+            ]) { DecimalPostOrder = true });
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        ArchiveThreadPreview preview = Assert.Single(await reader.ReadThreadPreviewsAsync([id])).Value;
+
+        Assert.Equal("649638", preview.FirstPostId);
+        Assert.Equal("opening post", preview.FirstCapturedText);
+        Assert.Equal("opening post", preview.OpeningText);
+        CapturedAttachment image = Assert.Single(preview.Attachments);
+        Assert.Equal("189223244.jpg", image.OriginalFileName);
+        Assert.Equal(image, preview.FirstAttachment);
+    }
+
+    [Fact]
     public async Task MissingThreadsAndEmptyRegistrationsAreHandledWithoutFullThreadRead()
     {
         using TempDirectory directory = new();
