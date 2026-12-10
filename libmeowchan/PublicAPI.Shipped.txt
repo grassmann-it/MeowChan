@@ -1596,6 +1596,8 @@ MeowChan.SessionOptions.DownloadFirstRetryMinutes.get -> int
 MeowChan.SessionOptions.DownloadFirstRetryMinutes.init -> void
 MeowChan.SessionOptions.DownloadLaterRetryMinutes.get -> int
 MeowChan.SessionOptions.DownloadLaterRetryMinutes.init -> void
+MeowChan.SessionOptions.DownloadNotFoundRetries.get -> int
+MeowChan.SessionOptions.DownloadNotFoundRetries.init -> void
 MeowChan.SessionOptions.DownloadPath.get -> string!
 MeowChan.SessionOptions.DownloadPath.init -> void
 MeowChan.SessionOptions.MaxParallelDownloads.get -> int

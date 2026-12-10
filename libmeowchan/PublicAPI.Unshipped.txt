@@ -1,3 +1,1 @@
 #nullable enable
-MeowChan.SessionOptions.DownloadNotFoundRetries.get -> int
-MeowChan.SessionOptions.DownloadNotFoundRetries.init -> void
