@@ -101,7 +101,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         return (columns, Math.Min(width / columns, maximum));
     }
 
-    internal bool NavigateAcrossRowEdges { get; init; }
+    internal bool NavigateAcrossRowEdges { get; init; } = true;
     internal bool AppendWithoutReset { get; init; }
 
     private double _columnWidth = CellWidth;

@@ -98,6 +98,7 @@ public partial class MainWindow
         _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherDetailsMenu?.Dispose();
         _findingOtherMenu?.Dispose();
+        _inspectorStageMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
         ClearInspectorThreadInfo();

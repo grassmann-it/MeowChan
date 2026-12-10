@@ -425,6 +425,14 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             {
                 index = FilmstripIndex(target);
             }
+            else if (target is NavigationDirection.Left or NavigationDirection.Right)
+            {
+                // Ctrl+arrow can move focus without changing selection. Keep the pending
+                // selection as the origin while a virtualized destination is being realized.
+                int current = _pendingFocus is { } pending && Equals(EntryKey(SelectedItem), pending)
+                    ? SelectedIndex : FocusedOrCursorIndex(e.Source);
+                index = _panel.NavigationIndex(target, current);
+            }
             else if (!UseKeyedItems && SelectedIndex < 0)
             {
                 int current = FocusedOrCursorIndex(e.Source);

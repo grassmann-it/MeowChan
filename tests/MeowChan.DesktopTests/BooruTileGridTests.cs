@@ -405,6 +405,47 @@ public sealed class BooruTileGridTests
     });
 
     [Fact]
+    public void TileArrowsCrossRowsAndStopAtThePageEdges() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 2, perPage: 20);
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1280, Height = 720 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            page.View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            ContextGestures.Settle(window);
+
+            BooruTilePanel panel = Assert.IsType<BooruTilePanel>(page.View.TilePanel);
+            Control[] tiles = panel.Children.ToArray();
+            int rowStart = Array.FindIndex(tiles, tile => tile.Bounds.Top > tiles[0].Bounds.Top);
+            Assert.InRange(rowStart, 2, tiles.Length - 1);
+            Assert.True(tiles[rowStart - 1].Focus());
+            Press(PhysicalKey.ArrowRight, rowStart);
+            Press(PhysicalKey.ArrowLeft, rowStart - 1);
+
+            Press(PhysicalKey.Home, 0);
+            Press(PhysicalKey.ArrowLeft, 0);
+            Press(PhysicalKey.End, tiles.Length - 1);
+            Press(PhysicalKey.ArrowRight, tiles.Length - 1);
+            Assert.Single(harness.Search.Searches);
+
+            void Press(PhysicalKey key, int index)
+            {
+                GridRowNavigationAssertions.Press(window, key);
+                Assert.Same(tiles[index], window.FocusManager!.GetFocusedElement());
+                Assert.True(PopupContentAssertions.VisibleBounds(tiles[index], window).Height > 0);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void TheTileViewShowsTheHitsAsKeyboardTilesWithTheirChecksAndGalleryButtonAndSavesTheChoices() => OnDispatcher(async () =>
     {
         BooruUiHarness harness = new();

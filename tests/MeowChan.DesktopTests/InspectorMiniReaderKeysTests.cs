@@ -959,6 +959,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(secondRowTile.Bounds.Top >= firstTile.Bounds.Bottom - 2,
                 $"Expected multi-row grid starting at top; first={firstTile.Bounds}, nextRow={secondRowTile.Bounds}");
 
+            GridRowNavigationAssertions.CrossFirstRow(media, window);
+
             media.SelectedIndex = 1;
             await UntilAsync(downloads, () => stage.Shown != null && stage.DescribedMediumKey != null, "the second decoded picture");
             string? selectedKey = stage.DescribedMediumKey;

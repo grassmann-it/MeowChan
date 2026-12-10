@@ -62,6 +62,7 @@ public partial class MainWindow : IAsyncDisposable
         _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherDetailsMenu?.Dispose();
         _findingOtherMenu?.Dispose();
+        _inspectorStageMenu?.Dispose();
         _watcherPreviewRead?.Cancel();
         _watcherPreviewRead?.Dispose();
         _watcherPreviewRead = null;
