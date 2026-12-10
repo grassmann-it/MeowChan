@@ -800,12 +800,6 @@ public sealed partial class MediaPage
                 readFailed: !alternate && entry.Presence == MediaLibraryPresence.Present && !ratingKnown);
             panel.SetTags(state?.CanEditMediaTags == true ? state.MediaTags : null, alternate ? MediaMenuReasons.Unavailable : TagsBlockedReason(entry, state));
             Func<bool> actionsCurrent = CapturePanelCommandTarget(panel, row);
-            panel.SetBottomTagTarget(!alternate && state?.CanEditMediaTags == true ? MediaTagSubjects.Of(entry) : null,
-                TagServices, () =>
-                {
-                    var context = QuickTagPopoverContext.ContextOf(entry, _shown, row.Index);
-                    return (TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context)) with { ReadSourceTags = ReadBooruCatalog };
-                }, actionsCurrent, RefreshUserData);
             Func<Task>? post = entry.PostId != null && ShowInThread is { } show
                 ? () => actionsCurrent() ? show(entry) : Task.CompletedTask : null;
             bool fromThread = entry.SourceKind == MediaSourceKind.Imageboard;

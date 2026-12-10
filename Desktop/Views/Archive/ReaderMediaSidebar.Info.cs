@@ -95,6 +95,12 @@ internal sealed partial class ReaderMediaSidebar
     private int? _expandedTagsRevision;
     private bool Pinned => _infoPreferences.MediaSidebarPinned;
     private bool TagsRequested => _expandedTagsRevision == _mediumRevision;
+    private readonly Button _bottomRateAndTag = new()
+    {
+        Name = "ReaderMediaSidebarRateAndTag", Classes = { "media-header-action", "icon-square" },
+        Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, Padding = default, IsVisible = false
+    };
+    private bool UsesTagFlyout => _stageFacts || _rateAndTag != null || _isBottomDock && !_keepBottomEditor;
     private bool FactsVisible => _infoPreferences.MediaSidebarInfo != "Off" && _infoPreferences.MediaSidebarFacts;
     private bool SizesDiffer => _savedBytes.HasValue && _sourceBytes.HasValue && _savedBytes != _sourceBytes;
     private readonly Grid _layout = new()
@@ -132,12 +138,17 @@ internal sealed partial class ReaderMediaSidebar
             UpdateInfoLayout();
             return;
         }
+        Control previousDecision = atBottom ? _headerFavorite : _bottomRateAndTag;
+        bool transferDecisionFocus = !_keepBottomEditor && previousDecision.IsFocused;
+        NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(previousDecision);
         _isBottomDock = atBottom;
         _bottomDockWidth = bottomWidth;
         _horizontalContentFit = null;
         _metadataSlot.ClearValue(HeightProperty);
         PositionBars();
         RevealBars();
+        if (transferDecisionFocus)
+            RestoreDockFocus(atBottom ? _bottomRateAndTag : _headerFavorite, focusMethod, fallback: _frame);
     }
 
     internal bool UsesHorizontalContentLayout => _horizontalContentApplied;
@@ -492,7 +503,7 @@ internal sealed partial class ReaderMediaSidebar
     private void ScheduleExpansion()
     {
         _expansionTimer.Stop();
-        if (_horizontalContentApplied || Pinned || TagsRequested || !_details.IsVisible || !_infoBar.Expand.IsVisible) return;
+        if (UsesTagFlyout || _horizontalContentApplied || Pinned || TagsRequested || !_details.IsVisible || !_infoBar.Expand.IsVisible) return;
         _expansionTimer.Start();
     }
 
@@ -510,7 +521,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal MenuItem? ExpandedTagsMenuItem(MediaMenuSession session, Func<Func<Task>, Task> run)
     {
-        if (_tags is not { Count: > 0 }) return null;
+        if (UsesTagFlyout || _tags is not { Count: > 0 }) return null;
         const string id = "media.sidebar.showAllTags";
         bool collapse = TagsRequested && !Pinned;
         int revision = _mediumRevision;
@@ -555,11 +566,28 @@ internal sealed partial class ReaderMediaSidebar
             if (refreshFacts) RefreshAdditionalFacts();
             return;
         }
+        if (UsesTagFlyout)
+        {
+            if (_details.IsVisible && (refreshFacts || !_expandedRows.IsVisible)) RefreshAdditionalFacts();
+            _allTags.IsVisible = false;
+            _hoverPopup.IsOpen = false;
+            if (!ReferenceEquals(_dockedExpansion.Child, _expandedRows))
+            {
+                _hoverSurface.Child = null;
+                _dockedExpansion.Child = _expandedRows;
+            }
+            _expandedRows.MaxHeight = Math.Max(0, Bounds.Height * _infoPreferences.MediaSidebarInfoMaximumShare / 100);
+            _expandedRows.IsVisible = _details.IsVisible && _extraFacts.IsVisible;
+            _dockedExpansion.IsVisible = _expandedRows.IsVisible;
+            return;
+        }
+        _dockedExpansion.IsVisible = true;
         bool content = _fileName.Length > 0 && (_tags?.Count > 0 || !FactsVisible || !_facts.ShowsFileAndSize ||
             SizesDiffer || _sourceHint != null || !string.IsNullOrEmpty(_provenance) || _historical || !string.IsNullOrEmpty(_hash));
         bool docked = Pinned || TagsRequested;
         bool open = content && _details.IsVisible && (docked || _hovered);
         bool hover = open && !docked;
+        if (open) _allTags.IsVisible = _bottomTagSlot.Content == null && _allTags.Children.Count > 0;
         if (open && !_expandedRows.IsVisible) PopulateExpandedTags();
         if (open && (!_expandedRows.IsVisible || refreshFacts)) RefreshAdditionalFacts();
         _extraFacts.IsVisible = _extraGrid.Children.Count > 0 || _provenanceNote.IsVisible;
@@ -593,16 +621,16 @@ internal sealed partial class ReaderMediaSidebar
     private bool UseOverlayBars => (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
-    private bool DockFoot => (_isBottomDock && _rateAndTag == null) || !UseOverlayBars || Pinned && !FitDockFrame;
+    private bool DockFoot => (_isBottomDock && _rateAndTag == null && !_stageFacts) || !UseOverlayBars || Pinned && !FitDockFrame;
 
     private void ApplyContentColumns()
     {
         bool horizontal = false;
-        if (_rateAndTag == null && _isBottomDock && (!_frameOnly || _bottomDetailsOnly) && !_postWithoutMedia && _fileName.Length > 0)
+        if (_keepBottomEditor && _isBottomDock && !_postWithoutMedia && _fileName.Length > 0)
         {
             // The host allocates this width before the panel is arranged.
             double width = _bottomDockWidth;
-            horizontal = AdaptiveMediaDockRules.FitsHorizontalContent(width, _horizontalContentFit, BottomDetailsMinimumWidth);
+            horizontal = AdaptiveMediaDockRules.FitsHorizontalContent(width, _horizontalContentFit);
             if (width > 0) _horizontalContentFit = horizontal;
         }
         if (horizontal == _horizontalContentApplied) return;
@@ -673,7 +701,6 @@ internal sealed partial class ReaderMediaSidebar
         UpdateBottomActions();
         _configureBottomColorLabel?.Invoke();
         UpdateBottomTags();
-        BottomDetailsVisibilityChanged?.Invoke();
         if (focused != null && (!focused.IsFocused || !focused.IsAttachedToVisualTree() || !focused.IsEffectivelyVisible))
         {
             Control target = horizontal && ReferenceEquals(focused, Open) ? _bottomGallery
@@ -797,6 +824,7 @@ internal sealed partial class ReaderMediaSidebar
     private void LocalizeInfo()
     {
         _header.Localize();
+        CommandBindings.Apply(_bottomRateAndTag, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
         ToolTip.SetTip(SettingsButton, Texts.T("media.sidebar.settings"));
         AutomationProperties.SetName(SettingsButton, Texts.T("media.sidebar.settings"));
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);
@@ -808,13 +836,19 @@ internal sealed partial class ReaderMediaSidebar
 
     private void UpdateInfoLayout()
     {
-        if (_frameOnly && !_bottomDetailsOnly) return;
+        if (_frameOnly && !_stageFacts) return;
         ApplyContentColumns();
         _headBar.IsVisible = !_frameOnly && !_overlayHidden;
         _closeFace.IsVisible = !_frameOnly;
-        _details.IsVisible = (!_frameOnly || _horizontalContentApplied) && (DockFoot || !_overlayHidden) && _fileName.Length > 0
-            && (_rateAndTag == null || FactsVisible);
-        bool showCompactFacts = !_horizontalContentApplied && FactsVisible;
+        bool flyout = UsesTagFlyout;
+        _details.IsVisible = (DockFoot || !_overlayHidden) && _fileName.Length > 0 && (!flyout || FactsVisible);
+        _infoBar.IsVisible = !flyout && !_horizontalContentApplied;
+        _tagsReadNotice.IsVisible = !flyout && _tagsReadNotice.Text?.Length > 0;
+        _header.ShowsFileFacts = !flyout && !_horizontalContentApplied;
+        _headerFavorite.IsVisible = !flyout && !_postWithoutMedia;
+        _bottomRateAndTag.IsVisible = _rateAndTag == null && !_stageFacts && flyout && !_postWithoutMedia && _fileName.Length > 0;
+        _bottomRateAndTag.IsEnabled = CanUseMediaActions && OpenTagsAsync != null;
+        bool showCompactFacts = !flyout && !_horizontalContentApplied && FactsVisible;
         bool factsChanged = _factArea.IsVisible != showCompactFacts;
         _factArea.IsVisible = showCompactFacts;
         InfoToggle.IsChecked = FactsVisible;

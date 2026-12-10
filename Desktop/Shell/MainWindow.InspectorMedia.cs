@@ -90,7 +90,8 @@ public partial class MainWindow
         InspectorMediaGrid.ActionRequested += (action, entry, origin) =>
             OpenActions.Start(() => RunInspectorTileActionAsync(action, entry, origin), "inspector.media-action");
         InspectorMediaGrid.MediaMenuFactory = (entry, origin, current, openGallery, showInThread) =>
-            BuildInspectorMediaMenu(entry, origin, current, openGallery, showInThread);
+            BuildInspectorMediaMenu(entry, origin, current, openGallery, showInThread,
+                rateAndTag: () => OpenInspectorMediaRateAndTagAsync(entry, origin, current));
         InspectorMediaGrid.RouteMediaShortcut = (e, entry, origin, current) => TryRouteInspectorMediaCommand(e, entry, origin, current);
         InspectorMediaGrid.InspectPostRequested = TryInspectMediaPost;
         InspectorMediaGrid.EnableLargePreview(

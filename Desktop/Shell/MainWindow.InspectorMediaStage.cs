@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,8 +18,6 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
-using MeowChan.Favorites;
-using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -30,7 +27,6 @@ public partial class MainWindow
     internal ReaderInlineVideoSlot? InspectorMediaStageVideo { get; private set; }
     private ItemStepper? _inspectorMediaPosition;
     private InspectorStageBar? _inspectorStageBar;
-    private MediaSelectionTagServices? _inspectorBottomTagServices;
     private PanelCloseButton? _inspectorMediaStageClose;
     private (int Index, int Count)? _lastInspectorMediaPosition;
     private Control? _inspectorMediaStagePictureHost;
@@ -44,7 +40,7 @@ public partial class MainWindow
     private (string Key, double Width, double Height)? _inspectorStageAttempt;
     private double _inspectorStageDragSpan;
     private int _inspectorStageDragPercent;
-    private bool _inspectorStageDragBottom;
+    private bool _inspectorStageDragBottom, _inspectorStageDragBeside, _inspectorStageBeside;
     private bool _inspectorStageDragging;
     private bool _inspectorMediaDockPlacementPending;
     private bool _inspectorStageTransitionQueued;
@@ -88,23 +84,26 @@ public partial class MainWindow
             bool bottom = _downloadsDetailsAtBottom;
             _inspectorStageDragBottom = bottom;
             _inspectorStageDragging = true;
-            _inspectorStageDragSpan = bottom
+            _inspectorStageDragBeside = _inspectorStageBeside;
+            _inspectorStageDragSpan = _inspectorStageBeside
                 ? InspectorMediaContent.ColumnDefinitions[0].ActualWidth
                 : InspectorMediaContent.RowDefinitions[0].ActualHeight;
             _inspectorStageDragPercent = _config.InspectorStagePercent(bottom);
         };
         InspectorMediaStageGrip.ResizeMoved = delta =>
         {
-            if (!_inspectorStageDragging || _downloadsDetailsAtBottom != _inspectorStageDragBottom) return;
+            if (!_inspectorStageDragging || _downloadsDetailsAtBottom != _inspectorStageDragBottom
+                || _inspectorStageBeside != _inspectorStageDragBeside) return;
             bool bottom = _inspectorStageDragBottom;
-            double total = (bottom ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
+            double total = (_inspectorStageBeside ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
             if (total <= 0) return;
             SetInspectorStagePercent(bottom, (int)Math.Round(100 * (_inspectorStageDragSpan + delta) / total));
             _inspectorStageDragPercent = _config.InspectorStagePercent(bottom);
         };
         InspectorMediaStageGrip.ResizeCompleted = () =>
         {
-            bool active = _inspectorStageDragging && _downloadsDetailsAtBottom == _inspectorStageDragBottom;
+            bool active = _inspectorStageDragging && _downloadsDetailsAtBottom == _inspectorStageDragBottom
+                && _inspectorStageBeside == _inspectorStageDragBeside;
             bool bottom = _inspectorStageDragBottom;
             _inspectorStageDragging = false;
             if (!active) return;
@@ -153,17 +152,18 @@ public partial class MainWindow
 
         var columns = InspectorMediaContent.ColumnDefinitions;
         var rows = InspectorMediaContent.RowDefinitions;
-        bool beside = showStage && bottom;
-        bool above = showStage && !bottom;
+        bool beside = showStage && (bottom || slotSize.Width >= Config.InspectorStageRightSideBySideMinimumWidth);
+        bool above = showStage && !beside;
+        _inspectorStageBeside = beside;
         columns[0].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;
         columns[2].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;
         columns[1].Width = new GridLength(beside ? DetailsDockRules.Grip : 0);
-        ApplyInspectorStageShare(bottom: true, split: beside);
+        ApplyInspectorStageShare(beside: true, split: beside);
 
         rows[0].MinHeight = above ? Config.InspectorStageMinimumPaneHeight : 0;
         rows[2].MinHeight = above ? Config.InspectorStageMinimumPaneHeight : 0;
         rows[1].Height = new GridLength(above ? DetailsDockRules.Grip : 0);
-        ApplyInspectorStageShare(bottom: false, split: above);
+        ApplyInspectorStageShare(beside: false, split: above);
 
         Grid.SetRow(InspectorMediaStageHost, 0);
         Grid.SetColumn(InspectorMediaStageHost, 0);
@@ -236,15 +236,15 @@ public partial class MainWindow
     {
         _config.SetInspectorStagePercent(bottom, percent);
         if (InspectorMediaStageGrip.IsVisible && _downloadsDetailsAtBottom == bottom)
-            ApplyInspectorStageShare(bottom, split: true);
+            ApplyInspectorStageShare(_inspectorStageBeside, split: true);
     }
 
-    private void ApplyInspectorStageShare(bool bottom, bool split)
+    private void ApplyInspectorStageShare(bool beside, bool split)
     {
-        int percent = _config.InspectorStagePercent(bottom);
+        int percent = _config.InspectorStagePercent(_downloadsDetailsAtBottom);
         GridLength stage = split ? new GridLength(percent, GridUnitType.Star) : GridLength.Star;
         GridLength tiles = split ? new GridLength(100 - percent, GridUnitType.Star) : new GridLength(0);
-        if (bottom)
+        if (beside)
         {
             InspectorMediaContent.ColumnDefinitions[0].Width = stage;
             InspectorMediaContent.ColumnDefinitions[2].Width = tiles;
@@ -269,10 +269,10 @@ public partial class MainWindow
         int current = _config.InspectorStagePercent(bottom);
         int percent = key switch
         {
-            Key.Left when bottom => current - 2,
-            Key.Right when bottom => current + 2,
-            Key.Up when !bottom => current - 2,
-            Key.Down when !bottom => current + 2,
+            Key.Left when _inspectorStageBeside => current - 2,
+            Key.Right when _inspectorStageBeside => current + 2,
+            Key.Up when !_inspectorStageBeside => current - 2,
+            Key.Down when !_inspectorStageBeside => current + 2,
             Key.Home => Config.InspectorStagePercentMinimum,
             Key.End => Config.InspectorStagePercentMaximum,
             Key.Enter => Config.InspectorStagePercentDefault(bottom),
@@ -314,13 +314,14 @@ public partial class MainWindow
             PlayInspectorStageVideo();
         };
 
-        ReaderMediaSidebar view = new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, bottomDetails: true, bottomColorLabel: true)
+        ReaderMediaSidebar view = new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, stageFacts: true)
         {
             Name = "InspectorMediaStage", TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
             EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage",
-            Focusable = true, SingleClickActs = true, BottomDetailsMinimumWidth = Config.InspectorStageMinimumPaneWidth,
-            DecisionKeyContext = "downloads"
+            Focusable = true, SingleClickActs = true, FitDockFrame = true, DecisionKeyContext = "downloads",
+            SaveFactsSetting = SaveInspectorMediaFacts
         };
+        ConfigureInspectorMediaFacts(view);
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
         AutomationProperties.SetAutomationId(view, view.Name);
@@ -357,24 +358,22 @@ public partial class MainWindow
         position.Step += StepInspectorStage;
         InspectorStageBar navigation = new(position, close, InvokeInspectorStageAction,
             () => BuildInspectorStageMenu(view, overflow: true));
+        navigation.RateAndTag.Click += (_, _) =>
+        {
+            if (_inspectorStagedEntry is { } entry)
+                OpenActions.Start(() => OpenInspectorMediaRateAndTagAsync(entry, navigation.RateAndTag,
+                    () => InspectorStageIsCurrent(entry)), "media.rating.edit");
+        };
         navigation.Favorite.Configure(
             () => _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry) && !_session.FavoritesUnreadable,
             () => _inspectorStagedEntry is { } entry && EffectiveArchiveFavorite(entry),
             () => _inspectorStagedEntry is { } entry ? WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle) : Task.CompletedTask,
             hold: () => !_isClosing && _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
-        view.BottomDetailsVisibilityChanged += () =>
-        {
-            PresentInspectorStageBar();
-            if (view.UsesHorizontalContentLayout && _inspectorStagedEntry is { } entry)
-                ConfigureInspectorStageBottomDetails(view, entry);
-        };
-        var picture = new Panel { ClipToBounds = true, Children = { view, view.Open } };
-        DeferredLayoutUpdate fitPicture = new(() =>
-        {
-            if (_isClosing || !InspectorMediaStageHost.IsEffectivelyVisible) return;
-            view.SetDockPlacement(_downloadsDetailsAtBottom, picture.Bounds.Width);
-            SizeInspectorMediaStagePicture();
-        });
+        view.InfoToggle.HorizontalAlignment = HorizontalAlignment.Right;
+        view.InfoToggle.VerticalAlignment = VerticalAlignment.Top;
+        view.InfoToggle.Margin = new Thickness(WorkspaceMetrics.Space12);
+        var picture = new Panel { ClipToBounds = true, Children = { view, view.Open, view.InfoToggle } };
+        DeferredLayoutUpdate fitPicture = new(SizeInspectorMediaStagePicture);
         picture.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) fitPicture.Request(); };
         Grid.SetRow(navigation, 1);
         Grid content = new()
@@ -451,7 +450,14 @@ public partial class MainWindow
                     token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && ReferenceEquals(_inspectorStagedEntry, entry)
                         && CanPresentInspectorStage(entry) ? entry : null), InspectorSplitFileName(entry));
             else video.WithdrawPreview();
-            if (view.UsesHorizontalContentLayout) ConfigureInspectorStageBottomDetails(view, entry);
+            view.SetSourceFacts(InspectorMediaLocation(entry.Key.Thread), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
+                entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
+                provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
+                historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
+            view.SetBottomActions(new(Location: Uri.TryCreate(entry.ThreadUrl, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https"
+                ? () => InspectorStageIsCurrent(entry) ? ExternalLauncher.OpenAsync(uri.AbsoluteUri) : Task.CompletedTask
+                : null), entry.Post?.PostId);
+            view.SetBottomVideoEntry(key, entry);
             PresentInspectorStageBar();
             QueueInspectorStageUpdate();
         }
@@ -460,91 +466,12 @@ public partial class MainWindow
 
     private void PresentInspectorStageBar()
     {
-        bool details = InspectorMediaStage?.UsesHorizontalContentLayout == true;
-        if (_inspectorStagedEntry is { } entry)
-        {
-            _inspectorStageBar?.Present(entry, InspectorSplitFileName(entry), details);
-        }
-        else _inspectorStageBar?.Present(null, null);
-    }
-
-    private void ConfigureInspectorStageBottomDetails(ReaderMediaSidebar view, GalleryEntry entry)
-    {
-        bool Current() => InspectorStageIsCurrent(entry);
-        view.SetSourceFacts(InspectorMediaLocation(entry.Key.Thread), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
-            entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
-            provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
-            historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
-        ConfigureInspectorBottomTags(view, entry, _inspectorMediaEntries, Current);
-        ConfigureInspectorBottomDecisions(view, entry, Current);
-        Task Invoke(InspectorPreviewAction action) => RunInspectorTileActionAsync(action, entry, view, Current);
-        view.SetBottomActions(InspectorBottomActions(entry, Current, Invoke, () =>
-        {
-            if (Current()) OpenInspectorStageGallery(entry, view);
-            return Task.CompletedTask;
-        }), entry.Post?.PostId);
+        if (_inspectorStageBar is not { } bar) return;
+        bar.Present(_inspectorStagedEntry);
+        PresentInspectorRateAndTag(bar.RateAndTag, _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry) ? entry : null);
     }
 
     private static string InspectorMediaLocation(ResourceId thread) => $"{thread.Source} /{thread.Board}/ {thread.Thread}";
-
-    private void ConfigureInspectorBottomDecisions(ReaderMediaSidebar view, GalleryEntry entry, Func<bool> current)
-    {
-        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
-        bool ratingKnown = true, labelKnown = true;
-        int? rating = null;
-        string? label = null;
-        try { rating = _session.GetMediaRating(key); }
-        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException) { ratingKnown = false; }
-        try { label = _session.GetMediaLabel(key); }
-        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException) { labelKnown = false; }
-        view.ConfigureFavorite(() => current() && !_session.FavoritesUnreadable, () => EffectiveArchiveFavorite(entry),
-            async () =>
-            {
-                await _session.WaitForPassiveMetadataAsync(CancellationToken.None);
-                if (current() && !_session.FavoritesUnreadable)
-                    await SetGalleryFavoriteAsync(entry, !EffectiveArchiveFavorite(entry));
-            }, hold: () => _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
-        view.ConfigureRating(() => current() && ratingKnown && !_ratingChanges.Contains(key),
-            () => rating, async value =>
-            {
-                await SetGalleryRatingAsync(entry, value);
-                if (current()) ConfigureInspectorBottomDecisions(view, entry, current);
-            }, readFailed: !ratingKnown);
-        view.ConfigureColorLabel(current, labelKnown, label, async value =>
-        {
-            if (!current()) return;
-            await SetMediaLabelAsync(entry, value);
-            if (current()) ConfigureInspectorBottomDecisions(view, entry, current);
-        });
-    }
-
-    private BottomMediaActions InspectorBottomActions(GalleryEntry entry, Func<bool> current,
-        Func<InspectorPreviewAction, Task> invoke, Func<Task>? gallery = null)
-    {
-        bool hasSource = Uri.TryCreate(entry.ThreadUrl, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https";
-        bool canCopy = entry.Post is { } post && InspectorPostLink(post.PostId) != null;
-        return new(
-            Location: hasSource ? () => current() ? ExternalLauncher.OpenAsync(uri!.AbsoluteUri) : Task.CompletedTask : null,
-            Post: entry.Post != null ? () => invoke(InspectorPreviewAction.Reader) : null,
-            Folder: () => invoke(InspectorPreviewAction.ShowFile),
-            CopyLink: canCopy ? () => invoke(InspectorPreviewAction.CopyLink)
-                : hasSource ? () => current() ? MenuClipboard.CopyAsync(this, uri!.AbsoluteUri) : Task.CompletedTask : null,
-            Gallery: gallery);
-    }
-
-    private void ConfigureInspectorBottomTags(ReaderMediaSidebar view, GalleryEntry entry, IReadOnlyList<GalleryEntry> contextEntries,
-        Func<bool> current)
-    {
-        MediaTagSubject? subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
-        var snapshot = _session.GetPublishedPrivateTagSnapshot().Snapshot;
-        view.SetTags(subject != null ? snapshot?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
-            subject == null ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
-                : snapshot == null ? Texts.T("tags.unavailable") : null);
-        _inspectorBottomTagServices ??= _session.SelectionTagServices(_session.AllowsLocalMediaSubjects);
-        view.SetBottomTagTarget(snapshot == null ? null : subject, _inspectorBottomTagServices,
-            () => TagPopoverDefaults(QuickTagPopoverContext.ContextOf(entry, contextEntries, null)) with
-            { ReadSourceTags = _session.ReadBooruCatalog }, current);
-    }
 
     private void RefreshInspectorMediaFavorites()
     {
@@ -552,6 +479,7 @@ public partial class MainWindow
         InspectorMediaGrid?.RefreshFavoriteBadges();
         InspectorMediaStage?.RefreshFavorite();
         RefreshInspectorSplitRateAndTag();
+        if (_inspectorStageBar is { } stageBar) PresentInspectorRateAndTag(stageBar.RateAndTag, _inspectorStagedEntry);
         if (_inspectorStageBar?.Favorite is { } favorite && _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry)
             && (favorite.IsChecked != EffectiveArchiveFavorite(entry) || (favorite.IsEnabled && _session.FavoritesUnreadable)))
             favorite.Refresh();
@@ -571,10 +499,10 @@ public partial class MainWindow
         bool Current() => InspectorStageIsCurrent(entry);
         bool OnToolbar(MediaMenuAction action) => action switch
         {
-            MediaMenuAction.Open => InspectorMediaStage?.UsesHorizontalContentLayout == true || bar.OnRow(bar.Gallery),
-            MediaMenuAction.Favorite => InspectorMediaStage?.UsesHorizontalContentLayout == true || bar.OnRow(bar.Favorite),
+            MediaMenuAction.Open => bar.OnRow(bar.Gallery),
+            MediaMenuAction.Favorite => bar.OnRow(bar.Favorite),
             MediaMenuAction.Queue => bar.OnRow(bar.Queue),
-            MediaMenuAction.ShowInThread => entry.Post == null || InspectorMediaStage?.UsesHorizontalContentLayout == true || bar.OnRow(bar.Reader),
+            MediaMenuAction.ShowInThread => entry.Post == null || bar.OnRow(bar.Reader),
             _ => false
         };
         void ShowInThread()
@@ -583,7 +511,8 @@ public partial class MainWindow
                 OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Reader, entry, origin, Current), "inspector.media-stage-action");
         }
         return BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
-            entry.Post != null ? ShowInThread : null, overflow ? OnToolbar : null);
+            entry.Post != null ? ShowInThread : null, overflow ? OnToolbar : null,
+            () => OpenInspectorMediaRateAndTagAsync(entry, bar.RateAndTag, Current));
     }
 
     private void PresentInspectorMediaPosition()
@@ -602,7 +531,6 @@ public partial class MainWindow
         _lastInspectorMediaPosition = (index, count);
         string description = Texts.T("reader.sidebar.position", index, count);
         position.Reserve(FormattableString.CurrentCulture($"{count} / {count}"));
-        position.CenterWidth = position.NaturalCenter();
         position.Present(index, count, description, marked: false, spaced: true);
         NavStepper.PresentArrow(position.Previous, index > 1, "gallery.previous", "downloads");
         NavStepper.PresentArrow(position.Next, index < count, "gallery.next", "downloads");

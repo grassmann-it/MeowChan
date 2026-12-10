@@ -200,6 +200,10 @@ internal sealed partial class BooruWorkbenchView
             SaveSourceTagsExpanded?.Invoke(_mediaSidebar.TagsOpen);
             RenderMediaSidebar(_model.Search.View);
         };
+        _mediaSidebar.TagsFlyoutChanged = () =>
+        {
+            if (!_closed) RenderMediaSidebar(_model.Search.View);
+        };
         _mediaSidebar.RetrySampleRequested = () =>
         {
             if (_closed) return;
@@ -539,7 +543,7 @@ internal sealed partial class BooruWorkbenchView
         }
         if (gallery) RefreshSidebarStage();
         // Build chips only for a visible, open source tags section.
-        if (!_mediaSidebar.Tags.IsVisible)
+        if (!_mediaSidebar.ShowsSourceTagContent)
         {
             if (_sidebarTagContent is not null || _sidebarTagMenus.Count > 0)
             {

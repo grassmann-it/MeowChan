@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
@@ -330,17 +331,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(0, livePlayer.DisposeCalls);
                 Assert.Equal(1, fixture.Grid.SelectedIndex);
 
-                if (width == 360) Assert.False(panel.UsesHorizontalContentLayout);
-                if (expectBottom && width >= 640)
-                {
-                    panel.Describe("No. 42", "clip.mp4", "1920×1080", canOpen: true);
-                    MeasureAt(width, 900);
-                    Assert.True(panel.UsesHorizontalContentLayout);
-                    Assert.True(panel.Details.IsVisible);
-                    double cardRight = panel.Card.TranslatePoint(new Point(panel.Card.Bounds.Width, 0), panel)!.Value.X;
-                    double detailsLeft = panel.Details.TranslatePoint(default, panel)!.Value.X;
-                    Assert.True(detailsLeft >= cardRight - 0.5, $"Preview left ({cardRight}) of details ({detailsLeft}) at {width}x900");
-                }
+                Assert.False(panel.UsesHorizontalContentLayout);
+                if (expectBottom)
+                    Assert.DoesNotContain(panel.GetVisualDescendants().OfType<QuickTagSurface>(), control => control.IsEffectivelyVisible);
             }
 
             // Resize bottom dock height with PanelResizeGrip keyboard Up/Down and double-click reset; shared PanelWidth stays untouched.
@@ -544,16 +537,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(0, posts.SelectedIndex);
                     Assert.True(sidebar.IsKeyboardFocusWithin, $"Focus survived umdocking at {width}x900 (large={largeReader})");
 
-                    if (width == 360) Assert.False(sidebar.UsesHorizontalContentLayout);
-                    if (expectBottom && width >= 640)
-                    {
-                        sidebar.Describe("No. 500", "clip0.mp4", "1280×720", canOpen: true);
-                        ResizeHost(width, 900);
-                        Assert.True(sidebar.UsesHorizontalContentLayout);
-                        double cardRight = sidebar.Card.TranslatePoint(new Point(sidebar.Card.Bounds.Width, 0), sidebar)!.Value.X;
-                        double detailsLeft = sidebar.Details.TranslatePoint(default, sidebar)!.Value.X;
-                        Assert.True(detailsLeft >= cardRight - 0.5);
-                    }
+                    Assert.False(sidebar.UsesHorizontalContentLayout);
+                    if (expectBottom)
+                        Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<QuickTagSurface>(), control => control.IsEffectivelyVisible);
                 }
 
                 // Focus also survives Side <-> Bottom umdocking when MediaSidebarAutoHide is enabled.
@@ -883,15 +869,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.False(presentation.IsPictureExposed);
                 Assert.Empty(view.GetLogicalDescendants().OfType<BottomDockHost>());
 
-                if (width == 360) Assert.False(sidebar.UsesHorizontalContentLayout);
-                if (expectBottom && width >= 640)
+                if (expectBottom)
                 {
-                    Assert.True(sidebar.UsesHorizontalContentLayout);
+                    Assert.False(sidebar.TagsHeader.IsEffectivelyVisible);
+                    Assert.False(sidebar.ShowsSourceTagContent);
                     Rect previewRect = BooruMediaSidebarTests.In(sidebar.PreviewFrameForTests, sidebar);
                     Rect detailsRect = BooruMediaSidebarTests.In(sidebar.DetailsColumnForTests, sidebar);
-                    Assert.True(previewRect.Width > 0 && detailsRect.Width > 0);
-                    Assert.True(detailsRect.Left >= previewRect.Right - 0.5,
-                        $"Booru preview ({previewRect}) should sit left of details ({detailsRect}) at {width}x900");
+                    Assert.True(previewRect.Bottom <= detailsRect.Top + 0.5);
                 }
             }
 
@@ -938,7 +922,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Settle(window, 640, 900);
             Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
             Assert.False(sidebar.ShowPreview);
-            Assert.False(sidebar.UsesHorizontalContentLayout);
+            Assert.False(sidebar.ShowsSourceTagContent);
             BooruGalleryHitsDock postsDock = Assert.Single(view.GetVisualDescendants().OfType<BooruGalleryHitsDock>(),
                 dock => dock.Name == "BooruGalleryHitsDock");
             int postsDetachCount = 0;

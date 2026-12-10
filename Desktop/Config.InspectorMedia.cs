@@ -22,6 +22,7 @@ public partial class Config
     internal const double InspectorStageRightMinimumWidth = InspectorStageMinimumPaneWidth + InspectorStageHorizontalChrome;
     internal const double InspectorStageBottomMinimumWidth =
         InspectorStageMinimumPaneWidth * 2 + DetailsDockRules.Grip + InspectorStageHorizontalChrome;
+    internal const double InspectorStageRightSideBySideMinimumWidth = 640;
     internal const int InspectorStageRightPercentDefault = 55, InspectorStageBottomPercentDefault = 40;
     internal const int InspectorStagePercentMinimum = 25, InspectorStagePercentMaximum = 75;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;

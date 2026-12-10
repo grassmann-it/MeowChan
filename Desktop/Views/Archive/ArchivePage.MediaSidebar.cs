@@ -197,7 +197,7 @@ public partial class ArchivePage
         if (_mediaSidebar is { } existing) return existing;
         // Publish only a fully configured sidebar: a failed reader move must
         // not leave an incomplete cached sidebar poisoning the next attempt.
-        ReaderMediaSidebar sidebar = new ReaderMediaSidebar(bottomColorLabel: true)
+        ReaderMediaSidebar sidebar = new ReaderMediaSidebar()
         {
             IsVisible = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
@@ -1135,7 +1135,7 @@ public partial class ArchivePage
         && ReferenceEquals(ArchivePosts.SelectedItem, shown.Post) && ReferenceEquals(CurrentSidebarAttachment(), shown.Attachment);
 
     private sealed record PostSidebarMetadata(ResolvedMediaAttachment? Resolved, ArchiveAssetRow? Saved, bool RatingKnown,
-        MediaTagSubject? Subject, string[]? Tags, string? TagsBlocked);
+        string[]? Tags, string? TagsBlocked);
 
     private void RefreshPostMediaSidebarDecisions()
     {
@@ -1178,7 +1178,7 @@ public partial class ArchivePage
             }
             token.ThrowIfCancellationRequested();
             return Task.FromResult(new PostSidebarMetadata(resolved, saved, saved != null && !saved.RatingUnavailable && ratingsReadable,
-                subject, subject != null ? tags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
+                subject != null ? tags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
                 blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null)));
         }
 
@@ -1195,7 +1195,7 @@ public partial class ArchivePage
             }
             else sidebar.ConfigureRating(null, null, null, readFailed: result == null);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
-            ConfigureArchiveBottomMedia(sidebar, thread, post.Id, saved?.Asset, result?.Subject, Current);
+            ConfigureArchiveBottomMedia(sidebar, thread, post.Id, saved?.Asset, Current);
             sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
                 saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
                 MediaProvenanceText.Summary(result?.Resolved?.Binding, saved?.Asset), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256,
@@ -1216,31 +1216,9 @@ public partial class ArchivePage
             });
     }
 
-    internal Func<FavoriteAssetKey, string?>? ReadSidebarColorLabel { get; set; }
-    internal Func<FavoriteAssetKey, string?, Task>? WriteSidebarColorLabelAsync { get; set; }
-
     private void ConfigureArchiveBottomMedia(ReaderMediaSidebar sidebar, ArchivedThreadView thread, string? postId,
-        MediaAssetReference? asset, MediaTagSubject? subject, Func<bool> current)
+        MediaAssetReference? asset, Func<bool> current)
     {
-        if (asset != null && ReadSidebarColorLabel is { } read && WriteSidebarColorLabelAsync is { } write)
-        {
-            FavoriteAssetKey key = FavoriteAssetKey.From(thread.Summary.Id, asset);
-            DescribeLabel();
-            void DescribeLabel()
-            {
-                string? color = null;
-                bool known = true;
-                try { color = read(key); }
-                catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { known = false; }
-                sidebar.ConfigureColorLabel(current, known, color, async value =>
-                {
-                    if (!current()) return;
-                    await write(key, value);
-                    if (current()) DescribeLabel();
-                });
-            }
-        }
-        else sidebar.ConfigureColorLabel(null, false, null, null);
         string url = thread.Summary.Url;
         bool hasSource = Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https";
         string? link = postId == null ? null : PostMenuText.Link(thread.Summary.Id, url, postId);
@@ -1258,15 +1236,6 @@ public partial class ArchivePage
                 return Task.CompletedTask;
             } : null,
             CopyLink: hasSource ? () => current() ? MenuClipboard.CopyAsync(sidebar, link ?? url) : Task.CompletedTask : null), postId);
-        sidebar.SetBottomTagTarget(subject, MediaTagServices, () =>
-        {
-            var context = new TagContext
-            {
-                Thread = thread.Summary.Id, TitleTexts = [thread.DisplayTitle],
-                FileName = asset?.OriginalFileName, Sha256 = asset?.Sha256
-            };
-            return TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
-        }, current);
     }
 
     private void RefreshMediaSidebar()
