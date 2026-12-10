@@ -400,10 +400,10 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     private void OnTileKey(object? sender, KeyEventArgs e)
     {
         if (!e.Handled && !UseKeyedItems && RouteMediaShortcut is { } route
-            && ItemActivation.ContainerAt(e.Source, this) is ListBoxItem { DataContext: GalleryEntry entry } origin)
+            && ItemActivation.ContainerAt(e.Source, this) is ListBoxItem { DataContext: GalleryEntry shortcutEntry } shortcutOrigin)
         {
-            bool Current() => TileIsCurrent(entry, origin) && PreviewAllowed?.Invoke(entry) != false;
-            if (Current() && route(e, entry, origin, Current)) return;
+            bool Current() => TileIsCurrent(shortcutEntry, shortcutOrigin) && PreviewAllowed?.Invoke(shortcutEntry) != false;
+            if (Current() && route(e, shortcutEntry, shortcutOrigin, Current)) return;
         }
 
         if ((e.Key == Key.P || UseKeyedItems && e.Key == Key.Space) && e.KeyModifiers == KeyModifiers.None &&
