@@ -98,6 +98,7 @@ public partial class MainWindow : Window
         _playbackGate = new PlaybackArbitrationGate { VideoDecoding = _session.VideoDecoding };
         try
         {
+            InitializeLocalMediaPreviewPrivacy();
             InitializeStartupWindowSize();
             AttachStartupTiming();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.texts-init")) Texts.Initialize(Path.Combine(_session.ProfileDirectory, "LanguagePacks"));
@@ -191,6 +192,7 @@ public partial class MainWindow : Window
         {
             try
             {
+                DisposeLocalMediaPreviewPrivacy();
                 DetachStartupTiming();
                 ReleaseWindowMaterial();
                 Texts.Changed -= OnLanguageChanged;
@@ -1411,6 +1413,7 @@ public partial class MainWindow : Window
             string readerColorSchemeBefore = _config.ReaderColorScheme;
             double readerFontDipBefore = _config.EffectiveReaderFontDip;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
+            LocalMediaPreviewPrivacy.Apply(_config);
             WorkspaceToasts.Configure(_config);
             _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
