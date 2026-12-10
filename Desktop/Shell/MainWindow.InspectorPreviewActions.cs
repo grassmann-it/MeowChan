@@ -71,6 +71,7 @@ public partial class MainWindow
         _inspectorSplitActionEntry = entry;
         _inspectorSplitActions.IsVisible = entry != null && !InspectorSplitMedia.UsesHorizontalContentLayout;
         InspectorSplitMedia.Open.IsVisible = entry == null;
+        UpdateInspectorSplitPostActions();
         if (entry?.Post is not { } currentPost) return;
         string? blocked = TagQueueActions.BlockedReason(entry);
         _inspectorSplitQueue.IsEnabled = blocked == null;
@@ -81,6 +82,10 @@ public partial class MainWindow
         if (!canCopy) _inspectorSplitMore.ContextMenu?.Close();
         InspectorPreviewActions.PresentSecondary(_inspectorSplitMore, InspectorPreviewActions.SingleSecondary(canCopy, hasFile: true));
     }
+
+    private void UpdateInspectorSplitPostActions() =>
+        InspectorRecentList.SplitActionsPostId = _inspectorSplitActions.IsEffectivelyVisible
+            && _inspectorSplitActionEntry is { } entry && InspectorSplitActionIsCurrent(entry) ? entry.Post?.PostId : null;
 
     private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => ReferenceEquals(entry, _inspectorSplitActionEntry)
         && ReferenceEquals(entry, InspectorSplitCurrent) && _inspectorSplitPostId == entry.Post?.PostId && AllowsInspectorSplitMedia(entry);

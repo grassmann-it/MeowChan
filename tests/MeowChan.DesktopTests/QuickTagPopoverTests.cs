@@ -123,7 +123,7 @@ public sealed class QuickTagPopoverTests : IDisposable
         Assert.Equal(440, QuickTagPopover.Width); // wider than the 360 of the first design: Tom, 16.11.2026 ("quite narrow")
         Assert.Equal(QuickTagPopover.Width, popover.Frame.Width);
         Assert.Equal(new Avalonia.Thickness(12), popover.Frame.Padding);
-        Assert.Equal(QuickTagPopover.MaximumHeight, popover.Frame.MaxHeight);
+        Assert.Equal(QuickTagPopover.FallbackMaximumHeight, popover.Frame.MaxHeight);
         Assert.Equal(KeyboardNavigationMode.Cycle, KeyboardNavigation.GetTabNavigation(popover.Frame));
         Assert.Same(popover.Surface, popover.Frame.Child);
         Assert.Same(popover.Frame, popover.Flyout.Content);
@@ -290,7 +290,7 @@ public sealed class QuickTagPopoverTests : IDisposable
         for (int i = 0; i < 60; i++) fixture.Store.SetMedia(fixture.Store.Define($"assigned_{i:00}").Tag, target, true);
 
         Button anchor = new() { Content = "Edit tags", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        Window window = new() { Width = 380, Height = 750, Content = anchor };
+        Window window = new() { Width = 380, Height = 400, Content = anchor };
         window.Show();
         try
         {
@@ -301,7 +301,8 @@ public sealed class QuickTagPopoverTests : IDisposable
             {
                 ContextGestures.Settle(window);
                 QuickTagSurface surface = popover.Surface!;
-                ScrollViewer scroll = Assert.IsType<ScrollViewer>(surface.Content);
+                Grid layout = Assert.IsType<Grid>(surface.Content);
+                ScrollViewer scroll = Assert.Single(layout.Children.OfType<ScrollViewer>());
                 ScrollBar bar = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(),
                     part => part.Name == "PART_VerticalScrollBar" && ReferenceEquals(part.TemplatedParent, scroll));
                 ScrollContentPresenter viewport = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollContentPresenter>(),
@@ -314,6 +315,13 @@ public sealed class QuickTagPopoverTests : IDisposable
                 Assert.True(RightOf(surface.Input) <= barLeft - 2);
                 Assert.True(RightOf(editor) <= barLeft - 2);
                 Assert.True(RightOf((Control)scroll.Content!) <= barLeft - 2);
+                Assert.True(surface.Footer.Bounds.Top >= scroll.Bounds.Bottom);
+                Assert.InRange(surface.Footer.Bounds.Bottom, surface.Footer.Bounds.Top + 1, surface.Bounds.Height);
+                Rect footer = surface.Footer.Bounds;
+                scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
+                ContextGestures.Settle(window);
+                Assert.True(scroll.Offset.Y > 0);
+                Assert.Equal(footer, surface.Footer.Bounds);
 
                 double RightOf(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), scroll)!.Value.X;
             }

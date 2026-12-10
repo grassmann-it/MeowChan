@@ -393,7 +393,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private Window? _chordWindow;
     private KeyModifiers _previewChord;
     private readonly WrapPanel _strip = new() { ItemSpacing = StripItemSpacing, LineSpacing = 0, VerticalAlignment = VerticalAlignment.Top };
-    // One viewport for the entire surface in both hosts. Assigned tags and suggestions never scroll independently.
+    // Assigned tags and suggestions share one viewport.
     private readonly ScrollViewer _flow = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Focusable = false };
     private Border? _sidebarFooter;
     private readonly Border _stripHost = new();
@@ -423,6 +423,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private char?[] _candidateLetters = Array.Empty<char?>();
     private DispatcherTimer? _fitTimer;
     private bool _fillSuggestions;
+    private bool _compactSuggestionStrip;
     private bool _stripMeasured;
     // True while Refresh rebuilds the blocks: the strip is fitted by Refresh itself, against the layout it just took.
     private bool _refreshing;
@@ -771,11 +772,26 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return base.MeasureOverride(availableSize);
     }
 
-    internal void UseInsetScrollBar()
+    internal void UsePopoverLayout()
     {
         // Semi's default scroll presenter spans the scrollbar column. Keep the popover body beside it.
         _flow.Classes.Add("InsetContent");
-        ((Control)_flow.Content!).Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0);
+        _flow.ClipToBounds = true;
+        var body = (Grid)_flow.Content!;
+        body.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0);
+        body.Children.Remove(Footer);
+        body.RowDefinitions.RemoveAt(body.RowDefinitions.Count - 1);
+        _compactSuggestionStrip = true;
+        _strip.ClearValue(MinHeightProperty);
+        _more.Margin = default;
+        Content = null;
+        Grid.SetRow(Footer, 1);
+        Content = new Grid
+        {
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            RowSpacing = WorkspaceMetrics.Space8,
+            Children = { _flow, Footer }
+        };
     }
 
     internal void UseWrappingActions(Button? additional = null)
@@ -1175,7 +1191,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             count++;
         }
         TrimItems(count);
-        _strip.MinHeight = count > 0 ? MinimumSuggestionRows * SuggestionRowHeight : 0;
+        _strip.MinHeight = !_compactSuggestionStrip && count > 0 ? MinimumSuggestionRows * SuggestionRowHeight : 0;
         _shown = count == _candidates.Count ? _candidates : _candidates.Take(count).ToArray();
         Letters = count == _candidateLetters.Length ? _candidateLetters : _candidateLetters.Take(count).ToArray();
         for (int index = 0; index < count; index++)

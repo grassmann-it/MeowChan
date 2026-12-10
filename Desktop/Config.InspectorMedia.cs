@@ -123,6 +123,8 @@ public partial class Config
         set => _inspectorSplitPostsPercent = Math.Clamp(value, InspectorSplitPostsPercentMinimum, InspectorSplitPostsPercentMaximum);
     }
 
+    public bool InspectorSplitFacts { get; set; }
+
     public int InspectorExcerptLines
     {
         get => _inspectorExcerptLines;

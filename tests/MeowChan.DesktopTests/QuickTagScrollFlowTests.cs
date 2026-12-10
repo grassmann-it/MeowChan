@@ -77,12 +77,13 @@ public sealed class QuickTagScrollFlowTests
             GallerySidePanel? panel = host == "panel" ? new GallerySidePanel(new PanelCloseButton("Close"))
                 { TagContent = surface, Segment = GallerySidePanelSegment.Tags } : null;
             Root root = new() { Child = popover?.Frame ?? (Control?)panel ?? surface };
-            ScrollViewer scroll = Assert.IsType<ScrollViewer>(surface.Content);
+            ScrollViewer scroll = popover == null ? Assert.IsType<ScrollViewer>(surface.Content)
+                : Assert.Single(Assert.IsType<Grid>(surface.Content).Children.OfType<ScrollViewer>());
             // The popover delegates its bounded viewport to the reusable surface, as does the gallery panel: never two active owners.
             scroll.Theme = (ControlTheme)app.FindResource(typeof(ScrollViewer))!;
             try
             {
-                double height = host == "panel" ? 360 : QuickTagPopover.MaximumHeight;
+                double height = host == "panel" ? 360 : QuickTagPopover.FallbackMaximumHeight;
                 void Layout()
                 {
                     for (int pass = 0; pass < 6; pass++)
@@ -155,7 +156,7 @@ public sealed class QuickTagScrollFlowTests
                 surface.Refresh();
                 Layout();
                 Assert.Equal(61, surface.AssignedButtons.Count);
-                Assert.Same(scroll, surface.Content);
+                Assert.Same(content, scroll.Content);
                 Assert.Equal(17, surface.SuggestionButtons.Count);
                 Assert.True(((Control)surface.SuggestionButtons[0].Parent!).Parent is WrapPanel);
             }

@@ -106,6 +106,7 @@ internal sealed partial class ReaderMediaSidebar
     private readonly Grid _dockedHead = new();
     internal ToggleButton SettingsButton { get; } = new() { Name = "ReaderMediaSidebarSettings" };
     internal Action<Action<Config>>? SaveSidebarSetting { get; set; }
+    internal Action<bool>? SaveFactsSetting { get; set; }
     internal QuickSettingsHost? SidebarVideoSettings { get; set; }
     private Func<MediaSidebarPlacement>? _readPlacement;
     private Action<MediaSidebarPlacement>? _writePlacement;
@@ -202,7 +203,8 @@ internal sealed partial class ReaderMediaSidebar
             MediaSidebarInfo = _infoPreferences.MediaSidebarInfo == "Off" ? "Auto" : _infoPreferences.MediaSidebarInfo,
             MediaSidebarFacts = facts
         });
-        SaveSidebarSetting?.Invoke(config => config.SetSidebarFacts(facts));
+        if (SaveFactsSetting is { } saveFacts) saveFacts(facts);
+        else SaveSidebarSetting?.Invoke(config => config.SetSidebarFacts(facts));
         _live.Text = ReaderMediaSidebarRules.HeaderText(_postLine, CommandCatalog.Label("media.sidebar.info"),
             Texts.T(facts ? "workview.column.on" : "settings.reader.mediaSidebarInfo.off"));
     }

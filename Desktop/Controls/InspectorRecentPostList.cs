@@ -77,6 +77,21 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal Func<GalleryEntry?>? SplitMediaCurrent { get; set; }
     internal Func<Size>? SplitMediaViewport { get; set; }
 
+    private string? _splitActionsPostId;
+    internal string? SplitActionsPostId
+    {
+        get => _splitActionsPostId;
+        set
+        {
+            string? previous = _splitActionsPostId;
+            if (previous == value) return;
+            _splitActionsPostId = value;
+            foreach (Row row in _realized)
+                if (row.DataContext is InspectorRecentPost post && (post.Id == previous || post.Id == value))
+                    row.RefreshActions();
+        }
+    }
+
     internal bool SplitMode
     {
         get => _splitMode;
@@ -1290,7 +1305,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             return entry != null && _owner.PreviewAllowed?.Invoke(entry) != false ? entry : null;
         }
 
-        private void RefreshActions()
+        internal void RefreshActions()
         {
             if (DataContext is not InspectorRecentPost post || !_owner.IsPostExpanded(post.Id)) return;
             if (_actionsLanguage != Texts.Language)
@@ -1300,8 +1315,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 InspectorPreviewActions.Localize(_gallery, InspectorPreviewAction.Gallery);
             }
             // The split pane carries these same actions under the reply's preview.
-            _actions.IsVisible = !_owner.SplitMode || _owner.IsOpeningPost(post.Id)
-                || _owner._thumbnails?.GetValueOrDefault(post.Id) is not { Count: > 0 };
+            _actions.IsVisible = !_owner.SplitMode || _owner.SplitActionsPostId != post.Id;
             if (!_actions.IsVisible)
             {
                 _moreMenu.Close();

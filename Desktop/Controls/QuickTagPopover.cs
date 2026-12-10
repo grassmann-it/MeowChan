@@ -165,8 +165,8 @@ internal sealed class QuickTagPopover
     /// </summary>
     internal static double WidthFor(double hostWidth) =>
         double.IsNaN(hostWidth) || double.IsInfinity(hostWidth) || hostWidth <= 0 ? Width : Math.Min(Width, Math.Max(MinimumWidth, hostWidth - 2 * HostMargin));
-    /// <summary>Technical bound of the height; the body of the surface scrolls beyond it. A layout measure, not a user limit.</summary>
-    internal const double MaximumHeight = 520;
+    /// <summary>Height bound when the host size is unavailable.</summary>
+    internal const double FallbackMaximumHeight = 520;
     private static readonly TimeSpan GuardInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly Flyout _flyout = CreateFlyout(IsCompositionKey);
@@ -174,7 +174,7 @@ internal sealed class QuickTagPopover
     private readonly Control _anchor;
     private readonly QuickTagPopoverOptions _options;
     private readonly TaskCompletionSource<QuickTagPopoverCloseReason> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Border _frame = new() { Padding = new Thickness(12), Width = Width, MaxHeight = MaximumHeight };
+    private readonly Border _frame = new() { Padding = new Thickness(12), Width = Width, MaxHeight = FallbackMaximumHeight };
     private readonly Action? _unsubscribe;
     private readonly QuickTagSession? _session;
     private readonly GalleryDecisionRow? _decisionRow;
@@ -195,6 +195,7 @@ internal sealed class QuickTagPopover
     private NavigationMethod _openMethod;
     private NavigationMethod _returnMethod;
     private TopLevel? _keyGuardRoot;
+    private TopLevel? _sizeHost;
     private bool _shown;
     private bool _closed;
 
@@ -289,9 +290,9 @@ internal sealed class QuickTagPopover
             };
             surface = createdSurface;
             if (createdSurface.AwaitingFirstTarget) createdSurface.Refresh();
-            surface.UseInsetScrollBar();
             Button? performers = options.PerformersAvailable ? new Button { Name = options.Name + "Performers" } : null;
             surface.UseWrappingActions(performers);
+            surface.UsePopoverLayout();
             if (TopLevel.GetTopLevel(anchor) is MainWindow window) surface.FilterMediaByTag = window.FilterFromOwnedTag;
             creationProbe?.Invoke();
             if (options.Suggestions is { } source)
@@ -599,10 +600,17 @@ internal sealed class QuickTagPopover
 
     private void OnFlyoutOpening(object? sender, EventArgs e)
     {
-        Size size = TopLevel.GetTopLevel(_anchor)?.ClientSize ?? default;
+        _sizeHost = TopLevel.GetTopLevel(_anchor);
+        if (_sizeHost != null) _sizeHost.SizeChanged += OnHostSizeChanged;
+        FitFrame(_sizeHost?.ClientSize ?? default);
+    }
+
+    private void OnHostSizeChanged(object? sender, SizeChangedEventArgs e) => FitFrame(e.NewSize);
+
+    private void FitFrame(Size size)
+    {
         _frame.Width = WidthFor(size.Width);
-        if (_options.ReadTargetAsync != null)
-            _frame.Height = size.Height > 0 ? Math.Min(MaximumHeight, size.Height) : MaximumHeight;
+        _frame.MaxHeight = size.Height > 2 * HostMargin ? size.Height - 2 * HostMargin : FallbackMaximumHeight;
     }
 
     private void OnSessionUpdated() => CheckCurrent();
@@ -644,6 +652,9 @@ internal sealed class QuickTagPopover
         _guard = null;
         _flyout.Opened -= OnOpened;
         _flyout.Closed -= OnFlyoutClosed;
+        _flyout.Opening -= OnFlyoutOpening;
+        if (_sizeHost != null) _sizeHost.SizeChanged -= OnHostSizeChanged;
+        _sizeHost = null;
         _anchor.DetachedFromVisualTree -= OnAnchorDetached;
         _frame.RemoveHandler(InputElement.KeyDownEvent, OnFrameKey);
         _frame.RemoveHandler(InputElement.KeyDownEvent, OnFrameKeyUnhandled);

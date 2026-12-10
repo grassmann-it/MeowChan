@@ -717,6 +717,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(row.IsFocused && Details(row).IsEffectivelyVisible);
         Assert.False(Media(row).IsVisible);
         Assert.False(Part<ActionLabelRow>(row, "RecentPostActions").IsVisible);
+        Assert.True(Part<ActionLabelRow>(Row(recent, "43"), "RecentPostActions").IsVisible);
         Grid split = downloads.Find<Grid>("InspectorSplitPane");
         ActionLabelRow splitActions = Assert.Single(split.Children.OfType<ActionLabelRow>());
         Assert.True(splitActions.IsEffectivelyVisible);
@@ -725,6 +726,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             splitActions.Children.OfType<Button>().Take(3).Select(button => AutomationProperties.GetName(button)));
         AssertActionLabelStages(splitActions);
         downloads.Layout();
+        Assert.False(media.Details.IsEffectivelyVisible);
+        Assert.False(media.InfoToggle.IsChecked);
+        media.InfoToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        downloads.Layout();
+        Assert.True(media.Details.IsEffectivelyVisible);
+        Assert.True(media.InfoToggle.IsChecked);
+        media.InfoToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        downloads.Layout();
+        Assert.False(media.Details.IsEffectivelyVisible);
 
         GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);

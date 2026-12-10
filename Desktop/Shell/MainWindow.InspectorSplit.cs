@@ -87,7 +87,12 @@ public partial class MainWindow
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
-            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
+            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit,
+            SaveFactsSetting = visible =>
+            {
+                _config.InspectorSplitFacts = visible;
+                OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.InspectorSplitFacts = visible), "inspector.split-facts");
+            }
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
@@ -238,6 +243,7 @@ public partial class MainWindow
         InspectorRecentList.SplitMode = split;
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         if (split && !InspectorRecentList.DecodePaused && CanShowInspectorPreviews()) SetInspectorSplitPaused(false);
+        UpdateInspectorSplitPostActions();
         if (!split && focusedMedia) InspectorRecentList.FocusPosts();
     }
 
@@ -277,6 +283,7 @@ public partial class MainWindow
         bool cleared = entries.Count == 0 && !changedPost;
         _inspectorSplitPostId = post?.Id;
         _inspectorSplitEntries = entries;
+        UpdateInspectorSplitPostActions();
         if (!_inspectorSplitPaused && (changedPost || entries.Count == 0))
         {
             InspectorSplitMedia.FrameArea.ContextMenu?.Close();
@@ -320,7 +327,11 @@ public partial class MainWindow
             Enabled = true, InPost = false, AutoplayMuted = false, SidebarAutoplay = false, MaxPlayers = 1
         }),
             "downloads.inspector.split.video.configure");
-        InspectorSplitMedia.ConfigureInfo(ReaderMediaPreferences.From(_config));
+        InspectorSplitMedia.ConfigureInfo(ReaderMediaPreferences.From(_config) with
+        {
+            MediaSidebarInfo = "Auto",
+            MediaSidebarFacts = _config.InspectorSplitFacts
+        });
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
         if (_inspectorSplitFit != fit)
         {

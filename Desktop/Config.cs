@@ -3023,6 +3023,7 @@ namespace MeowChan
                 LastWatcherInspectorTab = LastWatcherInspectorTab,
                 InspectorSplitMode = InspectorSplitMode,
                 InspectorSplitPostsPercent = InspectorSplitPostsPercent,
+                InspectorSplitFacts = InspectorSplitFacts,
                 InspectorExcerptLines = InspectorExcerptLines,
                 InspectorMediaHeightPercent = InspectorMediaHeightPercent,
                 InspectorMediaStrip = InspectorMediaStrip,
@@ -3633,6 +3634,7 @@ namespace MeowChan
             LastWatcherInspectorTab = source.LastWatcherInspectorTab;
             InspectorSplitMode = source.InspectorSplitMode;
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;
+            InspectorSplitFacts = source.InspectorSplitFacts;
             InspectorExcerptLines = source.InspectorExcerptLines;
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent;
             InspectorMediaStrip = source.InspectorMediaStrip;
