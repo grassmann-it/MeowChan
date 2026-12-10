@@ -31,6 +31,9 @@ internal sealed class ContextMenuHost : IDisposable
     private readonly Button? _toggleAnchor;
     private readonly bool _allowNativeContextKey;
     private readonly bool _allowItemControls;
+    private readonly Func<object?, bool>? _openOnPress;
+    private readonly PressOpenedContextGate? _pressContext;
+    private MouseButton _contextButton;
     private Control? _openOn;
     private readonly Action? _fallbackFocus;
     private ContextMenu? _menu;
@@ -56,8 +59,9 @@ internal sealed class ContextMenuHost : IDisposable
     }
 
     internal static ContextMenuHost ForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
-        Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool allowItemControls = false) =>
-        new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, false, false, null, PlacementMode.BottomEdgeAlignedLeft, allowItemControls);
+        Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool allowItemControls = false,
+        Func<object?, bool>? openOnPress = null) =>
+        new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, false, false, null, PlacementMode.BottomEdgeAlignedLeft, allowItemControls, openOnPress);
 
     internal static void InstallForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
         Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null)
@@ -74,25 +78,33 @@ internal sealed class ContextMenuHost : IDisposable
     }
 
     private ContextMenuHost(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus, Func<Control>? resolveOrigin,
-        Func<object?, bool>? acceptSource, bool toggle, bool allowNativeContextKey, Button? toggleAnchor, PlacementMode placement, bool allowItemControls)
+        Func<object?, bool>? acceptSource, bool toggle, bool allowNativeContextKey, Button? toggleAnchor, PlacementMode placement,
+        bool allowItemControls, Func<object?, bool>? openOnPress = null)
     {
         _toggle = toggle;
         _placement = placement;
         _toggleAnchor = toggleAnchor;
         _allowNativeContextKey = allowNativeContextKey;
         _allowItemControls = allowItemControls;
+        _openOnPress = openOnPress;
+        _pressContext = openOnPress == null ? null : new();
         _resolveOrigin = resolveOrigin;
         _acceptSource = acceptSource;
         _origin = origin ?? throw new ArgumentNullException(nameof(origin));
         _compose = compose ?? throw new ArgumentNullException(nameof(compose));
         _fallbackFocus = fallbackFocus;
         // A list or table takes the key in the tunnel phase: its focused item or row consumes Enter, Space, Home, End and the arrows before a bubble
-        // handler of the list sees them, so a rebinding of "Open context menu" to one of them would never arrive. Other origins keep the bubble phase,
-        // where a child that handles the key itself (a nested chip with a menu of its own) still wins.
+        // handler of the list sees them. A surface that owns context presses also takes the key before its children.
+        // Other origins let a child with its own menu keep the key in the bubble phase.
         origin.AddHandler(InputElement.KeyDownEvent, OnKeyDown,
-            origin is ListBox or DataGrid || allowNativeContextKey ? RoutingStrategies.Tunnel : RoutingStrategies.Bubble);
+            origin is ListBox or DataGrid || allowNativeContextKey || openOnPress != null ? RoutingStrategies.Tunnel : RoutingStrategies.Bubble);
         origin.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
         origin.AddHandler(Control.ContextRequestedEvent, OnContextRequested, RoutingStrategies.Bubble);
+        if (openOnPress != null)
+        {
+            origin.AddHandler(InputElement.PointerReleasedEvent, OnPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+            origin.AddHandler(Control.ContextRequestedEvent, OnPressContextRequested, RoutingStrategies.Tunnel);
+        }
         // A card/row can be rebuilt while its popup is open (Booru paging, archive refresh, virtualized lists).
         // Close before the detached control can leave a menu whose buttons still point at the old row.
         origin.DetachedFromVisualTree += OnOriginDetached;
@@ -125,6 +137,7 @@ internal sealed class ContextMenuHost : IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        _pressContext?.Reset();
         if (_disposed || e.Handled || ShortcutService.IsCapturing || _acceptSource?.Invoke(e.Source) == false) return;
         if (!(_allowNativeContextKey ? IsMenuGesture(e) : ContextClick.IsKey(e))) return;
         // In the tunnel phase an interactive part of a row (a nested button or text field) keeps the key.
@@ -138,9 +151,34 @@ internal sealed class ContextMenuHost : IDisposable
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        _pressContext?.BeginPress();
         if (_disposed || _acceptSource?.Invoke(e.Source) == false || !_allowItemControls && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)
             || MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
+        if (_pressContext is { } gate && ContextClick.IsPress(e, _origin) && _openOnPress?.Invoke(e.Source) == true)
+        {
+            e.Handled = true;
+            _contextButton = ContextClick.Button(e, _origin);
+            gate.MenuOpenedByPress(_contextButton);
+            Show(atPointer: true);
+            return;
+        }
         ContextClick.RequestOnMacControlPress(e, _origin);
+    }
+
+    private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_pressContext is not { IsPending: true } gate || e.InitialPressMouseButton != _contextButton) return;
+        gate.Released(e.InitialPressMouseButton);
+        // A macOS Control-click must not release into a picture's primary action.
+        if (_contextButton == MouseButton.Left) e.Handled = true;
+    }
+
+    private void OnPressContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (e.TryGetPosition(_origin, out _) && _pressContext?.TryConsume() == true)
+            e.Handled = true;
+        else if (_openOnPress?.Invoke(e.Source) == true)
+            OnContextRequested(sender, e);
     }
 
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
@@ -247,7 +285,9 @@ internal sealed class ContextMenuHost : IDisposable
         _disposed = true;
         _origin.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
         _origin.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
+        _origin.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
         _origin.RemoveHandler(Control.ContextRequestedEvent, OnContextRequested);
+        _origin.RemoveHandler(Control.ContextRequestedEvent, OnPressContextRequested);
         _origin.DetachedFromVisualTree -= OnOriginDetached;
     }
 }

@@ -45,6 +45,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     private IPointer? _pressedPointer;
     private GalleryEntry? _pressedTileEntry;
     private GalleryEntry? _deselectOnTapEntry;
+    private readonly MiddleClickTracker _middleClick = new();
+    private GalleryEntryKey? _previewEntryKey;
+    private bool _preservePreviewSelection;
     private bool _singleRow;
     private double _stripCellSize;
     private double _stripMaximumCellSize = Config.InspectorTileSizeDefault + WorkspaceMetrics.Space4;
@@ -53,7 +56,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal Func<GalleryEntry, ListBoxItem, Task>? OpenRequested { get; set; }
-    internal event Action<InspectorPreviewAction, GalleryEntry, ListBoxItem>? ActionRequested;
+    internal event Action<InspectorPreviewAction, GalleryEntry, Control>? ActionRequested;
+    internal event Action? PreviewSelectionChanged;
     internal Func<string, bool>? CanCopyPostLink { get; set; }
     internal Func<GalleryEntry, bool>? InspectPostRequested { get; set; }
     internal Action<Panel, GalleryEntry>? VideoHovered { get; set; }
@@ -82,19 +86,21 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _menuTarget = new ContextMenuTarget(this, preferRequestSource: true);
         _tileMenu = ContextMenuHost.ForMedia(this, BuildTileMenu, resolveOrigin: () => (Control?)_menuTarget.Find<ListBoxItem>() ?? this,
             acceptSource: source => !ItemActivation.IsOwnedByInteractivePart(source, this),
-            allowItemControls: true);
+            allowItemControls: true, openOnPress: source => !UseKeyedItems && ItemActivation.ContainerAt(source, this) is ListBoxItem);
         ContainerClearing += (_, e) =>
         {
             if (_tileMenu.OpenMenu is { } menu && ReferenceEquals(e.Container.ContextMenu, menu)) _tileMenu.Close();
         };
         AddHandler(KeyDownEvent, OnTileKey, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnTilePointerPressed, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, OnTilePointerReleased, RoutingStrategies.Tunnel);
         AddHandler(TappedEvent, OnTileTapped, RoutingStrategies.Bubble);
         AddHandler(DoubleTappedEvent, OnTileDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
         SelectionChanged += (_, _) =>
         {
             if (SelectedIndex >= 0) _cursorIndex = SelectedIndex;
             _largePreview.Clear();
+            if (!_preservePreviewSelection) UpdatePreviewSelection();
         };
         LostFocus += (_, _) =>
         {
@@ -211,7 +217,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         if ((uint)index >= (uint)_entries.Count) return false;
         bool changed = SelectedIndex != index;
-        SelectedIndex = index;
+        SelectPreviewIndex(index);
         if (_singleRow) ScrollIntoView(index);
         else _panel.RequestCellInView(index);
         return changed;
@@ -222,9 +228,38 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     internal void RestoreScrollAnchor((int Index, double Offset) anchor) =>
         _panel.RestoreAnchor(anchor.Index, anchor.Offset);
 
-    internal void RevealSelectedCell()
+    // A context press selects its tile for the menu without changing the open preview.
+    internal int PreviewIndex
     {
-        if (SelectedIndex >= 0 && !_singleRow) _panel.RequestCellInView(SelectedIndex);
+        get
+        {
+            if (_previewEntryKey == null) return -1;
+            if (SelectedItem is GalleryEntry selected && selected.EntryKey == _previewEntryKey) return SelectedIndex;
+            for (int i = 0; i < _entries.Count; i++)
+                if (_entries[i] is GalleryEntry entry && entry.EntryKey == _previewEntryKey) return i;
+            return -1;
+        }
+    }
+
+    internal GalleryEntry? PreviewSelection => RowAt(PreviewIndex) as GalleryEntry;
+
+    internal void SelectPreviewIndex(int index)
+    {
+        SelectedIndex = index;
+        UpdatePreviewSelection();
+    }
+
+    private void UpdatePreviewSelection()
+    {
+        GalleryEntryKey? key = (SelectedItem as GalleryEntry)?.EntryKey;
+        if (key == _previewEntryKey) return;
+        _previewEntryKey = key;
+        PreviewSelectionChanged?.Invoke();
+    }
+
+    internal void RevealPreviewCell()
+    {
+        if (!_singleRow && PreviewIndex is >= 0 and int index) _panel.RequestCellInView(index);
     }
 
     internal bool FocusCursorContainer(NavigationMethod method = NavigationMethod.Directional)
@@ -252,11 +287,18 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         {
             // Preserve the keyboard cursor when a changed capture actually replaces the preview sequence.
             GalleryEntryKey? selected = (SelectedItem as GalleryEntry)?.EntryKey;
-            ClearEntries();
-            _entries.AddRange(entries.Take(count));
-            if (selected != null)
-                for (int i = 0; i < count; i++)
-                    if (Equals(EntryKey(_entries[i]), selected)) { SelectedIndex = i; break; }
+            _preservePreviewSelection = true;
+            try
+            {
+                ClearEntries();
+                _entries.AddRange(entries.Take(count));
+                if (selected != null)
+                    for (int i = 0; i < count; i++)
+                        if (Equals(EntryKey(_entries[i]), selected)) { SelectedIndex = i; break; }
+                if (PreviewIndex < 0) _previewEntryKey = null;
+            }
+            finally { _preservePreviewSelection = false; }
+            PreviewSelectionChanged?.Invoke();
         }
         else if (prefix < count)
             _entries.AddRange(entries.Skip(prefix).Take(count - prefix));
@@ -272,7 +314,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _pressedPointer = null;
         _pressedTileEntry = null;
         _deselectOnTapEntry = null;
+        _middleClick.Cancel();
         _entries.Clear();
+        if (!_preservePreviewSelection) UpdatePreviewSelection();
     }
 
     internal void SetDecodePaused(bool paused)
@@ -316,7 +360,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     private void FocusItem(int index)
     {
         if ((uint)index >= (uint)_entries.Count) return;
-        SelectedIndex = index;
+        SelectPreviewIndex(index);
         if (_singleRow) ScrollIntoView(index);
         else _panel.RequestCellInView(index);
         if (ContainerFromIndex(index) is { } known)
@@ -417,12 +461,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                     _cursorIndex = itemIndex;
                     if (e.Key == Key.Space)
                     {
-                        if (ReferenceEquals(SelectedItem, entry)) SelectedIndex = -1;
-                        else SelectedItem = entry;
+                        SelectPreviewIndex(ReferenceEquals(PreviewSelection, entry) ? -1 : itemIndex);
                     }
                     else
                     {
-                        if (!ReferenceEquals(SelectedItem, entry)) SelectedItem = entry;
+                        SelectPreviewIndex(itemIndex);
                         OpenTile(entry, origin);
                     }
                     break;
@@ -452,6 +495,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _pressedPointer = null;
         _pressedTileEntry = null;
         _deselectOnTapEntry = null;
+        if (!UseKeyedItems)
+            _middleClick.Pressed(!e.Handled && MiddleClickTracker.IsPress(e, this)
+                ? MiddleClickTracker.RowAt<GalleryEntry>(e.Source, this) : null);
         if (UseKeyedItems || e.Handled || e.KeyModifiers != KeyModifiers.None
             || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
             || ItemActivation.IsOwnedByInteractivePart(e.Source, this)
@@ -461,8 +507,20 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _cursorIndex = index;
         _pressedPointer = e.Pointer;
         _pressedTileEntry = entry;
-        if (e.ClickCount == 1 && ReferenceEquals(SelectedItem, entry))
+        if (e.ClickCount == 1 && ReferenceEquals(PreviewSelection, entry))
             _deselectOnTapEntry = entry;
+    }
+
+    private void OnTilePointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (UseKeyedItems || e.Handled || !MiddleClickTracker.IsRelease(e)) return;
+        var source = MiddleClickTracker.HitAt(e, this);
+        GalleryEntry? entry = MiddleClickTracker.RowAt<GalleryEntry>(source, this);
+        if (!_middleClick.Released(entry) || entry == null
+            || ItemActivation.ContainerAt(source, this) is not ListBoxItem origin
+            || !TileIsCurrent(entry, origin) || PreviewAllowed?.Invoke(entry) == false) return;
+        e.Handled = true;
+        ActionRequested?.Invoke(InspectorPreviewAction.OpenExternal, entry, origin);
     }
 
     private void OnTileTapped(object? sender, TappedEventArgs e)
@@ -481,9 +539,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _cursorIndex = index;
         bool toggleOff = ReferenceEquals(pressedPointer, e.Pointer) && ReferenceEquals(pressed, entry)
             ? ReferenceEquals(deselect, entry)
-            : ReferenceEquals(SelectedItem, entry);
-        if (toggleOff) SelectedIndex = -1;
-        else SelectedItem = entry;
+            : ReferenceEquals(PreviewSelection, entry);
+        SelectPreviewIndex(toggleOff ? -1 : index);
     }
 
     private void OnTileDoubleTapped(object? sender, TappedEventArgs e)
@@ -499,7 +556,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             case GalleryEntry entry:
                 e.Handled = true;
                 _cursorIndex = index;
-                if (!ReferenceEquals(SelectedItem, entry)) SelectedItem = entry;
+                SelectPreviewIndex(index);
                 OpenTile(entry, origin);
                 break;
         }
@@ -533,14 +590,28 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         }
         if (origin.DataContext is not GalleryEntry entry) return null;
         bool Current() => TileIsCurrent(entry, origin) && PreviewAllowed?.Invoke(entry) != false;
-        return InspectorPreviewActions.MediaMenu(entry, origin, Current, () => OpenTile(entry, origin),
+        if (!Current()) return null;
+        if (_menuTarget.IsPointer)
+        {
+            _preservePreviewSelection = true;
+            try
+            {
+                SelectedIndex = IndexFromContainer(origin);
+                origin.Focus(NavigationMethod.Pointer);
+            }
+            finally { _preservePreviewSelection = false; }
+        }
+        return BuildMediaMenu(entry, origin, Current, () => OpenTile(entry, origin));
+    }
+
+    internal ContextMenu BuildMediaMenu(GalleryEntry entry, Control origin, Func<bool> current, Action openGallery) =>
+        InspectorPreviewActions.MediaMenu(entry, origin, current, openGallery,
             action =>
             {
                 if (action != InspectorPreviewAction.Reader || InspectPostRequested?.Invoke(entry) != true)
                     ActionRequested?.Invoke(action, entry, origin);
             },
             entry.Post is { } post && CanCopyPostLink?.Invoke(post.PostId) == true);
-    }
 
     private sealed class Tile : Border, IDisposable
     {

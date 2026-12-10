@@ -11,7 +11,7 @@ using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Controls;
 
-internal enum InspectorPreviewAction { Reader, Gallery, Queue, CopyLink, ShowFile }
+internal enum InspectorPreviewAction { Reader, Gallery, Queue, CopyLink, ShowFile, OpenExternal }
 
 internal static class InspectorPreviewActions
 {
@@ -22,6 +22,7 @@ internal static class InspectorPreviewActions
         InspectorPreviewAction.Queue => ("media.queue.add", "media.selection.queue"),
         InspectorPreviewAction.CopyLink => ("post.copy-link", "reader.thread.copyLink"),
         InspectorPreviewAction.ShowFile => ("media.show-in-folder", "command.media.show-in-folder"),
+        InspectorPreviewAction.OpenExternal => ("media.open-external", "command.media.open-external"),
         _ => throw new ArgumentOutOfRangeException(nameof(action))
     };
 

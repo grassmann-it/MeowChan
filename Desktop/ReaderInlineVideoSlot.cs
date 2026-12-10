@@ -391,6 +391,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Action? PresentationChanged { get; set; }
     internal Action? PictureActivated { get; init; }
     internal bool ContainVideoFrame { get; init; }
+    internal bool ForceSoftwareVideo { get; init; }
     internal ReaderHoverVideoInfo? HoverPreviewInfo { get; set; }
 
     private bool InViewport()
@@ -598,7 +599,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                 _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery,
                 viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache, shortcutContext: ShortcutContext,
                 videoDecoding: controller.PlaybackGate?.VideoDecoding, fixedFrame: _trackViewport || _silentPreview,
-                silentPreview: _silentPreview, hover: hover, hoverPixels: pixels);
+                silentPreview: _silentPreview, hover: hover, hoverPixels: pixels, forceSoftwareVideo: ForceSoftwareVideo);
             if (ContainVideoFrame) player.Player.FitInlineFrame(crop: false);
             if (PictureActivated != null) player.Player.Focusable = false;
             return player;

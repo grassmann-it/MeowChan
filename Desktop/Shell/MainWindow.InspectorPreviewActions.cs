@@ -147,6 +147,7 @@ public partial class MainWindow
     {
         if (action == InspectorPreviewAction.Queue && TagQueueActions.BlockedReason(entry) == null)
             return AddGalleryEntryToTagQueueAsync(entry);
+        if (action == InspectorPreviewAction.OpenExternal) return OpenMediaFileExternallyAsync(entry);
         if (action == InspectorPreviewAction.ShowFile) ShowMediaFolder(entry);
         return Task.CompletedTask;
     }
