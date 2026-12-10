@@ -11,7 +11,7 @@
     <ScrollViewer x:Name="DialogFrameBody" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
       <Border Classes="workspace-dialog-body">
         <Grid x:Name="GroupWorkspace" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.12}">
-          <Border Classes="dialog-section-card">
+          <Border x:Name="GroupListCard" Classes="dialog-section-card">
             <Grid x:Name="GroupListPane" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
               <ListBox x:Name="Groups" Grid.Row="1" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
             </Grid>
@@ -19,7 +19,7 @@
           <Grid x:Name="GroupDetails" Grid.Column="1">
             <controls:WorkspaceEmptyState x:Name="GroupEmptyState" IsVisible="False" />
             <ScrollViewer x:Name="GroupEditorScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" IsVisible="False">
-              <Grid RowDefinitions="Auto,Auto,3*,Auto,2*" RowSpacing="{StaticResource Workspace.Space.8}">
+              <controls:CappedAutoRowGrid x:Name="GroupEditorGrid" RowDefinitions="Auto,Auto,Auto,Auto,*" CappedRow="2" RowSpacing="{StaticResource Workspace.Space.8}">
                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                   <Grid x:Name="GroupDetailHeader" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                     <TextBox x:Name="GroupName" Classes="inline-title-edit" />
@@ -40,7 +40,7 @@
                   <TextBlock x:Name="GroupSearchStatus" Classes="workspace-meta" TextWrapping="Wrap" />
                 </StackPanel>
                 <ListBox x:Name="GroupCandidates" Grid.Row="4" SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-              </Grid>
+              </controls:CappedAutoRowGrid>
             </ScrollViewer>
           </Grid>
         </Grid>
