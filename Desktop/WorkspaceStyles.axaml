@@ -1831,6 +1831,18 @@
     <Style Selector="ListBox.tagging-table > ListBoxItem:pressed, ListBox.tagging-table > ListBoxItem:selected">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
+    <!-- Clipboard offer URL list: quiet card surface with comfortable row height instead of a cramped read-only text box. -->
+    <Style Selector="ListBox.clipboard-url-list">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Padding" Value="0,4" />
+    </Style>
+    <Style Selector="ListBox.clipboard-url-list > ListBoxItem">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
 
     <!-- Opt-in composition roles; native templates, selection and automation stay
          with Semi/Ursa and the existing controls. Do not nest sections for decoration. -->
@@ -4111,6 +4123,9 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
         <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.dialog-fact-label, SelectableTextBlock.dialog-fact-value, TextBlock.dialog-fact-value">
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
     </Style>
     <Style Selector="Border.dialog-drop-zone">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />

@@ -200,15 +200,16 @@ internal static partial class DialogGalleryChecks
         // The offer panel filled with its production strings; the clipboard is never read.
         Border panel = owner.FindControl<Border>("ClipboardSuggestionPanel")!;
         TextBlock title = owner.FindControl<TextBlock>("ClipboardSuggestionTitle")!;
-        TextBox urls = owner.FindControl<TextBox>("ClipboardSuggestionUrls")!;
+        ListBox urls = owner.FindControl<ListBox>("ClipboardSuggestionUrls")!;
         Button accept = owner.FindControl<Button>("ClipboardSuggestionAccept")!, dismiss = owner.FindControl<Button>("ClipboardSuggestionDismiss")!;
-        (bool visible, string? titleText, string? urlText, bool urlVisible, object? acceptContent, object? dismissContent, bool acceptVisible) =
-            (panel.IsVisible, title.Text, urls.Text, urls.IsVisible, accept.Content, dismiss.Content, accept.IsVisible);
+        (bool visible, string? titleText, System.Collections.IEnumerable? urlItems, bool urlVisible, object? acceptContent, object? dismissContent, bool acceptVisible, bool acceptEnabled) =
+            (panel.IsVisible, title.Text, urls.ItemsSource, urls.IsVisible, accept.Content, dismiss.Content, accept.IsVisible, accept.IsEnabled);
         try
         {
+            owner.EnsureClipboardSuggestionUrlTemplate();
             title.Text = Texts.T("clipboard.monitor.found", 2);
-            urls.Text = "https://boards.4chan.org/g/thread/7400" + Environment.NewLine + "https://boards.4chan.org/g/thread/7401";
-            urls.IsVisible = true; accept.IsVisible = true;
+            urls.ItemsSource = new[] { "https://boards.4chan.org/g/thread/7400", "https://boards.4chan.org/g/thread/7401" };
+            urls.IsVisible = true; accept.IsVisible = true; accept.IsEnabled = true;
             accept.Content = Texts.T("clipboard.monitor.accept"); dismiss.Content = Texts.T("clipboard.monitor.dismiss");
             panel.IsVisible = true;
             await DialogFrameChecks.Settle();
@@ -216,8 +217,8 @@ internal static partial class DialogGalleryChecks
         }
         finally
         {
-            panel.IsVisible = visible; title.Text = titleText; urls.Text = urlText; urls.IsVisible = urlVisible;
-            accept.Content = acceptContent; dismiss.Content = dismissContent; accept.IsVisible = acceptVisible;
+            panel.IsVisible = visible; title.Text = titleText; urls.ItemsSource = urlItems; urls.IsVisible = urlVisible;
+            accept.Content = acceptContent; dismiss.Content = dismissContent; accept.IsVisible = acceptVisible; accept.IsEnabled = acceptEnabled;
             await DialogFrameChecks.Settle();
         }
     }

@@ -524,7 +524,7 @@ internal static class BuiltInCatalog
         ("settings.parallelDownloads", "Parallel downloads", "Parallele Downloads"),
         ("settings.parallelLabel", "Parallel downloads", "Parallele Downloads"),
         ("settings.parallelHint", "How many media files are transferred at the same time. The resource limit below caps it; the smaller value applies. Allowed: 1 to 256.", "Wie viele Mediendateien gleichzeitig übertragen werden. Die Ressourcenobergrenze darunter deckelt den Wert; der kleinere gilt. Erlaubt: 1 bis 256."),
-        ("settings.bandwidthHint", "Top speed of all downloads together. Default: 5 MiB/s. Range: 0–100000 MiB/s.", "Höchstgeschwindigkeit aller Downloads zusammen. Standard: 5 MiB/s. Bereich: 0–100000 MiB/s."),
+        ("settings.bandwidthHint", "Top speed of all downloads together. Default: 5 MiB/s. Range: 0–100000 MiB/s (0 = unlimited).", "Höchstgeschwindigkeit aller Downloads zusammen. Standard: 5 MiB/s. Bereich: 0–100000 MiB/s (0 = unbegrenzt)."),
         ("settings.bandwidthUnlimited", "0 = unlimited", "0 = unbegrenzt"),
         ("settings.parallelSafetyLimit", "Open media transfers limit", "Obergrenze gleichzeitig offener Mediendownloads"),
         ("settings.parallelDownloadsPerSource", "Parallel downloads per source", "Parallele Downloads je Quelle"),

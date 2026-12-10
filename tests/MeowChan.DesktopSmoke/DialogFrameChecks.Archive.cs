@@ -226,12 +226,36 @@ internal static partial class DialogFrameChecks
     private static async Task MetadataFrameAsync(Window host, ArchivePage page)
     {
         const string title = "Dialog frame metadata fixture";
-        string content = string.Join(Environment.NewLine, Enumerable.Range(1, 40).Select(line => "Metadata line " + line));
+        IReadOnlyList<DialogSections.FactGroup> groups =
+        [
+            new(Texts.T("gallery.thread"),
+            [
+                (Texts.T("archive.textScope.title"), "Hardware thread"),
+                (Texts.T("gallery.thread"), "4chan /g/ 123456")
+            ]),
+            new(Texts.T("detail.status"),
+            [
+                (Texts.T("detail.status"), "Archived · 42 posts"),
+                (Texts.T("archive.filter.state"), "Active"),
+                (Texts.T("archive.columns.lastCapture"), "2026-12-10 21:30")
+            ]),
+            new(Texts.T("archive.details.group.storage"),
+            [
+                (Texts.T("detail.url"), "https://boards.4chan.org/g/thread/123456"),
+                (Texts.T("detail.folder"), "/srv/archive/4chan/g/123456"),
+                (Texts.T("media.fact.sha256"), "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"),
+                (Texts.T("archive.details.path"), "/srv/archive/4chan/g/123456/diagram-overview-final.png")
+            ])
+        ];
         MethodInfo show = typeof(ArchivePage).GetMethod("ShowArchiveMetadataAsync", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Archive metadata dialog entry is missing.");
-        Task shown = (Task)show.Invoke(page, [title, content])!;
+        Task shown = (Task)show.Invoke(page, [title, groups])!;
         await Program.WaitUntilAsync(() => host.OwnedWindows.Any(window => window.Title == title));
         Window dialog = host.OwnedWindows.Single(window => window.Title == title);
+        List<Grid> lists = dialog.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == DialogSections.FactListName).ToList();
+        Require(lists.Count == 3, $"Archive metadata did not render three grouped fact tables (found {lists.Count}).");
+        Require(lists.SelectMany(list => list.Children.OfType<SelectableTextBlock>()).All(value => value.Focusable),
+            "Archive metadata values must stay focusable and selectable.");
         await VerifyFrameAsync(dialog, "archive metadata", "archive-metadata");
         await ResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
         await VerifyFrameAsync(dialog, "archive metadata minimum", "archive-metadata-min");

@@ -293,7 +293,6 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
             Set(Window, "SetupParallelInput", Parallel);
             Set(Window, "SetupEffectiveParallelLimit", Summary);
             Set(Window, "SetupNormalizedPath", new TextBlock());
-            Set(Window, "SetupBandwidthUnlimited", new TextBlock());
             Set(Window, "SetupEmptyState", new WorkspaceEmptyState());
             Set(Window, "SetupFolderStatus", new TextBlock());
             Set(Window, "SetupPathError", new TextBlock());

@@ -43,22 +43,39 @@ internal sealed class PostFilterDialog : Window
     private readonly TabItem _rulesTab = new() { Name = "PostFilterRulesTab", Focusable = true, IsTabStop = true };
     private readonly TabItem _postsTab = new() { Name = "PostFilterPostsTab", Focusable = true, IsTabStop = true };
     private readonly TextBlock _fieldLabel = Label("PostFilterFieldLabel");
-    private readonly ComboBox _field = new() { Name = "PostFilterField", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
+    private readonly ComboBox _field = new() { Name = "PostFilterField", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _matchLabel = Label("PostFilterMatchLabel");
-    private readonly ComboBox _match = new() { Name = "PostFilterMatch", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
+    private readonly ComboBox _match = new() { Name = "PostFilterMatch", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _patternLabel = Label("PostFilterPatternLabel");
     private readonly TextBox _pattern = new() { Name = "PostFilterPattern", MaxLength = 2 * PostFilterRules.MaximumPatternCodepoints };
     private readonly TextBlock _patternHint = Label("PostFilterPatternHint");
     private readonly TextBlock _draftError = Label("PostFilterDraftError");
     private readonly TextBlock _actionLabel = Label("PostFilterActionLabel");
-    private readonly ComboBox _action = new() { Name = "PostFilterAction", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
-    private readonly CheckBox _replies = new() { Name = "PostFilterReplies" };
+    private readonly ComboBox _action = new() { Name = "PostFilterAction", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock _repliesLabel = Label("PostFilterRepliesLabel");
+    private readonly CheckBox _replies = new()
+    {
+        Name = "PostFilterReplies",
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        VerticalContentAlignment = VerticalAlignment.Center,
+        MinHeight = WorkspaceMetrics.InputHeight
+    };
     private readonly TextBlock _scopeLabel = Label("PostFilterScopeLabel");
-    private readonly ComboBox _scope = new() { Name = "PostFilterScope", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
+    private readonly ComboBox _scope = new() { Name = "PostFilterScope", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _editing = Label("PostFilterEditing");
-    private readonly Button _add = new() { Name = "PostFilterAdd" };
+    private readonly Button _add = new() { Name = "PostFilterAdd", VerticalAlignment = VerticalAlignment.Bottom };
     private readonly Button _save = new() { Name = "PostFilterSave" };
     private readonly Button _cancelEdit = new() { Name = "PostFilterCancelEdit" };
+    private readonly EqualWidthWrapPanel _editActions = new()
+    {
+        Name = "PostFilterEditActions",
+        FillLine = false,
+        MinColumns = 2,
+        BalanceRows = true,
+        HorizontalAlignment = HorizontalAlignment.Right,
+        IsVisible = false
+    };
     private readonly StackPanel _rules = new() { Name = "PostFilterRules", Spacing = 8 };
     private readonly TextBlock _hiddenActionLabel = Label("PostFilterHiddenActionLabel");
     private readonly ComboBox _hiddenAction = new() { Name = "PostFilterHiddenAction", MinWidth = 200 };
@@ -81,7 +98,15 @@ internal sealed class PostFilterDialog : Window
         DialogSections.Subtitle(_hint);
         _patternLabel.Classes.Add("workspace-field-label");
         AutomationProperties.SetLabeledBy(_pattern, _patternLabel);
-        _add.Classes.Add("primary"); _save.Classes.Add("primary");
+        _add.Classes.Add("primary");
+        _add.Classes.Add("stretch-action");
+        _add.Classes.Add("wrap-action-text");
+        _save.Classes.Add("primary");
+        _save.Classes.Add("stretch-action");
+        _save.Classes.Add("wrap-action-text");
+        _cancelEdit.Classes.Add("stretch-action");
+        _cancelEdit.Classes.Add("wrap-action-text");
+        _replies.Content = _repliesLabel;
         _patternHint.Classes.Add("muted");
         _draftError.Classes.Add("workspace-error");
         _editing.Classes.Add("muted");
@@ -97,16 +122,31 @@ internal sealed class PostFilterDialog : Window
         header.Children.Add(_hint);
         header.Children.Add(noticeCard); header.Children.Add(_recover);
 
-        WrapPanel choices = new() { ItemSpacing = 12, LineSpacing = 8 };
-        choices.Children.Add(Pair(_fieldLabel, _field)); choices.Children.Add(Pair(_matchLabel, _match));
-        choices.Children.Add(Pair(_actionLabel, _action)); choices.Children.Add(Pair(_scopeLabel, _scope));
-        WrapPanel draftButtons = new() { Classes = { "workspace-tool-group" } };
-        draftButtons.Children.Add(_add); draftButtons.Children.Add(_cancelEdit); draftButtons.Children.Add(_save);
-        StackPanel draft = new() { Spacing = 8 };
+        Grid formGrid = new()
+        {
+            Name = "PostFilterFormGrid",
+            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            ColumnSpacing = WorkspaceMetrics.Space12,
+            RowSpacing = WorkspaceMetrics.Space12
+        };
+        StackPanel scopePair = Pair(_scopeLabel, _scope);
+        scopePair.VerticalAlignment = VerticalAlignment.Bottom;
+        PlaceCell(formGrid, Pair(_fieldLabel, _field), 0, 0);
+        PlaceCell(formGrid, Pair(_matchLabel, _match), 0, 1);
+        PlaceCell(formGrid, Pair(_actionLabel, _action), 0, 2);
+        PlaceCell(formGrid, scopePair, 1, 0);
+        PlaceCell(formGrid, _replies, 1, 1);
+        PlaceCell(formGrid, _add, 1, 2);
+        _editActions.Children.Add(_cancelEdit);
+        _editActions.Children.Add(_save);
+        StackPanel draft = new() { Spacing = WorkspaceMetrics.Space8 };
         draft.Children.Add(_editing); draft.Children.Add(_patternLabel); draft.Children.Add(_pattern); draft.Children.Add(_patternHint); draft.Children.Add(_draftError);
-        draft.Children.Add(choices); draft.Children.Add(_replies); draft.Children.Add(draftButtons);
+        draft.Children.Add(formGrid); draft.Children.Add(_editActions);
+        Control draftCard = DialogSections.Section(null, draft);
+        draftCard.Name = "PostFilterDraftCard";
         StackPanel rulesPage = new() { Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
-        rulesPage.Children.Add(DialogSections.Section(null, draft)); rulesPage.Children.Add(_rules);
+        rulesPage.Children.Add(draftCard); rulesPage.Children.Add(_rules);
         _rulesTab.Content = rulesPage;
         StackPanel postsPage = new() { Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
         postsPage.Children.Add(Pair(_hiddenActionLabel, _hiddenAction)); postsPage.Children.Add(_posts);
@@ -147,6 +187,13 @@ internal sealed class PostFilterDialog : Window
     }
 
     private static TextBlock Label(string name) => new() { Name = name, TextWrapping = TextWrapping.Wrap };
+
+    private static void PlaceCell(Grid grid, Control control, int row, int column)
+    {
+        Grid.SetRow(control, row);
+        Grid.SetColumn(control, column);
+        grid.Children.Add(control);
+    }
 
     private static StackPanel Pair(TextBlock label, Control input)
     {
@@ -227,6 +274,7 @@ internal sealed class PostFilterDialog : Window
         bool editing = _model.IsEditing;
         _add.IsVisible = !editing;
         _add.IsEnabled = _model.CanAdd;
+        _editActions.IsVisible = editing;
         _save.IsVisible = editing;
         _save.IsEnabled = _model.CanSave;
         _cancelEdit.IsVisible = editing;
@@ -265,7 +313,8 @@ internal sealed class PostFilterDialog : Window
             Fill(_action, Actions, PostFilterDialogModel.ActionLabel, Array.IndexOf(Actions, _model.Action));
             _scopeLabel.Text = Texts.T("postFilter.scope");
             Fill(_scope, _model.Scopes, _model.ScopeLabel, Math.Max(0, _model.Scopes.ToList().IndexOf(_model.Scope)));
-            _replies.Content = Texts.T("postFilter.replies");
+            _repliesLabel.Text = Texts.T("postFilter.replies");
+            AutomationProperties.SetName(_replies, _repliesLabel.Text);
             _replies.IsChecked = _model.Replies && _model.RepliesSelectable;
             _replies.IsEnabled = _model.RepliesSelectable;
             ButtonText(_add, Texts.T("postFilter.add"));
@@ -414,12 +463,19 @@ internal sealed class PostFilterDialog : Window
         TextBlock label = new() { TextWrapping = TextWrapping.Wrap };
         enabled.Content = label;
         enabled.IsCheckedChanged += (_, _) => { if (!_refreshing) _ = _model.SetEnabledAsync(id, enabled.IsChecked == true, _lifetime); };
-        Button edit = new() { Tag = id, VerticalAlignment = VerticalAlignment.Center };
+        Button edit = new() { Tag = id, Classes = { "stretch-action", "wrap-action-text" } };
         edit.Click += (_, _) => BeginEdit(id);
-        Button remove = new() { Tag = id, VerticalAlignment = VerticalAlignment.Center };
+        Button remove = new() { Tag = id, Classes = { "stretch-action", "wrap-action-text" } };
         remove.Click += async (_, _) => await _model.RemoveAsync(id, _lifetime);
-        WrapPanel buttons = new() { Classes = { "workspace-tool-group" }, VerticalAlignment = VerticalAlignment.Center };
-        buttons.Children.Add(edit); buttons.Children.Add(remove);
+        EqualWidthWrapPanel buttons = new()
+        {
+            Name = "PostFilterRuleActions",
+            FillLine = false,
+            MinColumns = 2,
+            BalanceRows = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { edit, remove }
+        };
         TextBlock details = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
         StackPanel text = new() { MinWidth = WorkspaceMetrics.FormFieldMinWidth, Spacing = WorkspaceTokens.Space(2) };
         text.Children.Add(enabled); text.Children.Add(details);

@@ -196,7 +196,6 @@ internal partial class FirstRunSetupWindow : Window
         SetupEmptyState.RefreshAutomation();
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
-        SetupBandwidthUnlimited.Text = Texts.T("settings.bandwidthUnlimited");
         SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint");
         SetupDetails.Header = Texts.T("action.details");
         SetupParallelLabel.Text = Texts.T("setup.parallelRequested");
@@ -218,7 +217,7 @@ internal partial class FirstRunSetupWindow : Window
         AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text + " (MiB/s)");
         AutomationProperties.SetName(SetupParallelInput, SetupParallelLabel.Text);
         AutomationProperties.SetHelpText(SetupFolderInput, SetupProbePolicy.Text);
-        AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthUnlimited.Text + ". " + SetupBandwidthHint.Text);
+        AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthHint.Text);
         RefreshSourceStepLabels();
         RefreshCleanupWarning();
     }

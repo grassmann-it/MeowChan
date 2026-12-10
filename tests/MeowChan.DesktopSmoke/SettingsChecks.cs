@@ -499,10 +499,12 @@ internal static class SettingsChecks
             Require(File.ReadAllText(Path.Combine(profile, "settings.json")) == original, "The dialog saved settings before its apply callback committed.");
             await AssertErrorInViewportAsync(window);
 
-            TextBlock unlimited = window.Editor.FindControl<TextBlock>("BandwidthUnlimitedStatus")!;
-            await WaitUntilAsync(() => unlimited.IsVisible);
-            Require(unlimited.Text == Texts.T("settings.bandwidthUnlimited"),
-                "Settings did not explain zero while the bandwidth limit was positive.");
+            Require(window.Editor.FindControl<TextBlock>("BandwidthUnlimitedStatus") == null,
+                "Settings kept a loose unlimited line beneath the bandwidth input.");
+            TextBlock bandwidthHint = window.Editor.FindControl<TextBlock>("BandwidthHintText")!;
+            await WaitUntilAsync(() => bandwidthHint.IsVisible);
+            Require(bandwidthHint.Text?.Contains(Texts.T("settings.bandwidthUnlimited"), StringComparison.Ordinal) == true,
+                "Settings did not explain zero as unlimited in the bandwidth description.");
 
             (string Field, Action Edit)[] invalidEdits =
             {
@@ -535,9 +537,9 @@ internal static class SettingsChecks
             window.Editor.RecheckTimer = 120;
             window.Editor.MaxParallelDownloads = 3;
             window.Editor.BandwidthLimiterMB = 0;
-            await WaitUntilAsync(() => unlimited.IsVisible);
-            Require(unlimited.IsVisible && unlimited.Text == Texts.T("settings.bandwidthUnlimited"),
-                "Settings did not label zero as unlimited.");
+            await WaitUntilAsync(() => bandwidthHint.IsVisible);
+            Require(bandwidthHint.IsVisible && bandwidthHint.Text?.Contains(Texts.T("settings.bandwidthUnlimited"), StringComparison.Ordinal) == true,
+                "Settings did not label zero as unlimited in the bandwidth description.");
             window.Editor.JournalStartupCacheMiB = 64;
             applyResult = Task.CompletedTask;
             Click(save);

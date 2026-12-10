@@ -907,18 +907,10 @@ public partial class ArchivePage
             [MediaMenuAction.CopyFileName] = () => MenuClipboard.CopyAsync(origin, string.Join(Environment.NewLine, fileNames), reportError),
             [MediaMenuAction.OpenExternal] = When(MediaMenuAction.OpenExternal, () => target != null && OpenMediaExternallyAsync != null,
                 () => OpenMediaExternallyAsync!(target!)),
-            [MediaMenuAction.Details] = () =>
-            {
-                string details = target == null ? attachment?.Label + Environment.NewLine + MediaMenuReasons.NotSaved
-                    : (target.Asset.OriginalFileName ?? target.Asset.Path) + Environment.NewLine + target.Asset.Path + Environment.NewLine
-                        + MediaProvenanceText.LocalSize(target.Asset.Length) + Environment.NewLine + Texts.T("archive.media.sha256", target.Asset.Sha256)
-                        + Environment.NewLine + (target.Asset.PreviewOnly ? MediaProvenanceText.Summary(null, true) + Environment.NewLine
-                            : (severalPosts ? string.Empty : MediaProvenanceText.Details(target.AttachmentResolution?.Binding) + Environment.NewLine))
-                        + threadId.Source + " /" + threadId.Board + "/ " + threadId.Thread
-                        + Environment.NewLine + (severalPosts ? Texts.T("media.menu.details.posts", string.Join(", ", postIds))
-                            : target.Post?.PostId ?? Texts.T("gallery.noPost"));
-                return ShowArchiveMetadataAsync(CommandCatalog.Label("media.details"), details);
-            },
+            [MediaMenuAction.Details] = () => ShowArchiveMetadataAsync(
+                CommandCatalog.Label("media.details"),
+                MediaDetailsGroups(threadId, target?.Asset, severalPosts ? null : target?.AttachmentResolution?.Binding,
+                    target?.Post?.PostId, severalPosts ? postIds : null, attachment?.Label, includePath: true)),
             [MediaMenuAction.ShowInThread] = When(MediaMenuAction.ShowInThread, CanShowInThread, async () =>
             {
                 if (_thread?.Summary.Id != threadId) await LoadThreadAsync(threadId);

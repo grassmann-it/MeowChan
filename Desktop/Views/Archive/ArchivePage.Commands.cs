@@ -17,8 +17,10 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan;
 
@@ -56,39 +58,125 @@ public partial class ArchivePage
     {
         if (CanRemoveWatch?.Invoke(row.Summary.Id) == true && SelectionDetailsRequested != null)
         { SelectionDetailsRequested(row.Summary.Id); return Task.CompletedTask; }
-        string content = row.Title + Environment.NewLine + row.Identity + Environment.NewLine +
-            row.Status + Environment.NewLine + row.SourceStatus + Environment.NewLine + row.LastCapture +
-            Environment.NewLine + row.Summary.Url + Environment.NewLine + row.Summary.MediaDirectory;
-        return ShowArchiveMetadataAsync(Texts.T("archive.command.detailsTitle"), content);
+        return ShowArchiveMetadataAsync(Texts.T("archive.command.detailsTitle"), ThreadDetailsGroups(row));
+    }
+
+    internal static IReadOnlyList<DialogSections.FactGroup> ThreadDetailsGroups(ArchiveThreadRow row) =>
+    [
+        new(Texts.T("gallery.thread"),
+        [
+            (Texts.T("archive.textScope.title"), row.Title),
+            (Texts.T("gallery.thread"), row.Identity)
+        ]),
+        new(Texts.T("detail.status"),
+        [
+            (Texts.T("detail.status"), row.Status),
+            (Texts.T("archive.filter.state"), row.SourceStatus),
+            (Texts.T("archive.columns.lastCapture"), row.LastCapture)
+        ]),
+        new(Texts.T("archive.details.group.storage"),
+        [
+            (Texts.T("detail.url"), row.Summary.Url),
+            (Texts.T("detail.folder"), row.Summary.MediaDirectory)
+        ])
+    ];
+
+    internal static IReadOnlyList<DialogSections.FactGroup> MediaDetailsGroups(
+        ResourceId threadId,
+        MediaAssetReference? asset,
+        MediaAttachmentBinding? binding,
+        string? postId,
+        IReadOnlyList<string>? postIds = null,
+        string? attachmentLabel = null,
+        bool includePath = false)
+    {
+        if (asset == null)
+        {
+            return
+            [
+                new(Texts.T("media.fact.file"),
+                [
+                    (Texts.T("media.fact.file"), attachmentLabel ?? string.Empty),
+                    (Texts.T("detail.status"), MediaMenuReasons.NotSaved)
+                ])
+            ];
+        }
+
+        List<(string Label, string Value)> fileFacts =
+        [
+            (Texts.T("media.fact.file"), asset.OriginalFileName ?? asset.Path)
+        ];
+        if (includePath && !string.IsNullOrWhiteSpace(asset.Path))
+            fileFacts.Add((Texts.T("archive.details.path"), asset.Path));
+        fileFacts.Add((Texts.T("media.fact.saved"), SizeText.Format(asset.Length)));
+        string statusSummary = MediaProvenanceText.Summary(asset.PreviewOnly ? null : binding, asset.PreviewOnly);
+        if (statusSummary.Length > 0)
+            fileFacts.Add((Texts.T("detail.status"), statusSummary));
+        if (!asset.PreviewOnly && binding != null)
+        {
+            if (binding.Provider.ExpectedSize is long expectedSize)
+                fileFacts.Add((Texts.T("media.fact.source"), SizeText.Format(expectedSize)));
+            if (binding.Provider.ProviderSizeHint is MediaProviderSizeHint hint)
+                fileFacts.Add((Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision)));
+        }
+
+        List<(string Label, string Value)> checksumFacts =
+        [
+            (Texts.T("media.fact.sha256"), asset.Sha256)
+        ];
+        if (!asset.PreviewOnly && binding != null)
+        {
+            checksumFacts.Add((Texts.T("postFilter.field.md5"), binding.Actual.Md5));
+            if (binding.Provider.ExpectedMd5 != null)
+                checksumFacts.Add((Texts.T("archive.details.sourceMd5"), binding.Provider.ExpectedMd5));
+            if (binding.Actual.Sha1 != null)
+                checksumFacts.Add((Texts.T("archive.details.sha1"), binding.Actual.Sha1));
+            if (binding.Provider.ExpectedSha1 != null)
+                checksumFacts.Add((Texts.T("archive.details.sourceSha1"), binding.Provider.ExpectedSha1));
+            if (binding.Provider.ExpectedSha256 != null)
+                checksumFacts.Add((Texts.T("archive.details.sourceSha256"), binding.Provider.ExpectedSha256));
+        }
+
+        List<(string Label, string Value)> contextFacts =
+        [
+            (Texts.T("gallery.thread"), threadId.Source + " /" + threadId.Board + "/ " + threadId.Thread)
+        ];
+        if (postIds is { Count: > 1 })
+            contextFacts.Add((Texts.T("archive.posts"), string.Join(", ", postIds)));
+        else
+            contextFacts.Add((Texts.T("media.fact.post"), postId ?? Texts.T("gallery.noPost")));
+        if (!asset.PreviewOnly && binding?.Provider.Url != null)
+            contextFacts.Add((Texts.T("archive.details.sourceUrl"), binding.Provider.Url));
+
+        return
+        [
+            new(Texts.T("media.fact.file"), fileFacts),
+            new(Texts.T("archive.details.group.checksums"), checksumFacts),
+            new(Texts.T("gallery.thread"), contextFacts)
+        ];
     }
 
     /// <summary>
-    /// The read-only details of a dialog as one quiet section card: every non-empty line is a wrapped, selectable value with tabular figures
-    /// (copyable), 8 dip apart, instead of a raw text box. Shared by the archive and gallery details dialogs.
+    /// The read-only details of a dialog as grouped two-column label/value cards with selectable, copyable values and tabular
+    /// figures. Shared by the archive and gallery details dialogs.
     /// </summary>
-    internal static Control DetailsCard(string content)
-    {
-        StackPanel lines = new() { Spacing = WorkspaceMetrics.Space8 };
-        foreach (string line in content.Split('\n'))
-        {
-            string text = line.TrimEnd('\r');
-            if (text.Length == 0) continue;
-            SelectableTextBlock value = new() { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Focusable = true };
-            value.Classes.Add("tnum");
-            lines.Children.Add(value);
-        }
-        return MeowChan.Desktop.Controls.DialogSections.Section(null, lines);
-    }
+    internal static Control DetailsCard(IReadOnlyList<DialogSections.FactGroup> groups) =>
+        DialogSections.FactGroups(groups);
 
-    private async Task ShowArchiveMetadataAsync(string title, string content)
+    private static string FormatMetadataText(IReadOnlyList<DialogSections.FactGroup> groups) =>
+        string.Join(Environment.NewLine, groups.SelectMany(group => group.Facts)
+            .Where(fact => !string.IsNullOrWhiteSpace(fact.Value))
+            .Select(fact => fact.Label + ": " + fact.Value));
+
+    private async Task ShowArchiveMetadataAsync(string title, IReadOnlyList<DialogSections.FactGroup> groups)
     {
         if (IsFilenameSearchOpen) return;
-        if (TopLevel.GetTopLevel(this) is not Window owner) { Message(content); return; }
+        if (TopLevel.GetTopLevel(this) is not Window owner) { Message(FormatMetadataText(groups)); return; }
         // Modals plan MD2: a read-only modal details dialog on the prompt step. The title stands in the title bar only,
         // and a lone Close button is left out: × at the top right and Escape close it.
         Window dialog = MeowChan.Desktop.Controls.DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true);
         // Read-only metadata has no failure path of its own, so the frame carries no error strip.
-        Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header: null, MeowChan.Desktop.Controls.DialogFrame.Body(DetailsCard(content)), footer: null);
+        Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header: null, MeowChan.Desktop.Controls.DialogFrame.Body(DetailsCard(groups)), footer: null);
         MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, layout, modal: true);
         MeowChan.Desktop.Controls.DialogEscape.Attach(dialog);
         await dialog.ShowDialog(owner);

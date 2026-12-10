@@ -263,16 +263,22 @@
                 <Button x:Name="WorkViewNoticeDismiss" Grid.Column="2" Classes="primary" Click="OnWorkViewNoticeDismiss" />
             </Grid>
         </Border>
-        <Border x:Name="ClipboardSuggestionPanel" IsVisible="False" Classes="workspace-section" Margin="12,8,12,0" Padding="12,8"
+        <Border x:Name="ClipboardSuggestionPanel" IsVisible="False" Classes="workspace-section" Margin="12,8,12,0" Padding="12"
                 KeyDown="OnClipboardSuggestionKeyDown">
-            <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                <TextBlock x:Name="ClipboardSuggestionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button x:Name="ClipboardSuggestionAccept" Grid.Column="1" Classes="primary" Click="OnClipboardSuggestionAccept" />
-                <Button x:Name="ClipboardSuggestionDismiss" Grid.Column="2" Click="OnClipboardSuggestionDismiss" />
-                <TextBox x:Name="ClipboardSuggestionUrls" Grid.Row="1" Grid.ColumnSpan="3" IsReadOnly="True" AcceptsReturn="True"
-                         TextWrapping="NoWrap" MaxHeight="80" AutomationProperties.LabeledBy="{Binding ElementName=ClipboardSuggestionTitle}" />
-                <TextBlock x:Name="ClipboardSuggestionNotice" Grid.Row="2" Grid.ColumnSpan="3" Classes="muted" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
-            </Grid>
+            <StackPanel Spacing="{StaticResource Workspace.Space.12}">
+                <controls:PageHeader x:Name="ClipboardSuggestionHeader" TitleMinWidth="160">
+                    <TextBlock x:Name="ClipboardSuggestionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <controls:EqualWidthWrapPanel x:Name="ClipboardSuggestionActions" controls:PageHeader.Role="Actions"
+                                                  FillLine="False" MinColumns="2" BalanceRows="True" VerticalAlignment="Center">
+                        <Button x:Name="ClipboardSuggestionAccept" Classes="primary stretch-action" Click="OnClipboardSuggestionAccept" />
+                        <Button x:Name="ClipboardSuggestionDismiss" Classes="stretch-action" Click="OnClipboardSuggestionDismiss" />
+                    </controls:EqualWidthWrapPanel>
+                </controls:PageHeader>
+                <ListBox x:Name="ClipboardSuggestionUrls" Classes="clipboard-url-list" MaxHeight="144"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.LabeledBy="{Binding ElementName=ClipboardSuggestionTitle}" />
+                <TextBlock x:Name="ClipboardSuggestionNotice" Classes="muted" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
         </Border>
         <controls:WorkspaceBanner x:Name="DownloadTargetWaitBanner" AutomationProperties.AutomationId="DownloadTargetWaitBanner" Type="Warning" ShowSeverityIcon="True" IsVisible="False" Margin="12,8,12,0">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">

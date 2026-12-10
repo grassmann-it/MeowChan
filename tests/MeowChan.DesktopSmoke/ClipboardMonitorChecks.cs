@@ -125,7 +125,7 @@ internal static class ClipboardMonitorChecks
         await f.PollAsync();
         f.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await DrainAsync();
-        Require(f.Clipboard.Reads == reads && !f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text),
+        Require(f.Clipboard.Reads == reads && !f.Panel.IsVisible && f.OfferedUrls.Length == 0,
             "Saved OFF retained actionable URLs or performed another read.");
         f.RequirePassive("Saved OFF");
     }
@@ -138,7 +138,7 @@ internal static class ClipboardMonitorChecks
             "Startup baseline case did not load saved ON.");
         Require(f.Clipboard.Text == First && f.Clipboard.Reads == 1, "Unexpected startup baseline read history.");
         await f.PollAsync();
-        Require(f.Clipboard.Reads == 2 && !f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text),
+        Require(f.Clipboard.Reads == 2 && !f.Panel.IsVisible && f.OfferedUrls.Length == 0,
             "Unchanged startup clipboard became actionable on the second poll.");
         f.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await DrainAsync();
@@ -187,7 +187,7 @@ internal static class ClipboardMonitorChecks
         await f.RequireBannerAsync(First, Second);
         f.RequirePassive("Repeated polls");
         Click(C<Button>(f.Shell, "ClipboardSuggestionDismiss"));
-        Require(!f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text), "Dismiss did not clear suggestion.");
+        Require(!f.Panel.IsVisible && f.OfferedUrls.Length == 0, "Dismiss did not clear suggestion.");
         await f.PollAsync();
         f.Clipboard.Text = "Copied again: " + First + "\n" + Second;
         await f.PollAsync();
@@ -245,7 +245,7 @@ internal static class ClipboardMonitorChecks
             Click(C<Button>(f.Shell, "ClipboardSuggestionDismiss"));
             pending.SetResult(Newer);
             await poll.WaitAsync(Deadline);
-            Require(!f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text), "Dismiss resurrected a late in-flight read.");
+            Require(!f.Panel.IsVisible && f.OfferedUrls.Length == 0, "Dismiss resurrected a late in-flight read.");
             f.RequirePassive("Dismiss during read");
             f.Clipboard.Read = null;
             f.Clipboard.Text = Newer;
@@ -273,7 +273,7 @@ internal static class ClipboardMonitorChecks
             await f.SetEnabledAsync(true);  // Re-enable must not revive the previous generation.
             pending.SetResult(First);
             await poll.WaitAsync(Deadline);
-            Require(!f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text), "Late read survived saved OFF/ON generation change.");
+            Require(!f.Panel.IsVisible && f.OfferedUrls.Length == 0, "Late read survived saved OFF/ON generation change.");
             f.RequirePassive("Late read after real opt-out/opt-in");
             f.Clipboard.Read = null;
             f.Clipboard.Text = Second;
@@ -333,14 +333,14 @@ internal static class ClipboardMonitorChecks
         await DrainAsync();
         f.RequirePassive("Enter in unrelated search TextBox");
         await f.RequireBannerAsync(Second);
-        // Strict user contract: even the preview is text, not the confirmation button.
+        // Strict user contract: even the URL preview list is passive, not the confirmation button.
         // A reachable preview-Enter acceptance branch is a regression here; do not weaken.
         f.Offered.Focus();
-        await Program.WaitUntilAsync(() => f.Offered.IsFocused);
+        await Program.WaitUntilAsync(() => f.Offered.IsKeyboardFocusWithin);
         KeyPair(f.Offered, Key.Enter);
         await DrainAsync();
         await Program.WaitUntilAsync(() => C<Button>(f.Shell, "AddUrlButton").IsEnabled);
-        f.RequirePassive("Enter in URL preview TextBox must not accept (button-only contract)");
+        f.RequirePassive("Enter in URL preview list must not accept (button-only contract)");
         await f.RequireBannerAsync(Second);
     }
 
@@ -375,7 +375,8 @@ internal static class ClipboardMonitorChecks
         internal DesktopSessionHost Session { get; private set; } = null!;
         internal MainWindow Shell { get; private set; } = null!;
         internal Border Panel => C<Border>(Shell, "ClipboardSuggestionPanel");
-        internal TextBox Offered => C<TextBox>(Shell, "ClipboardSuggestionUrls");
+        internal ListBox Offered => C<ListBox>(Shell, "ClipboardSuggestionUrls");
+        internal string[] OfferedUrls => (Offered.ItemsSource as IEnumerable<string>)?.ToArray() ?? Array.Empty<string>();
         internal Button Accept => C<Button>(Shell, "ClipboardSuggestionAccept");
 
         private Fixture(string profile)
@@ -419,7 +420,7 @@ internal static class ClipboardMonitorChecks
                     Require(!f.Shell.IsVisible && f.Session.State == DesktopSessionState.Starting,
                         "Fixture missed pre-Opened/pre-Ready startup boundary.");
                     await f.PollAsync();
-                    Require(f.Clipboard.Reads == 0 && !f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text),
+                    Require(f.Clipboard.Reads == 0 && !f.Panel.IsVisible && f.OfferedUrls.Length == 0,
                         "Pre-Opened startup read clipboard or exposed an offer.");
                     f.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await DrainAsync();
@@ -430,7 +431,7 @@ internal static class ClipboardMonitorChecks
                     Require(f.Session.State == DesktopSessionState.Starting,
                         "Startup barrier failed to hold real host readiness.");
                     await f.PollAsync();
-                    Require(f.Clipboard.Reads == 0 && !f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text),
+                    Require(f.Clipboard.Reads == 0 && !f.Panel.IsVisible && f.OfferedUrls.Length == 0,
                         "Opened but non-Ready shell read clipboard or exposed an offer.");
                     f.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await DrainAsync();
@@ -452,7 +453,7 @@ internal static class ClipboardMonitorChecks
                     Require(readsBeforeBaseline == 0, "Clipboard was read before the first eligible startup poll.");
                     await f.PollAsync();
                     Require(f.Clipboard.Reads == readsBeforeBaseline + 1
-                        && !f.Panel.IsVisible && string.IsNullOrEmpty(f.Offered.Text),
+                        && !f.Panel.IsVisible && f.OfferedUrls.Length == 0,
                         "Saved ON startup first poll did not remain baseline-only.");
                     f.RequirePassive("Saved ON startup baseline");
                 }
@@ -495,7 +496,7 @@ internal static class ClipboardMonitorChecks
                 + $"reads={Clipboard.Reads}, writes={Clipboard.Writes}, clipboardIsPrivate={ReferenceEquals(Shell.Clipboard, Clipboard)}, "
                 + $"pendingCount={pendingCount}, "
                 + $"panelVisible={Panel.IsVisible}, panelEffective={Panel.IsEffectivelyVisible}, arranged={Panel.IsArrangeValid}, bounds={Panel.Bounds}, "
-                + $"acceptVisible={Accept.IsEffectivelyVisible}, acceptEnabled={Accept.IsEffectivelyEnabled}, offeredLength={Offered.Text?.Length ?? 0}, "
+                + $"acceptVisible={Accept.IsEffectivelyVisible}, acceptEnabled={Accept.IsEffectivelyEnabled}, offeredCount={OfferedUrls.Length}, "
                 + $"timerEnabled={timer?.IsEnabled}, timerInterval={timer?.Interval}";
         }
         internal async Task OpenSettingsAsync()
@@ -539,8 +540,7 @@ internal static class ClipboardMonitorChecks
                     + $"Last poll BEFORE: {_lastPollBefore}. Last poll AFTER: {_lastPollAfter}. "
                     + $"Before banner wait: {beforeWait}. At timeout: {DescribeMonitorState()}.", error);
             }
-            Require((Offered.Text ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .SequenceEqual(urls, StringComparer.Ordinal), "Visible banner URL snapshot mismatch.");
+            Require(OfferedUrls.SequenceEqual(urls, StringComparer.Ordinal), "Visible banner URL snapshot mismatch.");
             Require(ReferenceEquals(TopLevel.GetTopLevel(Panel), Shell), "Banner is not in the native fixture shell.");
             foreach (Control control in new Control[] { Panel, Accept })
             {

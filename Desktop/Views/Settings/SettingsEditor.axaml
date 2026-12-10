@@ -2395,12 +2395,10 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BandwidthFieldLabel" Text="{Binding BandwidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding BandwidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="BandwidthHintText" Text="{Binding BandwidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="BandwidthInput" AutomationProperties.LabeledBy="{Binding ElementName=BandwidthFieldLabel}" AutomationProperties.Name="{Binding BandwidthLabel}" AutomationProperties.HelpText="{Binding BandwidthInputHelp}" Value="{Binding BandwidthLimiterMB, Mode=TwoWay}" Minimum="0" Maximum="100000" Increment="0.1" />
-                                <TextBlock x:Name="BandwidthUnlimitedStatus" Text="{Binding BandwidthUnlimitedLabel}"
-                                           Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock x:Name="BandwidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>
                         </Grid>

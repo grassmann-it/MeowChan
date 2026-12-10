@@ -382,8 +382,8 @@ public partial class MainWindow
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconWithLabel: true);
         RefreshCopyListUrlsButton();
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
-        CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
-        CommandBindings.EnsureIconBeforeText(ClipboardSuggestionDismiss, "x");
+        CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus", wrapLabel: true);
+        CommandBindings.EnsureIconBeforeText(ClipboardSuggestionDismiss, "x", wrapLabel: true);
         CommandBindings.EnsureIconBeforeText(DownloadSearchClear, "x");
         CommandBindings.EnsureIconBeforeText(WorkViewNoticeAdvanced, "eye");
         CommandBindings.EnsureIconBeforeText(WorkViewNoticeDismiss, "check");

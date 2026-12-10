@@ -1,7 +1,17 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
@@ -141,10 +151,15 @@ public sealed class ClipboardPromptWorkflowRegressionTests
         Assert.Equal("Border", panel.Name.LocalName); // An inline banner, not a separate native popup.
         Assert.Equal("False", (string?)panel.Attribute("IsVisible"));
         Assert.Equal("OnClipboardSuggestionKeyDown", (string?)panel.Attribute("KeyDown"));
+        XElement layout = Assert.Single(panel.Elements());
+        Assert.Equal("StackPanel", layout.Name.LocalName);
+        Assert.Equal("{StaticResource Workspace.Space.12}", (string?)layout.Attribute("Spacing"));
+        XElement actions = Control("ClipboardSuggestionActions");
+        Assert.Equal("EqualWidthWrapPanel", actions.Name.LocalName);
         XElement preview = Control("ClipboardSuggestionUrls");
-        Assert.Equal("TextBox", preview.Name.LocalName);
-        Assert.Equal("True", (string?)preview.Attribute("IsReadOnly"));
-        Assert.Equal("True", (string?)preview.Attribute("AcceptsReturn"));
+        Assert.Equal("ListBox", preview.Name.LocalName);
+        Assert.Contains("clipboard-url-list", (string?)preview.Attribute("Classes") ?? string.Empty);
+        Assert.Null(preview.Attribute("KeyDown"));
         Assert.Equal("{Binding ElementName=ClipboardSuggestionTitle}", (string?)preview.Attribute("AutomationProperties.LabeledBy"));
         Assert.Equal("TextBlock", Control("ClipboardSuggestionTitle").Name.LocalName);
 
@@ -216,5 +231,76 @@ public sealed class ClipboardPromptWorkflowRegressionTests
         int firstIndex = source.IndexOf(first, StringComparison.Ordinal);
         int secondIndex = source.IndexOf(second, StringComparison.Ordinal);
         Assert.True(firstIndex >= 0 && secondIndex > firstIndex, $"Expected {first} before {second}");
+    }
+}
+
+[Collection("Localization")]
+public sealed class ClipboardOfferPanelLayoutTests
+{
+    [Fact]
+    public void ClipboardOfferPanelShowsSpacedUrlRowsWithLinkIconsAndEqualHeightButtons()
+    {
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, main) =>
+        {
+            await BooruTestSupport.WaitAsync(() => host.State == DesktopSessionState.Ready, "the shell session to be ready");
+            await HiddenShellAndPreferenceFlushTests.WaitIdleRowsAsync(main);
+            Border panel = main.FindControl<Border>("ClipboardSuggestionPanel")!;
+            TextBlock title = main.FindControl<TextBlock>("ClipboardSuggestionTitle")!;
+            PageHeader header = main.FindControl<PageHeader>("ClipboardSuggestionHeader")!;
+            ListBox urls = main.FindControl<ListBox>("ClipboardSuggestionUrls")!;
+            Button accept = main.FindControl<Button>("ClipboardSuggestionAccept")!;
+            Button dismiss = main.FindControl<Button>("ClipboardSuggestionDismiss")!;
+            string[] offered = ["https://boards.4chan.org/g/thread/7400", "https://boards.4chan.org/g/thread/7401"];
+
+            main.EnsureClipboardSuggestionUrlTemplate();
+            title.Text = Texts.T("clipboard.monitor.found", offered.Length);
+            accept.Content = Texts.T("clipboard.monitor.accept");
+            dismiss.Content = Texts.T("clipboard.monitor.dismiss");
+            accept.IsVisible = true;
+            accept.IsEnabled = true;
+            urls.ItemsSource = offered;
+            urls.IsVisible = true;
+            panel.IsVisible = true;
+            main.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            main.UpdateLayout();
+
+            Assert.Same(title, AutomationProperties.GetLabeledBy(urls));
+            Rect acceptRect = new(accept.TranslatePoint(default, panel)!.Value, accept.Bounds.Size);
+            Rect dismissRect = new(dismiss.TranslatePoint(default, panel)!.Value, dismiss.Bounds.Size);
+            Rect headerRect = new(header.TranslatePoint(default, panel)!.Value, header.Bounds.Size);
+            Rect urlsRect = new(urls.TranslatePoint(default, panel)!.Value, urls.Bounds.Size);
+
+            Assert.True(acceptRect.Width > 0 && acceptRect.Height > 0);
+            Assert.Equal(acceptRect.Height, dismissRect.Height, 1);
+            Assert.Equal(acceptRect.Width, dismissRect.Width, 1);
+            Assert.True(urlsRect.Top - headerRect.Bottom >= WorkspaceMetrics.Space12 - 0.5,
+                $"Expected at least {WorkspaceMetrics.Space12} dip between buttons and URL list, got {urlsRect.Top - headerRect.Bottom}.");
+
+            List<ListBoxItem> rows = urls.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+            Assert.Equal(2, rows.Count);
+            for (int index = 0; index < rows.Count; index++)
+            {
+                ListBoxItem row = rows[index];
+                Assert.True(row.Bounds.Height >= WorkspaceMetrics.CompactRowHeight - 0.5,
+                    $"Expected comfortable row height >= {WorkspaceMetrics.CompactRowHeight}, got {row.Bounds.Height}.");
+                Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == offered[index]);
+                Assert.Contains(row.GetVisualDescendants().OfType<Control>(), control => MenuIcons.KeyOf(control) == "link");
+            }
+
+            // Enter inside the URL list never accepts the offer; Escape dismisses and clears it.
+            Assert.True(urls.Focus());
+            main.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            main.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(panel.IsVisible);
+            Assert.Empty(main.UrlList);
+
+            main.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            main.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(panel.IsVisible);
+            Assert.Null(urls.ItemsSource);
+        });
     }
 }

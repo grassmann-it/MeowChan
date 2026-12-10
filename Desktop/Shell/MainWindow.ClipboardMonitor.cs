@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -14,6 +18,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private readonly ClipboardUrlMonitor _clipboardUrlMonitor = new();
+    private IReadOnlyList<string> _offeredClipboardUrls = Array.Empty<string>();
     private DispatcherTimer? _clipboardUrlTimer;
     private bool _clipboardMonitorInitialized;
     /// <summary>Clipboard refreshes that left the hidden suggestion panel untouched (diagnostics and tests).</summary>
@@ -27,9 +32,56 @@ public partial class MainWindow
 
     private void InitializeClipboardMonitor()
     {
+        EnsureClipboardSuggestionUrlTemplate();
         _clipboardUrlTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_config.GetIntakeLimitOptions().Clamped().ClipboardPollIntervalSeconds) };
         _clipboardUrlTimer.Tick += OnClipboardMonitorTick;
         RefreshClipboardMonitor();
+    }
+
+    internal void EnsureClipboardSuggestionUrlTemplate()
+    {
+        ClipboardSuggestionUrls.ItemTemplate ??= CreateClipboardUrlItemTemplate();
+    }
+
+    internal static IDataTemplate CreateClipboardUrlItemTemplate() => new FuncDataTemplate<string>((url, _) =>
+    {
+        TextBlock label = new()
+        {
+            Text = url ?? string.Empty,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Control icon = CommandBindings.IconFromKey("link", (int)WorkspaceMetrics.IconCompact, deferMask: true);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        CommandBindings.FollowLabel(icon, label);
+        Grid row = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { icon, label }
+        };
+        Grid.SetColumn(label, 1);
+        if (!string.IsNullOrEmpty(url)) ToolTip.SetTip(row, url);
+        return row;
+    });
+
+    private void UpdateClipboardSuggestionUrls(IReadOnlyList<string> urls)
+    {
+        EnsureClipboardSuggestionUrlTemplate();
+        if (_offeredClipboardUrls.Count == urls.Count && _offeredClipboardUrls.SequenceEqual(urls, StringComparer.Ordinal))
+            return;
+        string[] snapshot = urls.Count == 0 ? Array.Empty<string>() : urls.ToArray();
+        _offeredClipboardUrls = snapshot;
+        ClipboardSuggestionUrls.ItemsSource = snapshot;
+    }
+
+    private void ClearClipboardSuggestionUrls()
+    {
+        if (_offeredClipboardUrls.Count > 0 || ClipboardSuggestionUrls.ItemsSource != null)
+        {
+            _offeredClipboardUrls = Array.Empty<string>();
+            ClipboardSuggestionUrls.ItemsSource = null;
+        }
     }
 
     private void RefreshClipboardMonitor()
@@ -65,7 +117,7 @@ public partial class MainWindow
         ClipboardSuggestionNotice.IsVisible = count > 0 && notice != null;
         ClipboardSuggestionAccept.Content = Texts.T("clipboard.monitor.accept");
         ClipboardSuggestionDismiss.Content = Texts.T("clipboard.monitor.dismiss");
-        ClipboardSuggestionUrls.Text = string.Join(Environment.NewLine, _clipboardUrlMonitor.Pending);
+        UpdateClipboardSuggestionUrls(_clipboardUrlMonitor.Pending);
         ClipboardSuggestionUrls.IsVisible = count > 0;
         ClipboardSuggestionAccept.IsVisible = count > 0;
         ClipboardSuggestionAccept.IsEnabled = panel.IsVisible && !RowCommandBusy; // Hidden without URLs, so it cannot be activated then.
@@ -121,7 +173,7 @@ public partial class MainWindow
     {
         if (ClipboardSuggestionAccept.IsEnabled) ClipboardSuggestionAccept.IsEnabled = false;
         if (ClipboardSuggestionAccept.IsVisible) ClipboardSuggestionAccept.IsVisible = false;
-        if (!string.IsNullOrEmpty(ClipboardSuggestionUrls.Text)) ClipboardSuggestionUrls.Text = string.Empty;
+        ClearClipboardSuggestionUrls();
         if (ClipboardSuggestionUrls.IsVisible) ClipboardSuggestionUrls.IsVisible = false;
         if (!string.IsNullOrEmpty(ClipboardSuggestionTitle.Text)) ClipboardSuggestionTitle.Text = string.Empty;
         if (ClipboardSuggestionNotice.Text != null) ClipboardSuggestionNotice.Text = null;
