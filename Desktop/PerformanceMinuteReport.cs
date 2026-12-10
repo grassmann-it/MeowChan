@@ -196,13 +196,16 @@ internal readonly record struct PerformancePhaseSummary(
     long ManifestOps,
     string TopPhases)
 {
-    internal static PerformancePhaseSummary FromSnapshot(PerformancePhaseSnapshot snapshot)
+    internal static PerformancePhaseSummary FromSnapshot(PerformancePhaseSnapshot snapshot) =>
+        FromTotals(snapshot.Frequency, snapshot.TotalEvents, snapshot.OverflowEvents, snapshot.Phases);
+
+    internal static PerformancePhaseSummary FromTotals(long frequency, long totalEvents, long overflowEvents,
+        ReadOnlySpan<PerformancePhaseTotal> phases)
     {
-        double tickToMs = snapshot.Frequency > 0 ? 1000.0 / snapshot.Frequency : 0.0;
+        double tickToMs = frequency > 0 ? 1000.0 / frequency : 0.0;
         long projCount = 0, workCacheCount = 0, workSqlCount = 0, queueCount = 0, hashes = 0, manifests = 0;
         long projTicks = 0, workCacheTicks = 0, workSqlTicks = 0, queueTicks = 0;
 
-        PerformancePhaseTotal[] phases = snapshot.Phases ?? Array.Empty<PerformancePhaseTotal>();
         for (int index = 0; index < phases.Length; index++)
         {
             PerformancePhaseTotal item = phases[index];
@@ -238,8 +241,8 @@ internal readonly record struct PerformancePhaseSummary(
 
         string top = FormatTopPhases(phases, tickToMs);
         return new(
-            TotalEvents: snapshot.TotalEvents,
-            OverflowEvents: snapshot.OverflowEvents,
+            TotalEvents: totalEvents,
+            OverflowEvents: overflowEvents,
             ProjectionCount: projCount,
             ProjectionMs: projTicks * tickToMs,
             WorkCacheCount: workCacheCount,
@@ -253,7 +256,7 @@ internal readonly record struct PerformancePhaseSummary(
             TopPhases: top);
     }
 
-    private static string FormatTopPhases(PerformancePhaseTotal[] phases, double tickToMs)
+    private static string FormatTopPhases(ReadOnlySpan<PerformancePhaseTotal> phases, double tickToMs)
     {
         if (phases.Length == 0) return "none";
 

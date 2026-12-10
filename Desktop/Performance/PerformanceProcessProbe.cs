@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
 
 namespace MeowChan.Desktop.Performance;
@@ -17,6 +18,13 @@ internal static class PerformanceProcessProbe
 
     internal static GcAndProcessReading SampleCurrent(ref long observedPeakRssBytes, out long peakRssBytes)
     {
+        (long Rss, long PeakRss, int Threads) details = default;
+        return SampleCurrent(ref observedPeakRssBytes, out peakRssBytes, ref details, refreshDetails: true);
+    }
+
+    internal static GcAndProcessReading SampleCurrent(ref long observedPeakRssBytes, out long peakRssBytes,
+        ref (long Rss, long PeakRss, int Threads) details, bool refreshDetails)
+    {
         GCMemoryInfo gc = GC.GetGCMemoryInfo();
         long loh = gc.GenerationInfo.Length > 3 ? Math.Max(0L, gc.GenerationInfo[3].SizeAfterBytes) : 0L;
         long live = Math.Max(0L, GC.GetTotalMemory(forceFullCollection: false));
@@ -28,7 +36,8 @@ internal static class PerformanceProcessProbe
         long trimRuns = HiddenMemoryTrim.Runs;
         long trimPost = HiddenMemoryTrim.PostBurstRuns;
 
-        SampleProcess(out long rss, out long osPeakRss, out long cpuMs, out int processThreads);
+        long cpuMs = SampleProcess(ref details, refreshDetails);
+        (long rss, long osPeakRss, int processThreads) = details;
         long candidatePeak = Math.Max(rss, osPeakRss);
         if (candidatePeak > observedPeakRssBytes) observedPeakRssBytes = candidatePeak;
         peakRssBytes = observedPeakRssBytes;
@@ -53,28 +62,31 @@ internal static class PerformanceProcessProbe
             ThreadPoolQueue: ThreadPool.PendingWorkItemCount);
     }
 
-    private static void SampleProcess(out long rssBytes, out long peakRssBytes, out long cpuMs, out int processThreads)
+    private static long SampleProcess(ref (long Rss, long PeakRss, int Threads) details, bool refreshDetails)
     {
-        rssBytes = 0;
-        peakRssBytes = 0;
-        cpuMs = 0;
-        processThreads = 0;
+        long cpuMs = 0;
+        bool hasLinuxStatus = false;
+        if (OperatingSystem.IsLinux() && TryReadLinuxProcStatus(out long rss, out long peakRss, out int threads))
+        {
+            details = (rss, peakRss, threads);
+            hasLinuxStatus = true;
+        }
 
-        bool hasLinuxStatus = OperatingSystem.IsLinux() && TryReadLinuxProcStatus(out rssBytes, out peakRssBytes, out processThreads);
         try
         {
             using Process self = Process.GetCurrentProcess();
             cpuMs = Math.Max(0L, (long)self.TotalProcessorTime.TotalMilliseconds);
-            if (!hasLinuxStatus)
+            if (!hasLinuxStatus && refreshDetails)
             {
-                rssBytes = Math.Max(0L, self.WorkingSet64);
-                try { peakRssBytes = Math.Max(0L, self.PeakWorkingSet64); }
+                details.Rss = Math.Max(0L, self.WorkingSet64);
+                try { details.PeakRss = Math.Max(0L, self.PeakWorkingSet64); }
                 catch (Exception) { }
-                try { processThreads = self.Threads.Count; }
+                try { details.Threads = self.Threads.Count; }
                 catch (Exception) { }
             }
         }
         catch (Exception) { }
+        return cpuMs;
     }
 
     private static bool TryReadLinuxProcStatus(out long rssBytes, out long hwmBytes, out int threads)
@@ -84,13 +96,25 @@ internal static class PerformanceProcessProbe
         threads = 0;
         try
         {
-            string content = File.ReadAllText(LinuxSelfStatusPath);
-            return TryParseLinuxProcStatus(content, out rssBytes, out hwmBytes, out threads);
+            Span<char> buffer = stackalloc char[4096];
+            int length = ReadProcText(LinuxSelfStatusPath, buffer);
+            return length >= 0
+                ? TryParseLinuxProcStatus(buffer[..length], out rssBytes, out hwmBytes, out threads)
+                : TryParseLinuxProcStatus(File.ReadAllText(LinuxSelfStatusPath), out rssBytes, out hwmBytes, out threads);
         }
         catch (Exception)
         {
             return false;
         }
+    }
+
+    // procfs exposes these files as ASCII fields and may report zero length before the first read.
+    internal static int ReadProcText(string path, Span<char> output)
+    {
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1);
+        Span<byte> bytes = stackalloc byte[output.Length];
+        int length = stream.ReadAtLeast(bytes, bytes.Length, throwIfEndOfStream: false);
+        return length == bytes.Length ? -1 : Encoding.Latin1.GetChars(bytes[..length], output);
     }
 
     /// <summary>

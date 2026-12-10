@@ -43,7 +43,13 @@ internal static class ProcessDiskReadProbe
         try
         {
             if (OperatingSystem.IsLinux())
-                return ParseLinuxProcIoWithLogical(File.ReadAllText("/proc/self/io"));
+            {
+                const string path = "/proc/self/io";
+                Span<char> buffer = stackalloc char[512];
+                int length = PerformanceProcessProbe.ReadProcText(path, buffer);
+                return length >= 0 ? ParseLinuxProcIoWithLogical(buffer[..length])
+                    : ParseLinuxProcIoWithLogical(File.ReadAllText(path));
+            }
             if (OperatingSystem.IsWindows() && GetProcessIoCounters(GetCurrentProcess(), out IoCounters io))
                 return (new ProcessDiskReadCounter(ProcessDiskReadSource.WindowsReadTransferCount, io.ReadTransferCount), null);
             if (OperatingSystem.IsMacOS() && proc_pid_rusage(Environment.ProcessId, RusageInfoV2, out RusageV2 usage) == 0)

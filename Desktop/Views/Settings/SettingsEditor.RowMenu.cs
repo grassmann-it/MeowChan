@@ -299,6 +299,8 @@ public partial class SettingsEditor
             Choice(ReaderPostWidthInput, () => SelectedReaderPostWidth?.Value, value => SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReaderPostWidth, config => config.ReaderPostWidth),
             Choice(StatsHeaderGraphInput, () => SelectedStatsHeaderGraph?.Value, value => SelectedStatsHeaderGraph = StatsHeaderGraphChoices.FirstOrDefault(item => item.Value == value) ?? SelectedStatsHeaderGraph, config => config.StatsHeaderGraph),
             Number(PerfSampleIntervalMsInput, () => PerfSampleIntervalMs, value => PerfSampleIntervalMs = value, config => config.PerfSampleIntervalMs),
+            Flag(PerfRecordInBackgroundInput, () => PerfRecordInBackground, value => PerfRecordInBackground = value, config => config.PerfRecordInBackground),
+            Number(PerfBackgroundIntervalSecondsInput, () => PerfBackgroundIntervalSeconds, value => PerfBackgroundIntervalSeconds = value, config => config.PerfBackgroundIntervalSeconds),
             Number(PerfHistorySamplesInput, () => PerfHistorySamples, value => PerfHistorySamples = value, config => config.PerfHistorySamples),
             Number(PerfGraphMinutesInput, () => PerfGraphMinutes, value => PerfGraphMinutes = value, config => config.PerfGraphMinutes),
             Flag(PerfCpuDisplayInput, () => PerfCpuDisplayIndex == 1, value => PerfCpuDisplayIndex = value ? 1 : 0, config => config.PerfCpuSingleCore),

@@ -3548,7 +3548,9 @@ setting.
 Right-click the header display (or use the Menu key / Shift+F10, or Control+Command+K on macOS) to choose Auto,
 Network, Disk, stacked, side-by-side, text only or **Off**, or open its settings or
 Statistics. The display choice is saved. Off hides the display and stops its
-own sampling claim, not downloads or other statistics sampling. Restore it in
+own sampling claim, not downloads or other statistics sampling. The shared
+network and disk history keeps recording on every page, minimized and in the
+tray. Restore the display in
 Settings or with the Statistics page’s header-display checkbox; the tray’s
 Statistics entry can open that page even with the header display hidden.
 These controls do not alter provider limits, download rules or the saved-media
@@ -3558,9 +3560,11 @@ progress count.
 
 **English:** **Status → Performance** records live main-process CPU, memory
 (RSS and managed heap), disk I/O per minute, background verification progress,
-plugin worker memory, active downloads and process threads while the tab is
-open (including while hidden in the tray without rendering). Sampling stops
-completely when you leave the tab.
+plugin worker memory, active downloads and process threads from session start.
+The history and TSV minutes continue on other pages, minimized and in the tray.
+The charts use elapsed time and show gaps when sampling is interrupted, for
+example during standby. Older readings can be thinned to keep the graph window
+within the memory limit.
 
 Alongside MeowChan's own app-side disk-read accounting (covering storage,
 manifests, media library, thumbnails, archive exports, native transfers and
@@ -3582,6 +3586,8 @@ diagnostics area (no toast and no change to playback or throttling). Under
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | Performance sample interval (ms) | 2000 | 500 to 60000 |
+| Record in background | On | On or off |
+| Background sampling interval (s) | 10 | 2 to 60 |
 | Performance graph history (samples) | 180 | 30 to 3600 |
 | Performance TSV export history (minutes) | 180 | 10 to 1440 |
 | Unattributed read warning threshold (MiB/min) | 64 | 1 to 16384 |
@@ -3589,16 +3595,26 @@ diagnostics area (no toast and no change to playback or throttling). Under
 **Export TSV** and the opt-in `MEOWCHAN_PERF_MINUTES_FILE` minute log include
 read sources, Linux logical read bytes and the latest UI phase. The minute log
 has 78 columns. Existing 63- and 66-column log files remain byte-identical and
-automatically continue in a `.schema-78` sibling file. Leaving and reopening
-the Performance tab keeps sub-minute partial rows (`final`) separately without
-displacing completed full minutes. **Clear history** clears both histories. See
+automatically continue in a `.schema-78` sibling file. Turning off background
+recording pauses sampling when you leave Performance. If Performance stays
+selected, sampling continues when the window is minimized or in the tray.
+Partial rows (`final`) are kept separately from full minutes. **Clear history**
+starts both histories again. See
 the [per-minute performance format](development/performance-minutes.md).
 
 **Deutsch:** **Status → Leistung** zeichnet Live-Messwerte zu Hauptprozess-CPU,
 Speicher (RSS und Managed Heap), Datenträger-I/O pro Minute, Nachprüfung im
-Hintergrund, Plugin-Workern, aktiven Downloads und Prozess-Threads auf, solange
-der Reiter geöffnet ist (auch im Infobereich ohne Zeichnen). Beim Verlassen des
-Reiters stoppt die Messung vollständig.
+Hintergrund, Plugin-Workern, aktiven Downloads und Prozess-Threads ab
+Sitzungsstart auf. Verlauf und TSV-Minuten füllen sich auf anderen Seiten,
+minimiert und im Tray weiter. Auch die Netzwerk- und Datenträgerkurven in der
+Titelleiste und unter **Statistik** sammeln dort weiter Messwerte. Die
+Leistungsdiagramme folgen der tatsächlich verstrichenen Zeit. Unterbrechungen
+wie Standby erscheinen als Lücken. Bei knappem Speicher werden ältere
+Messpunkte ausgedünnt, damit das Zeitfenster erhalten bleibt.
+
+Unter **Einstellungen → Sitzung und Fenster → Statistik** ist **Im Hintergrund
+aufzeichnen** standardmäßig an. Der **Messabstand im Hintergrund** beträgt
+standardmäßig 10 Sekunden und lässt sich auf 2 bis 60 Sekunden einstellen.
 
 Neben MeowChans eigener App-Lesezählung (Speicher, Manifeste, Medienbibliothek,
 Vorschauen, Archivexporte, native Transfers und Plugins) liest **Datenträger-I/O
@@ -3621,9 +3637,10 @@ Wiedergabe oder Drosselung. **TSV exportieren** und das optionale
 Minutenprotokoll `MEOWCHAN_PERF_MINUTES_FILE` enthalten Lesequellen, logische
 Lese-Bytes unter Linux und die letzte UI-Phase. Das Minutenprotokoll hat 78
 Spalten. Vorhandene Dateien mit 63 oder 66 Spalten laufen automatisch in einer
-`.schema-78`-Nachbardatei weiter. Beim Verlassen und Wiederöffnen des
-Reiters bleiben Teilzeilen unter einer Minute (`final`) getrennt erhalten, ohne
-volle Minutenzeilen zu verdrängen.
+`.schema-78`-Nachbardatei weiter. Bei ausgeschalteter Hintergrundaufzeichnung
+pausiert die Messung beim Verlassen von **Leistung**. Bleibt **Leistung**
+ausgewählt, läuft sie minimiert und im Tray weiter. Teilzeilen (`final`) bleiben
+getrennt von vollen Minuten erhalten. **Verlauf löschen** setzt beide Verläufe zurück.
 
 ### Animations
 

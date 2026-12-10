@@ -319,9 +319,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "updates-done");
             upgradeCancellation.ThrowIfCancellationRequested();
             StartIoStats();
-            StartPerformanceMonitor();
             _booruHiddenRelease = PixelBufferRelease.Shared.RegisterHiddenRelease(ReleaseHiddenBooruCaches);
             StartPerformanceMinutes();
+            StartPerformanceMonitor();
         }
         catch
         {
@@ -330,6 +330,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 TryCleanup("download wave memory coordinator", () => _downloadWaveMemory?.Dispose());
                 TryCleanup("booru hidden release", () => _booruHiddenRelease?.Dispose());
                 TryCleanup("performance monitor", StopPerformanceMonitor);
+                TryCleanup("I/O statistics", StopIoStats);
                 TryCleanup("download queue", () => queue?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
                 TryCleanup("photo work gate", _photoWork.Dispose);

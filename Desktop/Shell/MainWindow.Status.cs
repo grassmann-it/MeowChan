@@ -144,7 +144,7 @@ public partial class MainWindow
         if (segment != StatusSegment.Performance) _performancePage?.Deactivate();
         SyncStatusSegmentAvailability();
         UpdateSpeedSamplingState(); // the statistics segment claims samples while it is shown, and gives them up when left
-        UpdatePerformanceSamplingState(); // the performance segment activates monitoring only while open (or hidden in tray)
+        UpdatePerformanceSamplingState(); // the performance segment claims fine samples and UI updates while shown
         RefreshStatusRates();
         if (segment == StatusSegment.Diagnostics)
         {

@@ -17,15 +17,19 @@ public partial class MainWindow
     /// <summary>The mode claim this window currently holds on the session performance monitor.</summary>
     internal PerformanceMonitorMode PerformanceMonitorClaim => _perfClaim?.Mode ?? PerformanceMonitorMode.None;
 
-    private void UpdateMediaPerformancePhase() => _session.SetPerformancePhase(
-        !IsVisible ? "tray" : WindowState == WindowState.Minimized ? "minimized"
-        : _galleryCoversWorkspace ? "gallery" : _largeReaderOpen ? "reader" : _selectedPage.ToString().ToLowerInvariant());
+    private bool PerformancePageIsShown =>
+        SpeedSamplingWanted && PerformanceSegmentShown && !_galleryCoversWorkspace && !_largeReaderOpen;
+
+    private void UpdateMediaPerformancePhase()
+    {
+        _session.SetPerformancePhase(!IsVisible ? "tray" : WindowState == WindowState.Minimized ? "minimized"
+            : _galleryCoversWorkspace ? "gallery" : _largeReaderOpen ? "reader" : _selectedPage.ToString().ToLowerInvariant());
+        UpdatePerformanceSamplingState();
+    }
 
     private void StartPerformanceSampling()
     {
         _perfMonitor = _session.PerformanceMonitor;
-        _perfUpdate = new CoalescedUiUpdate(ApplyPerformanceSnapshot);
-        // Zero-cost default: no timer, no counter activation and no ring allocation until Status › Performance opens.
         _perfClaim = _perfMonitor.Subscribe(PerformanceMonitorMode.None);
         UpdatePerformanceSamplingState();
     }
@@ -35,8 +39,7 @@ public partial class MainWindow
         if (_perfMonitor != null) _perfMonitor.Sampled -= OnPerformanceSampled;
         _perfClaim?.Dispose();
         _perfClaim = null;
-        _perfUpdate?.Dispose();
-        _perfUpdate = null;
+        Interlocked.Exchange(ref _perfUpdate, null)?.Dispose();
         _perfMonitor = null;
     }
 
@@ -44,7 +47,7 @@ public partial class MainWindow
     {
         if (_performancePage != null) return;
         _performancePage = new PerformancePage();
-        _performancePage.Attach(_session.PerformanceMonitor, () => SpeedSamplingWanted && PerformanceSegmentShown);
+        _performancePage.Attach(_session.PerformanceMonitor, () => PerformancePageIsShown);
         _statusPage?.AttachPerformance(_performancePage);
     }
 
@@ -58,17 +61,14 @@ public partial class MainWindow
 
     private void ShowPerformancePage(bool focusContent = true)
     {
-        if (!SpeedSamplingWanted || _performancePage == null || _perfMonitor == null) return;
+        if (!PerformancePageIsShown || _performancePage == null || _perfMonitor == null) return;
         _performancePage.Apply(_performancePage.TakeSnapshot(_perfMonitor));
         if (focusContent)
-            Dispatcher.UIThread.Post(() => { if (!_isClosing && PerformanceSegmentShown) _performancePage?.FocusContent(); }, DispatcherPriority.Input);
+            Dispatcher.UIThread.Post(() => { if (PerformancePageIsShown) _performancePage?.FocusContent(); }, DispatcherPriority.Input);
     }
 
     /// <summary>
-    /// Updates the performance monitor mode: <see cref="PerformanceMonitorMode.None"/> whenever the Performance segment is not
-    /// open (zero cost), <see cref="PerformanceMonitorMode.Hidden"/> when the window hides to the tray or minimizes while the
-    /// Performance segment stays selected (keeps recording into the ring buffer with zero rendering), and
-    /// <see cref="PerformanceMonitorMode.Visible"/> while shown.
+    /// Updates the window's claim. The session can keep recording without a visible Performance page.
     /// </summary>
     private void UpdatePerformanceSamplingState()
     {
@@ -76,16 +76,21 @@ public partial class MainWindow
         PerformanceMonitorMode want = PerformanceMonitorHub.ResolveMode(
             closing: _isClosing,
             segmentSelected: PerformanceSegmentShown,
-            windowShown: SpeedSamplingWanted,
+            windowShown: PerformancePageIsShown,
             shellHidden: ShellHiddenNow);
         PerformanceMonitorMode previous = _perfClaim.Mode;
         if (previous == want) return;
         if (previous == PerformanceMonitorMode.Visible)
         {
             _perfMonitor.Sampled -= OnPerformanceSampled;
+            Interlocked.Exchange(ref _perfUpdate, null)?.Dispose();
             _performancePage?.ReleaseChartProjection();
         }
-        if (want == PerformanceMonitorMode.Visible) _perfMonitor.Sampled += OnPerformanceSampled;
+        if (want == PerformanceMonitorMode.Visible)
+        {
+            _perfUpdate = new CoalescedUiUpdate(ApplyPerformanceSnapshot);
+            _perfMonitor.Sampled += OnPerformanceSampled;
+        }
         _perfClaim.Mode = want;
         _trayStats?.Refresh();
         if (want == PerformanceMonitorMode.Visible)
@@ -105,13 +110,13 @@ public partial class MainWindow
     private void ApplyPerformanceSnapshot()
     {
         PerformanceMonitorHub? monitor = _perfMonitor;
-        if (!SpeedSamplingWanted || !PerformanceSegmentShown || _performancePage == null || monitor == null
+        if (!PerformancePageIsShown || _performancePage == null || monitor == null
             || PerformanceMonitorClaim != PerformanceMonitorMode.Visible) return;
         _performancePage.Apply(_performancePage.TakeSnapshot(monitor));
     }
 
     private string? PerformanceCpuStatus() =>
-        PerformanceMonitorClaim != PerformanceMonitorMode.None && _perfMonitor?.CurrentCpu is { } cpu
+        _perfMonitor?.CurrentCpu is { } cpu
             ? PerformanceCpu.Compact(cpu.OneCorePercent, Environment.ProcessorCount, cpu.SingleCore)
             : null;
 }

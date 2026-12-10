@@ -4454,6 +4454,27 @@
                             </Grid>
                         </Border>
                         <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfRecordInBackgroundFieldLabel" Text="{Binding PerfRecordInBackgroundLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfRecordInBackgroundHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="PerfRecordInBackgroundInput" Grid.Column="1" IsChecked="{Binding PerfRecordInBackground, Mode=TwoWay}" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=PerfRecordInBackgroundFieldLabel}" AutomationProperties.Name="{Binding PerfRecordInBackgroundLabel}" AutomationProperties.HelpText="{Binding PerfRecordInBackgroundHint}" />
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfBackgroundIntervalSecondsFieldLabel" Text="{Binding PerfBackgroundIntervalSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfBackgroundIntervalSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <desktop:SettingsNumberInput x:Name="PerfBackgroundIntervalSecondsInput" Value="{Binding PerfBackgroundIntervalSeconds, Mode=TwoWay}" Minimum="2" Maximum="60" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=PerfBackgroundIntervalSecondsFieldLabel}" AutomationProperties.Name="{Binding PerfBackgroundIntervalSecondsLabel}" AutomationProperties.HelpText="{Binding PerfBackgroundIntervalSecondsHelp}" />
+                                    <TextBlock x:Name="PerfBackgroundIntervalSecondsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
                             <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="PerfHistorySamplesFieldLabel" Text="{Binding PerfHistorySamplesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

@@ -846,7 +846,7 @@ namespace MeowChan
         public int StatsMaxSources { get; set; } = StatsMaxSourcesDefault;
         internal const int StatsMaxSourcesDefault = 64, StatsMaxSourcesMinimum = 8, StatsMaxSourcesMaximum = 256;
         // Performance tab (Status > Performance): zero cost while the tab is not open; bounds are settings (default/min/max).
-        /// <summary>Sampling interval of the Performance tab in milliseconds (both visible and while recording in the tray).</summary>
+        /// <summary>Live Performance sampling interval in milliseconds.</summary>
         public int PerfSampleIntervalMs { get; set; } = PerfSampleIntervalMsDefault;
         internal const int PerfSampleIntervalMsDefault = 2000, PerfSampleIntervalMsMinimum = 500, PerfSampleIntervalMsMaximum = 60_000;
         /// <summary>How many live readings the Performance tab keeps in its ring buffer for its mini-graphs.</summary>
@@ -1660,6 +1660,8 @@ namespace MeowChan
             MediaBadgeMaxPerCorner = Math.Clamp(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerMinimum, MediaBadgeMaxPerCornerMaximum);
             NormalizeYtDlp();
             PerfUnattributedReadMinutes = Math.Clamp(PerfUnattributedReadMinutes, PerfUnattributedReadMinutesMinimum, PerfUnattributedReadMinutesMaximum);
+            PerfBackgroundIntervalSeconds = Math.Clamp(PerfBackgroundIntervalSeconds,
+                PerfBackgroundIntervalSecondsMinimum, PerfBackgroundIntervalSecondsMaximum);
             PerfGraphMinutes = Math.Clamp(PerfGraphMinutes, PerfGraphMinutesMinimum, PerfGraphMinutesMaximum);
             // f-H3: clamp every feedback limit to its own bounds so Validate never fails after loading; the
             // pairing of the two reading-time bounds is handled by ToastDuration.For (effective maximum).
@@ -2770,6 +2772,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(StatsMaxSources), "StatsMaxSources is outside its supported range (" + StatsMaxSourcesMinimum + " to " + StatsMaxSourcesMaximum + ").");
             if (PerfSampleIntervalMs is < PerfSampleIntervalMsMinimum or > PerfSampleIntervalMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PerfSampleIntervalMs), "PerfSampleIntervalMs is outside its supported range (" + PerfSampleIntervalMsMinimum + " to " + PerfSampleIntervalMsMaximum + ").");
+            if (PerfBackgroundIntervalSeconds is < PerfBackgroundIntervalSecondsMinimum or > PerfBackgroundIntervalSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfBackgroundIntervalSeconds));
             if (PerfGraphMinutes is < PerfGraphMinutesMinimum or > PerfGraphMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PerfGraphMinutes), "PerfGraphMinutes is outside its supported range (" + PerfGraphMinutesMinimum + " to " + PerfGraphMinutesMaximum + ").");
             if (PerfHistorySamples is < PerfHistorySamplesMinimum or > PerfHistorySamplesMaximum)
@@ -3252,6 +3256,8 @@ namespace MeowChan
                 StatsPersistIntervalMinutes = StatsPersistIntervalMinutes,
                 StatsMaxSources = StatsMaxSources,
                 PerfSampleIntervalMs = PerfSampleIntervalMs,
+                PerfBackgroundIntervalSeconds = PerfBackgroundIntervalSeconds,
+                PerfRecordInBackground = PerfRecordInBackground,
                 PerfHistorySamples = PerfHistorySamples,
                 ReaderProjectionMiB = ReaderProjectionMiB,
                 PerfHistoryMiB = PerfHistoryMiB,
@@ -3825,6 +3831,8 @@ namespace MeowChan
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
+            PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds;
+            PerfRecordInBackground = source.PerfRecordInBackground;
             PerfHistorySamples = source.PerfHistorySamples;
             ReaderProjectionMiB = source.ReaderProjectionMiB;
             PerfHistoryMiB = source.PerfHistoryMiB;
@@ -4311,6 +4319,8 @@ namespace MeowChan
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
+            PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds;
+            PerfRecordInBackground = source.PerfRecordInBackground;
             PerfHistorySamples = source.PerfHistorySamples;
             ReaderProjectionMiB = source.ReaderProjectionMiB;
             PerfHistoryMiB = source.PerfHistoryMiB;
