@@ -1873,7 +1873,7 @@
     "detail.stageClose": "Cerrar escenario",
     "detail.stageResize": "Cambiar el tamaño del escenario y la cuadrícula",
     "detail.stageResizeHint": "Arrastra o usa las flechas; doble clic restablece el valor predeterminado",
-    "detail.stageKeys": "Las flechas izquierda y derecha cambian de archivo. Intro abre la galería y Esc cierra el escenario.",
+    "detail.stageKeys": "Las flechas izquierda y derecha cambian de archivo. La barra espaciadora reproduce o pausa el vídeo. Intro abre la galería y Esc cierra el escenario.",
     "detail.previewSettings": "Ajustes del panel de detalles",
     "detail.split": "Lectura + medios",
     "detail.splitMode": "Diseño de lectura",

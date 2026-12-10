@@ -1587,7 +1587,7 @@
     "detail.stageClose": "Chiudi scena",
     "detail.stageResize": "Ridimensiona scena e griglia",
     "detail.stageResizeHint": "Trascina o usa i tasti freccia; doppio clic ripristina il valore predefinito",
-    "detail.stageKeys": "Le frecce sinistra e destra scorrono i contenuti. Invio apre la galleria, Esc chiude la scena.",
+    "detail.stageKeys": "Le frecce sinistra e destra scorrono i contenuti. La barra spaziatrice avvia o mette in pausa il video. Invio apre la galleria, Esc chiude la scena.",
     "detail.previewSettings": "Impostazioni del pannello dei dettagli",
     "detail.split": "Lettura + media",
     "detail.splitMode": "Layout di lettura",

@@ -296,10 +296,12 @@ public partial class MainWindow
         view.GalleryRequested += (_, _) => OpenInspectorStageGallery(view);
         view.Open.Click += (_, _) => OpenInspectorStageGallery(view.Open);
         view.Frame.SizeChanged += (_, _) => QueueInspectorStageUpdate();
-        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false, silentPreview: true)
+        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false)
         {
-            ShortcutContext = "downloads", PreviewActivated = () => OpenInspectorStageGallery(view)
+            ShortcutContext = "downloads", ContainVideoFrame = true,
+            PictureActivated = () => OpenInspectorStageGallery(view), PointerPlayFocus = () => view.Focus(NavigationMethod.Pointer)
         };
+        view.VideoRow.Children.Add(video.Below);
         view.Open.Classes.Add(WorkspaceIcons.SquareClass);
         CommandBindings.Apply(view.Open, "gallery.open", iconOnly: true);
 
@@ -374,7 +376,7 @@ public partial class MainWindow
             view.Describe(string.Empty, InspectorSplitFileName(entry), string.Empty, canOpen: true, mediumKey: key);
             view.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
                 ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
-                : null);
+                : null, reservedTransportHeight: entry.Asset.PreviewOnly ? 0 : ReaderInlineVideoSlot.ReservedTransportHeight);
             if (entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
                 video.Offer(_inspectorVideoController, key,
                     token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && ReferenceEquals(_inspectorStagedEntry, entry)
@@ -415,7 +417,23 @@ public partial class MainWindow
         {
             case Key.Left:
             case Key.Right:
-                StepInspectorStage(e.Key == Key.Right ? 1 : -1);
+                if (e.Source is GalleryTransportSlider && InspectorMediaStageVideo?.Player is { } player)
+                    player.SeekByStep(forward: e.Key == Key.Right);
+                else StepInspectorStage(e.Key == Key.Right ? 1 : -1);
+                e.Handled = true;
+                break;
+            case Key.Space when _inspectorStagedEntry?.Kind == SavedMediaKind.Video
+                && (ReferenceEquals(e.Source, InspectorMediaStage) || e.Source is GalleryTransportSlider):
+                if (InspectorMediaStageVideo is { IsOffered: true } video)
+                {
+                    if (video.Player is { } stagePlayer)
+                        OpenActions.Start(stagePlayer.TogglePlaybackAsync, "inspector.stage-video-toggle");
+                    else
+                    {
+                        EndInspectorVideoHover(resumeStage: false);
+                        OpenActions.Start(() => video.PlayAsync(muted: true), "inspector.stage-video");
+                    }
+                }
                 e.Handled = true;
                 break;
             case Key.Enter:
@@ -524,6 +542,7 @@ public partial class MainWindow
         _inspectorStagedEntry = null;
         CancelInspectorStagePicture();
         InspectorMediaStageVideo?.WithdrawPreview();
+        InspectorMediaStage?.SetVideoFrameAspect(null);
         InspectorMediaStage?.ShowEmpty();
         if (_inspectorMediaPosition is { } position) position.IsVisible = false;
     }
