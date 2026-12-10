@@ -1,14 +1,19 @@
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.PluginSdk;
 using MeowChan.Tags;
@@ -74,6 +79,52 @@ public sealed class SidebarGifPlaybackTests
             }
         }
         finally { MotionPolicy.SetSetting(setting); }
+    });
+
+    [Fact]
+    public void BlurredSavedBooruGifAnimatesOnlyWhileRevealed() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
+            image: Convert.FromBase64String(EncodedGif), fileName: "a.gif");
+        GalleryEntry entry = Assert.Single(GallerySelection.Build(RateAndTagWindowFixture.View(media), [media.Snapshot]).Entries);
+        ReaderMediaSidebar sidebar = new(frameOnly: true);
+        Window window = new() { Content = sidebar, Width = 480, Height = 360 };
+        string setting = MotionPolicy.Setting;
+        try
+        {
+            MotionPolicy.SetSetting(MotionPolicy.On);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            sidebar.SetBooruPictureTreatment(BooruPreviewTreatment.Blur);
+            Bitmap poster = DownloadsLocalPreviewPrivacyTests.Picture(media);
+            using var diagnostics = PerformanceDiagnostics.BeginRun("blurred-sidebar-gif", "fixture", "gif");
+            sidebar.ShowPicture(poster, bitmap => bitmap.Dispose(), false, 200, 140, gif: entry);
+            window.UpdateLayout();
+
+            BooruPreviewPresentation presentation = Assert.Single(sidebar.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.False(presentation.IsPictureExposed);
+            await AssertStillAsync(sidebar.Picture);
+            Assert.Same(poster, sidebar.Picture.Source);
+            Assert.DoesNotContain(diagnostics.Snapshot().Events, verification => verification.Phase == "media.original.verify");
+
+            Assert.True(presentation.Focus());
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.True(presentation.IsPictureExposed);
+            await AssertFramesAsync(window, "ReaderMediaSidebarPicture", "revealed Booru");
+            Assert.Contains(diagnostics.Snapshot().Events, verification => verification.Phase == "media.original.verify");
+            window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+
+            Assert.False(presentation.IsPictureExposed);
+            Assert.Same(poster, sidebar.Picture.Source);
+            await AssertStillAsync(sidebar.Picture);
+        }
+        finally
+        {
+            sidebar.ReleasePicture();
+            window.Close();
+            MotionPolicy.SetSetting(setting);
+        }
     });
 
     [Theory]

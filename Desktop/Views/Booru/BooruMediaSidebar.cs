@@ -905,31 +905,32 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _header.Measure(row);
         _infoHeader.Measure(detailsRow);
         double infoHeight = _infoHeader.DesiredSize.Height;
-        if (_isBottomDock && double.IsFinite(availableSize.Height))
+        bool stackedPreview = _showPreview && !horizontal;
+        if (_isBottomDock || stackedPreview) Actions.Measure(detailsRow);
+        double previewInset = stackedPreview ? _previewFrame.Margin.Top : 0;
+        // Keep a full action row in the scroll viewport so the actions and tags can both be reached.
+        double roomAfterActions = Math.Max(0, availableSize.Height - _header.DesiredSize.Height
+            - infoHeight - Actions.DesiredSize.Height - previewInset);
+        if (double.IsFinite(availableSize.Height))
         {
-            Actions.Measure(detailsRow);
-            double bodyHeight = Math.Max(0, availableSize.Height - _header.DesiredSize.Height);
-            double maxWithoutCrushingActions = Math.Max(0, bodyHeight - infoHeight - Actions.DesiredSize.Height);
-            double share = Math.Max(_infoMaximumShare / 100d, 0.5);
-            _facts.MaxHeight = Math.Min(maxWithoutCrushingActions, Math.Max(0, availableSize.Height * share - infoHeight));
+            double share = _infoMaximumShare / 100d;
+            if (_isBottomDock) share = Math.Max(share, 0.5);
+            double factsHeight = Math.Max(0, availableSize.Height * share - infoHeight);
+            _facts.MaxHeight = _isBottomDock || stackedPreview ? Math.Min(factsHeight, roomAfterActions) : factsHeight;
         }
         else
         {
-            _facts.MaxHeight = double.IsFinite(availableSize.Height)
-                ? Math.Max(0, availableSize.Height * (_infoMaximumShare / 100d) - infoHeight)
-                : double.PositiveInfinity;
+            _facts.MaxHeight = double.PositiveInfinity;
         }
-        if (_showPreview && !horizontal)
+        if (stackedPreview)
         {
-            Actions.Measure(detailsRow);
             double previewWidth = Math.Max(0, width - _previewFrame.Margin.Left - _previewFrame.Margin.Right);
-            double contentHeight = availableSize.Height - _header.DesiredSize.Height - infoHeight;
-            if (_facts.IsVisible && double.IsFinite(_facts.MaxHeight)) contentHeight -= _facts.MaxHeight;
+            double previewRoom = roomAfterActions;
+            if (_facts.IsVisible && double.IsFinite(_facts.MaxHeight)) previewRoom -= _facts.MaxHeight;
             double tagRoom = _showSourceTags ? TagRoom : 0;
-            double previewHeight = contentHeight - Actions.DesiredSize.Height - _previewFrame.Margin.Top - tagRoom;
-            // Posts share a frame size. In short windows the content can scroll to keep the picture usable.
+            double preferredPreview = Math.Max(MinimumPreviewHeight, previewRoom - tagRoom);
             double maximumPreview = previewWidth * (_showSourceTags ? PreviewHeightRatio : 1);
-            _previewFrame.Height = Math.Min(maximumPreview, Math.Max(MinimumPreviewHeight, previewHeight));
+            _previewFrame.Height = Math.Min(preferredPreview, Math.Min(maximumPreview, previewRoom));
         }
         else if (_showPreview)
         {
