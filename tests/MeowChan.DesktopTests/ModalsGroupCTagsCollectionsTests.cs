@@ -178,6 +178,7 @@ public sealed class ModalsGroupCTagsCollectionsTests
         Assert.Equal("workspace-field-label", (string?)Named(bookmarks, "NoteLabel").Attribute("Classes"));
         Assert.Equal("Disabled", (string?)Named(bookmarks, "DialogFrameBody").Attribute("VerticalScrollBarVisibility"));
         Assert.Null(Named(bookmarks, "Bookmarks").Attribute("MaxHeight"));
+        Assert.Equal("72", (string?)Named(bookmarks, "Note").Attribute("MinHeight"));
         string bookmarksCode = File.ReadAllText(Source("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs"));
         Assert.DoesNotContain("WithText(B(\"Remove\")", bookmarksCode);
         Assert.Contains("DialogPrompt.ConfirmAsync(", bookmarksCode);
@@ -195,12 +196,15 @@ public sealed class ModalsGroupCTagsCollectionsTests
         Assert.Null(memberList.Attribute("Height"));
         Assert.Null(candidates.Attribute("Height"));
         Assert.Equal("GroupMembersHost", (string?)memberList.Parent!.Attribute(X + "Name"));
-        Assert.Equal("Auto,Auto,3*,Auto,2*", (string?)candidates.Parent!.Attribute("RowDefinitions"));
+        Assert.Equal("Auto,Auto,Auto,Auto,*", (string?)candidates.Parent!.Attribute("RowDefinitions"));
+        Assert.Equal("2", (string?)candidates.Parent!.Attribute("CappedRow"));
         XDocument styles = XDocument.Load(Source("Desktop/WorkspaceStyles.axaml"));
         XElement listMinimum = styles.Descendants().Single(element =>
-            (string?)element.Attribute("Selector") == "Grid#GroupMembersHost, ListBox#GroupCandidates");
+            (string?)element.Attribute("Selector") == "ListBox#GroupCandidates");
         Assert.Contains(listMinimum.Elements(), setter =>
             (string?)setter.Attribute("Property") == "MinHeight" && (string?)setter.Attribute("Value") == "96");
+        Assert.DoesNotContain(styles.Descendants(), element =>
+            ((string?)element.Attribute("Selector") ?? string.Empty).Contains("Grid#GroupMembersHost", StringComparison.Ordinal));
 
         XDocument searches = XDocument.Load(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml"));
         Assert.Equal("dialog-subtitle", (string?)Named(searches, "SavedSearchHint").Attribute("Classes"));

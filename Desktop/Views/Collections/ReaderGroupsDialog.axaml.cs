@@ -85,6 +85,7 @@ public partial class ReaderGroupsDialog : Window
             : origin?.Notice is string notice ? PresentationText.Raw(notice) : null;
 
     private PresentationText? _message, _searchStatus;
+    private (bool Empty, bool Stacked, bool ScrollEditor)? _workspaceLayout;
     private T C<T>(string name) where T : Control => this.FindControl<T>(name)!;
     private ReaderGroup? SelectedGroup => _draft?.Groups.FirstOrDefault(group => group.Id == _selected);
     private ResourceId? SelectedMember => (C<ListBox>("GroupMembers").SelectedItem as MemberRow)?.Item.Id;
@@ -226,25 +227,34 @@ public partial class ReaderGroupsDialog : Window
     // the same controls, names, draft and return offsets in a stacked workspace.
     private void ArrangeWorkspace()
     {
-        double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
-        bool stacked = width < 680;
+        Size preferred = WorkspaceMetrics.DialogPreferredSize(DialogSize.L);
+        double width = ClientSize.Width > 0 ? ClientSize.Width : double.IsFinite(Width) ? Width : preferred.Width;
+        double height = ClientSize.Height > 0 ? ClientSize.Height : double.IsFinite(Height) ? Height : preferred.Height;
+        bool empty = _draft is { Groups.Count: 0 };
+        bool hasError = C<Border>("DialogFrameErrorStrip").IsVisible;
+        bool stacked = !empty && width < 680;
+        bool scrollEditor = stacked || (!empty && height < (hasError ? 560 : 500));
+        var layout = (empty, stacked, scrollEditor);
+        if (_workspaceLayout == layout) return;
+        _workspaceLayout = layout;
+
         Grid workspace = C<Grid>("GroupWorkspace");
-        workspace.ColumnDefinitions = stacked
+        workspace.ColumnDefinitions = empty || stacked
             ? new ColumnDefinitions("*")
             : new ColumnDefinitions
             {
                 new ColumnDefinition(GridLength.Auto) { MinWidth = 220, MaxWidth = 280 },
                 new ColumnDefinition(GridLength.Star)
             };
-        // In the stacked layout the list yields space to the editor.
-        workspace.RowDefinitions = new(stacked ? "Auto,*" : "*");
+        // In the stacked layout the list yields space to the editor; the empty state spans the whole body.
+        workspace.RowDefinitions = new(empty ? "*" : stacked ? "Auto,*" : "*");
         ScrollViewer editor = C<ScrollViewer>("GroupEditorScroll");
         Grid details = C<Grid>("GroupDetails");
-        Grid.SetColumn(details, stacked ? 0 : 1); Grid.SetRow(details, stacked ? 1 : 0);
-        // Side-by-side: disable the outer editor scroll so GroupMembers and GroupCandidates grow with the window without nested scrolling.
-        editor.VerticalScrollBarVisibility = stacked ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-        C<ListBox>("GroupMembers").MaxHeight = stacked ? 160 : double.PositiveInfinity;
-        C<ListBox>("GroupCandidates").MaxHeight = stacked ? 140 : double.PositiveInfinity;
+        Grid.SetColumn(details, empty || stacked ? 0 : 1); Grid.SetRow(details, stacked ? 1 : 0);
+        // Side-by-side at full height: disable the outer editor scroll so GroupMembers and GroupCandidates share the body without nested scrolling.
+        editor.VerticalScrollBarVisibility = scrollEditor ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        C<ListBox>("GroupMembers").MaxHeight = scrollEditor ? 120 : double.PositiveInfinity;
+        C<ListBox>("GroupCandidates").MaxHeight = scrollEditor ? 140 : double.PositiveInfinity;
         C<ListBox>("Groups").Height = double.NaN;
         C<ListBox>("Groups").MaxHeight = stacked ? 104 : double.PositiveInfinity;
     }
@@ -484,7 +494,8 @@ public partial class ReaderGroupsDialog : Window
                         RestoreListOffset("Groups", origin.GroupsScroll);
                         Control? focus = _selected.HasValue
                             ? _buttons.Values.FirstOrDefault(button => button.Name == origin.FocusName)
-                                ?? this.FindControl<Control>(origin.FocusName ?? "Groups") : C<ListBox>("Groups");
+                                ?? this.FindControl<Control>(origin.FocusName ?? "Groups")
+                            : _draft is { Groups.Count: 0 } && _loaded?.CanWrite == true ? _emptyCreate : C<ListBox>("Groups");
                         (focus ?? C<ListBox>("Groups")).Focus();
                     }
                     else if (_draft?.Groups.Count > 0) C<ListBox>("Groups").Focus();
@@ -639,12 +650,16 @@ public partial class ReaderGroupsDialog : Window
         _buttons["reader-groups.add-members"].IsVisible = _candidateSelectionOrder.Count >= 2;
 
         bool editable = Editable;
+        bool isEmpty = _draft is { Groups.Count: 0 };
         bool hasGroup = group != null;
         bool hasMembers = group?.Members.Count > 0;
-        C<WorkspaceEmptyState>("GroupEmptyState").IsVisible = _draft is { Groups.Count: 0 };
+        C<Border>("GroupListCard").IsVisible = !isEmpty;
+        _buttons["reader-groups.create"].IsVisible = !isEmpty;
+        C<WorkspaceEmptyState>("GroupEmptyState").IsVisible = isEmpty;
         C<ScrollViewer>("GroupEditorScroll").IsVisible = hasGroup;
         C<WorkspaceEmptyState>("GroupMembersEmpty").IsVisible = hasGroup && !hasMembers;
         C<ListBox>("GroupMembers").IsVisible = hasMembers;
+        ArrangeWorkspace();
         C<TextBox>("GroupName").IsEnabled = editable && hasGroup;
         C<TextBox>("GroupSearch").IsEnabled = editable && hasGroup;
         C<ListBox>("GroupCandidates").IsEnabled = editable && hasGroup;
@@ -754,6 +769,7 @@ public partial class ReaderGroupsDialog : Window
         PresentationText? shownError = error ? _message : _searchStatus?.IsError == true ? _searchStatus : null;
         _error.Text = shownError?.Render() ?? "";
         _errorDetails.Update(shownError?.Details);
+        ArrangeWorkspace();
         TextBlock status = C<TextBlock>("GroupMessage");
         status.Text = error ? null : message ?? (_draft?.IsDirty == true ? Texts.T("readerGroups.unsaved") : null);
         status.IsVisible = !string.IsNullOrEmpty(status.Text);

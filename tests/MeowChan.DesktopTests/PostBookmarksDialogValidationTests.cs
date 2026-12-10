@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -216,6 +217,126 @@ public sealed class PostBookmarksDialogValidationTests
             Assert.Equal("updated elsewhere", Assert.Single(snapshot.Bookmarks).Note);
         }
         Dispatcher.UIThread.RunJobs();
+    });
+
+    [Fact]
+    public void MinimumSizeStackedLayoutKeepsNoteUsableAndActionsOnOneRowInGerman() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("de");
+        try
+        {
+            using TempDirectory temp = new();
+            string profile = await CreateSeededProfileAsync(temp.Path, BooruComponentDispatcher.Cancellation);
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            await host.SavePostBookmarkAsync(BookmarkKey, "original note", 0, false, BooruComponentDispatcher.Cancellation);
+
+            using (PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false)))
+            {
+                dialog.Show();
+                await dialog.InitializeAsync();
+                Settle(dialog);
+
+                Button open = dialog.FindControl<Button>("OpenTarget")!;
+                Button remove = dialog.FindControl<Button>("Remove")!;
+                TextBlock status = dialog.FindControl<TextBlock>("Status")!;
+                TextBlock noteLabel = dialog.FindControl<TextBlock>("NoteLabel")!;
+                TextBox note = dialog.FindControl<TextBox>("Note")!;
+                ListBox list = dialog.FindControl<ListBox>("Bookmarks")!;
+                Grid populated = dialog.FindControl<Grid>("BookmarksPopulated")!;
+                Border detail = dialog.FindControl<Border>("BookmarksDetail")!;
+                Border header = dialog.FindControl<Border>("DialogFrameHeader")!;
+                ScrollViewer body = dialog.FindControl<ScrollViewer>("DialogFrameBody")!;
+                Border footer = dialog.FindControl<Border>("DialogFrameFooter")!;
+
+                await BooruTestSupport.WaitAsync(
+                    () => open.IsEnabled && status.Text == Texts.T("bookmarks.available", ThreadTitle),
+                    "loaded bookmark for minimum-size check");
+                Settle(dialog);
+
+                Size minimum = WorkspaceMetrics.DialogMinimumSize(DialogSize.L);
+                Resize(dialog, minimum);
+
+                // Stacked layout uses 2*:3*, keeps at least 3 lines for Note without colliding with NoteLabel,
+                // places Open and Remove on one line, and keeps header/body/footer non-overlapping inside 480x400.
+                Assert.Single(populated.ColumnDefinitions);
+                Assert.Equal(2, populated.RowDefinitions.Count);
+                Assert.Equal(new GridLength(2, GridUnitType.Star), populated.RowDefinitions[0].Height);
+                Assert.Equal(new GridLength(3, GridUnitType.Star), populated.RowDefinitions[1].Height);
+                Assert.Equal(0, Grid.GetColumn(detail));
+                Assert.Equal(1, Grid.GetRow(detail));
+                Assert.Equal(ScrollBarVisibility.Auto, body.VerticalScrollBarVisibility);
+                Assert.True(note.MinHeight >= 72);
+                Assert.True(note.Bounds.Height >= 72, $"Expected at least 3 lines (>= 72 DIP) for Note, got {note.Bounds.Height:0.##} DIP.");
+
+                Point labelPos = Assert.IsType<Point>(noteLabel.TranslatePoint(default, detail));
+                Point notePos = Assert.IsType<Point>(note.TranslatePoint(default, detail));
+                Assert.True(notePos.Y >= labelPos.Y + noteLabel.Bounds.Height - 0.5,
+                    $"Note ({notePos.Y:0.##}) overlapped NoteLabel ({labelPos.Y:0.##} + {noteLabel.Bounds.Height:0.##}).");
+                Assert.True(notePos.Y + note.Bounds.Height <= detail.Bounds.Height + 0.5,
+                    $"Note bottom ({notePos.Y + note.Bounds.Height:0.##}) overflowed detail card ({detail.Bounds.Height:0.##}).");
+
+                Point openPos = Assert.IsType<Point>(open.TranslatePoint(default, detail));
+                Point removePos = Assert.IsType<Point>(remove.TranslatePoint(default, detail));
+                Assert.True(Math.Abs(openPos.Y - removePos.Y) <= 1,
+                    $"OpenTarget (Y={openPos.Y:0.##}) and Remove (Y={removePos.Y:0.##}) did not stay on one line.");
+                Assert.True(openPos.X + open.Bounds.Width <= removePos.X + 0.5,
+                    $"OpenTarget ({openPos.X + open.Bounds.Width:0.##}) overlapped Remove ({removePos.X:0.##}).");
+
+                Point headerPos = Assert.IsType<Point>(header.TranslatePoint(default, dialog));
+                Point bodyPos = Assert.IsType<Point>(body.TranslatePoint(default, dialog));
+                Point footerPos = Assert.IsType<Point>(footer.TranslatePoint(default, dialog));
+                Assert.True(headerPos.Y + header.Bounds.Height <= bodyPos.Y + 0.5);
+                Assert.True(bodyPos.Y + body.Bounds.Height <= footerPos.Y + 0.5);
+                Assert.True(footerPos.Y + footer.Bounds.Height <= dialog.Bounds.Height + 0.5);
+
+                // A taller narrow window stays stacked 2*:3* without outer scrolling and gives detail more height than the list.
+                Resize(dialog, new Size(minimum.Width, 600));
+                Assert.Equal(ScrollBarVisibility.Disabled, body.VerticalScrollBarVisibility);
+                Assert.Equal(new GridLength(2, GridUnitType.Star), populated.RowDefinitions[0].Height);
+                Assert.Equal(new GridLength(3, GridUnitType.Star), populated.RowDefinitions[1].Height);
+                Assert.True(detail.Bounds.Height > list.Bounds.Height);
+                Assert.True(note.Bounds.Height >= 72);
+
+                // Widening back restores the side-by-side layout and unbounded list height.
+                Resize(dialog, WorkspaceMetrics.DialogPreferredSize(DialogSize.L));
+                Assert.Equal(2, populated.ColumnDefinitions.Count);
+                Assert.Single(populated.RowDefinitions);
+                Assert.Equal(ScrollBarVisibility.Disabled, body.VerticalScrollBarVisibility);
+                Assert.True(double.IsPositiveInfinity(list.MaxHeight));
+
+                // Escape closes an unmodified dialog cleanly.
+                KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                dialog.RaiseEvent(escape);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(escape.Handled);
+                Assert.False(dialog.IsVisible);
+            }
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        static void Settle(Window window)
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+
+        static void Resize(Window window, Size size)
+        {
+            window.PlatformImpl!.Resize(size, WindowResizeReason.User);
+            Settle(window);
+        }
     });
 
     [Fact]
