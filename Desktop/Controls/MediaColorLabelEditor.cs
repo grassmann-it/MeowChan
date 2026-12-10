@@ -43,13 +43,16 @@ internal sealed class MediaColorLabelEditor : Button
 
     internal string? TargetName { get; init; }
 
+    /// <summary>The widest the picker gets beside other controls; alone on a row its host may lift the limit.</summary>
+    internal const double CompactMaxWidth = 200;
+
     internal MediaColorLabelEditor(string name = "MediaPanelColorLabel")
     {
         Name = name;
         AutomationProperties.SetAutomationId(this, Name);
         Classes.Add("panel-action");
         Height = WorkspaceMetrics.InputHeight;
-        MaxWidth = 200;
+        MaxWidth = CompactMaxWidth;
         HorizontalAlignment = HorizontalAlignment.Left;
         Focusable = IsTabStop = true;
         Padding = new Thickness(WorkspaceMetrics.Space8, 0);

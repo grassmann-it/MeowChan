@@ -232,7 +232,8 @@ internal sealed class MediaInfoBar : Grid
         if (_colorLabel is { IsVisible: true } colorLabel)
         {
             colorLabel.Measure(new Size(width, double.PositiveInfinity));
-            double editorWidth = colorLabel.DesiredSize.Width - colorLabel.Margin.Left - colorLabel.Margin.Right;
+            // Beside the stars the picker is never wider than its compact limit, whatever it may take on a row of its own.
+            double editorWidth = Math.Min(MediaColorLabelEditor.CompactMaxWidth, colorLabel.DesiredSize.Width - colorLabel.Margin.Left - colorLabel.Margin.Right);
             double returnRoom = _labelBesideStars ? 0 : WorkspaceMetrics.Space8;
             _labelBesideStars = width >= stars + editorWidth + tagButtonWidth + iconWidth + 3 * gap + returnRoom;
             if (_labelBesideStars) labelSpace = editorWidth + 2 * gap;
@@ -276,6 +277,10 @@ internal sealed class MediaInfoBar : Grid
         if (GetColumnSpan(label) != span) SetColumnSpan(label, span);
         const double gap = WorkspaceMetrics.Space4;
         label.Margin = _labelBesideStars ? new Thickness(gap, 0) : new Thickness(0, gap, 0, 0);
+        // On its own row under the stars the label picker spans the row like the fields around it; beside the stars it stays compact.
+        label.HorizontalAlignment = _labelBesideStars ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        label.HorizontalContentAlignment = _labelBesideStars ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        label.MaxWidth = _labelBesideStars ? MediaColorLabelEditor.CompactMaxWidth : double.PositiveInfinity;
     }
 
     private static StackPanel Horizontal(params Control[] items)
