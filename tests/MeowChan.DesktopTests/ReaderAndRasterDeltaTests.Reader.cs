@@ -5,6 +5,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
@@ -106,7 +107,7 @@ public partial class ReaderAndRasterDeltaTests
     public void ReaderRevisionChangeKeepsEditsDeletionsFollowAnchorAndADeletedOrReopenedThread()
     {
         using TempDirectory profile = new();
-        ReaderLiveRun(profile.Path, (page, _, catalog) =>
+        ReaderLiveRun(profile.Path, (page, window, catalog) =>
         {
             ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 4));
             BooruComponentDispatcher.Wait(page.LoadThreadAsync(ReaderLiveThread));
@@ -159,6 +160,16 @@ public partial class ReaderAndRasterDeltaTests
             BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
             Assert.Equal(6, page.CurrentThread!.PostCount);
             Assert.False(page.HasPendingReaderUpdate);
+            BooruReviewTestPlatform.Resize(window, 906);
+            ContextGestures.Settle(window);
+            var heart = page.FindControl<ArchiveThreadFavoriteButton>("ArchiveReaderTitleFavorite")!;
+            var title = page.FindControl<TrimTipTextBlock>("ArchiveReaderTitle")!;
+            Assert.False(page.IsLargeReader);
+            Assert.True(heart.IsEffectivelyVisible);
+            Assert.Equal(24, heart.Bounds.Width, precision: 1);
+            Assert.InRange(title.Bounds.Left - heart.Bounds.Right, 3, 5);
+            BooruReviewTestPlatform.Resize(window, 1500);
+            ContextGestures.Settle(window);
 
             // Follow off: the next change is only offered.
             BooruComponentDispatcher.Wait(page.SetFollowLiveAsync(false));

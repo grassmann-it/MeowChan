@@ -85,13 +85,13 @@ public sealed class ChipStyleTests
     public void OwnSourceFilterAndExclusionDifferByFormNotOnlyColour()
     {
         Assert.Equal("{DynamicResource Workspace.ChipFill}", Setting("Button.chip", "Background"));
-        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Pill}", Setting("Button.chip", "CornerRadius"));
+        Assert.Equal("{theming:PillRadius Workspace.Shape.Radius.Pill}", Setting("Button.chip", "CornerRadius"));
         Assert.Equal("1", Setting("Button.chip", "BorderThickness"));
         Assert.Equal("{StaticResource Workspace.Size.ChipCompact}", Setting("Button.chip.chip-compact", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Size.Chip}", Setting("Button.chip", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Inset.Chip}", Setting("Button.chip", "Padding"));
-        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Pill}", Setting("Button.chip.chip-compact", "CornerRadius"));
-        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Pill}", Setting("controls|ChipOutline.chip-source.chip-compact", "CornerRadius"));
+        Assert.Equal("{theming:PillRadius Workspace.Shape.Radius.Pill}", Setting("Button.chip.chip-compact", "CornerRadius"));
+        Assert.Equal("{theming:PillRadius Workspace.Shape.Radius.Pill, Borderless=True}", Setting("controls|ChipOutline.chip-source.chip-compact", "CornerRadius"));
         // Source tags are dashed. Marked tags have a solid 2-DIP accent outline and the selected fill.
         Assert.Equal("{DynamicResource Workspace.ChipFill}", Setting("controls|ChipOutline.chip-source", "Background"));
         Assert.Equal("1", Setting("controls|ChipOutline.chip-source", "StrokeThickness"));
@@ -103,6 +103,7 @@ public sealed class ChipStyleTests
         // Filter values: filled with a radius; exclusions thicker and error-coloured, and their label says "without".
         Assert.Equal("{DynamicResource Workspace.ChipFill}", Setting("ursa|ClosableTag.chip", "Background"));
         Assert.Equal("1", Setting("ursa|ClosableTag.chip", "BorderThickness"));
+        Assert.Equal("{theming:PillRadius Workspace.Shape.Radius.Pill}", Setting("ursa|ClosableTag.chip /template/ Border", "CornerRadius"));
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting("ursa|ClosableTag.chip", "FocusAdorner"));
         Assert.Equal("2", Setting("ursa|ClosableTag.chip.chip-exclude", "BorderThickness"));
         Assert.Equal("{DynamicResource Workspace.ChipExcludeBorder}", Setting("ursa|ClosableTag.chip.chip-exclude", "BorderBrush"));
@@ -199,21 +200,19 @@ public sealed class ChipStyleTests
     // (8 where a key hint leads, the hint a 16 dip square 6 dip from the label), a quiet fill at rest, the toolbar hover and pressed values,
     // the shared focus ring, and an assigned tag told apart by tint, edge and its check.
     [Fact]
-    public void TagPillTokensAreOnTheGridAndTheRadiusIsHalfTheHeight()
+    public void TagPillSizesAndInsetsUseSharedTokens()
     {
         XElement[] shared = Styles().Element(A + "Styles.Resources")!.Elements().ToArray();
         foreach ((string key, string value) in new[] { ("Workspace.Size.TagPill", "28"), ("Workspace.Inset.TagPill", "12,0"),
             ("Workspace.Inset.TagPillKeyed", "8,0,12,0"), ("Workspace.Size.TagKey", "16"), ("Workspace.Space.TagKey", "6") })
             Assert.Equal(value, Assert.Single(shared.Where(element => (string?)element.Attribute(X + "Key") == key)).Value);
-        XElement[] tokens = XDocument.Load(Root("Desktop/Theming/DesignTokens.axaml")).Root!.Elements().ToArray();
-        Assert.True(double.Parse(Assert.Single(tokens.Where(element => (string?)element.Attribute(X + "Key") == "Workspace.Shape.Radius.Pill")).Value, CultureInfo.InvariantCulture) >= 28 / 2);
     }
 
     [Fact]
     public void TagPillRestHoverPressedFocusAndAssignedFollowTheToolbarLanguage()
     {
         Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting("Button.chip.tag-pill", "MinHeight"));
-        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Pill}", Setting("Button.chip.tag-pill", "CornerRadius"));
+        Assert.Equal("{theming:PillRadius Workspace.Shape.Radius.Pill}", Setting("Button.chip.tag-pill", "CornerRadius"));
         Assert.Equal("{StaticResource Workspace.Inset.TagPill}", Setting("Button.chip.tag-pill", "Padding"));
         Assert.Equal("{StaticResource Workspace.Inset.TagPillKeyed}", Setting("Button.chip.tag-pill.chip-keyed", "Padding"));
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting("Button.chip.tag-pill", "FocusAdorner"));
@@ -361,7 +360,7 @@ public sealed class ChipStyleTests
     }
 
     // Design plan 16.11.2026: the joined pill. Selectors without commas or animations (TagPillRestHoverPressedFocusAndAssignedFollowTheToolbarLanguage checks it for
-    // every tag-pill selector), tokens for radii and the inset, the cross a 28 square in the state's fill and edge.
+    // every tag-pill selector), tokens for radii and the inset, the cross at least 28 high in the state's fill and edge.
     [Fact]
     public void TheJoinedAssignedPillHasItsChipStartAndItsCrossEndInTheStateColours()
     {
@@ -369,13 +368,15 @@ public sealed class ChipStyleTests
         foreach ((string key, string value) in new[] { ("Workspace.Shape.Radius.PillStart", "9999,0,0,9999"), ("Workspace.Shape.Radius.PillEnd", "0,9999,9999,0"), ("Workspace.Inset.TagPillJoined", "12,0,4,0") })
             Assert.Equal(value, Assert.Single(shared.Where(element => (string?)element.Attribute(X + "Key") == key)).Value);
         Assert.Equal("1,1,0,1", Setting("Button.chip.tag-pill.tag-pill-joined", "BorderThickness"));
-        Assert.Equal("{DynamicResource Workspace.Shape.Radius.PillStart}", Setting("Button.chip.tag-pill.tag-pill-joined", "CornerRadius"));
+        Assert.Equal("{theming:PillRadius Workspace.Shape.Radius.PillStart}", Setting("Button.chip.tag-pill.tag-pill-joined", "CornerRadius"));
         Assert.Equal("{StaticResource Workspace.Inset.TagPillJoined}", Setting("Button.chip.tag-pill.tag-pill-joined", "Padding"));
         const string remove = "Button.icon-square.tag-pill-remove";
         Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting(remove, "Width"));
-        Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting(remove, "Height"));
+        Assert.Equal("NaN", Setting(remove, "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.TagPill}", Setting(remove, "MinHeight"));
+        Assert.Equal("Stretch", Setting(remove, "VerticalAlignment"));
         Assert.Equal("0,1,1,1", Setting(remove, "BorderThickness"));
-        Assert.Equal("{DynamicResource Workspace.Shape.Radius.PillEnd}", Setting(remove, "CornerRadius"));
+        Assert.Equal("{theming:PillRadius Workspace.Shape.Radius.PillEnd}", Setting(remove, "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Text}", Setting(remove, "Foreground"));
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting(remove, "FocusAdorner"));
         // The same fill and edge as the chip half of the state.
@@ -393,7 +394,7 @@ public sealed class ChipStyleTests
         Assert.Contains("JoinedClass = \"tag-pill-joined\", RemoveClass = \"tag-pill-remove\"", surface);
         Assert.Contains("remove.Classes.Add(assignment.State == TagToggleState.All ? WorkspaceChips.TagPillAssigned : WorkspaceChips.TagPillPartial);", surface);
         Assert.Contains("remove.IsTabStop = false;", surface);
-        Assert.Contains("Spacing = 0, Children = { chip, remove }", surface);
+        Assert.Contains("WorkspaceChips.JoinTagPill(chip, remove)", surface);
         Assert.DoesNotContain("CheckGeometry", surface);
         Assert.DoesNotContain("bar-flat", surface);
     }

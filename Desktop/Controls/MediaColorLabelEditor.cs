@@ -31,6 +31,7 @@ internal sealed class MediaColorLabelEditor : Button
         VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Ellipse _swatch = CreateSwatch();
+    private readonly IconLabel _label;
     private Func<bool>? _available;
     private Func<string?, Task>? _write;
     private string? _color;
@@ -53,7 +54,7 @@ internal sealed class MediaColorLabelEditor : Button
         Focusable = IsTabStop = true;
         Padding = new Thickness(WorkspaceMetrics.Space8, 0);
         var chevron = WorkspaceIcons.CreateChevron();
-        Content = new IconLabel(_swatch, _caption, trailingIcon: chevron);
+        Content = _label = new IconLabel(_swatch, _caption, trailingIcon: chevron);
         Flyout = _menu;
         _menu.Opened += (_, _) => chevron.Role = WorkspaceIcons.ChevronUp;
         _menu.Closed += (_, _) => chevron.Role = WorkspaceIcons.ChevronDown;
@@ -167,7 +168,7 @@ internal sealed class MediaColorLabelEditor : Button
         string value = !_known ? MediaRatingText.LocalizedUnavailable
             : _color == null ? Texts.T("media.label.none") : MediaLabelText.Name(_color);
         _caption.Text = value;
-        _swatch.IsVisible = _known && _color != null;
+        _label.IconSlot.IsVisible = _known && _color != null;
         string label = Texts.T("media.rating.accessibleValue", title, value);
         AutomationProperties.SetName(this, label);
         AutomationProperties.SetHelpText(this, TargetName);

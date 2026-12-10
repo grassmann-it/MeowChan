@@ -161,7 +161,7 @@ public sealed class GalleryDockTransportTests
         Assert.Equal(new Thickness(9, 2, 9, 5), Thickness.Parse(infoInset.Value.Trim()));
         Assert.Contains("[!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.GalleryInfo\"), HorizontalAlignment = HorizontalAlignment.Stretch,", viewer);
         Assert.Contains("BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b", viewer);
-        Assert.Contains("Name = \"GalleryVideoPlayPause\", Classes = { \"media-control\", \"media-play\" }, Width = 32, Height = 32, [!TemplatedControl.CornerRadiusProperty] = new DynamicResourceExtension(\"Workspace.Shape.Radius.Pill\")", player);
+        Assert.Contains("Name = \"GalleryVideoPlayPause\", Classes = { \"media-control\", \"media-play\" }, Width = 32, Height = 32, [!TemplatedControl.CornerRadiusProperty] = PillRadiusExtension.ForControl()", player);
         Assert.Contains("StackPanel dock = new() { Spacing = 4 };", Source("Desktop/GalleryViewer.Chrome.cs")); // the 4 dip between the rows
     }
 

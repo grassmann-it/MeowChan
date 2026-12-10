@@ -16,6 +16,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -467,7 +468,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
         _viewBadgeText = new TextBlock { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
         _viewBadge = new Border { Padding = new Thickness(8, 2), Child = _viewBadgeText, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, Name = _name + "ActiveFilters" };
         _viewBadge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.AccentSurface");
-        _viewBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill");
+        _viewBadge[!Border.CornerRadiusProperty] = PillRadiusExtension.ForControl();
         head.Children.Add(_viewBadge); Grid.SetColumn(_viewBadge, 1);
         if (_session?.Reset == null) return;
         string label = Texts.T("quicksettings.reader.resetView"), tip = Texts.T("quicksettings.reader.resetView.tip");

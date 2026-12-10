@@ -7,14 +7,17 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Fits the favorite button, reader title and metadata into the space before the tabs.</summary>
 internal sealed class ReaderHeaderDetails : Panel
 {
+    private const double TitleEllipsisRoom = 24;
+
     protected override Size MeasureOverride(Size availableSize)
     {
         Control favorite = Children[0], title = Children[1], metadata = Children[2];
         favorite.Measure(new Size(double.PositiveInfinity, availableSize.Height));
         double remaining = Math.Max(0, availableSize.Width - favorite.DesiredSize.Width);
         metadata.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-        double reserved = Math.Min(metadata.DesiredSize.Width, remaining / 2);
-        title.Measure(new Size(remaining - reserved, availableSize.Height));
+        // Keep the metadata intact while the title can still show an ellipsis.
+        double titleRoom = Math.Max(remaining - metadata.DesiredSize.Width, Math.Min(TitleEllipsisRoom, remaining / 2));
+        title.Measure(new Size(titleRoom, availableSize.Height));
         metadata.Measure(new Size(Math.Max(0, remaining - title.DesiredSize.Width), availableSize.Height));
         return new Size(favorite.DesiredSize.Width + title.DesiredSize.Width + metadata.DesiredSize.Width,
             Math.Max(favorite.DesiredSize.Height, Math.Max(title.DesiredSize.Height, metadata.DesiredSize.Height)));

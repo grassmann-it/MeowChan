@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -24,6 +25,36 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaPanelColorLabelTests
 {
+    [Fact]
+    public void TheLocalizedNoLabelCaptionUsesTheStartOfTheButtonWithoutASwatchSlot() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaColorLabelEditor editor = new() { VerticalAlignment = VerticalAlignment.Top };
+        Window window = new() { Content = editor, Width = 280, Height = 80 };
+        string previousLanguage = Texts.Language;
+        try
+        {
+            window.Show();
+            IconLabel content = Assert.IsType<IconLabel>(editor.Content);
+            foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
+            {
+                Texts.SetLanguage(language);
+                editor.Configure(() => true, known: true, color: null, write: _ => Task.CompletedTask);
+                ContextGestures.Settle(window);
+                Assert.Equal(language, Texts.Language);
+                Assert.Equal(Texts.T("media.label.none"), content.Label.Text);
+                Assert.False(content.IconSlot.IsVisible);
+                Assert.InRange(content.Label.Bounds.Left, -1, 1);
+
+                editor.Configure(() => true, known: true, color: "red", write: _ => Task.CompletedTask);
+                ContextGestures.Settle(window);
+                Assert.True(content.IconSlot.IsVisible);
+                Assert.True(content.Label.Bounds.Left > content.IconSlot.Bounds.Right);
+            }
+        }
+        finally { window.Close(); Texts.SetLanguage(previousLanguage); }
+    });
+
     [Fact]
     public void ThePreviewLabelMenuWritesItsOwnOccurrenceAndRetiresWhenThePreviewChanges() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>

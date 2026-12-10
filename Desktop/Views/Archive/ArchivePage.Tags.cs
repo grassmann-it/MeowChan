@@ -504,7 +504,7 @@ public partial class ArchivePage
             _threadTagMenus.Add(MeowChan.Desktop.Controls.WorkspaceChips.AttachMenu(chip,
                 () => ComposeThreadTagChipMenu(display, tagId),
                 fallbackFocus: () => { if (CanEditThreadTags) ReaderTagInput.Focus(); }));
-            chips.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 0, Children = { chip, remove } });
+            chips.Children.Add(MeowChan.Desktop.Controls.WorkspaceChips.JoinTagPill(chip, remove));
         }
         if (assigned.Length == 0)
             chips.Children.Add(new TextBlock { Text = Texts.T("tags.none"), Classes = { "workspace-meta" }, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });

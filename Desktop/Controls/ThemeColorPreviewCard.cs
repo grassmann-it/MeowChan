@@ -49,7 +49,7 @@ internal sealed partial class ThemeColorPreviewCard : Border
         this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         _card[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         _button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
-        _chip[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill");
+        _chip[!CornerRadiusProperty] = PillRadiusExtension.ForControl();
         _errorSurface[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         foreach (Path mark in new[] { _star, _rating })
         {

@@ -18,7 +18,7 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private DesktopSessionHost? _readerDownloadSession;
-    private Button? _readerDownloadChip;
+    private Button? _readerDownloadButton;
     private TextBlock? _readerDownloadLabel;
     private MenuItem? _readerDownloadNote;
     private long? _readerDownloadMenuWatchId;
@@ -62,20 +62,20 @@ public partial class ArchivePage
     {
         TextBlock label = new() { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
         label.Classes.Add("tnum");
-        Button chip = new()
+        Button button = new()
         {
-            Classes = { "chip", "chip-compact" },
             Content = WorkspaceIcons.WithFlyoutChevron(label, compact: true),
             Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
             IsVisible = false
         };
-        PopupToggle.Prepare(chip, "ReaderDownloadStatus");
-        chip.Focusable = true;
-        chip.Click += OnReaderDownloadStatusClick;
-        DockPanel.SetDock(chip, Dock.Right);
-        // Measure the chip before the passive text so it remains reachable when the header is narrow.
-        ReaderHeaderMetadataLine.Children.Insert(0, chip);
-        _readerDownloadChip = chip;
+        PopupToggle.Prepare(button, "ReaderDownloadStatus");
+        button.Focusable = true;
+        button.Click += OnReaderDownloadStatusClick;
+        DockPanel.SetDock(button, Dock.Right);
+        // Measure the menu button before the passive text so it remains reachable in a narrow header.
+        ReaderHeaderMetadataLine.Children.Insert(0, button);
+        _readerDownloadButton = button;
         _readerDownloadLabel = label;
 
         ArchiveReaderPane.AttachedToVisualTree += (_, _) =>
@@ -94,7 +94,7 @@ public partial class ArchivePage
         {
             if (_readerDownloadSession != null) _readerDownloadSession.ProjectionPublished -= OnProjectionPublished;
             _readerDownloadSession = null;
-            chip.IsVisible = false;
+            button.IsVisible = false;
             CloseReaderDownloadMenu();
         }
     }
@@ -110,9 +110,9 @@ public partial class ArchivePage
 
     private void RefreshReaderDownloadStatus()
     {
-        if (_readerDownloadChip is not { } chip || _readerDownloadLabel is not { } label) return;
+        if (_readerDownloadButton is not { } button || _readerDownloadLabel is not { } label) return;
         DesktopThreadEntry? watch = ReadReaderDownloadWatch(out bool paused);
-        chip.IsVisible = watch != null;
+        button.IsVisible = watch != null;
         if (_readerDownloadMenuWatchId != null && _readerDownloadMenuWatchId != watch?.WatchId) CloseReaderDownloadMenu();
         if (watch == null) return;
 
@@ -122,8 +122,8 @@ public partial class ArchivePage
         if (label.Text != progress)
         {
             label.Text = progress;
-            AutomationProperties.SetName(chip, progress);
-            ToolTip.SetTip(chip, progress);
+            AutomationProperties.SetName(button, progress);
+            ToolTip.SetTip(button, progress);
         }
         if (_readerDownloadNote is not { Header: TextBlock note } item) return;
         string last = TimestampText.Detail(snapshot.LastCheckAtUtc) ?? Texts.T("readerThreadInfo.fact.never");
@@ -137,11 +137,11 @@ public partial class ArchivePage
         ToolTip.SetTip(item, details);
     }
 
-    private bool CloseReaderDownloadMenu() => _readerDownloadChip is { } chip && PopupToggle.Close(chip);
+    private bool CloseReaderDownloadMenu() => _readerDownloadButton is { } button && PopupToggle.Close(button);
 
     private void OnReaderDownloadStatusClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button chip || PopupToggle.ConsumeActivation(chip) || !ThreadMenuReady
+        if (sender is not Button button || PopupToggle.ConsumeActivation(button) || !ThreadMenuReady
             || ReadReaderDownloadWatch(out _) is not { } watch) return;
 
         CloseReaderThreadMenu();
@@ -155,15 +155,15 @@ public partial class ArchivePage
         };
         AutomationProperties.SetName(menu, Texts.T("detail.infoDownloadStatus"));
         RefreshReaderDownloadStatus();
-        chip.ContextMenu = menu;
-        PopupToggle.Track(chip, menu);
+        button.ContextMenu = menu;
+        PopupToggle.Track(button, menu);
         menu.Closed += (_, _) =>
         {
             _readerDownloadNote = null;
             _readerDownloadMenuWatchId = null;
-            if (ReferenceEquals(chip.ContextMenu, menu)) chip.ContextMenu = null;
-            ReturnFocusFromToolbarPopup(chip, ReaderToolbar, ArchiveReaderPane, () => FocusReaderThreadMenu(chip));
+            if (ReferenceEquals(button.ContextMenu, menu)) button.ContextMenu = null;
+            ReturnFocusFromToolbarPopup(button, ReaderToolbar, ArchiveReaderPane, () => FocusReaderThreadMenu(button));
         };
-        menu.Open(chip);
+        menu.Open(button);
     }
 }

@@ -17,6 +17,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
@@ -125,7 +126,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly Border _filterMark = new()
     {
         Width = 6, Height = 6,
-        [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Pill"),
+        [!Border.CornerRadiusProperty] = PillRadiusExtension.ForControl(),
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
         Margin = new(0, 4, 4, 0), IsHitTestVisible = false, IsVisible = false,
         [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent")

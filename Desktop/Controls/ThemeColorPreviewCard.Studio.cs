@@ -100,7 +100,6 @@ internal sealed partial class ThemeColorPreviewCard
         _focusButton.CornerRadius = Radius(RadiusControl, row);
         _focusButton.MinHeight = row;
         _button.CornerRadius = Radius(RadiusControl, row);
-        _chip.CornerRadius = new CornerRadius(row); // tags and switches stay pills
         _errorSurface.CornerRadius = Radius(RadiusControl, row);
         _card.CornerRadius = Radius(RadiusCard, 120);
         CornerRadius = Radius(RadiusCard, 400);

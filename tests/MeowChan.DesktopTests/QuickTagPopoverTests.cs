@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -273,6 +275,47 @@ public sealed class QuickTagPopoverTests : IDisposable
                 Assert.Equal(expectedWidth, popover.Frame.Bounds.Width);
                 Assert.Same(anchor, window.Content);
                 Assert.Equal(hostWidth, window.ClientSize.Width);
+            }
+            finally { popover.Close(); }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory, InlineData(1), InlineData(1.25), InlineData(1.5), InlineData(2)]
+    public void TheOverflowingPopoverKeepsItsInputAndContentClearOfTheScrollbar(double scale) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
+        var target = MediaLibraryFilterEngine.TagTarget(fixture.Entry)!;
+        for (int i = 0; i < 60; i++) fixture.Store.SetMedia(fixture.Store.Define($"assigned_{i:00}").Tag, target, true);
+
+        Button anchor = new() { Content = "Edit tags", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        Window window = new() { Width = 380, Height = 750, Content = anchor };
+        window.Show();
+        try
+        {
+            window.SetRenderScaling(scale);
+            ContextGestures.Settle(window);
+            QuickTagPopover popover = QuickTagPopover.Open(anchor, fixture.Session(), "photo", new QuickTagPopoverOptions { RestoreFocus = false });
+            try
+            {
+                ContextGestures.Settle(window);
+                QuickTagSurface surface = popover.Surface!;
+                ScrollViewer scroll = Assert.IsType<ScrollViewer>(surface.Content);
+                ScrollBar bar = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(),
+                    part => part.Name == "PART_VerticalScrollBar" && ReferenceEquals(part.TemplatedParent, scroll));
+                ScrollContentPresenter viewport = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollContentPresenter>(),
+                    part => ReferenceEquals(part.TemplatedParent, scroll));
+                TextBox editor = Assert.Single(surface.Input.GetVisualDescendants().OfType<TextBox>());
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+                Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
+                double barLeft = bar.TranslatePoint(default, scroll)!.Value.X;
+                Assert.InRange(RightOf(viewport), barLeft - 1, barLeft);
+                Assert.True(RightOf(surface.Input) <= barLeft - 2);
+                Assert.True(RightOf(editor) <= barLeft - 2);
+                Assert.True(RightOf((Control)scroll.Content!) <= barLeft - 2);
+
+                double RightOf(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), scroll)!.Value.X;
             }
             finally { popover.Close(); }
         }

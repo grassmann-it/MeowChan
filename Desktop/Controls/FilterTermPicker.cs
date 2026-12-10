@@ -80,12 +80,8 @@ internal class FilterTermPicker : Button
         _error = new TextBlock { Name = partPrefix + "Error", TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-error" } };
         VerticalAlignment = VerticalAlignment.Center;
         HorizontalAlignment = HorizontalAlignment.Left;
-        if (tagsOnly)
-        {
-            Classes.Add("subtle");
-            MinHeight = 32;
-        }
-        else WorkspaceChips.MarkOffered(this); // "+ Filter" is the offered chip at the end of the chip row (chip-available)
+        Classes.Add("subtle");
+        if (tagsOnly) MinHeight = 32;
         _plus[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Text");
         IconRole.SetGlyph(_plus, "filter-add");
         Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = tagsOnly ? 8 : 4, Children = { _plus, _label } };

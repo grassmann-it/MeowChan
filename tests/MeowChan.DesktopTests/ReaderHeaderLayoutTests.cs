@@ -52,6 +52,27 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
         Assert.Equal(expected, primary.Display(ShortcutPlatform.MacOS));
     }
 
+    [Fact]
+    public void TheReaderTitleTrimsBeforeTheMetadata() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchiveThreadFavoriteButton favorite = new() { UseTitlePresentation = true, Margin = new Thickness(0, 0, 4, 0) };
+        TrimTipTextBlock title = new() { Text = new string('W', 80), MaxLines = 1 };
+        Border metadata = new() { Width = 120 };
+        ReaderHeaderDetails row = new() { Children = { favorite, title, metadata } };
+        Size available = new(200, 32);
+        row.Measure(available);
+        row.Arrange(new Rect(available));
+
+        Assert.Equal(24, favorite.Bounds.Width);
+        Assert.Equal(28, title.Bounds.Left);
+        Assert.InRange(title.Bounds.Width, 1, 52);
+        Assert.True(title.IsTrimmed);
+        Assert.Equal(title.Bounds.Right, metadata.Bounds.Left);
+        Assert.Equal(120, metadata.Bounds.Width);
+        Assert.True(metadata.Bounds.Right <= available.Width);
+    });
+
     [Theory]
     [InlineData("en", "Saved media (1)")]
     [InlineData("de", "Gespeicherte Medien (1)")]
@@ -86,6 +107,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             Grid pane = Find<Grid>("ArchiveReaderPane");
             StackPanel rows = Find<StackPanel>("ReaderHeaderRows");
             HeaderBar header = Find<HeaderBar>("ReaderHeaderBar");
+            ArchiveThreadFavoriteButton favorite = Find<ArchiveThreadFavoriteButton>("ArchiveReaderTitleFavorite");
             TrimTipTextBlock title = Find<TrimTipTextBlock>("ArchiveReaderTitle");
             TextBlock status = Find<TextBlock>("ArchiveReaderStatus");
             ActionToolBar toolbar = Find<ActionToolBar>("ReaderToolbar");
@@ -108,7 +130,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             Assert.Equal(new Control[] { threads, sidebar }, panels.Children);
             int previousStep = 0;
             double? panelWidth = null;
-            foreach (double width in new[] { 400d, 500d, 760d, 776d, 800d, 940d, 1280d, 1920d })
+            foreach (double width in new[] { 400d, 500d, 760d, 776d, 800d, 906d, 940d, 1280d, 1920d })
             {
                 pane.Width = width;
                 back.IsVisible = width <= 800;
@@ -122,7 +144,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Assert.Single(title.TextLayout.TextLines);
                 Assert.Single(status.TextLayout.TextLines);
                 double contentStart = back.IsVisible ? Within(back, header).Right + HeaderBar.BackGap : 0;
-                Assert.InRange(titleBox.Left, contentStart - 1, contentStart + 1);
+                AssertHeartBeforeTitle(contentStart);
                 Assert.InRange(tabsBox.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
                 Assert.True(titleBox.Right <= statusBox.Left + 1 && statusBox.Width > 0
                     && (tabRow.IsStacked ? statusBox.Bottom <= tabsBox.Top : statusBox.Right <= tabsBox.Left + 1));
@@ -185,7 +207,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 BooruReviewTestPlatform.Resize(window, width);
                 Layout($"window width {width} DIP");
                 Assert.InRange(window.ClientSize.Width, width - 1, width + 1);
-                Assert.InRange(Within(title, pane).Left, -1, 1);
+                AssertHeartBeforeTitle(0);
                 Assert.InRange(Within(media, pane).Right, pane.Bounds.Width - 1, pane.Bounds.Width + 1);
                 Rect groupBox = Within(panels, toolbar);
                 Assert.InRange(groupBox.Right, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
@@ -204,6 +226,14 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                     }
                 }
             }
+
+            BooruReviewTestPlatform.Resize(window, 906);
+            Layout("906 DIP archive window");
+            Assert.False(page.IsLargeReader);
+            AssertHeartBeforeTitle(back.IsVisible ? Within(back, header).Right + HeaderBar.BackGap : 0);
+            Assert.True(title.IsTrimmed);
+            BooruReviewTestPlatform.Resize(window, 1920);
+            Layout("restore wide archive window");
 
             Select(media);
             Assert.Same(media, tabs.SelectedItem);
@@ -312,6 +342,15 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
 
             (int Step, bool More, string Overflow) ToolbarState() => (toolbar.SpaceStep, toolbar.More!.IsVisible,
                 string.Join(",", toolbar.OverflowHost!.Children.Select(item => item.Name)));
+
+            void AssertHeartBeforeTitle(double contentStart)
+            {
+                Assert.True(favorite.IsEffectivelyVisible);
+                Rect heart = Within(favorite, header);
+                Assert.InRange(heart.Left, contentStart - 1, contentStart + 1);
+                Assert.Equal(24, heart.Width, precision: 1);
+                Assert.InRange(Within(title, header).Left - heart.Right, 3, 5);
+            }
 
             void Select(TabItem tab)
             {

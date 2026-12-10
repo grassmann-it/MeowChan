@@ -58,7 +58,7 @@ internal static class WorkspaceChips
 
     /// <summary>
     /// F05: gives an item of a filter chip row the common height, the common vertical inset (none: the height centres the content) and a
-    /// vertically centred label, so chips, the "+ Filter" pill and the "Reset filters" link stand level whatever their own style says.
+    /// vertically centred label, so the chips, "+ Filter" button and "Reset filters" link stand level.
     /// </summary>
     internal static T MarkRowItem<T>(T control) where T : Control
     {
@@ -82,6 +82,13 @@ internal static class WorkspaceChips
     internal const string TagPillContent = "tag-pill-content";
     /// <summary>A button whose content is a source-tag chip (I8: the chip is the action, e.g. "add to search").</summary>
     internal const string SourceButton = "chip-source-button";
+
+    /// <summary>Keeps the two buttons of an assigned tag the same height when its text grows.</summary>
+    internal static Grid JoinTagPill(Button chip, Button remove)
+    {
+        Grid.SetColumn(remove, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), Children = { chip, remove } };
+    }
 
     /// <summary>The provider tag categories with their own mark colour; anything else is shown as general.</summary>
     internal static readonly string[] Categories = { "artist", "copyright", "character", "meta", "general" };

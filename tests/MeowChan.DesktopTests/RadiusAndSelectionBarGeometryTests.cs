@@ -218,7 +218,7 @@ public sealed class RadiusAndSelectionBarGeometryTests
         Button joinedTag = WorkspaceChips.MarkTagPill(WorkspaceChips.MarkOwn(new Button { Content = "Assigned" }), WorkspaceChips.TagPillAssigned);
         joinedTag.Classes.Add("tag-pill-joined");
         Button joinedRemove = new() { Classes = { "icon-square", "tag-pill-remove", WorkspaceChips.TagPillAssigned }, Content = "x" };
-        StackPanel joinedPair = new() { Orientation = Orientation.Horizontal, Spacing = 0, Children = { joinedTag, joinedRemove } };
+        Grid joinedPair = WorkspaceChips.JoinTagPill(joinedTag, joinedRemove);
 
         Button splitMain = new() { Classes = { "split-main" }, Content = "Slideshow" };
         Button splitMenu = new() { Classes = { "split-menu" }, Content = "v" };
@@ -247,7 +247,7 @@ public sealed class RadiusAndSelectionBarGeometryTests
             window.Show();
             Settle(window);
 
-            // Default scale (100%): 0 / 2 / 4 / 6 / 8 / 9999. Dialog section cards keep 8; banners use Card (6).
+            // Default scale (100%): 0 / 2 / 4 / 6 / 8 and capsules. Dialog section cards keep 8; banners use Card (6).
             Assert.Equal(new CornerRadius(0), windowCaption.CornerRadius);
             Assert.Equal(new CornerRadius(0), selectionRing.CornerRadius);
             Assert.Equal(new CornerRadius(2), thumbPlaceholder.CornerRadius);
@@ -259,17 +259,17 @@ public sealed class RadiusAndSelectionBarGeometryTests
             Assert.Equal(new CornerRadius(8), dialogSectionCard.CornerRadius);
             Assert.Equal(new CornerRadius(8), overlay.CornerRadius);
 
-            // Chips, pills and circular icon buttons share Workspace.Shape.Radius.Pill (9999).
-            Assert.Equal(new CornerRadius(9999), chip.CornerRadius);
-            Assert.Equal(new CornerRadius(9999), compactChip.CornerRadius);
-            Assert.Equal(new CornerRadius(9999), tagPill.CornerRadius);
-            Assert.Equal(new CornerRadius(9999), statusPill.CornerRadius);
-            Assert.Equal(new CornerRadius(9999), workspaceStatusChip.CornerRadius);
-            Assert.Equal(new CornerRadius(9999), tileFavorite.CornerRadius);
+            // Chips, pills and circular icon buttons take their radius from their bounds and border.
+            Assert.Equal(Capsule(chip), chip.CornerRadius);
+            Assert.Equal(Capsule(compactChip), compactChip.CornerRadius);
+            Assert.Equal(Capsule(tagPill), tagPill.CornerRadius);
+            Assert.Equal(Capsule(statusPill), statusPill.CornerRadius);
+            Assert.Equal(Capsule(workspaceStatusChip), workspaceStatusChip.CornerRadius);
+            Assert.Equal(Capsule(tileFavorite), tileFavorite.CornerRadius);
 
             // Joined tag pill and split button keep flush zero inner seams and exact horizontal contact.
-            Assert.Equal(new CornerRadius(9999, 0, 0, 9999), joinedTag.CornerRadius);
-            Assert.Equal(new CornerRadius(0, 9999, 9999, 0), joinedRemove.CornerRadius);
+            Assert.Equal(new CornerRadius((joinedTag.Bounds.Height - 1) / 2, 0, 0, (joinedTag.Bounds.Height - 1) / 2), joinedTag.CornerRadius);
+            Assert.Equal(new CornerRadius(0, (joinedRemove.Bounds.Height - 1) / 2, (joinedRemove.Bounds.Height - 1) / 2, 0), joinedRemove.CornerRadius);
             Assert.Equal(Origin(joinedTag, joinedPair).X + joinedTag.Bounds.Width, Origin(joinedRemove, joinedPair).X, precision: 2);
             Assert.Equal(new CornerRadius(4, 0, 0, 4), splitMain.CornerRadius);
             Assert.Equal(new CornerRadius(0, 4, 4, 0), splitMenu.CornerRadius);
@@ -292,12 +292,12 @@ public sealed class RadiusAndSelectionBarGeometryTests
                 Assert.Equal(new CornerRadius(ovl), overlay.CornerRadius);
                 Assert.Equal(new CornerRadius(ctrl, 0, 0, ctrl), splitMain.CornerRadius);
                 Assert.Equal(new CornerRadius(0, ctrl, ctrl, 0), splitMenu.CornerRadius);
-                Assert.Equal(new CornerRadius(9999), chip.CornerRadius);
-                Assert.Equal(new CornerRadius(9999), tagPill.CornerRadius);
-                Assert.Equal(new CornerRadius(9999), statusPill.CornerRadius);
-                Assert.Equal(new CornerRadius(9999), tileFavorite.CornerRadius);
-                Assert.Equal(new CornerRadius(9999, 0, 0, 9999), joinedTag.CornerRadius);
-                Assert.Equal(new CornerRadius(0, 9999, 9999, 0), joinedRemove.CornerRadius);
+                Assert.Equal(Capsule(chip), chip.CornerRadius);
+                Assert.Equal(Capsule(tagPill), tagPill.CornerRadius);
+                Assert.Equal(Capsule(statusPill), statusPill.CornerRadius);
+                Assert.Equal(Capsule(tileFavorite), tileFavorite.CornerRadius);
+                Assert.Equal(new CornerRadius((joinedTag.Bounds.Height - 1) / 2, 0, 0, (joinedTag.Bounds.Height - 1) / 2), joinedTag.CornerRadius);
+                Assert.Equal(new CornerRadius(0, (joinedRemove.Bounds.Height - 1) / 2, (joinedRemove.Bounds.Height - 1) / 2, 0), joinedRemove.CornerRadius);
             }
         }
         finally { window.Close(); }
@@ -358,7 +358,7 @@ public sealed class RadiusAndSelectionBarGeometryTests
             Assert.True(lead.Focus());
             foreach ((Control expected, CornerRadius expectedRadius, string expectedName) in new (Control, CornerRadius, string)[]
             {
-                (tagPill, new CornerRadius(9999), "Tag pill"),
+                (tagPill, Capsule(tagPill), "Tag pill"),
                 (splitMain, new CornerRadius(4, 0, 0, 4), "Slideshow"),
                 (splitMenu, new CornerRadius(0, 4, 4, 0), "Slideshow options"),
                 (nav, new CornerRadius(4), "Archive")
@@ -395,6 +395,12 @@ public sealed class RadiusAndSelectionBarGeometryTests
         }
         finally { window.Close(); }
     });
+
+    private static CornerRadius Capsule(Control control)
+    {
+        double stroke = control.GetValue(Border.BorderThicknessProperty).Top;
+        return new CornerRadius((Math.Min(control.Bounds.Width, control.Bounds.Height) - stroke) / 2);
+    }
 
     private static void AssertFocusRing(Window window, Control target, CornerRadius expectedRadius)
     {
