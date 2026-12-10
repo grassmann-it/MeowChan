@@ -223,6 +223,7 @@ public sealed class DownloadLimitSettingsTests
                 _ => throw new InvalidOperationException("The layout check must not commit."));
             try
             {
+                setup.Show();
                 Assert.Null(editor.FindControl<TextBlock>("BandwidthUnlimitedStatus"));
                 Assert.Null(setup.FindControl<TextBlock>("SetupBandwidthUnlimited"));
                 SettingsNumberInput settingsInput = editor.FindControl<SettingsNumberInput>("BandwidthInput")!;
