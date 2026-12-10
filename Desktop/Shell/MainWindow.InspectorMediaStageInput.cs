@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -57,18 +58,12 @@ public partial class MainWindow
         FavoriteKeyAction favorite = FavoriteKeys.Classify(id => CommandBindings.Matches(e, id));
         if (favorite != FavoriteKeyAction.None)
             return Run(() => WriteInspectorMediaFavoriteAsync(entry, favorite, current), "inspector.media-favorite", once: true);
-        if (CommandBindings.Matches(e, "media.rating.edit"))
+        foreach (string command in new[] { "media.rating.edit", "media.tags.edit" })
         {
-            if (rateAndTag != null)
-                return Run(() => rateAndTag(QuickTagInitialFocus.TagInput), "media.rating.edit");
-            if (origin is ReaderMediaSidebar { UsesHorizontalContentLayout: true } sidebar)
-                return Run(sidebar.EditTagsFromShortcutAsync, "media.rating.edit");
-            return Run(() => OpenArchiveMediaTagPopoverAsync(entry, origin,
-                QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null), current,
-                new RateAndTagRequest(QuickTagInitialFocus.Rating)), "media.rating.edit");
+            if (!CommandBindings.Matches(e, command)) continue;
+            return Run(() => rateAndTag != null ? rateAndTag(QuickTagInitialFocus.TagInput)
+                : OpenInspectorMediaRateAndTagAsync(entry, fromStage && _inspectorStageBar is { } bar ? bar.RateAndTag : origin, current), command);
         }
-        if (rateAndTag != null && CommandBindings.Matches(e, "media.tags.edit"))
-            return Run(() => rateAndTag(QuickTagInitialFocus.TagInput), "media.tags.edit");
         if (CommandBindings.Matches(e, "media.rating.clear"))
             return Run(() => RateMediaPageEntryAsync(entry, null), "media.rating.clear");
         for (int stars = 1; stars <= 5; stars++)
@@ -108,6 +103,24 @@ public partial class MainWindow
             OpenActions.Start(() => current() ? action() : Task.CompletedTask, operation);
             return true;
         }
+    }
+
+    private Task OpenInspectorMediaRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current)
+    {
+        bool Current() => current() && CanPresentInspectorMedia(entry) && MediaFileActions.IsPresent(entry)
+            && _session.AllowsLocalMediaThread(entry.Key.Thread);
+        void Step(int delta)
+        {
+            if (!Current()) return;
+            int index = Array.IndexOf(_inspectorMediaEntries, entry);
+            int next = index + delta;
+            if (index >= 0 && (uint)next < (uint)_inspectorMediaEntries.Length)
+                InspectorMediaGrid.SelectAndReveal(next);
+        }
+        return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
+            Current, new RateAndTagRequest(FocusFallback: method => InspectorMediaStage?.Focus(method) == true
+                || InspectorMediaGrid.FocusCursorContainer(method), ColorLabelCurrent: Current,
+                Placement: _downloadsDetailsAtBottom ? null : PlacementMode.LeftEdgeAlignedTop, Step: Step));
     }
 
     private Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action) =>

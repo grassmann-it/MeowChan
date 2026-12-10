@@ -61,7 +61,7 @@ internal sealed partial class ReaderMediaSidebar
             finally { _presentingMetadata = false; }
 
             _tagsReadNotice.Text = _tags == null ? _tagsBlocked : null;
-            _tagsReadNotice.IsVisible = !string.IsNullOrEmpty(_tagsReadNotice.Text);
+            _tagsReadNotice.IsVisible = !UsesTagFlyout && !string.IsNullOrEmpty(_tagsReadNotice.Text);
             ToolTip.SetTip(_tagsReadNotice, _tagsReadNotice.Text);
             SetThreadPosition(_threadPosition);
             RefreshFacts();

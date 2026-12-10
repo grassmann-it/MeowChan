@@ -46,18 +46,16 @@ internal sealed partial class ReaderMediaSidebar
     private CancellationTokenSource? _bottomVideoRead;
     private bool _bottomVideoAttempted;
     private bool _inlineFocusRequested;
-    private readonly bool _bottomDetailsOnly;
+    private readonly bool _stageFacts;
+    private readonly bool _keepBottomEditor;
     private readonly bool _bottomColorLabelOnly;
     private Action? _configureBottomColorLabel;
-
-    internal double BottomDetailsMinimumWidth { get; init; } = AdaptiveMediaDockRules.HorizontalContentMinimumWidth;
-    internal event Action? BottomDetailsVisibilityChanged;
 
     internal void SetBottomActions(BottomMediaActions actions, string? postNumber = null)
     {
         _bottomHandlers = actions;
         _bottomPostNumber = postNumber;
-        if (_horizontalContentApplied && !_presentingMetadata && !_readingMetadata) RefreshAdditionalFacts();
+        if ((_horizontalContentApplied || UsesTagFlyout && FactsVisible) && !_presentingMetadata && !_readingMetadata) RefreshAdditionalFacts();
         UpdateBottomActions();
     }
 
@@ -130,7 +128,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void RunBottomAction(Func<Task>? action, string id)
     {
-        if (!_horizontalContentApplied || !IsEffectivelyVisible || action == null) return;
+        if ((!_horizontalContentApplied && !UsesTagFlyout) || !IsEffectivelyVisible || action == null) return;
         OpenActions.Start(action, id);
     }
 
@@ -278,7 +276,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_mediumKey != key || entry.Kind != SavedMediaKind.Video) return;
         _bottomVideoEntry = entry;
-        if (_horizontalContentApplied && posterDuration is { } duration && _videoDuration != duration)
+        if (ShowsVideoFacts && posterDuration is { } duration && _videoDuration != duration)
         {
             _videoDuration = duration;
             RefreshFacts();
@@ -286,9 +284,11 @@ internal sealed partial class ReaderMediaSidebar
         UpdateBottomVideoFacts();
     }
 
+    private bool ShowsVideoFacts => _horizontalContentApplied || UsesTagFlyout && FactsVisible;
+
     private void UpdateBottomVideoFacts()
     {
-        if (!_horizontalContentApplied || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()
+        if (!ShowsVideoFacts || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()
             || _bottomVideoEntry is not { } entry) return;
         if (VideoPosterCache.TryGetInfo(entry.Asset, out var cached))
         {
@@ -307,7 +307,7 @@ internal sealed partial class ReaderMediaSidebar
             try
             {
                 ReaderHoverVideoInfo info = await Task.Run(() => ReaderHoverVideoFrames.ReadInfoAsync(entry, read.Token), read.Token);
-                if (!read.IsCancellationRequested && _horizontalContentApplied && IsEffectivelyVisible && CanUseMediaActions)
+                if (!read.IsCancellationRequested && ShowsVideoFacts && IsEffectivelyVisible && CanUseMediaActions)
                     Present(info);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException)

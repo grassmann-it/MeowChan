@@ -72,9 +72,10 @@ internal enum QuickTagInitialFocus { TagInput, Rating }
 /// <param name="SidebarToken">The lifetime of the displayed sidebar target, from resolution through tag writes. Tile and menu requests use the default.</param>
 /// <param name="ColorLabelCurrent">The lifetime of a single color-label editor target, including the presenting row and selection.</param>
 /// <param name="Placement">An optional edge of the anchor to open beside.</param>
+/// <param name="Step">Changes the selected medium after a Left or Right key closes the flyout.</param>
 internal sealed record RateAndTagRequest(QuickTagInitialFocus InitialFocus = QuickTagInitialFocus.TagInput, string? TagsBlocked = null,
     Func<NavigationMethod, bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null,
-    PlacementMode? Placement = null);
+    PlacementMode? Placement = null, Action<int>? Step = null);
 
 /// <summary>What a host passes besides the target: the suggestion source, the guard and the tag dialog hand-over.</summary>
 internal sealed record QuickTagPopoverOptions
@@ -126,6 +127,7 @@ internal sealed record QuickTagPopoverOptions
     /// </summary>
     internal QuickTagPopoverDecision? Decision { get; init; }
     internal MediaColorLabelEditor? ColorLabelEditor { get; init; }
+    internal Action<int>? Step { get; init; }
     internal Func<CancellationToken, Task<IQuickTagTarget>>? ReadTargetAsync { get; init; }
     internal int UnavailableDelayMs { get; init; } = Config.MediaUnavailableDelayMsDefault;
     internal CancellationToken MetadataLifetime { get; init; }
@@ -996,6 +998,14 @@ internal sealed class QuickTagPopover
         {
             shell.RouteTagPopoverShellKey(e);
             if (e.Handled || _closed) return;
+        }
+        if (!ShortcutService.IsCapturing && _options.Step is { } step && e.KeyModifiers == KeyModifiers.None
+            && e.Key is Key.Left or Key.Right)
+        {
+            e.Handled = true;
+            Close(QuickTagPopoverCloseReason.Closed);
+            step(e.Key == Key.Right ? 1 : -1);
+            return;
         }
         // Left, Right, Home and End rove along a focused star group (never read as moving the caret or the list).
         if (_decisionRow is { IsRatingFocused: true } stars && stars.RouteStarKey(e)) { e.Handled = true; return; }

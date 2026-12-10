@@ -266,8 +266,6 @@ public partial class MainWindow
         _archivePage.GetFavorites = ReadVisibleLocalFavorites;
         _archivePage.SidebarMetadataDelaySource = () => _config.MediaUnavailableDelayMs;
         _archivePage.GetMediaRating = _session.GetMediaRating;
-        _archivePage.ReadSidebarColorLabel = _session.GetMediaLabel;
-        _archivePage.WriteSidebarColorLabelAsync = (key, color) => SetMediaLabelAsync(key, color);
         _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
         _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);
         _archivePage.PublishFavoriteOriginal = _session.PublishFavoriteOriginal;

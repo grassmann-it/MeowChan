@@ -863,9 +863,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         Assert.Equal(WorkspaceMetrics.InputHeight, bar.Bounds.Height, 0);
         Control[] controls = new Control[] { bar.Favorite, bar.Reader, bar.Gallery, bar.Queue }
-            .Where(bar.OnRow).Prepend(bar.Children.OfType<ItemStepper>().Single())
+            .Where(bar.OnRow).Prepend(bar.RateAndTag).Prepend(bar.Children.OfType<ItemStepper>().Single())
             .Append(Assert.IsType<ToggleButton>(bar.Actions.More))
-            .Concat(bar.Children.OfType<TextBlock>().Where(text => text.IsVisible))
             .Append(bar.Children.OfType<PanelCloseButton>().Single())
             .ToArray();
         Rect[] bounds = controls.Select(control =>
@@ -913,12 +912,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         {
             Texts.SetLanguage(language);
             window.PlatformImpl!.Resize(new Size(1700, 920), WindowResizeReason.User);
-            var (_, bar) = await OpenStageBarAsync(downloads);
-            downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(980);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => media.ItemCount == 6, "the stage bar media fixtures");
+            media.SelectAndReveal(1);
             Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            await UntilAsync(downloads, () => stageHost.Bounds.Width >= 920 && window.InspectorMediaStage != null, "the wide stage");
+            var bar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
             var stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
             ItemStepper position = bar.Children.OfType<ItemStepper>().Single();
-            TextBlock metadata = bar.Children.OfType<TextBlock>().Single();
             Button[] actions = [bar.Reader, bar.Gallery, bar.Queue];
             position.Reserve("184 / 184");
             position.CenterWidth = position.NaturalCenter();
@@ -941,13 +944,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 switch (width)
                 {
                     case 920: Assert.Equal((3, 3), (visible, labels)); break;
-                    case 500: Assert.InRange(visible, 2, 3); break;
+                    case 500: Assert.InRange(visible, 1, 3); break;
                     case 320: Assert.InRange(visible, 0, 1); Assert.Equal(0, labels); break;
                     case 240: Assert.Equal((0, 0), (visible, labels)); break;
                 }
                 Assert.Equal(names.Take(visible), actions.Where(bar.OnRow).Select(button => button.Name));
                 Assert.Equal(names.Take(labels), actions.Where(Label).Select(button => button.Name));
-                Assert.Equal(width == 920, metadata.IsEffectivelyVisible);
                 AssertStageBarLayout(bar);
                 Assert.True(stage.TranslatePoint(new Point(0, stage.Bounds.Height), bar)!.Value.Y <= 0.5,
                     "The stage picture must end above the action row.");
@@ -969,7 +971,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             }
         }
         finally { Texts.SetLanguage(previousLanguage); }
-    }, configure: ConfigureStageBar);
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.InspectorStageBottomPercent = Config.InspectorStagePercentMaximum;
+        config.StatsHeaderGraph = "Off";
+    });
 
     [Fact]
     public Task StageBar_FavoriteTogglesAndFollowsExternalChange() => RunAsync(async (window, downloads, _) =>
@@ -1029,7 +1037,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         {
             Post = null, Attachment = null, LocalTagEligible = false, Key = entry.Key with { Thread = BooruMediaIdentity.Thread("42") }
         };
-        bar.Present(unavailable, unavailable.Asset.OriginalFileName);
+        bar.Present(unavailable);
         Assert.False(bar.Reader.IsVisible);
         Assert.True(bar.Gallery.IsVisible);
         Assert.False(bar.Queue.IsEnabled);
@@ -1081,8 +1089,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(overflow.IsOpen);
         Assert.False(oldLink.Command.CanExecute(null));
         GalleryEntry current = Assert.IsType<GalleryEntry>(media.Items[next]);
-        Assert.True(bar.OnRow(bar.Gallery));
-        await ClickStageControlAsync(window, downloads, bar.Gallery);
+        if (bar.OnRow(bar.Gallery))
+            await ClickStageControlAsync(window, downloads, bar.Gallery);
+        else
+        {
+            await ClickStageControlAsync(window, downloads, more);
+            MenuItem open = StageMenuItem(Assert.IsType<ContextMenu>(more.ContextMenu), "gallery.open");
+            Assert.True(open.Command!.CanExecute(null));
+            open.Command.Execute(null);
+        }
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == current.EntryKey,
             "the gallery at the medium selected after stepping");
@@ -1097,7 +1112,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(position.Previous.Focus(NavigationMethod.Tab));
         IEnumerable<Control> tabStops = new Control[] { bar.Favorite, bar.Reader, bar.Gallery, bar.Queue }
             .Where(action => bar.OnRow(action) && action.IsEffectivelyEnabled)
-            .Prepend(position.Next).Append(more).Append(bar.Children.OfType<PanelCloseButton>().Single());
+            .Prepend(bar.RateAndTag).Prepend(position.Next).Append(more)
+            .Append(bar.Children.OfType<PanelCloseButton>().Single());
         foreach (Control target in tabStops)
         {
             Press(window, Key.Tab);
@@ -2503,6 +2519,73 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             config.ThreadPreviewPlacement = placement;
             config.InspectorSplitMode = InspectorSplitMode.Off;
         });
+
+    [Theory]
+    [InlineData(true, 943, 1030)]
+    [InlineData(false, 1920, 1080)]
+    public Task DownloadsDockTabsKeepTagEditorsInTheFlyout(bool bottom, int width, int height) => RunAsync(async (window, downloads, recent) =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        Border inspector = downloads.Find<Border>("WorkspaceInspector");
+        await UntilAsync(downloads, () => inspector.IsEffectivelyVisible && Grid.GetRow(inspector) == (bottom ? 2 : 0), "the Downloads dock");
+        downloads.SelectInspectorTab("InspectorInfoTab");
+        AssertNoEditor();
+        downloads.SelectInspectorTab("InspectorPostTab");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Posts split");
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts picture");
+        AssertNoEditor();
+        Assert.False(window.InspectorSplitMedia.Details.IsEffectivelyVisible);
+        window.InspectorSplitMedia.InfoToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(window.InspectorSplitMedia.Details.IsEffectivelyVisible);
+
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the Media tab");
+        media.SelectAndReveal(1);
+        await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }, "the Media stage");
+        ReaderMediaSidebar stage = window.InspectorMediaStage!;
+        AssertNoEditor();
+        Assert.Equal(2, Grid.GetColumn(media));
+        Assert.True(stage.Details.IsEffectivelyVisible);
+        stage.InfoToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(stage.Details.IsEffectivelyVisible);
+        Assert.False(window.InspectorSplitMedia.InfoToggle.IsChecked);
+        Assert.True(stage.Focus());
+        int index = media.PreviewIndex;
+        RateAndTagWindowFixture.PressR(window);
+        await WaitForFlyoutAsync();
+        Press(window, Key.Right);
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null && media.PreviewIndex == index + 1,
+            "the next medium and closed flyout");
+
+        Assert.True(stage.Focus());
+        Press(window, Key.T, OperatingSystem.IsMacOS() ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Control | KeyModifiers.Shift);
+        await WaitForFlyoutAsync();
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the dismissed flyout");
+        var bar = Assert.Single(downloads.Find<Grid>("InspectorMediaStageHost").GetVisualDescendants().OfType<InspectorStageBar>());
+        await ClickStageControlAsync(window, downloads, bar.RateAndTag);
+        await WaitForFlyoutAsync();
+        Press(window, Key.Escape);
+        AssertNoEditor();
+        cycles.AssertNoCycles("Downloads Media rating flyout");
+
+        Task WaitForFlyoutAsync() => UntilAsync(downloads,
+            () => QuickTagPopover.Current is { IsOpen: true, Surface: { IsKeyboardFocusWithin: true } }
+                && QuickTagPopover.Current.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Any(),
+            "the shared rating and tag flyout with the color label");
+        void AssertNoEditor() => Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(), control =>
+            control.IsEffectivelyVisible && (control is QuickTagSurface or MediaColorLabelEditor or GalleryDecisionRow));
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
+        config.DownloadsInspectorDockWidth = 880;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.InspectorSplitMode = InspectorSplitMode.On;
+    });
 
     [Fact]
     public Task SplitRatingAndTagsUseTheFlyoutAndReturnFocusToThePost() => RunAsync(async (window, downloads, recent) =>

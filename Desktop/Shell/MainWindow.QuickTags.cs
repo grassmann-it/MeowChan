@@ -232,7 +232,7 @@ public partial class MainWindow
             QuickTagPopover.OpenBlocked(anchor, label, request.TagsBlocked
                 ?? MediaMenuReasons.Tags(unavailable, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)),
                 new QuickTagPopoverOptions { IsCurrent = isCurrent, Decision = decision, ColorLabelEditor = colorLabel,
-                    TooltipKeyContext = keyContext, FocusFallback = request.FocusFallback, Placement = request.Placement,
+                    TooltipKeyContext = keyContext, FocusFallback = request.FocusFallback, Placement = request.Placement, Step = request.Step,
                     MetadataLifetime = request.SidebarToken, UnavailableDelayMs = _config.MediaUnavailableDelayMs, DelayBlockedReason = true });
             return;
         }
@@ -254,7 +254,7 @@ public partial class MainWindow
             QuickTagPopoverOptions options = PopoverOptions(context, isCurrent, restoreFocus: true, "ArchiveTagPopover") with
             {
                 Decision = decision, ColorLabelEditor = colorLabel, TooltipKeyContext = keyContext,
-                FocusFallback = request.FocusFallback, Placement = request.Placement, PerformersAvailable = true,
+                FocusFallback = request.FocusFallback, Placement = request.Placement, PerformersAvailable = true, Step = request.Step,
                 MetadataLifetime = request.SidebarToken,
                 ReadTargetAsync = async token =>
                 {

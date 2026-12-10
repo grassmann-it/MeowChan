@@ -133,7 +133,7 @@ public sealed class BooruMediaSidebarTests
 
         BooruMediaSidebar sidebar = Sidebar(view);
         Assert.True(view.IsMediaSidebarAtBottom && sidebar.ShowPreview);
-        Assert.False(sidebar.UsesHorizontalContentLayout);
+        Assert.False(sidebar.TagsHeader.IsEffectivelyVisible);
         Assert.Equal((double)height, sidebar.Bounds.Height, precision: 0);
         if (infoOpen) ExpandInfo(sidebar, window);
 
@@ -141,8 +141,13 @@ public sealed class BooruMediaSidebarTests
         Assert.True(content.Viewport.Height > 0);
         AssertReachable(ById<Button>(sidebar, "BooruPanelBooruLoad:101"));
         AssertReachable(ById<Button>(sidebar, "BooruPanelBooruOpenPost:101"));
-        AssertReachable(ById<Button>(sidebar, "BooruPanelTag:blue_eyes"));
-        AssertReachable(ById<Button>(sidebar, "BooruPanelBooruLoad:101"));
+        Button sourceTags = ById<Button>(sidebar, "BooruMediaTagsFlyoutButton");
+        AssertReachable(sourceTags);
+        sourceTags.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => sidebar.ShowsSourceTagContent && sidebar.Tags.Content != null, "source tags in the flyout");
+        Assert.Equal("BooruPanelTag:blue_eyes", AutomationProperties.GetAutomationId(ById<Button>(sidebar.Tags, "BooruPanelTag:blue_eyes")));
+        sourceTags.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(sidebar.ShowsSourceTagContent);
 
         void AssertReachable(Button button)
         {

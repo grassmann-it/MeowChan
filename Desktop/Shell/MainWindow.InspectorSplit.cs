@@ -88,11 +88,7 @@ public partial class MainWindow
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
             DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit,
-            SaveFactsSetting = visible =>
-            {
-                _config.InspectorSplitFacts = visible;
-                OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.InspectorSplitFacts = visible), "inspector.split-facts");
-            }
+            SaveFactsSetting = SaveInspectorMediaFacts
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
@@ -327,11 +323,8 @@ public partial class MainWindow
             Enabled = true, InPost = false, AutoplayMuted = false, SidebarAutoplay = false, MaxPlayers = 1
         }),
             "downloads.inspector.split.video.configure");
-        InspectorSplitMedia.ConfigureInfo(ReaderMediaPreferences.From(_config) with
-        {
-            MediaSidebarInfo = "Auto",
-            MediaSidebarFacts = _config.InspectorSplitFacts
-        });
+        ConfigureInspectorMediaFacts(InspectorSplitMedia);
+        if (InspectorMediaStage is { } stage) ConfigureInspectorMediaFacts(stage);
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
         if (_inspectorSplitFit != fit)
         {
@@ -443,15 +436,32 @@ public partial class MainWindow
         && ReferenceEquals(InspectorSplitCurrent, entry) && ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
         && AllowsInspectorSplitMedia(entry);
 
+    private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar) => sidebar.ConfigureInfo(ReaderMediaPreferences.From(_config) with
+    {
+        MediaSidebarInfo = "Auto",
+        MediaSidebarFacts = _config.InspectorSplitFacts
+    });
+
+    private void SaveInspectorMediaFacts(bool visible)
+    {
+        _config.InspectorSplitFacts = visible;
+        ConfigureInspectorMediaFacts(InspectorSplitMedia);
+        if (InspectorMediaStage is { } stage) ConfigureInspectorMediaFacts(stage);
+        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.InspectorSplitFacts = visible), "inspector.split-facts");
+    }
+
     private void RefreshInspectorSplitRateAndTag()
     {
         if (InspectorSplitMedia == null) return;
-        if (InspectorSplitCurrent is not { } entry || !InspectorSplitIsCurrent(entry) || !MediaFileActions.IsPresent(entry))
-        {
-            _inspectorSplitRateAndTag.IsVisible = false;
-            return;
-        }
-        _inspectorSplitRateAndTag.IsVisible = true;
+        PresentInspectorRateAndTag(_inspectorSplitRateAndTag,
+            InspectorSplitCurrent is { } entry && InspectorSplitIsCurrent(entry) ? entry : null);
+    }
+
+    private void PresentInspectorRateAndTag(Button button, GalleryEntry? entry)
+    {
+        button.IsVisible = entry != null && MediaFileActions.IsPresent(entry);
+        if (!button.IsVisible || entry == null) return;
+        button.Content ??= CommandBindings.Icon("media.rating.edit");
         List<string> summary = [CommandCatalog.Label("media.rating.edit")];
         if (!_session.FavoritesUnreadable && EffectiveArchiveFavorite(entry))
             summary.Add(Texts.T("gallery.decision.favorite"));
@@ -468,9 +478,9 @@ public partial class MainWindow
         string name = string.Join(" · ", summary);
         string tip = string.Join(" · ", new[] { name, CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", "media"),
             CommandCatalog.ShortcutTooltipDisplay("media.tags.edit", "media") }.OfType<string>());
-        AutomationProperties.SetName(_inspectorSplitRateAndTag, name);
-        AutomationProperties.SetHelpText(_inspectorSplitRateAndTag, tip);
-        ToolTip.SetTip(_inspectorSplitRateAndTag, tip);
+        AutomationProperties.SetName(button, name);
+        AutomationProperties.SetHelpText(button, tip);
+        ToolTip.SetTip(button, tip);
     }
 
     private Task OpenInspectorSplitRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current,

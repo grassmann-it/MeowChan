@@ -15,6 +15,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
@@ -104,8 +105,18 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly Grid _body = new() { Name = "BooruMediaBody" };
     private readonly Grid _detailsColumn = new() { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
     private bool _isBottomDock;
-    private bool _horizontalContentApplied;
-    private bool? _horizontalContentFit;
+    private readonly StackPanel _contentBody = new();
+    private readonly Button _sourceTagsButton = new()
+    {
+        Name = "BooruMediaTagsFlyoutButton", Classes = { "panel-action", WorkspaceIcons.SquareClass },
+        IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right,
+        Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, Margin = new Thickness(0, 0, Inset, 0)
+    };
+    private readonly ScrollViewer _sourceTagsScroll = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
+    private readonly Flyout _sourceTagsFlyout = QuickTagPopover.CreateFlyout(_ => false);
     private readonly ScrollViewer _contentScroll = new()
     {
         Name = "BooruMediaContentScroll", Focusable = false, IsTabStop = false,
@@ -206,12 +217,13 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal void SetTagsOpen(bool open)
     {
         TagsHeader.IsChecked = open;
-        Tags.IsVisible = open && TagsHeader.IsVisible;
+        UpdateTagsVisibility();
         DescribeTagsHeader();
     }
 
     /// <summary>The person folded or opened the source tags; the host builds or releases the chips.</summary>
     internal Action? TagsToggled { get; set; }
+    internal Action? TagsFlyoutChanged { get; set; }
     /// <summary>The person asked for the larger version again after it failed (the "Shown" fact).</summary>
     internal Action? RetrySampleRequested { get; set; }
     internal Action<string>? OpenOriginalSource { get => _attribution.OpenSource; set => _attribution.OpenSource = value; }
@@ -222,8 +234,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         set
         {
             if (_showSourceTags == value) return;
-            if (!value && (TagsHeader.IsKeyboardFocusWithin || Tags.IsKeyboardFocusWithin))
-                Info.Focus(NavigationMethod.Tab);
+            if (!value)
+            {
+                if (TagsHeader.IsKeyboardFocusWithin || Tags.IsKeyboardFocusWithin || _sourceTagsButton.IsFocused)
+                    Info.Focus(NavigationMethod.Tab);
+                _sourceTagsFlyout.Hide();
+            }
             _showSourceTags = value;
             UpdateTagsVisibility();
             InvalidateMeasure();
@@ -242,6 +258,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             if (_showPreview == value) return;
             _showPreview = value;
             _previewFrame.IsVisible = OpenGallery.IsVisible = value;
+            ApplyBodyLayout();
             RefreshPlayback();
             _stage = null;
             if (!value) ReleaseHiddenPicture();
@@ -256,13 +273,30 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         set
         {
             if (_isBottomDock == value) return;
+            bool restoreTagFocus = TagsHeader.IsFocused || Tags.IsKeyboardFocusWithin || _sourceTagsButton.IsFocused;
+            _sourceTagsFlyout.Hide();
             _isBottomDock = value;
-            _horizontalContentFit = null;
-            InvalidateMeasure();
+            if (value)
+            {
+                _contentBody.Children.Remove(Tags);
+                _sourceTagsScroll.Content = Tags;
+            }
+            else
+            {
+                _sourceTagsScroll.Content = null;
+                _contentBody.Children.Add(Tags);
+            }
+            UpdateTagsVisibility();
+            ApplyBodyLayout();
+            if (restoreTagFocus)
+            {
+                Control target = value ? _sourceTagsButton : TagsHeader;
+                target.Focus(NavigationMethod.Tab);
+            }
         }
     }
 
-    internal bool UsesHorizontalContentLayout => _horizontalContentApplied;
+    internal bool ShowsSourceTagContent => _isBottomDock ? _sourceTagsFlyout.IsOpen : Tags.IsVisible;
     internal Control PreviewFrameForTests => _previewFrame;
     internal Control DetailsColumnForTests => _detailsColumn;
 
@@ -295,7 +329,21 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _title.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);
         SetColumn(_title, 1);
         SetColumn(Close, 3);
-        _header.Children.AddRange([Select, _title, Close]);
+        SetColumn(_sourceTagsButton, 2);
+        _sourceTagsButton.Content = CommandBindings.NamedIcon("tag");
+        AutomationProperties.SetAutomationId(_sourceTagsButton, _sourceTagsButton.Name);
+        _sourceTagsFlyout.Content = _sourceTagsScroll;
+        _sourceTagsButton.Click += (_, _) =>
+        {
+            if (_sourceTagsFlyout.IsOpen) { _sourceTagsFlyout.Hide(); return; }
+            Size room = TopLevel.GetTopLevel(this)?.ClientSize ?? Bounds.Size;
+            _sourceTagsScroll.Width = QuickTagPopover.WidthFor(room.Width);
+            _sourceTagsScroll.MaxHeight = Math.Max(0, room.Height / 2);
+            _sourceTagsFlyout.ShowAt(_sourceTagsButton);
+        };
+        _sourceTagsFlyout.Opened += (_, _) => TagsFlyoutChanged?.Invoke();
+        _sourceTagsFlyout.Closed += (_, _) => Dispatcher.UIThread.Post(() => TagsFlyoutChanged?.Invoke(), DispatcherPriority.Background);
+        _header.Children.AddRange([Select, _title, _sourceTagsButton, Close]);
         _infoChevron.VerticalAlignment = VerticalAlignment.Center;
         SetColumn(_infoHeading, 1);
         SetColumn(_infoSummary, 2);
@@ -361,14 +409,17 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
         foreach (Control control in new Control[] { this, _header, _title, Select, _infoHeader, Info, Close, OpenGallery, _image, Actions, _infoSummary, _infoSize, TagsHeader, _tagsHeading, Tags, _contentScroll, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
-        _contentScroll.Content = new StackPanel { Children = { Actions, TagsHeader, Tags } };
+        _contentBody.Children.AddRange([Actions, TagsHeader, Tags]);
+        _contentScroll.Content = _contentBody;
         SetRow(_contentScroll, 0);
         SetRow(_infoHeader, 1);
         SetRow(_facts, 2);
         _detailsColumn.Children.AddRange([_contentScroll, _infoHeader, _facts]);
         SetRow(_body, 1);
         _body.Children.AddRange([_previewFrame, _detailsColumn]);
-        ApplyBodyLayout(horizontal: false);
+        _body.RowDefinitions = new RowDefinitions("Auto,*");
+        SetRow(_detailsColumn, 1);
+        ApplyBodyLayout();
         Children.AddRange([_header, _body]);
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
         AttachedToVisualTree += (_, _) =>
@@ -376,7 +427,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             ObserveVisibility();
             if (_target is { } target) DescribeSelectionPosition(target.Post.PostId, Select.IsChecked == true);
         };
-        DetachedFromVisualTree += (_, _) => StopObservingVisibility();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _sourceTagsFlyout.Hide();
+            StopObservingVisibility();
+        };
     }
 
     internal void PresentSelection(bool marked, string postId)
@@ -663,8 +718,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
 
     private void UpdateTagsVisibility()
     {
-        TagsHeader.IsVisible = _showSourceTags && _row is { } row && row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
-        Tags.IsVisible = TagsOpen && TagsHeader.IsVisible;
+        bool available = _showSourceTags && _row is { } row && row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
+        TagsHeader.IsVisible = available && !_isBottomDock;
+        _sourceTagsButton.IsVisible = available && _isBottomDock;
+        Tags.IsVisible = _isBottomDock ? available : TagsOpen && TagsHeader.IsVisible;
     }
 
     private void DescribeTagsHeader()
@@ -675,6 +732,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetName(TagsHeader, label);
         AutomationProperties.SetHelpText(TagsHeader, tip);
         ToolTip.SetTip(TagsHeader, label);
+        AutomationProperties.SetName(_sourceTagsButton, label);
+        ToolTip.SetTip(_sourceTagsButton, label);
     }
 
     internal void ToggleFacts()
@@ -846,36 +905,14 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         PresentFacts();
     }
 
-    private void ApplyBodyLayout(bool horizontal)
+    private void ApplyBodyLayout()
     {
-        if (horizontal)
-        {
-            _body.ColumnDefinitions = new ColumnDefinitions
-            {
-                new ColumnDefinition(45, GridUnitType.Star) { MinWidth = 180 },
-                new ColumnDefinition(55, GridUnitType.Star) { MinWidth = 220 }
-            };
-            _body.RowDefinitions = new RowDefinitions("*");
-            SetRow(_previewFrame, 0);
-            SetColumn(_previewFrame, 0);
-            SetRow(_detailsColumn, 0);
-            SetColumn(_detailsColumn, 1);
-            _previewFrame.Margin = new Thickness(Inset, Inset, 0, Inset);
-            _previewFrame.VerticalAlignment = VerticalAlignment.Stretch;
-            _previewFrame.Height = double.NaN;
-        }
-        else
-        {
-            _body.ColumnDefinitions = new ColumnDefinitions("*");
-            _body.RowDefinitions = new RowDefinitions("Auto,*");
-            SetRow(_previewFrame, 0);
-            SetColumn(_previewFrame, 0);
-            SetRow(_detailsColumn, 1);
-            SetColumn(_detailsColumn, 0);
-            _previewFrame.Margin = new Thickness(Inset, Inset, Inset, 0);
-            _previewFrame.VerticalAlignment = VerticalAlignment.Top;
-        }
-        _horizontalContentApplied = horizontal;
+        bool fill = _isBottomDock && _showPreview;
+        _body.RowDefinitions[0].Height = fill ? GridLength.Star : GridLength.Auto;
+        _body.RowDefinitions[1].Height = fill ? GridLength.Auto : GridLength.Star;
+        _previewFrame.VerticalAlignment = fill ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+        if (fill) _previewFrame.Height = double.NaN;
+        InvalidateMeasure();
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -884,21 +921,16 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         double width = double.IsFinite(Width) ? Math.Min(Width, availableSize.Width) : availableSize.Width;
         bool bounded = double.IsFinite(width);
         if (!bounded) width = Bounds.Width > 0 ? Bounds.Width : Config.MediaPanelWidthDefault;
-        bool horizontal = _isBottomDock && _showPreview && (bounded
-            ? AdaptiveMediaDockRules.FitsHorizontalContent(width, _horizontalContentFit) : _horizontalContentApplied);
-        if (_isBottomDock && _showPreview && bounded && width > 0) _horizontalContentFit = horizontal;
-        if (horizontal != _horizontalContentApplied)
-            ApplyBodyLayout(horizontal);
-        double detailsWidth = horizontal ? Math.Max(220, width * 0.55) : width;
+        double detailsWidth = width;
         Size row = new(width, double.PositiveInfinity);
-        Size detailsRow = new(detailsWidth, double.PositiveInfinity);
+        Size detailsRow = row;
         bool paired = detailsWidth - 2 * Inset >= WideSectionWidth;
         if (_facts.Content is MediaFactGrid facts) facts.PairShortFacts = paired;
         if (Tags.Content is BooruSidebarTagGroups groups) groups.PairGroups = paired;
         _infoSize.MaxWidth = detailsWidth / 3;
         double closeWidth = double.IsFinite(Close.Width) ? Close.Width : WorkspaceMetrics.InputHeight;
         double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - closeWidth
-            - _title.Margin.Left);
+            - _title.Margin.Left - (_sourceTagsButton.IsVisible ? WorkspaceMetrics.InputHeight + Inset : 0));
         _title.MaxWidth = titleRoom;
         _title.Text = _postTitle.Length > 0 && new FormattedText(_postTitle, Texts.Culture, _title.FlowDirection,
             new Typeface(_title.FontFamily, _title.FontStyle, _title.FontWeight, _title.FontStretch),
@@ -906,7 +938,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _header.Measure(row);
         _infoHeader.Measure(detailsRow);
         double infoHeight = _infoHeader.DesiredSize.Height;
-        bool stackedPreview = _showPreview && !horizontal;
+        bool stackedPreview = _showPreview && !_isBottomDock;
         if (_isBottomDock || stackedPreview) Actions.Measure(detailsRow);
         double previewInset = stackedPreview ? _previewFrame.Margin.Top : 0;
         // Keep a full action row in the scroll viewport so the actions and tags can both be reached.
@@ -986,6 +1018,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
 
     internal void Release()
     {
+        _sourceTagsFlyout.Hide();
         if (_target is null) return;
         _playback?.Slot.Present(null, false);
         BooruPreviewWork.Cancel(ref _previewDecode);
@@ -998,6 +1031,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         UpdateInfoHeader();
         _target = null;
         _row = null;
+        UpdateTagsVisibility();
         _stage = null;
         _factsKey = null;
         if (_attribution.Parent is Panel facts) facts.Children.Remove(_attribution);

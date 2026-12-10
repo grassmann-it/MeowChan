@@ -31,11 +31,11 @@ public sealed class ReaderMediaSidebarLayoutTests
     [Theory]
     [InlineData(120, 400, false)]
     [InlineData(800, 200, true)]
-    public void BottomDockFitsThePreviewAndShowsFactsWithoutMovingTheFrame(int width, int height, bool reachesCap) =>
+    public void TaggingBottomDockFitsThePreviewAndShowsFactsWithoutMovingTheFrame(int width, int height, bool reachesCap) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            ReaderMediaSidebar sidebar = new(keyboardActions: true, colorLabelActions: true);
+            ReaderMediaSidebar sidebar = new(keyboardActions: true, colorLabelActions: true, keepBottomEditor: true);
             Window window = new() { Content = sidebar, Width = 952, Height = 500 };
             string hash = new string('a', 60) + "bcde";
             int detachments = 0;
@@ -90,13 +90,13 @@ public sealed class ReaderMediaSidebarLayoutTests
         });
 
     [Fact]
-    public void BottomDockActionsLeaveWorkspaceShortcutsWithTheirOwners() => BooruComponentDispatcher.Run(() =>
+    public void TaggingBottomDockActionsLeaveWorkspaceShortcutsWithTheirOwners() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ShortcutBindingsSection saved = ShortcutService.CurrentSection;
         ShortcutService.Publish(new());
         int folderOpens = 0, linkCopies = 0, dockClicks = 0;
-        ReaderMediaSidebar sidebar = new(keyboardActions: true);
+        ReaderMediaSidebar sidebar = new(keyboardActions: true, keepBottomEditor: true);
         Button folder = CommandBindings.CreateButton("location.open-folder", () => folderOpens++);
         Button copyLink = CommandBindings.CreateButton("post.copy-link", () => linkCopies++);
         Window window = new() { Content = new DockPanel { Children = { folder, copyLink, sidebar } }, Width = 1200, Height = 500 };
@@ -154,7 +154,7 @@ public sealed class ReaderMediaSidebarLayoutTests
     });
 
     [Fact]
-    public void BottomDockTagsUseTheInlineEditorAndRetireItWhenTheMediumChanges() => BooruComponentDispatcher.Run(() =>
+    public void TaggingBottomDockTagsUseTheInlineEditorAndRetireItWhenTheMediumChanges() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -169,7 +169,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
             (name, subjects, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, subjects, revision, token)),
             (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects, assigned, revision, token)));
-        ReaderMediaSidebar sidebar = new(keyboardActions: true);
+        ReaderMediaSidebar sidebar = new(keyboardActions: true, keepBottomEditor: true);
         Window window = new() { Content = sidebar, Width = 952, Height = 500 };
         try
         {

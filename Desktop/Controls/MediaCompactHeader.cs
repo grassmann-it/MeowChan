@@ -99,6 +99,10 @@ internal sealed class MediaCompactHeader : Grid
         Children.Add(_metadata);
     }
 
+    internal void InsertDecisionAction(Button action) => _actions.Children.Insert(1, action);
+
+    internal void RemoveInfoAction(ToggleButton info) => _actions.Children.Remove(info);
+
     internal void TakeDecisionActions(ArchiveFavoriteButton favorite, ToggleButton info, Button open)
     {
         _actions.Children.Remove(favorite);
