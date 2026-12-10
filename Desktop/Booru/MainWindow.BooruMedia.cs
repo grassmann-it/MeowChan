@@ -58,6 +58,11 @@ public partial class MainWindow
         BooruWorkbenchView view = page.View;
         view.SaveResultView = mode => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPageView = mode.ToString()), "booru.saveResultView");
         view.SaveMediaSidebar = open => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebar = open), "booru.saveMediaSidebar");
+        view.SaveMediaSidebarDock = (placement, height) => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
+        {
+            config.BooruMediaSidebarPlacement = placement;
+            config.BooruMediaSidebarDockHeight = height;
+        }), "booru.saveMediaSidebarDock");
         view.SavePreviewPrivacy = enabled => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPreviewPrivacy = enabled), "booru.savePreviewPrivacy");
         view.SaveSourceTagsExpanded = expanded => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruSourceTagsExpanded = expanded), "booru.saveSourceTags");
         view.MediaSidebarSettings = CreateQuickSettingsHost();
@@ -83,6 +88,7 @@ public partial class MainWindow
         view.RestoreResultView(BooruResultViews.Parse(_session.Config.BooruPageView), MediaTileSizes.Parse(_session.Config.BooruTileSize),
             BooruTilePreferences.ParseFit(_session.Config.BooruTileFit), BooruTilePreferences.ParseInfo(_session.Config.BooruTileInfo));
         view.RestoreSourceTagsExpanded(_session.Config.BooruSourceTagsExpanded);
+        view.RestoreMediaSidebarDock(_session.Config.BooruMediaSidebarPlacement, _session.Config.BooruMediaSidebarDockHeight);
         view.RestoreMediaSidebar(_session.Config.BooruMediaSidebar);
     }
 

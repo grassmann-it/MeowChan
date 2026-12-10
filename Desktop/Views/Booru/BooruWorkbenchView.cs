@@ -577,8 +577,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         hits.Children.Add(_noticeBand);
         UpdateNoticeBand();
         // The result tools live in row 2 of the toolbar now: the hits and the Details panel start right under it.
-        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("*,0,0"), Children = { hits } };
-        InstallMediaSidebar(layout);
+        Grid layout = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,0,0"),
+            RowDefinitions = new RowDefinitions("*"),
+            Children = { hits }
+        };
+        InstallMediaSidebar(layout, hits);
         return layout;
     }
 

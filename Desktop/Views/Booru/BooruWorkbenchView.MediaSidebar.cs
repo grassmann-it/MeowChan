@@ -32,7 +32,11 @@ internal sealed partial class BooruWorkbenchView
     private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthMinimum;
 
     private readonly BooruMediaSidebar _mediaSidebar = new();
-    private readonly Grid _mediaSidebarColumn = new() { RowDefinitions = new RowDefinitions("*,0,0") };
+    private readonly Grid _mediaSidebarColumn = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("*,0,0"),
+        RowDefinitions = new RowDefinitions("*,0,0")
+    };
     private readonly BooruGalleryHitsDock _galleryHitsDock = new() { IsVisible = false };
     private PanelResizeGrip? _galleryDockGrip;
     private (int Height, bool Open, BooruGalleryDockView View) _galleryDockPreferences =
@@ -44,19 +48,12 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToolbarLabel _detailsLabel = new("panel-right");
     private bool _sidebarRefreshQueued;
     private bool _sidebarRefreshing;
-    // Below 728 DIP the panel opens as an overlay over the results, at the right (booru-design-final 3.3): E4 with a shadow, no light
-    // dismiss (a click on a hit moves the cursor and the panel follows), closed by ×, Esc or the Details switch.
-    private const double OverlayMargin = 48;
-    private readonly Border _overlayShadow = new()
-    {
-        Name = "BooruMediaOverlayShadow", IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-        BorderThickness = new Thickness(1, 0, 0, 0),
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4"),
-        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
-        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
-    };
-    private bool _sidebarOverlay;
-    private IInputElement? _overlayTrigger;
+    private MediaSidebarPlacement _mediaSidebarPlacement = MediaSidebarPlacement.Auto;
+    private int _mediaSidebarDockHeight = Config.BooruMediaSidebarDockHeightDefault;
+    private readonly AdaptiveMediaDockState _mediaDockState = new();
+    private bool _sidebarAtBottom;
+    private bool _sidebarCollapsedByWidth;
+    private bool _sidebarCollapsedByHeight;
     private readonly List<Button> _sidebarWorkViewButtons = new();
     private readonly List<ContextMenuHost> _sidebarTagMenus = new();
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _sidebarTags = new();
@@ -74,21 +71,32 @@ internal sealed partial class BooruWorkbenchView
     private bool _sidebarShown;
     private (BooruResultRevision Revision, BooruPostKey Post)? _sidebarPreviewTarget;
     private double _mediaSidebarPageWidth;
+    private double _mediaSidebarPageHeight;
     private int _savingSidebarFacts;
     private Grid? _mediaLayout;
+    private Grid? _mediaHitsHost;
     // Created when the sidebar is first shown: the GridSplitter type needs the platform cursor factory (R1, no window = no handle).
-    private GridSplitter? _mediaHandle;
+    private PanelResizeGrip? _mediaHandle;
     // Without a host this is the width in use (the default, then the last dragged one); with one, ReadMediaSidebarWidth wins.
     private int _mediaSidebarWidth = Config.MediaPanelWidthDefault;
-    // The column values last assigned (null = hidden); a search render with the same values leaves a dragged column alone.
+    // The column values last assigned (null = hidden or bottom-docked); a search render with the same values leaves a dragged column alone.
     private (double Width, double Maximum)? _mediaSidebarColumns;
 
     internal Action<bool>? SaveMediaSidebar { get; set; }
+    internal Action<MediaSidebarPlacement, int>? SaveMediaSidebarDock { get; set; }
     internal Action<bool>? SaveSourceTagsExpanded { get; set; }
     // The sidebar shares the media panel width with Media and Tagging (MediaLayout "pwidth", setting 240-900 DIP).
     internal Func<int>? ReadMediaSidebarWidth { get; set; }
     internal Action<int>? SaveMediaSidebarWidth { get; set; }
     internal QuickSettingsHost? MediaSidebarSettings { get; set; }
+
+    internal bool IsMediaSidebarShown => _mediaSidebar.IsVisible;
+    internal bool IsMediaSidebarAtBottom => _sidebarAtBottom;
+    internal bool IsMediaSidebarCollapsedByWidth => _sidebarCollapsedByWidth;
+    internal bool IsMediaSidebarCollapsedByHeight => _sidebarCollapsedByHeight;
+    internal MediaSidebarPlacement MediaSidebarPlacement => _mediaSidebarPlacement;
+    internal int MediaSidebarDockHeight => _mediaSidebarDockHeight;
+    internal PanelResizeGrip? MediaSidebarResizeGrip => _mediaHandle;
 
     internal void RestoreMediaSidebar(bool open)
     {
@@ -97,11 +105,42 @@ internal sealed partial class BooruWorkbenchView
         RenderMediaSidebar(_model.Search.View);
     }
 
+    internal void RestoreMediaSidebarDock(MediaSidebarPlacement placement, int dockHeight)
+    {
+        if (_closed) return;
+        _mediaSidebarPlacement = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        _mediaSidebarDockHeight = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        _mediaDockState.ResetAppliedBottom();
+        if (_mediaLayout is not null) RenderMediaSidebar(_model.Search.View);
+    }
+
+    internal void ApplyMediaSidebarPlacement(MediaSidebarPlacement placement)
+    {
+        if (_closed) return;
+        MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        if (_mediaSidebarPlacement == normalized) return;
+        _mediaSidebarPlacement = normalized;
+        _mediaDockState.ResetAppliedBottom();
+        RenderMediaSidebar(_model.Search.View);
+        SaveMediaSidebarDock?.Invoke(_mediaSidebarPlacement, _mediaSidebarDockHeight);
+    }
+
+    internal void ApplyMediaSidebarDockHeight(int height)
+    {
+        if (_closed) return;
+        int clamped = AdaptiveMediaDockRules.ClampBottomHeight(height);
+        _mediaSidebarDockHeight = clamped;
+        _mediaDockState.ResetAppliedBottom();
+        RenderMediaSidebar(_model.Search.View);
+        SaveMediaSidebarDock?.Invoke(_mediaSidebarPlacement, _mediaSidebarDockHeight);
+    }
+
     internal void RestoreSourceTagsExpanded(bool expanded) => _mediaSidebar.SetTagsOpen(expanded);
 
-    private void InstallMediaSidebar(Grid layout)
+    private void InstallMediaSidebar(Grid layout, Grid hits)
     {
         _mediaLayout = layout;
+        _mediaHitsHost = hits;
         Grid.SetColumn(_mediaSidebarColumn, 2);
         _mediaSidebarColumn.Margin = _mediaSidebar.Margin;
         _mediaSidebar.Margin = default;
@@ -112,7 +151,7 @@ internal sealed partial class BooruWorkbenchView
         {
             if (!_closed && _mediaSidebarColumn.IsAttachedToVisualTree()) FitGalleryDock();
         });
-        _mediaSidebarColumn.SizeChanged += (_, e) => { if (e.HeightChanged) fitDock.Request(); };
+        _mediaSidebarColumn.SizeChanged += (_, e) => { if (e.HeightChanged || e.WidthChanged) fitDock.Request(); };
         _galleryHitsDock.OpenChanged = open =>
         {
             _galleryDockPreferences.Open = open;
@@ -147,7 +186,8 @@ internal sealed partial class BooruWorkbenchView
         {
             RefreshSidebarFacts();
             RefreshSidebarStage();
-            if (!_closed) ApplyMediaSidebarColumns(_mediaSidebar.IsVisible && !_sidebarOverlay);
+            if (!_closed && _mediaSidebar.IsVisible && !_sidebarAtBottom)
+                ApplyMediaSidebarSideColumns(visible: true);
         };
         // The header's check box toggles the same mark as Space on the stage, a tile or a list row.
         _mediaSidebar.SelectionToggled = postId =>
@@ -191,17 +231,15 @@ internal sealed partial class BooruWorkbenchView
                 }
             }, "booru.saveSidebarFacts");
         };
-        Grid.SetColumn(_overlayShadow, 0);
-        AutomationProperties.SetAccessibilityView(_overlayShadow, AccessibilityView.Raw);
-        layout.Children.Add(_overlayShadow);
         layout.Children.Add(_mediaSidebarColumn);
         DeferredLayoutUpdate resizeSidebar = new(() =>
         {
             if (_closed || !layout.IsAttachedToVisualTree()) return;
             _mediaSidebarPageWidth = layout.Bounds.Width;
+            _mediaSidebarPageHeight = layout.Bounds.Height;
             RenderMediaSidebar(_model.Search.View);
         });
-        layout.SizeChanged += (_, e) => { if (e.WidthChanged) resizeSidebar.Request(); };
+        layout.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) resizeSidebar.Request(); };
         _mediaSidebar.DetachedFromVisualTree += (_, _) => ReleaseMediaSidebar();
         _mediaSidebar.AttachedToVisualTree += (_, _) => resizeSidebar.Request();
         _mediaToggle.Click += (_, _) => ToggleMediaSidebar();
@@ -259,8 +297,19 @@ internal sealed partial class BooruWorkbenchView
         if (!IsCurrentSearchSurface()) return null;
         ContextMenuBuilder menu = new();
         if (_mediaToggle.IsVisible)
+        {
             menu.Check("booru.sidebar.toggle", Texts.T("action.details"), _mediaSidebarOpen,
                 ToggleMediaSidebar, icon: "panel-right");
+            menu.Section().GroupHeading("booru.sidebar.placement.heading", Texts.T("media.sidebar.placement"));
+            foreach ((MediaSidebarPlacement placement, string id, string textKey) in new[]
+                     {
+                         (MediaSidebarPlacement.Auto, "booru.sidebar.placement.auto", "detail.previewPlacementAuto"),
+                         (MediaSidebarPlacement.Right, "booru.sidebar.placement.right", "detail.previewPlacementRight"),
+                         (MediaSidebarPlacement.Bottom, "booru.sidebar.placement.bottom", "detail.previewPlacementBottom")
+                     })
+                menu.Radio("BooruSidebarPlacement", id, Texts.T(textKey), _mediaSidebarPlacement == placement,
+                    () => ApplyMediaSidebarPlacement(placement));
+        }
         if (_resultView == BooruResultView.Grid)
         {
             SearchMenuTarget target = CaptureSearchMenuTarget();
@@ -354,56 +403,32 @@ internal sealed partial class BooruWorkbenchView
         if (_mediaToggle.IsEffectivelyVisible) SetMediaSidebarOpen(!_mediaSidebarOpen, _mediaSidebarColumn.IsKeyboardFocusWithin);
     }
 
-    private bool OverlayWidth => _mediaSidebarPageWidth > 0 && _mediaSidebarPageWidth < SidebarPageMinimum;
-
     private void SetMediaSidebarOpen(bool open, bool returnFocus)
     {
         if (_closed || open == _mediaSidebarOpen) return;
         string? focusedPost = _sidebarContent?.Row.Post.PostId ?? _cursorPostId;
-        bool overlay = OverlayWidth;
-        IInputElement? trigger = _overlayTrigger;
-        if (open && overlay) _overlayTrigger = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         _mediaSidebarOpen = open;
         RenderMediaSidebar(_model.Search.View);
         SaveMediaSidebar?.Invoke(open);
-        // The overlay takes the focus to its header when it opens and gives it back to what opened it when it closes.
-        if (open && overlay && _mediaSidebar.IsEffectivelyVisible)
-        {
-            _mediaSidebar.Close.Focus(NavigationMethod.Tab);
-            return;
-        }
-        if (!open) _overlayTrigger = null;
-        if (!open && overlay && returnFocus && trigger is Control { IsEffectivelyVisible: true } origin
-            && !_mediaSidebarColumn.IsVisualAncestorOf(origin) && origin.Focus(NavigationMethod.Tab)) return;
-        if (returnFocus && focusedPost != null) FocusSidebarHit(focusedPost);
+        if (!open && returnFocus && focusedPost != null) FocusSidebarHit(focusedPost);
     }
-
-    /// <summary>Inline in the third column, or (below 728 DIP) an overlay over the results at the right with E4, a shadow and a z-index.</summary>
-    private void PlaceMediaSidebar(bool overlay)
-    {
-        double width = Math.Max(0, Math.Min(SavedMediaSidebarWidth, _mediaSidebarPageWidth - OverlayMargin));
-        _overlayShadow.IsVisible = overlay;
-        if (overlay) _overlayShadow.Width = _mediaSidebarColumn.Width = width;
-        if (overlay == _sidebarOverlay) return;
-        _sidebarOverlay = overlay;
-        Grid.SetColumn(_mediaSidebarColumn, overlay ? 0 : 2);
-        _mediaSidebarColumn.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-        _mediaSidebarColumn.ZIndex = _overlayShadow.ZIndex = overlay ? 10 : 0;
-        if (overlay) _mediaSidebarColumn[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E4");
-        else
-        {
-            _mediaSidebarColumn.ClearValue(Panel.BackgroundProperty);
-            _mediaSidebarColumn.Width = double.NaN;
-        }
-        _mediaSidebarColumn.Margin = overlay ? default : new Thickness(BooruMediaSidebar.HandleMargin, 0, 0, 0);
-    }
-
-    internal bool MediaSidebarIsOverlayForTests => _sidebarOverlay;
 
     private void FocusSidebarHit(string postId)
     {
         SetCursor(postId);
         FocusHit(postId);
+    }
+
+    private double MediaSidebarHostWidth() => _mediaSidebarPageWidth > 0
+        ? _mediaSidebarPageWidth
+        : _mediaLayout is { Bounds.Width: > 0 } layout ? layout.Bounds.Width : 0;
+
+    private double MediaSidebarAvailableHeight()
+    {
+        double hostHeight = _mediaSidebarPageHeight > 0
+            ? _mediaSidebarPageHeight
+            : _mediaLayout is { Bounds.Height: > 0 } layout ? layout.Bounds.Height : 0;
+        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, 0, headerVisible: false);
     }
 
     private void RenderMediaSidebar(BooruSearchView view, bool requestSample = false)
@@ -413,28 +438,51 @@ internal sealed partial class BooruWorkbenchView
         bool supported = !_closed && IsSearchItem(_tabs.SelectedItem) && !view.Rows.IsEmpty;
         _mediaToggle.IsVisible = supported;
         _mediaToggle.IsChecked = _mediaSidebarOpen;
-        // Below 728 DIP the panel is an overlay instead of a disabled switch: the switch works at every width.
-        bool overlay = OverlayWidth;
+
+        double hostWidth = MediaSidebarHostWidth();
+        bool measured = hostWidth > 0;
+        AdaptiveMediaDockPlan dockPlan = _mediaDockState.Resolve(
+            panelEnabled: supported && _mediaSidebarOpen,
+            placement: _mediaSidebarPlacement,
+            hostWidth: hostWidth,
+            nominalSideWidth: SidebarPageMinimum,
+            hardMinimumSideWidth: SidebarPageMinimum,
+            availableHeight: MediaSidebarAvailableHeight(),
+            savedBottomHeight: _mediaSidebarDockHeight,
+            recordHistory: supported && _mediaSidebarOpen && measured);
+
+        bool visible = supported && _mediaSidebarOpen && dockPlan.IsShown;
+        bool atBottom = visible && dockPlan.IsBottom;
+        _sidebarCollapsedByWidth = supported && _mediaSidebarOpen && measured && !dockPlan.IsShown && dockPlan.CollapsedByWidth;
+        _sidebarCollapsedByHeight = supported && _mediaSidebarOpen && measured && !dockPlan.IsShown && dockPlan.CollapsedByHeight;
+
+        string? collapseHint = AdaptiveMediaDockGrip.CollapseHint(
+            _sidebarCollapsedByWidth, _sidebarCollapsedByHeight,
+            "media.layout.panel.collapsed", "media.layout.panel.collapsedHeight", SidebarPageMinimum);
         string label = Texts.T("action.details");
         SetSearchCaption(_detailsLabel, label);
         if (supported)
         {
             string state = Texts.T(_mediaSidebarOpen ? "booru.toolbar.hideDetails" : "booru.toolbar.showDetails");
             string tip = CommandBindings.Tooltip("media.panel.toggle", null, state, keyContext: "booru");
+            if (!string.IsNullOrEmpty(collapseHint)) tip += " · " + collapseHint;
             _panelSlot.Describe(_mediaToggle, label, tip);
         }
 
-        bool visible = supported && _mediaSidebarOpen;
-        // Gone while the handle or the sidebar has the focus (the window got narrower, the shortcut): the focus goes back to the hit.
-        // The handle also goes when the panel becomes an overlay.
-        string? reclaimFocus = supported && (!visible && _mediaSidebarColumn.IsKeyboardFocusWithin
-            || (!visible || overlay) && _mediaHandle?.IsKeyboardFocusWithin == true)
+        // Gone while the handle or the sidebar has the focus (height collapse or shortcut): the focus goes back to the hit.
+        string? reclaimFocus = supported && !visible
+            && (_mediaSidebarColumn.IsKeyboardFocusWithin || _mediaHandle?.IsKeyboardFocusWithin == true)
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
         bool wasVisible = _mediaSidebar.IsVisible;
+        bool dockEdgeChanged = visible && wasVisible && atBottom != _sidebarAtBottom;
+        Vector? resultOffset = dockEdgeChanged && !gallery ? _resultScroll.Offset : null;
+        _sidebarAtBottom = atBottom;
+        _mediaSidebar.IsBottomDock = atBottom;
         _mediaSidebarColumn.IsVisible = _mediaSidebar.IsVisible = visible;
         // The post's download is visible exactly once: in the panel while it is shown, else on the gallery stage.
         _gallery.ShowStageOverlays = gallery && supported && _gallery.CurrentPostId is not null && !visible;
-        _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, true);
+        _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, visible && !atBottom);
+        _mediaSidebar.Classes.Set(ToastHost.BottomBarClass, visible && atBottom);
         // In the gallery the stage shows the post: the panel holds no picture of its own and requests no sample. Back in the
         // list or grid the panel presents its post again, so it decodes its preview anew.
         if (_mediaSidebar.ShowPreview == gallery)
@@ -447,12 +495,18 @@ internal sealed partial class BooruWorkbenchView
         bool restoringSourceTags = showSourceTags && !_mediaSidebar.ShowSourceTags;
         _mediaSidebar.ShowSourceTags = showSourceTags;
         if (visible && !wasVisible)
-            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar,
+                atBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom : MeowChan.Desktop.Motion.DockEdge.Right);
         else if (!visible && wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_mediaSidebar);
-        PlaceMediaSidebar(visible && overlay);
-        ApplyMediaSidebarColumns(visible && !overlay);
+        ApplyMediaSidebarLayout(visible, dockPlan);
         RenderGalleryDock(view, visible && gallery);
+        if (resultOffset is { } offset)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_closed && _resultView != BooruResultView.Gallery && _resultScroll.IsAttachedToVisualTree())
+                    _resultScroll.Offset = offset;
+            }, DispatcherPriority.Loaded);
         if (!visible)
         {
             ReleaseMediaSidebar();
@@ -545,9 +599,48 @@ internal sealed partial class BooruWorkbenchView
     {
         bool visible = _galleryHitsDock.IsVisible;
         double columnHeight = _mediaSidebarColumn.Bounds.Height;
+        double columnWidth = _mediaSidebarColumn.Bounds.Width > 0 ? _mediaSidebarColumn.Bounds.Width : MediaSidebarHostWidth();
+        bool canSideBySide = visible && _sidebarAtBottom && columnWidth >= AdaptiveMediaDockRules.HorizontalContentMinimumWidth;
+        bool sideBySide = canSideBySide && _galleryDockPreferences.Open;
+        ColumnDefinitions columns = _mediaSidebarColumn.ColumnDefinitions;
+        RowDefinitions rows = _mediaSidebarColumn.RowDefinitions;
+
+        if (sideBySide)
+        {
+            _galleryHitsDock.Configure(expanded: true, canExpand: true, _galleryDockPreferences.View);
+            if (_galleryDockGrip is { } existingGrip)
+            {
+                if (existingGrip.IsFocused) FocusGalleryStage();
+                existingGrip.IsVisible = false;
+            }
+            columns[0].Width = new GridLength(55, GridUnitType.Star);
+            columns[0].MinWidth = 220;
+            columns[1].Width = new GridLength(WorkspaceMetrics.Space8);
+            columns[2].Width = new GridLength(45, GridUnitType.Star);
+            columns[2].MinWidth = 180;
+            rows[1].Height = new GridLength(0);
+            rows[2].Height = new GridLength(0);
+            Grid.SetRow(_mediaSidebar, 0);
+            Grid.SetColumn(_mediaSidebar, 0);
+            Grid.SetRow(_galleryHitsDock, 0);
+            Grid.SetColumn(_galleryHitsDock, 2);
+            return;
+        }
+
+        columns[0].Width = GridLength.Star;
+        columns[0].MinWidth = 0;
+        columns[1].Width = new GridLength(0);
+        columns[2].Width = new GridLength(0);
+        columns[2].MinWidth = 0;
+        Grid.SetRow(_mediaSidebar, 0);
+        Grid.SetColumn(_mediaSidebar, 0);
+        Grid.SetRow(_galleryHitsDock, 2);
+        Grid.SetColumn(_galleryHitsDock, 0);
+
         var fit = BooruGalleryHitsDockPlan.ClampHeight(_galleryDockDrag?.Raw ?? _galleryDockPreferences.Height, columnHeight);
         bool expanded = visible && _galleryDockPreferences.Open && !fit.ForcedCollapsed;
-        _galleryHitsDock.Configure(expanded, !fit.ForcedCollapsed, _galleryDockPreferences.View);
+        bool canExpand = canSideBySide || !fit.ForcedCollapsed;
+        _galleryHitsDock.Configure(expanded, canExpand, _galleryDockPreferences.View);
 
         PanelResizeGrip? grip = expanded && TopLevel.GetTopLevel(this) != null ? EnsureGalleryDockGrip() : _galleryDockGrip;
         if (grip != null)
@@ -558,7 +651,6 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetName(grip, label);
             ToolTip.SetTip(grip, label);
         }
-        RowDefinitions rows = _mediaSidebarColumn.RowDefinitions;
         rows[1].Height = new GridLength(expanded ? DetailsDockRules.Grip : 0);
         rows[2].Height = new GridLength(!visible ? 0 : expanded ? fit.Height : DetailsDockRules.Head);
     }
@@ -666,7 +758,7 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.PresentStage(_gallery.Picture, _gallery.SampleState, _gallery.SampleLimits, _gallery.PreviewDisplayState);
     }
 
-    private double MediaSidebarRoom => _mediaSidebarPageWidth - SidebarHitsMinimum - SidebarGap;
+    private double MediaSidebarRoom => MediaSidebarHostWidth() - SidebarHitsMinimum - SidebarGap;
 
     private int SavedMediaSidebarWidth => Math.Clamp(ReadMediaSidebarWidth?.Invoke() ?? _mediaSidebarWidth,
         Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum);
@@ -675,18 +767,90 @@ internal sealed partial class BooruWorkbenchView
     private double DisplayedMediaSidebarWidth => Math.Clamp(SavedMediaSidebarWidth, Config.MediaPanelWidthMinimum,
         Math.Max(Config.MediaPanelWidthMinimum, Math.Min(Config.MediaPanelWidthMaximum, MediaSidebarRoom)));
 
-    private void ApplyMediaSidebarColumns(bool visible)
+    private void ConfigureMediaHandleMode(PanelResizeGrip handle, bool atBottom) =>
+        AdaptiveMediaDockGrip.Configure(
+            handle,
+            () => _mediaDockState,
+            atBottom,
+            MediaPage.HandleWidth,
+            MediaSidebarAvailableHeight,
+            () => _mediaSidebarDockHeight,
+            () => RenderMediaSidebar(_model.Search.View),
+            ApplyMediaSidebarDockHeight,
+            () => _mediaSidebar.IsVisible && _sidebarAtBottom,
+            "media.panel.resize");
+
+    private void ApplyMediaSidebarLayout(bool visible, AdaptiveMediaDockPlan dockPlan)
     {
         if (_mediaLayout is not { } layout) return;
-        GridSplitter? handle = visible ? EnsureMediaHandle(layout) : _mediaHandle;
+        bool atBottom = visible && dockPlan.IsBottom;
+        PanelResizeGrip? handle = visible ? EnsureMediaHandle(layout) : _mediaHandle;
         if (handle != null)
         {
-            string resize = Texts.T("media.panel.resize");
-            AutomationProperties.SetName(handle, resize);
-            ToolTip.SetTip(handle, resize);
+            if (visible) ConfigureMediaHandleMode(handle, atBottom);
+            AdaptiveMediaDockGrip.Localize(handle, "media.panel.resize");
             handle.IsVisible = visible;
         }
 
+        RowDefinitions rows = layout.RowDefinitions;
+        if (atBottom)
+        {
+            _mediaDockState.AppliedBottomHeight = dockPlan.BottomHeight;
+            _mediaSidebarColumns = null;
+            while (rows.Count < 3) rows.Add(new RowDefinition(new GridLength(0)));
+            rows[0].Height = GridLength.Star;
+            rows[0].MinHeight = Math.Min(
+                AdaptiveMediaDockRules.ContentMinimumHeight,
+                Math.Max(0, MediaSidebarAvailableHeight() - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+            rows[1].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
+            rows[2].Height = new GridLength(dockPlan.BottomHeight);
+            ColumnDefinitions definitions = layout.ColumnDefinitions;
+            for (int i = 0; i < 3; i++)
+            {
+                definitions[i].MinWidth = 0;
+                definitions[i].MaxWidth = double.PositiveInfinity;
+                definitions[i].Width = i == 0 ? GridLength.Star : new GridLength(0);
+            }
+            if (_mediaHitsHost != null)
+            {
+                Grid.SetRow(_mediaHitsHost, 0);
+                Grid.SetColumn(_mediaHitsHost, 0);
+            }
+            if (handle != null)
+            {
+                Grid.SetRow(handle, 1);
+                Grid.SetColumn(handle, 0);
+            }
+            Grid.SetRow(_mediaSidebarColumn, 2);
+            Grid.SetColumn(_mediaSidebarColumn, 0);
+            _mediaSidebarColumn.Margin = default;
+            return;
+        }
+
+        _mediaDockState.ResetAppliedBottom();
+        if (rows.Count == 0) rows.Add(new RowDefinition(GridLength.Star));
+        rows[0].Height = GridLength.Star;
+        rows[0].MinHeight = 0;
+        while (rows.Count > 1) rows.RemoveAt(rows.Count - 1);
+        if (_mediaHitsHost != null)
+        {
+            Grid.SetRow(_mediaHitsHost, 0);
+            Grid.SetColumn(_mediaHitsHost, 0);
+        }
+        if (handle != null)
+        {
+            Grid.SetRow(handle, 0);
+            Grid.SetColumn(handle, 1);
+        }
+        Grid.SetRow(_mediaSidebarColumn, 0);
+        Grid.SetColumn(_mediaSidebarColumn, 2);
+        _mediaSidebarColumn.Margin = new Thickness(BooruMediaSidebar.HandleMargin, 0, 0, 0);
+        ApplyMediaSidebarSideColumns(visible);
+    }
+
+    private void ApplyMediaSidebarSideColumns(bool visible)
+    {
+        if (_mediaLayout is not { } layout) return;
         (double Width, double Maximum)? columns = visible
             ? (DisplayedMediaSidebarWidth, Math.Max(Config.MediaPanelWidthMinimum, Math.Min(Config.MediaPanelWidthMaximum, MediaSidebarRoom)))
             : null;
@@ -695,25 +859,46 @@ internal sealed partial class BooruWorkbenchView
         ColumnDefinitions definitions = layout.ColumnDefinitions;
         double margin = BooruMediaSidebar.HandleMargin;
         definitions[0].MinWidth = visible ? SidebarHitsMinimum : 0;
+        definitions[0].Width = GridLength.Star;
         definitions[1].Width = new GridLength(visible ? MediaPage.HandleWidth : 0);
         definitions[2].MinWidth = visible ? Config.MediaPanelWidthMinimum + margin : 0;
         definitions[2].MaxWidth = columns is { } shown ? shown.Maximum + margin : double.PositiveInfinity;
         definitions[2].Width = new GridLength(columns is { } target ? target.Width + margin : 0);
     }
 
-    private GridSplitter EnsureMediaHandle(Grid layout)
+    private PanelResizeGrip EnsureMediaHandle(Grid layout)
     {
         if (_mediaHandle is { } existing) return existing;
-        GridSplitter handle = _mediaHandle = new() { Name = "BooruMediaHandle", Width = MediaPage.HandleWidth, IsVisible = false };
+        PanelResizeGrip handle = _mediaHandle = new()
+        {
+            Name = "BooruMediaHandle",
+            Width = MediaPage.HandleWidth,
+            IsVisible = false,
+            IsTabStop = true,
+            ResizeDirection = GridResizeDirection.Columns,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext
+        };
         AutomationProperties.SetAutomationId(handle, handle.Name);
         Grid.SetColumn(handle, 1);
         handle.AttachedToVisualTree += (_, _) =>
         {
-            handle.ResizeDirection = GridResizeDirection.Columns;
-            handle.ResizeBehavior = GridResizeBehavior.PreviousAndNext;
+            if (handle.AdaptiveDockBottomMode != true)
+            {
+                handle.ResizeDirection = GridResizeDirection.Columns;
+                handle.ResizeBehavior = GridResizeBehavior.PreviousAndNext;
+            }
         };
         handle.DragCompleted += (_, _) => CommitMediaSidebarWidth();
         handle.KeyUp += (_, _) => CommitMediaSidebarWidth();
+        handle.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !ShortcutServiceCapturing())
+            {
+                e.Handled = true;
+                string? post = _sidebarContent?.Row.Post.PostId ?? _cursorPostId;
+                if (post != null) FocusSidebarHit(post);
+            }
+        };
         // Tab order: hits, pager, handle, sidebar.
         layout.Children.Insert(layout.Children.IndexOf(_mediaSidebarColumn), handle);
         return handle;
@@ -722,7 +907,7 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>One save after dragging or arrow keys; compared with the shown width, so a key on the handle in a narrow window saves nothing.</summary>
     private void CommitMediaSidebarWidth()
     {
-        if (_closed || _mediaLayout is not { } layout || !_mediaSidebar.IsVisible) return;
+        if (_closed || _sidebarAtBottom || _mediaLayout is not { } layout || !_mediaSidebar.IsVisible) return;
         ColumnDefinition column = layout.ColumnDefinitions[2];
         double actual = (column.Width.IsAbsolute ? column.Width.Value : column.ActualWidth) - BooruMediaSidebar.HandleMargin;
         if (!double.IsFinite(actual) || actual <= 0 || Math.Abs(DisplayedMediaSidebarWidth - actual) < 1) return;
@@ -733,8 +918,7 @@ internal sealed partial class BooruWorkbenchView
     {
         _mediaSidebarWidth = width;
         SaveMediaSidebarWidth?.Invoke(width);
-        if (_sidebarOverlay) PlaceMediaSidebar(overlay: true);
-        else ApplyMediaSidebarColumns(_mediaSidebar.IsVisible);
+        if (!_sidebarAtBottom) ApplyMediaSidebarSideColumns(_mediaSidebar.IsVisible);
     }
 
     /// <summary>The same path as a save after dragging, for tests that need a given sidebar width.</summary>
