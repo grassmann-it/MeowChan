@@ -324,12 +324,13 @@ internal static class DownloadSessionChecks
         Button menu = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
         window.Width = 620;
         await Program.WaitUntilAsync(() => window.Bounds.Width < 720 && menu.IsEffectivelyVisible);
+        Rect menuInField = new(menu.TranslatePoint(default, url)!.Value, menu.Bounds.Size);
         Require(url.IsEffectivelyVisible && add.IsEffectivelyVisible
-            && url.Bounds.Right <= add.Bounds.Left && add.Bounds.Right <= menu.Bounds.Left
-            && menu.Bounds.Right <= intake.Bounds.Width + 1
+            && url.Bounds.Right <= add.Bounds.Left && Math.Abs(add.Bounds.Right - intake.Bounds.Width) <= 1
+            && new Rect(url.Bounds.Size).Contains(menuInField)
             && Math.Abs(url.Bounds.Center.Y - add.Bounds.Center.Y) <= 1
-            && Math.Abs(url.Bounds.Center.Y - menu.Bounds.Center.Y) <= 1,
-            "Compact Downloads intake must fit the URL field, Add and its menu in one row.");
+            && Math.Abs(url.Bounds.Height / 2 - menuInField.Center.Y) <= 1,
+            "Compact Downloads intake must fit the menu inside the URL field and align Add with the row's right edge.");
         await ClipboardChecks.RunAsync(window);
         window.Width = width;
         await Program.WaitUntilAsync(() => Math.Abs(window.Bounds.Width - width) <= 1);
