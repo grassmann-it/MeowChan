@@ -11,7 +11,7 @@ internal static class PlatformMannersCatalog
             "Übernimmt die Akzentfarbe aus {0} statt aus dem Theme. Sie wird bei Bedarf aufgehellt oder abgedunkelt, damit Text lesbar bleibt (4,5:1). Hoher Kontrast schaltet sie immer ab."),
         ("settings.platform.systemAccent.source.windows", "the Windows settings", "den Windows-Einstellungen"),
         ("settings.platform.systemAccent.source.macos", "the macOS system settings", "den macOS-Systemeinstellungen"),
-        ("settings.platform.systemAccent.source.portal", "the desktop settings (portal)", "den Desktop-Einstellungen (Portal)"),
+        ("settings.platform.systemAccent.source.portal", "the desktop settings", "den Desktop-Einstellungen"),
         ("settings.platform.systemFont", "Use system font", "Systemschrift verwenden"),
         ("settings.platform.systemFont.hint",
             "Uses the interface font of your system instead of the bundled Inter. Inter stays as a fallback for missing characters; reading text keeps Noto Sans.",

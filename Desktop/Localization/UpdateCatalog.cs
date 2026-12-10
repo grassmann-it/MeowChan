@@ -12,7 +12,7 @@ internal static class UpdateCatalog
         ("updates.intervalHint", "Wait between automatic checks. Default in hours: {0}. Allowed range: {1}–{2}.", "Wartezeit zwischen automatischen Prüfungen. Standard in Stunden: {0}. Erlaubter Bereich: {1}–{2}."),
         ("updates.retry", "Retry after a network failure (minutes)", "Neuer Versuch nach Netzfehler (Minuten)"),
         ("updates.retryHint", "Shorter wait after a network error or timeout. HTTP 403 and 429 keep the regular interval. Default in minutes: {0}. Allowed range: {1}–{2}.", "Kürzere Wartezeit nach Netzfehlern oder Zeitüberschreitungen. Bei HTTP 403 und 429 gilt das normale Intervall. Standard in Minuten: {0}. Erlaubter Bereich: {1}–{2}."),
-        ("updates.disabled", "Update checking is disabled by MEOWCHAN_DISABLE_UPDATE_CHECK=1 for this installation.", "Die Updateprüfung ist für diese Installation durch MEOWCHAN_DISABLE_UPDATE_CHECK=1 deaktiviert."),
+        ("updates.disabled", "Update checking is disabled by an environment variable for this installation.", "Die Updateprüfung ist für diese Installation per Umgebungsvariable abgeschaltet."),
         ("updates.check", "Check for updates", "Nach Updates suchen"),
         ("updates.checking", "Checking for updates…", "Suche nach Updates…"),
         ("updates.available", "Version {0} available", "Version {0} verfügbar"),

@@ -81,7 +81,7 @@ internal static class PluginCatalog
         ("plugins.repair.sameBuild", "The execution revision is unchanged; the delivered candidate location changes.", "Die Ausführungsrevision bleibt gleich; der Ort des ausgelieferten Kandidaten ändert sich."),
         ("plugins.repair.confirm", "Confirm this repair for next start", "Diese Reparatur für nächsten Start bestätigen"),
         ("plugins.repair.confirmNamed", "Confirm repair for {0} at next start", "Reparatur für {0} zum nächsten Start bestätigen"),
-        ("plugins.repair.cancel", "Close without further changes", "Ohne weitere Änderungen schließen"),
+        ("plugins.repair.cancel", "Close", "Schließen"),
         ("plugins.repair.reauthorize.ready", "Review the rights this new build would keep.", "Prüfe, welche Rechte dieser neue Build behalten würde."),
         ("plugins.repair.reauthorize.policy", "This is a separate permission decision, not an automatic transfer. It saves this exact build and these rights for the next app start; no code is activated now. Unchecking or closing without confirmation changes nothing.", "Dies ist eine gesonderte Rechteentscheidung, keine automatische Übertragung. Sie merkt genau diesen Build und diese Rechte für den nächsten Appstart vor; jetzt wird kein Code aktiviert. Abwählen oder Schließen ohne Bestätigung ändert nichts."),
         ("plugins.repair.reauthorize.rights", "Listed rights for new execution revision: {0}", "Aufgeführte Rechte für neue Ausführungsrevision: {0}"),
