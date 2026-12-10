@@ -1332,8 +1332,12 @@ internal static class TaggingPageChecks
                         && !PanelControl<Control>(panel, "ReaderMediaSidebarVideoRow").IsEffectivelyVisible,
                         "The tagging sidebar must show a video poster without inline playback.");
                     Program.CaptureWindow(window, "video-poster.png", folder);
-                    await input.ClickAsync(poster);
                     ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
+                    Control frame = PanelControl<Control>(panel, "ReaderMediaSidebarFrame");
+                    await input.ClickAsync(poster);
+                    await Program.WaitUntilAsync(() => frame.IsFocused);
+                    Require(!gallery.IsVisible, "A single poster click must stay in the Tagging preview.");
+                    await input.KeyAsync(MediaNativeInput.Enter);
                     await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
                         && viewer.CaptureState().PostId == video.PostId && window.GalleryTagging == null);
                     GalleryViewerChecksAccess.Click((GalleryViewer)gallery.Content!, "GalleryClose");
