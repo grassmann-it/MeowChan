@@ -2367,7 +2367,7 @@
     "savedSearch.readonly.reload": "Проверьте файл и загрузите поиски заново.",
     "savedSearch.readonly.recover": "Восстановите доступную резервную копию, чтобы снова их редактировать.",
     "savedSearch.readonly.newer": "Для редактирования откройте их в более новой версии приложения.",
-    "savedSearch.reload": "Перезагрузить / повторить",
+    "savedSearch.reload": "Перезагрузить",
     "savedSearch.recover": "Восстановить резервную копию…",
     "savedSearch.close": "Закрыть",
     "savedSearch.cancel": "Отмена",

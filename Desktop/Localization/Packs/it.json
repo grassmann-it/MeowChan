@@ -2028,7 +2028,7 @@
     "savedSearch.readonly.reload": "Controlla il file e ricarica le ricerche.",
     "savedSearch.readonly.recover": "Ripristina la copia di sicurezza disponibile per poterle modificare di nuovo.",
     "savedSearch.readonly.newer": "Per modificarle, aprile in una versione più recente dell’app.",
-    "savedSearch.reload": "Ricarica / Riprova",
+    "savedSearch.reload": "Ricarica",
     "savedSearch.recover": "Recupera backup…",
     "savedSearch.close": "Chiudi",
     "savedSearch.cancel": "Annulla",

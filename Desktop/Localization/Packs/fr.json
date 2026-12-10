@@ -2346,7 +2346,7 @@
     "savedSearch.readonly.reload": "Vérifiez le fichier et rechargez les recherches.",
     "savedSearch.readonly.recover": "Restaurez la sauvegarde disponible pour pouvoir les modifier à nouveau.",
     "savedSearch.readonly.newer": "Pour les modifier, ouvrez-les dans une version plus récente de l’application.",
-    "savedSearch.reload": "Recharger / Réessayer",
+    "savedSearch.reload": "Recharger",
     "savedSearch.recover": "Récupérer la sauvegarde…",
     "savedSearch.close": "Fermer",
     "savedSearch.cancel": "Annuler",

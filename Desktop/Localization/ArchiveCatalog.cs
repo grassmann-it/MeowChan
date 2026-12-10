@@ -88,7 +88,7 @@ internal static class ArchiveCatalog
         ("savedSearch.readonly.reload", "Check the file and reload the searches.", "Prüfe die Datei und lade die Suchen erneut."),
         ("savedSearch.readonly.recover", "Restore the available backup to edit them again.", "Stelle die verfügbare Sicherung wieder her, um sie wieder zu bearbeiten."),
         ("savedSearch.readonly.newer", "Open them in a newer version of the app to edit them.", "Öffne sie zum Bearbeiten in einer neueren App-Version."),
-        ("savedSearch.reload", "Reload / Retry", "Neu laden / Wiederholen"),
+        ("savedSearch.reload", "Reload", "Neu laden"),
         ("savedSearch.recover", "Recover backup…", "Sicherung wiederherstellen…"),
         ("savedSearch.close", "Close", "Schließen"),
         ("savedSearch.cancel", "Cancel", "Abbrechen"),

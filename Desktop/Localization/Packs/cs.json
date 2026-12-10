@@ -2051,7 +2051,7 @@
     "savedSearch.readonly.reload": "Zkontrolujte soubor a načtěte hledání znovu.",
     "savedSearch.readonly.recover": "Chcete-li je znovu upravovat, obnovte dostupnou zálohu.",
     "savedSearch.readonly.newer": "Pokud je chcete upravit, otevřete je v novější verzi aplikace.",
-    "savedSearch.reload": "Znovu načíst / Zkusit znovu",
+    "savedSearch.reload": "Znovu načíst",
     "savedSearch.recover": "Obnovit zálohu…",
     "savedSearch.close": "Zavřít",
     "savedSearch.cancel": "Zrušit",

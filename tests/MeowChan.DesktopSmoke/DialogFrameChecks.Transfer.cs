@@ -43,10 +43,13 @@ internal static partial class DialogFrameChecks
         try
         {
             await TransferWaitAsync(() => dialog.IsVisible);
+            Require(dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer import: idle footer must show Close without a disabled Cancel.");
             await VerifyFrameAsync(dialog, "transfer import", "transfer-import");
             await dialog.ChooseForTestsAsync();
             await TransferWaitAsync(() => !string.IsNullOrEmpty(dialog.ErrorText.Text));
-            Require(!dialog.ApplyButton.IsEnabled, "transfer import: Apply enabled for an unreadable package.");
+            Require(!dialog.ApplyButton.IsEnabled && dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer import: Apply enabled or Cancel left visible for an unreadable package.");
             await VerifyErrorStripAsync(dialog, "transfer import error", dialog.ErrorText.Text);
             Capture(dialog, "transfer-import-error");
             await TransferAtMinimumAsync(dialog, "transfer import minimum", "transfer-import-min");
@@ -71,9 +74,13 @@ internal static partial class DialogFrameChecks
         try
         {
             await TransferWaitAsync(() => dialog.IsVisible);
+            Require(dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer preview: idle footer must show Close without a disabled Cancel.");
             await VerifyFrameAsync(dialog, "transfer preview", "transfer-preview");
             await dialog.ChooseForTestsAsync();
             await TransferWaitAsync(() => !string.IsNullOrEmpty(dialog.ErrorText.Text));
+            Require(dialog.CloseButton.IsVisible && !dialog.CancelButton.IsVisible,
+                "transfer preview: error footer left Cancel visible after inspection ended.");
             await VerifyErrorStripAsync(dialog, "transfer preview error", dialog.ErrorText.Text);
             Capture(dialog, "transfer-preview-error");
             await TransferAtMinimumAsync(dialog, "transfer preview minimum", "transfer-preview-min");

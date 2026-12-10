@@ -13,9 +13,11 @@ namespace MeowChan.Desktop.Controls;
 /// commands and enabled state; the footer only orders and spaces them (8 dip, wrapping into further lines when narrow).
 /// </summary>
 /// <remarks>
-/// Rule 2.1 (polish plan 04.12.2026): feedback ("Saved.") stands at the left of the footer, never above the content; managing actions
-/// (Save filters, Rename…, Delete…) go to the left as <c>leading</c> actions, never between Cancel/Close and the primary action; on the
-/// right only Cancel or Close (<c>secondary</c>) and the primary action in <see cref="PlatformManners.Current"/>'s order.
+/// Rule 2.1 (polish plan 04.12.2026) &amp; B6 (10.12.2026): feedback ("Saved.") stands at the left of the footer, never above the
+/// content; managing actions (Save filters, Rename…, Delete…) go to the left as <c>leading</c> actions, never between Cancel/Close
+/// and the primary action; on the right stand strictly one way out (Cancel or Close, <c>secondary</c>) plus at most one primary
+/// action in <see cref="PlatformManners.Current"/>'s order. Cancel appears only while an operation is running and replaces Close
+/// during the run (<see cref="SwapRunningExit"/>), carrying keyboard focus across the swap.
 /// Tab goes left to right in that visual order.
 /// The primary slot is the dialog's default way out (Close, Save, Discard), not necessarily an accent button. × in the
 /// title bar always cancels or closes and never confirms, so a dialog whose only action is Close may leave the footer out.
@@ -160,6 +162,41 @@ internal static class DialogFooter
             }
         if (primary != null && resolved == DialogButtonOrder.PrimaryRight) ordered.Add(primary);
         return ordered;
+    }
+
+    /// <summary>
+    /// Replaces <paramref name="close"/> with <paramref name="cancel"/> while an operation is running (B6): the right side
+    /// of the footer keeps a single way-out button, and Cancel appears only while work can actually be canceled. When the
+    /// outgoing button holds keyboard focus, focus moves to the incoming button so keyboard users stay on the way-out slot.
+    /// </summary>
+    internal static void SwapRunningExit(Control close, Control cancel, bool running)
+    {
+        ArgumentNullException.ThrowIfNull(close);
+        ArgumentNullException.ThrowIfNull(cancel);
+        Control incoming = running ? cancel : close;
+        Control outgoing = running ? close : cancel;
+        bool hadFocus = outgoing.IsKeyboardFocusWithin || outgoing.IsFocused;
+        NavigationMethod method = hadFocus ? WorkspaceFocusInput.ForTransfer(outgoing) : NavigationMethod.Unspecified;
+        if (running)
+        {
+            cancel.IsEnabled = true;
+            cancel.IsVisible = true;
+        }
+        else
+        {
+            close.IsVisible = true;
+        }
+        if (hadFocus && incoming.IsEffectivelyEnabled && incoming.IsEffectivelyVisible)
+            incoming.Focus(method);
+        if (running)
+        {
+            close.IsVisible = false;
+        }
+        else
+        {
+            cancel.IsVisible = false;
+            cancel.IsEnabled = false;
+        }
     }
 }
 

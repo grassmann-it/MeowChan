@@ -2275,7 +2275,7 @@
     "savedSearch.readonly.reload": "ファイルを確認し、検索を再読み込みしてください。",
     "savedSearch.readonly.recover": "編集を再開するには、利用可能なバックアップを復元してください。",
     "savedSearch.readonly.newer": "編集するには、新しいバージョンのアプリで開いてください。",
-    "savedSearch.reload": "再読み込み／再試行",
+    "savedSearch.reload": "再読み込み",
     "savedSearch.recover": "バックアップを復旧…",
     "savedSearch.close": "閉じる",
     "savedSearch.cancel": "キャンセル",

@@ -2275,7 +2275,7 @@
     "savedSearch.readonly.reload": "请检查文件，然后重新加载搜索。",
     "savedSearch.readonly.recover": "要继续编辑，请恢复可用的备份。",
     "savedSearch.readonly.newer": "要编辑这些搜索，请在较新版本的应用中打开。",
-    "savedSearch.reload": "重新加载 / 重试",
+    "savedSearch.reload": "重新加载",
     "savedSearch.recover": "恢复备份…",
     "savedSearch.close": "关闭",
     "savedSearch.cancel": "取消",

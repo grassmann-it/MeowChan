@@ -2275,7 +2275,7 @@
     "savedSearch.readonly.reload": "파일을 확인하고 검색을 다시 불러오세요.",
     "savedSearch.readonly.recover": "다시 편집하려면 사용 가능한 백업을 복원하세요.",
     "savedSearch.readonly.newer": "편집하려면 더 최신 버전의 앱에서 여세요.",
-    "savedSearch.reload": "다시 불러오기 / 다시 시도",
+    "savedSearch.reload": "다시 불러오기",
     "savedSearch.recover": "백업 복구…",
     "savedSearch.close": "닫기",
     "savedSearch.cancel": "취소",

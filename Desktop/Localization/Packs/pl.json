@@ -2050,7 +2050,7 @@
     "savedSearch.readonly.reload": "Sprawdź plik i wczytaj wyszukiwania ponownie.",
     "savedSearch.readonly.recover": "Przywróć dostępną kopię zapasową, aby móc je znowu edytować.",
     "savedSearch.readonly.newer": "Otwórz je w nowszej wersji aplikacji, aby móc je edytować.",
-    "savedSearch.reload": "Wczytaj ponownie / Ponów",
+    "savedSearch.reload": "Wczytaj ponownie",
     "savedSearch.recover": "Odzyskaj kopię zapasową…",
     "savedSearch.close": "Zamknij",
     "savedSearch.cancel": "Anuluj",
