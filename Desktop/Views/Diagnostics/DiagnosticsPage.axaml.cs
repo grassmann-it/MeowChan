@@ -6,9 +6,12 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
@@ -59,12 +62,25 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     /// <summary>Hands a folder to the desktop. Replaceable for tests.</summary>
     internal Func<string, Task> OpenFolderAsync { get; set; } = ExternalLauncher.OpenAsync;
 
+    internal const double SideBySideThreshold = 1000;
+    internal const double SideBySideHysteresis = 32;
+    internal const double ListMinimumWidth = 480;
+    internal const double ListMinimumHeight = 160;
+    internal const double SplitGap = 12;
+    internal static readonly SplitSpec RightSplitSpec = new("diagnostics.split.right", Default: 360, Minimum: 240, Maximum: 900);
+    internal static readonly SplitSpec BottomSplitSpec = new("diagnostics.split.bottom", Default: 240, Minimum: 140, Maximum: 560);
+
+    private readonly SplitMemory _rightSplit = new(RightSplitSpec);
+    private readonly SplitMemory _bottomSplit = new(BottomSplitSpec);
+    private bool? _sideBySide;
+    private double _diagnosticScrollViewport;
+
     public DiagnosticsPage()
     {
         // Every key of the Status page's diagnostics segment runs in the "diagnostics" context (S3 P2-4): a default that a saved binding took away only
         // elsewhere (a partial yield, Shift+F10 after a saved archive command) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "diagnostics");
-        InitializeComponent(); InitializeContextMenu(); InitializeRowInteraction(); InitializeDiagnosticGroups(); _diagnosticFiltersReady = true;
+        InitializeComponent(); InitializeSplit(); InitializeContextMenu(); InitializeRowInteraction(); InitializeDiagnosticGroups(); _diagnosticFiltersReady = true;
         WorkViewMoreSurface.PrepareKeyboardToggle(MoreButton);
         // A page that is shown before its first session refresh still carries its labels and headers.
         ApplyStaticLabels();
@@ -188,6 +204,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         this.FindControl<DataGrid>("PlatformGrid")!.Columns[0].Header = Texts.T("diagnostics.message");
         AutomationProperties.SetName(this.FindControl<DataGrid>("PlatformGrid")!, Texts.T("diagnostics.platform"));
         RefreshDiagnosticFilterLabels();
+        LocalizeSplitGrip();
     }
 
     // One selection across the two tables: the platform facts (own group) and the requests and problems never both hold a row.
@@ -222,27 +239,171 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         finally { _syncingSelection = false; }
     }
 
+    internal static bool ResolveSideBySide(double width, bool? current)
+    {
+        if (!double.IsFinite(width) || width <= 0) return current ?? false;
+        return current switch
+        {
+            true => width >= SideBySideThreshold - SideBySideHysteresis,
+            false => width >= SideBySideThreshold + SideBySideHysteresis,
+            null => width >= SideBySideThreshold
+        };
+    }
+
+    internal void AttachSplitStore(Func<string, double?>? read, Func<string, double?, Task>? writeAsync)
+    {
+        _rightSplit.Attach(read, writeAsync);
+        _bottomSplit.Attach(read, writeAsync);
+        if (!_ended) ApplyDiagnosticSplitLayout();
+    }
+
+    private void ReloadSplitSizes()
+    {
+        _rightSplit.Reload();
+        _bottomSplit.Reload();
+        if (!_ended) ApplyDiagnosticSplitLayout();
+    }
+
+    private void InitializeSplit()
+    {
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        SplitMemory.Bind(
+            grip,
+            active: () => _sideBySide == true ? _rightSplit : _bottomSplit,
+            canPersist: CanPersistDiagnosticSplit,
+            availableMaximum: () => _sideBySide == true ? RightSplitAvailableMax() : BottomSplitAvailableMax(),
+            invertDelta: () => _sideBySide == true ? FlowDirection != FlowDirection.RightToLeft : true,
+            apply: ApplyDiagnosticSplitLayout);
+        this.FindControl<Border>("DiagnosticDetailPane")!.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty) ApplyDiagnosticSplitLayout();
+        };
+    }
+
+    private double? RightSplitAvailableMax()
+    {
+        Grid split = this.FindControl<Grid>("DiagnosticSplit")!;
+        double width = split.Bounds.Width > 0 ? split.Bounds.Width : Bounds.Width;
+        if (!double.IsFinite(width) || width <= 0) return null;
+        return Math.Max(RightSplitSpec.Minimum, width - SplitGap - ListMinimumWidth);
+    }
+
+    private double DiagnosticSplitAvailableHeight()
+    {
+        ScrollViewer scroll = this.FindControl<ScrollViewer>("DiagnosticsContentScroll")!;
+        double viewport = _diagnosticScrollViewport > 0 ? _diagnosticScrollViewport : scroll.Bounds.Height;
+        if (!double.IsFinite(viewport) || viewport <= 0) return 0;
+        Grid root = this.FindControl<Grid>("DiagnosticsContentRoot")!;
+        Grid split = this.FindControl<Grid>("DiagnosticSplit")!;
+        double chrome = 0;
+        int visibleSiblings = 0;
+        foreach (Control child in root.Children)
+        {
+            if (ReferenceEquals(child, split) || !child.IsVisible) continue;
+            double height = child.Bounds.Height > 0 ? child.Bounds.Height : child.DesiredSize.Height;
+            if (double.IsFinite(height) && height > 0) chrome += height;
+            visibleSiblings++;
+        }
+        return Math.Max(0, viewport - chrome - root.RowSpacing * visibleSiblings);
+    }
+
+    private double? BottomSplitAvailableMax()
+    {
+        double available = DiagnosticSplitAvailableHeight();
+        if (available <= 0) return null;
+        return available - SplitGap - ListMinimumHeight;
+    }
+
+    private bool CanPersistDiagnosticSplit()
+    {
+        if (_ended || _sideBySide is not bool wide) return false;
+        Border detail = this.FindControl<Border>("DiagnosticDetailPane")!;
+        if (!detail.IsVisible) return false;
+        return wide
+            ? RightSplitAvailableMax() is double maxWidth && maxWidth > RightSplitSpec.Minimum
+            : BottomSplitAvailableMax() is double maxHeight && maxHeight > BottomSplitSpec.Minimum;
+    }
+
+    private void LocalizeSplitGrip()
+    {
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        bool wide = _sideBySide ?? false;
+        grip.SetText(
+            Texts.T(wide ? "diagnostics.split.resizeWidth" : "diagnostics.split.resizeHeight"),
+            Texts.T(wide ? "split.resizeHorizontalHint" : "split.resizeVerticalHint"));
+    }
+
     // The action row is a fixed sibling below the scroll viewer. Do not give the scroll content a minimum equal to
     // the entire viewport: that would reserve the viewport once for the content and again for the actions, pushing the
     // actions below the shell footer at the compact window sizes used by the smoke matrix.
     private void OnDiagnosticScrollSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        double viewport = e.NewSize.Height;
-        this.FindControl<DataGrid>("DiagnosticsGrid")!.MaxHeight = Math.Max(viewport, 480);
+        _diagnosticScrollViewport = e.NewSize.Height;
+        ApplyDiagnosticSplitLayout();
     }
 
     private void OnDiagnosticPageSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         // Both panes stay mounted: resizing never replaces a selected target,
         // changes its command context or hides the focused details editor.
-        bool wide = e.NewSize.Width >= 1000;
+        bool wide = ResolveSideBySide(e.NewSize.Width, _sideBySide);
+        bool orientationChanged = _sideBySide != wide;
+        if (orientationChanged)
+        {
+            _rightSplit.CancelDrag();
+            _bottomSplit.CancelDrag();
+        }
+        _sideBySide = wide;
+        ApplyDiagnosticSplitLayout();
+        if (orientationChanged) LocalizeSplitGrip();
+    }
+
+    private void ApplyDiagnosticSplitLayout()
+    {
+        if (_ended) return;
+        bool wide = _sideBySide ?? ResolveSideBySide(Bounds.Width, null);
         Grid split = this.FindControl<Grid>("DiagnosticSplit")!;
-        split.ColumnDefinitions[1].Width = new GridLength(wide ? 360 : 0);
-        split.ColumnSpacing = wide ? 12 : 0;
-        split.RowSpacing = wide ? 0 : 12;
-        Control detail = this.FindControl<Border>("DiagnosticDetailPane")!;
-        Grid.SetColumn(detail, wide ? 1 : 0);
-        Grid.SetRow(detail, wide ? 0 : 1);
+        Border detail = this.FindControl<Border>("DiagnosticDetailPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        DataGrid listGrid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
+        double viewport = _diagnosticScrollViewport > 0
+            ? _diagnosticScrollViewport
+            : this.FindControl<ScrollViewer>("DiagnosticsContentScroll")!.Bounds.Height;
+
+        if (wide)
+        {
+            double rightWidth = _rightSplit.Effective(RightSplitAvailableMax());
+            split.ColumnDefinitions[1].Width = new GridLength(rightWidth);
+            split.RowDefinitions[1].Height = GridLength.Auto;
+            split.ColumnSpacing = SplitGap;
+            split.RowSpacing = 0;
+            detail.Height = double.NaN;
+            Grid.SetColumn(detail, 1);
+            Grid.SetRow(detail, 0);
+            SplitMemory.PlaceInGap(grip, column: 1, row: 0, Orientation.Vertical, SplitGap);
+            listGrid.MaxHeight = Math.Max(viewport, 480);
+        }
+        else
+        {
+            double bottomHeight = _bottomSplit.Effective(BottomSplitAvailableMax());
+            split.ColumnDefinitions[1].Width = new GridLength(0);
+            split.RowDefinitions[1].Height = detail.IsVisible ? new GridLength(bottomHeight) : GridLength.Auto;
+            split.ColumnSpacing = 0;
+            split.RowSpacing = SplitGap;
+            detail.Height = detail.IsVisible ? bottomHeight : double.NaN;
+            Grid.SetColumn(detail, 0);
+            Grid.SetRow(detail, 1);
+            SplitMemory.PlaceInGap(grip, column: 0, row: 1, Orientation.Horizontal, SplitGap);
+            double availableSplit = DiagnosticSplitAvailableHeight();
+            listGrid.MaxHeight = detail.IsVisible && availableSplit > 0
+                ? Math.Max(ListMinimumHeight, availableSplit - bottomHeight - SplitGap)
+                : Math.Max(viewport, 480);
+        }
+
+        bool showGrip = detail.IsVisible && _sideBySide.HasValue;
+        if (!showGrip && grip.IsFocused)
+            listGrid.Focus();
+        grip.IsVisible = showGrip;
     }
     private void RefreshSelection()
     {
@@ -396,6 +557,8 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         if (_ended) return;
         _ended = true;
         _available = false;
+        _rightSplit.CancelDrag();
+        _bottomSplit.CancelDrag();
         _keyContext.Dispose();
         if (_feedback != null) _feedback.Changed -= RefreshFeedback;
     }
