@@ -304,7 +304,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.InRange(actions.Bounds.Width, 469, 471);
         Assert.Equal(new[] { true, true, false }, actions.ShownLabels);
         Button[] buttons = actions.Children.OfType<Button>().ToArray();
-        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Im Ordner anzeigen" },
+        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Weitere Aktionen" },
             buttons.Select(button => AutomationProperties.GetName(button)));
         Assert.All(buttons, button => Assert.True(button.IsEffectivelyVisible));
         Control body = Part<Control>(opening, "RecentPostText");

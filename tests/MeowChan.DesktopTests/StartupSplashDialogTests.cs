@@ -96,7 +96,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                     return text.Text![2..];
                 }).ToArray();
                 Assert.Equal(
-                    ["Downloads mini reader", "Booru sources and search watchers", "Offline photo similarity", "Fewer checks of unchanged media"],
+                    ["Downloads dock and mini reader", "Booru sources and search watchers", "Offline photo similarity", "Fewer checks of unchanged media"],
                     titles);
                 Assert.Equal(titles, changelogTitles.Take(titles.Length));
 

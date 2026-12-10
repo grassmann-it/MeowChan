@@ -690,6 +690,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _facts.IsVisible = visible;
         Info.IsChecked = visible;
         UpdateInfoHeader();
+        InvalidateMeasure();
     }
 
     private void UpdateInfoHeader()

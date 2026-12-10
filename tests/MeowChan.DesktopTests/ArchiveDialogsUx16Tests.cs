@@ -142,6 +142,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         dialog.Show();
         try
         {
+            BooruReviewTestPlatform.Resize(dialog, 900);
             TextBlock active = Find<TextBlock>(dialog, "MediaConflictActivePlaceholder");
             TextBlock candidate = Find<TextBlock>(dialog, "MediaConflictCandidatePlaceholder");
             await BooruTestSupport.WaitAsync(() => active.Text == Texts.T("booru.previewPrivacy.hidden"), "conflict preview hidden");
@@ -197,6 +198,7 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         dialog.Show();
         try
         {
+            BooruReviewTestPlatform.Resize(dialog, 900);
             await BooruTestSupport.WaitAsync(() => firstRead.CanBeCanceled, "first conflict preview started");
             Control row = dialog.RowsForTests.Children[0];
             Assert.True(row.Focus(NavigationMethod.Tab));

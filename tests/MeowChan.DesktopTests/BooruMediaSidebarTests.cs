@@ -146,11 +146,13 @@ public sealed class BooruMediaSidebarTests
 
         void AssertReachable(Button button)
         {
-            button.BringIntoView();
-            Settle(window);
-            Point center = In(button, window).Center;
-            Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center));
-            Assert.Contains(button, hit.GetSelfAndVisualAncestors());
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                button.BringIntoView();
+                window.UpdateLayout();
+                return window.InputHitTest(In(button, window).Center) is Visual hit
+                    && hit.GetSelfAndVisualAncestors().Contains(button);
+            }, $"a pointer hit on {AutomationProperties.GetAutomationId(button)}");
         }
     });
 
