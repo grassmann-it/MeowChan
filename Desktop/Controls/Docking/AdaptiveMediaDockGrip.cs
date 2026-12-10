@@ -26,13 +26,15 @@ internal static class AdaptiveMediaDockGrip
         Func<bool> canResizeByKey,
         string sideLabelKey,
         bool sideToolTip = true,
-        double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight)
+        double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight,
+        Func<double>? readContentMinimumHeight = null)
     {
         if (grip.AdaptiveDockBottomMode == atBottom && (!atBottom || grip.ResizeMoved != null))
             return;
         grip.AdaptiveDockBottomMode = atBottom;
         if (atBottom)
         {
+            double ContentMinimum() => readContentMinimumHeight?.Invoke() ?? contentMinimumHeight;
             grip.Orientation = Orientation.Horizontal;
             grip.ResizeDirection = GridResizeDirection.Rows;
             grip.Width = double.NaN;
@@ -57,7 +59,7 @@ internal static class AdaptiveMediaDockGrip
                 state.ClearDrag();
                 double available = readAvailableHeight();
                 int committed = AdaptiveMediaDockRules.ClampBottomHeight(
-                    AdaptiveMediaDockRules.EffectiveBottomHeight(raw, available, contentMinimumHeight));
+                    AdaptiveMediaDockRules.EffectiveBottomHeight(raw, available, ContentMinimum()));
                 commitBottomHeight(committed);
             };
             grip.ResetRequested = () => commitBottomHeight(AdaptiveMediaDockRules.BottomHeightDefault);
@@ -77,7 +79,7 @@ internal static class AdaptiveMediaDockGrip
                 AdaptiveMediaDockState state = readState();
                 double available = readAvailableHeight();
                 double current = state.CurrentBottomHeight(readSavedBottomHeight());
-                commitBottomHeight(AdaptiveMediaDockRules.StepBottomHeight(action, current, available, contentMinimumHeight));
+                commitBottomHeight(AdaptiveMediaDockRules.StepBottomHeight(action, current, available, ContentMinimum()));
                 return true;
             };
         }

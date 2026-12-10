@@ -144,4 +144,75 @@ public sealed class MediaPagePanelLayoutTests
             Assert.Equal(host.Bounds.Width, surface.Bounds.Width + surface.Margin.Left + surface.Margin.Right);
         });
     }
+
+    [Fact]
+    public void NarrowFocusModeCollapsesEmptyBottomPanelUntilSelectionAndRestoresFullGridHeight()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        MediaTileEnterTests.Run(fixture =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            MediaPage page = fixture.Page;
+            page.PanelMinimumPageWidthSource = () => 1000;
+            page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right }, save: false);
+            Border surface = page.GetLogicalDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
+
+            void Layout(int width, int height)
+            {
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    foreach (Layoutable child in page.GetVisualDescendants().OfType<Layoutable>().Reverse())
+                        child.InvalidateMeasure();
+                    page.InvalidateMeasure();
+                    page.Measure(new Size(width, height));
+                    page.Arrange(new Rect(0, 0, width, height));
+                    BooruComponentDispatcher.DrainJobs();
+                }
+                cycles.AssertNoCycles($"Media focus at {width}×{height}");
+            }
+
+            // Wide focus mode without selection keeps the side panel visible at full height.
+            page.ClearSelection();
+            page.SetFocusMode(true);
+            Assert.True(page.IsFocusMode);
+            Layout(1380, 850);
+            Assert.True(page.IsPanelShown);
+            Assert.False(page.IsPanelAtBottom);
+
+            // Narrow focus mode (760×500) without selection collapses the empty bottom panel so the grid keeps the full height.
+            Layout(760, 500);
+            Assert.False(page.IsPanelShown);
+            Assert.False(page.IsPanelAtBottom);
+            Assert.False(page.PanelHandle.IsVisible);
+            Assert.True(page.Panel is null or { IsVisible: false });
+            double fullFocusGridHeight = surface.Bounds.Height;
+            Assert.True(fullFocusGridHeight >= 400, $"Expected full grid height in narrow focus mode, got {fullFocusGridHeight}.");
+
+            // Selecting a tile in narrow focus mode opens the bottom media panel within the 500 DIP viewport without clipping.
+            fixture.Grid.SelectedIndex = 0;
+            Layout(760, 500);
+            Assert.True(page.IsPanelShown);
+            Assert.True(page.IsPanelAtBottom);
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            Assert.True(panel.IsVisible);
+            double panelBottom = panel.TranslatePoint(new Point(0, panel.Bounds.Height), page)!.Value.Y;
+            Assert.True(panelBottom <= 500 + 1, $"Bottom media panel overflowed 500 DIP viewport (bottom={panelBottom}).");
+            Assert.True(surface.Bounds.Height >= MediaPage.FocusBottomContentMinimumHeight - 1,
+                $"Grid height below focus minimum: {surface.Bounds.Height}.");
+
+            // Clearing the selection in narrow focus mode collapses the empty panel again and restores full grid height.
+            page.ClearSelection();
+            Layout(760, 500);
+            Assert.False(page.IsPanelShown);
+            Assert.False(page.IsPanelAtBottom);
+            Assert.False(panel.IsVisible);
+            Assert.InRange(surface.Bounds.Height, fullFocusGridHeight - 1, fullFocusGridHeight + 1);
+
+            page.SetFocusMode(false);
+            Layout(1380, 850);
+            Assert.False(page.IsFocusMode);
+            Assert.True(page.IsPanelShown);
+            Assert.False(page.IsPanelAtBottom);
+        });
+    }
 }

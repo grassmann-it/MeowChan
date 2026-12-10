@@ -496,11 +496,19 @@ public sealed partial class MediaPage
     private void LocalizePanelHandle() =>
         AdaptiveMediaDockGrip.Localize(_panelHandle, "media.panel.resize");
 
-    private double MediaPanelAvailableVertical(bool? toolbarShown = null)
+    /// <summary>Minimum grid height kept above a bottom-docked panel while in focus mode (one full tile row).</summary>
+    internal const double FocusBottomContentMinimumHeight = 200;
+
+    private double MediaPanelContentMinimumHeight() => _focusMode
+        ? FocusBottomContentMinimumHeight : AdaptiveMediaDockRules.ContentMinimumHeight;
+
+    private double MediaPanelAvailableVertical()
     {
         double hostHeight = _bodyRow?.Bounds.Height ?? 0;
-        bool headerVisible = _pageHeader.IsVisible && (toolbarShown ?? _plan?.Toolbar ?? true);
-        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, _pageHeader.Bounds.Height, headerVisible);
+        double headerHeight = _pageHeader.Bounds.Height > 0
+            ? _pageHeader.Bounds.Height + _pageHeader.Margin.Top + _pageHeader.Margin.Bottom
+            : 0;
+        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, headerHeight, _pageHeader.IsVisible);
     }
 
     internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
@@ -550,7 +558,8 @@ public sealed partial class MediaPage
             () => { if (_plan is { } plan) LayoutBody(plan); },
             height => ApplyPanelDockHeight(height),
             () => _panelShown && _panelAtBottom,
-            "media.panel.resize");
+            "media.panel.resize",
+            readContentMinimumHeight: MediaPanelContentMinimumHeight);
 
     // ---- following the selection ----------------------------------------------------------------------------------------------------
 
