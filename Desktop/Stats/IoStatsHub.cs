@@ -56,9 +56,9 @@ internal sealed class IoStatsSubscription : IDisposable
 /// <summary>
 /// Samples the transport and media counters into a ring buffer for the graphs and into per-source session and day totals.
 /// <para>
-/// An open window can keep one sampling timer for graph history, even while hidden. Only a visible window receives
-/// graph updates. Without a window claim, the tray alone samples at the background interval while its tooltip is on
-/// and downloads are active. A second timer for writing totals exists only while totals are changing or downloads are active.
+/// The desktop session keeps one sampling timer for graph history. Windows request graph updates when a display is
+/// visible. Without a history claim, the tray can sample at its background interval while its tooltip is on and
+/// downloads are active. A writing timer exists only while totals are changing or downloads are active.
 /// </para>
 /// <para>
 /// Threading: timers run on the thread pool and <see cref="Sampled"/> is raised on that thread, outside every lock; handlers

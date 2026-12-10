@@ -675,7 +675,7 @@ internal static class StatisticsChecks
         Console.WriteLine("SMOKE statistics captures: " + variant + " (" + Texts.Language + ").");
     }
 
-    // The window claims samples only while the graph or the page is visible; nothing runs for nobody.
+    // The window draws only while the graph or the page is visible. The session keeps the history either way.
     private static async Task ClaimAsync(MainWindow window)
     {
         await GoToAsync(window, "navigation.downloads", MainWindow.WorkspacePage.Downloads);
@@ -685,7 +685,7 @@ internal static class StatisticsChecks
         await PresentationChecks.SwitchModeAsync(window, "Barebones");
         await GoToAsync(window, "navigation.downloads", MainWindow.WorkspacePage.Downloads);
         window.Width = Math.Max(window.MinWidth, 660);
-        await Program.WaitUntilAsync(() => !Speed(window).IsVisible && window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.None,
+        await Program.WaitUntilAsync(() => !Speed(window).IsVisible && window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.HiddenWindow,
             () => $"claim {window.IoStatsClaim}, mode {Hub(window).SamplingMode}, graph {Speed(window).IsVisible}");
         await GoToStatisticsAsync(window);
         await Program.WaitUntilAsync(() => window.IoStatsClaim == IoStatsVisibility.Window && Hub(window).SamplingMode == IoStatsVisibility.Window,
@@ -693,12 +693,12 @@ internal static class StatisticsChecks
         await Settle(window);
         Program.CaptureWindow(window, "smoke-statistics-page-narrow.png");
         await GoToAsync(window, "navigation.downloads", MainWindow.WorkspacePage.Downloads);
-        await Program.WaitUntilAsync(() => window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.None,
+        await Program.WaitUntilAsync(() => window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.HiddenWindow,
             () => $"claim {window.IoStatsClaim}, mode {Hub(window).SamplingMode}");
         await PresentationChecks.SwitchModeAsync(window, "Advanced");
         await EnsureWideAsync(window);
         await Program.WaitUntilAsync(() => Speed(window).IsVisible && window.IoStatsClaim == IoStatsVisibility.Window);
-        Console.WriteLine("SMOKE statistics claim: held with the graph or the page, released when neither is visible.");
+        Console.WriteLine("SMOKE statistics claim: visible updates follow the displays, while the session retains history.");
     }
 
     private static async Task ResetAsync(MainWindow window)

@@ -14,6 +14,7 @@ internal sealed partial class DesktopSessionHost
 {
     private readonly IoStatsHub _ioStats;
     private IDisposable? _ioStatsAttachment;
+    private IoStatsSubscription? _ioStatsHistory;
 
     /// <summary>The hub the header graph, the statistics page and the tray read: the process-wide one unless a test injected its own.</summary>
     internal IoStatsHub IoStats => _ioStats;
@@ -29,6 +30,7 @@ internal sealed partial class DesktopSessionHost
         {
             _logger.Warning(error, "The network and disk statistics could not be connected to the profile.");
         }
+        _ioStatsHistory = _ioStats.Subscribe(IoStatsVisibility.HiddenWindow);
     }
 
     private IoActivity ReadIoActivity()
@@ -59,6 +61,8 @@ internal sealed partial class DesktopSessionHost
     {
         IDisposable? attachment = _ioStatsAttachment;
         _ioStatsAttachment = null;
+        _ioStatsHistory?.Dispose();
+        _ioStatsHistory = null;
         attachment?.Dispose();
     }
 }
