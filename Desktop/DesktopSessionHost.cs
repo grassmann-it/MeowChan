@@ -200,10 +200,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
         Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
         bool acceptBundledPlugins = false, TimeProvider? downloadClock = null, MediaStore? mediaStore = null,
-        DesktopStartup? startup = null)
+        DesktopStartup? startup = null, Action? afterDownloadsWarmstartReadForTests = null)
     {
         using var preparation = startup?.Measure("host-prepare");
         Startup = startup;
+        AfterDownloadsWarmstartReadForTests = afterDownloadsWarmstartReadForTests;
         _admitProfileUpgrade = admitProfileUpgrade;
         _logger = logger ?? Log.Logger;
         _ioStats = ioStats ?? Stats.IoStatsHub.Shared;

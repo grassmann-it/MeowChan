@@ -56,7 +56,7 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false, "\"old\"")]
     [InlineData(true, "\"new\"")]
-    public async Task InterruptedReplaceLeavesOneCompleteGeneration(bool afterReplace, string expected)
+    public async Task InterruptedReplaceKeepsCompleteReadableGenerations(bool afterReplace, string expected)
     {
         using var profile = new Workspace();
         await PublishAsync(profile.Store, "\"old\"");
@@ -68,7 +68,126 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
         await PublishAsync(profile.Store, "\"new\"");
 
         AssertPayload(profile.Store, expected);
-        Assert.Equal(profile.SectionPath, Assert.Single(Directory.GetFiles(profile.CacheDirectory)));
+        Assert.True(File.Exists(profile.SectionPath));
+        Assert.Equal(afterReplace, File.Exists(profile.PreviousPath));
+        if (afterReplace)
+        {
+            // The completed replace demoted the previous complete generation; it still reads.
+            File.Delete(profile.SectionPath);
+            AssertPayload(profile.Store, "\"old\"");
+        }
+    }
+
+    [Fact]
+    public async Task LeaseConflictIsTypedAndRetriedUntilTheProfileMonitorIsFree()
+    {
+        using var profile = new Workspace();
+        await PublishAsync(profile.Store, "\"cached\"");
+        using ProfileAdmissionToken admission = profile.Lease.Admission.EnterOrdinaryWriter();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        Task holder = Task.Run(() => profile.Lease.RunStoreWrite(admission, () =>
+        {
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("Lease holder was never released.");
+            return true;
+        }));
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            Assert.Equal(WarmstartMissReason.LeaseBusy, profile.Store.TryRead(Section, Schema, default).Reason);
+
+            int attempts = 0;
+            Task<WarmstartRead> retry = WarmstartReadRetry.ReadAsync(() =>
+            {
+                Interlocked.Increment(ref attempts);
+                return profile.Store.TryRead(Section, Schema, default);
+            }, () => false, CancellationToken.None, initialDelayMs: 2, maximumDelayMs: 10);
+            await Task.Delay(TimeSpan.FromMilliseconds(25));
+            release.Set();
+            WarmstartRead result = await retry.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(result.IsHit);
+            Assert.Equal("\"cached\"", Encoding.UTF8.GetString(result.Payload.Span));
+            Assert.True(Volatile.Read(ref attempts) >= 2);
+        }
+        finally
+        {
+            release.Set();
+            await holder.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
+    public async Task PreviousGenerationServesReadsWhenPrimaryIsCorruptOrMissing()
+    {
+        using var profile = new Workspace();
+        await PublishAsync(profile.Store, "\"old\"");
+        await PublishAsync(profile.Store, "\"new\"");
+        Assert.True(File.Exists(profile.PreviousPath));
+        AssertPayload(profile.Store, "\"new\"");
+
+        byte[] corrupt = File.ReadAllBytes(profile.SectionPath);
+        corrupt[^3] = (byte)'x';
+        File.WriteAllBytes(profile.SectionPath, corrupt);
+        AssertPayload(profile.Store, "\"old\"");
+
+        File.Delete(profile.SectionPath);
+        AssertPayload(profile.Store, "\"old\"");
+    }
+
+    [Fact]
+    public async Task TypedRejectionFallsBackToTheRetainedGeneration()
+    {
+        using var profile = new Workspace();
+        await PublishAsync(profile.Store, "\"old\"");
+        await PublishAsync(profile.Store, "\"new\"");
+
+        WarmstartRead result = profile.Store.TryRead(Section, Schema, default,
+            payload => Encoding.UTF8.GetString(payload.Span) == "\"old\"");
+        Assert.True(result.IsHit);
+        Assert.Equal("\"old\"", Encoding.UTF8.GetString(result.Payload.Span));
+
+        WarmstartRead none = profile.Store.TryRead(Section, Schema, default, _ => false);
+        Assert.False(none.IsHit);
+        Assert.Equal(WarmstartMissReason.Parse, none.Reason);
+    }
+
+    [Fact]
+    public async Task InvalidPrimaryWithAValidRetainedGenerationKeepsTheRetainedCopy()
+    {
+        using var profile = new Workspace();
+        await PublishAsync(profile.Store, "\"first\"");
+        await PublishAsync(profile.Store, "\"second\"");
+        byte[] retainedBefore = File.ReadAllBytes(profile.PreviousPath);
+
+        byte[] corrupt = File.ReadAllBytes(profile.SectionPath);
+        corrupt[^3] = (byte)'x';
+        File.WriteAllBytes(profile.SectionPath, corrupt);
+        await PublishAsync(profile.Store, "\"third\"");
+
+        AssertPayload(profile.Store, "\"third\"");
+        Assert.Equal(retainedBefore, File.ReadAllBytes(profile.PreviousPath));
+        File.Delete(profile.SectionPath);
+        AssertPayload(profile.Store, "\"second\"");
+    }
+
+    [Fact]
+    public async Task DisablingAndRevokingDeleteBothGenerations()
+    {
+        using var profile = new Workspace();
+        await PublishAsync(profile.Store, "[1]");
+        await PublishAsync(profile.Store, "[2]");
+        Assert.True(File.Exists(profile.PreviousPath));
+
+        profile.Store.ApplySettings(new Config { WarmstartCacheLimitMiB = 0, SaveUrlsOnExit = true });
+        Assert.Empty(Directory.GetFiles(profile.CacheDirectory));
+
+        profile.Store.ApplySettings(new Config { WarmstartCacheLimitMiB = 16, SaveUrlsOnExit = true });
+        await PublishAsync(profile.Store, "[3]");
+        await PublishAsync(profile.Store, "[4]");
+        Assert.True(File.Exists(profile.PreviousPath));
+        profile.Store.Writer.Invalidate(Section);
+        Assert.Empty(Directory.GetFiles(profile.CacheDirectory));
     }
 
     [Fact]
@@ -364,6 +483,7 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
         internal string Path { get; }
         internal string CacheDirectory => System.IO.Path.Combine(Path, "cache", "warmstart-v1");
         internal string SectionPath => System.IO.Path.Combine(CacheDirectory, Section + ".json");
+        internal string PreviousPath => SectionPath + ".prev";
         internal Guid ProfileId { get; }
         internal Guid Generation { get; }
         internal ProfileLease Lease { get; }

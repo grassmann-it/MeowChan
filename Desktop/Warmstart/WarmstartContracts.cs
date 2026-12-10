@@ -14,7 +14,10 @@ internal enum WarmstartMissReason
     Identity,
     Hash,
     Parse,
-    Io
+    Io,
+    // The profile monitor was held for an instant by another store operation. Not a final miss:
+    // the startup reader retries with a short backoff until the lease is free or startup is over.
+    LeaseBusy
 }
 
 /// <summary>

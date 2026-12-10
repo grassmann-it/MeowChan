@@ -16,6 +16,7 @@ public partial class MainWindow
 {
     private bool _startupPreviewShown;
     private bool _startupPreviewRetired;
+    private bool _liveDownloadsDisplayed;
     private StartupPreviewSnapshot? _historicSource;
     private DownloadsWarmstartSnapshot? _downloadsWarmstart;
     private readonly Dictionary<BoardRow, DownloadsWarmstartRow> _cachedBoardRows = new();
@@ -274,17 +275,25 @@ public partial class MainWindow
     {
         StartupPreviewSnapshot? preview = _session.StartupPreview;
         DesktopSessionState state = _session.Projection.View.State;
+        // The host may publish Ready before its first live rows are projected. Until those rows
+        // are actually displayed, a late snapshot still owns the Downloads surface.
+        bool warmstartWindow = state == DesktopSessionState.Starting
+            || state == DesktopSessionState.Ready && !_liveDownloadsDisplayed;
         if (_workspaceInitialized && !_isClosing && !_startupPreviewRetired && !DownloadsWarmstartShown
-            && state == DesktopSessionState.Starting && _session.StartupDownloadsWarmstart is { } downloads)
+            && warmstartWindow && _session.StartupDownloadsWarmstart is { } downloads)
         {
             BindDownloadsWarmstart(downloads);
             FilterWarmstartDownloads();
             RestoreCachedDownloadsSelection();
             RecordWarmstartBound(DownloadsWarmstartSection.Name);
+            _session.RecordDownloadsWarmstartBound(downloads.Threads.Length + downloads.Boards.Length);
+            // A Ready projection may already be applied while its live rows are still visible;
+            // force one fresh frame so the promotion of these rows is not skipped as "unchanged".
+            if (state == DesktopSessionState.Ready && !_sessionRowsApplying) _appliedSessionProjection = null;
         }
-        // Startup is one-shot. Generic later Ready row slices must never revive
-        // the historical cache after the first authoritative frame was consumed.
-        if (_restoreCompleted && !_sessionRowsApplying && _appliedSessionProjection?.View.State == DesktopSessionState.Ready)
+        // Discard the snapshot only once the first complete live list is really displayed;
+        // generic later Ready row slices must never revive a consumed historical cache.
+        if (_liveDownloadsDisplayed)
         {
             _startupPreviewRetired = true;
             if (!DownloadsWarmstartShown) _session.RetireStartupDownloadsWarmstart();

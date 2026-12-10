@@ -187,6 +187,7 @@ public partial class MainWindow
 
         DesktopSessionProjection complete = _applyingSessionProjection!;
         _appliedSessionProjection = complete;
+        _liveDownloadsDisplayed = complete.View.State == DesktopSessionState.Ready && !complete.IsStale;
         _appliedRowLanguages = _applyingRowLanguages;
         _applyingSessionProjection = null;
         _threadReconciliation = null; _boardReconciliation = null;

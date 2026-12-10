@@ -21,12 +21,20 @@ internal sealed partial class DesktopSessionHost
     private Task _downloadsWarmstartRead = Task.CompletedTask;
     private long _downloadsReadyRevision;
     private bool _legacyDownloadsCacheRetired;
+    private DownloadsWarmstartDiagnostics? _downloadsWarmstartDiagnostics;
+    private bool _downloadsWarmstartClosed;
+    private bool _startupDownloadsWarmstartPending;
+    private long _downloadsWarmstartReadAttempts;
     internal StartupPreviewSnapshot? StartupPreview => Volatile.Read(ref _startupPreview);
     internal DownloadsWarmstartSnapshot? StartupDownloadsWarmstart => Volatile.Read(ref _startupDownloadsWarmstart);
+    // A stored warmstart is expected and has not been resolved yet, so the Downloads surface
+    // must not claim a brand-new profile while the reader retries a briefly held profile monitor.
+    internal bool StartupDownloadsWarmstartPending => Volatile.Read(ref _startupDownloadsWarmstartPending);
     internal bool CanRememberDownloadsWarmstart => _downloadsWarmstartStore != null && State == DesktopSessionState.Ready
         && Config.SaveUrlsOnExit;
     internal event Action? StartupPreviewChanged;
     internal Func<CancellationToken, Task>? AfterStartupPreviewForTests { get; set; }
+    internal Action? AfterDownloadsWarmstartReadForTests { get; set; }
 
     // Test-only reader seam for platform/error-path coverage. The production path
     // always uses StartupPreviewStore; this seam must never become an authority source.
@@ -46,44 +54,90 @@ internal sealed partial class DesktopSessionHost
 
     private void StartDownloadsWarmstartRead(ProfileAdmissionToken admission, CancellationToken token)
     {
+        _downloadsWarmstartDiagnostics = new DownloadsWarmstartDiagnostics(_logger, System.Diagnostics.Stopwatch.GetTimestamp());
         try
         {
-            if (ProfileManifest.Read(ProfileDirectory) is not { } manifest) return;
+            if (ProfileManifest.Read(ProfileDirectory) is not { } manifest)
+            {
+                RecordDownloadsWarmstartMiss("missing");
+                return;
+            }
             _downloadsWarmstartStore = new WarmstartStore(_profileLease, manifest.ProfileId, manifest.Generation, Config);
             _downloadsWarmstartStore.CheckpointPersisted += RetireLegacyDownloadsCache;
         }
         catch (Exception error) when (IsWarmstartCacheError(error))
         {
             _logger.Debug(error, "Downloads warmstart initialization failed.");
+            RecordDownloadsWarmstartMiss("init");
             return;
         }
 
-        if (_downloadsWarmstartStore is not { } store) return;
-        _downloadsWarmstartRead = Task.Run(() =>
+        if (_downloadsWarmstartStore is not { } store)
         {
-            IDisposable? reservation = null;
-            try
+            RecordDownloadsWarmstartMiss("missing");
+            return;
+        }
+        // A brand-new profile has nothing to restore; only an existing profile suppresses the
+        // "Restoring session…" placeholder while the reader waits for a briefly held monitor.
+        Volatile.Write(ref _startupDownloadsWarmstartPending, Config.Origin != ProfileOrigin.ConfirmedNew
+            && Config.SaveUrlsOnExit && Config.WarmstartCacheLimitMiB > 0 && !Config.StartInTray);
+        _downloadsWarmstartRead = ReadDownloadsWarmstartAsync(store, admission, token);
+    }
+
+    private async Task ReadDownloadsWarmstartAsync(WarmstartStore store, ProfileAdmissionToken admission, CancellationToken token)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        IDisposable? reservation = null;
+        try
+        {
+            if (!Config.SaveUrlsOnExit || Config.WarmstartCacheLimitMiB == 0)
             {
-                if (!Config.SaveUrlsOnExit || Config.WarmstartCacheLimitMiB == 0)
+                store.ApplySettings(Config, admission);
+                new StartupPreviewStore(ProfileDirectory, _profileLease).DeleteAdmitted(admission);
+                RecordDownloadsWarmstartMiss("disabled");
+                return;
+            }
+            if (Config.StartInTray)
+            {
+                RecordDownloadsWarmstartMiss("tray");
+                return;
+            }
+
+            DownloadsWarmstartSnapshot? snapshot = null;
+            WarmstartRead result = await WarmstartReadRetry.ReadAsync(
+                () =>
                 {
-                    store.ApplySettings(Config, admission);
-                    new StartupPreviewStore(ProfileDirectory, _profileLease).DeleteAdmitted(admission);
-                    return;
+                    Interlocked.Increment(ref _downloadsWarmstartReadAttempts);
+                    DownloadsWarmstartSnapshot? decoded = null;
+                    WarmstartRead read = store.TryRead(DownloadsWarmstartSection.Name, DownloadsWarmstartSection.Schema, token,
+                        payload => (decoded = DownloadsWarmstartSection.Decode(payload, token)) != null);
+                    if (read.IsHit) snapshot = decoded;
+                    return read;
+                },
+                () => Volatile.Read(ref _downloadsWarmstartClosed)
+                    || State is not (DesktopSessionState.Starting or DesktopSessionState.Ready),
+                token).ConfigureAwait(false);
+
+            AfterDownloadsWarmstartReadForTests?.Invoke();
+            if (snapshot != null)
+            {
+                reservation = store.TryReserveModelBytes(checked(result.Payload.Length * 3));
+                if (reservation == null)
+                {
+                    snapshot = null;
+                    result = WarmstartRead.Miss(WarmstartMissReason.TooLarge);
                 }
-                if (Config.StartInTray) return;
-                WarmstartRead result = store.TryRead(DownloadsWarmstartSection.Name, DownloadsWarmstartSection.Schema, token);
-                DownloadsWarmstartSnapshot? snapshot = null;
-                if (result.Header != null && !result.Payload.IsEmpty)
+            }
+            StartupPreviewSnapshot? legacy = result.Header == null && result.Reason == WarmstartMissReason.Missing
+                ? new StartupPreviewStore(ProfileDirectory, _profileLease).Load(token) : null;
+            bool published = false;
+            lock (_lifecycle)
+            {
+                // A late hit still binds while no live list owns the surface. Once the UI reports
+                // that live rows are displayed, the closed flag prevents any resurrection.
+                if (!token.IsCancellationRequested && !Volatile.Read(ref _downloadsWarmstartClosed)
+                    && _state is DesktopSessionState.Starting or DesktopSessionState.Ready)
                 {
-                    reservation = store.TryReserveModelBytes(checked(result.Payload.Length * 3));
-                    if (reservation != null)
-                        snapshot = DownloadsWarmstartSection.Decode(result.Payload, token);
-                }
-                StartupPreviewSnapshot? legacy = result.Header == null && result.Reason == WarmstartMissReason.Missing
-                    ? new StartupPreviewStore(ProfileDirectory, _profileLease).Load(token) : null;
-                lock (_lifecycle)
-                {
-                    if (token.IsCancellationRequested || _state != DesktopSessionState.Starting) return;
                     Volatile.Write(ref _startupDownloadsWarmstart, snapshot);
                     Volatile.Write(ref _startupPreview, legacy);
                     if (snapshot != null)
@@ -91,18 +145,56 @@ internal sealed partial class DesktopSessionHost
                         _downloadsWarmstartModel = reservation;
                         reservation = null;
                     }
+                    published = snapshot != null || legacy != null;
                 }
-                if (snapshot != null || legacy != null) NotifyStartupPreviewChanged();
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (InvalidOperationException) when (_profileLease.Admission.Phase != ProfileAdmissionPhase.Starting) { }
-            catch (Exception error) when (IsWarmstartCacheError(error))
-            {
-                _logger.Debug(error, "Downloads warmstart unavailable.");
-            }
-            finally { reservation?.Dispose(); }
-        }, CancellationToken.None);
+            if (published) NotifyStartupPreviewChanged();
+            // A published hit is logged as "bound" by the UI once it owns the rows. Every other
+            // outcome is one final miss with a concrete reason.
+            if (snapshot == null || !published)
+                RecordDownloadsWarmstartMiss(Volatile.Read(ref _downloadsWarmstartClosed) ? "superseded"
+                    : token.IsCancellationRequested || State is not (DesktopSessionState.Starting or DesktopSessionState.Ready)
+                        ? "cancelled" : MissReasonText(result));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { RecordDownloadsWarmstartMiss("cancelled"); }
+        catch (InvalidOperationException) when (_profileLease.Admission.Phase != ProfileAdmissionPhase.Starting) { RecordDownloadsWarmstartMiss("cancelled"); }
+        catch (Exception error) when (IsWarmstartCacheError(error))
+        {
+            _logger.Debug(error, "Downloads warmstart unavailable.");
+            RecordDownloadsWarmstartMiss("io");
+        }
+        finally
+        {
+            // A published hit keeps suppressing the "new profile" placeholder until the UI
+            // binds or retires it; a miss resolves the expectation immediately.
+            if (Volatile.Read(ref _startupDownloadsWarmstart) is null)
+                Volatile.Write(ref _startupDownloadsWarmstartPending, false);
+            reservation?.Dispose();
+        }
     }
+
+    internal void RecordDownloadsWarmstartBound(int rows)
+    {
+        Volatile.Write(ref _startupDownloadsWarmstartPending, false);
+        _downloadsWarmstartDiagnostics?.TryRecordBound(rows, (int)Interlocked.Read(ref _downloadsWarmstartReadAttempts));
+    }
+
+    internal void RecordDownloadsWarmstartMiss(string reason) =>
+        _downloadsWarmstartDiagnostics?.TryRecordMiss(reason);
+
+    private static string MissReasonText(WarmstartRead read) => read.Reason switch
+    {
+        WarmstartMissReason.TooLarge => "too-large",
+        WarmstartMissReason.LeaseBusy => "lease-busy",
+        WarmstartMissReason.Missing => "missing",
+        WarmstartMissReason.Disabled => "disabled",
+        WarmstartMissReason.Schema => "schema",
+        WarmstartMissReason.Identity => "identity",
+        WarmstartMissReason.Hash => "hash",
+        WarmstartMissReason.Parse => "parse",
+        WarmstartMissReason.Io => "io",
+        _ => "unknown"
+    };
 
     private void RetireLegacyDownloadsCache(string section, ProfileAdmissionToken admission)
     {
@@ -126,11 +218,16 @@ internal sealed partial class DesktopSessionHost
         lock (_lifecycle)
         {
             if (consumed != null && !ReferenceEquals(consumed, _startupDownloadsWarmstart)) return;
+            // The live list owns the surface now; a reader that is still retrying must not
+            // republish into it, and a hit the UI never displayed is a diagnostic miss.
+            Volatile.Write(ref _downloadsWarmstartClosed, true);
+            Volatile.Write(ref _startupDownloadsWarmstartPending, false);
             Volatile.Write(ref _startupDownloadsWarmstart, null);
             reservation = _downloadsWarmstartModel;
             _downloadsWarmstartModel = null;
         }
         reservation?.Dispose();
+        RecordDownloadsWarmstartMiss("superseded");
     }
 
     private static bool IsWarmstartCacheError(Exception error) => error is InvalidDataException or IOException
