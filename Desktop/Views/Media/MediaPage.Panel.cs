@@ -535,7 +535,7 @@ public sealed partial class MediaPage
     private void SavePanelDock()
     {
         if (SavePanelDockAsync is not { } saveDock || _lifetime.IsCancellationRequested) return;
-        _ = SaveQuietlyAsync(saveDock(_panelPlacement, _panelDockHeight));
+        OpenActions.Start(() => SaveQuietlyAsync(saveDock(_panelPlacement, _panelDockHeight)), "media.sidebar.dock");
     }
 
     private void ConfigurePanelHandleMode(bool atBottom) =>

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Data;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop.WorkViews;
@@ -27,8 +28,16 @@ internal static class ToolbarBarPresenter
     }
 
     private static readonly ConditionalWeakTable<ActionToolBar, BarState> States = new();
-    // The accessible name and tooltip this class wrote for an icon-only item (so a later text change may replace them, and nothing else is).
-    private static readonly ConditionalWeakTable<Control, string> OwnNames = new();
+    private sealed record LabelFallback(string Text, IDisposable? Name, IDisposable? Tip) : IDisposable
+    {
+        public void Dispose()
+        {
+            Name?.Dispose();
+            Tip?.Dispose();
+        }
+    }
+
+    private static readonly ConditionalWeakTable<Control, LabelFallback> LabelFallbacks = new();
 
     /// <summary>The layout key of a bar: its <c>Name</c> (x:Name of the control), when that is a valid key.</summary>
     internal static string? KeyOf(ActionToolBar toolbar) => ToolbarLayoutSet.IsValidKey(toolbar.Name) ? toolbar.Name : null;
@@ -133,30 +142,26 @@ internal static class ToolbarBarPresenter
     private static bool NameIconOnly(ContentControl item)
     {
         string? text = item.Content is IconLabel label ? label.Text : item.Content as string;
-        if (string.IsNullOrEmpty(text)) return false;
-        bool own = OwnNames.TryGetValue(item, out string? previous);
-        bool changed = false;
-        string? name = AutomationProperties.GetName(item);
-        if (string.IsNullOrEmpty(name) || own && string.Equals(name, previous, StringComparison.Ordinal))
-        {
-            if (!string.Equals(name, text, StringComparison.Ordinal)) { AutomationProperties.SetName(item, text); changed = true; }
-        }
-        object? tip = ToolTip.GetTip(item);
-        if (tip == null || own && Equals(tip, previous))
-        {
-            if (!Equals(tip, text)) { ToolTip.SetTip(item, text); changed = true; }
-        }
-        OwnNames.AddOrUpdate(item, text);
-        return changed;
+        if (string.IsNullOrEmpty(text)) return ReleaseName(item);
+        if (LabelFallbacks.TryGetValue(item, out LabelFallback? previous) && previous.Text == text) return false;
+        bool removed = ReleaseName(item);
+        // The command can set the same text as this fallback, with its own local value.
+        // Removing the fallback must preserve that value when the label becomes visible again.
+        IDisposable? name = string.IsNullOrEmpty(AutomationProperties.GetName(item))
+            ? item.SetValue(AutomationProperties.NameProperty, text, BindingPriority.Style) : null;
+        IDisposable? tip = ToolTip.GetTip(item) == null
+            ? item.SetValue(ToolTip.TipProperty, text, BindingPriority.Style) : null;
+        if (name != null || tip != null) LabelFallbacks.GetValue(item, _ => new LabelFallback(text, name, tip));
+        return removed || name != null || tip != null;
     }
 
     private static bool ReleaseName(Control item)
     {
-        if (!OwnNames.TryGetValue(item, out string? own)) return false;
-        OwnNames.Remove(item);
-        bool changed = false;
-        if (string.Equals(AutomationProperties.GetName(item), own, StringComparison.Ordinal)) { item.ClearValue(AutomationProperties.NameProperty); changed = true; }
-        if (Equals(ToolTip.GetTip(item), own)) { item.ClearValue(ToolTip.TipProperty); changed = true; }
-        return changed;
+        if (!LabelFallbacks.TryGetValue(item, out LabelFallback? fallback)) return false;
+        LabelFallbacks.Remove(item);
+        string? name = AutomationProperties.GetName(item);
+        object? tip = ToolTip.GetTip(item);
+        fallback.Dispose();
+        return name != AutomationProperties.GetName(item) || !Equals(tip, ToolTip.GetTip(item));
     }
 }

@@ -915,12 +915,15 @@ internal static class ReaderToolbarChecks
                 bool show = toggle % 2 == 0;
                 string initial = ToolbarState(bar);
                 var states = new List<string> { initial };
+                List<string> widths = [$"{bar.Bounds.Width:F0} DIP, bottom={page.IsMediaSidebarAtBottom}"];
                 void Observe(object? sender, EventArgs e)
                 {
                     Require(ArchiveListState(page) == archiveList, "Toggling the media panel changed the thread list geometry.");
                     Require(ReaderHeaderRowsState(page) == readerHeader, "Toggling the media panel changed the Reader header rows.");
                     string state = ToolbarState(bar);
-                    if (states[^1] != state) states.Add(state);
+                    if (states[^1] == state) return;
+                    states.Add(state);
+                    widths.Add($"{bar.Bounds.Width:F0} DIP, bottom={page.IsMediaSidebarAtBottom}");
                 }
                 window.LayoutUpdated += Observe;
                 try
@@ -944,7 +947,7 @@ internal static class ReaderToolbarChecks
                 if (show) open ??= ToolbarState(bar);
                 string expected = show ? open! : closed;
                 Require(initial != expected && states.SequenceEqual(new[] { initial, expected }),
-                    $"Media panel toggle {toggle + 1} produced {string.Join(" -> ", states)}.");
+                    $"Media panel toggle {toggle + 1} produced {string.Join(" -> ", states)} ({string.Join(" -> ", widths)}).");
                 if (toggle < 2)
                     Program.CaptureWindow(window, $"smoke-aff-01-reader-1280-media-{(show ? "open" : "closed")}.png");
             }

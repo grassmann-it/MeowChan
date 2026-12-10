@@ -21,6 +21,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -351,7 +352,8 @@ public sealed partial class TaggingPage
             Grid.SetColumn(panel, pane);
             panel.IsBottomDock = atBottom;
             panel.Padding = atBottom ? BottomPanelPadding : SidePanelPadding;
-            panel.BorderThickness = atBottom ? default : new Thickness(right ? 1 : 0, 0, right ? 0 : 1, 0);
+            double edge = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
+            panel.BorderThickness = atBottom ? default : new Thickness(right ? edge : 0, 0, right ? 0 : edge, 0);
             panel.Classes.Set(ToastHost.RightPaneClass, onSide && right);
             panel.Classes.Set(ToastHost.BottomBarClass, atBottom);
             panel.IsVisible = visible;

@@ -680,7 +680,7 @@ public sealed class DownloadsBooruWatcherTests
         content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
         await BooruTestSupport.WaitAsync(() => !page.GetVisualDescendants().OfType<Button>()
             .Any(button => button.Name == BooruWorkbenchView.WatcherCopyPrefix + watcherId), "content rules to retire the remaining action");
-        actions = OpenBooruWatcherCardMenu(page, watcherId);
+        actions = OpenBooruWatcherCardMenu(page, watcherId, useContextMenu: true);
         Assert.DoesNotContain(actions.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuCopyLink));
         actions.Close();
         Assert.Equal(Texts.T("booru.media.copied"), footer.Text);
@@ -694,7 +694,7 @@ public sealed class DownloadsBooruWatcherTests
         }
     });
 
-    private static ContextMenu OpenBooruWatcherCardMenu(BooruPage page, string watcherId)
+    private static ContextMenu OpenBooruWatcherCardMenu(BooruPage page, string watcherId, bool useContextMenu = false)
     {
         TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(page));
         Button? trigger = null;
@@ -712,7 +712,9 @@ public sealed class DownloadsBooruWatcherTests
         Button current = Assert.IsType<Button>(trigger);
         Border card = Assert.Single(current.GetVisualAncestors().OfType<Border>(),
             candidate => candidate.Name == "BooruWatcher:" + watcherId && candidate.IsEffectivelyVisible);
-        ContextGestures.Click(current);
+        // The card context menu lists every available action. More can be empty if all remaining actions fit.
+        if (useContextMenu) ContextGestures.RightClick(card);
+        else ContextGestures.Click(current);
         ContextMenu menu = Assert.IsType<ContextMenu>(card.ContextMenu);
         Assert.True(menu.IsOpen);
         PopupContentAssertions.Rendered(menu, "Booru watcher actions");

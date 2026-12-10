@@ -57,7 +57,7 @@ internal static class DownloadsWatcherCatalog
         ("downloads.watcher.details.query", "Search", "Suche"),
         ("downloads.watcher.details.source", "Source", "Quelle"),
         ("downloads.watcher.details.hidden", "{0} hidden by content rules", "{0} durch Inhaltsregeln ausgeblendet"),
-        ("downloads.watcher.details.globalSettings", "Global watcher settings…", "Globale Suchbeobachtungseinstellungen …"),
+        ("downloads.watcher.details.globalSettings", "Global watcher settings…", "Globale Suchbeobachtungseinstellungen…"),
         ("downloads.watcher.details.interval", "Every {0} min", "Alle {0} Min."),
         ("downloads.watcher.details.new", "New", "Neu"),
         ("downloads.watcher.details.queued", "Requested", "Angefordert"),

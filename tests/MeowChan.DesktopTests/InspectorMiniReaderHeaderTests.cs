@@ -212,7 +212,8 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(mediaTile.IsEffectivelyVisible);
         Assert.True(mediaTile.Focusable);
         Assert.Equal(Texts.T("detail.infoShowMedia"), ToolTip.GetTip(mediaTile));
-        Assert.Equal(Texts.T("detail.infoShowMedia"), AutomationProperties.GetName(mediaTile));
+        Assert.Equal(Texts.T("detail.infoShowMedia") + " · " + Texts.Count("media.count.media", 96),
+            AutomationProperties.GetName(mediaTile));
         Assert.NotNull(mediaTile.Cursor);
         AssertInspectorJumpFocus(window, mediaTile);
         Press(window, Key.Enter, PhysicalKey.Enter);
@@ -970,7 +971,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.NotEqual("2 MiB", size.Text);
             Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
             Assert.True(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
-            Assert.Equal(fixture.Find<Grid>("InspectorInfoSections").Bounds.Width,
+            Assert.Equal(fixture.Find<StackPanel>("InspectorInfoFacts").Bounds.Width,
                 fixture.Find<Border>("InspectorInfoWatchCard").Bounds.Width, 0);
             AssertTrimmedTabs(fixture);
             fixture.Select(1, 2);

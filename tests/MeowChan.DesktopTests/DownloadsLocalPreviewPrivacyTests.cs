@@ -44,38 +44,38 @@ public sealed class DownloadsLocalPreviewPrivacyTests
             stage.ShowPicture(Picture(first), bitmap => bitmap.Dispose(), false, 200, 140);
             Image FirstTile() => TilePicture(grid, 0)!;
             Image SecondTile() => TilePicture(grid, 1)!;
-            Image StagePicture() => stage.GetVisualDescendants().OfType<Image>().Single(image => image.Source is Bitmap);
             await BooruTestSupport.WaitAsync(() =>
             {
                 ContextGestures.Settle(window);
                 return FirstTile()?.Source is Bitmap && SecondTile()?.Source is Bitmap;
             }, "both downloads thumbnail leases");
             Assert.False(Masked(FirstTile()));
-            Assert.False(Masked(StagePicture()));
+            Assert.IsAssignableFrom<Bitmap>(stage.Picture.Source);
+            Assert.False(Masked(stage.Picture));
 
             privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
             Assert.True(Masked(FirstTile()));
             Assert.True(Masked(SecondTile()));
-            Assert.True(Masked(StagePicture()));
+            Assert.True(Masked(stage.Picture));
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.False(Masked(FirstTile()));
-            Assert.False(Masked(StagePicture()));
+            Assert.False(Masked(stage.Picture));
             Assert.True(Masked(SecondTile()));
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.True(Masked(FirstTile()));
-            Assert.True(Masked(StagePicture()));
+            Assert.True(Masked(stage.Picture));
 
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
-            Assert.False(Masked(StagePicture()));
+            Assert.False(Masked(stage.Picture));
             grid.SetEntries([two], 1);
             await BooruTestSupport.WaitAsync(() =>
             {
                 ContextGestures.Settle(window);
                 return FirstTile()?.Source is Bitmap;
             }, "the replacement thumbnail from the warmed cache");
-            Assert.True(Masked(StagePicture()));
+            Assert.True(Masked(stage.Picture));
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.True(Masked(FirstTile()));
@@ -87,7 +87,7 @@ public sealed class DownloadsLocalPreviewPrivacyTests
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.False(Masked(FirstTile()));
-            Assert.True(Masked(StagePicture()));
+            Assert.True(Masked(stage.Picture));
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
         }
         finally

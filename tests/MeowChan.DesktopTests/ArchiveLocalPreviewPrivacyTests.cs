@@ -127,7 +127,7 @@ public sealed class ArchiveLocalPreviewPrivacyTests
         int created = 0;
         QuotePreviewMedia quote = new()
         {
-            CreatePlayer = (_, _, _) =>
+            CreatePlayer = (_, _, _, _) =>
             {
                 created++;
                 throw new InvalidOperationException("The released quote must not open a player.");

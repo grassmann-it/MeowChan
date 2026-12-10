@@ -12,9 +12,8 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
 
-// R8: the media sidebar of the large reader. Off by default; the View-menu switch shows it beside the posts in the same frame,
-// the selected post's medium follows ↑/↓ (throttled), the inline enlargement steps back while it is shown, a narrow reader hides
-// it, Escape inside it closes only it, the right side mirrors it, and closing the reader puts the pane back into the archive split.
+// The large reader starts with the media sidebar on the right. It follows the selected post, can mirror to the left
+// or dock below the posts, and returns focus to the posts on Escape.
 internal static class ReaderMediaSidebarChecks
 {
     internal static async Task RunAsync(MainWindow window, bool headerOnly = false)
@@ -134,7 +133,7 @@ internal static class ReaderMediaSidebarChecks
             Require(page.FocusedMediaPresentedElsewhere, "The inline enlargement did not step back for the sidebar.");
             Require(KeyboardNavigation.GetTabNavigation(frame) == KeyboardNavigationMode.Cycle
                 && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "Tab does not reach the sidebar.");
-            Require(Grid.GetColumn(sidebar) == 0 && Grid.GetColumn(pane) == 2, "The default side is not left.");
+            Require(Grid.GetColumn(sidebar) == 2 && Grid.GetColumn(pane) == 0, "The default side is not right.");
             await CheckFullHeightAsync(sidebar, frame);
             using (MediaNativeInput native = new(window))
             {
@@ -144,9 +143,10 @@ internal static class ReaderMediaSidebarChecks
                 await Program.WaitUntilAsync(() => sidebar.Close.Opacity == 1 && sidebar.Close.IsHitTestVisible);
             }
             // The column takes its width in the next layout pass after the sidebar is shown.
-            await Program.WaitUntilAsync(() => Math.Abs(frame.ColumnDefinitions[0].ActualWidth - page.ReaderMedia.SidebarWidth) <= 1,
-                () => "The sidebar does not have its configured width: column " + frame.ColumnDefinitions[0].ActualWidth + " (" + frame.ColumnDefinitions[0].Width
-                    + ", min " + frame.ColumnDefinitions[0].MinWidth + ", max " + frame.ColumnDefinitions[0].MaxWidth + "), configured " + page.ReaderMedia.SidebarWidth
+            ColumnDefinition side = frame.ColumnDefinitions[2];
+            await Program.WaitUntilAsync(() => Math.Abs(side.ActualWidth - page.ReaderMedia.SidebarWidth) <= 1,
+                () => "The sidebar does not have its configured width: column " + side.ActualWidth + " (" + side.Width
+                    + ", min " + side.MinWidth + ", max " + side.MaxWidth + "), configured " + page.ReaderMedia.SidebarWidth
                     + ", frame " + frame.Bounds.Size + ", sidebar " + sidebar.Bounds.Size + ", window " + window.Bounds.Size);
 
             posts.SelectedItem = withMedia;
@@ -213,12 +213,12 @@ internal static class ReaderMediaSidebarChecks
                 Require(!HasOverlayNavigation(sidebar), "A post with one file shows overlay arrows or a counter.");
             }
 
-            // Right side.
-            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarRight = true });
-            await Flush();
-            Require(Grid.GetColumn(sidebar) == 2 && Grid.GetColumn(pane) == 0, "The sidebar did not move to the right.");
-            await CheckFullHeightAsync(sidebar, frame);
+            // Mirror the sidebar to the left.
             page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarRight = false });
+            await Flush();
+            Require(Grid.GetColumn(sidebar) == 0 && Grid.GetColumn(pane) == 2, "The sidebar did not move to the left.");
+            await CheckFullHeightAsync(sidebar, frame);
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarRight = true });
 
             ReaderMediaPreferences widthPreferences = page.ReaderMedia;
             page.ApplyReaderMediaPreferences(page.ReaderMedia with
@@ -236,15 +236,15 @@ internal static class ReaderMediaSidebarChecks
                 SidebarMinimumReaderWidth = widthPreferences.SidebarMinimumReaderWidth
             });
             await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && !page.IsMediaSidebarAtBottom);
-            Require(toggle.IsEnabled && Ursa.Controls.ToolBar.GetOverflowMode(toggle) == Ursa.Controls.OverflowMode.AsNeeded,
+            Require(toggle.IsEffectivelyVisible && toggle.IsEnabled,
                 "The sidebar toggle did not return to the direct toolbar when enough width became available.");
 
             // Escape inside the sidebar only takes the focus back to the posts: the sidebar stays on (its choice is stored, only the × and the
             // switch change it) and the reader stays open.
-            sidebar.Open.Focus();
+            Require(sidebar.Frame.Focus(NavigationMethod.Tab), "The sidebar media frame could not take focus.");
             await Flush();
-            KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Open };
-            sidebar.Open.RaiseEvent(escape);
+            KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Frame };
+            sidebar.Frame.RaiseEvent(escape);
             await Flush();
             Require(escape.Handled && host.IsVisible && page.ReaderMedia.Sidebar && page.IsMediaSidebarShown,
                 "Escape in the sidebar closed the reader or switched the sidebar off.");

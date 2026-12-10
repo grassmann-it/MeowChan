@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -694,8 +695,20 @@ public sealed class ToolbarLayoutTests : IDisposable
         string presenter = Read("Desktop/WorkViews/ToolbarBarPresenter.cs");
         Assert.Contains("button.Content is IconLabel", presenter);
         Assert.Contains("button.Content is string && button.ContentTemplate != null && IconButtons.KeyOf(button) != null", presenter);
-        Assert.Contains("AutomationProperties.SetName(item, text)", presenter); // the name stays for assistive technology
-        Assert.Contains("ToolTip.SetTip(item, text)", presenter);
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            const string text = "Copy result URLs";
+            Button button = new() { Content = new IconLabel(new Border(), new TextBlock { Text = text }) };
+            Assert.True(ToolbarBarPresenter.UpdateIconOnlyName(button, true));
+            Assert.Equal(text, AutomationProperties.GetName(button));
+            Assert.Equal(text, ToolTip.GetTip(button));
+            AutomationProperties.SetName(button, text);
+            ToolTip.SetTip(button, text);
+            ToolbarBarPresenter.UpdateIconOnlyName(button, false);
+            Assert.Equal(text, AutomationProperties.GetName(button));
+            Assert.Equal(text, ToolTip.GetTip(button));
+        });
     }
     // ---- Astra review (Misc, wave 2) ----
 

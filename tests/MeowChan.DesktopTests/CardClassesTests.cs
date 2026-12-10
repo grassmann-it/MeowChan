@@ -60,11 +60,15 @@ public sealed class CardClassesTests
     }
 
     [Fact]
-    public void TheSectionRadiusIsTheControlRadiusAndTheTokenCommentSaysSo()
+    public void TheShapeTokensGiveControlsCardsAndOverlaysDistinctRadii()
     {
-        string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
-        Assert.Contains("Control 4 (buttons, inputs, sections, cards, tiles), Group 8 (overlays, dialog body)", styles);
-        Assert.DoesNotContain("Group 8 (sections", styles);
+        XElement tokens = XDocument.Load(Root("Desktop/Theming/DesignTokens.axaml")).Root!;
+        XName key = XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml");
+        Dictionary<string, string> radii = tokens.Elements(A + "CornerRadius")
+            .ToDictionary(token => (string)token.Attribute(key)!, token => token.Value);
+        Assert.Equal("4", radii["Workspace.Shape.Radius.Control"]);
+        Assert.Equal("6", radii["Workspace.Shape.Radius.Card"]);
+        Assert.Equal("8", radii["Workspace.Shape.Radius.Overlay"]);
     }
 
     private static string? Value(XElement style, string property) =>

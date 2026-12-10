@@ -152,7 +152,7 @@ public sealed class ContextYieldTests
     public void TheGalleryHandlesEveryKeyInItsOwnContext()
     {
         string source = Source("Desktop/GalleryViewer.cs");
-        Assert.Contains("GalleryViewer(bool externalChrome, string shortcutContext = \"gallery\")", source);
+        Assert.Contains("GalleryViewer(bool externalChrome, string shortcutContext = \"gallery\"", source);
         Assert.Contains("_shortcutContext = shortcutContext;", source);
         int handler = source.IndexOf("private void OnKeyDown(", StringComparison.Ordinal);
         int end = source.IndexOf("private void RouteKeyDown(", StringComparison.Ordinal);

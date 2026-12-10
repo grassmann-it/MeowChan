@@ -319,15 +319,17 @@ public partial class MainWindow
     private void RefreshInspectorSecondaryMenu(bool single, bool singleThread, bool hasThreads)
     {
         bool local = singleThread && InspectorLocalActionsAllowed;
-        InspectorGallery.IsVisible = local && !InspectorInfoGallery.IsEffectivelyVisible;
-        InspectorArchiveMenu.IsVisible = local && !InspectorInfoArchive.IsEffectivelyVisible;
-        InspectorHtmlExport.IsVisible = local && !InspectorInfoExport.IsEffectivelyVisible;
-        InspectorRulesMenu.IsVisible = single && !InspectorInfoRules.IsEffectivelyVisible;
-        InspectorWatchSettingsMenu.IsVisible = (single || hasThreads) && !InspectorInfoWatchSettings.IsEffectivelyVisible;
+        bool info = ActiveInspectorTab == InspectorDetailTab.Info;
+        bool MissingFromInfo(Control action) => !info || !action.IsEffectivelyVisible;
+        InspectorGallery.IsVisible = local && MissingFromInfo(InspectorInfoGallery);
+        InspectorArchiveMenu.IsVisible = local && MissingFromInfo(InspectorInfoArchive);
+        InspectorHtmlExport.IsVisible = local && MissingFromInfo(InspectorInfoExport);
+        InspectorRulesMenu.IsVisible = single && MissingFromInfo(InspectorInfoRules);
+        InspectorWatchSettingsMenu.IsVisible = (single || hasThreads) && MissingFromInfo(InspectorInfoWatchSettings);
 
         bool copy = single && WorkViewGate.Visible(InspectorSourceDetails, ConfiguredWorkView);
-        InspectorCopyUrlMenu.IsVisible = copy && InspectorCopyUrlButton.IsEnabled && !InspectorCopyUrlButton.IsEffectivelyVisible;
-        InspectorCopyDirectoryMenu.IsVisible = copy && InspectorCopyDirectoryButton.IsEnabled && !InspectorCopyDirectoryButton.IsEffectivelyVisible;
+        InspectorCopyUrlMenu.IsVisible = copy && InspectorCopyUrlButton.IsEnabled && MissingFromInfo(InspectorCopyUrlButton);
+        InspectorCopyDirectoryMenu.IsVisible = copy && InspectorCopyDirectoryButton.IsEnabled && MissingFromInfo(InspectorCopyDirectoryButton);
     }
 
     private static void SetInspectorCoreAction(Button button, bool offered)

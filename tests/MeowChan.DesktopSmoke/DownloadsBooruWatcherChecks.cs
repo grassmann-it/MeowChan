@@ -398,7 +398,8 @@ internal static class DownloadsBooruWatcherChecks
             SelectFilter("All");
             SmokeActionClick.Execute(Find<Button>("DownloadsWatcherPause"));
             await Program.WaitUntilAsync(() => fixture.Watchers.Calls.Contains("resume:w-target")
-                && Equals(Find<Button>("DownloadsWatcherPause").Content, Texts.T("booru.ui.watcher.pause")));
+                && Find<Button>("DownloadsWatcherPause").Content is GalleryToolbarActionContent pause
+                && pause.Text == Texts.T("booru.ui.watcher.pause"));
             SmokeActionClick.Execute(Find<Button>("DownloadsWatcherPause"));
             await Program.WaitUntilAsync(() => fixture.Watchers.Calls.Contains("pause:w-target")
                 && Find<Button>("DownloadsWatcherPause").Content is GalleryToolbarActionContent resume
@@ -427,7 +428,7 @@ internal static class DownloadsBooruWatcherChecks
                 object? neighbor = watchers.Items[removedIndex + 1];
                 await native.RightClickAsync(target);
                 ContextMenu rowMenu = await OpenMenuAsync(target);
-                await native.ClickAsync(Item(rowMenu, "booru.ui.watcher.remove"));
+                await native.ClickAsync(Item(rowMenu, "watch.remove"));
                 await Program.WaitUntilAsync(() => cancelRemoval.IsFocused);
                 await native.KeyAsync(MediaNativeInput.Space);
                 await Program.WaitUntilAsync(() => !cancelRemoval.IsEffectivelyVisible && target.IsFocused);

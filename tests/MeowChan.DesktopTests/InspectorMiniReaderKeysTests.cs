@@ -872,6 +872,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static void ClickStageControl(MainWindow window, Control control)
     {
         Point center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        IInputElement? hit = window.InputHitTest(center);
+        Assert.True(ReferenceEquals(hit, control) || hit is Visual visual && control.IsVisualAncestorOf(visual),
+            $"Expected a pointer hit on {control.Name}, got {(hit as Control)?.Name ?? hit?.GetType().Name}.");
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
     }
@@ -905,8 +908,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             foreach (var (width, visible, labels) in new[] { (920, 3, 3), (500, 3, 2), (320, 1, 0), (240, 0, 0) })
             {
                 bar.Width = width;
-                await UntilAsync(downloads, () => Math.Abs(bar.Bounds.Width - width) <= 1
-                    && actions.Count(bar.OnRow) == visible && actions.Count(Label) == labels, $"the {width} DIP stage bar");
+                await UntilAsync(downloads, () => Math.Abs(bar.Bounds.Width - width) <= 1, $"the {width} DIP stage bar to arrange");
+                Assert.True(actions.Count(bar.OnRow) == visible && actions.Count(Label) == labels,
+                    $"{language} at {bar.Bounds.Width:F0} DIP. Inline: {string.Join(", ", actions.Where(bar.OnRow).Select(x => x.Name))}. "
+                    + $"Labels: {string.Join(", ", actions.Where(Label).Select(x => x.Name))}.");
                 Assert.Equal(names.Take(visible), actions.Where(bar.OnRow).Select(button => button.Name));
                 Assert.Equal(names.Take(labels), actions.Where(Label).Select(button => button.Name));
                 Assert.Equal(width == 920, metadata.IsEffectivelyVisible);
@@ -935,6 +940,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         var (media, bar) = await OpenStageBarAsync(downloads);
         GalleryEntry entry = Assert.IsType<GalleryEntry>(media.PreviewSelection);
         Assert.True(bar.OnRow(bar.Favorite));
+        Assert.True(bar.Favorite.IsEffectivelyEnabled);
         Assert.False(bar.Favorite.IsChecked);
         ClickStageControl(window, bar.Favorite);
         await UntilAsync(downloads, () => window.SessionHost.IsFavorite(entry) && bar.Favorite.IsChecked == true,
@@ -1052,11 +1058,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ItemStepper position = bar.Children.OfType<ItemStepper>().Single();
         ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
         Assert.True(position.Previous.Focus(NavigationMethod.Tab));
-        foreach (Control target in new Control[] { position.Next, bar.Favorite, bar.Reader, bar.Gallery, bar.Queue, more,
-            bar.Children.OfType<PanelCloseButton>().Single() })
+        IEnumerable<Control> tabStops = new Control[] { bar.Favorite, bar.Reader, bar.Gallery, bar.Queue }
+            .Where(action => bar.OnRow(action) && action.IsEffectivelyEnabled)
+            .Prepend(position.Next).Append(more).Append(bar.Children.OfType<PanelCloseButton>().Single());
+        foreach (Control target in tabStops)
         {
             Press(window, Key.Tab);
-            Assert.Same(target, window.FocusManager?.GetFocusedElement());
+            IInputElement? focused = window.FocusManager?.GetFocusedElement();
+            Assert.True(ReferenceEquals(target, focused),
+                $"Expected focus on {target.Name}, got {(focused as Control)?.Name ?? focused?.GetType().Name}.");
         }
 
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
@@ -1737,7 +1747,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Same(stage, window.InspectorMediaStage);
             CheckRevealFromStage();
 
-            stage.Open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(stage.Focus(NavigationMethod.Tab));
+            Press(window, Key.Enter);
             ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
             await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer
                 && viewer.Filmstrip.LiveTileIndices.Any(viewer.Filmstrip.IsTileLoaded)

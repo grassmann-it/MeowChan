@@ -19,6 +19,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Tags;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -462,10 +463,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 probe.DetachedFromVisualTree += (_, _) => detachCount++;
                 sidebar.FrameArea.Children.Add(probe);
 
-                // Ensure Open is enabled before focusing (synthetic attachment has no file on disk yet),
-                // and verify focus inside the sidebar survives Side <-> Bottom umdocking (including with AutoHide on).
+                // Verify focus on the keyboard-accessible media frame survives Side <-> Bottom umdocking.
                 sidebar.Describe("No. 500", "clip0.mp4", "1280×720", canOpen: true);
-                Assert.True(sidebar.Open.Focus(NavigationMethod.Tab));
+                Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
                 Assert.True(sidebar.IsKeyboardFocusWithin);
 
                 void ResizeHost(int width, int height)
@@ -512,11 +512,11 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     }
                 }
 
-                // Focus also survives Side <-> Bottom reparenting when MediaSidebarAutoHide is enabled.
+                // Focus also survives Side <-> Bottom umdocking when MediaSidebarAutoHide is enabled.
                 page.ApplyReaderMediaPreferences(page.ReaderMedia with { MediaSidebarAutoHide = true });
                 sidebar.Describe("No. 500", "clip0.mp4", "1280×720", canOpen: true);
                 ResizeHost(1280, 900);
-                Assert.True(sidebar.Open.Focus(NavigationMethod.Tab));
+                Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
                 ResizeHost(950, 900);
                 Assert.True(page.IsMediaSidebarAtBottom);
                 Assert.True(sidebar.IsKeyboardFocusWithin);
@@ -535,9 +535,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(560, saved.ReaderMediaSidebarWidth);
 
                 // Escape inside bottom-docked sidebar returns focus to posts without closing the sidebar.
-                Assert.True(sidebar.Open.Focus(NavigationMethod.Tab));
-                KeyEventArgs esc = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Open };
-                sidebar.Open.RaiseEvent(esc);
+                Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
+                KeyEventArgs esc = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Frame };
+                sidebar.Frame.RaiseEvent(esc);
                 Assert.True(esc.Handled);
                 Assert.True(page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom);
                 Assert.True(posts.IsKeyboardFocusWithin);

@@ -144,7 +144,6 @@ public sealed class LocalMediaPrivacySettingsTests
         ReaderSettingsEditorTests.RunWithSettingsResources(() =>
         {
             using SettingsEditor editor = new(new Config()) { IsAvailable = true };
-            editor.FindControl<SearchBox>("SettingsSearchBox")!.Debounce = TimeSpan.Zero;
             editor.LocalMediaPreviewPrivacyEnabled = true;
             editor.LocalMediaPreviewPrivacyFilmstrip = false;
             var hit = editor.ProbeSearchJump(editor.LocalMediaPreviewPrivacyFilmstripLabel);

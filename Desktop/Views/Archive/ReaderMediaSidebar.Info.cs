@@ -600,7 +600,7 @@ internal sealed partial class ReaderMediaSidebar
             Grid.SetColumnSpan(_details, 1);
             _details.VerticalAlignment = VerticalAlignment.Stretch;
             _details[!CornerRadiusProperty] = new DynamicResourceExtension(
-                horizontal ? "Workspace.Radius.Control" : "Workspace.Radius.ControlBottom");
+                horizontal ? "Workspace.Shape.Radius.Control" : "Workspace.Shape.Radius.ControlBottom");
         }
     }
 
@@ -649,7 +649,7 @@ internal sealed partial class ReaderMediaSidebar
             _details.Margin = dockFoot ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
             _details.VerticalAlignment = dockFoot ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
             _details[!CornerRadiusProperty] = new DynamicResourceExtension(
-                dockFoot && _horizontalContentApplied ? "Workspace.Radius.Control" : "Workspace.Radius.ControlBottom");
+                dockFoot && _horizontalContentApplied ? "Workspace.Shape.Radius.Control" : "Workspace.Shape.Radius.ControlBottom");
         }
         ApplyContentColumns();
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;

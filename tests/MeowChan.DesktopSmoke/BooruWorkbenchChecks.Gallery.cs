@@ -58,7 +58,12 @@ internal static partial class BooruWorkbenchChecks
             model.Search.SetLoadFilter(BooruLoadFilter.Saved);
             await Program.WaitUntilAsync(() => model.Search.View.VisibleRows.Length == 1 && view.Gallery.CurrentPostId == firstId);
             using (MediaNativeInput inlineInput = new(window))
-                await OpenSourceAsync(view.MediaSidebarForTests, inlineInput, firstLink, 1);
+            {
+                var sidebar = view.MediaSidebarForTests;
+                await Program.WaitUntilAsync(() => sidebar.Info.IsEffectivelyVisible && sidebar.Info.IsEffectivelyEnabled);
+                if (sidebar.Info.IsChecked != true) await inlineInput.ClickAsync(sidebar.Info);
+                await OpenSourceAsync(sidebar, inlineInput, firstLink, 1);
+            }
             Capture(window, shots, "derpibooru-attribution-inline-saved");
 
             Require(view.OpenResultViewer(firstId), "The saved Derpibooru hit did not open in the popout.");
@@ -100,9 +105,11 @@ internal static partial class BooruWorkbenchChecks
 
         async Task OpenSourceAsync(Control root, MediaNativeInput input, string url, int count)
         {
-            Button button = Find<Button>(root, "BooruAttributionSource");
-            await Program.WaitUntilAsync(() => button.IsEffectivelyVisible && AutomationProperties.GetHelpText(button) == url);
-            button.BringIntoView();
+            Button? button = null;
+            await Program.WaitUntilAsync(() => (button = root.GetVisualDescendants().OfType<Button>()
+                    .FirstOrDefault(candidate => candidate.Name == "BooruAttributionSource")) is { IsEffectivelyVisible: true }
+                && AutomationProperties.GetHelpText(button) == url);
+            button!.BringIntoView();
             await SettleAsync(TopLevel.GetTopLevel(root) as Window);
             await Program.WaitUntilAsync(input.OwnerHasInputFocus, () => "The attribution window does not have input focus for " + url);
             await input.ClickAsync(button);

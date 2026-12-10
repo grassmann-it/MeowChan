@@ -106,9 +106,9 @@ public partial class ArchivePage
         bool IsCurrent() => ThreadMenuReady && tab == ArchiveContentTabs.SelectedIndex
             && ReadReaderDownloadWatch(out _)?.WatchId == watch.WatchId;
 
-        AddReaderThreadCommand(builder, IsCurrent, "watch.check", () => _ = CheckThreadNowAsync(retry: false),
+        AddReaderThreadCommand(builder, IsCurrent, "watch.check", () => OpenActions.Start(() => CheckThreadNowAsync(retry: false), "watch.check"),
             CanRunThreadWatchAction, () => NoWatchActionReason("archive.command.noCheck"));
-        AddReaderThreadCommand(builder, IsCurrent, "watch.retry-media", () => _ = CheckThreadNowAsync(retry: true),
+        AddReaderThreadCommand(builder, IsCurrent, "watch.retry-media", () => OpenActions.Start(() => CheckThreadNowAsync(retry: true), "watch.retry-media"),
             CanRunThreadWatchAction, () => NoWatchActionReason("archive.command.noRetry"),
             () => Texts.T("reader.download.retryMedia"));
         AddReaderThreadCommand(builder, IsCurrent, "thread.details", () => SelectionDetailsRequested?.Invoke(id),

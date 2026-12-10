@@ -24,6 +24,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Favorites;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Theming;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Desktop.Feedback;
@@ -657,7 +658,8 @@ public partial class ArchivePage
                 splitter.Margin = new Thickness(gaps / 2, 0);
             }
             // In the large reader the sidebar's border faces the posts; in the archive view it is a card of its own.
-            sidebar.BorderThickness = large ? new Thickness(_mediaSidebarRight ? 1 : 0, 0, _mediaSidebarRight ? 0 : 1, 0) : default;
+            double edge = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(sidebar)?.RenderScaling ?? 1);
+            sidebar.BorderThickness = large ? new Thickness(_mediaSidebarRight ? edge : 0, 0, _mediaSidebarRight ? 0 : edge, 0) : default;
         }
         _mediaSidebarAtBottom = atBottom;
         bool wasSidebarVisible = sidebar.IsVisible;
@@ -766,7 +768,9 @@ public partial class ArchivePage
         ActiveMediaSidebarDockState.ClearDrag();
         ApplyReaderMediaPreferences(ReaderMedia with { SidebarPlacement = normalized });
         if (save && SaveReaderMediaSwitches is { } saveSwitches)
-            _ = SaveMediaSwitchAsync(saveSwitches(config => config.ReaderMediaSidebarPlacement = normalized, [SettingsFieldId.ReaderMediaSidebarPlacement]));
+            OpenActions.Start(() => SaveMediaSwitchAsync(saveSwitches(
+                config => config.ReaderMediaSidebarPlacement = normalized, [SettingsFieldId.ReaderMediaSidebarPlacement])),
+                "reader.media-sidebar.placement");
     }
 
     internal void ApplyMediaSidebarDockHeight(int dockHeight, bool save = true)
@@ -777,7 +781,9 @@ public partial class ArchivePage
         bool changed = clamped != ReaderMedia.SidebarDockHeight;
         ApplyReaderMediaPreferences(ReaderMedia with { SidebarDockHeight = clamped });
         if (save && changed && SaveReaderMediaSwitches is { } saveSwitches)
-            _ = SaveMediaSwitchAsync(saveSwitches(config => config.ReaderMediaSidebarDockHeight = clamped, [SettingsFieldId.ReaderMediaSidebarDockHeight]));
+            OpenActions.Start(() => SaveMediaSwitchAsync(saveSwitches(
+                config => config.ReaderMediaSidebarDockHeight = clamped, [SettingsFieldId.ReaderMediaSidebarDockHeight])),
+                "reader.media-sidebar.dock-height");
     }
 
     private void ConfigureMediaSidebarSplitterMode(bool atBottom)

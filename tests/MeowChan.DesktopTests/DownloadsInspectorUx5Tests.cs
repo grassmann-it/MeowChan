@@ -90,7 +90,7 @@ public sealed class DownloadsInspectorUx5Tests
 
         string expectedEsc = ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform);
         string expectedHideTip = Texts.T("action.hideDetails") + " · " + expectedEsc;
-        Assert.Equal(expectedHideTip, ToolTip.GetTip(close));
+        Assert.Equal(Texts.T("detail.dock.close") + " · " + expectedEsc, ToolTip.GetTip(close));
         Assert.Equal(expectedHideTip, ToolTip.GetTip(details));
 
         AssertDisabledExplained(openFolder, CommandBindings.Tooltip("location.open-folder", Texts.T("detail.noDirectory")));

@@ -447,7 +447,8 @@ public sealed partial class MediaPage
             Avalonia.Controls.Grid.SetRowSpan(panel, panelAtBottom ? 1 : 2);
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
             panel.IsBottomDock = panelAtBottom;
-            panel.BorderThickness = panelAtBottom ? default : new Thickness(panelRight ? 1 : 0, 0, panelRight ? 0 : 1, 0);
+            double hairline = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
+            panel.BorderThickness = panelAtBottom ? default : new Thickness(panelRight ? hairline : 0, 0, panelRight ? 0 : hairline, 0);
             panel.IsVisible = panelShown;
             if (panelShown && !wasVisible)
                 MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel,

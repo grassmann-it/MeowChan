@@ -950,7 +950,7 @@ public sealed class LegacyTrashWindowTests
             Assert.Equal(Texts.T("legacyTrash.preview", "sample-photo.png"), AutomationProperties.GetName(preview));
             Assert.False(preview.Focusable);
             Assert.False(preview.IsTabStop);
-            Assert.True(entries.IsFocused || entries.IsKeyboardFocusWithin);
+            await BooruTestSupport.WaitAsync(() => entries.IsKeyboardFocusWithin, "initial focus on the trash entries");
             Assert.True(restore.IsVisible && restore.IsEffectivelyEnabled);
             Assert.True(purge.IsVisible && purge.IsEffectivelyEnabled);
             Assert.True(MediaTileThumbnails.Cache.LeasesOf(shownBitmap) >= 1);
@@ -1133,7 +1133,7 @@ public sealed class LegacyTrashWindowTests
             Assert.Equal(72, preview.Height);
             Assert.Equal(1, Grid.GetColumn(details));
             Assert.Equal(0, Grid.GetRow(details));
-            Assert.True(entries.IsFocused || entries.IsKeyboardFocusWithin);
+            await BooruTestSupport.WaitAsync(() => entries.IsKeyboardFocusWithin, "initial focus on the narrow trash entries");
 
             entries.SelectedItem = missing;
             await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Missing,

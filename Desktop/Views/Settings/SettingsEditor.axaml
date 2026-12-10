@@ -1027,7 +1027,8 @@
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyDownloadsFieldLabel" Text="{Binding LocalMediaPreviewPrivacyDownloadsLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyDownloadsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyDownloads, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyDownloadsLabel}"
-                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyDownloadsFieldLabel}" />
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyDownloadsFieldLabel}"
+                                                  AutomationProperties.HelpText="{Binding LocalMediaPreviewPrivacyHint}" />
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
@@ -1035,7 +1036,8 @@
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyArchiveFieldLabel" Text="{Binding LocalMediaPreviewPrivacyArchiveLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyArchiveInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyArchive, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyArchiveLabel}"
-                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyArchiveFieldLabel}" />
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyArchiveFieldLabel}"
+                                                  AutomationProperties.HelpText="{Binding LocalMediaPreviewPrivacyHint}" />
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
@@ -1043,7 +1045,8 @@
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyMediaFieldLabel" Text="{Binding LocalMediaPreviewPrivacyMediaLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyMediaInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyMedia, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyMediaLabel}"
-                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyMediaFieldLabel}" />
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyMediaFieldLabel}"
+                                                  AutomationProperties.HelpText="{Binding LocalMediaPreviewPrivacyHint}" />
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
@@ -1051,7 +1054,8 @@
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyTaggingFieldLabel" Text="{Binding LocalMediaPreviewPrivacyTaggingLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyTaggingInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyTagging, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyTaggingLabel}"
-                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyTaggingFieldLabel}" />
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyTaggingFieldLabel}"
+                                                  AutomationProperties.HelpText="{Binding LocalMediaPreviewPrivacyHint}" />
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
@@ -1059,7 +1063,8 @@
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyFilmstripFieldLabel" Text="{Binding LocalMediaPreviewPrivacyFilmstripLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyFilmstripInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyFilmstrip, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyFilmstripLabel}"
-                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyFilmstripFieldLabel}" />
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=LocalMediaPreviewPrivacyFilmstripFieldLabel}"
+                                                  AutomationProperties.HelpText="{Binding LocalMediaPreviewPrivacyHint}" />
                                 </Grid>
                             </Border>
                         </StackPanel>

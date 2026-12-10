@@ -173,9 +173,11 @@ internal static class TileHoverPreviewNativeChecks
         MediaTileView? tile = null;
         await Program.WaitUntilAsync(() => (tile = shell.MediaPageForTests?.GetVisualDescendants().OfType<MediaTileView>()
             .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.PictureSlot.IsArrangeValid
-                && candidate.PictureSlot.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap))) != null);
+                && candidate.PictureSlot.GetVisualDescendants().OfType<Image>().Any(image => TileBitmap(image) != null))) != null);
         return tile!.PictureSlot;
     }
+
+    private static Bitmap? TileBitmap(Image image) => image is SlotImage slot ? slot.Bitmap : image.Source as Bitmap;
 
     private static Canvas? Overlay(Control anchor) => OverlayLayer.GetOverlayLayer(anchor)?.Children.OfType<Canvas>()
         .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
@@ -185,7 +187,7 @@ internal static class TileHoverPreviewNativeChecks
         Canvas overlay = Overlay(picture) ?? throw new InvalidOperationException("The tile preview overlay is absent.");
         Image enlarged = overlay.GetVisualDescendants().OfType<Image>().Single();
         Require(!overlay.IsHitTestVisible && enlarged.Source is Bitmap bitmap
-            && picture.GetVisualDescendants().OfType<Image>().Any(image => ReferenceEquals(image.Source, bitmap))
+            && picture.GetVisualDescendants().OfType<Image>().Any(image => ReferenceEquals(TileBitmap(image), bitmap))
             && Math.Max(enlarged.Bounds.Width, enlarged.Bounds.Height) > Math.Max(picture.Bounds.Width, picture.Bounds.Height),
             "The native overlay did not enlarge the existing tile bitmap passively.");
         return enlarged;

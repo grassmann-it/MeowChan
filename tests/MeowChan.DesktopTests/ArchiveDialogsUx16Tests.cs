@@ -429,11 +429,13 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         populated.Show();
         try
         {
+            WaitUntil(populated, () => loadCalls == 1 && populated.RowsForTests.Children.Count == 1
+                && populated.GetVisualDescendants().OfType<Button>().Any(
+                    button => button.Name == "MediaConflictsMore" && button.IsEffectivelyVisible && button.IsEnabled),
+                "initial populated page");
             Button close = Find<Button>(populated, "MediaConflictsClose");
             Button more = Find<Button>(populated, "MediaConflictsMore");
             Button reclaim = Find<Button>(populated, "MediaConflictsReclaim");
-            WaitUntil(populated, () => loadCalls == 1 && populated.RowsForTests.Children.Count == 1 && more.IsVisible && more.IsEnabled,
-                "initial populated page");
 
             // Paging LoadAsync(append: true) throws an internal OperationCanceledException while dialog stays open.
             Click(more);

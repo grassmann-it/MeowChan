@@ -456,7 +456,12 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         {
             Content = new ThreadContentStatus(true, DateTimeOffset.UnixEpoch, null, null, 0)
         }};
-        var rows = new[] { captured, Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture:known") };
+        DesktopThreadEntry uncaptured = Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture:known");
+        uncaptured = uncaptured with { Snapshot = uncaptured.Snapshot with
+        {
+            Content = new ThreadContentStatus(true, null, null, null, 0)
+        }};
+        var rows = new[] { captured, uncaptured };
         fixture.ShowThreads(rows, 1, 2);
         fixture.Select(1);
         window.FocusDownloadSearch();

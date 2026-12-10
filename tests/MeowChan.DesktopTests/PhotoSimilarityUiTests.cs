@@ -535,7 +535,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.Equal(theme, window.ActualThemeVariant);
 
                 ScrollViewer bodyScroll = ByName<ScrollViewer>(window, DialogFrame.BodyName);
-                ScrollViewer rowsScroll = ByName<ScrollViewer>(window, "SimilarPhotosRowsScroll");
+                ListBox rows = ByName<ListBox>(window, "SimilarPhotosRows");
                 StackPanel emptyPanel = ByName<StackPanel>(window, "SimilarPhotosEmptyPanel");
                 TextBlock indexStatus = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
                 TextBlock summary = ByName<TextBlock>(window, "SimilarPhotosSummary");
@@ -545,7 +545,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 {
                     window.UpdateLayout();
                     Assert.True(emptyPanel.IsVisible);
-                    Assert.False(rowsScroll.IsVisible);
+                    Assert.False(rows.IsVisible);
                     Assert.False(summary.IsVisible);
                     Assert.Equal(string.Empty, summary.Text);
                     if (indexStatus.IsVisible)
@@ -606,7 +606,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 window.UpdateLayout();
 
                 Assert.False(emptyPanel.IsVisible);
-                Assert.True(rowsScroll.IsVisible);
+                Assert.True(rows.IsVisible);
                 Assert.True(summary.IsVisible);
                 Assert.Equal(SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, 1), summary.Text);
             }
@@ -1110,7 +1110,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         });
 
     private static Image ShellPhotoPreview(SimilarPhotosWindow window) =>
-        Assert.Single(Assert.Single(window.GetVisualDescendants().OfType<BooruPreviewPresentation>())
+        Assert.Single(Assert.Single(ByName<ListBox>(window, "SimilarPhotosRows").GetVisualDescendants().OfType<BooruPreviewPresentation>())
             .GetVisualDescendants().OfType<Image>());
 
     private static void WithShellBooruPhoto(
@@ -2240,7 +2240,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         Assert.Equal((false, MediaMenuReasons.Unavailable), PhotoSimilarityMenu.Evaluate(photo, several: false, wired: false));
         Assert.Equal((false, MediaMenuReasons.SeveralSelected), PhotoSimilarityMenu.Evaluate(photo, several: true, wired: true));
         Assert.Equal((false, MediaMenuReasons.NotSaved), PhotoSimilarityMenu.Evaluate(missing, several: false, wired: true));
-        Assert.Equal((true, (string?)null), PhotoSimilarityMenu.Evaluate(video, several: false, wired: true));
+        Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(video, several: false, wired: true));
         Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(previewOnly, several: false, wired: true));
 
         GalleryEntry galleryPhoto = GalleryEntryFor("photo.jpg", variant: "original", previewOnly: false);
@@ -2250,7 +2250,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
         Assert.Equal((true, (string?)null), PhotoSimilarityMenu.Evaluate(galleryPhoto, wired: true));
         Assert.Equal((false, MediaMenuReasons.Unavailable), PhotoSimilarityMenu.Evaluate(galleryPhoto, wired: false));
-        Assert.Equal((true, (string?)null), PhotoSimilarityMenu.Evaluate(galleryVideo, wired: true));
+        Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(galleryVideo, wired: true));
         Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(
             GalleryEntryFor("clip.webm", variant: "original", previewOnly: true), wired: true));
         Assert.Equal((false, Texts.T("phash.menu.reason.notPhoto")), PhotoSimilarityMenu.Evaluate(galleryPreviewFlag, wired: true));

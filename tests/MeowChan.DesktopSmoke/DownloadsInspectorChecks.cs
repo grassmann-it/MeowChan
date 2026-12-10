@@ -509,7 +509,8 @@ internal static class DownloadsInspectorChecks
                     target.Focus();
                     Press(target, Key.Enter);
                     await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
-                        && viewer.CurrentEntry?.EntryKey == entry.EntryKey);
+                        && viewer.CurrentEntry?.EntryKey == entry.EntryKey
+                        && viewer.GetGalleryVisualDescendants().OfType<Button>().Any(button => button.Name == "GalleryClose"));
                     CloseGallery((GalleryViewer)gallery.Content!);
                     await Program.WaitUntilAsync(() => !gallery.IsVisible
                         && tiles.SelectedIndex >= 0
@@ -568,7 +569,7 @@ internal static class DownloadsInspectorChecks
         row.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
 
     private static void CloseGallery(GalleryViewer gallery) =>
-        SmokeActionClick.Execute(gallery.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose"));
+        SmokeActionClick.Execute(gallery.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose"));
 
     private static Canvas? Overlay(Control anchor) => OverlayLayer.GetOverlayLayer(anchor)?.Children.OfType<Canvas>()
         .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");

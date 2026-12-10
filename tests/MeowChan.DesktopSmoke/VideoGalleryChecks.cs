@@ -196,8 +196,19 @@ internal static class VideoGalleryChecks
                     "Tapping the media tile did not select the video in place.");
                 if (window.InspectorMediaStage?.IsEffectivelyVisible == true)
                 {
-                    Click(window.GetVisualDescendants().OfType<Button>().Single(button =>
-                        button.Name == "ReaderMediaSidebarOpen" && button.IsEffectivelyVisible));
+                    var bar = window.GetVisualDescendants().OfType<InspectorStageBar>().Single();
+                    await Program.WaitUntilAsync(() => bar.Bounds.Width > 0 && bar.Actions.More != null);
+                    if (bar.OnRow(bar.Gallery)) Click(bar.Gallery);
+                    else
+                    {
+                        var more = bar.Actions.More!;
+                        more.IsChecked = true;
+                        await Program.WaitUntilAsync(() => more.ContextMenu is { IsOpen: true });
+                        var item = more.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "gallery.open"));
+                        Require(item.IsEnabled && item.Command?.CanExecute(item.CommandParameter) == true,
+                            "The Downloads stage gallery action was unavailable in the overflow menu.");
+                        item.Command!.Execute(item.CommandParameter);
+                    }
                 }
                 else
                 {

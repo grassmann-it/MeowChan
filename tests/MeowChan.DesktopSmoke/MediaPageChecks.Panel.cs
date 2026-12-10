@@ -203,7 +203,7 @@ internal static partial class MediaPageChecks
             await PanelUntilAsync(() => opened.Count == 1, () => "'Open in gallery' did not open the gallery");
             Require(opened[0].Window[opened[0].Start] == rows[0].Entry, "'Open in gallery' must start at the panel's medium: " + opened[0].Window[opened[0].Start].Name);
             Program.CaptureWindow(window, "smoke-media-panel.png");
-            VerifyPanelKeys(window, page, panel, rows[0]);
+            await VerifyPanelKeysAsync(window, page, panel, rows[0]);
             Texts.SetLanguage("de");
             string germanTitle = Texts.T("reader.postNumber", rows[0].Entry.PostId!);
             await PanelUntilAsync(() => page.PanelRow?.Entry == rows[0].Entry && title.IsEffectivelyVisible && title.Text == germanTitle,
@@ -214,7 +214,7 @@ internal static partial class MediaPageChecks
         finally { page.EndLifetime(); window.Close(); }
     }
 
-    private static void VerifyPanelKeys(Window window, MediaPage page, ReaderMediaSidebar panel, MediaLibraryTileRow row)
+    private static async Task VerifyPanelKeysAsync(Window window, MediaPage page, ReaderMediaSidebar panel, MediaLibraryTileRow row)
     {
         List<(string Command, MediaLibraryEntry Entry)> actions = new();
         page.ExecuteMediaMenuActionAsync = (id, entry, current) =>
@@ -225,27 +225,29 @@ internal static partial class MediaPageChecks
         };
         panel.RefreshFavorite();
 
-        void Press(Control target, string shortcut, string command)
+        async Task PressAsync(Control target, string shortcut, string command)
         {
             Require(target.Focus() && ReferenceEquals(window.FocusManager?.GetFocusedElement(), target),
                 "The panel control must take focus for " + shortcut);
             KeyGesture gesture = ShortcutGesture.Parse(shortcut).Resolve(EffectiveShortcutBindings.CurrentPlatform);
             KeyEventArgs key = new() { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
             target.RaiseEvent(key);
-            Require(key.Handled && actions.Count == 1 && actions[0] == (command, row.Entry),
+            Require(key.Handled, "The focused panel must handle " + shortcut + ".");
+            await PanelUntilAsync(() => actions.Count > 0, () => command + " did not reach the displayed medium.");
+            Require(actions.Count == 1 && actions[0] == (command, row.Entry),
                 "The focused panel must run " + command + " once on its displayed medium.");
             actions.Clear();
         }
 
         Control frame = panel.GetVisualDescendants().OfType<Control>().Single(control =>
             control.IsEffectivelyVisible && AutomationProperties.GetAutomationId(control) == "ReaderMediaSidebarFrame");
-        Press(frame, "I", "media.details");
-        Press(frame, "Primary+E", "media.export-original");
-        Press(frame, "Primary+O", "media.show-in-folder");
-        Press(frame, "Primary+Shift+C", "media.copy-path");
-        Press(frame, "Shift+0", "media.rating.clear");
+        await PressAsync(frame, "I", "media.details");
+        await PressAsync(frame, "Primary+E", "media.export-original");
+        await PressAsync(frame, "Primary+O", "media.show-in-folder");
+        await PressAsync(frame, "Primary+Shift+C", "media.copy-path");
+        await PressAsync(frame, "Shift+0", "media.rating.clear");
         for (int rating = 1; rating <= 5; rating++)
-            Press(frame, "Shift+" + rating, "media.rating.set-" + rating);
+            await PressAsync(frame, "Shift+" + rating, "media.rating.set-" + rating);
         Console.WriteLine("SMOKE media panel shortcuts: the focused frame routed all four menu commands and direct ratings 0 through 5.");
     }
 
