@@ -509,10 +509,14 @@ public static class Texts
         or "unplugged" or "vacuumindependence" or "vastqueue" or "vibetested" or "waywardthread" or "whatbooru"
         or "whatsupthread" or "wildthread" or "yourarchive" or "zerolimit");
 
-    // These keys changed format before the upgrade audit. An exact older format falls back per key so the rest
+    // These keys changed format between releases. An exact older format falls back per key so the rest
     // of the user pack still loads. Shipped packs and all other mismatches must pass the current contract.
     private static bool HasHistoricalPlaceholderContract(string key, HashSet<string> placeholders) => key switch
     {
+        "savedSearch.error" or "savedSearch.readonly" or "readerGroups.loadFailed" or "readerGroups.saveFailed" =>
+            placeholders.SetEquals(["{0}"]),
+        "readerGroups.futureVersion" or "readerGroups.recoveryAvailable" or "readerGroups.unavailable" =>
+            placeholders.SetEquals(["{0}", "{1}"]),
         "booru.ui.repair.releasesPin" or "booru.ui.repair.confirmed" or "booru.ui.repair.nothing" or "booru.ui.repair.openPlugin"
             or "booru.ui.original.NotOffered" or "booru.ui.original.Restricted" or "booru.ui.original.Withdrawn"
             or "booru.ui.load.NoOriginal" or "booru.ui.load.Restricted" or "booru.ui.watchers.intro"

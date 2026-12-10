@@ -3,8 +3,10 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using MeowChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -119,13 +121,15 @@ public sealed class DialogFooterBudgetTests : IDisposable
         double Attribute(XElement element, string name) => double.Parse((string?)element.Attribute(name) ?? throw new InvalidOperationException(name),
             CultureInfo.InvariantCulture);
         XElement Named(string name) => markup.Descendants().Single(element => (string?)element.Attribute(x + "Name") == name);
-        XElement strip = Named("DialogFrameErrorStrip").Descendants().First(element => element.Name.LocalName == "ScrollViewer");
+        Assert.Equal("SavedSearchError", (string?)Named("DialogFrameErrorStrip").Elements().Single().Attribute(x + "Name"));
         // R15 modal pass: list management moved out of the footer, so the dialog fits the L step's own minimum.
         Avalonia.Size step = WorkspaceMetrics.DialogMinimumSize(DialogSize.L);
-        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs")));
+        string source = File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs"));
+        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", source);
+        Assert.Contains("DialogFrame.ErrorStrip(_error, out _errorDetails, maxHeight: ErrorSummaryMaxHeight)", source);
         Assert.Null(root.Attribute("MinWidth"));
         Assert.Null(root.Attribute("MinHeight"));
-        return (step.Width, step.Height, Attribute(strip, "MaxHeight"), Attribute(Named("SavedSearchStatusHost"), "MaxHeight"));
+        return (step.Width, step.Height, SavedArchiveSearchesDialog.ErrorSummaryMaxHeight, Attribute(Named("SavedSearchStatusHost"), "MaxHeight"));
     }
 
     [Fact]
@@ -155,8 +159,11 @@ public sealed class DialogFooterBudgetTests : IDisposable
             // List state: the status line sits in the footer above the actions (capped, then it scrolls).
             double list = WorkspaceMetrics.TitleBarHeight + header + footer + StatusGap + statusCap + UsableBody;
             // Error state: the local strip (capped, then it scrolls) replaces the status line.
-            double error = WorkspaceMetrics.TitleBarHeight + header + stripCap + StripChrome + footer + UsableBody;
-            double needed = Math.Max(list, error);
+            double errorFrame = WorkspaceMetrics.TitleBarHeight + header + Math.Max(stripCap, ButtonHeight) + StripChrome + footer;
+            double error = errorFrame + UsableBody;
+            // Opening details borrows body space. One full control row still fits alongside the fixed footer.
+            double expanded = errorFrame + WorkspaceMetrics.Space4 + DialogFrame.ErrorDetails.DiagnosticMaxHeight + ButtonHeight;
+            double needed = Math.Max(list, Math.Max(error, expanded));
             if (needed > worst) { worst = needed; worstLanguage = code; }
         }
         Assert.True(worst <= minHeight, "Saved searches need " + Math.Ceiling(worst) + " dip in '" + worstLanguage + "' at width " + minWidth

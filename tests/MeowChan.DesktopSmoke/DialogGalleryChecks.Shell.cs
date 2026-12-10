@@ -346,8 +346,23 @@ internal static partial class DialogGalleryChecks
                 await Program.WaitUntilAsync(() => dialog.IsVisible && dialog.OwnedWindows.Count == 0, () => "prompt did not close");
                 await dialog.ExecuteCommandAsync("reader-groups.save");
                 await Program.WaitUntilAsync(() => !dialog.CanExecute("reader-groups.save"), () => "group was not saved");
-                await DialogFrameChecks.Settle();
-                await RecordWindowAsync(dialog, "reader-groups-dialog", "one saved group with two ordered members");
+                await Program.WaitUntilAsync(() => host.AcceptedCommandCount == 0 && dialog.CanExecute("reader-groups.read"));
+                // Reserve the same admission key as the read command's member lookup, without racing a background query.
+                const string method = nameof(DesktopSessionHost.ResolveReaderGroupMembersAsync);
+                var accepted = (HashSet<(string Action, string Target)>)typeof(DesktopSessionHost)
+                    .GetField("_acceptedCommands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+                object admission = typeof(DesktopSessionHost).GetField("_admission", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+                lock (admission) Require(accepted.Add((method, "profile")), "member lookup fixture was already busy");
+                try { await dialog.ExecuteCommandAsync("reader-groups.read"); }
+                finally { lock (admission) accepted.Remove((method, "profile")); }
+
+                string summary = Texts.T("readerGroups.readFailed") + " " + Texts.T("queue.error.busy");
+                TextBlock error = dialog.FindControl<TextBlock>("GroupError")!;
+                Require(dialog.IsVisible && error.Text == summary && !error.Text.Contains(method, StringComparison.Ordinal),
+                    "reader groups: the busy refusal did not show a localized summary.");
+                await RecordWindowAsync(dialog, "reader-groups-dialog", "busy refusal while opening a saved group");
+                string raw = "DesktopSessionBusyException: " + new DesktopSessionBusyException(method).Message;
+                await DialogFrameChecks.VerifyErrorDetailsAsync(dialog, "reader groups busy", raw);
             }
             finally
             {

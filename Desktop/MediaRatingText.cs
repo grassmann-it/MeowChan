@@ -1,4 +1,5 @@
 using System;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -31,5 +32,5 @@ internal static class MediaRatingText
     // Payload is never a lookup key or format template; key-like strings and braces stay raw.
     internal static string FormatError(string label, string? details) =>
         label + "\n" + Catalog("media.rating.error.details") + details;
-    internal static string LocalizedError(string key, Exception error) => FormatError(Catalog(key), error.Message);
+    internal static string LocalizedError(string key, Exception error) => DialogErrorText.FromException(key, error).Render();
 }

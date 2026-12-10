@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -469,8 +471,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.Equal(string.Empty, identity.Text);
                     Assert.False(empty.IsVisible);
                     Assert.False(summary.IsVisible);
-                    Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), error.Text ?? string.Empty, StringComparison.Ordinal);
-                    Assert.Contains("Injected Booru boundary read failure", error.Text ?? string.Empty, StringComparison.Ordinal);
+                    VerifyDiagnostic(errorStrip, error);
                     Assert.True(remove.IsVisible);
                     Assert.False(remove.IsEnabled);
                     Assert.False(remove.Command.CanExecute(remove.CommandParameter));
@@ -495,7 +496,8 @@ public sealed class CollectionsAndRatingsDialogUxTests
 
                     // A successful reload unlocks the list and actions again, then open confirmation for the Booru entry.
                     failBoundary = false;
-                    dialog.RefreshContentBoundary();
+                    Button retry = Assert.Single(errorStrip.GetVisualDescendants().OfType<Button>(), control => control.Name == "MediaRatingsReload");
+                    ContextGestures.KeyStroke(retry, Key.Space, PhysicalKey.Space);
                     ContextGestures.Settle(dialog);
 
                     Assert.Equal(string.Empty, error.Text);
@@ -503,6 +505,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.True(list.IsEnabled);
                     Assert.True(search.IsEnabled);
                     Assert.Equal(2, list.ItemCount);
+                    Assert.Same(search, dialog.FocusManager?.GetFocusedElement());
 
                     explicitRow = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("booru-danbooru-42", StringComparison.Ordinal));
                     list.SelectedItem = explicitRow;
@@ -538,8 +541,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                     Assert.Equal(string.Empty, identity.Text);
                     Assert.False(empty.IsVisible);
                     Assert.False(summary.IsVisible);
-                    Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), error.Text ?? string.Empty, StringComparison.Ordinal);
-                    Assert.Contains("Injected Booru boundary read failure", error.Text ?? string.Empty, StringComparison.Ordinal);
+                    VerifyDiagnostic(errorStrip, error);
 
                     // Raising Click on the dismissed confirmation button must not remove any saved rating.
                     confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -574,6 +576,33 @@ public sealed class CollectionsAndRatingsDialogUxTests
                         Assert.True(message.IsEffectivelyVisible);
                         Assert.True(message.Bounds.Width > 0 && message.Bounds.Height > 0);
                         return (strip, message);
+                    }
+
+                    void VerifyDiagnostic(Border strip, TextBlock message)
+                    {
+                        const string raw = "IOException: Injected Booru boundary read failure";
+                        Assert.Equal(Texts.T("media.rating.error.load") + " " + Texts.T("dialog.error.fileAccess"), message.Text);
+                        ToggleButton disclosure = Assert.Single(strip.GetVisualDescendants().OfType<ToggleButton>(),
+                            toggle => toggle.Name == "DialogErrorDetails");
+                        Assert.False(disclosure.IsChecked ?? false);
+                        ContextGestures.KeyStroke(disclosure, Key.Space, PhysicalKey.Space);
+                        Assert.True(disclosure.IsChecked ?? false);
+                        TextBlock diagnostic = Assert.Single(strip.GetVisualDescendants().OfType<TextBlock>(),
+                            control => control.Name == "DialogErrorDiagnostic");
+                        Assert.True(diagnostic.IsEffectivelyVisible);
+                        Assert.Equal(raw, diagnostic.Text);
+                        string previous = Texts.Language;
+                        Texts.SetLanguage(previous == "de" ? "en" : "de");
+                        ContextGestures.Settle(dialog);
+                        Assert.True(disclosure.IsChecked ?? false);
+                        Assert.Same(disclosure, dialog.FocusManager?.GetFocusedElement());
+                        Assert.Equal(Texts.T("action.details"), AutomationProperties.GetName(disclosure));
+                        Assert.Equal(Texts.T("media.rating.error.load") + " " + Texts.T("dialog.error.fileAccess"), message.Text);
+                        Assert.Equal(raw, diagnostic.Text);
+                        Texts.SetLanguage(previous);
+                        ContextGestures.KeyStroke(disclosure, Key.Space, PhysicalKey.Space);
+                        Assert.False(disclosure.IsChecked ?? false);
+                        Assert.Null(diagnostic.Text);
                     }
                 }
                 finally { if (dialog.IsVisible) dialog.Close(); }

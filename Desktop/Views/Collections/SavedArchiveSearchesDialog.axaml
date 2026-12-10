@@ -7,11 +7,7 @@
             <TextBlock x:Name="SavedSearchHint" Classes="dialog-subtitle" TextWrapping="Wrap" />
         </Border>
         <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogError}" IsVisible="False">
-            <Border Classes="workspace-error">
-                <ScrollViewer MaxHeight="64" HorizontalScrollBarVisibility="Disabled">
-                    <TextBlock x:Name="SavedSearchError" Classes="workspace-error" TextWrapping="Wrap" />
-                </ScrollViewer>
-            </Border>
+            <TextBlock x:Name="SavedSearchError" />
         </Border>
         <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
             <Border Classes="workspace-dialog-body">

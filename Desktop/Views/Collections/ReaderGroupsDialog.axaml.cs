@@ -53,6 +53,8 @@ public partial class ReaderGroupsDialog : Window
     private readonly Button _reload = new() { Classes = { "subtle", "ghost" } }, _recover = new(), _close = new();
     private readonly HelpButton _help = new();
     private readonly Button _emptyCreate;
+    private readonly TextBlock _error;
+    private readonly DialogFrame.ErrorDetails _errorDetails;
     // Provenance is explicit. Raw diagnostics/return notices must never be reverse-mapped.
     internal sealed class PresentationText
     {
@@ -60,16 +62,21 @@ public partial class ReaderGroupsDialog : Window
         private readonly string? _raw;
         private readonly object?[] _arguments;
         private readonly long? _count;
+        private readonly DialogErrorText? _error;
         internal bool IsError { get; }
+        internal string? Details => _error?.Details;
         private PresentationText(string? key, string? raw, object?[] arguments, long? count = null, bool isError = false)
         { _key = key; _raw = raw; _arguments = (object?[])arguments.Clone(); _count = count; IsError = isError; }
+        private PresentationText(DialogErrorText error)
+            : this(null, null, Array.Empty<object?>(), isError: true) => _error = error;
         internal static PresentationText Localized(string key, params object?[] arguments) => new(key, null, arguments);
         internal static PresentationText Error(string key, params object?[] arguments) => new(key, null, arguments, isError: true);
+        internal static PresentationText Failure(DialogErrorText error) => new(error);
         /// <summary>A text whose plural form follows <paramref name="count"/>; {0} is the count unless arguments are given.</summary>
         internal static PresentationText Counted(string key, long count, params object?[] arguments) => new(key, null, arguments, count);
         internal static PresentationText Raw(string raw) => new(null, raw, Array.Empty<object?>());
-        internal static PresentationText RawError(string raw) => new(null, raw, Array.Empty<object?>(), isError: true);
-        internal string Render() => _key == null ? _raw! : _count is { } count ? Texts.Count(_key, count, _arguments) : Texts.T(_key, _arguments);
+        internal string Render() => _error?.Render()
+            ?? (_key == null ? _raw! : _count is { } count ? Texts.Count(_key, count, _arguments) : Texts.T(_key, _arguments));
     }
     // Only explicit host provenance is localized; legacy/raw text is never inferred from its contents.
     internal static PresentationText? OriginNoticePresentation(ReaderGroupsDialogOrigin? origin) =>
@@ -86,6 +93,10 @@ public partial class ReaderGroupsDialog : Window
     {
         _host = host; _origin = origin;
         AvaloniaXamlLoader.Load(this);
+        _error = C<TextBlock>("GroupError");
+        Border errorHost = C<Border>("DialogFrameErrorStrip");
+        errorHost.Child = null;
+        DialogFrame.AttachErrorStrip(errorHost, DialogFrame.ErrorStrip(_error, out _errorDetails, maxHeight: 96));
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         DialogWindow.Wrap(this, modal: true);
@@ -457,7 +468,7 @@ public partial class ReaderGroupsDialog : Window
             OpenActions.Start(SearchAsync, "reader-groups.search");
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
-        catch (Exception exception) { ShowMessage(PresentationText.Error("readerGroups.loadFailed", exception.Message)); }
+        catch (Exception exception) { ShowError("readerGroups.loadFailed", exception); }
         finally
         {
             _busy = false; RefreshActions();
@@ -484,12 +495,12 @@ public partial class ReaderGroupsDialog : Window
             }
         }
     }
-    private static PresentationText LoadError(ReaderGroupsLoadResult loaded) => PresentationText.Error(loaded.State switch
+    internal static PresentationText LoadError(ReaderGroupsLoadResult loaded) => PresentationText.Failure(new(loaded.State switch
     {
         ReaderGroupsLoadState.FutureVersion => "readerGroups.futureVersion",
         ReaderGroupsLoadState.RecoveryAvailable => "readerGroups.recoveryAvailable",
         _ => "readerGroups.unavailable"
-    }, loaded.FilePath, loaded.Error);
+    }, loaded.Error is { Length: > 0 } error ? loaded.FilePath + "\n" + error : loaded.FilePath));
 
     private async Task SaveAsync()
     {
@@ -501,15 +512,14 @@ public partial class ReaderGroupsDialog : Window
             if (_closed) return;
             _draft.Accept(saved); Render(); ShowMessage(PresentationText.Localized("readerGroups.saved"));
         }
-        catch (ReaderGroupsConflictException)
+        catch (ReaderGroupsConflictException exception)
         {
             _conflict = true;
             try { _loaded = await _host.LoadReaderGroupsAsync(_lifetime.Token); } catch (Exception) { /* Retain draft even if reload fails. */ }
-            ShowMessage(PresentationText.Error("readerGroups.conflict"));
+            ShowMessage(PresentationText.Failure(new("readerGroups.conflict", DialogErrorText.Diagnostic(exception))));
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
-        catch (ProfileBackupBlockedException blocked) { failed = true; ShowMessage(PresentationText.Error("readerGroups.saveFailed", StoreBackupBlockedText.For(blocked))); C<TextBox>("GroupName").Focus(); }
-        catch (Exception exception) { failed = true; ShowMessage(PresentationText.Error("readerGroups.saveFailed", exception.Message)); C<TextBox>("GroupName").Focus(); }
+        catch (Exception exception) { failed = true; ShowError("readerGroups.saveFailed", exception); }
         finally { _busy = false; RefreshActions(); if (failed && !_closed) C<TextBox>("GroupName").Focus(); }
     }
     private async Task RecoverAsync()
@@ -518,7 +528,7 @@ public partial class ReaderGroupsDialog : Window
             PresentationText.Localized("readerGroups.recoverPrompt"), PresentationText.Localized("readerGroups.restore"))) return;
         _busy = true; RefreshActions();
         try { await _host.RestoreReaderGroupsBackupAsync(token, _lifetime.Token); }
-        catch (Exception exception) { ShowError(exception.Message); return; }
+        catch (Exception exception) { ShowError("readerGroups.recoverFailed", exception); return; }
         finally { _busy = false; RefreshActions(); }
         await LoadAsync();
     }
@@ -544,7 +554,7 @@ public partial class ReaderGroupsDialog : Window
             _allowClose = true; Close(new ReaderGroupReadRequest(group.Id, Array.AsReadOnly(available), origin));
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
-        catch (Exception exception) { ShowError(exception.Message); }
+        catch (Exception exception) { ShowError("readerGroups.readFailed", exception); }
         finally { _busy = false; RefreshActions(); }
     }
 
@@ -681,7 +691,7 @@ public partial class ReaderGroupsDialog : Window
             }
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
-        catch (Exception exception) { if (!_closed && request == _membersRequest) ShowError(exception.Message); }
+        catch (Exception exception) { if (!_closed && request == _membersRequest) ShowError("readerGroups.membersFailed", exception); }
     }
     private async Task SearchAsync()
     {
@@ -712,7 +722,10 @@ public partial class ReaderGroupsDialog : Window
         catch (Exception exception)
         {
             if (!_closed && request == _searchRequest)
-            { _searchStatus = PresentationText.Raw(exception.Message); RenderPresentation(); }
+            {
+                _searchStatus = PresentationText.Failure(DialogErrorText.FromException("readerGroups.searchFailed", exception));
+                RenderPresentation();
+            }
         }
         finally { if (ReferenceEquals(_searchCancellation, search)) _searchCancellation = null; }
     }
@@ -730,20 +743,21 @@ public partial class ReaderGroupsDialog : Window
     private static string Identity(ResourceId id) => $"{id.Source}/{id.Board}/{id.Thread}";
     private static MemberRow Member(ReaderGroupCandidate item)
     { var row = new MemberRow(item); row.Refresh(); return row; }
-    private void ShowError(string text) => ShowMessage(PresentationText.RawError(text));
+    private void ShowError(string key, Exception error) => ShowMessage(PresentationText.Failure(DialogErrorText.FromException(key, error)));
     private void ShowMessage(PresentationText? text)
     { if (!_closed) { _message = text; RenderPresentation(); } }
     private void RenderPresentation()
     {
         if (_closed) return;
         string? message = _message?.Render();
-        bool error = _message?.IsError == true && !string.IsNullOrEmpty(message);
-        C<TextBlock>("GroupError").Text = error ? message : "";
-        C<Border>("DialogFrameErrorStrip").IsVisible = error;
+        bool error = _message?.IsError == true;
+        PresentationText? shownError = error ? _message : _searchStatus?.IsError == true ? _searchStatus : null;
+        _error.Text = shownError?.Render() ?? "";
+        _errorDetails.Update(shownError?.Details);
         TextBlock status = C<TextBlock>("GroupMessage");
         status.Text = error ? null : message ?? (_draft?.IsDirty == true ? Texts.T("readerGroups.unsaved") : null);
         status.IsVisible = !string.IsNullOrEmpty(status.Text);
-        C<TextBlock>("GroupSearchStatus").Text = _searchStatus?.Render();
+        C<TextBlock>("GroupSearchStatus").Text = _searchStatus?.IsError == true ? null : _searchStatus?.Render();
     }
 }
 

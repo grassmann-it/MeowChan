@@ -229,7 +229,7 @@ public sealed class ModalsGroupCTagsCollectionsTests
         {
             // MediaRatingsManagerDialog: fillBody via DialogFrame.Build, no post-build ScrollViewer hack.
             string ratingsSource = File.ReadAllText(Source("Desktop/MediaRatingsManagerDialog.cs"));
-            Assert.Contains("DialogFrame.Build(header, DialogFrame.Body(body), buttons, DialogFrame.ErrorStrip(_error), fillBody: true)", ratingsSource);
+            Assert.Contains("DialogFrame.Build(header, DialogFrame.Body(body), buttons, DialogFrame.ErrorStrip(_error, out _errorDetails, _retry), fillBody: true)", ratingsSource);
             Assert.DoesNotContain("frame.Children.OfType<ScrollViewer>()", ratingsSource);
 
             // MediaPersonEditor: SearchBox, DialogSize.L, workspace-field-label + LabeledBy, form in dialog-section-card.

@@ -42,16 +42,18 @@ public sealed class LegacyRatingLocalizationTests : IDisposable
     [InlineData("es", "No se pudo guardar la valoración.", "No se pudo eliminar la valoración.", "No se pudieron cargar las valoraciones.", "Detalles: ")]
     [InlineData("fr", "Impossible d’enregistrer l’évaluation.", "Impossible de supprimer l’évaluation.", "Impossible de charger les évaluations.", "Détails : ")]
     [InlineData("ru", "Не удалось сохранить оценку.", "Не удалось удалить оценку.", "Не удалось загрузить оценки.", "Подробности: ")]
-    public void ExistingErrorAliasesLocalizeOnlyTheirWrapper(string language, string save,
+    public void ExistingErrorAliasesShowSafeLocalizedSummaries(string language, string save,
         string remove, string load, string details)
     {
         Texts.SetLanguage(language);
         Assert.Equal(language, Texts.Language);
         const string raw = "media.rating.label {0} {1:N2} <raw> ü 日本\nprovider original";
         Exception error = new InvalidOperationException(raw);
-        Assert.Equal(save + "\n" + details + raw, MediaRatingText.SaveError(error));
-        Assert.Equal(remove + "\n" + details + raw, MediaRatingText.RemoveError(error));
-        Assert.Equal(load + "\n" + details + raw, MediaRatingText.LoadError(error));
+        string retry = Texts.T("dialog.error.retry");
+        Assert.Equal(save + " " + retry, MediaRatingText.SaveError(error));
+        Assert.Equal(remove + " " + retry, MediaRatingText.RemoveError(error));
+        Assert.Equal(load + " " + retry, MediaRatingText.LoadError(error));
+        Assert.Equal(save + "\n" + details + raw, MediaRatingText.FormatError(save, raw));
     }
 
     [Fact]

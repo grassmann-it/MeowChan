@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 
@@ -191,14 +192,12 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData("readerGroups.loadFailed")]
-    [InlineData("readerGroups.saveFailed")]
-    [InlineData("readerGroups.noReadable")]
-    public void HostWrappersDoNotFormatOrTranslateRawDiagnostics(string key)
+    [Fact]
+    public void NoReadablePostsListsExactMemberIdentities()
     {
         const string raw = "readerGroups.saved {0}\r\n/raw/файл.json";
-        var message = ReaderGroupsDialog.PresentationText.Localized(key, raw);
+        const string key = "readerGroups.noReadable";
+        var message = ReaderGroupsDialog.PresentationText.Error(key, raw);
         foreach (string language in Languages)
         {
             Texts.SetLanguage(language);
@@ -208,18 +207,38 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
     }
 
     [Theory]
-    [InlineData("readerGroups.futureVersion")]
-    [InlineData("readerGroups.recoveryAvailable")]
-    [InlineData("readerGroups.unavailable")]
-    public void LoadFailureRetainsRawPathAndDiagnostic(string key)
+    [InlineData("FutureVersion", "readerGroups.futureVersion")]
+    [InlineData("RecoveryAvailable", "readerGroups.recoveryAvailable")]
+    [InlineData("Invalid", "readerGroups.unavailable")]
+    public void LoadFailureRetainsRawPathAndDiagnosticOnlyInDetails(string state, string key)
     {
         const string path = "/fixture/readerGroups.hint {1}.json", error = "readerGroups.saved {0}";
-        var message = ReaderGroupsDialog.PresentationText.Localized(key, path, error);
+        var message = ReaderGroupsDialog.LoadError(new(null, Enum.Parse<ReaderGroupsLoadState>(state), path, error));
         foreach (string language in Languages)
         {
             Texts.SetLanguage(language);
-            Assert.Equal(Texts.T(key, path, error), message.Render());
-            Assert.EndsWith("\n" + path + "\n" + error, message.Render());
+            Assert.Equal(Texts.T(key), message.Render());
+            Assert.DoesNotContain(path, message.Render());
+            Assert.DoesNotContain(error, message.Render());
+            Assert.Equal(path + "\n" + error, message.Details);
+        }
+    }
+
+    [Theory]
+    [InlineData("readerGroups.loadFailed")]
+    [InlineData("readerGroups.saveFailed")]
+    [InlineData("readerGroups.membersFailed")]
+    public void BusyCommandRelocalizesWithoutExposingTheMethod(string key)
+    {
+        const string method = "ResolveReaderGroupMembersAsync";
+        var error = new DesktopSessionBusyException(method);
+        var message = ReaderGroupsDialog.PresentationText.Failure(DialogErrorText.FromException(key, error));
+        foreach (string language in Languages)
+        {
+            Texts.SetLanguage(language);
+            Assert.Equal(Texts.T(key) + " " + Texts.T("queue.error.busy"), message.Render());
+            Assert.DoesNotContain(method, message.Render());
+            Assert.Equal(nameof(DesktopSessionBusyException) + ": " + error.Message, message.Details);
         }
     }
 
