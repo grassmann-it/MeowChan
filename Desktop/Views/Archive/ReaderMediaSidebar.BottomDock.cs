@@ -138,8 +138,8 @@ internal sealed partial class ReaderMediaSidebar
         {
             Name = name, Classes = { "link" }, Padding = default, MinHeight = 0, MinWidth = 0,
             HorizontalAlignment = HorizontalAlignment.Left,
-            Content = new TextBlock { Text = text, Classes = { "workspace-body-text" },
-                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2 }
+            Content = new TrimTipTextBlock { Text = text, Classes = { "workspace-body-text" },
+                TextWrapping = TextWrapping.Wrap, MaxLines = 2 }
         };
         link.Click += (_, _) => RunBottomAction(action, name);
         return link;

@@ -154,6 +154,7 @@
   "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "privateTagKind.meta": {"text": "Meta", "reason": "Same-spelling term for the meta tag category."},
   "media.fact.sha256": {"text": "SHA-256", "reason": "Standard cryptographic hash algorithm name."},
+  "media.fact.post": {"text": "Post", "reason": "Polish imageboard label for a forum post."},
   "media.fact.locationValue": {"text": "{0} /{1}/ · {2}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.fact.locationPostValue": {"text": "{0} /{1}/ · {2} · #{3}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.post.association": {"text": "#{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
