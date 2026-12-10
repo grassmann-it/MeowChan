@@ -180,7 +180,8 @@ public sealed partial class MediaPage
     private string? PanelHint() => _plan is { } plan
         ? AdaptiveMediaDockGrip.CollapseHint(_panelCollapsed, _panelCollapsedByHeight,
             "media.layout.panel.collapsed", "media.layout.panel.collapsedHeight",
-            MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar))
+            MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar),
+            MediaPanelContentMinimumHeight())
         : null;
 
     // The page host: tag list, handle and content column. The content column owns header and grid rows;
@@ -316,7 +317,8 @@ public sealed partial class MediaPage
         using var phase = PerformanceDiagnostics.Measure("media.page.layoutBody");
         LayoutTokens density = DesignTokenRuntime.Current(ActualThemeVariant).Layout;
         double bodyWidth = row.Bounds.Width;
-        double availableVertical = MediaPanelAvailableVertical(plan.Toolbar);
+        double availableVertical = MediaPanelAvailableVertical();
+        double contentMinimumHeight = MediaPanelContentMinimumHeight();
         double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, plan.Toolbar);
         double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar);
         AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
@@ -326,10 +328,13 @@ public sealed partial class MediaPage
             nominalSideWidth: nominalSideWidth,
             hardMinimumSideWidth: hardMinSideWidth,
             availableHeight: availableVertical,
-            savedBottomHeight: _panelDockHeight);
+            savedBottomHeight: _panelDockHeight,
+            contentMinimumHeight: contentMinimumHeight);
 
         _panelHasItems = _tiles.Count > 0;
-        bool panelShown = dockPlan.IsShown && _panelHasItems;
+        // In narrow focus mode, collapse an empty bottom-docked media bar so the grid keeps the full height until a tile is selected.
+        bool collapseEmptyFocusBottom = _focusMode && dockPlan.IsBottom && _grid.Selection.Count == 0;
+        bool panelShown = dockPlan.IsShown && _panelHasItems && !collapseEmptyFocusBottom;
         bool panelOnSide = dockPlan.IsSide && panelShown;
         bool panelAtBottom = dockPlan.IsBottom && panelShown;
         (int Index, double Offset)? gridAnchor = panelShown && _panelShown && panelAtBottom != _panelAtBottom
@@ -371,7 +376,7 @@ public sealed partial class MediaPage
         {
             while (contentRows.Count < 4) contentRows.Add(new RowDefinition(new GridLength(0)));
             _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
-            contentRows[1].MinHeight = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
+            contentRows[1].MinHeight = Math.Min(contentMinimumHeight,
                 Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
             contentRows[2].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
             contentRows[3].Height = new GridLength(dockPlan.BottomHeight);

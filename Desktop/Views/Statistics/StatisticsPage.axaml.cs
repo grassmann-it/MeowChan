@@ -285,9 +285,24 @@ public partial class StatisticsPage : UserControl, IDisposable
         RequestsValue.Text = IoStatsDisplay.RequestRate(current.Requests);
     }
 
+    internal const double ThreeColumnRatesWidth = 660;
+    internal const double TwoColumnRatesWidth = 440;
+    internal const double CompactRatesWidth = 950;
+
+    internal static int ResolveRateColumns(double width) => width switch
+    {
+        >= ThreeColumnRatesWidth => 3,
+        >= TwoColumnRatesWidth => 2,
+        _ => 1
+    };
+
     // Breakpoints use the width inside the section, so changes in live values never reflow the cards.
-    private void OnCurrentRatesSizeChanged(object? sender, SizeChangedEventArgs e) =>
-        CurrentRates.Columns = e.NewSize.Width switch { >= 1280 => 3, >= 950 => 2, _ => 1 };
+    private void OnCurrentRatesSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        double width = e.NewSize.Width;
+        CurrentRates.Columns = ResolveRateColumns(width);
+        CurrentRates.Classes.Set("stats-card-compact", width < CompactRatesWidth);
+    }
 
     // The vertical axis of a graph: the scale at the top and half of it, only while the graph shows traffic (an idle graph has no scale to read).
     private static void ApplyAxis(MeowChan.Desktop.Controls.IoGraph graph, TextBlock top, TextBlock half)

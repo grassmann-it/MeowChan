@@ -17,8 +17,10 @@ public sealed class StatisticsCurrentRatesLayoutTests
 {
     [Theory]
     [InlineData(440, 1, false)]
-    [InlineData(950, 1, true)]
-    [InlineData(1280, 2, false)]
+    [InlineData(640, 2, true)]
+    [InlineData(760, 3, false)]
+    [InlineData(950, 3, true)]
+    [InlineData(1280, 3, false)]
     [InlineData(1920, 3, true)]
     public void CardsKeepEqualWidthsAndAlignedPairsAtEachWindowWidth(double width, int columns, bool light) => BooruComponentDispatcher.Run(() =>
     {
@@ -80,7 +82,8 @@ public sealed class StatisticsCurrentRatesLayoutTests
             if (columns > 1)
             {
                 TextBlock[] rateValues = values[..4];
-                foreach (TextBlock value in rateValues) value.FontSize = 28;
+                if (width >= 1280)
+                    foreach (TextBlock value in rateValues) value.FontSize = 28;
                 page.Apply(new IoStatsSnapshot { RetentionDays = 30, Series = sampled, HasFreshSample = true });
                 window.UpdateLayout();
                 Rect[] slots = rateValues.Select(BoundsInRow).ToArray();
@@ -113,11 +116,11 @@ public sealed class StatisticsCurrentRatesLayoutTests
                     Assert.NotNull(card.Background);
                     Assert.NotNull(card.BorderBrush);
                     Assert.True(card.Bounds.Contains(BoundsInRow(titles[i])));
-                    if (i >= columns) Assert.True(card.Bounds.Top >= cards[i - columns].Bounds.Bottom);
+                    if (i >= columns) Assert.True(card.Bounds.Top - cards[i - columns].Bounds.Bottom >= 7.5);
                     if (i % columns != 0)
                     {
                         Assert.Equal(cards[i - 1].Bounds.Top, card.Bounds.Top);
-                        Assert.True(cards[i - 1].Bounds.Right < card.Bounds.Left);
+                        Assert.True(card.Bounds.Left - cards[i - 1].Bounds.Right >= 7.5);
                     }
                 }
                 for (int i = 0; i < values.Length; i++)
@@ -239,5 +242,71 @@ public sealed class StatisticsCurrentRatesLayoutTests
             Assert.Null(KeyContextHost.ContextOf(retiredKey));
         }
         finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void NarrowStatusViewportKeepsThreeRateCardsInOneRowWithEightDipGapAndUnclippedHistoryEmptyState(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        AvaloniaLocator.CurrentMutable.Bind<FontManagerOptions>().ToConstant(ReaderFonts.ManagerOptions());
+        string previousLanguage = Texts.Language;
+        using StatisticsPage page = new();
+        page.SetHosted(true);
+        // 760×368 matches the Statistics segment viewport inside a 760×500 MainWindow.
+        Window window = new() { Width = 760, Height = 368, Content = page, RequestedThemeVariant = ThemeVariant.Dark };
+        try
+        {
+            ReaderFonts.Apply(Application.Current!, language);
+            Texts.SetLanguage(language);
+            IoSeries idle = new(2, 2, [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]);
+            page.Apply(new IoStatsSnapshot { RetentionDays = 30, Series = idle, HasFreshSample = true });
+            window.Show();
+
+            void ResizeTo(double width, double height)
+            {
+                window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                }
+            }
+
+            ResizeTo(760, 368);
+            UniformGrid row = page.FindControl<UniformGrid>("CurrentRates")!;
+            Border[] cards = [page.FindControl<Border>("NetworkRates")!, page.FindControl<Border>("DiskRates")!, page.FindControl<Border>("RequestRate")!];
+            ScrollViewer scroll = page.FindControl<ScrollViewer>("StatisticsScroll")!;
+            TextBlock historyEmpty = page.FindControl<TextBlock>("HistoryEmpty")!;
+
+            // At 760×500 all three rate cards sit in one compact row with an 8 DIP gap, leaving the empty graph state unclipped.
+            Assert.Equal(3, row.Columns);
+            Assert.Contains("stats-card-compact", row.Classes);
+            Assert.Equal(cards[0].Bounds.Top, cards[1].Bounds.Top);
+            Assert.Equal(cards[1].Bounds.Top, cards[2].Bounds.Top);
+            Assert.InRange(cards[1].Bounds.Left - cards[0].Bounds.Right, 7.5, 8.5);
+            Assert.InRange(cards[2].Bounds.Left - cards[1].Bounds.Right, 7.5, 8.5);
+            Assert.True(historyEmpty.IsVisible);
+            Point emptyOrigin = historyEmpty.TranslatePoint(default, scroll)!.Value;
+            Assert.True(emptyOrigin.Y >= 0 && emptyOrigin.Y + historyEmpty.Bounds.Height <= scroll.Bounds.Height + 1,
+                $"HistoryEmpty clipped at 760×368 ({language}): origin={emptyOrigin}, size={historyEmpty.Bounds.Size}, viewport={scroll.Bounds.Size}");
+
+            // Narrower viewports wrap cleanly with 8 DIP spacing between both columns and rows.
+            ResizeTo(640, 368);
+            Assert.Equal(2, row.Columns);
+            Assert.InRange(cards[1].Bounds.Left - cards[0].Bounds.Right, 7.5, 8.5);
+            Assert.InRange(cards[2].Bounds.Top - cards[0].Bounds.Bottom, 7.5, 8.5);
+
+            ResizeTo(440, 368);
+            Assert.Equal(1, row.Columns);
+            Assert.InRange(cards[1].Bounds.Top - cards[0].Bounds.Bottom, 7.5, 8.5);
+            Assert.InRange(cards[2].Bounds.Top - cards[1].Bounds.Bottom, 7.5, 8.5);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
     });
 }

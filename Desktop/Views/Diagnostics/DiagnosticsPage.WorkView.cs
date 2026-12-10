@@ -21,14 +21,75 @@ public partial class DiagnosticsPage
     // Until a window applies a view the page shows everything (Advanced), so a page used on its own is complete.
     private WorkView _workView = WorkView.Advanced;
     private bool _workViewApplied;
+    private bool? _narrowFilters;
+    private bool _filtersUserOverridden;
+    private bool _updatingFiltersExpanded;
     private readonly Dictionary<(WorkView View, bool Problems), bool> _diagnosticLayoutEdits = [];
     internal Func<WorkView, PresentationProfile>? LoadDiagnosticLayout { get; set; }
     internal Func<WorkView, bool, bool, Task>? SaveDiagnosticLayoutAsync { get; set; }
+
+    /// <summary>Width below which the filter section collapses by default so narrow viewports keep room for the list and empty state.</summary>
+    internal const double NarrowFiltersThreshold = 900;
+
+    internal static bool ShouldCollapseFiltersByDefault(double width) =>
+        double.IsFinite(width) && width > 0 && width < NarrowFiltersThreshold;
 
     private Expander FiltersSection => this.FindControl<Expander>("DiagnosticFiltersSection")!;
     private Button MoreButton => this.FindControl<Button>("DiagnosticMoreButton")!;
     private Button[] ReducibleActions => new[] { "RetryDiagnosticFilteredButton", "CopyDiagnosticButton" }
         .Select(name => this.FindControl<Button>(name)!).ToArray();
+
+    private void InitializeNarrowFilters()
+    {
+        FiltersSection.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == Expander.IsExpandedProperty && !_updatingFiltersExpanded)
+                _filtersUserOverridden = true;
+        };
+    }
+
+    private void SetFiltersExpanded(bool expanded)
+    {
+        if (FiltersSection.IsExpanded == expanded) return;
+        _updatingFiltersExpanded = true;
+        try { FiltersSection.IsExpanded = expanded; }
+        finally { _updatingFiltersExpanded = false; }
+    }
+
+    private void ApplyFiltersExpansion(bool viewChanged)
+    {
+        bool active = ActiveDiagnosticFilterCount > 0;
+        if (viewChanged) _filtersUserOverridden = false;
+        Presence presence = WorkViewPolicy.Resolve("diagnostics.filters", _workView, active);
+        if (active)
+        {
+            SetFiltersExpanded(true);
+            return;
+        }
+        if (viewChanged)
+        {
+            bool narrow = _narrowFilters ?? ShouldCollapseFiltersByDefault(Bounds.Width);
+            SetFiltersExpanded(presence != Presence.Collapsed && !narrow);
+        }
+    }
+
+    private void SyncNarrowFilters(double width)
+    {
+        if (_ended || !double.IsFinite(width) || width <= 0) return;
+        bool narrow = ShouldCollapseFiltersByDefault(width);
+        if (_narrowFilters == narrow) return;
+        _narrowFilters = narrow;
+        if (_filtersUserOverridden || ActiveDiagnosticFilterCount > 0) return;
+        if (narrow)
+        {
+            if (!FiltersSection.IsKeyboardFocusWithin) SetFiltersExpanded(false);
+        }
+        else
+        {
+            bool policyOpen = WorkViewPolicy.Resolve("diagnostics.filters", _workView, nonDefaultState: false) != Presence.Collapsed;
+            SetFiltersExpanded(policyOpen);
+        }
+    }
 
     /// <summary>Applies <paramref name="view"/>: on entering a view the groups take their default, afterwards the user's choice stays.</summary>
     internal void ApplyWorkView(WorkView view)
@@ -71,7 +132,7 @@ public partial class DiagnosticsPage
 
     private void ApplyWorkViewPresence(bool viewChanged)
     {
-        WorkViewPresenter.ApplyExpander(FiltersSection, _workView, viewChanged, ActiveDiagnosticFilterCount > 0);
+        ApplyFiltersExpansion(viewChanged);
         WorkViewPresenter.ApplyExpander(this.FindControl<Expander>("DiagnosticPlatformSection")!, _workView, viewChanged);
         WorkViewPresenter.ApplyExpander(this.FindControl<Expander>("SessionFeedbackSection")!, _workView, viewChanged);
         // Free buttons: the gate hides what the view moved, the More menu lists it.

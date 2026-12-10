@@ -661,8 +661,9 @@ internal static class WorkViewCaptures
         {
             Control root = window.DiagnosticsPageHost;
             Expander Section(string name) => root.GetVisualDescendants().OfType<Expander>().Single(control => control.Name == name);
-            // Nothing is filtered in this matrix, so the group takes its view default; session messages start closed in every view.
-            bool filtersOpen = WorkViewPolicy.Resolve("diagnostics.filters", workView) != Presence.Collapsed;
+            // Nothing is filtered in this matrix, so the group takes its view default on wide pages and collapses on narrow ones.
+            bool filtersOpen = WorkViewPolicy.Resolve("diagnostics.filters", workView) != Presence.Collapsed
+                && !DiagnosticsPage.ShouldCollapseFiltersByDefault(root.Bounds.Width);
             if (Section("DiagnosticFiltersSection").IsExpanded != filtersOpen)
                 throw new InvalidOperationException($"diagnostics/{view}: the filter group is {(filtersOpen ? "closed" : "open")}, the policy says the opposite.");
             if (Section("SessionFeedbackSection").IsExpanded)
