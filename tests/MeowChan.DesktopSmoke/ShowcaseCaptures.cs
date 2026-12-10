@@ -124,7 +124,7 @@ internal static class ShowcaseCaptures
         AboutWindow about = window.OwnedWindows.OfType<AboutWindow>().Single();
         await Program.WaitUntilAsync(() => about.FindControl<Image>("CatLogo")!.Source != null && about.FindControl<Image>("CatLogoDark")!.Source != null && about.Bounds.Width > 0);
         Button donate = about.FindControl<Button>("DonationLink")!;
-        if (!donate.IsEffectivelyVisible || donate.Tag?.ToString() != "https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ")
+        if (!donate.IsEffectivelyVisible || donate.Tag?.ToString() != "https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN")
             throw new InvalidOperationException("The visible About support link does not match the project donation destination.");
         await CaptureAsync(about, "v0.9.0-about.png");
         about.FindControl<TabControl>("AboutTabs")!.SelectedIndex = 1;

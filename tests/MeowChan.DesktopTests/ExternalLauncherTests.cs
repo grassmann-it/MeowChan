@@ -20,7 +20,7 @@ public sealed class ExternalLauncherTests
     {
         if (!OperatingSystem.IsLinux()) return;
         using LauncherFixture fixture = new(desktopId, executable, fallbackExitCode: 5);
-        const string url = "https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ&note='literal';value";
+        const string url = "https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN&note='literal';value";
 
         await ExternalLauncher.OpenAsync(url).WaitAsync(TimeSpan.FromSeconds(10));
 
