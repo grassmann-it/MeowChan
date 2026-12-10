@@ -23,6 +23,7 @@ using MeowChan.Desktop.MediaActions;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Storage;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -798,6 +799,41 @@ public sealed partial class MediaPage
                 value => ExecuteMediaActionAsync(value is int rating ? "media.rating.set-" + rating : "media.rating.clear", entry, Current),
                 readFailed: !alternate && entry.Presence == MediaLibraryPresence.Present && !ratingKnown);
             panel.SetTags(state?.CanEditMediaTags == true ? state.MediaTags : null, alternate ? MediaMenuReasons.Unavailable : TagsBlockedReason(entry, state));
+            Func<bool> actionsCurrent = CapturePanelCommandTarget(panel, row);
+            panel.SetBottomTagTarget(!alternate && state?.CanEditMediaTags == true ? MediaTagSubjects.Of(entry) : null,
+                TagServices, () =>
+                {
+                    var context = QuickTagPopoverContext.ContextOf(entry, _shown, row.Index);
+                    return (TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context)) with { ReadSourceTags = ReadBooruCatalog };
+                }, actionsCurrent, RefreshUserData);
+            Func<Task>? post = entry.PostId != null && ShowInThread is { } show
+                ? () => actionsCurrent() ? show(entry) : Task.CompletedTask : null;
+            bool fromThread = entry.SourceKind == MediaSourceKind.Imageboard;
+            Uri? providerUrl = entry.BooruPostId == null ? null : ProviderPostUrl(entry);
+            panel.SetBottomActions(new(
+                Location: fromThread || providerUrl != null ? () => UsePanelSourceLinkAsync(copy: false) : null,
+                Post: post,
+                Folder: entry.Presence == MediaLibraryPresence.Present && ExecuteMediaMenuActionAsync != null
+                    ? () => RunMediaCommandOnPanelAsync("media.show-in-folder", panel, row) : null,
+                CopyLink: fromThread || providerUrl != null ? () => UsePanelSourceLinkAsync(copy: true) : null),
+                entry.PostId ?? entry.BooruPostId);
+
+            async Task UsePanelSourceLinkAsync(bool copy)
+            {
+                if (!actionsCurrent()) return;
+                string? address = providerUrl?.AbsoluteUri;
+                if (fromThread)
+                {
+                    await using ArchiveReader reader = await _openReader(_lifetime);
+                    ArchivedThreadView? thread = await reader.ReadThreadAsync(entry.Thread, _lifetime);
+                    address = thread?.Summary.Url;
+                    if (copy && entry.PostId is { } postId)
+                        address = PostMenuText.Link(entry.Thread, address, postId) ?? address;
+                }
+                if (!actionsCurrent() || !Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https")) return;
+                if (copy) await MenuClipboard.CopyAsync(panel, uri.AbsoluteUri);
+                else await ExternalLauncher.OpenAsync(uri.AbsoluteUri);
+            }
             panel.SetSourceFacts(row.ThreadLabel, null, SourcePostedFact(entry.PostedAt), entry.Length, null, null,
                 provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         }, _lifetime);
@@ -906,6 +942,7 @@ public sealed partial class MediaPage
                 int width = (int)target.Width, height = (int)target.Height;
                 Bitmap? bitmap = await MediaTileThumbnails.LoadPosterAsync(entry.Manifest, entry.Asset, PosterCacheDirectory, width, height,
                     MediaTileThumbnails.PosterKey(entry.Asset, width, height), ct, prioritizeInput: true);
+                if (Current() && !ct.IsCancellationRequested) panel.SetBottomVideoEntry(key, entry);
                 if (bitmap != null) return new ReaderMediaSidebarContent.Picture(bitmap, MediaTileThumbnails.Release, Playable: true);
             }
             return entry.Kind == SavedMediaKind.Video && targetEntry.IsDifferentSavedVersion && _panelVideo?.IsOffered == true
@@ -1159,6 +1196,7 @@ public sealed partial class MediaPage
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_panel?.IsInlineTagSource(e.Source) == true) return;
         _panelPointerContext.Reset(); // a key ends a pointer gesture whose release never came
         if (TryDismissPanelTagEditor(e)) return;
         if (_panelShown && _panel is { } panel && _panelRow is { } row && ContextClick.IsKey(e) && OwnsPanelMenu(e.Source, panel))

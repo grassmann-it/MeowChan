@@ -52,9 +52,13 @@ public partial class MainWindow
         if (favorite != FavoriteKeyAction.None)
             return Run(() => WriteInspectorStageFavoriteAsync(entry, favorite), "inspector.media-stage-favorite", once: true);
         if (CommandBindings.Matches(e, "media.rating.edit"))
+        {
+            if (stage is ReaderMediaSidebar { UsesHorizontalContentLayout: true } sidebar)
+                return Run(sidebar.EditTagsFromShortcutAsync, "media.rating.edit");
             return Run(() => OpenArchiveMediaTagPopoverAsync(entry, stage,
                 QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null), () => InspectorStageIsCurrent(entry),
                 new RateAndTagRequest(QuickTagInitialFocus.Rating)), "media.rating.edit");
+        }
         if (CommandBindings.Matches(e, "media.rating.clear"))
             return Run(() => RateMediaPageEntryAsync(entry, null), "media.rating.clear");
         for (int stars = 1; stars <= 5; stars++)

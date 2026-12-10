@@ -113,10 +113,11 @@ internal static class AdaptiveMediaDockRules
     internal const double HorizontalContentReturnRoom = 8;
     internal const double KeyStep = DetailsDockRules.KeyStep;
 
-    internal static bool FitsHorizontalContent(double width, bool? currentlyHorizontal)
+    internal static bool FitsHorizontalContent(double width, bool? currentlyHorizontal,
+        double minimumWidth = HorizontalContentMinimumWidth)
     {
         if (!double.IsFinite(width) || width <= 0) return currentlyHorizontal ?? false;
-        return width >= HorizontalContentMinimumWidth + (currentlyHorizontal == false ? HorizontalContentReturnRoom : 0);
+        return width >= minimumWidth + (currentlyHorizontal == false ? HorizontalContentReturnRoom : 0);
     }
 
     /// <summary>

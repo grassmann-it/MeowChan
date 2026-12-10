@@ -59,15 +59,19 @@ public partial class ArchivePage
         FavoriteAssetKey key = FavoriteAssetKey.From(thread.Summary.Id, row.Asset);
         bool ratingKnown = !row.RatingUnavailable && _mediaRatingError == null && GetMediaRating != null;
         PrivateTagStoreSnapshot? tags = _privateTags;
-        Task<ILookup<GalleryAssetKey, GalleryEntry>>? entries = tags == null ? null : SavedSidebarEntries(thread);
+        Task<ILookup<GalleryAssetKey, GalleryEntry>>? entries = tags != null || sidebar.IsBottomDock ? SavedSidebarEntries(thread) : null;
         sidebar.LoadMetadata(async token =>
         {
-            if (tags == null || entries == null) return new SavedSidebarMetadata(null, MediaMenuReasons.TagsUnknown);
+            if (entries == null) return new SavedSidebarMetadata(null, null, null, MediaMenuReasons.TagsUnknown);
             ILookup<GalleryAssetKey, GalleryEntry> lookup = await entries.WaitAsync(token).ConfigureAwait(false);
             GalleryAssetKey asset = new(thread.Summary.Id, row.Manifest.Directory, row.Asset.AssetId);
-            var (subject, blocked) = SidebarTagSubject(lookup[asset].ToArray());
+            GalleryEntry[] candidates = lookup[asset].ToArray();
+            var (subject, blocked) = SidebarTagSubject(candidates);
+            string?[] posts = candidates.Select(entry => entry.Post?.PostId).Distinct().ToArray();
             token.ThrowIfCancellationRequested();
-            return new SavedSidebarMetadata(subject == null ? null : tags.TagsOf(subject).Select(tag => tag.Name.Display).ToArray(), blocked);
+            return new SavedSidebarMetadata(tags == null ? null : subject, posts.Length == 1 ? posts[0] : null,
+                subject == null || tags == null ? null : tags.TagsOf(subject).Select(tag => tag.Name.Display).ToArray(),
+                tags == null ? MediaMenuReasons.TagsUnknown : blocked);
         }, result => ratingKnown && result.Tags != null, Current, result =>
         {
             sidebar.ConfigureFavorite(() => Current() && row.FavoriteAvailable?.Invoke() == true, row.IsFavorite,
@@ -80,10 +84,11 @@ public partial class ArchivePage
                 () => ratingKnown ? row.Rating : null, value => Current() ? SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask : Task.CompletedTask,
                 readFailed: !ratingKnown);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
+            ConfigureArchiveBottomMedia(sidebar, thread, result?.PostId, row.Asset, result?.Subject, Current);
         }, _lifetime.Token);
     }
 
-    private sealed record SavedSidebarMetadata(string[]? Tags, string? TagsBlocked);
+    private sealed record SavedSidebarMetadata(MediaTagSubject? Subject, string? PostId, string[]? Tags, string? TagsBlocked);
 
     private Task<ILookup<GalleryAssetKey, GalleryEntry>> SavedSidebarEntries(ArchivedThreadView thread)
     {
@@ -172,7 +177,11 @@ public partial class ArchivePage
                         posterCacheDirectory: null,
                         width, height, MediaTileThumbnails.PosterKey(row.Asset, width, height), ct,
                         useFailureBackoff: false, prioritizeInput: true);
-                    if (IsCurrentSidebarRequest(ticket.Request) && !ct.IsCancellationRequested) ScheduleSidebarVideoAutoplay();
+                    if (IsCurrentSidebarRequest(ticket.Request) && !ct.IsCancellationRequested)
+                    {
+                        sidebar.SetBottomVideoEntry(key, entry);
+                        ScheduleSidebarVideoAutoplay();
+                    }
                     if (poster != null) return new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: true);
                 }
                 return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");

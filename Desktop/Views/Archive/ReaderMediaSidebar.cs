@@ -548,9 +548,12 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
 
-    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false)
+    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false,
+        bool bottomDetails = false, bool bottomColorLabel = false)
     {
         _frameOnly = frameOnly;
+        _bottomDetailsOnly = bottomDetails;
+        _bottomColorLabelOnly = bottomColorLabel && !colorLabelActions;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale && IsLocalPictureExposed);
         Name = "ReaderMediaSidebar";
@@ -602,7 +605,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
         _frame.Children.CollectionChanged += (_, change) =>
         {
-            if (_frameOnly) return;
+            if (_frameOnly && !_bottomDetailsOnly) return;
             if (_factPlayer != null && change.OldItems?.Contains(_factPlayer) == true)
             {
                 _factPlayer.ViewSurfaceChanged -= RefreshVideoSize;
@@ -621,7 +624,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         };
         _info.Children.Add(_facts);
         _extraFacts.Children.Add(_provenanceNote);
-        if (colorLabelActions)
+        if (colorLabelActions || bottomColorLabel)
         {
             ColorLabelEditor = new MediaColorLabelEditor();
             TrackDecisionPress(ColorLabelEditor);
@@ -700,7 +703,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         Grid.SetRowSpan(_emptyState, _layout.RowDefinitions.Count);
         _layout.Children.Add(_emptyState);
         Child = _layout;
-        if (!_frameOnly) InitializeInfo();
+        if (!_frameOnly || _bottomDetailsOnly) InitializeInfo();
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Continue);
         AutomationProperties.SetLiveSetting(_live, AutomationLiveSetting.Polite);
         AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; Localize(); };
@@ -773,7 +776,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         string title = Texts.T(TitleKey);
         AutomationProperties.SetName(this, title);
-        if (_frameOnly)
+        if (_frameOnly && !_bottomDetailsOnly)
         {
             LocalizeEmptyState();
             return;
@@ -908,9 +911,21 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void OpenTagEditor(Control anchor) => OpenActions.Start(() => EditTagsAsync(anchor), "media.tags.edit");
 
-    internal Task EditTagsAsync() => EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
+    internal Task EditTagsAsync() => _horizontalContentApplied ? EditTagsFromShortcutAsync()
+        : EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
 
-    internal Task EditTagsFromShortcutAsync() => EditTagsAsync(null);
+    internal Task EditTagsFromShortcutAsync()
+    {
+        if (!_horizontalContentApplied) return EditTagsAsync(null);
+        if (_bottomTagSlot.Content is QuickTagSurface editor)
+            editor.FocusField();
+        else
+        {
+            _inlineFocusRequested = true;
+            UpdateBottomTags();
+        }
+        return Task.CompletedTask;
+    }
 
     private async Task EditTagsAsync(Control? origin)
     {
@@ -983,7 +998,16 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void InvalidateDecisionTarget()
     {
         _mediumRevision++;
+        ClearBottomTagEditor();
+        _bottomTagSubject = null;
+        _bottomTagServices = null;
+        _bottomHandlers = new();
+        _bottomPostNumber = null;
+        UpdateBottomActions();
+        CancelBottomVideoRead();
+        _bottomVideoEntry = null;
         CancelMetadataLoad();
+        if (_bottomColorLabelOnly) ConfigureColorLabel(null, false, null, null);
         ColorLabelEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
         DecisionTargetChanged?.Invoke();
         _decisionFailure = null;
@@ -1017,7 +1041,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         if (_readingMetadata || _presentingMetadata) return;
         _heading.Text = _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
-        ToolTip.SetTip(_heading, _heading.Text);
+        ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
+        _header.ShowsFileFacts = !_horizontalContentApplied;
         string size = (_savedBytes ?? _sourceBytes) is long length ? SizeText.Format(length) : "";
         _header.Describe(_fileName, size, hasPostTitle: _postLine.Length > 0);
         string? compactSize = size;
@@ -1028,17 +1053,27 @@ internal sealed partial class ReaderMediaSidebar : Border
             sizeDescription = Texts.T("media.fact.saved") + " · " + SizeText.Format(savedSize) +
                 Environment.NewLine + Texts.T("media.fact.source") + " · " + SizeText.Format(sourceSize);
         }
-        string dimensions = _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
+        string dimensions = CurrentDimensions;
         if (_videoDuration is { } duration)
             dimensions = ReaderMediaSidebarRules.HeaderText("", dimensions, GalleryVideoPlayer.FormatVideoTime((long)duration.TotalMilliseconds));
         _facts.Show(_location ?? "", _author, _posted, _fileName, compactSize, dimensions, sizeDescription);
         UpdateExpansion(refreshFacts: true);
     }
 
+    private string CurrentDimensions => _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
+
     private void RefreshAdditionalFacts()
     {
         _extraGrid.ClearFacts();
-        _facts.AddHiddenFields(_extraGrid, FactsVisible, SizesDiffer);
+        if (_horizontalContentApplied)
+        {
+            _facts.AddHiddenFields(_extraGrid, compactVisible: false, SizesDiffer,
+                _bottomHandlers.Location is { } location ? value => BottomFactLink("ReaderMediaSidebarLocationLink", value, location) : null,
+                AddBottomPostFact, CurrentDimensions);
+            if (_videoDuration is { } duration)
+                _extraGrid.Add(Texts.T("media.fact.duration"), GalleryVideoPlayer.FormatVideoTime((long)duration.TotalMilliseconds));
+        }
+        else _facts.AddHiddenFields(_extraGrid, FactsVisible, SizesDiffer);
         if (_savedBytes is long saved && _sourceBytes is long source && saved != source)
         {
             _extraGrid.Add(Texts.T("media.fact.saved"), SizeText.Format(saved));
@@ -1046,10 +1081,13 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
         if (_sourceHint is { } hint) _extraGrid.Add(Texts.T("media.fact.sourceHint"),
             Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
-        _extraGrid.Add("SHA-256", _hash, "ReaderMediaSidebarHash");
+        if (_horizontalContentApplied && _hash is { Length: > 0 } hash) AddBottomHash(hash);
+        else _extraGrid.Add("SHA-256", _hash, "ReaderMediaSidebarHash");
         _provenanceNote.Text = string.Join(Environment.NewLine, new[] { _provenance, _historical ? Texts.T("gallery.viewer8") : null }
             .Where(text => !string.IsNullOrEmpty(text)));
         _provenanceNote.IsVisible = _provenanceNote.Text.Length > 0;
+        _extraFacts.IsVisible = _extraGrid.Children.Count > 0 || _provenanceNote.IsVisible;
+        _bottomColumns.InvalidateMeasure();
     }
 
     private void RefreshVideoSize()
@@ -1143,8 +1181,18 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshFavorite();
     }
 
-    internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write) =>
-        ColorLabelEditor?.Configure(available == null ? null : () => !_readingMetadata && CanUseMediaActions && available(), known, color, write);
+    internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write)
+    {
+        if (_bottomColorLabelOnly) _configureBottomColorLabel = available == null ? null : Present;
+        Present();
+
+        void Present()
+        {
+            Func<bool>? allowed = (!_bottomColorLabelOnly || _horizontalContentApplied) && available != null
+                ? () => !_readingMetadata && CanUseMediaActions && available() : null;
+            ColorLabelEditor?.Configure(allowed, known, color, write);
+        }
+    }
 
     internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write, bool readFailed = false)
     {
@@ -1177,8 +1225,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (_readingMetadata || _presentingMetadata) return;
         string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
         _infoBar.SetTags(_tags, blocked, CanUseMediaActions && OpenTagsAsync != null);
-        if (_expandedRows.IsVisible) PopulateExpandedTags();
+        if (_expandedRows.IsVisible || _horizontalContentApplied) PopulateExpandedTags();
         UpdateExpansion();
+        UpdateBottomTags();
     }
 
     internal void RefreshFavorite() { RefreshDecisions(); UpdateBadges(); }
@@ -1188,6 +1237,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void SetImageVerification(bool? verified, GalleryEntry? image = null)
     {
         _verifiedImage = image;
+        if (verified == true && image?.Kind == SavedMediaKind.Video && _mediumKey is { } key)
+            SetBottomVideoEntry(key, image);
         if (_imageVerified == verified) return;
         _imageVerified = verified;
         if (!CanUseMediaActions)
@@ -1335,6 +1386,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateBadges();
         UpdateFrameCursor();
         Load.Showed(mediumKey, bitmap.PixelSize, source);
+        if (_horizontalContentApplied) _bottomColumns.InvalidateMeasure();
         if (gif != null)
         {
             PixelSize viewport = bitmap.PixelSize;

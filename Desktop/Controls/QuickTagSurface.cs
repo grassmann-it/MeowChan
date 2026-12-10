@@ -360,6 +360,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly QuickTagOptions _options;
     private readonly ShortcutPlatform _platform;
     private readonly string _name;
+    private readonly bool _inline;
     private readonly SourceTagSuggestions _sourceTags = new();
     // Gallery marking (E4): "3 marked" with a button that clears the marks; shown below the field while the host has marks.
     private readonly Border _markedBadge;
@@ -445,8 +446,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal Func<bool>? CanUndoTarget { get; set; }
     private bool MayEditTarget => !AwaitingFirstTarget && CanEditTarget?.Invoke() != false && IsEnabled;
 
-    internal QuickTagSurface(QuickTagSession session, QuickTagOptions? options = null, string name = "QuickTag", ShortcutPlatform? platform = null)
+    internal QuickTagSurface(QuickTagSession session, QuickTagOptions? options = null, string name = "QuickTag", ShortcutPlatform? platform = null, bool inline = false)
     {
+        _inline = inline;
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _options = (options ?? QuickTagOptions.Default).Normalized();
         _platform = platform ?? EffectiveShortcutBindings.CurrentPlatform;
@@ -508,8 +510,22 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         layout.Children.Add(suggestionArea); Grid.SetRow(suggestionArea, 3);
         layout.Children.Add(_status); Grid.SetRow(_status, 4);
         layout.Children.Add(actions); Grid.SetRow(actions, 5);
-        _flow.Content = layout;
-        Content = _flow;
+        if (inline)
+        {
+            layout.Children.Clear();
+            _allHeading.IsVisible = false;
+            _advanced.IsVisible = false;
+            Content = new StackPanel
+            {
+                Spacing = WorkspaceMetrics.Space4,
+                Children = { _upper, fieldArea, suggestionArea, _status, actions }
+            };
+        }
+        else
+        {
+            _flow.Content = layout;
+            Content = _flow;
+        }
         // Keyboard navigation retains its existing order; reveal targets below the fold through the same viewport.
         _flow.AddHandler(GotFocusEvent, (_, e) =>
         {
@@ -1137,7 +1153,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void ApplyFit()
     {
         double width = _stripHost.Bounds.Width, height = _fillSuggestions ? _flow.Bounds.Height : 0;
-        bool measurable = width > 0 && _flow.Bounds.Height > 0;
+        bool measurable = width > 0 && (_inline || _flow.Bounds.Height > 0);
         _stripMeasured = measurable;
         int limit = measurable ? _candidates.Count : Math.Min(_candidates.Count, _options.SuggestionCount);
         int count = 0;
@@ -1289,7 +1305,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         int all = _assignedChips.Count(chip => chip.State == TagToggleState.All), some = _assignedChips.Count - all;
         _allHeading.Text = _session.IsSelection ? Texts.T("tags.quick.assignedAll", all) : Texts.T("tags.quick.assigned", all);
         _someHeading.Text = Texts.T("tags.quick.assignedSome", some);
-        _allHeading.IsVisible = !AwaitingFirstTarget && (_sidebarSections == null || all > 0);
+        _allHeading.IsVisible = !_inline && !AwaitingFirstTarget && (_sidebarSections == null || all > 0);
         _allChips.IsVisible = all > 0;
         _someHeading.IsVisible = _someChips.IsVisible = some > 0;
         _assignedEmpty.IsVisible = _assignedChips.Count == 0 && !AwaitingFirstTarget && _layerHint?.IsVisible != true;

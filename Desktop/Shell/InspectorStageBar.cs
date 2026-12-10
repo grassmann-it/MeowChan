@@ -72,9 +72,10 @@ internal sealed class InspectorStageBar : Panel
 
     internal bool OnRow(Control action) => action.IsVisible && Actions.DirectHost?.Children.Contains(action) == true;
 
-    internal void Present(GalleryEntry? entry, string? fileName)
+    internal void Present(GalleryEntry? entry, string? fileName, bool detailed = false)
     {
-        Reader.IsVisible = entry?.Post != null;
+        Favorite.IsVisible = Gallery.IsVisible = !detailed;
+        Reader.IsVisible = !detailed && entry?.Post != null;
         string? blocked = entry == null ? null : TagQueueActions.BlockedReason(entry);
         Queue.IsEnabled = entry != null && blocked == null;
         InspectorPreviewActions.Localize(Reader, InspectorPreviewAction.Reader, shortText: Texts.T("workview.overview.page.reader"));
@@ -92,8 +93,8 @@ internal sealed class InspectorStageBar : Panel
             string extension = Path.GetExtension(fileName)?.TrimStart('.').ToUpperInvariant() ?? string.Empty;
             text = extension.Length == 0 ? $"{fileName} · {size}" : $"{fileName} · {extension} · {size}";
         }
-        _metadata.Text = text;
-        ToolTip.SetTip(_metadata, text);
+        _metadata.Text = detailed ? null : text;
+        ToolTip.SetTip(_metadata, _metadata.Text);
         InvalidateMeasure();
     }
 
