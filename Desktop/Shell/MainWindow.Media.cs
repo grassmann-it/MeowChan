@@ -266,6 +266,7 @@ public partial class MainWindow
         // MP5: the rest of the page's layout (side, width, chips, status line, subtitle, tile caption and size) is the profile's view preference too;
         // the tag list switch stays in its own key (MediaBooruMode), so both ways of switching it write the same state.
         _mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));
+        _mediaPage.RestorePanelDock(_session.Config.MediaPanelPlacement, _session.Config.MediaPanelDockHeight);
         ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {
@@ -276,6 +277,11 @@ public partial class MainWindow
         }, "media.sidebar.info");
         _mediaPage.AttachSavedFilters(_session);
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });
+        _mediaPage.SavePanelDockAsync = (placement, dockHeight) => _session.SaveViewPreferencesAsync(config =>
+        {
+            config.MediaPanelPlacement = placement;
+            config.MediaPanelDockHeight = dockHeight;
+        });
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) =>
         {
