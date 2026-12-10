@@ -318,7 +318,7 @@ public sealed class ToolbarGapPatternTests
     [Fact]
     public void BothMediaMoreButtonsHideInsteadOfOpeningAnEmptyMenu()
     {
-        string workView = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.WorkView.cs"));
+        string workView = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.WorkView.cs")).ReplaceLineEndings("\n");
         string selection = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.SelectionFit.cs"));
         Assert.Contains("List<Control> headerItems = HeaderOverflow();\n        UpdateMore(_more, headerItems);", workView);
         Assert.Contains("FillMore(headerMenu, HeaderOverflow());", workView);
