@@ -187,7 +187,7 @@ public sealed class GlyphIconTests
     {
         string shell = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml"));
         Assert.Matches("x:Name=\"ShellFeedbackDismissButton\"[^>]*Classes=\"subtle icon-square\"", shell);
-        Assert.Matches("x:Name=\"InspectorCloseButton\"[^>]*Classes=\"subtle icon-square\"", shell);
+        Assert.Matches("x:Name=\"InspectorCloseButton\"[^>]*Classes=\"ghost icon-square\"", shell);
         Assert.Contains("WorkspaceIcons.SquareClass", File.ReadAllText(Root("Desktop/Shell/MainWindow.Notifications.cs")));
     }
 

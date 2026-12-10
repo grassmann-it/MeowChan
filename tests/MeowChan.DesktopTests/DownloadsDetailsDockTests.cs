@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls.Docking;
 using Semi.Avalonia.DataGrid;
@@ -169,7 +170,11 @@ public sealed class DownloadsDetailsDockTests
         Press(full, Key.Enter, KeyModifiers.Alt | KeyModifiers.Shift);
         fixture.Layout();
         Assert.False(fixture.Threads.IsEffectivelyVisible);
-        Click(fixture.Find<Button>("InspectorCloseButton"));
+        Button close = fixture.Find<Button>("InspectorCloseButton");
+        ContextGestures.KeyStroke(full, Key.Tab, PhysicalKey.Tab);
+        Assert.True(close.IsFocused);
+        Assert.Contains(":focus-visible", close.Classes);
+        ContextGestures.KeyStroke(close, Key.Space, PhysicalKey.Space);
         fixture.Layout();
         Assert.Equal(2, body.RowDefinitions.Count);
         Assert.True(fixture.Threads.IsEffectivelyVisible);
@@ -194,7 +199,7 @@ public sealed class DownloadsDetailsDockTests
         Open(fixture, 1240, 820);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
         Control title = fixture.Find<Control>("InspectorTitle");
-        Control close = fixture.Find<Button>("InspectorCloseButton");
+        Button close = fixture.Find<Button>("InspectorCloseButton");
         Control source = fixture.Find<Control>("InspectorSource");
         Control status = fixture.Find<Control>("InspectorStatusChip");
         Assert.Same(fixture.Find<Grid>("WorkspaceContentGrid"), panel.GetVisualParent());
@@ -202,7 +207,15 @@ public sealed class DownloadsDetailsDockTests
         Assert.InRange(Math.Abs(CenterY(close, panel) - CenterY(title, panel)), 0, 7);
         Assert.InRange(Math.Abs(CenterY(source, panel) - CenterY(title, panel)), 0, 2);
         Assert.InRange(Math.Abs(CenterY(status, panel) - CenterY(title, panel)), 0, 2);
-        Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(close)));
+        Assert.Contains("ghost", close.Classes);
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(close.BorderBrush).Color);
+        Assert.Equal("Close details", AutomationProperties.GetName(close));
+        string tip = Assert.IsType<string>(ToolTip.GetTip(close));
+        Assert.StartsWith("Close details · ", tip);
+        Assert.Equal(tip, AutomationProperties.GetHelpText(close));
+        ContextGestures.Click(close);
+        Assert.False(panel.IsEffectivelyVisible);
+        Assert.True(fixture.Find<ToggleButton>("DetailsToggleButton").IsFocused);
         return Task.CompletedTask;
     });
 

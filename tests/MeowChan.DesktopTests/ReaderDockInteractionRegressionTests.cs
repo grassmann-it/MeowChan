@@ -63,7 +63,7 @@ public sealed class ReaderDockInteractionRegressionTests
         {
             CancellationToken oldToken = await previousRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(lastCheck.IsEffectivelyVisible);
-            Assert.Equal("35", mediaCount.Text);
+            Assert.Equal(Texts.Count("media.count.media", 35), mediaCount.Text);
 
             fixture.Select(2);
             await currentRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -74,8 +74,8 @@ public sealed class ReaderDockInteractionRegressionTests
                 fixture.Layout();
                 Assert.False(lastCheck.IsEffectivelyVisible);
                 Assert.False(storage.IsEffectivelyVisible);
-                Assert.Equal("0", mediaCount.Text);
-                Assert.True(mediaCount.IsEffectivelyVisible && mediaCount.Bounds.Width > 0);
+                Assert.Null(mediaCount.Text);
+                Assert.False(mediaCount.IsEffectivelyVisible);
             }
             releaseCurrent.SetResult();
             await BooruTestSupport.WaitAsync(() =>
@@ -86,7 +86,7 @@ public sealed class ReaderDockInteractionRegressionTests
             releasePrevious.SetResult();
             fixture.Layout();
             Assert.False(lastCheck.IsEffectivelyVisible);
-            Assert.Equal("0", mediaCount.Text);
+            Assert.Null(mediaCount.Text);
 
             if (placement == ThreadPreviewPlacement.Right)
             {

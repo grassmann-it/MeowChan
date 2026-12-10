@@ -194,7 +194,7 @@ public partial class MainWindow
             ResetDownloadsWatcherFindingsVisit();
             DownloadsWatcherInspector.Offset = default;
             ResetDownloadsWatcherGrid();
-            _downloadsWatcherReport.Clear();
+            ClearDownloadsWatcherInfoScope();
             if (!_workspaceNarrowLayout && SelectedDownloadsWatcher is not null) ShowDownloadsWatcherDetails();
             else RenderDownloadsWatcherInspector();
             RefreshDownloadsToolbarEmptiness(false);
@@ -778,6 +778,7 @@ public partial class MainWindow
         if (SelectedDownloadsWatcher is not { } selected || FindDownloadsWatcher(selected, selected.Owner.Model.View) is not { } row)
         {
             _downloadsWatcherDetailsMenu?.Close();
+            ClearDownloadsWatcherInfoScope();
             InspectorSelection.IsVisible = false;
             ShowInspectorProblems([]);
             DownloadsWatcherInspector.IsVisible = DownloadsWatcherResultsBody.IsVisible = InspectorPreviewHeader.IsVisible = false;
@@ -843,6 +844,8 @@ public partial class MainWindow
         DownloadsWatcherResultsBody.IsVisible = !_downloadsDetailsBar && ActiveInspectorTab == InspectorDetailTab.Media;
         SetInspectorText(DownloadsWatcherReason, string.Join(Environment.NewLine, reasons));
         DownloadsWatcherReasonBlock.IsVisible = reasons.Count != 0;
+        DownloadsWatcherReasonBlock.Type = account != null || contentProblem != null
+            ? NotificationType.Warning : watcher.Status == BooruWatcherStatus.Error ? NotificationType.Error : NotificationType.Information;
         string? unavailable = DownloadsWatcherUnavailable(selected, source.Model.View);
         DownloadsWatcherRemoval.IsVisible = row.ConfirmingRemoval && _downloadsWatcherRemovalTarget?.Key == selected.Key && unavailable is null;
         SetInspectorText(DownloadsWatcherRemovePrompt, Texts.T("booru.ui.watcher.removeAsk", watcher.Query));
@@ -1131,17 +1134,35 @@ public partial class MainWindow
             }, icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
         }
 
-        builder.Section().Item("watcher.copy-query", Texts.T("downloads.watcher.details.copyQuery"),
-            () => { if (Current()) CopyWatcherText(row.Watcher.Query); }, icon: "copy");
+        builder.Section();
+        bool infoValuesAvailable = WatcherInfoAccessProblem(target) is null;
+        bool CanUseInfoValue() => Current() && WatcherInfoAccessProblem(target) is null;
+        if (!_watcherInfoCopyQuery.IsEffectivelyVisible && infoValuesAvailable)
+            builder.Item("watcher.copy-query", Texts.T("downloads.watcher.details.copyQuery"),
+                () => { if (CanUseInfoValue()) CopyWatcherText(row.Watcher.Query); }, icon: "copy");
         if (WatcherSearchLink(target) is { } link)
             builder.Item("watcher.copy-search-link", Texts.T("action.copyUrl"),
                 () => { if (Current()) CopyWatcherText(link); }, icon: "link");
-        if (_session.ConfirmedDownloadRoot?.Path is { } directory)
-            builder.Command("location.open-folder", () => { if (Current()) OpenDirectory(directory); });
-        builder.Section().Item("watcher.settings", Texts.T("detail.watchSettings"),
-            () => { if (Current()) ShowSettingsAt(nameof(Config.BooruWatcherIntervalMinutes)); }, icon: "settings");
-        builder.Item("watcher.rules", Texts.T("booru.content.title"),
-            () => { if (Current()) RequestBooruContentChoice(); }, icon: "shield");
+        if (_session.ConfirmedDownloadRoot?.Path is { } directory && infoValuesAvailable)
+        {
+            if (!_watcherInfoCopyDirectory.IsEffectivelyVisible)
+                builder.Item("watcher.copy-directory", Texts.T("detail.copyDirectory"),
+                    () => { if (CanUseInfoValue() && directory == _session.ConfirmedDownloadRoot?.Path) CopyWatcherText(directory); }, icon: "copy");
+            if (!_watcherInfoOpenDirectory.IsEffectivelyVisible)
+                builder.Command("location.open-folder", () =>
+                {
+                    bool PathCurrent() => TargetCurrent() && WatcherInfoAccessProblem(target) is null
+                        && directory == _session.ConfirmedDownloadRoot?.Path;
+                    if (Current() && PathCurrent()) OpenDirectory(directory, localError: null, allowed: PathCurrent);
+                });
+        }
+        builder.Section();
+        if (!_watcherSettings.IsEffectivelyVisible)
+            builder.Item("watcher.settings", Texts.T("downloads.watcher.details.globalSettings"),
+                () => { if (Current()) ShowSettingsAt(nameof(Config.BooruWatcherIntervalMinutes)); }, icon: "settings");
+        if (!_watcherRules.IsEffectivelyVisible)
+            builder.Item("watcher.rules", Texts.T("booru.content.title"),
+                () => { if (Current()) RequestBooruContentChoice(); }, icon: "shield");
         if (actions.Contains(WatcherAction.Remove))
             builder.Section().Command("watch.remove", () =>
             {

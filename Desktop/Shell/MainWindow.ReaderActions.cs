@@ -22,13 +22,11 @@ public partial class MainWindow
         return threads.Length == 1 && UrlList.Contains(threads[0]) ? threads[0] : null;
     }
 
-    private string? InspectorLocalActionReason(ThreadRow? singleThread)
-    {
-        if (singleThread == null) return null;
-        if (!_restoreCompleted) return Texts.T("menu.unavailable.restoring");
-        if (WorkspaceCommandBusy || _selectionCommandRunning) return Texts.T("menu.unavailable.busy");
-        return NothingCaptured(singleThread) ? Texts.T("menu.unavailable.nothingCaptured") : null;
-    }
+    private string? InspectorLocalActionBusyReason() => !_restoreCompleted ? Texts.T("menu.unavailable.restoring")
+        : WorkspaceCommandBusy || _selectionCommandRunning ? Texts.T("menu.unavailable.busy") : null;
+
+    private string? InspectorLocalActionReason(ThreadRow? singleThread) => singleThread == null ? null
+        : InspectorLocalActionBusyReason() ?? (NothingCaptured(singleThread) ? Texts.T("menu.unavailable.nothingCaptured") : null);
 
     private bool ReportNothingCaptured(ThreadRow? row)
     {
@@ -41,21 +39,32 @@ public partial class MainWindow
     private void RefreshInspectorLocalActions(ThreadRow? singleThread)
     {
         bool single = singleThread != null;
-        bool ready = single && _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
         string? reason = InspectorLocalActionReason(singleThread);
-        bool canOpenLocal = ready && reason == null;
-        InspectorReadPosts.IsEnabled = canOpenLocal;
-        InspectorInfoOpenPost.IsEnabled = canOpenLocal;
-        InspectorGallery.IsEnabled = canOpenLocal;
-        // The reason stands in the tip of both disabled buttons; each command's own tip returns with the next capture.
+        string? exportReason = InspectorLocalActionBusyReason();
+        string? galleryReason = reason ?? (singleThread is { } row && !AllowsInspectorPixels(row.Snapshot.Id)
+            ? Texts.T("detail.infoMediaHidden") : null);
+        bool canRead = single && reason == null;
+        InspectorReadPosts.IsEnabled = InspectorInfoOpenPost.IsEnabled = canRead;
+        InspectorArchiveMenu.IsEnabled = InspectorInfoArchive.IsEnabled = canRead;
+        InspectorGallery.IsEnabled = InspectorInfoGallery.IsEnabled = single && galleryReason == null;
+        InspectorHtmlExport.IsEnabled = InspectorInfoExport.IsEnabled = single && exportReason == null;
+
         ApplyInspectorLocalActionTip(InspectorReadPosts, "thread.read", reason);
-        ApplyInspectorLocalActionTip(InspectorGallery, "gallery.open", reason);
-        InspectorHtmlExport.IsEnabled = ready;
+        ApplyInspectorLocalActionTip(InspectorGallery, "gallery.open", galleryReason);
+        ApplyInspectorLocalActionTip(InspectorInfoGallery, "gallery.open", galleryReason, Texts.T("detail.infoOpenGallery"));
+        ApplyInspectorLocalActionTip(InspectorHtmlExport, "export.open-html-dialog", exportReason);
+        ApplyInspectorLocalActionTip(InspectorInfoExport, "export.open-html-dialog", exportReason, Texts.T("detail.infoExportHtml"));
+        string archive = Texts.T("downloads.completed.showInArchive");
+        string tip = reason == null ? archive : archive + " · " + reason;
+        SetInspectorControlText(InspectorInfoArchive, archive, tip);
+        SetInspectorControlText(InspectorArchiveMenu, archive, tip);
+        ToolTip.SetShowOnDisabled(InspectorInfoArchive, true);
+        ToolTip.SetShowOnDisabled(InspectorArchiveMenu, true);
     }
 
-    private static void ApplyInspectorLocalActionTip(Button button, string commandId, string? reason)
+    private static void ApplyInspectorLocalActionTip(Button button, string commandId, string? reason, string? label = null)
     {
-        string tip = CommandBindings.Tooltip(commandId, reason);
+        string tip = CommandBindings.Tooltip(commandId, reason, visibleLabel: label);
         ToolTip.SetTip(button, tip);
         ToolTip.SetShowOnDisabled(button, true);
         Avalonia.Automation.AutomationProperties.SetHelpText(button, tip);

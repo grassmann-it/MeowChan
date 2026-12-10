@@ -896,7 +896,7 @@ public sealed class DownloadsBooruWatcherTests
 
             list.SelectedIndex = 0;
             OpenWatcherInfo(window);
-            await BooruTestSupport.WaitAsync(() => WatcherInfoText(window, "DownloadsWatcherMetric0") is { Text: "0" },
+            await BooruTestSupport.WaitAsync(() => WatcherInfoText(window, "DownloadsWatcherMetric0")?.Text == Texts.T("downloads.watcher.findingsCount", 0),
                 "the visible findings total for the stored watcher");
             Assert.Contains(expectedNotice, reason.Text);
             Assert.False(check.IsEnabled);
@@ -1056,14 +1056,15 @@ public sealed class DownloadsBooruWatcherTests
         list.SelectedIndex = 0;
         OpenWatcherInfo(window);
         await BooruTestSupport.WaitAsync(() => WatcherInfoText(window, "DownloadsWatcherCheckNotice") is not null
-            && WatcherInfoText(window, "DownloadsWatcherMetric0") is { Text: "0" },
+            && WatcherInfoText(window, "DownloadsWatcherMetric0")?.Text == Texts.T("downloads.watcher.findingsCount", 0),
             "finding totals and the last check result");
         Assert.Equal(Texts.T("downloads.watcher.check.noNewFindings"), WatcherInfoText(window, "DownloadsWatcherCheckNotice")?.Text);
 
         list.SelectedIndex = 1;
-        await BooruTestSupport.WaitAsync(() => WatcherInfoText(window, "DownloadsWatcherCheckMetric0") is { Text: "3" }
-            && WatcherInfoText(window, "DownloadsWatcherCheckMetric1") is { Text: "3" }
-            && WatcherInfoText(window, "DownloadsWatcherMetric0") is { Text: "0" },
+        await BooruTestSupport.WaitAsync(() => WatcherInfoText(window, "DownloadsWatcherCheckNumbers") is { Text: { } numbers }
+            && numbers.Contains(Texts.T("downloads.watcher.details.new") + " 3", StringComparison.Ordinal)
+            && numbers.Contains(Texts.T("downloads.watcher.details.queued") + " 3", StringComparison.Ordinal)
+            && WatcherInfoText(window, "DownloadsWatcherMetric0")?.Text == Texts.T("downloads.watcher.findingsCount", 0),
             "finding totals remain separate from the visible-only check result");
     });
 
@@ -1342,6 +1343,12 @@ public sealed class DownloadsBooruWatcherTests
         {
             await BooruTestSupport.WaitAsync(() => reason.Text!.Contains(Texts.T("downloads.watcher.accountRequired"), StringComparison.Ordinal),
                 "missing watcher grant explanation after StatusAsync completes");
+            Panel metrics = window.FindControl<Panel>("DownloadsWatcherInfoMetrics")!;
+            await BooruTestSupport.WaitAsync(() => metrics.IsEffectivelyVisible, "the offline findings counts");
+            Assert.All(metrics.Children.OfType<Button>(), jump => Assert.False(jump.IsEffectivelyEnabled));
+            Button queryCopy = Assert.Single(window.FindControl<Control>("DownloadsWatcherInfoFacts")!
+                .GetVisualDescendants().OfType<Button>(), button => button.Name == "DownloadsWatcherCopyQuery");
+            Assert.False(queryCopy.IsEffectivelyEnabled);
             Assert.False(check.IsEnabled);
             Assert.Equal(blocked, AutomationProperties.GetName(window.FindControl<TextBlock>("InspectorStatus")!));
             Assert.Contains(pauseHelp, reason.Text!, StringComparison.Ordinal);

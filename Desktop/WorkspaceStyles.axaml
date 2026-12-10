@@ -2214,7 +2214,7 @@
     <Style Selector="ToggleButton.status-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
-    <Style Selector="ScrollViewer.booru-grid-gutter /template/ ScrollContentPresenter">
+    <Style Selector="ScrollViewer.booru-results-gutter /template/ ScrollContentPresenter">
         <Setter Property="Margin" Value="0,0,10,0" />
     </Style>
     <Style Selector="Border.nav-stepper">

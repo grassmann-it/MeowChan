@@ -151,6 +151,7 @@ public sealed class ToolbarWidthRegressionTests
             }]);
             fixture.Select(1);
             fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.SelectInspectorTab("InspectorPostTab");
             var row = fixture.Find<ActionLabelRow>("InspectorActionRow");
             var more = fixture.Find<Button>("InspectorMoreActions");
             MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);

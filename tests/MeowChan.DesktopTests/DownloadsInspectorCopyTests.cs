@@ -39,7 +39,7 @@ public sealed class DownloadsInspectorCopyTests
             fixture.ShowThreads([first, second]);
             fixture.Select(1);
             fixture.CallWindow("OpenWorkspaceDetails");
-            fixture.CallWindow("OpenInspectorSourceDetails");
+            fixture.SelectInspectorTab("InspectorInfoTab");
             fixture.Layout();
             Border panel = fixture.Find<Border>("WorkspaceInspector");
             Button copyUrl = fixture.Find<Button>("InspectorCopyUrlButton");
@@ -144,6 +144,7 @@ public sealed class DownloadsInspectorCopyTests
             fixture.CallWindow("OpenWorkspaceDetails");
             fixture.Layout();
 
+            fixture.SelectInspectorTab("InspectorPostTab");
             var more = fixture.Find<Button>("InspectorMoreActions");
             var menu = Assert.IsType<MenuFlyout>(more.Flyout);
             Assert.True(more.IsEffectivelyVisible);

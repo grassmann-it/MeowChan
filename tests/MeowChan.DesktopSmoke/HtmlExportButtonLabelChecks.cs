@@ -47,6 +47,8 @@ internal static class HtmlExportButtonLabelChecks
                 await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(owner, 1440, 920));
                 if (!owner.FindControl<Border>("WorkspaceInspector")!.IsVisible)
                     SmokeActionClick.Execute(owner.FindControl<ToggleButton>("DetailsToggleButton")!);
+                var previewTabs = owner.FindControl<TabControl>("InspectorPreviewTabs")!;
+                previewTabs.SelectedItem = owner.FindControl<TabItem>("InspectorPostTab");
                 Button more = owner.FindControl<Button>("InspectorMoreActions")!;
                 MenuFlyout menu = (MenuFlyout)more.Flyout!;
                 foreach (string code in new[] { "en", "de", "es", "fr", "ru" })

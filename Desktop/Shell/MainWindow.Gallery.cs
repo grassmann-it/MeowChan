@@ -84,10 +84,11 @@ public partial class MainWindow
     private Func<bool>? ArchiveReaderMediaActivationGuard() => _selectedPage == WorkspacePage.Archive || _largeReaderOpen
         ? _archivePage?.ReaderMediaActivationGuard : null;
 
-    internal async Task OpenGalleryAsync(ResourceId id, GalleryEntryKey? start = null, Control? origin = null)
+    internal async Task OpenGalleryAsync(ResourceId id, GalleryEntryKey? start = null, Control? origin = null,
+        Func<bool>? stillRequested = null)
     {
         Func<bool>? activationRequest = ArchiveReaderMediaActivationGuard();
-        Func<bool>? readerRequest = activationRequest ?? ArchiveGalleryHandoffGuard();
+        Func<bool>? readerRequest = stillRequested ?? activationRequest ?? ArchiveGalleryHandoffGuard();
         if (readerRequest?.Invoke() == false) return;
         if (activationRequest == null && _gallerySuspended && _largeReaderOpen && start != null)
         {

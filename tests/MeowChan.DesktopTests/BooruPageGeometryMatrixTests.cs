@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Logging;
 using Avalonia.Media.TextFormatting;
@@ -158,7 +160,19 @@ public sealed class BooruPageGeometryMatrixTests
                         if (detailsOpen) Near(right, Bounds(sidebar).Right, 1, context);
                         Assert.True(Find<Control>("BooruItemStepper").IsEffectivelyVisible, context);
                         Assert.True(Find<Control>("BooruPageStepper").IsEffectivelyVisible, context);
-                        if (mode == BooruResultView.List) Assert.True(Find<Border>("BooruResult:101").IsEffectivelyVisible, context);
+                        if (mode == BooruResultView.List)
+                        {
+                            Border card = Find<Border>("BooruResult:101");
+                            Assert.True(card.IsEffectivelyVisible, context);
+                            ScrollViewer scroll = Find<ScrollViewer>("BooruResultScroll");
+                            Assert.True(scroll.Extent.Height > scroll.Viewport.Height, context);
+                            ScrollBar bar = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(),
+                                candidate => candidate.Orientation == Orientation.Vertical && candidate.IsEffectivelyVisible);
+                            ScrollContentPresenter presenter = card.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
+                            Near(Bounds(presenter).Right, Bounds(card).Right, 0.5, context);
+                            Assert.True(Bounds(card).Right <= Bounds(bar).Left + 0.5,
+                                $"{context}: card {Bounds(card)} overlaps scrollbar {Bounds(bar)}");
+                        }
                         if (mode == BooruResultView.Gallery) Assert.True(page.View.Gallery.Stage.IsEffectivelyVisible, context);
                     }
                     if (hasHits && mode == BooruResultView.Grid)

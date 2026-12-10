@@ -1,7 +1,14 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
@@ -37,6 +44,29 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         Layout();
         Assert.True(tabs.IsEffectivelyVisible);
         Assert.Same(Find<TabItem>(name), tabs.SelectedItem);
+    }
+
+    internal static void AssertInspectorJumpFocus(MainWindow window, Button jump)
+    {
+        ContentPresenter presenter = Assert.Single(jump.GetVisualDescendants().OfType<ContentPresenter>(),
+            part => part.Name == "PART_ContentPresenter");
+        TextBlock label = Assert.IsType<TextBlock>(jump.Content);
+        Thickness border = presenter.BorderThickness;
+        Rect bounds = jump.Bounds;
+        Rect labelBounds = label.Bounds;
+
+        Assert.True(jump.Focus(NavigationMethod.Tab));
+        ContextGestures.Settle(window);
+
+        Assert.Contains(":focus-visible", jump.Classes);
+        WorkspaceFocusRing ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>(),
+            candidate => candidate.IsEffectivelyVisible && AdornerLayer.GetAdornedElement(candidate) is Visual target
+                && target.GetSelfAndVisualAncestors().Contains(jump));
+        Assert.Equal(new Thickness(1), ring.BorderThickness);
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color);
+        Assert.Equal(border, presenter.BorderThickness);
+        Assert.Equal(bounds, jump.Bounds);
+        Assert.Equal(labelBounds, label.Bounds);
     }
 
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,
@@ -114,6 +144,14 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         CallWindow("RefreshSession");
         Layout();
         Assert.Equal(entries.Select(entry => entry.WatchId).Order(), Window.UrlList.Select(row => row.WatchId).Order());
+    }
+
+    internal void SetSessionPaused(bool paused)
+    {
+        DesktopSessionProjection current = host.Projection;
+        Publish(host, current with { Version = current.Version + 1, IsPaused = paused });
+        CallWindow("RefreshSession");
+        Layout();
     }
 
     internal void Select(params long[] ids)

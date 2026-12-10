@@ -1,4 +1,3 @@
-using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Threading;
 
@@ -6,103 +5,52 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private const double InspectorInfoMediumWidth = 560;
     private const double InspectorInfoWideWidth = 880;
+    private const double InspectorInfoNarrowWidth = 360;
     private bool _inspectorInfoLayoutQueued;
 
     private void OnInspectorInfoSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (!e.WidthChanged) return;
-        UpdateInspectorInfoMetricsLayout();
-    }
-
-    private void UpdateInspectorInfoMetricsLayout()
-    {
-        if (_inspectorInfoLayoutQueued) return;
+        if (!e.WidthChanged && !e.HeightChanged || _inspectorInfoLayoutQueued) return;
         _inspectorInfoLayoutQueued = true;
-        // SizeChanged can arrive during layout. Use the current values after that pass, including
-        // any intervening selection change, before changing the definition collections.
+        // Apply the current dimensions after layout, including an intervening change of dock placement.
         Dispatcher.UIThread.Post(() =>
         {
             _inspectorInfoLayoutQueued = false;
-            if (_isClosing) return;
-            ArrangeInspectorInfoMetrics();
-            UpdateInspectorInfoSectionsLayout();
+            if (!_isClosing) UpdateInspectorInfoSectionsLayout();
         }, DispatcherPriority.Background);
     }
 
-    private void ArrangeInspectorInfoMetrics()
-    {
-        double width = InspectorLayout.Bounds.Width;
-        // A displayed excerpt can retain the scroll content's former width after the dock moves.
-        var margins = InspectorInfoContent.Margin;
-        InspectorInfoContent.MaxWidth = System.Math.Max(0, width - margins.Left - margins.Right);
-        InspectorInfoExcerptSection.MaxWidth = InspectorInfoContent.MaxWidth;
-        bool wide = width >= InspectorInfoWideWidth || _downloadsDetailsAtBottom && InspectorCompactContent;
-        InspectorInfoBody.Classes.Set("inspector-info-wide", width >= InspectorInfoMediumWidth);
-        ArrangeInspectorInfoMetrics(InspectorThreadInfo, wide);
-    }
-
-    private static void ArrangeInspectorInfoMetrics(Grid grid, bool wide)
-    {
-        bool medium = !wide;
-        Control[] tiles = grid.Children.Where(child => child.IsVisible).ToArray();
-        int checks = tiles.Count(tile => tile.Classes.Contains("inspector-info-check"));
-        int measures = tiles.Length - checks;
-        // The two rows share columns so both can fill the width with equal tiles.
-        int columns = tiles.Length, rows = 1;
-        if (medium)
-        {
-            columns = checks == 2 && measures % 2 == 1 ? measures * checks : System.Math.Max(measures, checks);
-            rows = (measures > 0 ? 1 : 0) + (checks > 0 ? 1 : 0);
-        }
-        // Avalonia retains cells for hidden children. Reset their placement before removing definitions.
-        foreach (Control hidden in grid.Children.Where(child => !child.IsVisible))
-        {
-            Grid.SetRow(hidden, 0);
-            Grid.SetColumn(hidden, 0);
-            Grid.SetColumnSpan(hidden, 1);
-        }
-        SetInspectorInfoGridSize(grid, columns, rows);
-        for (int column = 0; column < columns; column++)
-        {
-            double weight = wide && column >= measures ? 1.65 : 1;
-            grid.ColumnDefinitions[column].Width = new GridLength(weight, GridUnitType.Star);
-        }
-
-        for (int i = 0; i < tiles.Length; i++)
-        {
-            bool date = i >= measures;
-            int span = medium ? columns / (date ? checks : measures) : 1;
-            int row = medium ? date && measures > 0 ? 1 : 0 : i / columns;
-            Grid.SetRow(tiles[i], row);
-            Grid.SetColumn(tiles[i], medium ? (date ? i - measures : i) * span : i % columns);
-            Grid.SetColumnSpan(tiles[i], span);
-        }
-    }
+    private bool InspectorInfoUsesColumns => InspectorLayout.Bounds.Width
+        >= (_downloadsDetailsAtBottom ? DetailsDockRules.InfoColumnsWidth : InspectorInfoWideWidth);
 
     private void UpdateInspectorInfoSectionsLayout()
     {
-        bool source = InspectorInfoCreated.Parent is Control { IsVisible: true }
+        InspectorInfoSourceCard.IsVisible = InspectorInfoCreated.Parent is Control { IsVisible: true }
             || InspectorInfoLastPost.Parent is Control { IsVisible: true }
-            || InspectorContext.IsVisible || InspectorSourceDetails.IsVisible
-            || InspectorCopyUrlStatus.IsVisible || InspectorCopyDirectoryStatus.IsVisible;
-        bool watch = InspectorInfoWatchCard.IsVisible;
-        InspectorInfoSourceCard.IsVisible = source;
-        InspectorInfoSections.IsVisible = watch || source;
-        bool pair = watch && source;
-        double columnsWidth = _downloadsDetailsAtBottom ? DetailsDockRules.InfoColumnsWidth : InspectorInfoWideWidth;
-        bool sideBySide = pair && InspectorLayout.Bounds.Width >= columnsWidth;
-        SetInspectorInfoGridSize(InspectorInfoSections, sideBySide ? 2 : 1, pair && !sideBySide ? 2 : 1);
-        Grid.SetColumn(InspectorInfoSourceCard, sideBySide ? 1 : 0);
-        Grid.SetRow(InspectorInfoSourceCard, pair && !sideBySide ? 1 : 0);
+            || InspectorSourceDetails.IsVisible;
+        InspectorInfoFacts.IsVisible = InspectorInfoWatchCard.IsVisible || InspectorInfoSourceCard.IsVisible;
+        InspectorInfoLead.IsVisible = InspectorThreadInfo.IsVisible || InspectorInfoFiltered.IsVisible
+            || InspectorInfoExcerptSection.IsVisible || InspectorInfoActions.IsVisible || InspectorInfoBoardStatus.IsVisible;
+        bool narrow = InspectorLayout.Bounds.Width < InspectorInfoNarrowWidth;
+        InspectorInfoBody.Classes.Set("inspector-info-narrow", narrow);
+        DownloadsWatcherInspector.Classes.Set("inspector-info-narrow", narrow);
+        InspectorInfoExcerpt.MaxLines = InspectorInfoBody.Bounds.Height < 120 ? 1 : 4;
+        ArrangeInspectorInfoSections(InspectorInfoSections, InspectorInfoLead, InspectorInfoFacts, InspectorInfoUsesColumns);
+        ArrangeInspectorInfoSections(DownloadsWatcherInfoSections, DownloadsWatcherInfoLead, DownloadsWatcherInfoFacts, InspectorInfoUsesColumns);
+    }
+
+    private static void ArrangeInspectorInfoSections(Grid grid, Control lead, Control facts, bool wide)
+    {
+        bool both = lead.IsVisible && facts.IsVisible;
+        bool columns = both && wide;
+        Grid.SetColumn(facts, columns ? 1 : 0);
+        Grid.SetRow(facts, both && !columns ? 1 : 0);
+        SetInspectorInfoGridSize(grid, columns ? 2 : 1, both && !columns ? 2 : 1);
     }
 
     private static void SetInspectorInfoGridSize(Grid grid, int columns, int rows)
     {
-        // Keep explicit definitions even when every fact is hidden.
-        columns = System.Math.Max(1, columns);
-        rows = System.Math.Max(1, rows);
         if (grid.ColumnDefinitions.Count != columns)
         {
             ColumnDefinitions definitions = new();

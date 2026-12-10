@@ -74,6 +74,7 @@ public partial class MainWindow
             if (e.Property == TextBlock.TextProperty) RefreshInspectorCondensedStatistics();
         };
         InspectorLayout.SizeChanged += OnInspectorInfoSizeChanged;
+        InspectorInfoBody.SizeChanged += OnInspectorInfoSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -105,6 +106,7 @@ public partial class MainWindow
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
         InspectorLayout.SizeChanged -= OnInspectorInfoSizeChanged;
+        InspectorInfoBody.SizeChanged -= OnInspectorInfoSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -379,7 +381,7 @@ public partial class MainWindow
         RefreshSpeedLabel();
         ShowStoreLimitWarning();
         LocalizeHeaderTagline();
-        string closeDetails = Texts.T("action.hideDetails");
+        string closeDetails = Texts.T("detail.dock.close");
         string closeDetailsTip = closeDetails + " · " + EscapeKeyDisplay();
         ToolTip.SetTip(InspectorCloseButton, closeDetailsTip);
         AutomationProperties.SetName(InspectorCloseButton, closeDetails);
@@ -503,6 +505,8 @@ public partial class MainWindow
         {
             RefreshInspectorThreadFavorite(null);
             RefreshInspectorThreadInfo(null);
+            RefreshInspectorInfoNotice(null, []);
+            InspectorInfoActions.IsVisible = false;
             SetWatcherInspectorMode(true);
             InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
                 InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
@@ -542,6 +546,7 @@ public partial class MainWindow
         {
             RefreshInspectorThreadFavorite(null);
             RefreshInspectorThreadInfo(null);
+            RefreshInspectorInfoNotice(null, []);
             RefreshInspectorPreviews(selected, single);
             return;
         }
@@ -559,11 +564,15 @@ public partial class MainWindow
             RefreshInspectorThreadInfo(infoThread);
         else if (!keepThreadFacts)
             RefreshInspectorThreadInfo(null);
+        if (single && selected is BoardRow infoBoard) RefreshInspectorBoardInfo(infoBoard);
         if (selected == null)
         {
             InspectorMediaSection.IsVisible = false;
             InspectorActionRow.IsVisible = false;
             BindInspectorCopyValues(null, null, null);
+            InspectorSourceDetails.IsVisible = false;
+            RefreshInspectorInfoNotice(null, []);
+            UpdateInspectorInfoSectionsLayout();
             RefreshInspectorOptions([], 0, false);
             return;
         }
@@ -617,12 +626,11 @@ public partial class MainWindow
         ArrangeInspectorHeader();
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
-        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)
-            && (isThread || InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
+        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
-        SetInspectorText(InspectorContext, context);
-        SetInspectorTip(InspectorContext, context.Length > 0 ? context : null);
-        InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
+        string? infoContext = problemThread == null ? null : InspectorThreadInfoContext(problemThread);
+        SetInspectorText(InspectorContext, infoContext);
+        InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(infoContext);
         UpdateInspectorInfoSectionsLayout();
         RefreshInspectorOptions(threads, boards.Length, problems.Length > 0 && problemThread?.CanRetryMedia == true);
 
@@ -632,6 +640,7 @@ public partial class MainWindow
         InspectorCheckButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy && canCheck;
         _inspectorCheckIsThread = isThread;
         ApplyInspectorCheck(canCheck);
+        RefreshInspectorInfoNotice(single ? selected : null, problems);
     }
 
     private void RefreshInspectorProgress(ThreadRow[] threads)
