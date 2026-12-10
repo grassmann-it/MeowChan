@@ -116,8 +116,9 @@ public sealed class MediaPanelColorLabelTests
             page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
             window.UpdateLayout();
             Assert.Equal(760d, window.ClientSize.Width);
-            Assert.True(page.IsPanelCollapsedByWidth);
-            Assert.False(page.IsPanelShown);
+            Assert.False(page.IsPanelCollapsedByWidth);
+            Assert.True(page.IsPanelShown);
+            Assert.True(page.IsPanelAtBottom);
             Control selectedTile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(page.Grid.SelectedIndex));
             Assert.True(selectedTile.Focus());
             Assert.True(page.Grid.IsKeyboardFocusWithin);

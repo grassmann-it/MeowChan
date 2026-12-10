@@ -101,6 +101,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Border _kind = WorkspaceChips.CreateCornerBadge("BooruMediaKind", HorizontalAlignment.Right, VerticalAlignment.Top);
+    private readonly Grid _body = new() { Name = "BooruMediaBody" };
+    private readonly Grid _detailsColumn = new() { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
+    private bool _isBottomDock;
+    private bool _horizontalContentApplied;
     private readonly ScrollViewer _contentScroll = new()
     {
         Name = "BooruMediaContentScroll", Focusable = false, IsTabStop = false,
@@ -245,6 +249,21 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         }
     }
 
+    internal bool IsBottomDock
+    {
+        get => _isBottomDock;
+        set
+        {
+            if (_isBottomDock == value) return;
+            _isBottomDock = value;
+            InvalidateMeasure();
+        }
+    }
+
+    internal bool UsesHorizontalContentLayout => _horizontalContentApplied;
+    internal Control PreviewFrameForTests => _previewFrame;
+    internal Control DetailsColumnForTests => _detailsColumn;
+
     internal BooruMediaSidebar()
     {
         Name = "BooruMediaSidebar";
@@ -269,7 +288,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             }
         });
         Margin = new Thickness(HandleMargin, 0, 0, 0); // the 6 DIP handle and this margin keep the former 8 DIP gap to the hits
-        RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto");
+        RowDefinitions = new RowDefinitions("Auto,*");
         ClipToBounds = true;
         _title.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);
         SetColumn(_title, 1);
@@ -340,11 +359,15 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
         foreach (Control control in new Control[] { this, _header, _title, Select, _infoHeader, Info, Close, OpenGallery, _image, Actions, _infoSummary, _infoSize, TagsHeader, _tagsHeading, Tags, _contentScroll, _facts })
             AutomationProperties.SetAutomationId(control, control.Name);
-        _contentScroll.Content = new StackPanel { Children = { _previewFrame, Actions, TagsHeader, Tags } };
-        SetRow(_contentScroll, 1);
-        SetRow(_infoHeader, 2);
-        SetRow(_facts, 3);
-        Children.AddRange([_header, _contentScroll, _infoHeader, _facts]);
+        _contentScroll.Content = new StackPanel { Children = { Actions, TagsHeader, Tags } };
+        SetRow(_contentScroll, 0);
+        SetRow(_infoHeader, 1);
+        SetRow(_facts, 2);
+        _detailsColumn.Children.AddRange([_contentScroll, _infoHeader, _facts]);
+        SetRow(_body, 1);
+        _body.Children.AddRange([_previewFrame, _detailsColumn]);
+        ApplyBodyLayout(horizontal: false);
+        Children.AddRange([_header, _body]);
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
         AttachedToVisualTree += (_, _) =>
         {
@@ -820,16 +843,53 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         PresentFacts();
     }
 
+    private void ApplyBodyLayout(bool horizontal)
+    {
+        if (horizontal)
+        {
+            _body.ColumnDefinitions = new ColumnDefinitions
+            {
+                new ColumnDefinition(45, GridUnitType.Star) { MinWidth = 180 },
+                new ColumnDefinition(55, GridUnitType.Star) { MinWidth = 220 }
+            };
+            _body.RowDefinitions = new RowDefinitions("*");
+            SetRow(_previewFrame, 0);
+            SetColumn(_previewFrame, 0);
+            SetRow(_detailsColumn, 0);
+            SetColumn(_detailsColumn, 1);
+            _previewFrame.Margin = new Thickness(Inset, Inset, 0, Inset);
+            _previewFrame.VerticalAlignment = VerticalAlignment.Stretch;
+            _previewFrame.Height = double.NaN;
+        }
+        else
+        {
+            _body.ColumnDefinitions = new ColumnDefinitions("*");
+            _body.RowDefinitions = new RowDefinitions("Auto,*");
+            SetRow(_previewFrame, 0);
+            SetColumn(_previewFrame, 0);
+            SetRow(_detailsColumn, 1);
+            SetColumn(_detailsColumn, 0);
+            _previewFrame.Margin = new Thickness(Inset, Inset, Inset, 0);
+            _previewFrame.VerticalAlignment = VerticalAlignment.Top;
+        }
+        _horizontalContentApplied = horizontal;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         // The column gives the width now (the handle drags it), so an unset Width must not fall back to the default size.
         double width = double.IsFinite(Width) ? Math.Min(Width, availableSize.Width) : availableSize.Width;
         if (!double.IsFinite(width)) width = Config.MediaPanelWidthDefault;
+        bool horizontal = _isBottomDock && _showPreview && width >= AdaptiveMediaDockRules.HorizontalContentMinimumWidth;
+        if (horizontal != _horizontalContentApplied)
+            ApplyBodyLayout(horizontal);
+        double detailsWidth = horizontal ? Math.Max(220, width * 0.55) : width;
         Size row = new(width, double.PositiveInfinity);
-        bool paired = width - 2 * Inset >= WideSectionWidth;
+        Size detailsRow = new(detailsWidth, double.PositiveInfinity);
+        bool paired = detailsWidth - 2 * Inset >= WideSectionWidth;
         if (_facts.Content is MediaFactGrid facts) facts.PairShortFacts = paired;
         if (Tags.Content is BooruSidebarTagGroups groups) groups.PairGroups = paired;
-        _infoSize.MaxWidth = width / 3;
+        _infoSize.MaxWidth = detailsWidth / 3;
         double closeWidth = double.IsFinite(Close.Width) ? Close.Width : WorkspaceMetrics.InputHeight;
         double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - closeWidth
             - _title.Margin.Left);
@@ -838,14 +898,25 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             new Typeface(_title.FontFamily, _title.FontStyle, _title.FontWeight, _title.FontStretch),
             _title.FontSize, _title.Foreground).Width > titleRoom ? "#" + _postId : _postTitle;
         _header.Measure(row);
-        _infoHeader.Measure(row);
+        _infoHeader.Measure(detailsRow);
         double infoHeight = _infoHeader.DesiredSize.Height;
-        _facts.MaxHeight = double.IsFinite(availableSize.Height)
-            ? Math.Max(0, availableSize.Height * (_infoMaximumShare / 100d) - infoHeight)
-            : double.PositiveInfinity;
-        if (_showPreview)
+        if (_isBottomDock && double.IsFinite(availableSize.Height))
         {
-            Actions.Measure(row);
+            Actions.Measure(detailsRow);
+            double bodyHeight = Math.Max(0, availableSize.Height - _header.DesiredSize.Height);
+            double maxWithoutCrushingActions = Math.Max(0, bodyHeight - infoHeight - Actions.DesiredSize.Height);
+            double share = Math.Max(_infoMaximumShare / 100d, 0.5);
+            _facts.MaxHeight = Math.Min(maxWithoutCrushingActions, Math.Max(0, availableSize.Height * share - infoHeight));
+        }
+        else
+        {
+            _facts.MaxHeight = double.IsFinite(availableSize.Height)
+                ? Math.Max(0, availableSize.Height * (_infoMaximumShare / 100d) - infoHeight)
+                : double.PositiveInfinity;
+        }
+        if (_showPreview && !horizontal)
+        {
+            Actions.Measure(detailsRow);
             double previewWidth = Math.Max(0, width - _previewFrame.Margin.Left - _previewFrame.Margin.Right);
             double contentHeight = availableSize.Height - _header.DesiredSize.Height - infoHeight;
             if (_facts.IsVisible && double.IsFinite(_facts.MaxHeight)) contentHeight -= _facts.MaxHeight;
@@ -854,6 +925,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             // Posts share a frame size. In short windows the content can scroll to keep the picture usable.
             double maximumPreview = previewWidth * (_showSourceTags ? PreviewHeightRatio : 1);
             _previewFrame.Height = Math.Min(maximumPreview, Math.Max(MinimumPreviewHeight, previewHeight));
+        }
+        else if (_showPreview)
+        {
+            _previewFrame.Height = double.NaN;
         }
         return base.MeasureOverride(availableSize);
     }

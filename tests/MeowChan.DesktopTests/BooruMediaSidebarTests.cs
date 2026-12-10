@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
@@ -17,6 +18,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
@@ -900,12 +902,13 @@ public sealed class BooruMediaSidebarTests
         // Inline down to 728 DIP of page width (480 hits + 8 + the smallest panel of 240).
         Resize(window, 800);
         Assert.True(Sidebar(view).IsVisible);
-        // Below 728 DIP the panel opens as an overlay over the results (booru-design-final 3.3, commit 7).
+        Assert.False(view.IsMediaSidebarAtBottom);
+        // Below 728 DIP the panel docks at the bottom via the shared adaptive dock rule.
         Resize(window, 700);
         Assert.True(Sidebar(view).IsVisible);
-        Assert.True(view.MediaSidebarIsOverlayForTests);
+        Assert.True(view.IsMediaSidebarAtBottom);
         Resize(window, 1152);
-        Assert.False(view.MediaSidebarIsOverlayForTests);
+        Assert.False(view.IsMediaSidebarAtBottom);
         Assert.True(Sidebar(view).IsVisible);
         view.SetResultView(BooruResultView.Gallery, save: false);
         Settle(window);
@@ -984,18 +987,30 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Assert.Empty(saved);
 
-        // Below 728 DIP: an overlay at the right over the full-width hits; the handle goes and gives the focus back to the hit.
+        // Below 728 DIP on a tall window: the sidebar docks at the bottom under full-width hits with a horizontal grip.
         Resize(window, 700);
         Assert.True(sidebar.IsVisible);
-        Assert.True(view.MediaSidebarIsOverlayForTests);
-        Assert.False(handle.IsVisible);
-        Assert.True(Hit(view, "101").IsFocused);
-        Assert.InRange(sidebar.Bounds.Width, 0, layout.Bounds.Width - 48 + 0.5);
+        Assert.True(view.IsMediaSidebarAtBottom);
+        Assert.True(handle.IsVisible);
+        Assert.Equal(Orientation.Horizontal, Assert.IsType<PanelResizeGrip>(handle).Orientation);
         Assert.True(ById<Control>(view, "BooruResultScroll").Bounds.Width >= layout.Bounds.Width - 1);
+        Assert.True(In(ById<Control>(view, "BooruResultScroll"), layout).Bottom <= In(sidebar, layout).Top + 1);
         Assert.True(ById<ToggleButton>(view, "BooruMediaToggle").IsChecked);
 
-        Resize(window, 1840);
+        // When height is also too short for the bottom dock, the sidebar hides and returns focus from the handle to the hit.
+        Assert.True(handle.Focus());
+        window.PlatformImpl!.Resize(new Size(700, 420), WindowResizeReason.User);
+        Settle(window);
+        Assert.False(sidebar.IsVisible);
+        Assert.False(handle.IsVisible);
+        Assert.True(view.IsMediaSidebarCollapsedByHeight);
+        Assert.True(Hit(view, "101").IsFocused);
+        Assert.True(ById<ToggleButton>(view, "BooruMediaToggle").IsChecked);
+
+        window.PlatformImpl!.Resize(new Size(1840, 920), WindowResizeReason.User);
+        Settle(window);
         Assert.True(sidebar.IsVisible);
+        Assert.False(view.IsMediaSidebarAtBottom);
         Assert.True(handle.IsVisible);
         Assert.Equal(600, sidebar.Bounds.Width);
         Assert.Empty(saved);

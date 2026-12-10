@@ -293,7 +293,8 @@ public sealed partial class MediaPage
     // Escape in the media panel goes back to the grid after the focus-mode step.
     private bool OnPanelEscape(KeyEventArgs e)
     {
-        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !_panelShown || _panel?.IsKeyboardFocusWithin != true) return false;
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !_panelShown
+            || (_panel?.IsKeyboardFocusWithin != true && !_panelHandle.IsFocused)) return false;
         if (MediaFocusMode.Escape(_focusMode, panelFocused: true, _exportAllAsk.IsVisible, _grid.Selection.Count) != MediaEscapeStep.ReturnToGrid) return false;
         FocusGrid();
         e.Handled = true;

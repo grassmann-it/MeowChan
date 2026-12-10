@@ -8783,11 +8783,19 @@
     "plugins.override.sevenchan.info.maturity": "MeowChan · experimentální. Načítání HTML se zaokrouhlenými velikostmi souborů; aktuální dostupnost není zárukou stability.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · experimentální. Neověřeno naživo; živý JSON je momentálně chráněn výzvou.",
     "plugins.override.fchan.info.maturity": "MeowChan · experimentální. HTML zdroj pouze přes HTTP bez automatického zpracování cookie upozornění.",
+<<<<<<< HEAD
     "diagnostics.split.resizeWidth": "Změnit šířku podrobností diagnostiky",
     "diagnostics.split.resizeHeight": "Změnit výšku podrobností diagnostiky",
     "plugins.split.resize": "Změnit šířku seznamu zásuvných modulů",
     "sources.split.resize": "Změnit šířku seznamu zdrojů",
     "split.resizeHorizontalHint": "Přetáhněte nebo použijte šipky vlevo/vpravo, Home/End, Enter či dvojklik pro obnovení výchozí velikosti",
     "split.resizeVerticalHint": "Přetáhněte nebo použijte šipky nahoru/dolů, Home/End, Enter či dvojklik pro obnovení výchozí velikosti"
+=======
+    "media.layout.panel.collapsedHeight": "Skryto, dokud se postranní panel médií nevejde ani na šířku, ani na výšku ({0} DIP). Vaše volba zůstane zachována.",
+    "media.sidebar.placement": "Umístění postranního panelu",
+    "media.sidebar.dock.resize": "Změnit výšku postranního panelu médií",
+    "media.sidebar.dock.resizeHint": "Táhněte nebo stiskněte šipku nahoru či dolů. Dvojklik obnoví výchozí výšku.",
+    "reader.sidebar.collapsedHeight": "Skryto, dokud postrannímu panelu médií nestačí šířka čtečky ani výška ({0} px)."
+>>>>>>> z120-r58-adaptive-media-panel
   }
 }

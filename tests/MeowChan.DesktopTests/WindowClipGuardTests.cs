@@ -965,8 +965,12 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         archive.ArchiveSplitPreference = Config.ArchiveSplitWidthMaximum;
         Layout(window, $"clip audit ({width} DIP, {language}): Archive · breite Threadliste");
         if (archive.CanToggleThreadList)
-            Assert.False(archive.IsMediaSidebarShown);
-        audit(window, "Archiv", "Posts · breite Threadliste · Medienleiste " + (archive.IsMediaSidebarShown ? "offen" : "eingeklappt"));
+        {
+            Assert.True(archive.IsMediaSidebarShown);
+            Assert.True(archive.IsMediaSidebarAtBottom);
+        }
+        audit(window, "Archiv", "Posts · breite Threadliste · Medienleiste "
+            + (archive.IsMediaSidebarAtBottom ? "unten" : archive.IsMediaSidebarShown ? "offen" : "eingeklappt"));
         if (width == 1280)
         {
             ActionToolBar toolbar = Find<ActionToolBar>(archive, "ReaderToolbar");

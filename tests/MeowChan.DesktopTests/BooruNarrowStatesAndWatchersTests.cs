@@ -18,10 +18,10 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruNarrowStatesAndWatchersTests
 {
-    // At 700 DIP the hits keep the whole width and the overlay's download is reachable. Escape returns focus
-    // to the current hit after using the Details shortcut, or to the Details switch when it opened the overlay.
+    // At 700 DIP the hits keep the whole width and Details docks below them with a horizontal resize grip.
+    // Escape inside the sidebar closes Details and returns focus to the current hit.
     [Fact]
-    public void BelowTheInlineWidthDetailsOpensAnOverlayThatEscapeClosesWithFocusBack() => InWindow((harness, model, view, window) =>
+    public void BelowTheInlineWidthDetailsOpensAtBottomThatEscapeClosesWithFocusBack() => InWindow((harness, model, view, window) =>
     {
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
@@ -32,40 +32,42 @@ public sealed class BooruNarrowStatesAndWatchersTests
         BooruMediaSidebar sidebar = Sidebar(view);
         ToggleButton details = ById<ToggleButton>(view, "BooruMediaToggle");
         Assert.True(sidebar.IsVisible);
-        Assert.True(view.MediaSidebarIsOverlayForTests);
+        Assert.True(view.IsMediaSidebarAtBottom);
         Assert.True(details.IsEnabled);
         Assert.DoesNotContain(Texts.T("media.layout.panel.collapsed", 728), Assert.IsType<string>(ToolTip.GetTip(details)));
-        Border shadow = ByName<Border>(view, "BooruMediaOverlayShadow");
-        Control layout = Assert.IsAssignableFrom<Control>(shadow.GetVisualParent());
-        Assert.True(ById<Control>(view, "BooruResultScroll").Bounds.Width >= layout.Bounds.Width - 1);
-        Assert.True(shadow.IsEffectivelyVisible);
+        Control column = Assert.IsAssignableFrom<Control>(sidebar.GetVisualParent());
+        Control layout = Assert.IsAssignableFrom<Control>(column.GetVisualParent());
+        Control results = ById<Control>(view, "BooruResultScroll");
+        Control handle = ById<Control>(view, "BooruMediaHandle");
+        Assert.True(results.Bounds.Width >= layout.Bounds.Width - 1);
+        Assert.True(handle.IsEffectivelyVisible);
+        Assert.True(In(results, layout).Bottom <= In(sidebar, layout).Top + 1);
         Assert.Equal(layout.Bounds.Width, In(sidebar, layout).Right, precision: 0);
 
         ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
         Settle(window);
         Assert.False(sidebar.IsEffectivelyVisible);
+        Assert.False(handle.IsEffectivelyVisible);
         Assert.True(details.IsFocused);
 
         RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
         ContextGestures.KeyStroke(hit, Key.M, PhysicalKey.M, primary | RawInputModifiers.Shift);
-        Assert.True(sidebar.IsEffectivelyVisible && view.MediaSidebarIsOverlayForTests);
-        Assert.True(sidebar.IsKeyboardFocusWithin);
+        Assert.True(sidebar.IsEffectivelyVisible && view.IsMediaSidebarAtBottom);
         CloseWithEscape();
         Assert.True(Hit(view, "102").IsFocused);
 
         ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
         Settle(window);
-        Assert.True(sidebar.IsVisible && view.MediaSidebarIsOverlayForTests);
-        Assert.True(sidebar.IsKeyboardFocusWithin);
+        Assert.True(sidebar.IsVisible && view.IsMediaSidebarAtBottom);
         CloseWithEscape();
-        Assert.True(details.IsFocused);
+        Assert.True(Hit(view, "102").IsFocused);
 
         // Wide again: the same open panel stands inline beside the hits.
         ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
         Resize(window, 1280);
         Assert.True(sidebar.IsVisible);
-        Assert.False(view.MediaSidebarIsOverlayForTests);
-        Assert.False(shadow.IsVisible);
+        Assert.False(view.IsMediaSidebarAtBottom);
+        Assert.True(handle.IsEffectivelyVisible);
 
         void CloseWithEscape()
         {
@@ -77,7 +79,7 @@ public sealed class BooruNarrowStatesAndWatchersTests
             window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Settle(window);
             Assert.False(sidebar.IsEffectivelyVisible);
-            Assert.False(shadow.IsEffectivelyVisible);
+            Assert.False(handle.IsEffectivelyVisible);
         }
     });
 

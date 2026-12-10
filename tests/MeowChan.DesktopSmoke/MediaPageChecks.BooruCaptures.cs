@@ -79,7 +79,8 @@ internal static partial class MediaPageChecks
                         cell + ": responsive collapse changed or saved the user's layout preference.");
                     Require(page.TagSidebar.IsEffectivelyVisible == (tags && width >= tagListFrom), cell + ": tag sidebar collapse/restore order is wrong (yields below " + tagListFrom + " DIP).");
                     Require(page.TagListHandle.IsVisible == page.TagSidebar.IsEffectivelyVisible, cell + ": tag list handle does not follow the sidebar.");
-                    Require(page.IsPanelShown == (width == 1400), cell + ": viewer must collapse before the tag sidebar and return at wide size.");
+                    Require(page.IsPanelShown && page.IsPanelAtBottom == (width != 1400),
+                        cell + ": viewer must dock at the bottom before the tag sidebar folds and return to the side at wide size.");
                     if (page.TagSidebar.IsEffectivelyVisible)
                     {
                         Rect sidebar = BooruVisibleBounds(page.TagSidebar, window, cell);

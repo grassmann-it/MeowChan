@@ -585,8 +585,9 @@ internal static class ReaderToolbarChecks
             foreach (double width in new[] { 1920d, 760d, 1920d })
             {
                 await SizeAsync(page, window, "Advanced", width);
-                Require(!Named(page, "ArchiveThreadListToggle").IsVisible && page.IsMediaSidebarShown == (width == 1920),
-                    $"Unexpected sidebar or Threads switch visibility in the detached Reader at {width} DIP.");
+                Require(!Named(page, "ArchiveThreadListToggle").IsVisible
+                    && page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom == (width != 1920d),
+                    $"Unexpected sidebar placement or Threads switch visibility in the detached Reader at {width} DIP.");
                 CheckRightEdge(page, $"detached Reader at {width} DIP");
             }
             Program.CaptureWindow(window, "smoke-reader-toolbar-detached-1920-media-right.png");
@@ -1060,33 +1061,36 @@ internal static class ReaderToolbarChecks
         {
             page.ApplyReaderMediaPreferences(preferences with { Sidebar = true, SidebarWidth = 550, SidebarMinimumReaderWidth = 900 });
             await SizeAsync(page, window, "Advanced", 960);
-            Require(page.IsMediaSidebarShown, "The media panel must start expanded above the width band.");
+            Require(page.IsMediaSidebarShown && !page.IsMediaSidebarAtBottom, "The media panel must start expanded on the side above the width band.");
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
             int transitions = 0;
-            void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
+            bool lastBottom = page.IsMediaSidebarAtBottom;
+            foreach ((int width, bool atBottom, int expectedTransitions) in new[]
             {
-                if (e.Property == Visual.IsVisibleProperty) transitions++;
-            }
-            sidebar.PropertyChanged += Observe;
-            try
+                (904, false, 0), (896, false, 0), (904, false, 0), (872, false, 0), (864, true, 1),
+                (896, true, 1), (904, true, 1), (928, true, 1), (936, false, 2), (904, false, 2), (896, false, 2)
+            })
             {
-                foreach ((int width, bool shown, int expectedTransitions) in new[]
+                await SizeAsync(page, window, "Advanced", width);
+                if (page.IsMediaSidebarAtBottom != lastBottom)
                 {
-                    (904, true, 0), (896, true, 0), (904, true, 0), (872, true, 0), (864, false, 1),
-                    (896, false, 1), (904, false, 1), (928, false, 1), (936, true, 2), (904, true, 2), (896, true, 2)
-                })
-                {
-                    await SizeAsync(page, window, "Advanced", width);
-                    Require(page.IsMediaSidebarShown == shown && sidebar.IsEffectivelyVisible == shown && transitions == expectedTransitions,
-                        $"Media panel at {width} DIP: visible={page.IsMediaSidebarShown}, transitions={transitions}, expected {shown}/{expectedTransitions}.");
-                    string state = ToolbarState(Bar(page));
-                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                    Require(state == ToolbarState(Bar(page)) && transitions == expectedTransitions,
-                        $"Repeat layout changed the toolbar or media panel at {width} DIP.");
+                    lastBottom = page.IsMediaSidebarAtBottom;
+                    transitions++;
                 }
+                Require(page.IsMediaSidebarShown && sidebar.IsEffectivelyVisible
+                    && page.IsMediaSidebarAtBottom == atBottom && transitions == expectedTransitions,
+                    $"Media panel at {width} DIP: bottom={page.IsMediaSidebarAtBottom}, transitions={transitions}, expected {atBottom}/{expectedTransitions}.");
+                string state = ToolbarState(Bar(page));
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                if (page.IsMediaSidebarAtBottom != lastBottom)
+                {
+                    lastBottom = page.IsMediaSidebarAtBottom;
+                    transitions++;
+                }
+                Require(state == ToolbarState(Bar(page)) && transitions == expectedTransitions,
+                    $"Repeat layout changed the toolbar or media panel at {width} DIP.");
             }
-            finally { sidebar.PropertyChanged -= Observe; }
-            Console.WriteLine("SMOKE reader sidebar: one automatic transition per direction across the width band.");
+            Console.WriteLine("SMOKE reader sidebar: one automatic side/bottom transition per direction across the width band.");
         }
         finally { page.ApplyReaderMediaPreferences(preferences); }
     }

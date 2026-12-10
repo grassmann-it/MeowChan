@@ -407,6 +407,29 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
         return bodyWidth + 0.5 >= MinimumContentWidth(toolbarShown) + occupied;
     }
 
+    internal static double HardMinimumBodyWidth(MediaPageLayout layout, bool toolbarShown = true)
+    {
+        MediaPageLayout self = layout.Normalized();
+        return Math.Ceiling(PanelFixedWidth(self.TagList ? MeowChan.Config.MediaTagListWidthMinimum : 0, toolbarShown) + MeowChan.Config.MediaPanelWidthMinimum);
+    }
+
+    internal static MediaPanelColumns ForSide(MediaPageLayout layout, double bodyWidth, bool sidePanelShown, bool toolbarShown = true)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        MediaPageLayout self = layout.Normalized();
+        bool known = double.IsFinite(bodyWidth) && bodyWidth > 0;
+        double TagListFor(bool reservePanel) => !self.TagList ? 0 : !known ? self.TagListWidth : Math.Clamp(self.TagListWidth, MeowChan.Config.MediaTagListWidthMinimum,
+            Math.Max(MeowChan.Config.MediaTagListWidthMinimum, Math.Min(MeowChan.Config.MediaTagListWidthMaximum,
+                bodyWidth - MinimumContentWidth(toolbarShown) - MediaPageLayoutPlan.BodyChrome
+                - (reservePanel ? MeowChan.Config.MediaPanelWidthMinimum + PanelChrome : 0))));
+        double tagList = TagListFor(sidePanelShown);
+        if (!sidePanelShown)
+            return new MediaPanelColumns(false, false, tagList, 0);
+        double panel = !known ? self.PanelWidth : Math.Clamp(self.PanelWidth, MeowChan.Config.MediaPanelWidthMinimum,
+            Math.Min(MeowChan.Config.MediaPanelWidthMaximum, Math.Max(MeowChan.Config.MediaPanelWidthMinimum, bodyWidth - PanelFixedWidth(tagList, toolbarShown))));
+        return new MediaPanelColumns(true, false, tagList, panel);
+    }
+
     /// <summary>
     /// The body width from which the panel fits at all: the page-width setting, or more where the smallest panel, the smallest tag list (when shown) and the
     /// grid's minimum need more. The Layout menu names it when the choice stays hidden, so the sentence is true both for a narrow page and for no room beside the tag list.

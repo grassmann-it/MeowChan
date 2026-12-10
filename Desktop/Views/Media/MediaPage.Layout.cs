@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Feedback;
@@ -46,7 +47,7 @@ public sealed partial class MediaPage
     private bool _layoutMenuHadFocus, _layoutMenuKeyboard;
     private readonly TextBlock _layoutLabel = new() { Name = "MediaLayoutLabel", VerticalAlignment = VerticalAlignment.Center };
     private readonly GridSplitter _tagHandle = new() { Name = "MediaTagListHandle", IsVisible = false };
-    private readonly GridSplitter _panelHandle = new() { Name = "MediaPanelHandle", IsVisible = false };
+    private readonly PanelResizeGrip _panelHandle = new() { Name = "MediaPanelHandle", IsVisible = false, Background = Brushes.Transparent };
     private MediaPageLayout _layout = MediaPageLayout.Standard;
     private MediaPageLayoutPlan? _plan;
     private MediaTileAppearance _tileAppearance = MediaTileMetrics.Standard;
@@ -62,6 +63,10 @@ public sealed partial class MediaPage
     private bool _layoutInstalled, _statusAttention;
     private double _appliedTagListWidth, _appliedPanelWidth, _panelEdge = SidebarMargin;
     private bool _panelHasItems = true;
+    private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
+    private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
+    private readonly AdaptiveMediaDockState _panelDockState = new();
+    private bool _panelAtBottom, _panelCollapsedByHeight;
 
     /// <summary>Saves the layout of the profile (the tag list switch and the rest); null: nothing is saved.</summary>
     internal Func<MediaPageLayout, Task>? SaveLayoutAsync { get; set; }
@@ -136,6 +141,8 @@ public sealed partial class MediaPage
     private void ApplyLayoutRow(LayoutMenuRow row)
     {
         if (!row.Enabled) return;
+        if (row.Id is MediaLayoutMenu.PanelSideLeftId or MediaLayoutMenu.PanelSideRightId && _panelPlacement == MediaSidebarPlacement.Bottom)
+            ApplyPanelPlacement(MediaSidebarPlacement.Auto);
         if (MediaLayoutMenu.Apply(row.Id, _layout) is { } next) ApplyLayout(next);
     }
 
@@ -169,13 +176,16 @@ public sealed partial class MediaPage
         ToolTip.SetTip(_tagHandle, resize);
     }
 
-    // The Layout menu's panel row reports the width needed to show the panel.
-    private string? PanelHint() => _panelCollapsed && _plan is { } plan
-        ? Texts.T("media.layout.panel.collapsed", MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar)) : null;
+    // The Layout menu's panel row reports the width or height needed to show the panel when collapsed by space.
+    private string? PanelHint() => _plan is { } plan
+        ? AdaptiveMediaDockGrip.CollapseHint(_panelCollapsed, _panelCollapsedByHeight,
+            "media.layout.panel.collapsed", "media.layout.panel.collapsedHeight",
+            MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar))
+        : null;
 
     // The page host: tag list, handle and content column. The content column owns header and grid rows;
-    // the media sidebar and its handle span both rows, on either side of the grid/filter column.
-    // Sides, widths and margins come from the plan (LayoutBody).
+    // the media sidebar and its handle span both rows on the side, or dock below the grid row when narrow.
+    // Sides, widths, heights and margins come from the plan (LayoutBody).
     private Grid CreateBodyRow(Control tagList, Border surface)
     {
         Grid content = _contentGrid = new() { Name = "MediaContentRow", RowDefinitions = new RowDefinitions("Auto,*"), ColumnDefinitions = new ColumnDefinitions("*,0,0") };
@@ -192,14 +202,18 @@ public sealed partial class MediaPage
         _tagHandle.DragCompleted += (_, _) => CommitTagListWidth();
         _tagHandle.KeyUp += (_, _) => CommitTagListWidth();
         _panelHandle.Width = HandleWidth;
-        _panelHandle.AttachedToVisualTree += (_, _) => _panelHandle.ResizeDirection = GridResizeDirection.Columns;
-        _panelHandle.DragCompleted += (_, _) => CommitPanelWidth();
-        _panelHandle.KeyUp += (_, _) => CommitPanelWidth();
+        _panelHandle.Orientation = Orientation.Vertical;
+        _panelHandle.AttachedToVisualTree += (_, _) =>
+            _panelHandle.ResizeDirection = _panelAtBottom ? GridResizeDirection.Rows : GridResizeDirection.Columns;
+        _panelHandle.DragCompleted += (_, _) => { if (!_panelAtBottom) CommitPanelWidth(); };
+        _panelHandle.KeyUp += (_, _) => { if (!_panelAtBottom) CommitPanelWidth(); };
         DeferredLayoutUpdate resizeBody = new(() =>
         {
             if (!_lifetime.IsCancellationRequested && _plan is { } plan) LayoutBody(plan);
         });
-        row.SizeChanged += (_, e) => { if (e.WidthChanged) resizeBody.Request(); };
+        row.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) resizeBody.Request(); };
+        content.SizeChanged += (_, e) => { if (e.HeightChanged) resizeBody.Request(); };
+        _pageHeader.SizeChanged += (_, e) => { if (e.HeightChanged) resizeBody.Request(); };
         return row;
     }
 
@@ -303,7 +317,25 @@ public sealed partial class MediaPage
         using var phase = PerformanceDiagnostics.Measure("media.page.layoutBody");
         LayoutTokens density = DesignTokenRuntime.Current(ActualThemeVariant).Layout;
         double bodyWidth = row.Bounds.Width;
-        MediaPanelColumns panelColumns = MediaPanelColumns.Of(_layout, bodyWidth, PanelMinimumPageWidth, plan.Toolbar);
+        double availableVertical = MediaPanelAvailableVertical(plan.Toolbar);
+        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, plan.Toolbar);
+        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar);
+        AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
+            panelEnabled: _layout.Panel,
+            placement: _panelPlacement,
+            hostWidth: bodyWidth,
+            nominalSideWidth: nominalSideWidth,
+            hardMinimumSideWidth: hardMinSideWidth,
+            availableHeight: availableVertical,
+            savedBottomHeight: _panelDockHeight);
+
+        _panelHasItems = _tiles.Count > 0;
+        bool panelShown = dockPlan.IsShown && _panelHasItems;
+        bool panelOnSide = dockPlan.IsSide && panelShown;
+        bool panelAtBottom = dockPlan.IsBottom && panelShown;
+        (int Index, double Offset)? gridAnchor = panelShown && _panelShown && panelAtBottom != _panelAtBottom
+            ? TilePanel()?.CaptureAnchor() : null;
+        MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar);
 
         bool right = plan.TagListSide == MediaTagListSide.Right, shown = MediaPanelColumns.TagListShown(_layout, bodyWidth, panelColumns, plan.Toolbar);
         bool tagFocusLost = !shown && _tagSidebar.IsKeyboardFocusWithin;
@@ -315,7 +347,7 @@ public sealed partial class MediaPage
         _appliedTagListWidth = width;
         ColumnDefinitions columns = row.ColumnDefinitions;
         columns[listColumn].MinWidth = shown ? Math.Min(MeowChan.Config.MediaTagListWidthMinimum, width) + SidebarMargin : 0;
-        columns[listColumn].MaxWidth = shown ? MediaPanelColumns.MaximumTagListWidth(bodyWidth, panelColumns.PanelShown && _tiles.Count > 0, panelColumns.PanelWidth, plan.Toolbar) + SidebarMargin : double.PositiveInfinity;
+        columns[listColumn].MaxWidth = shown ? MediaPanelColumns.MaximumTagListWidth(bodyWidth, panelOnSide, panelColumns.PanelWidth, plan.Toolbar) + SidebarMargin : double.PositiveInfinity;
         columns[listColumn].Width = new GridLength(shown ? width + SidebarMargin : 0);
         columns[1].Width = new GridLength(shown ? HandleWidth : 0);
         columns[contentColumn].MinWidth = 0;
@@ -327,36 +359,74 @@ public sealed partial class MediaPage
         _tagSidebar.Margin = right ? new Thickness(0, 0, SidebarMargin, density.MediaGridGap)
             : new Thickness(SidebarMargin, 0, 0, density.MediaGridGap);
 
-        // The content column: the panel on its side, then its handle, then the grid.
-        _panelHasItems = _tiles.Count > 0;
-        bool panelRight = plan.PanelSide == MediaPanelSide.Right, panelShown = panelColumns.PanelShown && _panelHasItems;
-        int panelColumn = panelRight ? 2 : 0, surfaceColumn = panelRight ? 0 : 2;
+        bool panelRight = plan.PanelSide == MediaPanelSide.Right;
+        int panelColumn = panelAtBottom ? 0 : (panelRight ? 2 : 0);
+        int surfaceColumn = panelAtBottom ? 0 : (panelRight ? 0 : 2);
         // The panel's outer edge keeps the page margin, or the smaller gap beside the tag list's handle when the list is on the same side.
         double edge = shown && right == panelRight ? 8 : SidebarMargin;
         _panelEdge = edge;
-        _appliedPanelWidth = panelShown ? panelColumns.PanelWidth : plan.PanelWidth;
+        _appliedPanelWidth = panelOnSide ? panelColumns.PanelWidth : plan.PanelWidth;
+
+        RowDefinitions contentRows = content.RowDefinitions;
+        if (panelAtBottom)
+        {
+            while (contentRows.Count < 4) contentRows.Add(new RowDefinition(new GridLength(0)));
+            _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
+            contentRows[1].MinHeight = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
+                Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+            contentRows[2].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
+            contentRows[3].Height = new GridLength(dockPlan.BottomHeight);
+        }
+        else if (contentRows.Count > 2)
+        {
+            _panelDockState.ResetAppliedBottom();
+            contentRows[1].MinHeight = 0;
+            while (contentRows.Count > 2) contentRows.RemoveAt(contentRows.Count - 1);
+        }
+
         ColumnDefinitions inner = content.ColumnDefinitions;
         Avalonia.Controls.Grid.SetColumn(_pageHeader, surfaceColumn);
         Avalonia.Controls.Grid.SetColumn(surface, surfaceColumn);
-        Avalonia.Controls.Grid.SetColumn(_panelHandle, 1);
-        inner[panelColumn].MinWidth = panelShown ? Math.Min(MeowChan.Config.MediaPanelWidthMinimum, panelColumns.PanelWidth) + edge : 0;
-        inner[panelColumn].MaxWidth = panelShown ? MediaPanelColumns.MaximumPanelWidth(bodyWidth, shown ? width : 0, plan.Toolbar) + edge : double.PositiveInfinity;
-        inner[panelColumn].Width = new GridLength(panelShown ? panelColumns.PanelWidth + edge : 0);
-        inner[1].Width = new GridLength(panelShown ? HandleWidth : 0);
-        inner[surfaceColumn].MinWidth = 0;
-        inner[surfaceColumn].MaxWidth = double.PositiveInfinity;
-        inner[surfaceColumn].Width = new GridLength(1, GridUnitType.Star);
+        if (panelAtBottom)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                inner[i].MinWidth = 0;
+                inner[i].MaxWidth = double.PositiveInfinity;
+                inner[i].Width = i == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            }
+            Avalonia.Controls.Grid.SetRow(_panelHandle, 2);
+            Avalonia.Controls.Grid.SetRowSpan(_panelHandle, 1);
+            Avalonia.Controls.Grid.SetColumn(_panelHandle, 0);
+        }
+        else
+        {
+            Avalonia.Controls.Grid.SetRow(_panelHandle, 0);
+            Avalonia.Controls.Grid.SetRowSpan(_panelHandle, 2);
+            Avalonia.Controls.Grid.SetColumn(_panelHandle, 1);
+            inner[panelColumn].MinWidth = panelOnSide ? Math.Min(MeowChan.Config.MediaPanelWidthMinimum, panelColumns.PanelWidth) + edge : 0;
+            inner[panelColumn].MaxWidth = panelOnSide ? MediaPanelColumns.MaximumPanelWidth(bodyWidth, shown ? width : 0, plan.Toolbar) + edge : double.PositiveInfinity;
+            inner[panelColumn].Width = new GridLength(panelOnSide ? panelColumns.PanelWidth + edge : 0);
+            inner[1].Width = new GridLength(panelOnSide ? HandleWidth : 0);
+            inner[surfaceColumn].MinWidth = 0;
+            inner[surfaceColumn].MaxWidth = double.PositiveInfinity;
+            inner[surfaceColumn].Width = new GridLength(1, GridUnitType.Star);
+        }
+        ConfigurePanelHandleMode(panelAtBottom);
         _panelHandle.IsVisible = panelShown;
-        // Tab follows what is seen: panel, handle, grid on the left; grid, handle, panel on the right.
-        KeyboardNavigation.SetTabIndex(surface, panelRight ? 0 : 2);
+        // Tab follows what is seen: panel, handle, grid on the left; grid, handle, panel on the right or bottom.
+        bool gridFirst = panelAtBottom || panelRight;
+        KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : 2);
         KeyboardNavigation.SetTabIndex(_panelHandle, 1);
-        if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, panelRight ? 2 : 0);
+        if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, gridFirst ? 2 : 0);
         // The surface keeps the page margin on a side where nothing is shown, the smaller gap beside a handle.
-        bool leftBlock = shown && !right || panelShown && !panelRight, rightBlock = shown && right || panelShown && panelRight;
+        bool leftBlock = shown && !right || panelOnSide && !panelRight, rightBlock = shown && right || panelOnSide && panelRight;
         surface.Margin = new Thickness(leftBlock ? density.SpaceControlGap : density.SpacePageInset, 0,
-            rightBlock ? density.SpaceControlGap : density.SpacePageInset, density.MediaGridGap);
-        _panelCollapsed = panelColumns.CollapsedByWidth;
-        bool focusLost = !panelShown && _panelShown && _panel?.IsKeyboardFocusWithin == true;
+            rightBlock ? density.SpaceControlGap : density.SpacePageInset, panelAtBottom ? 0 : density.MediaGridGap);
+        _panelAtBottom = panelAtBottom;
+        _panelCollapsed = dockPlan.CollapsedByWidth && !dockPlan.IsShown;
+        _panelCollapsedByHeight = dockPlan.CollapsedByHeight && !dockPlan.IsShown;
+        bool focusLost = !panelShown && _panelShown && (_panel?.IsKeyboardFocusWithin == true || _panelHandle.IsFocused);
         bool wasDeferredMount = _panelMountDeferred;
         bool deferPanel = !mountDeferredPanel && _panel == null && panelShown && _grid.Selection.Count == 0 && _panelWanted == null
             && (_panelDeferOnColdStart || _snapshot is { Complete: false });
@@ -367,22 +437,22 @@ public sealed partial class MediaPage
             _panelDeferOnColdStart = false;
             ReaderMediaSidebar created = EnsurePanel();
             if (!content.Children.Contains(created))
-            {
-                Avalonia.Controls.Grid.SetColumn(created, panelColumn);
-                Avalonia.Controls.Grid.SetRowSpan(created, 2);
                 content.Children.Add(created);
-            }
         }
         else _panelMountDeferred = deferPanel;
         if (_panel is { } panel)
         {
             bool wasVisible = panel.IsVisible;
+            Avalonia.Controls.Grid.SetRow(panel, panelAtBottom ? 3 : 0);
+            Avalonia.Controls.Grid.SetRowSpan(panel, panelAtBottom ? 1 : 2);
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
-            Avalonia.Controls.Grid.SetRowSpan(panel, 2);
-            panel.BorderThickness = new Thickness(panelRight ? 1 : 0, 0, panelRight ? 0 : 1, 0);
+            panel.IsBottomDock = panelAtBottom;
+            panel.BorderThickness = panelAtBottom ? default : new Thickness(panelRight ? 1 : 0, 0, panelRight ? 0 : 1, 0);
             panel.IsVisible = panelShown;
             if (panelShown && !wasVisible)
-                MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel, panelRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+                MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel,
+                    panelAtBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
+                    : panelRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
             else if (!panelShown && wasVisible)
                 MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
         }
@@ -394,11 +464,27 @@ public sealed partial class MediaPage
         if (deferPanel) ScheduleDeferredPanelMount();
         if (_panel is { } aligned)
         {
-            AlignPanel(aligned, panelRight, edge);
-            aligned.Classes.Set(ToastHost.RightPaneClass, panelRight);
+            if (panelAtBottom)
+            {
+                aligned.Margin = new Thickness(leftBlock ? density.SpaceControlGap : density.SpacePageInset, 0,
+                    rightBlock ? density.SpaceControlGap : density.SpacePageInset, 0);
+                aligned.Classes.Set(ToastHost.RightPaneClass, false);
+                aligned.Classes.Set(ToastHost.BottomBarClass, true);
+            }
+            else
+            {
+                AlignPanel(aligned, panelRight, edge);
+                aligned.Classes.Set(ToastHost.RightPaneClass, panelOnSide && panelRight);
+                aligned.Classes.Set(ToastHost.BottomBarClass, false);
+            }
         }
         AlignToolbarToGrid();
         ReapplyToolbarLabels(force: false);
+        if (gridAnchor is { } kept)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_lifetime.IsCancellationRequested) TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
+            }, DispatcherPriority.Loaded);
         if (focusLost || tagFocusLost) FocusGrid();
     }
 
@@ -421,7 +507,7 @@ public sealed partial class MediaPage
     // The same for the media panel's handle.
     private void CommitPanelWidth()
     {
-        if (!_panelShown || _contentGrid is not { } content || _plan is not { } plan || _lifetime.IsCancellationRequested) return;
+        if (!_panelShown || _panelAtBottom || _contentGrid is not { } content || _plan is not { } plan || _lifetime.IsCancellationRequested) return;
         double actual = content.ColumnDefinitions[plan.PanelSide == MediaPanelSide.Right ? 2 : 0].ActualWidth - _panelEdge;
         if (!double.IsFinite(actual) || actual <= 0) return;
         int width = Math.Clamp((int)Math.Round(actual), MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum);

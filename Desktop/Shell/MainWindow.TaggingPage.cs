@@ -84,6 +84,12 @@ public partial class MainWindow
             SavePanelWidth = ChooseSharedPanelWidth,
             SavePanelEnabled = enabled => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config => config.TaggingPagePanel = enabled), "tagging.panel"),
+            SavePanelDock = (placement, dockHeight) => OpenActions.Start(
+                () => _session.SaveViewPreferencesAsync(config =>
+                {
+                    config.TaggingPanelPlacement = placement;
+                    config.TaggingPanelDockHeight = dockHeight;
+                }), "tagging.panel.dock"),
             SidebarVideoSettings = CreateQuickSettingsHost(),
             SavePanelSetting = update => OpenActions.Start(async () =>
             {
@@ -97,6 +103,7 @@ public partial class MainWindow
         _taggingPage.RestoreViewMode(TaggingViewModes.Parse(_session.Config.TaggingPageView));
         _taggingPage.RestorePreviewColumn(_session.Config.TaggingPreviewColumn);
         _taggingPage.RestorePanelEnabled(_session.Config.TaggingPagePanel);
+        _taggingPage.RestorePanelDock(_session.Config.TaggingPanelPlacement, _session.Config.TaggingPanelDockHeight);
         _taggingPage.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage.PlaybackGate = _playbackGate;
         ConfigureTaggingPanelVideo();

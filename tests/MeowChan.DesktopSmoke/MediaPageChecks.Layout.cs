@@ -39,8 +39,8 @@ internal static partial class MediaPageChecks
             Require(more.IsEffectivelyVisible && more.Bounds.Width > 0 && moreLeft >= 0 && moreRight <= page.Bounds.Width + 0.5
                 && moreInRow <= row.Bounds.Width + 0.5 && row.Bounds.Width >= MediaToolbarLayout.NarrowestRowWidth - 0.5,
                 $"At 832 DIP More must fit inside the toolbar and the page (row {row.Bounds.Width}, More right {moreRight}).");
-            Require(!page.TagSidebar.IsEffectivelyVisible && !page.IsPanelShown && page.PageLayout.TagListWidth == saved.TagListWidth,
-                "Narrowing must fold the sidebars and preserve the list preference.");
+            Require(!page.TagSidebar.IsEffectivelyVisible && page.IsPanelShown && page.IsPanelAtBottom && page.PageLayout.TagListWidth == saved.TagListWidth,
+                "Narrowing must fold the tag sidebar, dock the media panel at the bottom, and preserve the list preference.");
             Console.WriteLine($"SMOKE media More at 832 DIP: toolbar {row.Bounds.Width:0.##}, More right {moreRight:0.##}.");
             Program.CaptureWindow(window, "smoke-media-more-832.png");
         }

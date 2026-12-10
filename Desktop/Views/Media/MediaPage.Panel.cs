@@ -17,6 +17,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Diagnostics;
@@ -67,6 +68,14 @@ public sealed partial class MediaPage
     internal bool IsPanelShown => _panelShown;
     /// <summary>Whether the panel is chosen but hidden because the page is narrower than the setting (the choice stays).</summary>
     internal bool IsPanelCollapsedByWidth => _panelCollapsed;
+    /// <summary>Whether the panel is chosen but hidden because the available vertical height is too short for the bottom dock.</summary>
+    internal bool IsPanelCollapsedByHeight => _panelCollapsedByHeight;
+    /// <summary>Whether the panel is currently docked below the grid rather than on the side.</summary>
+    internal bool IsPanelAtBottom => _panelShown && _panelAtBottom;
+    internal MediaSidebarPlacement PanelPlacement => _panelPlacement;
+    internal int PanelDockHeight => _panelDockHeight;
+    internal Func<MediaSidebarPlacement, int, Task>? SavePanelDockAsync { get; set; }
+    internal PanelResizeGrip PanelResizeGrip => _panelHandle;
     /// <summary>The tile the panel shows now; null while it shows nothing.</summary>
     internal MediaLibraryTileRow? PanelRow => _panelRow;
     /// <summary>The latest panel load (smoke and test seam).</summary>
@@ -223,6 +232,10 @@ public sealed partial class MediaPage
         // The full-height panel owns the header and card, with a horizontal inset from both edges.
         panel.ConfigureInfo(_panelPreferences);
         panel.SidebarVideoSettings = SidebarVideoSettings;
+        panel.ConfigurePlacementChoice(
+            () => _panelPlacement,
+            placement => ApplyPanelPlacement(placement),
+            () => _layout.PanelSide == MediaPanelSide.Left);
         panel.SaveSidebarSetting = update =>
         {
             _panelPreferences = panel.CopyBarSettingsTo(_panelPreferences);
@@ -232,10 +245,7 @@ public sealed partial class MediaPage
         panel.EmptyActionRequested += (_, _) => RunPanelEmptyAction();
         panel.ShowEmpty();
         UpdatePanelEmptyAction();
-        // The drag handle's name and tip exist from the start, not only after the first language change.
-        string resize = Texts.T("media.panel.resize");
-        Avalonia.Automation.AutomationProperties.SetName(_panelHandle, resize);
-        ToolTip.SetTip(_panelHandle, resize);
+        LocalizePanelHandle();
         DeferredLayoutUpdate resizePreview = new(OnPanelFrameResized);
         panel.Frame.SizeChanged += (_, _) => resizePreview.Request();
         panel.OpenTagsAsync = (anchor, token) => _panelRow is { } row
@@ -466,13 +476,70 @@ public sealed partial class MediaPage
 
     private void LocalizePanel()
     {
+        LocalizePanelHandle();
         if (_panel is not { } panel) return;
         panel.Localize();
-        string resize = Texts.T("media.panel.resize");
-        Avalonia.Automation.AutomationProperties.SetName(_panelHandle, resize);
-        ToolTip.SetTip(_panelHandle, resize);
         if (_panelShown) RefreshPanel();
     }
+
+    private void LocalizePanelHandle() =>
+        AdaptiveMediaDockGrip.Localize(_panelHandle, "media.panel.resize");
+
+    private double MediaPanelAvailableVertical(bool? toolbarShown = null)
+    {
+        double hostHeight = _contentGrid?.Bounds.Height > 0 ? _contentGrid.Bounds.Height : _bodyRow?.Bounds.Height ?? 0;
+        bool headerVisible = _pageHeader.IsVisible && (toolbarShown ?? _plan?.Toolbar ?? true);
+        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, _pageHeader.Bounds.Height, headerVisible);
+    }
+
+    internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        _panelPlacement = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        _panelDockHeight = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        if (_plan is { } plan) LayoutBody(plan);
+    }
+
+    internal void ApplyPanelPlacement(MediaSidebarPlacement placement, bool save = true)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        if (normalized == _panelPlacement) return;
+        _panelPlacement = normalized;
+        _panelDockState.ClearDrag();
+        if (_plan is { } plan) LayoutBody(plan);
+        if (save) SavePanelDock();
+    }
+
+    internal void ApplyPanelDockHeight(int dockHeight, bool save = true)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        _panelDockState.ClearDrag();
+        bool changed = clamped != _panelDockHeight;
+        _panelDockHeight = clamped;
+        if (_plan is { } plan) LayoutBody(plan);
+        if (save && changed) SavePanelDock();
+    }
+
+    private void SavePanelDock()
+    {
+        if (SavePanelDockAsync is not { } saveDock || _lifetime.IsCancellationRequested) return;
+        _ = SaveQuietlyAsync(saveDock(_panelPlacement, _panelDockHeight));
+    }
+
+    private void ConfigurePanelHandleMode(bool atBottom) =>
+        AdaptiveMediaDockGrip.Configure(
+            _panelHandle,
+            () => _panelDockState,
+            atBottom,
+            HandleWidth,
+            () => MediaPanelAvailableVertical(),
+            () => _panelDockHeight,
+            () => { if (_plan is { } plan) LayoutBody(plan); },
+            height => ApplyPanelDockHeight(height),
+            () => _panelShown && _panelAtBottom,
+            "media.panel.resize");
 
     // ---- following the selection ----------------------------------------------------------------------------------------------------
 
@@ -1007,7 +1074,7 @@ public sealed partial class MediaPage
     internal void ClosePanel()
     {
         if (!_layout.Panel) return;
-        if (_panel?.IsKeyboardFocusWithin == true) FocusGrid();
+        if (_panel?.IsKeyboardFocusWithin == true || _panelHandle.IsFocused) FocusGrid();
         ApplyLayout(_layout with { Panel = false });
     }
 

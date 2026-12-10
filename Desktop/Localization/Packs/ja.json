@@ -8564,11 +8564,19 @@
     "plugins.override.sevenchan.info.maturity": "MeowChan · 試験的。丸められたファイルサイズを用いる HTML 解析です。現在の接続可否は安定性の保証ではありません。",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · 試験的。実機未検証です。ライブ JSON は現在チャレンジで保護されています。",
     "plugins.override.fchan.info.maturity": "MeowChan · 試験的。免責事項 Cookie を自動処理しない HTTP 専用 HTML ソースです。",
+<<<<<<< HEAD
     "diagnostics.split.resizeWidth": "診断詳細の幅を変更",
     "diagnostics.split.resizeHeight": "診断詳細の高さを変更",
     "plugins.split.resize": "プラグイン一覧の幅を変更",
     "sources.split.resize": "ソース一覧の幅を変更",
     "split.resizeHorizontalHint": "ドラッグまたは左右矢印、Home/End、Enter、ダブルクリックで既定に戻します",
     "split.resizeVerticalHint": "ドラッグまたは上下矢印、Home/End、Enter、ダブルクリックで既定に戻します"
+=======
+    "media.layout.panel.collapsedHeight": "幅も高さ（{0} DIP）もメディアサイドバーに足りない間は非表示です。設定は保持されます。",
+    "media.sidebar.placement": "サイドバーの位置",
+    "media.sidebar.dock.resize": "メディアサイドバーの高さを変更",
+    "media.sidebar.dock.resizeHint": "ドラッグするか上下キーを使用します。ダブルクリックで高さをリセットします。",
+    "reader.sidebar.collapsedHeight": "リーダーの幅も高さ（{0} px）もメディアサイドバーに足りない間は非表示です。"
+>>>>>>> z120-r58-adaptive-media-panel
   }
 }

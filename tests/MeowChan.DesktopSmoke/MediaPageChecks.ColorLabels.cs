@@ -119,11 +119,11 @@ internal static partial class MediaPageChecks
             if (key == b)
             {
                 shell.Width = 760;
-                await UntilAsync(() => Math.Abs(shell.ClientSize.Width - 760) < 1 && !page.IsPanelShown);
+                await UntilAsync(() => Math.Abs(shell.ClientSize.Width - 760) < 1 && page.IsPanelShown && page.IsPanelAtBottom);
                 await SelectAsync(entry, panel: false);
                 await SetCompactLabelAsync();
                 shell.Width = 1440;
-                await UntilAsync(() => page.IsPanelShown && Math.Abs(shell.ClientSize.Width - 1440) < 1);
+                await UntilAsync(() => page.IsPanelShown && !page.IsPanelAtBottom && Math.Abs(shell.ClientSize.Width - 1440) < 1);
                 await SelectAsync(entry);
             }
             else

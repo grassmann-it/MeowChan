@@ -35,6 +35,14 @@ internal static class SettingsFieldId
     internal const string ReaderMediaSidebarSide = nameof(ReaderMediaSidebarSide);
     internal const string ReaderMediaSidebarWidth = nameof(ReaderMediaSidebarWidth);
     internal const string ReaderMediaSidebarMinimumWidth = nameof(ReaderMediaSidebarMinimumWidth);
+    internal const string ReaderMediaSidebarPlacement = nameof(ReaderMediaSidebarPlacement);
+    internal const string ReaderMediaSidebarDockHeight = nameof(ReaderMediaSidebarDockHeight);
+    internal const string MediaPanelPlacement = nameof(MediaPanelPlacement);
+    internal const string MediaPanelDockHeight = nameof(MediaPanelDockHeight);
+    internal const string TaggingPanelPlacement = nameof(TaggingPanelPlacement);
+    internal const string TaggingPanelDockHeight = nameof(TaggingPanelDockHeight);
+    internal const string BooruMediaSidebarPlacement = nameof(BooruMediaSidebarPlacement);
+    internal const string BooruMediaSidebarDockHeight = nameof(BooruMediaSidebarDockHeight);
     internal const string ReaderContentMinimumWidth = nameof(ReaderContentMinimumWidth);
     internal const string ReaderMediaClick = nameof(ReaderMediaClick);
     internal const string ReaderInlineVideoAutoplayMuted = nameof(ReaderInlineVideoAutoplayMuted);

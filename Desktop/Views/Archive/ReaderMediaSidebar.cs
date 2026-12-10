@@ -90,16 +90,40 @@ internal static partial class ReaderMediaSidebarRules
     /// <summary>The threshold with hysteresis, bounded by the combined minimum width of posts, sidebar and splitter.</summary>
     internal static double MinimumReaderWidth(ReaderMediaPreferences media, bool? currentlyCollapsed = null, double gaps = 0)
     {
-        double minimum = media.ContentMinimumWidth + SplitterWidth + gaps + ReaderDisplayPreferences.MediaSidebarWidthMinimum;
+        double minimum = HardMinimumReaderWidth(media, gaps);
         int configuredMinimum = Math.Clamp(media.SidebarMinimumReaderWidth, ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum,
             ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum);
         double nominal = Math.Max(minimum, Math.Min(configuredMinimum, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction));
-        return currentlyCollapsed switch
-        {
-            true => nominal + WidthHysteresis,
-            false => Math.Max(minimum, nominal - WidthHysteresis),
-            null => nominal
-        };
+        bool? currentlyOnSide = currentlyCollapsed.HasValue ? !currentlyCollapsed.Value : null;
+        return AdaptiveMediaDockRules.SideWidthThreshold(nominal, minimum, currentlyOnSide);
+    }
+
+    internal static double HardMinimumReaderWidth(ReaderMediaPreferences media, double gaps = 0) =>
+        media.ContentMinimumWidth + SplitterWidth + gaps + ReaderDisplayPreferences.MediaSidebarWidthMinimum;
+
+    internal static AdaptiveMediaDockPlan ResolveDock(
+        ReaderMediaPreferences media,
+        bool largeReader,
+        double readerWidth,
+        double availableHeight,
+        double? dragBottomHeight = null,
+        bool? currentlyCollapsedByWidth = null,
+        bool? currentlyAtBottom = null)
+    {
+        double gaps = Gaps(largeReader);
+        double hardMinWidth = HardMinimumReaderWidth(media, gaps);
+        double nominalWidth = MinimumReaderWidth(media, currentlyCollapsed: null, gaps);
+        bool? currentlyOnSide = currentlyCollapsedByWidth.HasValue ? !currentlyCollapsedByWidth.Value : null;
+        return AdaptiveMediaDockRules.Resolve(
+            panelEnabled: IsOn(media, largeReader),
+            placement: media.SidebarPlacement,
+            hostWidth: readerWidth,
+            nominalSideWidth: nominalWidth,
+            hardMinimumSideWidth: hardMinWidth,
+            availableHeight: availableHeight,
+            desiredBottomHeight: dragBottomHeight ?? media.SidebarDockHeight,
+            currentlyOnSide: currentlyOnSide,
+            currentlyAtBottom: currentlyAtBottom);
     }
 
     /// <summary>Resolves automatic collapse from the full host width, retaining the current decision inside the band.</summary>

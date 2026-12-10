@@ -55,6 +55,7 @@ internal class PanelResizeGrip : GridSplitter
         }
         catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
     }
+    internal bool? AdaptiveDockBottomMode { get; set; }
     internal bool AllowShiftDrag { get; set; }
     internal bool ShiftDown { get; private set; }
     internal Action? ResizeStarted { get; set; }
@@ -103,6 +104,7 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (ResizeMoved == null) { base.OnKeyDown(e); return; }
         if (e.KeyModifiers == KeyModifiers.None && IsFocused && !_dragOrigin.HasValue && ResizeKey?.Invoke(e.Key) == true)
             e.Handled = true;
     }
@@ -130,19 +132,22 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnDragStarted(VectorEventArgs e)
     {
+        if (ResizeMoved == null) { base.OnDragStarted(e); return; }
         _dragOrigin = Offset();
         if (_dragOrigin.HasValue) ResizeStarted?.Invoke();
     }
 
     protected override void OnDragDelta(VectorEventArgs e)
     {
+        if (ResizeMoved == null) { base.OnDragDelta(e); return; }
         if (_dragOrigin is not { } origin || Offset() is not { } offset) return;
         // Thumb measures from its original press in local coordinates. Compensate when layout moves the grip.
-        ResizeMoved?.Invoke(offset - origin + (Orientation == Orientation.Horizontal ? e.Vector.Y : e.Vector.X));
+        ResizeMoved.Invoke(offset - origin + (Orientation == Orientation.Horizontal ? e.Vector.Y : e.Vector.X));
     }
 
     protected override void OnDragCompleted(VectorEventArgs e)
     {
+        if (ResizeMoved == null) { base.OnDragCompleted(e); return; }
         if (!_dragOrigin.HasValue) return;
         _dragOrigin = null;
         ResizeCompleted?.Invoke();

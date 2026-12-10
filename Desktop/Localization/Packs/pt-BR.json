@@ -8711,11 +8711,19 @@
     "plugins.override.sevenchan.info.maturity": "MeowChan · experimental. Análise HTML com tamanhos de arquivo arredondados; a disponibilidade atual não é promessa de estabilidade.",
     "plugins.override.eightchanmoe.info.maturity": "MeowChan · experimental. Não verificado ao vivo; o JSON ao vivo está protegido por desafio no momento.",
     "plugins.override.fchan.info.maturity": "MeowChan · experimental. Fonte HTML somente HTTP sem tratamento automático de cookies de aviso.",
+<<<<<<< HEAD
     "diagnostics.split.resizeWidth": "Redimensionar a largura dos detalhes de diagnóstico",
     "diagnostics.split.resizeHeight": "Redimensionar a altura dos detalhes de diagnóstico",
     "plugins.split.resize": "Redimensionar a largura da lista de plugins",
     "sources.split.resize": "Redimensionar a largura da lista de fontes",
     "split.resizeHorizontalHint": "Arraste ou use seta esquerda/direita, Home/End, Enter ou clique duplo para redefinir",
     "split.resizeVerticalHint": "Arraste ou use seta para cima/baixo, Home/End, Enter ou clique duplo para redefinir"
+=======
+    "media.layout.panel.collapsedHeight": "Oculta enquanto nem a largura nem a altura ({0} DIP) comportarem a barra lateral de mídia. Sua escolha permanece salva.",
+    "media.sidebar.placement": "Posição da barra lateral",
+    "media.sidebar.dock.resize": "Redimensionar altura da barra lateral de mídia",
+    "media.sidebar.dock.resizeHint": "Arraste ou use as setas para cima e para baixo. Clique duas vezes para redefinir a altura.",
+    "reader.sidebar.collapsedHeight": "Oculta enquanto nem a largura do leitor nem a altura ({0} px) comportarem a barra lateral de mídia."
+>>>>>>> z120-r58-adaptive-media-panel
   }
 }
