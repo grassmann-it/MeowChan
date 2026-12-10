@@ -328,7 +328,7 @@ public sealed class ReaderGroupsDialogInteractionTests
                 Assert.True(((TextBlock)thirdThread.Children[1]).IsVisible);
                 Assert.Equal(thirdRow.ThreadId, ((TextBlock)thirdThread.Children[1]).Text);
 
-                // Single-line member row centers its title vertically and keeps status badge text untruncated across languages.
+                // Single-line member row centers its title and shows the shorter status in full.
                 ListBoxItem firstMember = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(0));
                 TextBlock position = firstMember.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Classes.Contains("tnum"));
                 StackPanel thread = firstMember.GetVisualDescendants().OfType<StackPanel>().Single(panel =>
@@ -345,7 +345,6 @@ public sealed class ReaderGroupsDialogInteractionTests
                 Assert.True(Math.Abs(titleCenter - positionCenter) <= 2.5,
                     $"Member title center ({titleCenter:0.##}) misaligned with row index center ({positionCenter:0.##}).");
 
-                Assert.True(double.IsPositiveInfinity(pill.MaxWidth));
                 foreach (string language in new[] { "de", "ru", "fr" })
                 {
                     Texts.SetLanguage(language);
@@ -356,6 +355,33 @@ public sealed class ReaderGroupsDialogInteractionTests
                 }
                 Texts.SetLanguage("de");
                 Settle(dialog);
+
+                // The long localized status must yield width to the thread label and row actions in both layouts.
+                Texts.SetLanguage("es");
+                Settle(dialog);
+                ReaderGroupsDialog.MemberRow watched = Assert.IsType<ReaderGroupsDialog.MemberRow>(members.Items[0]);
+                watched.Refresh(watched.Item with { Watched = true });
+                members.SelectedIndex = 0;
+                foreach (Size size in new[] { new Size(680, 640), WorkspaceMetrics.DialogMinimumSize(DialogSize.L) })
+                {
+                    Resize(dialog, size);
+                    ListBoxItem member = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(0));
+                    Border status = Assert.Single(member.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("status-pill"));
+                    TextBlock statusText = Assert.IsType<TextBlock>(status.Child);
+                    Assert.Equal(Texts.T("readerGroups.watchedNoPosts"), statusText.Text);
+                    Assert.Equal(statusText.Text, ToolTip.GetTip(status));
+                    Assert.InRange(status.Bounds.Width, 1, 180);
+                    Assert.Contains(statusText.TextLayout.TextLines, line => line.HasCollapsed);
+
+                    Grid memberLayout = Assert.IsType<Grid>(status.Parent);
+                    Assert.True(memberLayout.Children[2].Bounds.Width > 0);
+                    Button remove = ButtonIn(member, "GroupMemberRemove");
+                    Point removeInList = Assert.IsType<Point>(remove.TranslatePoint(default, members));
+                    Assert.True(remove.IsEnabled && remove.Bounds.Width > 0);
+                    Assert.InRange(removeInList.X + remove.Bounds.Width, 1, members.Bounds.Width + 1);
+                }
+                Texts.SetLanguage("de");
+                Resize(dialog, WorkspaceMetrics.DialogPreferredSize(DialogSize.L));
 
                 // A 10-member group caps GroupMembersHost at half of the combined list height, keeping candidates usable.
                 groups.SelectedIndex = 1;
