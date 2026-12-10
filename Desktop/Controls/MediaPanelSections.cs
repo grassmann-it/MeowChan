@@ -29,6 +29,9 @@ internal sealed class MediaPanelSections : StackPanel
     internal Control? Info { get => _sections[2].Content as Control; set => Set(2, value); }
     internal Control? Actions { get => _sections[3].Content as Control; set => Set(3, value); }
 
+    internal void UseCompactSpacing(bool compact) =>
+        Spacing = compact ? WorkspaceMetrics.Space8 : WorkspaceMetrics.MediaPanelSectionGap;
+
     /// <summary>Moves the scroll bar into the slot inset while keeping the content aligned with the header.</summary>
     internal void ReserveScrollGutter(ScrollViewer owner, Thickness slotInset = default)
     {

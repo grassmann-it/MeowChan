@@ -32,7 +32,7 @@ internal sealed partial class GalleryViewer
 {
     /// <summary>Below this viewer width the mode switch and slideshow use their compact presentation (owned by <see cref="GalleryChromePlan"/>).</summary>
     internal const double CompactToolbarWidth = GalleryChromePlan.CompactWidth;
-    /// <summary>Below this viewer width the post panel overlays the picture instead of taking a column from it (owned by <see cref="GalleryChromePlan"/>).</summary>
+    /// <summary>Below this width Post overlays the picture and Tags uses the compact sidebar layout.</summary>
     internal const double CompactPostWidth = GalleryChromePlan.NarrowWidth;
     /// <summary>The widest strip of the picture the overlaid post panel leaves free; the panel gives way before the picture does.</summary>
     internal const double MinimumPictureWidth = 300;
@@ -559,7 +559,7 @@ internal sealed partial class GalleryViewer
         PresentModeSwitch();
     }
 
-    private bool ContextOverPicture => PostOverlayEffective || Bounds.Width < CompactPostWidth;
+    private bool ContextOverPicture => !UseCompactTagSidebar && (PostOverlayEffective || Bounds.Width < CompactPostWidth);
 
     // The side panel's wished width (V2), fitted to the viewer: the overlay option only has to fit, the narrow placement keeps a strip
     // of the picture free as far as the panel's minimum width allows.

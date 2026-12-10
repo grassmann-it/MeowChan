@@ -143,18 +143,26 @@ internal static partial class UiCatalogChecks
     }
 
     /// <summary>Standard-size image of the window and, when asked, the narrow one (the page may relayout and is re-entered after each resize).</summary>
-    internal static async Task PageAsync(MainWindow window, string key, string note = "", bool narrow = true, Func<Task>? reenter = null)
+    internal static async Task PageAsync(MainWindow window, string key, string note = "", bool narrow = true, Func<Task>? reenter = null,
+        Action? inspectNarrow = null)
     {
         await Settle(window, 250);
         UiCatalog.Record(window, key, Standard, note);
         if (!narrow) return;
         await WorkViewCaptures.ResizeAsync(window, Math.Max(NarrowWidth, Math.Ceiling(window.MinWidth)), Math.Max(NarrowHeight, Math.Ceiling(window.MinHeight)));
-        if (reenter != null) await reenter();
-        await Settle(window, 450);
-        UiCatalog.Record(window, key, Narrow, note);
-        await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
-        if (reenter != null) await reenter();
-        await Settle(window, 250);
+        try
+        {
+            if (reenter != null) await reenter();
+            await Settle(window, 450);
+            inspectNarrow?.Invoke();
+            UiCatalog.Record(window, key, Narrow, note);
+        }
+        finally
+        {
+            await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
+            if (reenter != null) await reenter();
+            await Settle(window, 250);
+        }
     }
 
     /// <summary>A step inside a multi-capture scene: a failure is a gap of that capture only and the scene goes on.</summary>

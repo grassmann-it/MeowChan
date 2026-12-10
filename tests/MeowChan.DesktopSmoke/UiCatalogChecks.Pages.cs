@@ -206,15 +206,18 @@ internal static partial class UiCatalogChecks
             await GalleryViewerChecksAccess.WaitForLayoutAsync(w);
             GalleryViewer viewer = ViewerOf(w);
             await UntilAsync(() => viewer.IsTaggingMode && viewer.IsTagPanelOpen && viewer.TaggingStrip.IsEffectivelyVisible, "the tagging strip or panel is missing");
+            viewer.SetCardMode(false, persist: false);
             await Settle(w, 500);
-            Task Reenter() => Task.CompletedTask;
-            await PageAsync(w, "gallery-tagging-mode", "Gallery Tag mode: decision strip (Back, Skip, Done, Stamp) and tag panel", reenter: Reenter);
+            await StepAsync("gallery-tagging-mode", () => PageAsync(w, "gallery-tagging-mode",
+                "Gallery Tag mode: decision strip (Back, Skip, Done, Stamp) and tag panel",
+                inspectNarrow: () => CheckNarrowGalleryTagging(viewer)));
             await StepAsync("gallery-tagging-cards", async () =>
             {
                 viewer.SetCardMode(true, persist: false);
                 await UntilAsync(() => viewer.IsCardMode && viewer.TaggingCardsRow.IsEffectivelyVisible, "the card mode did not show the cards");
                 await Settle(w, 500);
-                await PageAsync(w, "gallery-tagging-cards", "Gallery Tag mode with up to five decision cards (K)", reenter: Reenter);
+                await PageAsync(w, "gallery-tagging-cards", "Gallery Tag mode with up to five decision cards (K)",
+                    inspectNarrow: () => CheckNarrowGalleryTagging(viewer));
                 viewer.SetCardMode(false, persist: false);
             });
         }
@@ -226,6 +229,39 @@ internal static partial class UiCatalogChecks
             }
             finally { try { await host.ClearTagQueueAsync(); } catch (Exception e) when (e is IOException or InvalidOperationException) { } }
         }
+    }
+
+    private static void CheckNarrowGalleryTagging(GalleryViewer viewer)
+    {
+        QuickTagSurface editor = viewer.TagSurface ?? throw new InvalidOperationException("The tag panel is missing.");
+        GalleryDecisionRow decisions = viewer.DecisionRow ?? throw new InvalidOperationException("The rating row is missing.");
+        ScrollViewer scroll = Need<ScrollViewer>(editor, "GalleryTagPanelScroll");
+        Rect viewport = BoundsInViewer(scroll);
+        Rect actions = BoundsInViewer(viewer.TaggingStrip);
+        Require(!viewer.IsContextOverPicture && viewer.PanelSplitter.IsEffectivelyVisible, "Tags did not dock beside the picture.");
+        foreach (Control target in decisions.StarButtons.Cast<Control>().Append(decisions.FavoriteButton).Append(editor.Input))
+        {
+            Rect bounds = BoundsInViewer(target);
+            Require(target.IsEffectivelyVisible && bounds.Height >= 32 && viewport.Inflate(0.5).Contains(bounds)
+                && bounds.Left >= actions.Right - 0.5, $"{target.Name} is clipped or covered at the narrow size: {bounds}.");
+        }
+        if (viewer.IsCardMode)
+        {
+            Require(viewer.TaggingCardButtons.Count > 0 && viewer.TaggingCardButtons.All(card =>
+                card.IsEffectivelyVisible && actions.Inflate(0.5).Contains(BoundsInViewer(card))),
+                "The narrow decision cards exceed their strip.");
+        }
+        else
+        {
+            Rect done = BoundsInViewer(viewer.TaggingDoneButton);
+            Require(Math.Abs(done.Top - BoundsInViewer(viewer.TaggingBackButton).Top) <= 0.5
+                && Math.Abs(done.Top - BoundsInViewer(viewer.TaggingSkipButton).Top) <= 0.5
+                && BoundsInViewer(viewer.TaggingProgressText).Top >= done.Bottom - 0.5,
+                "Back, Skip and Done must share the first line, with progress below.");
+        }
+
+        Rect BoundsInViewer(Control control) => new(control.TranslatePoint(default, viewer)
+            ?? throw new InvalidOperationException($"{control.Name} is outside the gallery."), control.Bounds.Size);
     }
 
     // ---- Media: grid, focus mode, filter surface and picker, selection bar, More menu ----

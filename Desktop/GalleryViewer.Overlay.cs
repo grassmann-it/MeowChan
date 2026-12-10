@@ -470,10 +470,10 @@ internal sealed partial class GalleryViewer
             themeOwner = null;
         };
         _overlayFooter.Children.Add(_overlayTransportHost);
-        _overlayFooter.SizeChanged += (_, _) =>
+        _overlayFooter.SizeChanged += (_, e) =>
         {
             UpdateEdgeIndicators();
-            if (_contextOpen) LayoutContextPlacement();
+            if (_contextOpen && _contextOverPicture && e.HeightChanged) LayoutContextPlacement();
         };
         _dockStack.SizeChanged += (_, _) =>
         {
@@ -571,10 +571,10 @@ internal sealed partial class GalleryViewer
     private void LayoutContextPlacement()
     {
         if (_externalChrome || _terminalRetirement) return;
-        // Narrow viewers (below CompactPostWidth) lay the post panel over the picture, as the overlay option does, so the
-        // picture keeps its area instead of being replaced by the panel.
+        // A compact Tags panel owns a column so neither the picture nor its footer can cover the editor.
         bool overlay = ContextOverPicture;
         bool overlayOption = PostOverlayEffective;
+        _tagSurface?.UseCompactSidebarSpacing(UseCompactTagSidebar);
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
         else if (_footerSurfaceOpaque != FooterSurfaceOpaque) ApplyOverlayBackgrounds(); // the docked panel came or went under the footer
         MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body);

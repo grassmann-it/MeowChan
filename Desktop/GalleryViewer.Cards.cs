@@ -71,7 +71,8 @@ internal sealed partial class GalleryViewer
 
     private void ShowStripButtons(bool visible)
     {
-        foreach (Control button in _taggingActions.Children) button.IsVisible = visible;
+        _taggingActions.IsVisible = visible;
+        _taggingBack.IsVisible = _taggingSkip.IsVisible = _taggingDone.IsVisible = _taggingStamp.IsVisible = visible;
         _taggingFavorite.IsVisible = visible && _taggingOwner is IGalleryDecisionOwner;
     }
 
@@ -84,7 +85,12 @@ internal sealed partial class GalleryViewer
         {
             int number = i + 1;
             TaggingCardAction action = _cards[i];
-            Button button = new() { Name = "GalleryTaggingCard" + number, Classes = { "card-action" }, HorizontalAlignment = HorizontalAlignment.Stretch };
+            // Equal columns size to the picture dock. The label wraps when the dock shares the window with Tags.
+            Button button = new()
+            {
+                Name = "GalleryTaggingCard" + number, Classes = { "card-action" },
+                HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0
+            };
             button.Classes.Set("primary", action.Kind == TaggingCardKind.Done);
             ToolTip.SetShowOnDisabled(button, action.Kind == TaggingCardKind.Back);
             _cardsGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));

@@ -27,6 +27,9 @@ internal class MinLineWrapPanel : Panel
     /// <summary>Places a pair on opposite edges when they share one line.</summary>
     public bool AlignPairToEdges { get; set; }
 
+    /// <summary>Below this width each visible group gets a line of its own.</summary>
+    internal double WrapBelowWidth { get; init; }
+
     /// <summary>The gap between two items of one line, in dip.</summary>
     public double ItemSpacing { get => GetValue(ItemSpacingProperty); set => SetValue(ItemSpacingProperty, value); }
     /// <summary>The gap between two lines, in dip.</summary>
@@ -97,7 +100,7 @@ internal class MinLineWrapPanel : Panel
             foreach (Control child in Children) child.Measure(item);
         }
         CollectShown();
-        List<Line> lines = Lines(_sizes, availableSize.Width, ItemSpacing, MinLineHeight);
+        List<Line> lines = Lines(_sizes, LineWidth(availableSize.Width), ItemSpacing, MinLineHeight);
         double width = 0, height = 0;
         for (int i = 0; i < lines.Count; i++)
         {
@@ -111,7 +114,7 @@ internal class MinLineWrapPanel : Panel
     {
         CollectShown();
         double y = 0;
-        foreach (Line line in Lines(_sizes, finalSize.Width, ItemSpacing, MinLineHeight))
+        foreach (Line line in Lines(_sizes, LineWidth(finalSize.Width), ItemSpacing, MinLineHeight))
         {
             double x = 0;
             for (int i = line.First; i <= line.Last; i++)
@@ -126,4 +129,6 @@ internal class MinLineWrapPanel : Panel
         }
         return finalSize;
     }
+
+    private double LineWidth(double width) => width < WrapBelowWidth ? 0 : width;
 }

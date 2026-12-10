@@ -67,7 +67,7 @@ public sealed class GalleryFilmstripInteractionTests
         GalleryEntry first = viewer.CurrentEntry!;
         Assert.NotNull(first);
 
-        // 1. Open free Tag mode input on Medium 1 (at 800x600 right tag panel is a transient overlay).
+        // 1. Open the compact Tags sidebar for Medium 1.
         Click(viewer.ModeTagButton);
         await BooruTestSupport.WaitAsync(() => viewer.IsTagMode && viewer.IsTagPanelOpen && viewer.TagPanelController != null,
             "free Tag mode panel opened on first medium");
@@ -78,7 +78,8 @@ public sealed class GalleryFilmstripInteractionTests
         QuickTagSurface oldSurface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
         Assert.True(oldSurface.IsEffectivelyVisible && oldSurface.IsAttachedToVisualTree());
         Assert.True(viewer.Bounds.Width > 0 && viewer.Bounds.Width < GalleryViewer.CompactPostWidth);
-        Assert.True(viewer.IsContextOverPicture);
+        Assert.False(viewer.IsContextOverPicture);
+        Assert.True(viewer.PanelSplitter.IsEffectivelyVisible);
         Assert.True(oldController.Session.Ready);
         CancellationToken oldWriteToken = oldController.WriteToken;
         RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
@@ -104,7 +105,7 @@ public sealed class GalleryFilmstripInteractionTests
         Assert.False(oldSurface.IsAttachedToVisualTree());
         Assert.True(oldWriteToken.IsCancellationRequested);
         Assert.False(oldController.Session.Ready);
-        Assert.True(viewer.IsTagMode, "Free Tag mode must survive collapsing its overlay panel.");
+        Assert.True(viewer.IsTagMode, "Free Tag mode must survive collapsing its panel.");
         Assert.True(viewer.CanReopenTagInput, "Way back to tag input must remain available.");
 
         // Switch to the next medium while the tag panel is collapsed.
