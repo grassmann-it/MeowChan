@@ -26,6 +26,8 @@ internal sealed class MediaTileView : Grid
     private readonly Func<bool>? _canRevealBooruPreview;
     private TileLoadingSkeleton? _loadingSkeleton;
     private BooruPreviewPresentation? _booruPreview;
+    private LocalPreviewBinding? _localBinding;
+    private LocalPreviewPresentation? _localPreview;
     private readonly Border _selectionCheck;
     private readonly Border? _selectionRing;
     private IDisposable? _selection;
@@ -115,11 +117,52 @@ internal sealed class MediaTileView : Grid
     internal BooruPreviewTreatment PresentedThumbnailTreatment => _booruPreview?.Treatment ?? BooruPreviewTreatment.Show;
     internal Action? ThumbnailAssigned { get; set; }
 
+    /// <summary>Supply the delivered occurrence and version before assigning a thumbnail, including cache hits.</summary>
+    internal void BindLocalThumbnail(LocalPreviewBinding? binding)
+    {
+        _localBinding = binding;
+        RefreshLocalThumbnail();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == LocalPreviewPolicy.ActiveProperty && _localBinding.HasValue) RefreshLocalThumbnail();
+    }
+
+    private void RefreshLocalThumbnail()
+    {
+        LocalPreviewPolicy? policy = LocalPreviewPolicy.Get(this);
+        LocalPreviewBinding? binding = _localBinding;
+        if (_localPreview is null && (policy is null || binding is null)) return;
+        if (_booruPreview?.Treatment is BooruPreviewTreatment.Blur or BooruPreviewTreatment.Hide) binding = null;
+        if (binding is { } target && policy?.Protects(target.BaseDecision) == true)
+        {
+            ResetHoverScale();
+            if (_booruPreview is { } old)
+            {
+                LocalPreviewPresentation.Unwrap(_preview, old, _image);
+                _booruPreview = null;
+            }
+            binding = target with { MayReveal = () => HasBitmap && target.MayReveal?.Invoke() == true };
+        }
+
+        _localPreview = LocalPreviewPresentation.Bind(_localPreview, policy, binding, _preview, _image, _preview, this,
+            hint: BooruPreviewHint.Badge, mediaName: string.IsNullOrWhiteSpace(Title.Text) ? null : Title.Text);
+        _preview.PictureHost = _localPreview?.PictureHost ?? _booruPreview;
+    }
+
     internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal)
     {
         if (treatment != BooruPreviewTreatment.Show)
         {
             ResetHoverScale();
+            if (_localPreview is not null)
+            {
+                _localPreview.Dispose();
+                _localPreview = null;
+                _preview.PictureHost = null;
+            }
             if (_booruPreview is null && _canRevealBooruPreview is { } canReveal)
             {
                 int index = _preview.Children.IndexOf(_image);
@@ -132,6 +175,7 @@ internal sealed class MediaTileView : Grid
             }
         }
         _booruPreview?.SetTreatment(treatment, resetReveal);
+        if (treatment == BooruPreviewTreatment.Show && _localBinding.HasValue) RefreshLocalThumbnail();
     }
 
     // The host keeps the lease, including when the visual is detached or reused.
@@ -147,6 +191,7 @@ internal sealed class MediaTileView : Grid
     {
         if (value == null)
         {
+            _localPreview?.Reset();
             CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
             _hasThumbnailFade = false;
             ResetHoverScale();
@@ -156,6 +201,7 @@ internal sealed class MediaTileView : Grid
 
         SetLoading(false);
         SetPicture(value);
+        if (Title.Text is { Length: > 0 } title) _localPreview?.UpdateMediaName(title);
         CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
         _hasThumbnailFade = arrivedAsync && CompositionMotion.FadeInThumbnail(_image, arrivedAsync: true, hasSource: true);
         Action? assigned = ThumbnailAssigned;
@@ -208,7 +254,7 @@ internal sealed class MediaTileView : Grid
 
     private void OnPreviewPointerEntered(object? sender, PointerEventArgs e)
     {
-        if (!MotionPolicy.IsFull || !HasBitmap || PresentedThumbnailTreatment != BooruPreviewTreatment.Show)
+        if (!MotionPolicy.IsFull || !HasBitmap || _localPreview is not null || PresentedThumbnailTreatment != BooruPreviewTreatment.Show)
             return;
         bool active = CompositionMotion.ApplyTileHover(_image, hovered: true, hasVisualContent: true, _hoverScaleActive);
         if (active && !_hoverScaleActive)

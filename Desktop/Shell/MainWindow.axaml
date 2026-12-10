@@ -853,7 +853,7 @@
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="workspace-popover"
                                                 Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">
-                                            <StackPanel Spacing="{StaticResource Workspace.Space.8}" MinWidth="240">
+                                            <StackPanel x:Name="InspectorMediaSettingsContent" Spacing="{StaticResource Workspace.Space.8}" MinWidth="240">
                                                 <controls:HeaderBar x:Name="InspectorMediaSettingsHeader">
                                                     <TextBlock x:Name="InspectorMediaSettingsTitle" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                                                     <Button x:Name="InspectorMediaSettingsClose" controls:HeaderBar.IsEnd="True" />

@@ -442,6 +442,7 @@ public sealed partial class TaggingPage
                 QueuePanelFollow(resize: true);
         };
         InitializePanelVideo(panel);
+        panel.LocalPictureExposureChanged = OnLocalPanelExposureChanged;
         panel.Localize();
         panel.ShowEmpty();
         _panelBody.Children.Add(panel);
@@ -654,6 +655,7 @@ public sealed partial class TaggingPage
         _panelResizePending = _panelCursorPending = false;
         _taggingPanel?.InvalidateTagEditor();
         _taggingPanel?.ResetInfoOverride();
+        ResetPanelLocalPreview();
         OfferPanelVideo(null);
         _taggingPanel?.ShowEmpty();
         _taggingPanel?.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
@@ -722,6 +724,7 @@ public sealed partial class TaggingPage
             panel.SetImageVerification(true);
             panel.ShowPlaceholder(treatment == BooruPreviewTreatment.Hide ? string.Empty : Texts.T("reader.sidebar.loading"));
         }
+        BindPanelLocalPreview(panel, row, entry, key, treatment);
 
         GalleryTagPanelPosition position = DescribePanel(panel, row, entry, key);
         if (changed || _panelVideoOfferWithdrawn) OfferPanelVideo(row);
@@ -736,6 +739,44 @@ public sealed partial class TaggingPage
 
     private static string PanelMediaKey(TaggingQueueRow row, MediaLibraryEntry entry) =>
         string.Join("\n", row.Key, entry.Sha256, entry.Length, entry.Variant, entry.AttachmentRevisionKey);
+
+    private string? _panelLocalPreviewTarget;
+
+    private void ResetPanelLocalPreview()
+    {
+        if (_panelLocalPreviewTarget is null) return;
+        _panelLocalPreviewTarget = null;
+        _taggingPanel?.BindLocalPicture(null);
+    }
+
+    private void BindPanelLocalPreview(ReaderMediaSidebar panel, TaggingQueueRow row, MediaLibraryEntry entry, string key,
+        BooruPreviewTreatment treatment)
+    {
+        if (_localPreviewPolicy is null || treatment != BooruPreviewTreatment.Show)
+        {
+            ResetPanelLocalPreview();
+            return;
+        }
+        if (_panelLocalPreviewTarget == key) return;
+        _panelLocalPreviewTarget = key;
+        GalleryAssetKey? asset = entry.Directory is { } directory && entry.AssetId is { } id
+            ? new GalleryAssetKey(entry.Thread, directory, id) : null;
+        LocalPreviewIdentity identity = new(asset, entry is { Sha256: { } sha, Length: { } length }
+            ? new LocalPreviewVersion(sha, length) : null);
+        panel.BindLocalPicture(new LocalPreviewBinding(identity, treatment,
+            () => IsPanelShown && _panelRow?.Key == row.Key && _panelMediaKey == key && _panelFileAvailable != false
+                && TaggingPreviewTreatment(entry) == BooruPreviewTreatment.Show), _panelVideo);
+    }
+
+    private void OnLocalPanelExposureChanged()
+    {
+        if (_taggingPanel?.IsLocalPictureExposed == false)
+        {
+            _panelVideo?.Player?.DismissScrubPreview();
+            CancelPanelAutoplay();
+        }
+        else if (_panelRow is { } row) OfferPanelVideo(row);
+    }
 
     private GalleryTagPanelPosition DescribePanel(ReaderMediaSidebar panel, TaggingQueueRow row, MediaLibraryEntry entry, string key)
     {

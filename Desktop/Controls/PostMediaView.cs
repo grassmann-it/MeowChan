@@ -14,6 +14,8 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -62,6 +64,8 @@ public sealed class PostMediaView : Panel
         _filmstrip.CurrentActivated += (_, index) => OnFilmstripCurrentActivated(index);
         _filmstrip.ItemDoubleClicked += (_, index) => OpenEntryAt(index);
         _filmstrip.ViewportWindowChanged += (_, _) => RefreshFilmstripThumbnails();
+        _filmstrip.CanRevealLocalPicture = (index, identity) => !_paused && _inViewport && (uint)index < (uint)_entries.Count
+            && LocalPreviewIdentity.FromEntry(_entries[index]) == identity && PreviewAllowed?.Invoke(_entries[index]) != false;
         AddHandler(TappedEvent, OnLargeFieldTapped, RoutingStrategies.Tunnel);
         AddHandler(DoubleTappedEvent, OnMediaDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
         AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; LocalizeFilmstrip(); };
@@ -530,7 +534,7 @@ public sealed class PostMediaView : Panel
                 release(bitmap);
                 return;
             }
-            _filmstrip.SetPicture(index, bitmap, release);
+            _filmstrip.SetPicture(index, bitmap, release, ShortcutContext == "gallery" ? null : LocalPreviewIdentity.FromEntry(entry));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
@@ -637,6 +641,9 @@ public sealed class PostMediaView : Panel
         private readonly bool _decodePreview;
         private readonly bool _allowGifAutoplay;
         private readonly Border _field;
+        private readonly Panel _localPixelsFrame;
+        private readonly Control _localPixels;
+        private LocalPreviewPresentation? _localPreview;
         private readonly ContextMenuHost _mediaMenu;
         private readonly SavedMediaIntegrityBadge? _integrity;
         private readonly Image _image = new()
@@ -674,7 +681,8 @@ public sealed class PostMediaView : Panel
         internal double? Aspect => _previewInfo is { } info ? InspectorPostMediaLayout.Aspect(info.Width, info.Height)
             : InspectorPostMediaLayout.Aspect(Entry.Attachment?.Width, Entry.Attachment?.Height);
         internal ReaderInlineVideoSlot? Video { get; private set; }
-        internal bool CanOfferVideo => _play != null && _owner.VideoController is { Options.Enabled: true } && CanPlayVideo();
+        internal bool CanOfferVideo => _play != null && _owner.VideoController is { Options.Enabled: true }
+            && CanPlayVideo() && IsLocalPreviewExposed;
         internal bool IsGifActive => _gifActive;
         internal int Index { get; }
 
@@ -706,11 +714,13 @@ public sealed class PostMediaView : Panel
             Children.Add(_field);
 
             Panel frame = new();
+            Control pixels = _image;
             if (entry.Kind == SavedMediaKind.Video)
             {
                 _field[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
                 _posterBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
-                frame.Children.Add(new Border { Background = _posterBrush, IsHitTestVisible = false });
+                pixels = new Border { Background = _posterBrush, IsHitTestVisible = false };
+                frame.Children.Add(pixels);
                 _videoFacts = new TextBlock
                 {
                     Classes = { "workspace-meta", "tnum" },
@@ -779,6 +789,8 @@ public sealed class PostMediaView : Panel
             }
 
             _field.Child = frame;
+            _localPixelsFrame = frame;
+            _localPixels = pixels;
             _field.KeyDown += (_, e) =>
             {
                 if (!ReferenceEquals(e.Source, _field) || !ItemActivation.IsPrimaryKey(e)) return;
@@ -794,8 +806,42 @@ public sealed class PostMediaView : Panel
             AutomationProperties.SetHelpText(this, InspectorPostKeys.ImageHelp(total));
         }
 
+        private bool IsLocalPreviewExposed => _localPreview?.IsPictureExposed != false;
+
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (change.Property == LocalPreviewPolicy.ActiveProperty && _localPixelsFrame != null && !_disposed)
+                RefreshLocalPreview();
+        }
+
+        private void RefreshLocalPreview()
+        {
+            LocalPreviewPolicy? privacy = LocalPreviewPolicy.Get(this);
+            LocalPreviewBinding? binding = privacy is { Area: LocalPreviewArea.Downloads or LocalPreviewArea.Archive }
+                ? new(LocalPreviewIdentity.FromEntry(Entry), BooruPreviewTreatment.Show, CanRevealLocalPicture)
+                : null;
+            if (_localPreview is not null) _localPreview.PictureExposureChanged -= OnLocalExposureChanged;
+            _localPreview = LocalPreviewPresentation.Bind(_localPreview, privacy, binding, _localPixelsFrame,
+                _localPixels, _field, _field);
+            if (_localPreview is not null) _localPreview.PictureExposureChanged += OnLocalExposureChanged;
+            OnLocalExposureChanged();
+        }
+
+        private bool CanRevealLocalPicture() => CanPlayVideo()
+            && (_posterBrush != null ? _posterBrush.Source != null : _image.Source != null);
+
+        private void OnLocalExposureChanged()
+        {
+            bool exposed = IsLocalPreviewExposed;
+            if (!exposed) Video?.Player?.DismissScrubPreview();
+            Video?.SetLocalPreviewExposure(exposed);
+            if (_play != null && Video == null) _play.IsVisible = CanOfferVideo;
+            _gif?.Refresh();
+        }
+
         private bool CanAnimateGif() => !_disposed && _allowGifAutoplay && !_owner._paused && _owner._inViewport
-            && _owner.PreviewAllowed?.Invoke(Entry) != false;
+            && _owner.PreviewAllowed?.Invoke(Entry) != false && IsLocalPreviewExposed;
 
         internal void Refresh(bool paused)
         {
@@ -906,6 +952,7 @@ public sealed class PostMediaView : Panel
                 PointerPlayFocus = () => this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer)
             };
             transport.Children.Add(Video.Below);
+            Video.SetLocalPreviewExposure(IsLocalPreviewExposed);
             Video.OfferSavedPreview(_owner.VideoController, Entry, CanPlayVideo, OpenGallery);
             return Video;
         }
@@ -1170,6 +1217,12 @@ public sealed class PostMediaView : Panel
             Video?.WithdrawPreview();
             ClearPoster();
             ReleasePicture();
+            if (_localPreview is { } preview)
+            {
+                preview.PictureExposureChanged -= OnLocalExposureChanged;
+                preview.Dispose();
+                _localPreview = null;
+            }
         }
 
         private void ReleasePicture()

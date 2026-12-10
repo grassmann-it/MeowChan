@@ -263,6 +263,7 @@ public sealed partial class MediaPage
         };
         _panelVideoController.NavigationKeys = TryNavigateGridFromPanel;
         panel.VideoRow.Children.Add(slot.Below);
+        panel.LocalPictureExposureChanged = OnLocalPanelExposureChanged;
         panel.AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Tunnel);
         panel.AddHandler(PointerPressedEvent, OnPanelPointerPressed, RoutingStrategies.Tunnel);
         panel.AddHandler(PointerReleasedEvent, OnPanelPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -367,6 +368,12 @@ public sealed partial class MediaPage
         if (covers)
         {
             _tileHoverPreview.Clear();
+            if (_localPreviewPolicy?.IsActive == true)
+            {
+                _panel?.ReleasePicture();
+                ResetPanelLocalPreview();
+                _panelDirty = true;
+            }
             _panel?.InvalidateTagEditor();
             _panel?.ColorLabelEditor?.InvalidateTarget();
         }
@@ -390,6 +397,7 @@ public sealed partial class MediaPage
     private void StopHiddenPanel()
     {
         _tileHoverPreview.Clear();
+        ResetPanelLocalPreview();
         CancelPanelLoad();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
@@ -458,6 +466,7 @@ public sealed partial class MediaPage
 
     private void HidePanelContent()
     {
+        ResetPanelLocalPreview();
         _panelRestorePending = false;
         _panelResumeBooruPreviews = false;
         CancelPanelLoad();
@@ -688,6 +697,7 @@ public sealed partial class MediaPage
         if (!same) { _panelDimensions = string.Empty; }
         if (row == null)
         {
+            ResetPanelLocalPreview();
             OfferPanelVideo(null);
             panel.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
             panel.ShowEmpty();
@@ -876,6 +886,7 @@ public sealed partial class MediaPage
                 if (targetEntry.Presence == MediaLibraryPresence.Present) panel.SetImageVerification(false);
                 return new ReaderMediaSidebarContent.Unavailable("archive.notSaved");
             }
+            BindPanelLocalPreview(panel, row, BooruPreviewTreatmentForTile(row.Tile), entry);
             if (entry.AttachmentResolution?.SavedVersions is { Count: > 1 })
             {
                 _panelSavedVersion = entry;
@@ -961,7 +972,7 @@ public sealed partial class MediaPage
 
     private async Task<GalleryEntry?> ResolvePanelBooruVideoAsync(MediaLibraryTileRow row, CancellationToken token)
     {
-        bool Current() => CanRunPanel && !_panelObscured && ReferenceEquals(_panelRow, row)
+        bool Current() => CanRunPanel && !_panelObscured && ReferenceEquals(_panelRow, row) && _panel?.IsLocalPictureExposed != false
             && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Show
             && AllowsThumbnail(row.Tile, waitForProfile: false) == true;
         if (!Current()) return null;
@@ -991,7 +1002,58 @@ public sealed partial class MediaPage
             () => !_lifetime.IsCancellationRequested && ReferenceEquals(_panelRow, row)
                 && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Blur
                 && AllowsThumbnail(row.Tile, waitForProfile: false) == true);
+        BindPanelLocalPreview(panel, row, treatment);
         return treatment;
+    }
+
+    private (string Target, LocalPreviewIdentity Identity, BooruPreviewTreatment Treatment)? _panelLocalPreviewBinding;
+    private GalleryEntry? _panelLocalPreviewAsset;
+
+    private void ResetPanelLocalPreview()
+    {
+        if (_panelLocalPreviewBinding is null) return;
+        _panelLocalPreviewBinding = null;
+        _panelLocalPreviewAsset = null;
+        _panel?.BindLocalPicture(null);
+    }
+
+    private void BindPanelLocalPreview(ReaderMediaSidebar panel, MediaLibraryTileRow row, BooruPreviewTreatment treatment,
+        GalleryEntry? resolved = null)
+    {
+        if (_localPreviewPolicy is null || treatment != BooruPreviewTreatment.Show)
+        {
+            ResetPanelLocalPreview();
+            return;
+        }
+        MediaLibraryEntry entry = PanelEntry(row);
+        string target = PanelVideoKey(entry);
+        if (_panelLocalPreviewBinding?.Target != target)
+        {
+            if (_localPreviewPolicy.IsActive && panel.Load.ShownKey is { } shown && shown != target) panel.ReleasePicture();
+            _panelLocalPreviewAsset = null;
+        }
+        _panelLocalPreviewAsset = resolved ?? _panelLocalPreviewAsset;
+        LocalPreviewIdentity identity = _panelLocalPreviewAsset is { } asset
+            ? LocalPreviewIdentity.FromEntry(asset)
+            : new(entry.Directory is { } directory && entry.AssetId is { } id ? new GalleryAssetKey(entry.Thread, directory, id) : null,
+                entry is { Sha256: { } sha, Length: { } length } ? new LocalPreviewVersion(sha, length) : null);
+        var binding = (target, identity, treatment);
+        if (_panelLocalPreviewBinding == binding) return;
+        _panelLocalPreviewBinding = binding;
+        panel.BindLocalPicture(new LocalPreviewBinding(identity, treatment, () => CanRunPanel && !_panelObscured
+            && _panelRow is { } current && _panelLocalPreviewBinding?.Target == target
+            && BooruPreviewTreatmentForTile(current.Tile) == BooruPreviewTreatment.Show
+            && AllowsThumbnail(current.Tile, waitForProfile: false) == true), _panelVideo);
+    }
+
+    private void OnLocalPanelExposureChanged()
+    {
+        if (_panel?.IsLocalPictureExposed == false)
+        {
+            _panelVideo?.Player?.DismissScrubPreview();
+            _panelAutoplay?.Stop();
+        }
+        else if (_panelRow is { } row && !_panelObscured) OfferPanelVideo(row);
     }
 
     // The panel is a viewer like the reader's sidebar: its video starts by itself (the shared "Autoplay videos in the media sidebar", default on)

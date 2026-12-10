@@ -10,6 +10,13 @@ public partial class ArchivePage
     // Fault boundary after each synchronous hosting mutation; absent in production.
     internal Action<string>? ReaderHostingStepCompletedForTests { get; set; }
     private void ReaderHostingStep(string step) => ReaderHostingStepCompletedForTests?.Invoke(step);
+    private IDisposable? _largeReaderPreviewRoot;
+
+    private void ReleaseLargeReaderPreviewRoot()
+    {
+        _largeReaderPreviewRoot?.Dispose();
+        _largeReaderPreviewRoot = null;
+    }
 
     // Includes shell attachment: a frame returned by DetachReader is not yet
     // owned by the window. Presentation/scope failures must undo that move too.
@@ -65,6 +72,7 @@ public partial class ArchivePage
             // can fail again. Each repair runs even if another repair fails.
             _largeReader = false;
             _movingMediaSidebar = true;
+            Restore(ReleaseLargeReaderPreviewRoot);
             Restore(() => Reparent(pane, ArchiveSplit, paneIndex));
             Restore(() => Grid.SetColumn(pane, column));
             Restore(() => Reparent(export, ArchiveRoot, exportIndex));

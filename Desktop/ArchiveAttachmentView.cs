@@ -9,10 +9,13 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
+using MeowChan.Gallery;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -79,6 +82,8 @@ public sealed class ArchiveAttachmentView : UserControl
     private readonly LetterboxPanel _preview = new() { MarksOnSlot = true };
     // The frame's aspect fixes the picture geometry even when a higher-resolution decode has a different pixel rounding.
     private readonly Image _image = new() { Stretch = Stretch.Fill, IsVisible = false };
+    private LocalPreviewPresentation? _localPreview;
+    private GalleryEntry? _localPreviewEntry;
     private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false,
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }.MetaText();
     private readonly Button _retry = new() { HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
@@ -174,6 +179,8 @@ public sealed class ArchiveAttachmentView : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == LocalPreviewPolicy.ActiveProperty && _button != null)
+            RefreshLocalPreview();
         if (change.Property == LoadingSuspendedProperty)
         {
             if (change.NewValue is true)
@@ -689,6 +696,38 @@ public sealed class ArchiveAttachmentView : UserControl
     private bool InlineVideoOffered => (DataContext as ArchiveAttachmentRow)?.IsPreviewOnly != true
         && ReaderInlineVideoRules.CanOfferInPost(GetValue(InlineVideoProperty)?.Options ?? default, DataContext as ArchiveAttachmentRow);
 
+    private bool LocalVideoMayShow => LocalPreviewPolicy.Get(this)?.IsActive != true
+        || _bitmap != null && _localPreview?.IsPictureExposed == true;
+
+    private void RefreshLocalPreview()
+    {
+        LocalPreviewPolicy? privacy = LocalPreviewPolicy.Get(this);
+        LocalPreviewBinding? binding = privacy != null && _bitmap != null && DataContext is ArchiveAttachmentRow row
+            ? new(LocalPreviewIdentity.FromEntry(_localPreviewEntry), BooruPreviewTreatment.Show,
+                () => _visible && ReferenceEquals(DataContext, row) && !row.Shown.IsDeleted
+                    && row.AllowsHoverPreview?.Invoke() != false && !GetLoadingSuspended(this))
+            : null;
+        if (_localPreview is not null) _localPreview.PictureExposureChanged -= OnLocalExposureChanged;
+        _localPreview = LocalPreviewPresentation.Bind(_localPreview, privacy, binding, _preview, _image, _button, _button,
+            BooruPreviewHint.Badge);
+        if (_localPreview is not null) _localPreview.PictureExposureChanged += OnLocalExposureChanged;
+        _preview.PictureHost = _localPreview?.PictureHost;
+        if (privacy != null || _inlineVideo != null) OnLocalExposureChanged();
+    }
+
+    private void OnLocalExposureChanged()
+    {
+        bool exposed = LocalVideoMayShow;
+        if (!exposed)
+        {
+            _autoplay?.Stop();
+            GetValue(HoverEnlargeProperty)?.Leave(this);
+            _inlineVideo?.Player?.DismissScrubPreview();
+        }
+        _inlineVideo?.SetLocalPreviewExposure(exposed);
+        if (exposed && _inlineVideo != null) ScheduleInlineAutoplay();
+    }
+
     private ReaderInlineVideoSlot EnsureInlineVideo()
     {
         if (_inlineVideo != null) return _inlineVideo;
@@ -698,6 +737,7 @@ public sealed class ArchiveAttachmentView : UserControl
         {
             HostHidden = () => _autoplay?.Stop()
         };
+        slot.SetLocalPreviewExposure(LocalVideoMayShow);
         _column.Video = slot.Row;
         _column.Children.Add(slot.Row);
         slot.Row.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) _column.InvalidateMeasure(); };
@@ -711,9 +751,22 @@ public sealed class ArchiveAttachmentView : UserControl
         if (_inlineVideo == null && !InlineVideoOffered) return;
         ReaderInlineVideoSlot slot = EnsureInlineVideo();
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
+        slot.SetLocalPreviewExposure(LocalVideoMayShow);
         bool offered = InlineVideoOffered;
         slot.Offer(offered ? GetValue(InlineVideoProperty) : null, offered ? row!.PlaybackKey : null,
-            row?.ResolveEntry, row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+            row?.ResolveEntry is { } resolve ? token => ResolveShownVideoAsync(resolve, token) : null,
+            row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+    }
+
+    private async Task<GalleryEntry?> ResolveShownVideoAsync(Func<CancellationToken, Task<GalleryEntry?>> resolve,
+        CancellationToken token)
+    {
+        GalleryEntry? shown = _localPreviewEntry;
+        GalleryEntry? entry = await resolve(token);
+        if (LocalPreviewPolicy.Get(this) != null && (!LocalVideoMayShow || shown is null
+            || !ReferenceEquals(shown, _localPreviewEntry) || LocalPreviewIdentity.FromEntry(shown) != LocalPreviewIdentity.FromEntry(entry)))
+            return null;
+        return entry;
     }
 
     /// <summary>The inline video of this attachment for the reader's video keys: its slot when the video can play here, else none.</summary>
@@ -934,6 +987,8 @@ public sealed class ArchiveAttachmentView : UserControl
             if (bitmap != null && ReaderPreviewReservation.Settle(row.KnownAspect, bitmap.PixelSize.Width, bitmap.PixelSize.Height) is { } aspect)
             { row.KnownAspect = aspect; SetFrame(row.LargePreview, aspect); }
             _bitmap = bitmap;
+            _localPreviewEntry = row.DisplayEntry;
+            if (LocalPreviewPolicy.Get(this) != null) RefreshLocalPreview();
             _image.Source = bitmap;
             _image.IsVisible = bitmap != null;
             if (bitmap != null && WantsEnlarged) OpenActions.Start(EnlargeAsync, "reader.preview.enlarge");
@@ -998,9 +1053,18 @@ public sealed class ArchiveAttachmentView : UserControl
         ++_request;
         CancelPendingLoad();
         _image.Source = null; _image.IsVisible = false;
+        if (_localPreview is { } preview)
+        {
+            preview.PictureExposureChanged -= OnLocalExposureChanged;
+            preview.Dispose();
+            _localPreview = null;
+            _preview.PictureHost = null;
+        }
+        _localPreviewEntry = null;
         CancelEnlarging(); ++_enlargeRequest;
         if (_enlarged != null) ReleaseShown(_enlarged); _enlarged = null; _enlargedWidth = 0;
         if (_bitmap != null) ReleaseShown(_bitmap); _bitmap = null;
+        if (LocalPreviewPolicy.Get(this) != null) _inlineVideo?.SetLocalPreviewExposure(false);
         GetValue(HoverEnlargeProperty)?.Leave(this);
         ClearPreviewStatus();
     }

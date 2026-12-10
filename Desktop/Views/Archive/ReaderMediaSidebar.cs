@@ -440,7 +440,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal Image Picture => _image;
 
     internal bool IsMediaSurfaceSource(object? source, ReaderInlineVideoSlot? video) => source is Visual visual
-        && (InBar(_image, visual) || InBar(_play, visual)
+        && (InBar(_image, visual) || _localPicture is not null && ReferenceEquals(visual, _frame)
+            || InBar(_play, visual)
             || video is not null && InBar(video.Activator, visual)
             || _factPlayer is not null && InBar(_factPlayer, visual));
 
@@ -551,7 +552,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         _frameOnly = frameOnly;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
-        _gif = new(_image, () => !PictureIsStale);
+        _gif = new(_image, () => !PictureIsStale && IsLocalPictureExposed);
         Name = "ReaderMediaSidebar";
         this[!PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaCard");
         PropertyChanged += (_, change) =>
@@ -849,6 +850,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         {
             InvalidateDecisionTarget();
             _mediumKey = mediumKey;
+            _localPicturePublished = false;
+            _localPicture?.Reset();
             _gif.Refresh();
             _videoSize = null;
             _videoDuration = null;
@@ -880,6 +883,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshTags();
         UpdateInfoLayout();
         AutomationProperties.SetName(_image, fileLine);
+        _localPicture?.UpdateMediaName(fileLine);
         UpdateFrameCursor();
     }
 
@@ -1186,7 +1190,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         _verifiedImage = image;
         if (_imageVerified == verified) return;
         _imageVerified = verified;
-        if (!CanUseMediaActions) InvalidateTagEditor();
+        if (!CanUseMediaActions)
+        {
+            _localPicture?.Reset();
+            InvalidateTagEditor();
+        }
         RefreshTags();
         RefreshDecisions();
     }
@@ -1310,6 +1318,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         PreviewPixelBudget.Shared.TryShow(bitmap, PixelOwner, primary: true, direct: PreviewPixelBudget.IsDirect(bitmap));
         _bitmap = bitmap;
         _release = release;
+        _localPicturePublished = true;
         _image.Source = bitmap;
         _image.MaxWidth = maximumWidth;
         _image.MaxHeight = maximumHeight;
@@ -1410,6 +1419,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// </summary>
     internal void Dim(string text)
     {
+        _localPicture?.Reset();
         _emptyState.IsVisible = false;
         _play.IsVisible = false;
         _edge.IsVisible = false;
@@ -1478,14 +1488,14 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     /// <summary>The picture of one thumbnail; given back at once when that file is outside the visible window or the strip is hidden.</summary>
-    internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release)
+    internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release, LocalPreviewIdentity? identity = null)
     {
         if (!_stripRow.IsVisible)
         {
             release(bitmap);
             return;
         }
-        _strip.SetPicture(index, bitmap, release);
+        _strip.SetPicture(index, bitmap, release, identity);
     }
 
     /// <summary>Hides the strip and gives every thumbnail back.</summary>
@@ -1508,6 +1518,8 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void ClearPicture(bool answered)
     {
+        _localPicturePublished = false;
+        _localPicture?.Reset();
         _gif.Clear();
         Bitmap? bitmap = _bitmap;
         Action<Bitmap>? release = _release;

@@ -61,6 +61,16 @@ public partial class MainWindow
 
     private void InitializeInspectorMedia()
     {
+        LocalPreviewPolicy privacy = LocalMediaPreviewPrivacy.For(LocalPreviewArea.Downloads);
+        IDisposable privacyRoot = privacy.AttachTo(InspectorPreviewSlot);
+        Closed += (_, _) => privacyRoot.Dispose();
+        InspectorQuotePreview.PrivacyPolicy = privacy;
+        ArchivePageHost.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == ContentControl.ContentProperty && ArchivePageHost.Content is ArchivePage currentArchive)
+                currentArchive.InstallLocalPreviewPrivacy(LocalMediaPreviewPrivacy);
+        };
+        if (ArchivePageHost.Content is ArchivePage archive) archive.InstallLocalPreviewPrivacy(LocalMediaPreviewPrivacy);
         ThumbnailDecodeGate gate = _archivePage?.ListThumbnailGate ?? new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
         InitializeInspectorProblems();
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
@@ -388,6 +398,7 @@ public partial class MainWindow
 
     private void OnInspectorMediaSettingsOpening(object? sender, EventArgs e)
     {
+        RefreshInspectorLocalPreviewMenu();
         OpenInspectorSplitSettings();
         InspectorPreviewPlacementLabel.Text = Texts.T("detail.previewPlacement");
         InspectorPreviewPlacementChoice.ItemsSource = new[]
@@ -432,6 +443,34 @@ public partial class MainWindow
         InspectorReplyRefs.Value = _config.InspectorReplyRefs;
     }
 
+    private CheckBox? _inspectorLocalPreviewMenu;
+
+    private void RefreshInspectorLocalPreviewMenu()
+    {
+        RemoveInspectorLocalPreviewMenu();
+        if (IsDownloadsWatcherTab || !LocalMediaPreviewPrivacy.IsConfigured(LocalPreviewArea.Downloads)) return;
+        CheckBox option = new()
+        {
+            Content = Texts.T("mediaPrivacy.session"),
+            IsChecked = LocalMediaPreviewPrivacy.IsActive(LocalPreviewArea.Downloads)
+        };
+        AutomationProperties.SetAutomationId(option, "mediaPrivacy.session");
+        option.Click += (_, _) =>
+        {
+            LocalMediaPreviewPrivacy.ToggleSession(LocalPreviewArea.Downloads);
+            InspectorMediaSettings.Flyout?.Hide();
+        };
+        _inspectorLocalPreviewMenu = option;
+        InspectorMediaSettingsContent.Children.Insert(1, option);
+    }
+
+    private void RemoveInspectorLocalPreviewMenu()
+    {
+        if (_inspectorLocalPreviewMenu is not { } previous) return;
+        InspectorMediaSettingsContent.Children.Remove(previous);
+        _inspectorLocalPreviewMenu = null;
+    }
+
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() =>
         {
@@ -439,7 +478,9 @@ public partial class MainWindow
                 InspectorPreviewPlacementChoice.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
 
-    private void OnInspectorMediaSettingsClosed(object? sender, EventArgs e) =>
+    private void OnInspectorMediaSettingsClosed(object? sender, EventArgs e)
+    {
+        RemoveInspectorLocalPreviewMenu();
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosing || !InspectorMediaSettings.IsEffectivelyVisible || !InspectorMediaSettings.IsEffectivelyEnabled) return;
@@ -447,6 +488,7 @@ public partial class MainWindow
             if (focused == null || ReferenceEquals(focused, TopLevel.GetTopLevel(this)))
                 InspectorMediaSettings.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
+    }
 
     private async void OnInspectorMediaSettingsSave(object? sender, RoutedEventArgs e)
     {

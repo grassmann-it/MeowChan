@@ -383,6 +383,8 @@ internal sealed record ArchiveQuoteRow(ArchiveQuote Quote, bool Backlink = false
 
 internal sealed record ArchiveAssetRow(MediaAssetSnapshot Manifest, MediaAssetReference Asset) : System.ComponentModel.INotifyPropertyChanged
 {
+    internal ResourceId? Thread { get; init; }
+
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     private int? _rating;
     private bool _ratingUnavailable;

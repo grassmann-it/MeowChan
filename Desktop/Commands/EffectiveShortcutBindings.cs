@@ -455,6 +455,13 @@ public sealed class EffectiveShortcutBindings
         });
     }
 
+    internal bool MatchesLocalPreview(KeyEventArgs e, string context) =>
+        !e.Handled && !ShortcutService.IsCapturing && !CommandRouter.IsNativeInput(e.Source, e.Key)
+        && e.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End
+            or Key.PageUp or Key.PageDown or Key.Enter or Key.Space or Key.Escape or Key.Tab)
+        && (e.Key != Key.V || (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0)
+        && Matches(e, CommandCatalog.BooruRevealPreview, context);
+
     // The owning surface still checks the current object, its permissions and the active window before acting.
     internal static bool ObjectShortcutApplies(string id, string? context) => id switch
     {

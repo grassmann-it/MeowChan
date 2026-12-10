@@ -20,6 +20,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -877,6 +879,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
             ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, IsVisible = false
         };
         private readonly ImageBrush _thumbnail = new() { Stretch = Stretch.UniformToFill };
+        private readonly Border _thumbnailPicture;
+        private Panel? _thumbnailPixels;
+        private LocalPreviewPresentation? _localPreview;
         private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
         private readonly Panel _disclosure = new()
         {
@@ -926,7 +931,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _disclosure.Children.Add(_chevron);
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
-            _thumbnailFrame.Child = new Border { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
+            _thumbnailPicture = new() { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
+            _thumbnailFrame.Child = _thumbnailPicture;
             _summary = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
@@ -1392,6 +1398,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     ReturnThumbnail(entry, bitmap);
                     return;
                 }
+                BindLocalThumbnail(entry);
                 _thumbnail.Source = bitmap;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -1425,6 +1432,45 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.InspectorInline);
                 ReturnThumbnail(entry, bitmap);
             }
+            ClearLocalThumbnail();
+        }
+
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (change.Property == LocalPreviewPolicy.ActiveProperty && _thumbnail?.Source is Bitmap && _entry is { } entry)
+                BindLocalThumbnail(entry);
+        }
+
+        private void BindLocalThumbnail(GalleryEntry entry)
+        {
+            LocalPreviewPolicy? privacy = LocalPreviewPolicy.Get(this);
+            if (privacy is null)
+            {
+                ClearLocalThumbnail();
+                return;
+            }
+            if (_thumbnailPixels is null)
+            {
+                _thumbnailFrame.Child = null;
+                _thumbnailPixels = new Panel { Children = { _thumbnailPicture } };
+                _thumbnailFrame.Child = _thumbnailPixels;
+            }
+            LocalPreviewBinding binding = new(LocalPreviewIdentity.FromEntry(entry),
+                BooruPreviewTreatment.Show, () => _inViewport && !_owner._paused && ReferenceEquals(_entry, entry)
+                    && _owner.PreviewAllowed?.Invoke(entry) != false);
+            _localPreview = LocalPreviewPresentation.Bind(_localPreview, privacy, binding, _thumbnailPixels,
+                _thumbnailPicture, _summary, _thumbnailFrame, BooruPreviewHint.Badge);
+        }
+
+        private void ClearLocalThumbnail()
+        {
+            if (_thumbnailPixels is null) return;
+            _localPreview?.Dispose();
+            _localPreview = null;
+            _thumbnailPixels.Children.Remove(_thumbnailPicture);
+            _thumbnailPixels = null;
+            _thumbnailFrame.Child = _thumbnailPicture;
         }
 
         private static void ReturnThumbnail(GalleryEntry entry, Bitmap bitmap)

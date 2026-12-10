@@ -154,6 +154,75 @@ internal sealed class GalleryFilmstrip : Border
     internal Func<GalleryEntry, CancellationToken, ThumbnailDecodeGate, Task<Bitmap?>>? ThumbnailLoader { get; set; }
     internal Func<GalleryEntry, bool>? AllowsMedia { get; set; }
 
+    private LocalPreviewPolicy? _localPreviewPolicy;
+    private IDisposable? _localPreviewAttachment;
+    private bool _localPreviewActive;
+    private bool _localPreviewConfigured;
+    internal bool HasLocalPreviewSessionItem => _localPreviewPolicy?.Scope.IsConfigured(LocalPreviewArea.GalleryFilmstrip) == true;
+    internal bool LocalPreviewSessionChecked => _localPreviewPolicy?.IsActive == true;
+    internal event Action? LocalPreviewSettingsChanged;
+
+    internal void SetLocalPreviewPolicy(LocalPreviewPolicy policy)
+    {
+        if (ReferenceEquals(_localPreviewPolicy, policy)) return;
+        DetachLocalPreviewPolicy();
+        foreach (FilmstripTile tile in _live.Values) tile.ResetLocalPreview();
+        _localPreviewPolicy = policy;
+        _localPreviewAttachment = policy.AttachTo(this);
+        policy.Scope.Changed += RefreshLocalPreviewPrivacy;
+        RefreshLocalPreviewPrivacy();
+    }
+
+    private void DetachLocalPreviewPolicy()
+    {
+        if (_localPreviewPolicy is { } policy) policy.Scope.Changed -= RefreshLocalPreviewPrivacy;
+        _localPreviewPolicy = null;
+        _localPreviewActive = _localPreviewConfigured = false;
+        _localPreviewAttachment?.Dispose();
+        _localPreviewAttachment = null;
+    }
+
+    internal void ToggleLocalPreviewSession()
+    {
+        if (_localPreviewPolicy is { } policy) policy.Scope.ToggleSession(policy.Area);
+    }
+
+    private void RefreshLocalPreviewPrivacy()
+    {
+        bool active = LocalPreviewSessionChecked;
+        bool configured = HasLocalPreviewSessionItem;
+        if (active != _localPreviewActive)
+        {
+            _localPreviewActive = active;
+            foreach ((int index, FilmstripTile tile) in _live)
+            {
+                if (!active) tile.ResetLocalPreview();
+                else if (EntryAt(index) is { } entry)
+                    BindLocalPreview(tile, index, entry, PreviewTreatmentFor(entry));
+            }
+        }
+        else if (configured == _localPreviewConfigured) return;
+        _localPreviewConfigured = configured;
+        LocalPreviewSettingsChanged?.Invoke();
+    }
+
+    private void BindLocalPreview(FilmstripTile tile, int index, GalleryEntry entry, BooruPreviewTreatment treatment)
+    {
+        if (_localPreviewPolicy is not { } policy || !policy.Protects(treatment))
+        {
+            tile.ResetLocalPreview();
+            return;
+        }
+        BindProtectedTile(policy, tile, index, entry);
+    }
+
+    private void BindProtectedTile(LocalPreviewPolicy policy, FilmstripTile tile, int index, GalleryEntry entry)
+    {
+        if (tile.HasLocalPreviewFor(entry)) return;
+        tile.BindLocalPreview(policy, entry, () => !_retired && IsEffectivelyVisible && _live.GetValueOrDefault(index) == tile
+            && EntryAt(index) == entry && tile.HasPicture && PreviewTreatmentFor(entry) == BooruPreviewTreatment.Show);
+    }
+
     /// <summary>The cache of video posters (the profile's cache directory unless a test supplies another).</summary>
     internal string? PosterCacheDirectory { get; set; }
 
@@ -369,6 +438,7 @@ internal sealed class GalleryFilmstrip : Border
     {
         _retired = true;
         ClearTiles();
+        DetachLocalPreviewPolicy();
         _thumbnails.Dispose();
         _thumbnails = CreateWindow();
         _strip.Children.Remove(_loadMore);
@@ -648,6 +718,7 @@ internal sealed class GalleryFilmstrip : Border
             : TileName(positions.NumberAt(index), positions.Count, name, badges, options);
         BooruPreviewTreatment treatment = PreviewTreatmentFor(entry);
         tile.SetPreviewTreatment(treatment, resetReveal: true);
+        BindLocalPreview(tile, index, entry, treatment);
         Bitmap? bitmap = treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index);
         tile.Bind(index, name, label, badges, options, new Size(_tile, _tile), index + 1, _count,
             bitmap, index == _current);
@@ -705,6 +776,8 @@ internal sealed class GalleryFilmstrip : Border
         GalleryEntry? entry = EntryAt(index);
         BooruPreviewTreatment treatment = entry is null ? BooruPreviewTreatment.Hide : PreviewTreatmentFor(entry);
         tile.SetPreviewTreatment(treatment, resetReveal: false);
+        if (entry is not null) BindLocalPreview(tile, index, entry, treatment);
+        else tile.ResetLocalPreview();
         tile.SetPicture(treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index));
         tile.SetLoading(false);
     }
@@ -856,6 +929,9 @@ internal sealed class GalleryFilmstrip : Border
         private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly BooruPreviewPresentation _booruPreview;
+        private readonly Grid _content = new();
+        private LocalPreviewPresentation? _localPreview;
+        private GalleryEntry? _localPreviewEntry;
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis }.MetaText();
         // MB1b: the play mark (dense, 32 percent of the tile), the length and the GIF chip come from the shared badge view; it is drawn
@@ -875,14 +951,13 @@ internal sealed class GalleryFilmstrip : Border
             _frame.Child = _frameInner;
             _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
             _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
-            Grid content = new();
-            content.Children.Add(_loadingSkeleton);
-            content.Children.Add(_extension);
+            _content.Children.Add(_loadingSkeleton);
+            _content.Children.Add(_extension);
             _booruPreview = new(_image, () => HasPicture && CanReveal?.Invoke() == true, shortcutContext: "gallery");
-            content.Children.Add(_booruPreview);
-            content.Children.Add(_badges);
-            content.Children.Add(_frame);
-            _inner.Child = content;
+            _content.Children.Add(_booruPreview);
+            _content.Children.Add(_badges);
+            _content.Children.Add(_frame);
+            _inner.Child = _content;
             Child = _inner;
             AutomationProperties.SetControlTypeOverride(this, AutomationControlType.ListItem);
             GotFocus += (_, e) => SetFocused(e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional);
@@ -923,6 +998,7 @@ internal sealed class GalleryFilmstrip : Border
             // Never hold a preview the window may have given back, nor a stale mark or accessible text on a recycled tile.
             _loadingSkeleton.IsLoading = false;
             _image.Source = null;
+            ResetLocalPreview();
             CanReveal = null;
             _booruPreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
             _badges.Clear();
@@ -943,6 +1019,23 @@ internal sealed class GalleryFilmstrip : Border
 
         internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal) =>
             _booruPreview.SetTreatment(treatment, resetReveal);
+
+        internal bool HasLocalPreviewFor(GalleryEntry entry) => _localPreview is not null && _localPreviewEntry == entry;
+
+        internal void BindLocalPreview(LocalPreviewPolicy policy, GalleryEntry entry, Func<bool> mayReveal)
+        {
+            LocalPreviewBinding binding = new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show, mayReveal);
+            _localPreview = LocalPreviewPresentation.Bind(_localPreview, policy, binding, _content, _booruPreview,
+                this, this, hint: BooruPreviewHint.Badge);
+            _localPreviewEntry = entry;
+        }
+
+        internal void ResetLocalPreview()
+        {
+            _localPreview?.Dispose();
+            _localPreview = null;
+            _localPreviewEntry = null;
+        }
 
         internal void SetCurrent(bool current) { if (_current == current) return; _current = current; ApplyBorders(); }
         internal void SetHover(bool hover) { if (_hover == hover) return; _hover = hover; ApplyBorders(); }

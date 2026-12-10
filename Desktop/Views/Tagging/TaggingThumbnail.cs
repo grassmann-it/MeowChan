@@ -84,6 +84,8 @@ internal sealed class TaggingThumbnail : Border
     private readonly Border _pictureMask;
     private readonly TextBlock? _loadingText, _unavailableText;
     private BooruPreviewPresentation? _presentation;
+    private LocalPreviewPresentation? _localPreview;
+    private Grid? _localPictureContainer;
     private string? _statusLanguage;
     private readonly Action _resetViewport;
     private TaggingThumbnails? _source;
@@ -133,6 +135,7 @@ internal sealed class TaggingThumbnail : Border
         DetachedFromVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged -= OnPreviewPresentationChanged;
+            ResetLocalPreview();
             _presentation?.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         };
     }
@@ -166,6 +169,7 @@ internal sealed class TaggingThumbnail : Border
 
     private void ApplyTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
     {
+        if (treatment != BooruPreviewTreatment.Show) ResetLocalPreview();
         if (_presentation is null && treatment != BooruPreviewTreatment.Show)
         {
             _pictureMask.Child = null;
@@ -176,6 +180,48 @@ internal sealed class TaggingThumbnail : Border
             return;
         }
         _presentation?.SetTreatment(treatment, resetReveal);
+        if (treatment == BooruPreviewTreatment.Show) BindLocalPreviewPrivacy(treatment);
+    }
+
+    internal void RefreshLocalPreviewPrivacy()
+    {
+        BooruPreviewTreatment treatment = CurrentTreatment;
+        if (_localPreview is not null && treatment != BooruPreviewTreatment.Show)
+            OnPreviewPresentationChanged();
+        else BindLocalPreviewPrivacy(treatment);
+    }
+
+    private void BindLocalPreviewPrivacy(BooruPreviewTreatment treatment)
+    {
+        if (_item is not { } item || !_visible || LocalPreviewPolicy.Get(this) is not { IsActive: true } policy
+            || treatment != BooruPreviewTreatment.Show || this.FindAncestorOfType<ListBoxItem>() is not { } focusHost)
+        {
+            ResetLocalPreview();
+            return;
+        }
+        if (_localPreview is not null) return;
+        Control picture = _pictureMask.Child!;
+        _pictureMask.Child = null;
+        Grid pictureContainer = new() { Children = { picture } };
+        _localPictureContainer = pictureContainer;
+        GalleryAssetKey? key = string.IsNullOrEmpty(item.Directory) || string.IsNullOrEmpty(item.AssetId)
+            ? null : new GalleryAssetKey(item.Thread, item.Directory, item.AssetId);
+        LocalPreviewBinding binding = new(new(key, new LocalPreviewVersion(item.Sha256, item.Length)), BooruPreviewTreatment.Show,
+            () => _visible && _bitmap != null && ReferenceEquals(_item, item) && CurrentTreatment == BooruPreviewTreatment.Show);
+        _localPreview = LocalPreviewPresentation.Bind(null, policy, binding, pictureContainer, picture, this, focusHost,
+            hint: BooruPreviewHint.Badge);
+        _pictureMask.Child = pictureContainer;
+    }
+
+    private void ResetLocalPreview()
+    {
+        if (_localPictureContainer is not { } container) return;
+        _localPreview?.Dispose();
+        _localPreview = null;
+        _localPictureContainer = null;
+        Control picture = container.Children[0];
+        container.Children.Clear();
+        _pictureMask.Child = picture;
     }
 
     /// <summary>True while a verified preview or poster is shown.</summary>
@@ -305,6 +351,7 @@ internal sealed class TaggingThumbnail : Border
             PreviewPixelBudget.Shared.Withdraw(previous, PreviewOwner.TaggingGrid);
             MediaTileThumbnails.Release(previous);
         }
+        ResetLocalPreview();
     }
 
     private void Present(Bitmap? bitmap)

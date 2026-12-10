@@ -277,6 +277,7 @@ public partial class MainWindow
             ProtectWatcherPreviews = protectWatcherPreviews
         };
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
+        _gallery.ConfigureFilmstripLocalPreview(LocalMediaPreviewPrivacy.For(LocalPreviewArea.GalleryFilmstrip));
         if (_selectedPage != WorkspacePage.Booru)
         {
             GalleryViewer albumOwner = _gallery;

@@ -1,0 +1,115 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Gallery;
+using MeowChan.Interfaces;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class DownloadsLocalPreviewPrivacyTests
+{
+    [Fact]
+    public void TheFocusedGridTileRevealsItsStageCopyAndRecyclingRevokesTheHeldKey() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var first = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        using var second = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        GalleryEntry one = Entry(first), two = Entry(second);
+        using LocalPreviewScope privacy = new();
+        InspectorMediaGrid grid = new() { Height = 185 };
+        grid.UseDecodeGate(new ThumbnailDecodeGate(2));
+        grid.SetTileSize(90);
+        grid.SetEntries([one, two], 2);
+        grid.SetDecodePaused(false);
+        ReaderMediaSidebar stage = new(frameOnly: true) { Height = 160, Focusable = true };
+        Grid strip = new() { Background = Brushes.Transparent, Children = { grid } };
+        StackPanel root = new() { Children = { strip, stage } };
+        using IDisposable privacyRoot = privacy.For(LocalPreviewArea.Downloads).AttachTo(root);
+        Window window = new() { Content = root, Width = 480, Height = 440 };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        try
+        {
+            stage.SetImageVerification(true, one);
+            stage.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(one), BooruPreviewTreatment.Show, () => true));
+            stage.ShowPicture(Picture(first), bitmap => bitmap.Dispose(), false, 200, 140);
+            Image FirstTile() => TilePicture(grid, 0)!;
+            Image SecondTile() => TilePicture(grid, 1)!;
+            Image StagePicture() => stage.GetVisualDescendants().OfType<Image>().Single(image => image.Source is Bitmap);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return FirstTile()?.Source is Bitmap && SecondTile()?.Source is Bitmap;
+            }, "both downloads thumbnail leases");
+            Assert.False(Masked(FirstTile()));
+            Assert.False(Masked(StagePicture()));
+
+            privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
+            Assert.True(Masked(FirstTile()));
+            Assert.True(Masked(SecondTile()));
+            Assert.True(Masked(StagePicture()));
+            Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.False(Masked(FirstTile()));
+            Assert.False(Masked(StagePicture()));
+            Assert.True(Masked(SecondTile()));
+            window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.True(Masked(FirstTile()));
+            Assert.True(Masked(StagePicture()));
+
+            Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.False(Masked(StagePicture()));
+            grid.SetEntries([two], 1);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return FirstTile()?.Source is Bitmap;
+            }, "the replacement thumbnail from the warmed cache");
+            Assert.True(Masked(StagePicture()));
+            Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.True(Masked(FirstTile()));
+            window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+
+            stage.SetImageVerification(true, two);
+            stage.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(two), BooruPreviewTreatment.Show, () => false));
+            stage.ShowPicture(Picture(second), bitmap => bitmap.Dispose(), false, 200, 140);
+            Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.False(Masked(FirstTile()));
+            Assert.True(Masked(StagePicture()));
+            window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+        }
+        finally
+        {
+            stage.ReleasePicture();
+            window.Close();
+        }
+    });
+
+    internal static GalleryEntry Entry(ArchiveAttachmentMatchingTests.Fixture source) =>
+        new(new GalleryAssetKey(new ResourceId("4chan", "g", "43"), source.Directory, source.Asset.AssetId),
+            source.Snapshot, source.Asset, null, source.Attachment, false, false);
+
+    internal static Bitmap Picture(ArchiveAttachmentMatchingTests.Fixture source)
+    {
+        using FileStream file = File.OpenRead(source.Asset.Path);
+        return new Bitmap(file);
+    }
+
+    internal static bool Masked(Visual picture) =>
+        picture.GetSelfAndVisualAncestors().Any(visual => visual.Effect is BlurEffect);
+
+    private static Image? TilePicture(InspectorMediaGrid grid, int index) =>
+        grid.ContainerFromIndex(index)?.GetVisualDescendants().OfType<Image>().SingleOrDefault(image => image.Source is Bitmap);
+}

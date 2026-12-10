@@ -99,6 +99,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "tagging");
         _header = BuildHeader();
         Content = BuildLayout();
+        AttachedToVisualTree += (_, _) => AttachLocalPreviewPrivacy();
+        DetachedFromVisualTree += (_, _) => DetachLocalPreviewPrivacy();
         _start.GotFocus += (_, e) =>
         {
             _keyboardStartFocus = e.NavigationMethod != NavigationMethod.Pointer;
@@ -746,6 +748,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _pendingStartReturn = null;
         _queueWork.End();
         if (_suggestionAvailability != null) _suggestionAvailability.Changed -= OnSuggestionAvailabilityChanged;
+        DetachLocalPreviewPrivacy();
         DetachBooruPreviewPolicy();
         _keyContext.Dispose();
         EndTagging();

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -118,17 +119,24 @@ public partial class ArchivePage
         {
             OfferSidebarVideo(null, null);
             sidebar.ShowEmpty("media.panel.empty", "emptyState.media.title");
+            sidebar.BindLocalPicture(null);
             ScheduleSidebarAnnouncement(Texts.T("media.panel.empty"));
             return;
         }
 
         GalleryEntry entry = SavedSidebarEntry(thread, row);
         string key = SavedSidebarKey(thread, row);
+        if (LocalPreviewPolicy.Get(sidebar)?.IsActive == true && sidebar.Load.HasPicture && sidebar.Load.ShownKey != key)
+            sidebar.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
         (double Width, double Height) target = MediaSidebarTarget(sidebar);
         ReaderMediaLoadTicket ticket = sidebar.Load.Begin(key, target);
         sidebar.BeginMetadataLoad();
         if (!ticket.UpToDate && !ticket.SameMedium) sidebar.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true);
         sidebar.Describe(row.Version, row.Name, ticket.SameMedium ? _sidebarShownDetail : string.Empty, OpenMediaGallery != null, mediumKey: key);
+        if (!ticket.SameMedium)
+            sidebar.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
+                () => sidebar.DescribedMediumKey == key && !sidebar.IsShowingStalePicture
+                    && ReferenceEquals(ActionableSavedMediaSidebarRow, row)), _sidebarVideo);
         ConfigureSavedMediaSidebarDecisions(sidebar, thread, row);
         OfferSavedSidebarVideo(entry, key);
         ScheduleSidebarAnnouncement(row.Name + " · " + row.Version);

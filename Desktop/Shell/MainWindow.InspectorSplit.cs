@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -83,6 +84,7 @@ public partial class MainWindow
             PointerPlayFocus = () => InspectorRecentList.FocusPosts()
         };
         InspectorSplitMedia.VideoRow.Children.Add(InspectorSplitVideo.Below);
+        InspectorSplitMedia.LocalPictureExposureChanged = () => InspectorSplitMedia.SingleClickActs = InspectorSplitVideo.IsOffered;
         InspectorSplitMedia.Open.Click += (_, _) => OpenCurrentInspectorSplitGallery();
         InspectorSplitMedia.GalleryRequested += (_, _) => OpenCurrentInspectorSplitGallery();
         InspectorSplitMedia.PictureActivated += (_, _) =>
@@ -99,6 +101,10 @@ public partial class MainWindow
         };
         InspectorSplitMedia.StripViewportChanged += (_, _) => LoadInspectorSplitStripThumbnails();
         InspectorSplitMedia.StripTargetIsCurrent = target => InspectorSplitEntryFor(target) != null;
+        InspectorSplitMedia.Filmstrip.CanRevealLocalPicture = (index, identity) =>
+            (uint)index < (uint)_shownInspectorSplitEntries.Count
+            && LocalPreviewIdentity.FromEntry(_shownInspectorSplitEntries[index]) == identity
+            && AllowsInspectorSplitMedia(_shownInspectorSplitEntries[index]);
         InspectorSplitMedia.OpenTagsAsync = EditInspectorSplitTagsAsync;
         InstallInspectorSplitMediaMenus();
         InspectorSplitMedia.AddHandler(KeyDownEvent, OnInspectorSplitMediaKey, RoutingStrategies.Tunnel);
@@ -350,10 +356,14 @@ public partial class MainWindow
 
     private void DescribeInspectorSplitMedia(GalleryEntry entry)
     {
+        string key = InspectorSplitKey(entry);
+        bool newMedium = InspectorSplitMedia.DescribedMediumKey != key;
+        if (LocalPreviewPolicy.Get(InspectorSplitMedia)?.IsActive == true
+            && InspectorSplitMedia.Load.HasPicture && InspectorSplitMedia.Load.ShownKey != key)
+            InspectorSplitMedia.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
         InspectorSplitMedia.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
             ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
             : null, reservedTransportHeight: entry.Asset.PreviewOnly ? 0 : ReaderInlineVideoSlot.ReservedTransportHeight);
-        string key = InspectorSplitKey(entry);
         string file = InspectorSplitFileName(entry);
         string post = entry.Post == null ? string.Empty : Texts.T("reader.postNumber", entry.Post.PostId);
         string dimensions = InspectorSplitMedia.Load.ShownKey == key && InspectorSplitMedia.Load.ShownSource is { } source
@@ -361,6 +371,11 @@ public partial class MainWindow
         InspectorSplitMedia.Describe(post, file, dimensions, canOpen: true,
             threadPosition: new GalleryTagPanelPosition(InspectorSplitPosition, InspectorSplitMediaCount, false),
             savedBytes: entry.Asset.Length, mediumKey: key);
+        if (newMedium)
+            InspectorSplitMedia.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
+                () => InspectorSplitCurrent is { } current && current.EntryKey == entry.EntryKey
+                    && current.Asset.Sha256 == entry.Asset.Sha256 && current.Asset.Length == entry.Asset.Length
+                    && AllowsInspectorSplitMedia(current) && !InspectorSplitMedia.IsShowingStalePicture), InspectorSplitVideo);
         InspectorSplitMedia.SetSourceFacts(entry.Key.Thread.ToString(), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
             entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
             provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
@@ -534,8 +549,9 @@ public partial class MainWindow
                 : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
                     MediaAccentPosterCacheDirectory, token, InspectorSplitPreviewGate), token);
             if (bitmap == null) return;
-            if (token.IsCancellationRequested || !AllowsInspectorSplitMedia(entry)) release(bitmap);
-            else InspectorSplitMedia.SetStripPicture(index, bitmap, release);
+            if (token.IsCancellationRequested || !AllowsInspectorSplitMedia(entry) || index >= _shownInspectorSplitEntries.Count
+                || !ReferenceEquals(_shownInspectorSplitEntries[index], entry)) release(bitmap);
+            else InspectorSplitMedia.SetStripPicture(index, bitmap, release, LocalPreviewIdentity.FromEntry(entry));
         }
     }
 
@@ -572,6 +588,7 @@ public partial class MainWindow
         InspectorSplitVideo.Offer(null, null, null, string.Empty);
         InspectorSplitMedia.SetVideoFrameAspect(null);
         InspectorSplitMedia.ShowEmpty();
+        InspectorSplitMedia.BindLocalPicture(null);
         DescribeInspectorSplitActions(null);
     }
 

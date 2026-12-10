@@ -21,6 +21,22 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private CommandRouter? _archiveHeaderRouter;
+    private LocalPreviewPolicy? _archiveLocalPreview;
+    private LocalPreviewPolicy? _readerLocalPreview;
+    private IDisposable? _archivePreviewRoot;
+    private IDisposable? _readerPreviewRoot;
+
+    internal void InstallLocalPreviewPrivacy(LocalPreviewScope scope)
+    {
+        if (ReferenceEquals(_archiveLocalPreview?.Scope, scope)) return;
+        _archivePreviewRoot?.Dispose();
+        _readerPreviewRoot?.Dispose();
+        _archiveLocalPreview = scope.For(LocalPreviewArea.Archive);
+        _readerLocalPreview = scope.For(LocalPreviewArea.Archive, "reader");
+        _archivePreviewRoot = _archiveLocalPreview.AttachTo(this);
+        _readerPreviewRoot = _readerLocalPreview.AttachTo(ArchiveReaderPane);
+        SidebarQuotePreview.PrivacyPolicy = _readerLocalPreview;
+    }
 
     private void InitializeArchiveHeaderCommands()
     {
@@ -198,6 +214,9 @@ public partial class ArchivePage
             .Radio("archive.view", "archive.view.table", Texts.T("gallery.table"),
                 _archiveLayout == "Table", () => ChangeArchiveView("Table"), icon: "grid", showChoiceIcon: true);
         AddArchiveResultsActions(builder);
+        if (_archiveLocalPreview is { } privacy && privacy.Scope.IsConfigured(privacy.Area))
+            builder.Section().Check("mediaPrivacy.session", Texts.T("mediaPrivacy.session"), privacy.IsActive,
+                () => ClosePageMenuAnd(() => privacy.Scope.ToggleSession(privacy.Area)));
         builder.Section().Item("toolbar.customize", Texts.T("toolbar.customize.menu"),
             () => ClosePageMenuAnd(() => Dispatcher.UIThread.Post(() =>
                 OpenActions.Start(() => ToolbarCustomizer.OpenAsync(ReaderToolbar, ArchivePageMenuOrigin, ArchiveWorkView),

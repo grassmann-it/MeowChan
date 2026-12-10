@@ -13,6 +13,8 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -34,10 +36,11 @@ public sealed class PostMediaFilmstrip : ListBox
         internal required Image Picture;
         internal required Border Placeholder;
         internal VideoPlayMarkView? PlayMark;
+        internal LocalPreviewPresentation? LocalPreview;
     }
 
     private readonly List<Tile> _tiles = new();
-    private readonly Dictionary<int, (Bitmap Bitmap, Action<Bitmap> Release)> _bitmaps = new();
+    private readonly Dictionary<int, (Bitmap Bitmap, Action<Bitmap> Release, LocalPreviewIdentity? Identity)> _bitmaps = new();
     private ScrollViewer? _scrollViewer;
     private double _tileHeight = InspectorPostMediaLayout.FilmstripHeightDefault;
     private int _count;
@@ -96,6 +99,7 @@ public sealed class PostMediaFilmstrip : ListBox
 
     /// <summary>Optional guard validating a tile's tag before pointer/keyboard activation fires.</summary>
     internal Func<object?, bool>? TargetIsCurrent { get; set; }
+    internal Func<int, LocalPreviewIdentity, bool>? CanRevealLocalPicture { get; set; }
 
     /// <summary>User selected another thumbnail (click, Enter on non-current item, or Left/Right/Home/End).</summary>
     internal event EventHandler<int>? ItemSelected;
@@ -152,6 +156,36 @@ public sealed class PostMediaFilmstrip : ListBox
     internal bool IsVideoTile(int index) => index >= 0 && index < _tiles.Count && _tiles[index].IsVideo;
 
     internal bool HasPlayMark(int index) => index >= 0 && index < _tiles.Count && _tiles[index].PlayMark is { IsVisible: true };
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != LocalPreviewPolicy.ActiveProperty || _tiles is null) return;
+        foreach (int index in _bitmaps.Keys) RefreshLocalPicture(_tiles[index]);
+    }
+
+    private void RefreshLocalPicture(Tile tile)
+    {
+        LocalPreviewPolicy? policy = LocalPreviewPolicy.Get(this);
+        LocalPreviewBinding? binding = policy != null && _bitmaps.TryGetValue(tile.Index, out var lease) && lease.Identity is { } identity
+            ? new(identity, BooruPreviewTreatment.Show, () => tile.Picture.Source != null
+                && IsInVisibleWindow(tile.Index) && TargetIsCurrent?.Invoke(tile.Item.Tag) != false
+                && CanRevealLocalPicture?.Invoke(tile.Index, identity) == true)
+            : null;
+        if (binding is null && tile.LocalPreview is null) return;
+        Panel content = (Panel)tile.Frame.Child!;
+        tile.LocalPreview = LocalPreviewPresentation.Bind(tile.LocalPreview, policy, binding,
+            content, tile.Picture, content, tile.Item, hint: BooruPreviewHint.Badge);
+    }
+
+    private static void ClearTilePicture(Tile tile)
+    {
+        tile.Picture.Source = null;
+        tile.Picture.IsVisible = false;
+        tile.Placeholder.IsVisible = true;
+        tile.LocalPreview?.Dispose();
+        tile.LocalPreview = null;
+    }
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
@@ -237,8 +271,8 @@ public sealed class PostMediaFilmstrip : ListBox
         }
     }
 
-    /// <summary>Assigns a decoded thumbnail bitmap, enforcing the visible viewport window and <see cref="PreviewPixelBudget"/>.</summary>
-    internal bool SetPicture(int index, Bitmap bitmap, Action<Bitmap> release)
+    /// <summary>Assigns a decoded thumbnail and its delivered identity within the viewport and pixel budget.</summary>
+    internal bool SetPicture(int index, Bitmap bitmap, Action<Bitmap> release, LocalPreviewIdentity? identity = null)
     {
         Tile? tile = index >= 0 && index < _tiles.Count ? _tiles[index] : null;
         if (tile == null || !IsVisible || !IsInVisibleWindow(index) || _bitmaps.ContainsKey(index)
@@ -247,7 +281,8 @@ public sealed class PostMediaFilmstrip : ListBox
             release(bitmap);
             return false;
         }
-        _bitmaps[index] = (bitmap, release);
+        _bitmaps[index] = (bitmap, release, identity);
+        RefreshLocalPicture(tile);
         tile.Picture.Source = bitmap;
         tile.Picture.IsVisible = true;
         tile.Placeholder.IsVisible = false;
@@ -269,12 +304,7 @@ public sealed class PostMediaFilmstrip : ListBox
         foreach (int index in stale)
         {
             if (!_bitmaps.Remove(index, out var lease)) continue;
-            if (index >= 0 && index < _tiles.Count)
-            {
-                _tiles[index].Picture.Source = null;
-                _tiles[index].Picture.IsVisible = false;
-                _tiles[index].Placeholder.IsVisible = true;
-            }
+            if (index >= 0 && index < _tiles.Count) ClearTilePicture(_tiles[index]);
             PreviewPixelBudget.Shared.Withdraw(lease.Bitmap, PixelOwner);
             lease.Release(lease.Bitmap);
         }
@@ -283,16 +313,11 @@ public sealed class PostMediaFilmstrip : ListBox
     /// <summary>Releases every decoded thumbnail bitmap back to <see cref="PreviewPixelBudget"/> while keeping tiles intact.</summary>
     internal void ReleasePictures()
     {
-        foreach (Tile tile in _tiles)
+        foreach (Tile tile in _tiles) ClearTilePicture(tile);
+        foreach (var lease in _bitmaps.Values)
         {
-            tile.Picture.Source = null;
-            tile.Picture.IsVisible = false;
-            tile.Placeholder.IsVisible = true;
-        }
-        foreach ((Bitmap bitmap, Action<Bitmap> release) in _bitmaps.Values)
-        {
-            PreviewPixelBudget.Shared.Withdraw(bitmap, PixelOwner);
-            release(bitmap);
+            PreviewPixelBudget.Shared.Withdraw(lease.Bitmap, PixelOwner);
+            lease.Release(lease.Bitmap);
         }
         _bitmaps.Clear();
     }
@@ -318,9 +343,9 @@ public sealed class PostMediaFilmstrip : ListBox
         foreach (Tile tile in _tiles)
         {
             int index = tile.Index;
+            ClearTilePicture(tile);
             if (index < count && Equals(tile.Item.Tag, tagOf?.Invoke(index))) continue;
             if (!_bitmaps.Remove(index, out var lease)) continue;
-            tile.Picture.Source = null;
             PreviewPixelBudget.Shared.Withdraw(lease.Bitmap, PixelOwner);
             lease.Release(lease.Bitmap);
         }
@@ -370,13 +395,7 @@ public sealed class PostMediaFilmstrip : ListBox
             };
             AutomationProperties.SetName(item, label);
             ToolTip.SetTip(item, label);
-            if (_bitmaps.TryGetValue(index, out (Bitmap Bitmap, Action<Bitmap> Release) held))
-            {
-                picture.Source = held.Bitmap;
-                picture.IsVisible = true;
-                placeholder.IsVisible = false;
-            }
-            _tiles.Add(new Tile
+            Tile tile = new()
             {
                 Index = index,
                 IsVideo = video,
@@ -385,7 +404,15 @@ public sealed class PostMediaFilmstrip : ListBox
                 Picture = picture,
                 Placeholder = placeholder,
                 PlayMark = playMark
-            });
+            };
+            _tiles.Add(tile);
+            if (_bitmaps.TryGetValue(index, out var held))
+            {
+                RefreshLocalPicture(tile);
+                picture.Source = held.Bitmap;
+                picture.IsVisible = true;
+                placeholder.IsVisible = false;
+            }
             Items.Add(item);
         }
     }

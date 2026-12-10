@@ -269,6 +269,8 @@ public sealed partial class MediaPage : UserControl
         {
             if (content is MediaLibraryTileView tile) tile.Appearance = _tileAppearance;
         });
+        AttachedToVisualTree += (_, _) => AttachLocalPreviewPrivacy((TopLevel.GetTopLevel(this) as MainWindow)?.LocalMediaPreviewPrivacy);
+        DetachedFromVisualTree += (_, _) => DetachLocalPreviewPrivacy();
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         // UIX-13: each ListBoxItem fills its cell flush (no container padding or margin) so the tile's own symmetric
         // TileGap / 2 margin produces equal horizontal and vertical gaps between tiles, while _grid.Padding (Space4)
@@ -2403,6 +2405,8 @@ public sealed partial class MediaPage : UserControl
         }
         CancelUserDataPreparation();
         _lifetimeSource.Cancel();
+        DetachLocalPreviewPrivacy();
+        ResetPanelLocalPreview();
         _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();
         InvalidateSharedMediaMenu();

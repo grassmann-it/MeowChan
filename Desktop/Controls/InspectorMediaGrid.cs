@@ -634,6 +634,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         private readonly Control _placeholder = CommandBindings.NamedIcon("image", 20);
         private readonly Grid _frame;
         private readonly BooruPreviewPresentation? _protectedPreview;
+        private LocalPreviewPresentation? _localPreview;
         private readonly TextBlock _postNumber = new()
         {
             Classes = { "workspace-meta", "tnum" }, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -745,8 +746,39 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         private bool InViewport => new Rect(Bounds.Size).Intersects(_viewport);
         private bool VideoInViewport => InViewport && (!ReaderInlineVideoRules.NativeSurface || _viewport.Contains(new Rect(Bounds.Size)));
 
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (change.Property == LocalPreviewPolicy.ActiveProperty && _lease != null && !_owner.UseKeyedItems)
+                RefreshLocalPreview();
+        }
+
+        private void RefreshLocalPreview()
+        {
+            if (_localPreview is not null) _localPreview.PictureExposureChanged -= OnLocalExposureChanged;
+            LocalPreviewPolicy? privacy = LocalPreviewPolicy.Get(this);
+            LocalPreviewBinding? binding = privacy != null && _lease is not null && _previewEntry is { } entry
+                ? new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
+                    () => ReferenceEquals(_previewEntry, entry) && !_owner._paused && InViewport
+                        && _owner.PreviewAllowed?.Invoke(entry) != false)
+                : null;
+            _localPreview = LocalPreviewPresentation.Bind(_localPreview, privacy, binding,
+                _frame, _image, this, this.FindAncestorOfType<ListBoxItem>() ?? (Control)this, BooruPreviewHint.Badge);
+            if (_localPreview is null) return;
+            _localPreview.PictureExposureChanged += OnLocalExposureChanged;
+            OnLocalExposureChanged();
+        }
+
+        private void OnLocalExposureChanged()
+        {
+            if (_localPreview?.IsPictureExposed != false) return;
+            _owner._largePreview.Clear(this);
+            _owner.VideoHoverEnded?.Invoke(_frame);
+        }
+
         private bool CanPreview() => !_owner._paused && _lease != null && InViewport && IsEffectivelyVisible
             && _previewEntry is { Kind: SavedMediaKind.Image }
+            && (_owner.UseKeyedItems || LocalPreviewPolicy.Get(this)?.IsActive != true)
             && (_protectedPreview?.Treatment ?? BooruPreviewTreatment.Show) == BooruPreviewTreatment.Show && _owner.AllowsLargePreview;
 
         private bool CanHover() => !_more.IsPointerOver && _owner._tileMenu.OpenMenu == null
@@ -790,6 +822,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             if (CanHover()) _owner._largePreview.Track(this, e, () => _lease, CanHover);
             if (!_owner._paused && _owner.VideoHovered != null && VideoInViewport && _frame.IsPointerOver && !_more.IsPointerOver
                 && _owner._tileMenu.OpenMenu == null
+                && (_owner.UseKeyedItems || LocalPreviewPolicy.Get(this) is null || _localPreview?.IsPictureExposed == true)
                 && _previewEntry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false } entry
                 && _owner.PreviewAllowed?.Invoke(entry) != false)
                 _owner.VideoHovered?.Invoke(_frame, entry);
@@ -951,6 +984,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 Bitmap? previous = _lease;
                 if (previous != null && !ReferenceEquals(previous, bitmap)) _owner._largePreview.Clear(this);
                 _lease = bitmap;
+                if (!_owner.UseKeyedItems && previous == null && LocalPreviewPolicy.Get(this) != null) RefreshLocalPreview();
                 _image.Source = bitmap;
                 ReleaseBitmap(previous);
                 RefreshBadge();
@@ -984,6 +1018,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _pending = null;
             _loadingSkeleton.IsLoading = false;
             _image.Source = null;
+            if (_localPreview is { } preview)
+            {
+                preview.PictureExposureChanged -= OnLocalExposureChanged;
+                preview.Dispose();
+                _localPreview = null;
+            }
             _previewEntry = null;
             _decodeTarget = null;
             if (_playMark != null) _playMark.IsVisible = false;

@@ -89,6 +89,7 @@ internal sealed class MiniReaderQuotePreview : Popup
     };
     private readonly QuotePreviewMedia _media = new() { Autoplay = false };
     private readonly Border _card;
+    private IDisposable? _privacyRoot;
     private long _pointerTransferUntil;
     private Control? _anchor;
     private int _revision;
@@ -132,6 +133,7 @@ internal sealed class MiniReaderQuotePreview : Popup
     }
 
     internal bool IsPending => _pending != null;
+    internal LocalPreviewPolicy? PrivacyPolicy { get; set; }
     internal QuotePreviewMedia Media => _media;
     internal bool ShowsMedia => IsOpen && _media.View.IsVisible;
 
@@ -199,6 +201,7 @@ internal sealed class MiniReaderQuotePreview : Popup
             && mediaHeight >= QuotePreviewMediaRules.MinimumSide;
         IsHitTestVisible = showMedia;
         _media.View.IsVisible = showMedia;
+        _privacyRoot = (PrivacyPolicy ?? LocalPreviewPolicy.Get(anchor))?.AttachTo(_media.View);
         PlacementTarget = anchor;
         PlacementRect = area.Width > 0 ? area : null;
         IsOpen = true;
@@ -229,6 +232,8 @@ internal sealed class MiniReaderQuotePreview : Popup
         _pointerTransferUntil = 0;
         TransientHover.Release(this);
         _media.Clear();
+        _privacyRoot?.Dispose();
+        _privacyRoot = null;
         if (IsOpen) IsOpen = false;
         PlacementTarget = null;
     }
