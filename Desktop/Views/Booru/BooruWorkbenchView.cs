@@ -250,6 +250,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     // A focused control that a running command disabled; focus returns to it once it is enabled again.
     private (Panel Panel, string Name, int Card, NavigationMethod Method)? _pendingFocus;
     private string? _watchersKey;
+    private (long Revision, BooruContentFilter? Filter) _renderedWatcherFindings;
     private BooruWorkbenchModel.WatcherBinding? _checkReportBinding;
     private Dictionary<string, BooruWatcherCheckReportExpander> _watcherCheckReports = new(StringComparer.Ordinal);
     // The relative times of the shown watcher cards ("next check: in 6 h", cooldown); the clock refreshes their text once a minute.
@@ -262,6 +263,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private bool _paused;
     private string _cooling = string.Empty;
     private bool _applying;
+    private bool _rendering;
+    private bool? _renderAfterCurrent;
     private bool _renderQueued;
     private bool _closed;
     private long _linkActionRevision;
@@ -988,7 +991,20 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private void Render(bool force)
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Post(() => Render(force), DispatcherPriority.Send);
+            return;
+        }
         if (_closed) return;
+        // Closing a popup or moving focus can run another notification during a tree change.
+        if (_rendering)
+        {
+            _renderAfterCurrent = force || _renderAfterCurrent == true;
+            return;
+        }
+        _rendering = true;
+        bool wasApplying = _applying;
         _applying = true;
         try
         {
@@ -1002,7 +1018,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             QueueTabScroll(search);
             RefreshWorkViewPresentation();
         }
-        finally { _applying = false; }
+        finally
+        {
+            _applying = wasApplying;
+            _rendering = false;
+            if (_renderAfterCurrent is { } pendingForce)
+            {
+                _renderAfterCurrent = null;
+                Dispatcher.Post(() => Render(pendingForce), DispatcherPriority.Send);
+            }
+        }
     }
 
     private void RenderChrome()
@@ -1281,9 +1306,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _watchersReload.IsVisible = view.Status == BooruWatcherListStatus.Failed;
 
         _cooling = string.Join('|', view.Rows.Where(row => model.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
+        var findings = (Revision: model.FindingsRevision, Filter: binding.Content?.Snapshot.Filter);
+        bool HasCurrentFindings(BooruWatcherView watcher) => watcher.FindingsRevision == findings.Revision
+            && ReferenceEquals(watcher.FindingsFilter, findings.Filter);
         string key = string.Join('\n', Texts.Language, binding.Source.ProviderId,
             binding.Source.InstanceId, _cooling, _watcherSessionPaused, account.GrantProblem, account.CheckProblem, string.Join('|',
-            view.Rows.Select(row => string.Join(',', row.WatcherId, row.Watcher, WatcherFindingsCurrent(binding, row.Watcher),
+            view.Rows.Select(row => string.Join(',', row.WatcherId, row.Watcher, HasCurrentFindings(row.Watcher),
                 row.Busy, row.ConfirmingRemoval,
                 row.Message?.Key, row.Message is { } message
                 ? string.Join(',', message.Args.Select(arg => arg?.ToString())) : string.Empty))));
@@ -1295,10 +1323,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             moveTo = confirming is not null ? RemoveCancelPrefix + confirming : RemovePrefix + _confirmingId;
             _confirmingId = confirming;
         }
-        if (force || key != _watchersKey || _renderedWatcherAccountScope != account.Scope || !ReferenceEquals(_checkReportBinding, binding))
+        if (force || key != _watchersKey || _renderedWatcherFindings != findings
+            || _renderedWatcherAccountScope != account.Scope || !ReferenceEquals(_checkReportBinding, binding))
         {
-            _watchersKey = key;
-            _renderedWatcherAccountScope = account.Scope;
             if (ReferenceEquals(_tabs.SelectedItem, _watchersTab))
             {
                 PopupToggle.Close(_more);
@@ -1307,13 +1334,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _watcherWorkViewActions.Clear();
             Dictionary<string, BooruWatcherCheckReportExpander> previousReports = _watcherCheckReports;
             bool sameBinding = ReferenceEquals(_checkReportBinding, binding);
-            _checkReportBinding = binding;
             _watcherCheckReports = new(StringComparer.Ordinal);
             _watcherRelativeTimes.Clear();
             _watcherTimesMinute = _model.Services.Clock.GetUtcNow().Ticks / TimeSpan.TicksPerMinute;
-            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row, account,
-                sameBinding && previousReports.TryGetValue(row.WatcherId, out var report) && report.IsExpanded)).ToList()),
-                moveTo, () => _watchersTab, waitWhileDisabled: true);
+            List<Control> cards = NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row, account, HasCurrentFindings(row.Watcher),
+                sameBinding && previousReports.TryGetValue(row.WatcherId, out var report) && report.IsExpanded)).ToList());
+            RebuildPanel(_watchers, () => cards, moveTo, () => _watchersTab, waitWhileDisabled: true, closeChildMenus: true);
+            _watchersKey = key;
+            _renderedWatcherFindings = findings;
+            _renderedWatcherAccountScope = account.Scope;
+            _checkReportBinding = binding;
         }
         foreach (BooruWatcherRowView row in view.Rows)
             if (_watcherCheckReports.TryGetValue(row.WatcherId, out var report))
@@ -1325,14 +1355,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     /// when given, else on the same named control (or its pause/resume counterpart) when it survives enabled. A surviving but
     /// disabled one is waited for when <paramref name="waitWhileDisabled"/> (a running command), otherwise, and when the
     /// control is gone, focus goes to the first enabled button of the same card or its nearest neighbour, then to
-    /// <paramref name="fallback"/>. Without a fallback a vanished control leaves focus where the platform puts it.
+    /// <paramref name="fallback"/>. When <paramref name="closeChildMenus"/> is set, a focused popup transfers focus from its origin.
+    /// Without a fallback a vanished control leaves focus where the platform puts it.
     /// </summary>
     private void RebuildPanel(Panel panel, Func<List<Control>> build, string? moveTo = null, Func<Control?>? fallback = null,
-        bool waitWhileDisabled = false, bool preserveFocus = true, BooruResultRevision? resultRevision = null)
+        bool waitWhileDisabled = false, bool preserveFocus = true, BooruResultRevision? resultRevision = null, bool closeChildMenus = false)
     {
         var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
         Visual? focused = preserveFocus ? focusManager?.GetFocusedElement() as Visual : null;
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused as Control);
+        if (closeChildMenus) focused = CloseChildMenus(panel, focused);
         int card = -1;
         if (focused is not null)
             for (int index = 0; index < panel.Children.Count; index++)
@@ -1362,7 +1394,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             Control? target = Enabled(panel, moveTo) ?? Enabled(panel, focusedName) ?? Enabled(panel, Counterpart(focusedName))
                 ?? Enabled(panel, hitName);
             if (target is null && waitWhileDisabled && focusedName is not null
-                && panel.GetVisualDescendants().OfType<Control>().Any(control => control.Name == focusedName))
+                && panel.GetVisualDescendants().OfType<Control>().Any(control => control.Name == focusedName
+                    && control.IsEffectivelyVisible && !control.IsEffectivelyEnabled))
             {
                 _pendingFocus = (panel, focusedName, card, method);
                 return;
@@ -1379,8 +1412,21 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }, DispatcherPriority.Loaded);
     }
 
+    private static Visual? CloseChildMenus(Panel panel, Visual? focused)
+    {
+        // An open popup still inherits from its origin. Close it while that origin is parented.
+        foreach (Control origin in panel.GetVisualDescendants().OfType<Control>().Where(control => control.ContextMenu is { IsOpen: true }).ToArray())
+        {
+            if (ContextMenuHost.InstalledOn(origin) is not { OpenMenu: { } menu } host) continue;
+            if (focused is not null && (ReferenceEquals(focused, menu) || menu.IsVisualAncestorOf(focused))) focused = origin;
+            host.Close();
+        }
+        return focused;
+    }
+
     private static Control? Enabled(Panel panel, string? name) => name is null ? null
-        : panel.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == name && control.IsEffectivelyEnabled);
+        : panel.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == name
+            && control.IsEffectivelyEnabled && control.IsEffectivelyVisible && control.Focusable);
 
     private static string? Counterpart(string? name) =>
         name is null ? null
@@ -1568,9 +1614,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _linkNoteState = state;
         _linkNoteScope = state != null ? scope : null;
         _watcherLinkNoteCurrent = state != null ? watcherCurrent : null;
+        bool wasApplying = _applying;
         _applying = true;
         try { RenderChrome(); }
-        finally { _applying = false; }
+        finally { _applying = wasApplying; }
     }
 
     private Border CreatePreview(BooruResultRevision revision, BooruResultRowView row, double size, int decodeEdge,
@@ -1922,7 +1969,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         && ReferenceEquals(watcher.FindingsFilter, binding.Content?.Snapshot.Filter);
 
     private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row,
-        (BooruAccountScope? Scope, string? GrantProblem, string? CheckProblem) account, bool checkReportExpanded)
+        (BooruAccountScope? Scope, string? GrantProblem, string? CheckProblem) account, bool findingsCurrent, bool checkReportExpanded)
     {
         BooruWatcherListModel model = binding.List;
         BooruWatcherView watcher = row.Watcher;
@@ -2001,13 +2048,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         _watcherCheckReports.Add(watcher.WatcherId, checkReport);
         panel.Children.Add(checkReport);
-        bool findingsCurrent = WatcherFindingsCurrent(binding, watcher);
         if (findingsCurrent)
             panel.Children.Add(new TextBlock
             {
                 Text = Texts.T("booru.ui.watcher.hits", watcher.HitCount, watcher.LocalLinkCount), Classes = { "workspace-meta" }
             });
-        if (watcher.HiddenCount > 0)
+        if (findingsCurrent && watcher.HiddenCount > 0)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.content.hidden", watcher.HiddenCount),
                 Classes = { "workspace-meta" } });
         if (findingsCurrent && watcher.LatestPostId is { } latest)
@@ -2020,7 +2066,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             };
             panel.Children.Add(latestFinding);
             BooruPostKey identity = new(binding.Source.ProviderId, binding.Source.InstanceId, latest);
-            bool CurrentFinding() => !_closed && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
+            bool CurrentFinding() => !_closed && card.IsAttachedToVisualTree() && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
                 && ReferenceEquals(DisplayedWatcherBinding, binding) && WatcherFindingsCurrent(binding, watcher)
                 && CanNavigateWatcher?.Invoke(binding.Source) != false
                 && model.View is { Status: BooruWatcherListStatus.Ready } current
@@ -2217,8 +2263,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             panel.Children.Add(confirm);
         }
         card.Child = panel;
+        bool MenuCurrent() => Current() && (!findingsCurrent || WatcherFindingsCurrent(binding, watcher));
         AttachCardMenu(card, watcherMenu, fromTrigger =>
-            Current() ? ComposeWatcherMenu(card, watcher.WatcherId, watcherMenuName, Current, fromTrigger) : null);
+            MenuCurrent() ? ComposeWatcherMenu(card, watcher.WatcherId, watcherMenuName, MenuCurrent, fromTrigger) : null);
         ConfigureWatcherCard(card, watcher.Query, () =>
         {
             if (!Current()) return;
