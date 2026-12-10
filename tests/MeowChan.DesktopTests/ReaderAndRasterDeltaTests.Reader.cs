@@ -178,13 +178,17 @@ public partial class ReaderAndRasterDeltaTests
             Assert.Equal(6, page.CurrentThread!.PostCount);
             Assert.True(page.HasPendingReaderUpdate);
 
-            // A deleted thread: the probe sees no row, the offer and following end, the shown snapshot stays.
+            // Turning follow on immediately applies the offered revision.
             BooruComponentDispatcher.Wait(page.SetFollowLiveAsync(true));
+            Assert.Equal(7, page.CurrentThread!.PostCount);
+            Assert.False(page.HasPendingReaderUpdate);
+
+            // A deleted thread stops following and retains the last displayed snapshot.
             BooruComponentDispatcher.Wait(catalog.DeleteThreadsAsync(new[] { ReaderLiveThread }));
             BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
             Assert.False(page.HasPendingReaderUpdate);
             Assert.False(page.FollowLive);
-            Assert.Equal(6, page.CurrentThread!.PostCount);
+            Assert.Equal(7, page.CurrentThread!.PostCount);
             before = ReaderLiveCounters.Of(page);
             for (int i = 0; i < 5; i++) BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
             Assert.Equal(before.Probes + 5, ReaderLiveCounters.Of(page).Probes);
