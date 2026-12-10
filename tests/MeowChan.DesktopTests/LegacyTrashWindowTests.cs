@@ -446,13 +446,15 @@ public sealed class LegacyTrashWindowTests
             Task shown = dialog.ShowDialog(owner);
             Button empty = Find<Button>(dialog, "LegacyTrashPurge");
             await BooruTestSupport.WaitAsync(() => empty.IsEffectivelyEnabled, "authorized parked file");
+            ContextGestures.Settle(dialog);
+            Image preview = Find<Image>(dialog, "LegacyTrashPreviewImage");
             Click(empty);
             Window prompt = await PromptAsync(dialog, "LegacyTrashPurgeConfirm");
             visible = false;
             dialog.RefreshContentBoundary();
             Assert.False(prompt.IsVisible);
             Assert.Null(Find<TextBlock>(dialog, "MediaTrashUsage").Text);
-            Assert.Null(Find<Image>(dialog, "LegacyTrashPreviewImage").Source);
+            Assert.Null(preview.Source);
             Assert.Equal(0, Find<ListBox>(dialog, "LegacyTrashEntries").ItemCount);
             await BooruTestSupport.WaitAsync(() => Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
                 "hidden row remains inaccessible after refresh");
@@ -519,6 +521,7 @@ public sealed class LegacyTrashWindowTests
             Task shown = dialog.ShowDialog(owner);
             Button returnButton = Find<Button>(dialog, "LegacyTrashReturn");
             await BooruTestSupport.WaitAsync(() => returnButton.IsEffectivelyVisible && returnButton.IsEffectivelyEnabled, "returnable conflict");
+            ContextGestures.Settle(dialog);
             Assert.False(Find<Button>(dialog, "LegacyTrashRestore").IsVisible);
             Assert.False(Find<Button>(dialog, "LegacyTrashPurge").IsVisible);
             Assert.True(Find<TextBlock>(dialog, "LegacyTrashPurgeUnavailable").IsVisible);
@@ -637,12 +640,20 @@ public sealed class LegacyTrashWindowTests
             Button recheck = Find<Button>(dialog, "LegacyTrashRecheck");
             await BooruTestSupport.WaitAsync(() => recheck.IsVisible && recheck.IsEffectivelyEnabled, "recheck available on the interrupted row");
             Assert.Equal(interrupted, LegacyTrashStore.FindByOriginalPath(profile, originalPath)?.RecoveryReason);
+            ContextGestures.Settle(dialog);
+            Expander details = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+            Assert.False(details.IsExpanded);
+            details.IsExpanded = true;
+            dialog.UpdateLayout();
             Assert.Equal(stagePath, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath").Text);
 
             Click(recheck);
             Button close = Find<Button>(dialog, "LegacyTrashClose");
             await BooruTestSupport.WaitAsync(() => !recheck.IsVisible && close.IsEffectivelyEnabled,
                 "already-returned journal row shown after recheck");
+            Assert.False(details.IsExpanded);
+            details.IsExpanded = true;
+            dialog.UpdateLayout();
             Assert.Equal(originalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath").Text);
             Assert.False(Find<Button>(dialog, "LegacyTrashReturn").IsVisible);
             Assert.False(Find<Border>(dialog, DialogFrame.ErrorStripName).IsVisible);
