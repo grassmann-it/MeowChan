@@ -285,6 +285,7 @@ internal sealed class QuickTagPopover
             };
             surface = createdSurface;
             if (createdSurface.AwaitingFirstTarget) createdSurface.Refresh();
+            surface.UseInsetScrollBar();
             Button? performers = options.PerformersAvailable ? new Button { Name = options.Name + "Performers" } : null;
             surface.UseWrappingActions(performers);
             if (TopLevel.GetTopLevel(anchor) is MainWindow window) surface.FilterMediaByTag = window.FilterFromOwnedTag;

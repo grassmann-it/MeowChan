@@ -21,6 +21,7 @@ using LibVLCSharp.Avalonia;
 using LibVLCSharp.Shared;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Diagnostics;
 using MeowChan.Storage;
@@ -40,7 +41,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     // Status and time belong to the themed transport below the black media viewport.
     private readonly TextBlock _status = new TextBlock { Name = "GalleryVideoStatus", Margin = new Thickness(0, 4, 0, 0), TextWrapping = Avalonia.Media.TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text") }.MetaText();
     private readonly TextBlock _time = new TextBlock { Name = "GalleryVideoTime", MinWidth = 76, TextAlignment = Avalonia.Media.TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted") }.MetaText();
-    private readonly Button _playPause = new() { Name = "GalleryVideoPlayPause", Classes = { "media-control", "media-play" }, Width = 32, Height = 32, [!TemplatedControl.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill"), Padding = new Thickness(4) }; // GL5b: 32 like every other control of the bar (was 40)
+    private readonly Button _playPause = new() { Name = "GalleryVideoPlayPause", Classes = { "media-control", "media-play" }, Width = 32, Height = 32, [!TemplatedControl.CornerRadiusProperty] = PillRadiusExtension.ForControl(), Padding = new Thickness(4) }; // GL5b: 32 like every other control of the bar (was 40)
     private readonly ToggleButton _mute = new() { Name = "GalleryVideoMute", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(8) };
     private readonly ToggleButton _loop = new() { Name = "GalleryVideoLoop", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(8) };
     // Playback speed: one click steps through Rates, the speed keys (video.speed-down / video.speed-up, [ ] and X C by default) step down/up, Backspace returns to 1×, a right-click offers

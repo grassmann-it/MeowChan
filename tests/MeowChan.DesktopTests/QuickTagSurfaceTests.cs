@@ -1127,8 +1127,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.True(some.IsTabStop);
 
             // No gap between the halves: the host puts the cross right after the chip.
-            StackPanel host = Assert.IsType<StackPanel>(all.Parent);
-            Assert.Equal(0, host.Spacing);
+            Grid host = Assert.IsType<Grid>(all.Parent);
+            Assert.Equal(0, host.ColumnSpacing);
             Assert.Equal(new Control[] { all, allRemove }, host.Children.ToArray());
             all.Width = 80; all.Height = 28; allRemove.Width = 28; allRemove.Height = 28;
             host.Measure(new Avalonia.Size(400, 100));

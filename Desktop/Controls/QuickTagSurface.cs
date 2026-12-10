@@ -755,6 +755,13 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return base.MeasureOverride(availableSize);
     }
 
+    internal void UseInsetScrollBar()
+    {
+        // Semi's default scroll presenter spans the scrollbar column. Keep the popover body beside it.
+        _flow.Classes.Add("InsetContent");
+        ((Control)_flow.Content!).Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0);
+    }
+
     internal void UseWrappingActions(Button? additional = null)
     {
         Footer.Children.Clear();
@@ -2263,14 +2270,14 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             string removeName = Texts.T(selection ? "tags.quick.chip.removeAll" : "tags.quick.chip.remove", display);
             remove.Content = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
             remove.Classes.Add(WorkspaceIcons.SquareClass);
-            // The end of the pill: 28 square (the class overrides the 32 dip square), the fill and edge of the pill's state, the cross muted until the pointer is on it.
+            // The end of the pill is 28 dip wide and stretches to the label's height.
             remove.Classes.Add(RemoveClass);
             remove.Classes.Add(assignment.State == TagToggleState.All ? WorkspaceChips.TagPillAssigned : WorkspaceChips.TagPillPartial);
             // Delete on the chip removes the tag as well (its name says so), so the Tab order has one stop per tag; the cross stays clickable and named.
             remove.IsTabStop = false;
             AutomationProperties.SetName(remove, removeName);
             ToolTip.SetTip(remove, removeName);
-            StackPanel host = new() { Orientation = Orientation.Horizontal, Spacing = 0, Children = { chip, remove } };
+            Grid host = WorkspaceChips.JoinTagPill(chip, remove);
             return new AssignedChip { Host = host, Button = chip, Remove = remove, Tag = assignment.Tag.Id, State = assignment.State };
         }
 

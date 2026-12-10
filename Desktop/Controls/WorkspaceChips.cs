@@ -83,6 +83,13 @@ internal static class WorkspaceChips
     /// <summary>A button whose content is a source-tag chip (I8: the chip is the action, e.g. "add to search").</summary>
     internal const string SourceButton = "chip-source-button";
 
+    /// <summary>Keeps the two buttons of an assigned tag the same height when its text grows.</summary>
+    internal static Grid JoinTagPill(Button chip, Button remove)
+    {
+        Grid.SetColumn(remove, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), Children = { chip, remove } };
+    }
+
     /// <summary>The provider tag categories with their own mark colour; anything else is shown as general.</summary>
     internal static readonly string[] Categories = { "artist", "copyright", "character", "meta", "general" };
 

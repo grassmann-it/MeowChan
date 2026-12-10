@@ -1,6 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
-        xmlns:ursa="https://irihi.tech/ursa" xmlns:notifications="using:Avalonia.Controls.Notifications">
+        xmlns:theming="clr-namespace:MeowChan.Desktop.Theming" xmlns:ursa="https://irihi.tech/ursa" xmlns:notifications="using:Avalonia.Controls.Notifications">
     <Styles.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -1225,7 +1225,7 @@
              Radius (single Workspace.Shape.Radius.* family): Outer/Band 0 (window, title bar, caption, tab/nav bars, transport),
                Micro 2 (nested inner corners and marks under 20 dip), Control 4 (buttons, inputs, tabs, sections),
                Card 6 (in-flow cards and banners), Overlay 8 (menus, popovers, toasts, dialogs and dialog section cards),
-               Pill 9999 (full-round chips, pills and circular icon buttons), plus edge-flush/split roles (ControlTop/Bottom/Start/End, PillStart/End).
+               Pill (resolved to the control bounds for chips, pills and circular icon buttons), plus edge-flush/split roles (ControlTop/Bottom/Start/End, PillStart/End).
              Size: Control 30 (button), Input 32 (text box, combo box, column head), InputProminent 36 (Downloads URL entry), Nav 36, Chip 24, ChipCompact 18,
                TitleBar 40 (code mirror WorkspaceMetrics.TitleBarHeight), Caption 44 (caption-button width),
                Icon 16, IconCaption 10. Row heights stay in code (WorkspaceMetrics, density setting).
@@ -1997,7 +1997,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Status.Neutral.Background}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Status.Neutral.Border}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="Padding" Value="8,2" />
     </Style>
     <Style Selector="Border.status-pill > TextBlock, Border.status-pill > SelectableTextBlock">
@@ -2049,7 +2049,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="Padding" Value="8,2" />
     </Style>
     <Style Selector="Border.workspace-status-chip SelectableTextBlock">
@@ -2331,7 +2331,7 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="10,0" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -2777,14 +2777,14 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.chip.chip-compact">
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
@@ -2820,7 +2820,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
@@ -2831,6 +2831,10 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipExcludeBorder}" /><Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="ursa|ClosableTag.chip:pointerover"><Setter Property="Background" Value="{DynamicResource Workspace.ChipHoverFill}" /></Style>
+    <!-- Ursa's template sets a fixed radius on the inset border. Fit the pill to that border's own bounds. -->
+    <Style Selector="ursa|ClosableTag.chip /template/ Border">
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
+    </Style>
     <!-- The close mark is a template button: without this it inherits the 30-px minimum and frame of every Button. -->
     <Style Selector="ursa|ClosableTag.chip /template/ Button#PART_CloseButton">
         <Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="6,0,0,0" />
@@ -2843,7 +2847,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="8,0" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
     </Style>
     <Style Selector="Border.chip-position.marked">
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipSelectedFill}" />
@@ -2858,11 +2862,11 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
     </Style>
     <Style Selector="Border.chip-badge.chip-compact">
-        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" /><Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
     </Style>
     <Style Selector="Border.chip-badge TextBlock.chip-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" />
@@ -3638,12 +3642,12 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.ChipSourceBorder}" />
         <Setter Property="StrokeThickness" Value="1" /><Setter Property="IsDashed" Value="True" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill, Borderless=True}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Chip}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Chip}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.chip-compact">
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill, Borderless=True}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
     </Style>
@@ -3716,7 +3720,7 @@
     <!-- A marked source tag (A11Y M7): tint plus a solid 2-px accent outline, so the mark is a change of line, not only of colour. -->
     <Style Selector="ListBoxItem.chip-item">
         <Setter Property="Padding" Value="0" /><Setter Property="Background" Value="Transparent" /><Setter Property="MinHeight" Value="0" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
     </Style>
     <Style Selector="ListBoxItem.chip-item /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="ListBoxItem.chip-item:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
@@ -3731,7 +3735,7 @@
     <Style Selector="Button.chip-source-button">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.chip-source-button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
@@ -3851,7 +3855,7 @@
         <Setter Property="Padding" Value="0" /><Setter Property="Opacity" Value="0" /><Setter Property="IsHitTestVisible" Value="False" />
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" /><Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
@@ -3948,7 +3952,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.TagPill}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -3956,7 +3960,7 @@
     </Style>
     <Style Selector="Button.chip.tag-pill.chip-keyed"><Setter Property="Padding" Value="{StaticResource Workspace.Inset.TagPillKeyed}" /></Style>
     <Style Selector="Button.chip.tag-pill.chip-compact">
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill}" />
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ChipCompact}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
@@ -3999,22 +4003,23 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipSelectedBorder}" />
     </Style>
     <!-- An assigned tag as one pill with two hit halves (QuickTagSurface.AssignedChip): the chip is the start (left corners rounded, no right edge, 4 dip before
-         the cross), the cross the end (a 28 dip square, right corners rounded, no left edge) in the fill and edge of the pill's state, so the two read as one
+         the cross), the cross the end (28 dip wide, as tall as the label, right corners rounded, no left edge) in the fill and edge of the pill's state, so the two read as one
          shape. The cross shares the current outline and fill. Delete on the chip also removes the tag. -->
     <Style Selector="Button.chip.tag-pill.tag-pill-joined">
         <Setter Property="BorderThickness" Value="1,1,0,1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.PillStart}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.PillStart}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.TagPillJoined}" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove">
-        <Setter Property="Width" Value="{DynamicResource Workspace.Size.TagPill}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.TagPill}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.TagPill}" /><Setter Property="Height" Value="NaN" />
         <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.TagPill}" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
         <Setter Property="BorderThickness" Value="0,1,1,1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.PillEnd}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.PillEnd}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
     <Style Selector="Button.icon-square.tag-pill-remove.tag-pill-assigned">
@@ -4053,7 +4058,7 @@
     <Style Selector="StackPanel.tag-pill-content"><Setter Property="Spacing" Value="{StaticResource Workspace.Space.TagKey}" /></Style>
     <!-- ChipOutline draws its provider dash inside the bounds, so include its width in the inset. -->
     <Style Selector="controls|ChipOutline.chip-source.tag-pill">
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="CornerRadius" Value="{theming:PillRadius Workspace.Shape.Radius.Pill, Borderless=True}" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TagPill}" />
         <Setter Property="Padding" Value="13,0" />
     </Style>
