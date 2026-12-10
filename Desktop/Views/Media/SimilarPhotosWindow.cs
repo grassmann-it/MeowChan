@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -9,6 +10,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -18,6 +21,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -157,13 +161,28 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private static readonly TimeSpan SearchQuietPeriod = TimeSpan.FromMilliseconds(120);
     private bool _searchSuspended;
     private const double ThumbnailSize = 80;
+    private const double StageBelowWidth = 640;
+    private const double DefaultStageWidth = 310;
+    private const double DefaultStageHeight = 190;
 
     private readonly SimilarPhotosServices _services;
     private readonly object _sync = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly int _previewParallelism;
-    private readonly SemaphoreSlim _thumbnailGate;
+    private readonly ThumbnailDecodeGate _thumbnailGate;
     private readonly Dictionary<ListBoxItem, SimilarPhotoRowView> _rows = new();
+    private readonly ReaderMediaFollowThrottle _stageThrottle = new();
+    private readonly Stopwatch _stageClock = Stopwatch.StartNew();
+    private readonly DispatcherTimer _stageFollowTimer = new();
+    private PresentedMatch? _stageMatch;
+#pragma warning disable CA2213 // Dispose clears the stage on the UI thread, including its decode token source.
+    private CancellationTokenSource? _stageLoad;
+#pragma warning restore CA2213
+    private string? _stageStatusKey;
+    private bool _stageBelow;
+    private double _stageWidth = DefaultStageWidth;
+    private double _stageHeight = DefaultStageHeight;
+    private (bool Below, double Start, double Size)? _stageDrag;
     private PresentedMatch[] _items = [];
     private PresentationRun? _presentationRun;
     private long _previewRevision;
@@ -230,6 +249,43 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         AutoScrollToSelectedItem = false,
         SelectionMode = SelectionMode.Single
     };
+    private readonly Grid _listHost = new()
+    {
+        Name = "SimilarPhotosBody",
+        RowDefinitions = new RowDefinitions("*,0,0"),
+        ColumnDefinitions = new ColumnDefinitions("*,0,0")
+    };
+    private readonly Grid _stagePane = new()
+    {
+        RowDefinitions = new RowDefinitions("*,Auto"),
+        IsVisible = false
+    };
+    private readonly TextBlock _stageCaption = new()
+    {
+        Name = "SimilarPhotosStageCaption",
+        Classes = { "workspace-meta" },
+        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        IsVisible = false
+    };
+    private readonly ReaderMediaSidebar _stage = new(frameOnly: true)
+    {
+        Name = "SimilarPhotosStage",
+        TitleKey = "phash.stage.title",
+        EmptyTitleKey = "phash.stage.title",
+        EmptyKey = "phash.stage.chooseMatch",
+        Focusable = true,
+        UseGalleryCursor = true
+    };
+    private readonly PanelResizeGrip _stageGrip = new()
+    {
+        Name = "SimilarPhotosStageGrip",
+        AllowShiftDrag = true,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+        IsVisible = false
+    };
+    private readonly BooruPreviewPresentation _stagePreview;
     private readonly Button _refreshButton = new() { Name = "SimilarPhotosRefresh" };
     private readonly Button _closeButton = new() { Name = "SimilarPhotosClose" };
     private readonly TextBlock _actionStatus = new()
@@ -250,7 +306,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     internal Task ActiveThumbnailTasks => Task.WhenAll(_rows.Values.Select(row => row.DecodeTask).ToArray());
     internal Action<MediaLibraryEntry>? BeforeThumbnailPublicationForTests { get; set; }
     internal int PreviewParallelismForTests => _previewParallelism;
-    internal int ThumbnailGateAvailableForTests => _thumbnailGate.CurrentCount;
+    internal int ThumbnailGateAvailableForTests => _thumbnailGate.Free;
 
     internal BooruPreviewTreatment? RowPreviewTreatmentForTests(int index) =>
         index >= 0 && index < _items.Length ? _items[index].Treatment : null;
@@ -267,7 +323,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _previewParallelism = Math.Clamp(_services.PreviewParallelism,
             Config.PhotoHashPreviewParallelismMinimum, Config.PhotoHashPreviewParallelismMaximum);
-        _thumbnailGate = new(_previewParallelism, _previewParallelism);
+        _thumbnailGate = new(_previewParallelism);
         _sourceName = _services.SourceName;
         Name = "SimilarPhotosWindow";
         AutomationProperties.SetAutomationId(this, Name);
@@ -349,13 +405,26 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             Spacing = WorkspaceMetrics.Space4,
             Children = { _indexStatus, _indexProgress, _summary }
         };
-        // The list and the empty state share the one body cell: the state shows only while the list has no rows.
-        Grid listHost = new() { Name = "SimilarPhotosBody", Children = { _rowsPanel, _emptyPanel } };
-        Control body = DialogFrame.Body(listHost);
+        int pictureIndex = _stage.FrameArea.Children.IndexOf(_stage.Picture);
+        _stage.FrameArea.Children.RemoveAt(pictureIndex);
+        _stage.Picture.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _stage.Picture.VerticalAlignment = VerticalAlignment.Stretch;
+        _stagePreview = new(_stage.Picture,
+            () => _stageMatch is { } item && _presentationRun is { } run && CanPublishStage(item, run, run.Token),
+            () => _stageMatch is { } item && _presentationRun is { } run
+                ? AuthorizeRevealAsync(item.Match.Entry, run.Token)
+                : Task.FromResult(false),
+            shortcutContext: "dialog:similar-photos");
+        _stage.FrameArea.Children.Insert(pictureIndex, _stagePreview);
+        ConfigureStage();
+        Grid.SetRow(_stageCaption, 1);
+        _stagePane.Children.AddRange([_stage, _stageCaption]);
+        _listHost.Children.AddRange([_rowsPanel, _emptyPanel, _stageGrip, _stagePane]);
+        Control body = DialogFrame.Body(_listHost);
         Control footer = DialogFooter.Build(_closeButton, status: _actionStatus, leading: [_refreshButton]);
 
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, fillBody: true), modal: false);
-        DialogEscape.Attach(this);
+        DialogEscape.Attach(this, tryCancelLocal: () => _stage.IsKeyboardFocusWithin && FocusSelectedRow());
 
         Localize();
 
@@ -371,6 +440,330 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         };
         Closed += (_, _) => Dispose();
         _contentChangedSubscription = _services.SubscribeContentChanged?.Invoke(OnContentChanged);
+    }
+
+    private void ConfigureStage()
+    {
+        AutomationProperties.SetAutomationId(_stage, _stage.Name!);
+        AutomationProperties.SetAutomationId(_stageGrip, _stageGrip.Name!);
+        AutomationProperties.SetAutomationId(_stageCaption, _stageCaption.Name!);
+        SizeChanged += (_, _) => UpdateStageLayout();
+        _listHost.SizeChanged += (_, _) => UpdateStageLayout();
+        _rowsPanel.SelectionChanged += (_, _) => RequestStage();
+        _rowsPanel.AddHandler(KeyDownEvent, OnStageKeyDown, RoutingStrategies.Tunnel);
+        _stage.AddHandler(KeyDownEvent, OnStageKeyDown, RoutingStrategies.Tunnel);
+        _stage.PictureActivated += (_, _) => _stage.Focus(NavigationMethod.Pointer);
+        _stage.GalleryRequested += (_, _) =>
+        {
+            if (_stage.Shown != null && ReferenceEquals(_stageMatch, _rowsPanel.SelectedItem))
+                ActivateSelectedMatch(compare: false);
+        };
+        _stageFollowTimer.Tick += (_, _) =>
+        {
+            _stageFollowTimer.Stop();
+            if (_stageThrottle.Tick(_stageClock.ElapsedMilliseconds)) PresentStage();
+        };
+        _stageGrip.ResizeStarted = () =>
+        {
+            double size = CurrentStageSize();
+            _stageDrag = (_stageBelow, size, size);
+        };
+        _stageGrip.ResizeMoved = delta =>
+        {
+            if (_stageDrag is not { } drag || drag.Below != _stageBelow) return;
+            double size = drag.Start - delta;
+            if (!_stageGrip.ShiftDown && Math.Abs(size - DefaultStageSize) <= DetailsDockRules.Magnet)
+                size = DefaultStageSize;
+            _stageDrag = (drag.Below, drag.Start, ClampStageSize(size));
+            UpdateStageLayout();
+        };
+        _stageGrip.ResizeCompleted = () =>
+        {
+            var drag = _stageDrag;
+            _stageDrag = null;
+            if (drag is { } finished && finished.Below == _stageBelow && finished.Size != finished.Start)
+                RememberStageSize(finished.Size);
+            else UpdateStageLayout();
+        };
+        _stageGrip.ResizeKey = ResizeStageByKey;
+        _stageGrip.ResetRequested = () => RememberStageSize(DefaultStageSize);
+        ClearStage();
+    }
+
+    private double DefaultStageSize => _stageBelow ? DefaultStageHeight : DefaultStageWidth;
+
+    private double ClampStageSize(double size)
+    {
+        double extent = _stageBelow ? _listHost.Bounds.Height : _listHost.Bounds.Width;
+        if (extent <= DetailsDockRules.Grip) return size;
+        double available = extent - DetailsDockRules.Grip;
+        double minimumStage = Math.Min(available / 3, _stageBelow ? 128 : 220);
+        double minimumList = Math.Min(available / 2, _stageBelow ? 160 : 350);
+        return Math.Clamp(size, minimumStage, available - minimumList);
+    }
+
+    private double CurrentStageSize() => ClampStageSize(_stageDrag?.Size ?? (_stageBelow ? _stageHeight : _stageWidth));
+
+    private void RememberStageSize(double size)
+    {
+        if (_stageBelow) _stageHeight = size;
+        else _stageWidth = size;
+        UpdateStageLayout();
+    }
+
+    private bool ResizeStageByKey(Key key)
+    {
+        double size = CurrentStageSize();
+        switch (key)
+        {
+            case Key.Left when !_stageBelow:
+            case Key.Up when _stageBelow:
+                size += DetailsDockRules.KeyStep;
+                break;
+            case Key.Right when !_stageBelow:
+            case Key.Down when _stageBelow:
+                size -= DetailsDockRules.KeyStep;
+                break;
+            case Key.Home:
+                size = double.MaxValue;
+                break;
+            case Key.End:
+                size = 0;
+                break;
+            case Key.Enter:
+                RememberStageSize(DefaultStageSize);
+                return true;
+            default:
+                return false;
+        }
+        RememberStageSize(ClampStageSize(size));
+        return true;
+    }
+
+    private void UpdateStageLayout()
+    {
+        bool show = _items.Length > 0;
+        bool below = (ClientSize.Width > 0 ? ClientSize.Width : Width) < StageBelowWidth;
+        if (_stageBelow != below || !show) _stageDrag = null;
+        _stageBelow = below;
+        _stagePane.IsVisible = show;
+        _stageGrip.IsVisible = show;
+        _stageGrip.Orientation = below ? Orientation.Horizontal : Orientation.Vertical;
+        _stageGrip.ResizeDirection = below ? GridResizeDirection.Rows : GridResizeDirection.Columns;
+        Grid.SetRow(_stageGrip, below ? 1 : 0);
+        Grid.SetColumn(_stageGrip, below ? 0 : 1);
+        Grid.SetRow(_stagePane, below ? 2 : 0);
+        Grid.SetColumn(_stagePane, below ? 0 : 2);
+        double size = show ? CurrentStageSize() : 0;
+        _listHost.RowDefinitions[1].Height = new(show && below ? DetailsDockRules.Grip : 0);
+        _listHost.RowDefinitions[2].Height = new(below ? size : 0);
+        _listHost.ColumnDefinitions[1].Width = new(show && !below ? DetailsDockRules.Grip : 0);
+        _listHost.ColumnDefinitions[2].Width = new(below ? 0 : size);
+    }
+
+    private void OnStageKeyDown(object? sender, KeyEventArgs e)
+    {
+        bool onStage = e.Source == _stage || e.Source == _stagePreview;
+        if (!onStage && e.Source != _rowsPanel
+            && (e.Source is not ListBoxItem row || !_rows.ContainsKey(row))) return;
+        if (e.Key == Key.Enter && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            e.Handled = ActivateSelectedMatch(compare: e.KeyModifiers == KeyModifiers.None);
+            return;
+        }
+        if (!onStage || e.KeyModifiers != KeyModifiers.None || _items.Length == 0) return;
+        int step = e.Key switch
+        {
+            Key.Left or Key.Up => -1,
+            Key.Right or Key.Down => 1,
+            _ => 0
+        };
+        if (step == 0) return;
+        _rowsPanel.SelectedIndex = Math.Clamp(_rowsPanel.SelectedIndex + step, 0, _items.Length - 1);
+        _rowsPanel.ScrollIntoView(_rowsPanel.SelectedIndex);
+        if (e.Key is Key.Up or Key.Down) FocusSelectedRow();
+        e.Handled = true;
+    }
+
+    private bool FocusSelectedRow()
+    {
+        if (_rowsPanel.SelectedIndex < 0) return _rowsPanel.Focus(NavigationMethod.Directional);
+        _rowsPanel.ScrollIntoView(_rowsPanel.SelectedIndex);
+        return _rowsPanel.ContainerFromIndex(_rowsPanel.SelectedIndex)?.Focus(NavigationMethod.Directional) == true
+            || _rowsPanel.Focus(NavigationMethod.Directional);
+    }
+
+    private bool ActivateSelectedMatch(bool compare)
+    {
+        if (_rowsPanel.SelectedItem is not PresentedMatch item || _presentationRun is not { } run
+            || (compare ? _services.CompareEntryAsync : _services.OpenEntryAsync) == null) return false;
+        if (compare)
+            OpenActions.Start(() => CompareMatchAsync(item.Match.Entry, run.Generation, run.Revision, run.Revocation, run.Token), "phash.compare");
+        else
+            OpenActions.Start(() => OpenMatchAsync(item.Match.Entry, run.Generation, run.Revision, run.Revocation, run.Token), "phash.open");
+        return true;
+    }
+
+    private void RequestStage()
+    {
+        if (_rowsPanel.SelectedItem is not PresentedMatch || _presentationRun == null)
+        {
+            ClearStage();
+            return;
+        }
+        long now = _stageClock.ElapsedMilliseconds;
+        if (_stageThrottle.Request(now))
+        {
+            _stageFollowTimer.Stop();
+            PresentStage();
+        }
+        else if (!_stageFollowTimer.IsEnabled)
+        {
+            _stageFollowTimer.Interval = TimeSpan.FromMilliseconds(_stageThrottle.Remaining(now));
+            _stageFollowTimer.Start();
+        }
+    }
+
+    private void PresentStage()
+    {
+        if (_rowsPanel.SelectedItem is not PresentedMatch item || _presentationRun is not { } run
+            || !IsRunCurrent(run.Revision, run.Revocation, run.Generation, run.Token))
+        {
+            ClearStage();
+            return;
+        }
+        CancelStageLoad();
+        _stageMatch = item;
+        MediaLibraryEntry entry = item.Match.Entry;
+        string key = _rowsPanel.SelectedIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _stage.Describe(string.Empty, SimilarPhotoFormatting.FileText(entry), string.Empty,
+            _services.OpenEntryAsync != null, mediumKey: key);
+        LocalizeStageCaption();
+        SetStageStatus("archive.loadingThumbnail");
+        if (item.CheckContent?.Invoke() == false)
+        {
+            WithdrawDisplayedResults();
+            return;
+        }
+        if (item.Treatment == BooruPreviewTreatment.Hide)
+        {
+            SetStageStatus("booru.previewPrivacy.hidden");
+            return;
+        }
+        if (entry.Kind == SavedMediaKind.Video || _services.DecodeThumbnailAsync is not { } decode)
+        {
+            SetStageStatus("archive.previewUnavailable");
+            return;
+        }
+        // A realized row already verified this occurrence. The cache lease survives recycling that row.
+        if (_rowsPanel.ContainerFromIndex(_rowsPanel.SelectedIndex) is ListBoxItem container
+            && _rows.TryGetValue(container, out var row) && row.PreviewBitmap is { } preview
+            && MediaTileThumbnails.Cache.TryLease(preview))
+        {
+            PublishStageBitmap(preview, MediaTileThumbnails.Release, item.Treatment, key);
+            return;
+        }
+        _stageLoad = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+        CancellationToken token = _stageLoad.Token;
+        OpenActions.Start(() => LoadStageAsync(item, run, key, decode, token), "phash.stage");
+    }
+
+    private bool CanPublishStage(PresentedMatch item, PresentationRun run, CancellationToken token) =>
+        ReferenceEquals(_stageMatch, item) && item.Treatment != BooruPreviewTreatment.Hide
+        && IsRunCurrent(run.Revision, run.Revocation, run.Generation, token) && item.CheckContent?.Invoke() != false;
+
+    private async Task LoadStageAsync(PresentedMatch item, PresentationRun run, string key,
+        Func<MediaLibraryEntry, long, CancellationToken, Task<Bitmap?>> decode, CancellationToken token)
+    {
+        bool CanPublish()
+        {
+            if (CanPublishStage(item, run, token)) return true;
+            if (ReferenceEquals(_stageMatch, item) && IsRunCurrent(run.Revision, run.Revocation, run.Generation, token)
+                && item.CheckContent?.Invoke() == false)
+                WithdrawDisplayedResults();
+            return false;
+        }
+        Bitmap? bitmap = null;
+        try
+        {
+            await RunPreviewAsync(ThumbnailDecodePriority.Image, async () =>
+            {
+                if (!CanPublish()) return;
+                bitmap = await decode(item.Match.Entry, run.Generation, token);
+                if (!CanPublish()) return;
+                if (bitmap == null) SetStageStatus("archive.previewUnavailable");
+                else
+                {
+                    Bitmap result = bitmap;
+                    bitmap = null;
+                    PublishStageBitmap(result, ReleaseOrDispose, item.Treatment, key);
+                }
+            }, token);
+        }
+        catch (OperationCanceledException) when (!CanPublish()) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            if (CanPublish()) SetStageStatus("archive.previewUnavailable");
+        }
+        finally
+        {
+            if (bitmap != null) ReleaseOrDispose(bitmap);
+        }
+    }
+
+    private void PublishStageBitmap(Bitmap bitmap, Action<Bitmap> release, BooruPreviewTreatment treatment, string key)
+    {
+        // The sidebar accounts for its displayed pictures as primary. Also charge this dialog's image to the preview ceiling.
+        PreviewOwner owner = _stage.PixelOwner;
+        if (!PreviewPixelBudget.Shared.TryShow(bitmap, owner, direct: PreviewPixelBudget.IsDirect(bitmap)))
+        {
+            release(bitmap);
+            SetStageStatus("archive.previewUnavailable");
+            return;
+        }
+        _stageStatusKey = null;
+        _stagePreview.SetTreatment(treatment, resetReveal: true);
+        _stage.ShowPicture(bitmap, picture =>
+        {
+            PreviewPixelBudget.Shared.Withdraw(picture, owner);
+            release(picture);
+        }, playable: false, double.PositiveInfinity, double.PositiveInfinity, mediumKey: key);
+    }
+
+    private void SetStageStatus(string key)
+    {
+        _stageStatusKey = key;
+        if (_stagePreview.IsFocused) _stage.Focus();
+        _stage.ShowPlaceholder(Texts.T(key));
+        _stagePreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
+    }
+
+    private void LocalizeStageCaption()
+    {
+        _stageCaption.IsVisible = _stageMatch != null;
+        _stageCaption.Text = _stageMatch is { } item
+            ? SimilarPhotoFormatting.FileText(item.Match.Entry) + " · " + SimilarPhotoFormatting.LocationText(item.Match.Entry)
+            : string.Empty;
+    }
+
+    private void CancelStageLoad()
+    {
+        var previous = _stageLoad;
+        _stageLoad = null;
+        previous?.Cancel();
+        previous?.Dispose();
+    }
+
+    private void ClearStage()
+    {
+        _stageFollowTimer.Stop();
+        _stageThrottle.Reset();
+        CancelStageLoad();
+        _stageMatch = null;
+        _stageStatusKey = null;
+        _stage.ShowEmpty();
+        _stagePreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
+        LocalizeStageCaption();
     }
 
     private async Task EnableIndexAsync(Func<Task> enable)
@@ -452,6 +845,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
         var existing = _items;
         foreach (var item in existing) item.Treatment = BooruPreviewTreatment.Hide;
+        ClearStage();
         foreach (var row in _rows.Values) row.ApplyPreviewTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
         OpenActions.Start(async () =>
         {
@@ -472,6 +866,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 }
                 foreach (var (container, row) in _rows)
                     if (container.DataContext is PresentedMatch match) ApplyRowPreview(row, match, run);
+                RequestStage();
             }
             catch (OperationCanceledException) when (run.Token.IsCancellationRequested) { }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
@@ -501,6 +896,13 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private BooruPreviewTreatment? ReadTreatment(MediaLibraryEntry entry, SimilarPhotoPresentationPolicy? policy) =>
         policy != null ? policy.ReadTreatment(entry)
             : _services.AllowsEntry?.Invoke(entry) == false ? null : _services.PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
+
+    private Task<bool> AuthorizeRevealAsync(MediaLibraryEntry entry, CancellationToken token) => Task.Run(() =>
+    {
+        var policy = _services.CreatePresentationPolicy?.Invoke();
+        return !token.IsCancellationRequested && ReadTreatment(entry, policy) == BooruPreviewTreatment.Blur
+            && policy?.IsCurrent?.Invoke() != false;
+    }, token);
 
     private void OnContentChanged()
     {
@@ -656,12 +1058,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             compare: () => CompareMatchAsync(entry, run.Generation, run.Revision, run.Revocation, run.Token),
             showInThread: () => ShowMatchInThreadAsync(entry, run.Generation, run.Revision, run.Revocation, run.Token),
             canRevealPreview: () => Current() && item.Treatment == BooruPreviewTreatment.Blur && item.CheckContent?.Invoke() != false,
-            authorizeReveal: () => Task.Run(() =>
-            {
-                var policy = _services.CreatePresentationPolicy?.Invoke();
-                return !run.Token.IsCancellationRequested && ReadTreatment(entry, policy) == BooruPreviewTreatment.Blur
-                    && policy?.IsCurrent?.Invoke() != false;
-            }));
+            authorizeReveal: () => AuthorizeRevealAsync(entry, run.Token));
         container.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _rows.Add(container, row);
         container.Content = row;
@@ -685,6 +1082,18 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             "phash.thumbnail"));
     }
 
+    private Task RunPreviewAsync(ThumbnailDecodePriority priority, Func<Task> load, CancellationToken token) =>
+        _thumbnailGate.RunAsync(priority, async () =>
+        {
+            if (Dispatcher.UIThread.CheckAccess()) await load();
+            else
+            {
+                Task running = await Dispatcher.UIThread.InvokeAsync<Task>(load, DispatcherPriority.Normal, token);
+                await running;
+            }
+            return true;
+        }, token);
+
     private async Task LoadRowThumbnailAsync(SimilarPhotoRowView row, PresentedMatch item, PresentationRun run, CancellationToken token)
     {
         MediaLibraryEntry entry = row.Match.Entry;
@@ -702,33 +1111,34 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             return false;
         }
 
-        bool acquired = false;
         Bitmap? bitmap = null;
         try
         {
-            await _thumbnailGate.WaitAsync(token);
-            acquired = true;
-            if (!CanPublish()) return;
-
-            // The gallery's thumbnail path may generate a poster on a miss.
-            if (decode != null && NeedsThumbnail(row))
+            // The selected picture takes the next free slot ahead of queued row previews.
+            await RunPreviewAsync(ThumbnailDecodePriority.Prefetch, async () =>
             {
-                bitmap = await decode(entry, run.Generation, token);
-                if (bitmap != null) BeforeThumbnailPublicationForTests?.Invoke(entry);
                 if (!CanPublish()) return;
-                if (bitmap == null) row.ShowPreviewUnavailable();
-                else
-                {
-                    row.SetBitmap(bitmap, row.PresentedTreatment);
-                    bitmap = null;
-                }
-            }
 
-            if (readDimensions != null && NeedsDimensions(row) && CanPublish())
-            {
-                PixelSize? dimensions = await readDimensions(entry, run.Generation, token);
-                if (CanPublish()) row.SetDimensions(dimensions);
-            }
+                // The gallery's thumbnail path may generate a poster on a miss.
+                if (decode != null && NeedsThumbnail(row))
+                {
+                    bitmap = await decode(entry, run.Generation, token);
+                    if (bitmap != null) BeforeThumbnailPublicationForTests?.Invoke(entry);
+                    if (!CanPublish()) return;
+                    if (bitmap == null) row.ShowPreviewUnavailable();
+                    else
+                    {
+                        row.SetBitmap(bitmap, row.PresentedTreatment);
+                        bitmap = null;
+                    }
+                }
+
+                if (readDimensions != null && NeedsDimensions(row) && CanPublish())
+                {
+                    PixelSize? dimensions = await readDimensions(entry, run.Generation, token);
+                    if (CanPublish()) row.SetDimensions(dimensions);
+                }
+            }, token);
         }
         catch (OperationCanceledException) when (!Current())
         {
@@ -739,16 +1149,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
         finally
         {
-            if (bitmap != null)
-            {
-                ReleaseOrDispose(bitmap);
-                bitmap = null;
-            }
-            if (acquired)
-            {
-                try { _thumbnailGate.Release(); }
-                catch (ObjectDisposedException) { }
-            }
+            if (bitmap != null) ReleaseOrDispose(bitmap);
             if (!row.IsDisposed) row.EndDecode(token);
         }
     }
@@ -855,6 +1256,13 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _enableIndexLabel.Text = Texts.T("phash.action.enableIndex");
         _closeButton.Content = Texts.T("action.close");
         AutomationProperties.SetName(_closeButton, Texts.T("action.close"));
+        _stageGrip.SetText(Texts.T("phash.stage.resize"), Texts.T("detail.stageResizeHint"));
+        string compareHint = _services.CompareEntryAsync != null ? Texts.T("phash.stage.compareHint") : string.Empty;
+        AutomationProperties.SetHelpText(_rowsPanel, compareHint);
+        AutomationProperties.SetHelpText(_stage, compareHint);
+        _stagePreview.SetTreatment(_stagePreview.Treatment);
+        if (_stageStatusKey is { } stageKey) SetStageStatus(stageKey);
+        LocalizeStageCaption();
 
         ApplyStateText();
         ApplyActionStatus();
@@ -876,6 +1284,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _settingsButton.IsEnabled = !_enablingIndex;
         _refreshButton.IsEnabled = !disabled && !videoPostersDisabled && !_enablingIndex && !indexOff;
         _rowsPanel.IsVisible = _items.Length > 0;
+        UpdateStageLayout();
         switch (state)
         {
             case SimilarPhotosViewState.Searching:
@@ -986,10 +1395,12 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     {
         _presentationRun = null;
         _items = [];
+        ClearStage();
         _rowsPanel.ItemsSource = null;
         foreach (SimilarPhotoRowView row in _rows.Values) row.Dispose();
         _rows.Clear();
         _rowsPanel.IsVisible = false;
+        UpdateStageLayout();
     }
 
     private void ReleaseOrDispose(Bitmap bitmap)
@@ -1065,7 +1476,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _lifetime.Dispose();
         if (Dispatcher.UIThread.CheckAccess()) ClearRows();
         else Dispatcher.UIThread.Post(ClearRows, DispatcherPriority.Send);
-        _thumbnailGate.Dispose();
     }
 
     private sealed class SimilarPhotoRowView : Border, IDisposable
@@ -1103,6 +1513,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private bool _disposed;
 
         internal PhotoHashMatch Match { get; }
+        internal Bitmap? PreviewBitmap => _bitmap;
         internal bool HasBitmap => _bitmap != null && _image.Source != null;
         internal bool HasDimensions => _dimensions is { Width: > 0, Height: > 0 };
         internal bool DimensionsAttempted => _dimensionsAttempted;
