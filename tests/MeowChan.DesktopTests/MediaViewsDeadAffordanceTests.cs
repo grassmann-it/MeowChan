@@ -108,6 +108,18 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     }
 
     [Fact]
+    public void TaggingHostMatchesMediaSingleClickAndGalleryCursorContract()
+    {
+        string panel = Source("Desktop/Views/Tagging/TaggingPage.Panel.cs");
+        string video = Source("Desktop/Views/Tagging/TaggingPage.PanelVideo.cs");
+        Assert.Contains("UseGalleryCursor = true", panel);
+        Assert.DoesNotContain("SingleClickActs = true", panel);
+        Assert.Contains("panel.PictureActivated += (_, _) => OnPanelPictureActivated();", panel);
+        Assert.Contains("panel.GalleryRequested += (_, _) => OpenPanelGallery();", panel);
+        Assert.Contains("sidebar.SingleClickActs = slot.IsOffered;", video);
+    }
+
+    [Fact]
     public void OnlyTheMediaPreviewOptsIntoAHandForDoubleClickGalleryActivation() => OnOwnDispatcher(() =>
     {
         ReaderMediaSidebar sidebar = new();
