@@ -13,10 +13,12 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Favorites;
 using MeowChan.Archive;
 using MeowChan.Tags;
 
@@ -45,6 +47,12 @@ public partial class MainWindow
     private string? _inspectorPinnedPostId;
     private double _inspectorSplitDragWidth;
     private int _inspectorSplitDragPercent;
+    private readonly Button _inspectorSplitRateAndTag = new()
+    {
+        Name = "InspectorSplitRateAndTag", IsVisible = false,
+        Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, MinWidth = 0,
+        Padding = default, Classes = { "media-header-action", WorkspaceIcons.SquareClass }
+    };
 
     private InspectorSplitMode InspectorReadingLayout =>
         _config.GetLayoutProfile(_config.WorkspaceMode).InspectorSplitModeOverride ?? _config.InspectorSplitMode;
@@ -67,29 +75,23 @@ public partial class MainWindow
                     + " · " + InspectorSplitFileName(entry));
         };
 
-        InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true, bottomColorLabel: true)
+        _inspectorSplitRateAndTag.Content = CommandBindings.Icon("media.rating.edit");
+        AutomationProperties.SetAutomationId(_inspectorSplitRateAndTag, _inspectorSplitRateAndTag.Name);
+        _inspectorSplitRateAndTag.Click += (_, _) =>
+        {
+            if (InspectorSplitCurrent is { } entry)
+                OpenActions.Start(() => OpenInspectorSplitRateAndTagAsync(entry, InspectorSplitMedia.FrameArea,
+                    () => InspectorSplitIsCurrent(entry)), "media.rating.edit");
+        };
+        InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true, rateAndTag: _inspectorSplitRateAndTag)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
-            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit, BottomDetailsMinimumWidth = 360
+            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
         InitializeInspectorSplitActions();
-        InspectorSplitMedia.BottomDetailsVisibilityChanged += () =>
-        {
-            GalleryEntry? entry = InspectorSplitCurrent;
-            if (InspectorSplitMedia.UsesHorizontalContentLayout && entry != null)
-                ConfigureInspectorBottomDecisions(InspectorSplitMedia, entry,
-                    () => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry));
-            else
-            {
-                InspectorSplitMedia.ConfigureFavorite(null);
-                InspectorSplitMedia.ConfigureRating(null, null, null);
-                InspectorSplitMedia.ConfigureColorLabel(null, false, null, null);
-            }
-            DescribeInspectorSplitActions(entry);
-        };
         _inspectorVideoController.PlaybackGate = _playbackGate;
         InspectorRecentList.VideoController = _inspectorVideoController;
         InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
@@ -119,8 +121,8 @@ public partial class MainWindow
             (uint)index < (uint)_shownInspectorSplitEntries.Count
             && LocalPreviewIdentity.FromEntry(_shownInspectorSplitEntries[index]) == identity
             && AllowsInspectorSplitMedia(_shownInspectorSplitEntries[index]);
-        InspectorSplitMedia.OpenTagsAsync = EditInspectorSplitTagsAsync;
         InstallInspectorSplitMediaMenus();
+        InspectorRecentPosts.AddHandler(KeyDownEvent, OnInspectorSplitDecisionKey, RoutingStrategies.Tunnel);
         InspectorSplitMedia.AddHandler(KeyDownEvent, OnInspectorSplitMediaKey, RoutingStrategies.Tunnel);
         _inspectorSplitResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
         _inspectorSplitResizeTimer.Tick += (_, _) =>
@@ -333,7 +335,7 @@ public partial class MainWindow
                 ClearInspectorSplitPresentation();
                 return;
             }
-            RefreshInspectorSplitTags(entry);
+            RefreshInspectorSplitRateAndTag();
             UpdateInspectorSplitStrip(samePost: true);
             LoadInspectorSplitPicture();
         }
@@ -403,7 +405,7 @@ public partial class MainWindow
                     && current.Asset.Sha256 == entry.Asset.Sha256 && current.Asset.Length == entry.Asset.Length
                     && AllowsInspectorSplitMedia(current) && !InspectorSplitMedia.IsShowingStalePicture), InspectorSplitVideo);
         }
-        InspectorSplitMedia.SetSourceFacts(entry.Key.Thread.ToString(), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
+        InspectorSplitMedia.SetSourceFacts(InspectorMediaLocation(entry.Key.Thread), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
             entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
             provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
             historical: entry.Historical, hash: entry.Asset.Sha256, previewOnly: entry.Asset.PreviewOnly);
@@ -416,13 +418,7 @@ public partial class MainWindow
             _inspectorSplitEntries = _shownInspectorSplitEntries = updated;
             RenderInspectorSplitMedia();
         });
-        RefreshInspectorSplitTags(entry);
-        bool Current() => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry);
-        if (InspectorSplitMedia.UsesHorizontalContentLayout) ConfigureInspectorBottomDecisions(InspectorSplitMedia, entry, Current);
-        InspectorSplitMedia.SetBottomActions(InspectorBottomActions(entry, Current, action =>
-            Current() && entry.Post is { } attached
-                ? RunInspectorPostActionAsync(action, attached.PostId, entry, InspectorSplitMedia) : Task.CompletedTask,
-            () => { if (Current()) OpenCurrentInspectorSplitGallery(); return Task.CompletedTask; }), entry.Post?.PostId);
+        RefreshInspectorSplitRateAndTag();
         if (entry.Kind == SavedMediaKind.Video && !entry.Asset.PreviewOnly)
             InspectorSplitVideo.Offer(_inspectorVideoController, key,
                 token => Task.FromResult(!token.IsCancellationRequested && ReferenceEquals(InspectorSplitCurrent, entry)
@@ -432,19 +428,48 @@ public partial class MainWindow
         DescribeInspectorSplitActions(entry);
     }
 
-    private void RefreshInspectorSplitTags(GalleryEntry entry)
+    private bool InspectorSplitIsCurrent(GalleryEntry entry) => !_isClosing
+        && ReferenceEquals(InspectorSplitCurrent, entry) && ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
+        && AllowsInspectorSplitMedia(entry);
+
+    private void RefreshInspectorSplitRateAndTag()
     {
-        ConfigureInspectorBottomTags(InspectorSplitMedia, entry, _shownInspectorSplitEntries,
-            () => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry));
+        if (InspectorSplitMedia == null) return;
+        if (InspectorSplitCurrent is not { } entry || !InspectorSplitIsCurrent(entry) || !MediaFileActions.IsPresent(entry))
+        {
+            _inspectorSplitRateAndTag.IsVisible = false;
+            return;
+        }
+        _inspectorSplitRateAndTag.IsVisible = true;
+        List<string> summary = [CommandCatalog.Label("media.rating.edit")];
+        if (!_session.FavoritesUnreadable && EffectiveArchiveFavorite(entry))
+            summary.Add(Texts.T("gallery.decision.favorite"));
+        try
+        {
+            if (_session.GetMediaRating(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset)) is int rating)
+                summary.Add(Texts.T("media.rating.label") + " " + Texts.T("media.rating.value", rating));
+        }
+        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException or ArgumentException) { }
+        if (MediaTagSubjects.Of(entry) is { } subject
+            && _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject).Count is int count && count > 0)
+            summary.Add(Texts.T("tags.media.buttonCount", count));
+
+        string name = string.Join(" · ", summary);
+        string tip = string.Join(" · ", new[] { name, CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", "media"),
+            CommandCatalog.ShortcutTooltipDisplay("media.tags.edit", "media") }.OfType<string>());
+        AutomationProperties.SetName(_inspectorSplitRateAndTag, name);
+        AutomationProperties.SetHelpText(_inspectorSplitRateAndTag, tip);
+        ToolTip.SetTip(_inspectorSplitRateAndTag, tip);
     }
 
-    private async Task EditInspectorSplitTagsAsync(Control anchor, CancellationToken token)
+    private Task OpenInspectorSplitRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current,
+        QuickTagInitialFocus initialFocus = QuickTagInitialFocus.TagInput)
     {
-        if (InspectorSplitCurrent is not { } entry) return;
-        bool Current() => ReferenceEquals(InspectorSplitCurrent, entry) && AllowsInspectorSplitMedia(entry);
-        if (!Current()) return;
-        await EditGalleryMediaTagsAsync(entry, anchor, Current, token);
-        if (Current()) RefreshInspectorSplitTags(entry);
+        bool Current() => current() && InspectorSplitMedia.IsEffectivelyVisible && MediaFileActions.IsPresent(entry)
+            && _session.AllowsLocalMediaThread(entry.Key.Thread);
+        return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
+            Current, new RateAndTagRequest(initialFocus, FocusFallback: method => InspectorSplitMedia.Focus(method), ColorLabelCurrent: Current,
+                Placement: InspectorSplitMedia.IsBottomDock ? null : PlacementMode.LeftEdgeAlignedTop));
     }
 
     private void LoadInspectorSplitPicture()
@@ -620,6 +645,7 @@ public partial class MainWindow
         InspectorSplitMedia.SetVideoFrameAspect(null);
         InspectorSplitMedia.ShowEmpty();
         InspectorSplitMedia.BindLocalPicture(null);
+        _inspectorSplitRateAndTag.IsVisible = false;
         DescribeInspectorSplitActions(null);
     }
 
@@ -705,7 +731,7 @@ public partial class MainWindow
             () => OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery"),
             entry.Post is { } post
                 ? () => OpenActions.Start(() => RunInspectorPostActionAsync(InspectorPreviewAction.Reader, post.PostId, entry, origin), "inspector.split-action")
-                : null);
+                : null, rateAndTag: () => OpenInspectorSplitRateAndTagAsync(entry, origin, current));
 
     private void OpenCurrentInspectorSplitGallery()
     {
@@ -736,7 +762,7 @@ public partial class MainWindow
                 e.Handled = true;
                 break;
             case Key.Tab:
-                e.Handled = InspectorSplitMedia.UsesHorizontalContentLayout && InspectorSplitMedia.FavoriteButton.Focus(NavigationMethod.Tab)
+                e.Handled = _inspectorSplitRateAndTag.IsEffectivelyVisible && _inspectorSplitRateAndTag.Focus(NavigationMethod.Tab)
                     || InspectorSplitMedia.InfoToggle.IsEffectivelyVisible && InspectorSplitMedia.InfoToggle.Focus(NavigationMethod.Tab)
                     || InspectorSplitVideo.IsOffered && InspectorSplitVideo.Activator.Focus(NavigationMethod.Tab)
                     || InspectorSplitMedia.StripVisible && InspectorSplitMedia.Strip.Focus(NavigationMethod.Tab)
@@ -744,5 +770,15 @@ public partial class MainWindow
                     || FocusInspectorPreviewTabs();
                 break;
         }
+    }
+
+    private void OnInspectorSplitDecisionKey(object? sender, KeyEventArgs e)
+    {
+        if (!InspectorRecentList.SplitMode || e.Source is not Control source
+            || !(InspectorSplitPane.IsVisualAncestorOf(source) || source == InspectorRecentList || InspectorRecentList.IsVisualAncestorOf(source))
+            || InspectorSplitCurrent is not { } entry || !InspectorSplitIsCurrent(entry)) return;
+        bool Current() => InspectorSplitIsCurrent(entry);
+        TryRouteInspectorMediaCommand(e, entry, source, Current,
+            rateAndTag: focus => OpenInspectorSplitRateAndTagAsync(entry, InspectorSplitMedia.FrameArea, Current, focus));
     }
 }

@@ -27,7 +27,8 @@ internal sealed partial class ReaderMediaSidebar
 {
     private readonly StackPanel _metadataBody = new();
     private readonly StackPanel _bottomDetails = new() { Name = "ReaderMediaSidebarBottomDetails", Spacing = WorkspaceMetrics.Space12 };
-    private readonly WrapPanel _bottomDecisions = new() { ItemSpacing = WorkspaceMetrics.Space4 };
+    private readonly StackPanel _bottomDecisions = new();
+    private readonly WrapPanel _bottomRating = new() { ItemSpacing = WorkspaceMetrics.Space4 };
     private readonly BottomMediaColumns _bottomColumns = new();
     private readonly ContentControl _bottomTagSlot = new();
     private readonly ActionToolBar _bottomActions = new() { Name = "ReaderMediaSidebarBottomActions", Padding = default, BorderThickness = default };
@@ -76,6 +77,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         _bottomColumns.Configure(_card, _details, BottomPictureAspect, () => _videoRow.DesiredSize.Height + _stripRow.DesiredSize.Height);
         _bottomDetails.Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space8, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+        _bottomDecisions.Children.Add(_bottomRating);
         _bottomDetails.Children.AddRange([_bottomDecisions, _bottomTagSlot, _bottomActions]);
         _bottomTagSlot.IsVisible = false;
         Grid.SetRow(_bottomColumns, 1);

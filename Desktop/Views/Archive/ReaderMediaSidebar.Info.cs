@@ -377,6 +377,7 @@ internal sealed partial class ReaderMediaSidebar
         };
         _dockedExpansion.Child = _expandedRows;
         _metadataBody.Children.AddRange([_dockedExpansion, _infoBar, _tagsReadNotice, _factArea, _decisionError]);
+        if (_rateAndTag != null) _infoBar.IsVisible = false;
         _metadataSlot.Content = _metadataBody;
         _details.Child = BarScope(_metadataSlot);
         _hoverPopup.PlacementTarget = _details;
@@ -590,12 +591,12 @@ internal sealed partial class ReaderMediaSidebar
     private bool UseOverlayBars => (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
-    private bool DockFoot => _isBottomDock || !UseOverlayBars || Pinned && !FitDockFrame;
+    private bool DockFoot => (_isBottomDock && _rateAndTag == null) || !UseOverlayBars || Pinned && !FitDockFrame;
 
     private void ApplyContentColumns()
     {
         bool horizontal = false;
-        if (_isBottomDock && (!_frameOnly || _bottomDetailsOnly) && !_postWithoutMedia && _fileName.Length > 0)
+        if (_rateAndTag == null && _isBottomDock && (!_frameOnly || _bottomDetailsOnly) && !_postWithoutMedia && _fileName.Length > 0)
         {
             // The host allocates this width before the panel is arranged.
             double width = _bottomDockWidth;
@@ -633,8 +634,8 @@ internal sealed partial class ReaderMediaSidebar
             _headerFavorite.Padding = default;
             _headerFavorite.Classes.Add(WorkspaceIcons.SquareClass);
             _headerFavorite.Focusable = _headerFavorite.IsTabStop = true;
-            _bottomDecisions.Children.Add(_headerFavorite);
-            _infoBar.MoveDecisionsTo(_bottomDecisions);
+            _bottomRating.Children.Add(_headerFavorite);
+            _infoBar.MoveDecisionsTo(_bottomRating, _bottomDecisions);
             PopulateExpandedTags();
             RefreshAdditionalFacts();
         }
@@ -650,7 +651,7 @@ internal sealed partial class ReaderMediaSidebar
             expansion.Children.AddRange([_allTags, _extraFacts]);
             _metadataBody.Children.Insert(2, _tagsReadNotice);
             _metadataBody.Children.Add(_decisionError);
-            _bottomDecisions.Children.Remove(_headerFavorite);
+            _bottomRating.Children.Remove(_headerFavorite);
             _header.RestoreDecisionActions(_headerFavorite, InfoToggle, _frameOnly ? null : Open);
             _infoBar.RestoreDecisions();
         }
@@ -809,7 +810,8 @@ internal sealed partial class ReaderMediaSidebar
         ApplyContentColumns();
         _headBar.IsVisible = !_frameOnly && !_overlayHidden;
         _closeFace.IsVisible = !_frameOnly;
-        _details.IsVisible = (!_frameOnly || _horizontalContentApplied) && (DockFoot || !_overlayHidden) && _fileName.Length > 0;
+        _details.IsVisible = (!_frameOnly || _horizontalContentApplied) && (DockFoot || !_overlayHidden) && _fileName.Length > 0
+            && (_rateAndTag == null || FactsVisible);
         bool showCompactFacts = !_horizontalContentApplied && FactsVisible;
         bool factsChanged = _factArea.IsVisible != showCompactFacts;
         _factArea.IsVisible = showCompactFacts;

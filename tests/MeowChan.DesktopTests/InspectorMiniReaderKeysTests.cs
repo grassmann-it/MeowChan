@@ -2495,6 +2495,71 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Fact]
+    public Task SplitRatingAndTagsUseTheFlyoutAndReturnFocusToThePost() => RunAsync(async (window, downloads, recent) =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        window.PlatformImpl!.Resize(new Size(900, 920), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the bottom Posts split");
+        Assert.True(recent.TryRevealPost("105"));
+        ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
+        ReaderInlineVideoSlot video = window.InspectorSplitVideo;
+        await UntilAsync(downloads, () => video.IsOffered, "the split video");
+        await video.PlayAsync();
+        await UntilAsync(downloads, () => video.Player is { IsPlaybackRequested: true, CanSeekNow: true }, "the playing video");
+        GalleryVideoPlayer player = video.Player!;
+        Assert.False(sidebar.UsesHorizontalContentLayout);
+        Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Control>(), control =>
+            control.IsEffectivelyVisible && (control is QuickTagSurface or MediaColorLabelEditor or GalleryDecisionRow));
+
+        ListBoxItem post = Row(recent, "105");
+        Assert.True(post.Focus());
+        GalleryEntryKey selected = window.InspectorSplitCurrent!.EntryKey;
+        Button action = Assert.Single(sidebar.HeaderRow.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "InspectorSplitRateAndTag");
+        Press(window, Key.F);
+        Press(window, Key.D3);
+        await UntilAsync(downloads, () => AutomationProperties.GetName(action) is { } name
+            && name.Contains(Texts.T("gallery.decision.favorite"), StringComparison.Ordinal)
+            && name.Contains(Texts.T("media.rating.value", 3), StringComparison.Ordinal), "the favorite and rating in the toolbar action");
+        Assert.True(post.Focus());
+        RateAndTagWindowFixture.PressR(window);
+        await UntilAsync(downloads, () => QuickTagPopover.Current is { IsOpen: true } current && current.Frame.IsAttachedToVisualTree(),
+            "the rating and tag flyout");
+        QuickTagPopover popover = QuickTagPopover.Current!;
+        Assert.Same(post, popover.Origin);
+        Assert.True(player.IsPlaybackRequested);
+        MediaColorLabelEditor label = Assert.Single(popover.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>());
+        if (popover.Surface is { } surface)
+            Assert.InRange(Math.Abs(surface.Input.Bounds.Width - label.Bounds.Width), 0, 1);
+
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null && post.IsFocused, "focus back on the post");
+        Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
+        Assert.True(sidebar.IsEffectivelyVisible);
+
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        await UntilAsync(downloads, () => Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")) == 0 && recent.SplitMode,
+            "the same split in the right dock");
+        Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
+        Assert.True(post.IsFocused);
+        Assert.False(sidebar.UsesHorizontalContentLayout);
+        Assert.Same(player, video.Player);
+        Assert.True(player.IsPlaybackRequested);
+        Press(window, Key.T, OperatingSystem.IsMacOS() ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Control | KeyModifiers.Shift);
+        await UntilAsync(downloads, () => QuickTagPopover.Current is { IsOpen: true }, "the tag shortcut in the right dock");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null && post.IsFocused, "focus back in the right dock");
+        cycles.AssertNoCycles("Downloads Posts rating flyout");
+    }, videoOnNewestPost: true, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+        config.DownloadsInspectorDockWidth = 880;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.InspectorSplitMode = InspectorSplitMode.On;
+    });
+
+    [Fact]
     public Task BottomSplitFillsTheAvailableFrameAndReleasesItOnCollapse() => RunAsync(async (window, downloads, recent) =>
     {
         window.PlatformImpl!.Resize(new Size(1000, 730), WindowResizeReason.User);

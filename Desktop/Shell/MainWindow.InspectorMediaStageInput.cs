@@ -48,7 +48,8 @@ public partial class MainWindow
     private bool TryRouteInspectorStageMediaCommand(KeyEventArgs e, GalleryEntry entry, Control stage) =>
         TryRouteInspectorMediaCommand(e, entry, stage, () => InspectorStageIsCurrent(entry), fromStage: true);
 
-    private bool TryRouteInspectorMediaCommand(KeyEventArgs e, GalleryEntry entry, Control origin, Func<bool> current, bool fromStage = false)
+    private bool TryRouteInspectorMediaCommand(KeyEventArgs e, GalleryEntry entry, Control origin, Func<bool> current,
+        bool fromStage = false, Func<QuickTagInitialFocus, Task>? rateAndTag = null)
     {
         if (ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
         using var context = EffectiveShortcutBindings.EnterKeyContext("media");
@@ -57,12 +58,16 @@ public partial class MainWindow
             return Run(() => WriteInspectorMediaFavoriteAsync(entry, favorite, current), "inspector.media-favorite", once: true);
         if (CommandBindings.Matches(e, "media.rating.edit"))
         {
+            if (rateAndTag != null)
+                return Run(() => rateAndTag(QuickTagInitialFocus.TagInput), "media.rating.edit");
             if (origin is ReaderMediaSidebar { UsesHorizontalContentLayout: true } sidebar)
                 return Run(sidebar.EditTagsFromShortcutAsync, "media.rating.edit");
             return Run(() => OpenArchiveMediaTagPopoverAsync(entry, origin,
                 QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null), current,
                 new RateAndTagRequest(QuickTagInitialFocus.Rating)), "media.rating.edit");
         }
+        if (rateAndTag != null && CommandBindings.Matches(e, "media.tags.edit"))
+            return Run(() => rateAndTag(QuickTagInitialFocus.TagInput), "media.tags.edit");
         if (CommandBindings.Matches(e, "media.rating.clear"))
             return Run(() => RateMediaPageEntryAsync(entry, null), "media.rating.clear");
         for (int stars = 1; stars <= 5; stars++)
@@ -72,6 +77,7 @@ public partial class MainWindow
             int value = stars;
             return Run(() => RateMediaPageEntryAsync(entry, value), id);
         }
+        if (rateAndTag != null) return false;
         if (fromStage && CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash))
             return Run(() => TrashInspectorStageMediaAsync(entry), CommandCatalog.MoveMediaToTrash, once: true);
         if (CommandBindings.Matches(e, "media.show-in-folder"))
