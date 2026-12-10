@@ -63,7 +63,7 @@ internal sealed record FolderSourceRoot(Guid Id, string Path, string Name, DateT
 internal sealed record FolderSourceItem(Guid Id, Guid RootId, string RelativePath, long Length, long ModifiedTicks,
     string? Sha256, SavedMediaKind Kind, FolderSourceItemState State, DateTimeOffset FirstSeenUtc)
 {
-    internal string Name => RelativePath.Contains('/') ? RelativePath[(RelativePath.LastIndexOf('/') + 1)..] : RelativePath;
+    internal string Name => RelativePath.LastIndexOf('/') is int slash && slash >= 0 ? RelativePath[(slash + 1)..] : RelativePath;
     internal string AssetId => FolderSourceIdentity.AssetId(Id);
     internal string MediaIdentifier => FolderSourceIdentity.MediaIdentifier(Id);
     internal string RequestedFileName => FolderSourceIdentity.RequestedFileName(Id, RelativePath);
@@ -374,10 +374,12 @@ internal sealed class FolderSourceCatalog
         List<FolderSourceRoot> roots = ReadRoots(connection, transaction);
         List<FolderSourceItem> items = new();
         Interlocked.Increment(ref _fullReads);
+        string? lastRootText = null;
+        Guid lastRootId = Guid.Empty;
         using (SqliteCommand command = Command(connection, transaction,
             "SELECT id,root_id,rel_path,length,mtime_ticks,sha256,kind,state,first_seen_utc FROM items ORDER BY root_id, rel_path, first_seen_utc"))
         using (SqliteDataReader reader = command.ExecuteReader())
-            while (reader.Read()) items.Add(ItemOf(reader));
+            while (reader.Read()) items.Add(ItemOf(reader, ref lastRootText, ref lastRootId));
         transaction.Commit();
         FolderSourceCatalogSnapshot read = new(revision, _virtualRoot, roots, items);
         // No write can run meanwhile (both hold _io), so this view is the current one.
@@ -477,7 +479,9 @@ internal sealed class FolderSourceCatalog
             command.Parameters.AddWithValue("$max", maximumLength);
             command.Parameters.AddWithValue("$count", Math.Max(1, count));
             using SqliteDataReader reader = command.ExecuteReader();
-            while (reader.Read()) { items.Add(ItemOf(reader)); next = reader.GetInt64(9); }
+            string? lastRootText = null;
+            Guid lastRootId = Guid.Empty;
+            while (reader.Read()) { items.Add(ItemOf(reader, ref lastRootText, ref lastRootId)); next = reader.GetInt64(9); }
         }
         transaction.Commit();
         return ((IReadOnlyList<FolderSourceItem>)items.AsReadOnly(), next);
@@ -577,7 +581,37 @@ internal sealed class FolderSourceCatalog
             using SqliteConnection connection = Open(SqliteOpenMode.ReadOnly);
             using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
             Validate(connection, transaction);
+            long revision = Revision(connection, transaction);
+            FolderSourceCatalogSnapshot? cached;
+            lock (_sync) cached = _cached is { } keptSnapshot && keptSnapshot.Revision == revision && revision > 0 ? keptSnapshot : null;
+            if (cached != null)
+            {
+                if (cached.Root(rootId) == null) throw new FolderSourceException(FolderSourceError.UnknownRoot);
+                int cachedElsewhere = 0;
+                FolderSourceItemList cachedItems = cached.ItemList;
+                if (cachedItems.Count > 0) active.EnsureCapacity(Math.Min(scan.Files.Count, cachedItems.Count));
+                for (int index = 0; index < cachedItems.Count; index++)
+                {
+                    FolderSourceItem item = cachedItems[index];
+                    if (item.RootId != rootId)
+                    {
+                        if (item.State != FolderSourceItemState.Missing) cachedElsewhere++;
+                        continue;
+                    }
+                    if (item.State == FolderSourceItemState.Missing)
+                    {
+                        (string RelativePath, long Length, long ModifiedTicks) key = (item.RelativePath, item.Length, item.ModifiedTicks);
+                        if (!missing.TryGetValue(key, out FolderSourceItem? existing) || item.FirstSeenUtc >= existing.FirstSeenUtc)
+                            missing[key] = item;
+                    }
+                    else active[item.RelativePath] = item;
+                }
+                transaction.Commit();
+                return (cachedElsewhere, cachedItems.Count);
+            }
             if (!ReadRoots(connection, transaction).Any(candidate => candidate.Id == rootId)) throw new FolderSourceException(FolderSourceError.UnknownRoot);
+            string? lastRootText = null;
+            Guid lastRootId = Guid.Empty;
             using (SqliteCommand command = Command(connection, transaction,
                 "SELECT id,root_id,rel_path,length,mtime_ticks,sha256,kind,state,first_seen_utc FROM items WHERE root_id = $root ORDER BY first_seen_utc"))
             {
@@ -585,7 +619,7 @@ internal sealed class FolderSourceCatalog
                 using SqliteDataReader reader = command.ExecuteReader();
                 while (reader.Read())
                 {
-                    FolderSourceItem item = ItemOf(reader);
+                    FolderSourceItem item = ItemOf(reader, ref lastRootText, ref lastRootId);
                     if (item.State == FolderSourceItemState.Missing) missing[(item.RelativePath, item.Length, item.ModifiedTicks)] = item;
                     else active[item.RelativePath] = item;
                 }
@@ -602,7 +636,7 @@ internal sealed class FolderSourceCatalog
         bool limitReached = scan.LimitReached;
         int budget = Math.Max(0, MaxFiles - activeElsewhere);
         int kept = 0;
-        HashSet<string> seen = new(StringComparer.Ordinal);
+        HashSet<string> seen = new(scan.Files.Count, StringComparer.Ordinal);
         long now = nowUtc.UtcTicks;
         foreach (FolderSourceScannedFile file in scan.Files)
         {
@@ -722,43 +756,74 @@ internal sealed class FolderSourceCatalog
     private sealed class ItemWriter(SqliteConnection connection, SqliteTransaction transaction, string root, long now) : IDisposable
     {
         private SqliteCommand? _insert, _metadata, _state;
+        private SqliteParameter? _insertId, _insertPath, _insertLength, _insertModified, _insertKind;
+        private SqliteParameter? _metadataLength, _metadataModified, _metadataKind, _metadataId;
+        private SqliteParameter? _stateValue, _stateId;
 
         internal void Execute(ItemWrite write)
         {
             switch (write.Kind)
             {
                 case ItemWriteKind.Insert:
-                    SqliteCommand insert = _insert ??= Prepare(
-                        "INSERT INTO items(id,root_id,rel_path,length,mtime_ticks,kind,state,first_seen_utc) VALUES($id,$root,$path,$len,$mtime,$kind,0,$now)",
-                        "$id", "$root", "$path", "$len", "$mtime", "$kind", "$now");
-                    Bind(insert, FolderSourceIdentity.Format(write.Id), root, write.File!.RelativePath, write.File.Length, write.File.ModifiedTicks,
-                        (int)write.File.Kind, now);
+                    if (_insert == null) PrepareInsert();
+                    _insertId!.Value = FolderSourceIdentity.Format(write.Id);
+                    _insertPath!.Value = write.File!.RelativePath;
+                    _insertLength!.Value = write.File.Length;
+                    _insertModified!.Value = write.File.ModifiedTicks;
+                    _insertKind!.Value = (int)write.File.Kind;
+                    _insert!.ExecuteNonQuery();
                     break;
                 case ItemWriteKind.UpdateMetadata:
-                    SqliteCommand metadata = _metadata ??= Prepare(
-                        "UPDATE items SET length = $len, mtime_ticks = $mtime, kind = $kind WHERE id = $id AND state = 0",
-                        "$len", "$mtime", "$kind", "$id");
-                    Bind(metadata, write.File!.Length, write.File.ModifiedTicks, (int)write.File.Kind, FolderSourceIdentity.Format(write.Id));
+                    if (_metadata == null) PrepareMetadata();
+                    _metadataLength!.Value = write.File!.Length;
+                    _metadataModified!.Value = write.File.ModifiedTicks;
+                    _metadataKind!.Value = (int)write.File.Kind;
+                    _metadataId!.Value = FolderSourceIdentity.Format(write.Id);
+                    _metadata!.ExecuteNonQuery();
                     break;
                 default:
-                    SqliteCommand state = _state ??= Prepare("UPDATE items SET state = $state WHERE id = $id", "$state", "$id");
-                    Bind(state, (int)write.State, FolderSourceIdentity.Format(write.Id));
+                    if (_state == null) PrepareState();
+                    _stateValue!.Value = (int)write.State;
+                    _stateId!.Value = FolderSourceIdentity.Format(write.Id);
+                    _state!.ExecuteNonQuery();
                     break;
             }
         }
 
-        private SqliteCommand Prepare(string sql, params string[] names)
+        private void PrepareInsert()
         {
-            SqliteCommand command = Command(connection, transaction, sql);
-            foreach (string name in names) command.Parameters.Add(new SqliteParameter { ParameterName = name });
+            SqliteCommand command = Command(connection, transaction,
+                "INSERT INTO items(id,root_id,rel_path,length,mtime_ticks,kind,state,first_seen_utc) VALUES($id,$root,$path,$len,$mtime,$kind,0,$now)");
+            _insert = command;
+            _insertId = command.Parameters.Add("$id", SqliteType.Text);
+            command.Parameters.AddWithValue("$root", root);
+            _insertPath = command.Parameters.Add("$path", SqliteType.Text);
+            _insertLength = command.Parameters.Add("$len", SqliteType.Integer);
+            _insertModified = command.Parameters.Add("$mtime", SqliteType.Integer);
+            _insertKind = command.Parameters.Add("$kind", SqliteType.Integer);
+            command.Parameters.AddWithValue("$now", now);
             command.Prepare();
-            return command;
         }
 
-        private static void Bind(SqliteCommand command, params object[] values)
+        private void PrepareMetadata()
         {
-            for (int index = 0; index < values.Length; index++) command.Parameters[index].Value = values[index];
-            command.ExecuteNonQuery();
+            SqliteCommand command = Command(connection, transaction,
+                "UPDATE items SET length = $len, mtime_ticks = $mtime, kind = $kind WHERE id = $id AND state = 0");
+            _metadata = command;
+            _metadataLength = command.Parameters.Add("$len", SqliteType.Integer);
+            _metadataModified = command.Parameters.Add("$mtime", SqliteType.Integer);
+            _metadataKind = command.Parameters.Add("$kind", SqliteType.Integer);
+            _metadataId = command.Parameters.Add("$id", SqliteType.Text);
+            command.Prepare();
+        }
+
+        private void PrepareState()
+        {
+            SqliteCommand command = Command(connection, transaction, "UPDATE items SET state = $state WHERE id = $id");
+            _state = command;
+            _stateValue = command.Parameters.Add("$state", SqliteType.Integer);
+            _stateId = command.Parameters.Add("$id", SqliteType.Text);
+            command.Prepare();
         }
 
         public void Dispose()
@@ -959,6 +1024,13 @@ internal sealed class FolderSourceCatalog
 
     private static FolderSourceItem ItemOf(SqliteDataReader reader)
     {
+        string? lastRootText = null;
+        Guid lastRootId = Guid.Empty;
+        return ItemOf(reader, ref lastRootText, ref lastRootId);
+    }
+
+    private static FolderSourceItem ItemOf(SqliteDataReader reader, ref string? lastRootText, ref Guid lastRootId)
+    {
         string relative = reader.GetString(2);
         string? sha = reader.IsDBNull(5) ? null : reader.GetString(5);
         SavedMediaKind kind = (SavedMediaKind)reader.GetInt32(6);
@@ -966,10 +1038,23 @@ internal sealed class FolderSourceCatalog
         long length = reader.GetInt64(3);
         if (!FolderSourceIdentity.TryNormalizeRelative(relative, out string normalized) || normalized != relative || length < 0
             || !Enum.IsDefined(kind) || !Enum.IsDefined(state)
-            || sha != null && (sha.Length != 64 || !sha.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            || sha != null && (sha.Length != 64 || !FolderSourceIdentity.IsLowerHex(sha))
             || state == FolderSourceItemState.Hashed && sha == null || state == FolderSourceItemState.Seen && sha != null)
             throw new FolderSourceException(FolderSourceError.CatalogDamaged);
-        return new FolderSourceItem(ParseId(reader.GetString(0)), ParseId(reader.GetString(1)), relative, length, reader.GetInt64(4),
+        Guid itemId = ParseId(reader.GetString(0));
+        string rootText = reader.GetString(1);
+        Guid rootId;
+        if (lastRootText != null && string.Equals(rootText, lastRootText, StringComparison.Ordinal))
+        {
+            rootId = lastRootId;
+        }
+        else
+        {
+            rootId = ParseId(rootText);
+            lastRootText = rootText;
+            lastRootId = rootId;
+        }
+        return new FolderSourceItem(itemId, rootId, relative, length, reader.GetInt64(4),
             sha, kind, state, Utc(reader.GetInt64(8)));
     }
 
