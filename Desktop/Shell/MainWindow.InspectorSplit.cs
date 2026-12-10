@@ -178,6 +178,7 @@ public partial class MainWindow
     private void QueueInspectorContentLayout() => (_inspectorContentLayoutUpdate ??= new(() =>
     {
         if (_isClosing) return;
+        _inspectorMediaDockPlacementPending = false;
         ApplyInspectorContentDensity();
         ApplyInspectorSplit();
     })).Request();

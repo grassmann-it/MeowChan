@@ -46,6 +46,7 @@ public partial class MainWindow
     private int _inspectorStageDragPercent;
     private bool _inspectorStageDragBottom;
     private bool _inspectorStageDragging;
+    private bool _inspectorMediaDockPlacementPending;
     private bool _inspectorStageTransitionQueued;
     private int _inspectorStagePendingVisit;
     private (int Index, double Offset)? _inspectorStagePendingAnchor;
@@ -137,6 +138,9 @@ public partial class MainWindow
         bool wasShowing = InspectorMediaStageHost.IsVisible || InspectorMediaStageGrip.IsVisible;
         bool gridInSplitSlot = Grid.GetRow(InspectorMediaGrid) != 0 || Grid.GetColumn(InspectorMediaGrid) != 0;
         if (!tabVisible && !wasShowing && !gridInSplitSlot) return;
+        // The current slot still has the size of the old dock until the new placement is arranged.
+        if (_inspectorMediaDockPlacementPending && tabVisible && wasShowing && _inspectorStagedEntry is { } current
+            && ReferenceEquals(InspectorMediaGrid.PreviewSelection, current) && CanPresentInspectorStage(current)) return;
 
         bool bottom = _downloadsDetailsAtBottom;
         Size slotSize = InspectorPreviewSlot.Bounds.Size;

@@ -57,6 +57,7 @@ public partial class MainWindow
     {
         if (bottom != _downloadsDetailsAtBottom)
         {
+            _inspectorMediaDockPlacementPending = true;
             _downloadsDetailsAtBottom = bottom;
             _inspectorStageDragging = false;
             InspectorMediaSettings.Flyout?.Hide();
