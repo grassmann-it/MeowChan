@@ -52,6 +52,11 @@ internal static class ReaderWorkViewChecks
             var widths = toolbar.GetActionWidths(TopLevel.GetTopLevel(toolbar)!.RenderScaling);
             foreach (Control candidate in racing.Where(overflowed.Contains))
             {
+                int candidateIndex = Array.IndexOf(toolbar.GeneratedItems, candidate);
+                int showStep = toolbar.Steps.ToList().FindIndex(step => step.Item == candidateIndex
+                    && step.Operation != ToolbarSpaceOperation.Label);
+                if (showStep < 0 || !toolbar.CanBackfillStep(showStep)) continue;
+
                 string candidateId = Id(candidate);
                 string? prerequisite = WorkViewPolicy.ReaderToolbarLabels.ShowAfterLabel
                     ?.FirstOrDefault(rule => rule.Show == candidateId).Label;
@@ -59,17 +64,20 @@ internal static class ReaderWorkViewChecks
                     && item.GetVisualDescendants().OfType<IconLabel>().Any(face => face.Label.IsEffectivelyVisible)))
                     continue;
 
+                bool needsLabel = toolbar.Steps[showStep].Operation == ToolbarSpaceOperation.ShowAndLabel;
+                double candidateWidth = needsLabel ? widths[candidateIndex].Text : widths[candidateIndex].Icon;
                 double width = 0;
                 Control? previous = null;
-                foreach ((Control item, int index) in toolbar.GeneratedItems.Select((item, index) => (item, index)))
+                foreach (Control item in toolbar.GeneratedItems)
                 {
                     if (item != candidate && (!item.IsVisible || !inline.Children.Contains(item))) continue;
                     width += ActionToolBarPanel.LeadingGap(previous, item)
-                        + (item == candidate ? widths[index].Icon : item.DesiredSize.Width);
+                        + (item == candidate ? candidateWidth : item.DesiredSize.Width);
                     previous = item;
                 }
                 width += ActionOverflowLayout.MenuSlot(overflowed.Length > 1, width, toolbar.MoreWidth());
-                double returnRoom = Math.Max(toolbar.OverflowHysteresis, ToolbarLabelTiers.OverflowReturnRoom);
+                double returnRoom = Math.Max(toolbar.OverflowHysteresis,
+                    needsLabel ? ToolbarLabelTiers.LabelReturnRoom : ToolbarLabelTiers.OverflowReturnRoom);
                 if (width + returnRoom <= inline.Bounds.Width - 0.5)
                     throw new InvalidOperationException($"{view}: {candidate.Name} fits in the toolbar at {width} DIP: " + describe());
             }
