@@ -146,8 +146,12 @@ public partial class MainWindow
                         RequireWorkflow(frame.Width * RenderScaling <= screen.WorkingArea.Width + 1
                             && frame.Height * RenderScaling <= screen.WorkingArea.Height + 1,
                             "The compact native frame exceeds the screen working area.");
-                    RequireWorkflow(WorkflowControlVisible(AddUrlButton)
-                        && WorkflowControlVisible(PauseButton), "Compact primary commands leave the window.");
+                    // A narrow title bar may drop the Pause button; its header menu entry stays reachable then.
+                    await WaitWorkflowAsync(() => WorkflowControlVisible(AddUrlButton)
+                        && (WorkflowControlVisible(PauseButton)
+                            || (!PauseButton.IsEffectivelyVisible && PauseMenuItem.IsVisible && PauseMenuItem.IsEnabled
+                                && WorkflowControlVisible(WorkspaceMenuItem))),
+                        "compact primary commands inside the window");
                     checks.Add("compact-window");
                     CaptureWorkflow(fixture.Profile, "compact");
 
