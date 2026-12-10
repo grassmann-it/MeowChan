@@ -33,7 +33,7 @@ public sealed class MediaPageSelectionLayoutTests
         page.ResolveComparisonAsync = (_, _) => throw new InvalidOperationException("No comparison is invoked.");
         page.ExportOriginals = (_, _, _) => throw new InvalidOperationException("No export is invoked.");
         page.AttachMediaTrash(() => Task.CompletedTask,
-            (_, _, _) => throw new InvalidOperationException("Layout must not move any files."));
+            (_, _, _) => throw new InvalidOperationException("Layout must not move any files."), delete: null);
         page.IsAvailable = true;
         page.ApplyLayout(page.PageLayout with { Panel = false, TagList = false }, save: false);
         page.ApplyWorkView(WorkView.Advanced, viewChanged: true);

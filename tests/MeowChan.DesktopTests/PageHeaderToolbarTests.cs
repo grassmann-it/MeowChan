@@ -419,7 +419,7 @@ public sealed class PageHeaderToolbarTests
         {
             page.AttachManagedImages(() => Task.CompletedTask,
                 (_, _, _) => throw new InvalidOperationException("This test only inspects the header."));
-            page.AttachMediaTrash(() => Task.CompletedTask, (_, _, _) => Task.CompletedTask);
+            page.AttachMediaTrash(() => Task.CompletedTask, (_, _, _) => Task.CompletedTask, delete: null);
             page.IsAvailable = true;
             window.Show();
             window.UpdateLayout();
