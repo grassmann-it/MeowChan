@@ -23,7 +23,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("Border.workspace-card.workspace-card-active", "Background"));
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.workspace-card.workspace-card-active", "BorderBrush"));
-        Assert.Equal("3,1,1,1", Setting("Border.workspace-card.workspace-card-active", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.CardThickness}", Setting("Border.workspace-card.workspace-card-active", "BorderThickness"));
     }
 
     [Fact]
@@ -112,13 +112,14 @@ public sealed class SurfaceStyleTests
         Assert.Null(Style("Border.workspace-overlay").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
     }
 
-    // MR-07: the details rows are flat; the selection is a tinted surface with a 2-px leading bar, and the nested post is an elevated card.
+    // MR-07 / P5: the details rows are flat; the 3-px leading selection bar is reserved transparently at rest so selecting never shifts text.
     [Fact]
     public void DetailsRowsAreFlatAndSelectedRowsAreTintedNotOutlined()
     {
-        Assert.Equal("0", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
+        Assert.Equal("Transparent", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
         Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
-        Assert.Equal("2,0,0,0", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderThickness"));
         Assert.Equal("NoWrap", Setting("ListBox.inspector-recent-posts TextBlock.inspector-recent-meta", "TextWrapping"));
         Assert.Contains("):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected", File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml")));
     }

@@ -950,7 +950,7 @@
                     <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="TextBlockDisabledForeground">#5C5A55</SolidColorBrush>
-                    <!-- Line tabs (Threads/Boards): resting label Muted, hover/selected label Text; the 2-px pipe is ControlBorder on hover,
+                    <!-- Line tabs (Threads/Boards): resting label Muted, hover/selected label Text; the 3-px pipe is ControlBorder on hover,
                          the accent when pressed or selected (7.00:1 on Panel). -->
                     <SolidColorBrush x:Key="TabItemLineHeaderForeground">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLineHeaderPointeroverForeground">#1D1C1A</SolidColorBrush>
@@ -1339,7 +1339,8 @@
         <x:Double x:Key="Workspace.Size.TaggingRowPreview">56</x:Double>
         <x:Boolean x:Key="Workspace.Layout.IsCompact">False</x:Boolean>
         <x:Double x:Key="Workspace.Layout.ListRowHeightAdjustment">0</x:Double>
-        <Thickness x:Key="Workspace.Inset.ListItem">10,4,12,4</Thickness>
+        <!-- 12 - 3 = 9 DIP left inset compensates the reserved 3 DIP selection bar (Workspace.Accent.SelectionBar.LeftThickness). -->
+        <Thickness x:Key="Workspace.Inset.ListItem">9,4,12,4</Thickness>
         <x:Double x:Key="Workspace.Size.Nav">36</x:Double>
         <!-- The one prominent entry row of the app (Downloads URL box and its Add button): 36 instead of Input 32, by design. -->
         <x:Double x:Key="Workspace.Size.InputProminent">36</x:Double>
@@ -1418,9 +1419,8 @@
         <Thickness x:Key="Workspace.Inset.PageHeading">12,12,12,8</Thickness>
         <Thickness x:Key="Workspace.Inset.SettingsHeading">16,12,16,12</Thickness>
         <Thickness x:Key="Workspace.Inset.SettingsRow">0,8</Thickness>
-        <!-- List cards (Sources list, Plugins list): inner spacing (on the 12 dip grid, one value for both lists) and the start-edge selection bar (LW-06). -->
+        <!-- List cards (Sources list, Plugins list): inner spacing (on the 12 dip grid, one value for both lists); the start-edge selection bar comes from Workspace.Accent.SelectionBar.LeftThickness. -->
         <Thickness x:Key="Workspace.Inset.ListCard">12</Thickness>
-        <Thickness x:Key="Workspace.ListCard.SelectionBar">3,0,0,0</Thickness>
         <!-- Avalonia installs the focus adorner for :focus-visible (Tab or directional navigation). -->
         <Template x:Key="Workspace.FocusAdorner">
             <controls:WorkspaceFocusRing Classes="workspace-focus-ring" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}"
@@ -1638,7 +1638,7 @@
     </Style>
     <Style Selector="Button.nav.selected">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="0,0,0,3" /><Setter Property="Padding" Value="12,8,12,5" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.BottomThickness}" /><Setter Property="Padding" Value="12,8,12,5" />
     </Style>
     <Style Selector="Button.nav.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.nav.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
@@ -1741,7 +1741,7 @@
     <!-- LW-06 R1/N4a: selection is never the tint alone. A 3-px accent bar like the active reader post;
          on rows it is drawn on the background layer behind the cells, so cells do not move. -->
     <Style Selector="DataGridRow:selected /template/ Border#BackgroundBorder">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
     </Style>
     <!-- Semi draws separate outlines for the current cell and for cell focus. Row tables use the row border. -->
     <Style Selector="DataGrid.row-focus DataGridCell /template/ Rectangle#CurrencyVisual,
@@ -1749,16 +1749,16 @@
         <Setter Property="Opacity" Value="0" />
     </Style>
     <Style Selector="DataGrid.row-focus.keyboard-row-focus:focus-within DataGridRow.current-cell-row /template/ Border#BackgroundBorder">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,1,1,1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
     </Style>
     <!-- Polish 05.12.: lists and tile grids with the selection bar reserve its 3-dip start edge at rest (transparent), so selecting a row or tile
          only changes the brush and its text no longer jumps 3 dip to the right (archive threads, media and tagging tiles). Before the selected
          style below, which wins. -->
     <Style Selector="ListBox.workspace-selection-bar > ListBoxItem /template/ ContentPresenter">
-        <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="3,0,0,0" />
+        <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
     </Style>
     <Style Selector="ListBox.workspace-selection-bar ListBoxItem:selected /template/ ContentPresenter">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
     </Style>
     <Style Selector="ContextMenu Separator, MenuFlyoutPresenter Separator, Menu MenuItem Separator">
         <Setter Property="Height" Value="1" />
@@ -1822,11 +1822,11 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
 
-    <!-- Tagging rows reserve room for their optional preview and grow if the text needs more space. -->
+    <!-- Tagging rows reserve room for their optional preview and grow if the text needs more space. Left padding 9 = 12 - 3 selection bar. -->
     <Style Selector="ListBox.tagging-table > ListBoxItem">
         <Setter Property="Height" Value="{DynamicResource Workspace.Size.TableRow}" />
         <Setter Property="MinHeight" Value="0" /><Setter Property="Margin" Value="0" />
-        <Setter Property="Padding" Value="9,0,12,0" /><Setter Property="BorderThickness" Value="3,0,0,0" />
+        <Setter Property="Padding" Value="9,0,12,0" /><Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -1983,7 +1983,7 @@
     <Style Selector="Border.tagging-selection">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="2,0,0,0" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Padding" Value="12,4" />
     </Style>
@@ -2095,17 +2095,18 @@
     <Style Selector="ListBox.inspector-recent-posts">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />
     </Style>
-    <!-- MR-07: rows carry no frame. The selection is a tinted surface with a 2-px bar on the leading edge, not a full accent outline. -->
+    <!-- MR-07 / P5: rows carry no frame. The 3-px leading selection bar is reserved transparently at rest so selecting does not shift text. -->
     <Style Selector="ListBox.inspector-recent-posts > ListBoxItem">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.ListItem}" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
-        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
     </Style>
     <Style Selector="ListBox.inspector-recent-posts > ListBoxItem:selected">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="2,0,0,0" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
     </Style>
     <Style Selector="ListBox.inspector-recent-posts TextBlock.inspector-recent-meta">
         <Setter Property="TextWrapping" Value="NoWrap" /><Setter Property="FontFeatures" Value="tnum" />
@@ -3025,7 +3026,7 @@
 
     <!-- Sources list: the selected card carries a bar at its start edge (as DataGrid and selection-bar lists do), not a text marker. -->
     <Style Selector="Button.source-card">
-        <Setter Property="BorderThickness" Value="{StaticResource Workspace.ListCard.SelectionBar}" /><Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Button.source-card.selected, Button.source-card.selected:pointerover">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
@@ -3048,7 +3049,7 @@
     <Style Selector="ursa|SelectionListItem.workspace-list-card /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="{StaticResource Workspace.ListCard.SelectionBar}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="ursa|SelectionListItem.workspace-list-card:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -4169,7 +4170,7 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Caption}" />
     </Style>
     <Style Selector="ListBox#Groups > ListBoxItem">
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="BorderThickness" Value="2,0,0,0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
     </Style>
     <Style Selector="ListBox#Groups > ListBoxItem:selected">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
@@ -4300,7 +4301,7 @@
     </Style>
     <Style Selector="Border.workspace-card.workspace-card-active">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="3,1,1,1" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
     </Style>
     <Style Selector="Border.workspace-overlay">
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />

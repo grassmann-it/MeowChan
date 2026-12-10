@@ -12,8 +12,8 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
             <Setter Property="BorderBrush" Value="Transparent" />
-            <!-- D4: the chosen category carries a 3-px accent bar besides the tint; the bar's width is always reserved. -->
-            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <!-- D4 / P5: the chosen category carries the shared 3-px accent bar besides the tint; the bar's width is always reserved. -->
+            <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
             <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
             <Setter Property="Padding" Value="12,8" />
         </Style>
@@ -36,7 +36,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
         </Style>
         <Style Selector=":is(TopLevel).high-contrast ToggleButton.settings-category:pointerover:not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="BorderThickness" Value="3,1,1,1" />
+            <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         </Style>
         <Style Selector=":is(TopLevel).high-contrast ToggleButton.settings-category:checked /template/ ContentPresenter#PART_ContentPresenter">

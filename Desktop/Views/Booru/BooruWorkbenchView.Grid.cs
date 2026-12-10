@@ -50,7 +50,7 @@ internal static class BooruTileMetrics
     /// <summary>The border of the card style on each side, in dip.</summary>
     internal const double Border = 1;
     /// <summary>The accent bar at the start edge of a selected tile, in dip (the media page's selection bar).</summary>
-    internal const double SelectionBar = 3;
+    internal const double SelectionBar = Theming.DesignTokenBounds.SelectionBarWidthDip;
     /// <summary>The space between tiles, in dip.</summary>
     internal const double Spacing = WorkspaceMetrics.Space8;
     /// <summary>A check mark (the corner mark "saved locally").</summary>

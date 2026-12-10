@@ -66,6 +66,19 @@ public sealed class DesignTokenContractTests
         Assert.Equal(8d, tokens.Motion.DockShiftDip);
         Assert.Equal((40d, 40d, 24d), (tokens.Layout.BandTitleBar, tokens.Layout.BandFooter, tokens.Layout.BandStatusBar));
         Assert.Equal((28d, 32d, 40d), (tokens.Layout.RowHeightCompact, tokens.Layout.RowHeightNormal, tokens.Layout.RowHeightComfortable));
+        Assert.Equal(3d, DesignTokenBounds.SelectionBarWidthDip);
+        Assert.Equal(3d, tokens.AccentRole.SelectionBarWidthDip);
+
+        var published = new ResourceDictionary();
+        DesignTokenRuntime.WriteResources(published, tokens);
+        Assert.Equal(3d, published[DesignTokenKeys.AccentSelectionBarWidth]);
+        Assert.Equal(new Avalonia.Thickness(3, 0, 0, 0), published[DesignTokenKeys.AccentSelectionBarLeft]);
+        Assert.Equal(new Avalonia.Thickness(0, 3, 0, 0), published[DesignTokenKeys.AccentSelectionBarTop]);
+        Assert.Equal(new Avalonia.Thickness(0, 0, 3, 0), published[DesignTokenKeys.AccentSelectionBarRight]);
+        Assert.Equal(new Avalonia.Thickness(0, 0, 0, 3), published[DesignTokenKeys.AccentSelectionBarBottom]);
+        Assert.Equal(new Avalonia.Thickness(1, 1, 1, 3), published[DesignTokenKeys.AccentSelectionBarSegment]);
+        Assert.Equal(new Avalonia.Thickness(3, 1, 1, 1), published[DesignTokenKeys.AccentSelectionBarCard]);
+        Assert.Equal(new Avalonia.Thickness(9, 4, 12, 4), published["Workspace.Inset.ListItem"]);
     }
 
     [Fact]

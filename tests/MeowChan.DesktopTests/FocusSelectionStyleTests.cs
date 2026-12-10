@@ -96,7 +96,7 @@ public sealed class FocusSelectionStyleTests
     {
         XElement[] styles = XDocument.Load(Root("Desktop/Views/Settings/SettingsEditor.axaml")).Descendants(A + "Style").ToArray();
         XElement idle = Assert.Single(styles.Where(style => (string?)style.Attribute("Selector") == "ToggleButton.settings-category"));
-        Assert.Equal("3,0,0,0", (string?)idle.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderThickness").Attribute("Value"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", (string?)idle.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderThickness").Attribute("Value"));
         Assert.Equal("Transparent", (string?)idle.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderBrush").Attribute("Value"));
         XElement chosen = Assert.Single(styles.Where(style => (string?)style.Attribute("Selector") == "ToggleButton.settings-category:checked /template/ ContentPresenter#PART_ContentPresenter"));
         Assert.Equal("{DynamicResource Workspace.Accent}", (string?)chosen.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "BorderBrush").Attribute("Value"));

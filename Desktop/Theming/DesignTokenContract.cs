@@ -158,7 +158,7 @@ internal static class DesignTokenBounds
     internal const double LineStrongOpacity = 0.14;
     internal const double ScrimOpacity = 0.45;
     internal const double SelectionTintOpacityDefault = 0.18, SelectionTintOpacityMin = 0.16, SelectionTintOpacityMax = 0.20;
-    internal const double SelectionBarWidthDip = 2;
+    internal const double SelectionBarWidthDip = 3;
     internal const double FocusRingWidthDip = 2;
 
     // Bounds available to callers of the v2 document reader.
@@ -302,6 +302,7 @@ internal static class DesignTokenKeys
     internal const string AccentSelectionBarRight = "Workspace.Accent.SelectionBar.RightThickness";
     internal const string AccentSelectionBarSegment = "Workspace.Accent.SelectionBar.SegmentThickness";
     internal const string AccentSelectionBarBottom = "Workspace.Accent.SelectionBar.BottomThickness";
+    internal const string AccentSelectionBarCard = "Workspace.Accent.SelectionBar.CardThickness";
     internal const string AccentFocusRingWidth = "Workspace.AccentRole.FocusRingWidth";
 
     internal static string ForElevation(ElevationLevel level) => level switch
@@ -357,7 +358,7 @@ internal static class DesignTokenKeys
         LayoutRowHeightCompact, LayoutRowHeightNormal, LayoutRowHeightComfortable,
         LayoutBandTitleBar, LayoutBandFooter, LayoutBandStatusBar, LayoutMediaGridGap,
         AccentSelectionTintOpacity, AccentSelectionBarWidth, AccentFocusRingWidth,
-        AccentSelectionBarLeft, AccentSelectionBarTop, AccentSelectionBarRight, AccentSelectionBarBottom, AccentSelectionBarSegment
+        AccentSelectionBarLeft, AccentSelectionBarTop, AccentSelectionBarRight, AccentSelectionBarBottom, AccentSelectionBarSegment, AccentSelectionBarCard
     }.ToFrozenSet(StringComparer.Ordinal);
 }
 
@@ -735,7 +736,7 @@ internal sealed record LayoutTokens(
         Math.Max(DesignTokenBounds.MinimumHitTargetDip, Math.Round(dip * scale, MidpointRounding.AwayFromZero));
 }
 
-/// <summary>Resolved accent-budget geometry metrics (selection tint opacity, 2-px indicator bar, 2-px focus ring).</summary>
+/// <summary>Resolved accent-budget geometry metrics (selection tint opacity, 3-px indicator bar, 2-px focus ring).</summary>
 internal sealed record AccentRoleTokens(
     double SelectionTintOpacity,
     double SelectionBarWidthDip,
@@ -845,6 +846,7 @@ internal sealed record ResolvedDesignTokens(
         target[DesignTokenKeys.AccentSelectionBarBottom] = new Thickness(0, 0, 0, bar);
         double edge = DesignTokenContract.HairlinePhysicalPixels;
         target[DesignTokenKeys.AccentSelectionBarSegment] = new Thickness(edge, edge, edge, bar);
+        target[DesignTokenKeys.AccentSelectionBarCard] = new Thickness(bar, edge, edge, edge);
     }
 
     private static void WriteTypeRole(ResourceDictionary target, TypographyRoleTokens role)

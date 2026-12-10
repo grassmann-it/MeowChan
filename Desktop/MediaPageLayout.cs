@@ -263,7 +263,7 @@ internal static class MediaTileMetrics
     internal const double BaseBelowPreview = 94 + MeowChan.Config.MediaTileGapDefault;
     /// <summary>Code mirror of the workspace-selection-bar's reserved 3 dip start edge (WorkspaceStyles.axaml). The tile's inset on the start side
     /// gives it back, so the tile content keeps the designed 8 dip on every side of the selection card.</summary>
-    internal const double SelectionBar = 3;
+    internal const double SelectionBar = DesignTokenBounds.SelectionBarWidthDip;
     /// <summary>The height of the name line and of the source line with the 2 dip row gap in front of it (what a tile without them gives back).</summary>
     internal const double NameLine = 20, SourceLine = 18;
     /// <summary>The size/duplicates row and the own-tag row, including their row gaps.</summary>

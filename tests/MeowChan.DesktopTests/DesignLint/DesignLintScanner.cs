@@ -337,6 +337,8 @@ internal static class DesignLintScanner
             .Where(k => k.StartsWith("Workspace.Type.", StringComparison.Ordinal)
                 || (k.StartsWith("Workspace.Shape.Radius.", StringComparison.Ordinal)
                     && k is not ("Workspace.Shape.Radius.Outer" or "Workspace.Shape.Radius.Band"))
+                || k.StartsWith("Workspace.Accent.SelectionBar.", StringComparison.Ordinal)
+                || k == "Workspace.AccentRole.SelectionBarWidth"
                 || (k.StartsWith("Workspace.Layout.", StringComparison.Ordinal) && !k.StartsWith("Workspace.Layout.Band.", StringComparison.Ordinal))
                 || (resources[k] is double or Avalonia.Thickness or Avalonia.CornerRadius
                 && (k.StartsWith("Workspace.Radius.", StringComparison.Ordinal) || k.StartsWith("Workspace.Size.", StringComparison.Ordinal)

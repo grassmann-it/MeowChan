@@ -184,7 +184,7 @@ public sealed class InspectorMiniReaderHeaderTests
 
                 Border border = Assert.Single(tab.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_RootBorder");
                 Assert.Equal(segment, In(border));
-                Assert.Equal(new Thickness(0, 0, 0, 2), border.BorderThickness);
+                Assert.Equal(new Thickness(0, 0, 0, 3), border.BorderThickness);
                 Assert.Equal(tab == selected, tab.IsSelected);
                 if (tab == selected)
                     Assert.Equal(window.FindResource(window.ActualThemeVariant, "Workspace.Accent"), border.BorderBrush);
