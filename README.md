@@ -9,7 +9,7 @@
 
 <p align="center"><strong>1.2.0</strong></p>
 
-<p align="center">Read the thread, browse its media and play its videos, right beside your downloads. All of it stays offline.</p>
+<p align="center">Read saved threads, browse their photos and play their videos right beside your downloads, all offline.</p>
 
 <p align="center">
   <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white"></a>
@@ -25,7 +25,7 @@
   <a href="https://github.com/grassmann-it/MeowChan/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/grassmann-it/MeowChan?style=for-the-badge&logo=github&color=f5c518"></a>
 </p>
 
-MeowChan is a desktop app that watches imageboard threads and boards and saves original media and posts on your computer. You can search and read captured threads offline, browse your media, or export a thread as a portable HTML folder.
+MeowChan is a desktop app that watches imageboard threads and boards and saves their posts and original media on your computer. Read a thread in the mini reader, browse its media as a grid, in the Gallery or beside any list, search everything offline, or export a thread as a portable HTML folder.
 
 [**Get MeowChan 1.2.0 →**](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [Quick start](#quick-start) · [User guide](docs/Help.md) · [Release notes](docs/releases/v1.2.0.md)
 
@@ -52,25 +52,27 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 ## What you can do with MeowChan
 
 - **Read a thread in Downloads.** Open **Details → Posts** to expand saved photos, follow replies inline or jump to the full Reader. [Downloads mini reader](docs/Help.md#downloads-mini-reader)
-- **Watch threads and boards.** Follow a thread on a supported source such as 4chan or 8kun, or watch a board to discover new threads automatically. Preview the board’s threads and filter by title or opening post to choose which ones to follow. [Board watches](docs/Help.md#board-admission-and-exclusions)
-- **Control your downloads.** Choose media types and size limits for all downloads or for a particular source, board or thread. Set a bandwidth limit, cap how many parallel transfers a single source may use, give a thread priority, or pause and resume unfinished transfers. After a brief network or server error, an automatic retry can continue an interrupted file with an HTTP byte range when the server supports it. Expired verification receipts can lead to background rechecks at a pace you set under **Settings → Downloads**. [Rules](docs/Help.md#rule-templates) · [Download scheduling](docs/Help.md#download-scheduling)
-- **Read and search your archive.** Search captured posts, save a search, and follow quotes and replies in the Reader. Resume at a saved reading position, bookmark a post with a note, or arrange threads into a reading group. Export selected threads and their saved media as one offline HTML collection. [Archive searches](docs/Help.md#archive-filters-and-saved-searches) · [HTML export](docs/Help.md#portable-html-export)
-- **Browse the Gallery and Media page.** Zoom in on a photo or play a saved clip in the Gallery. On the Media page, filter your collection by tag, type or rating, see which threads share an identical file, find visually similar local photos with **Find similar…** (opt-in perceptual-hash index), and export matching originals. You can also import your own files or browse read-only media folders. [Media filters](docs/Help.md#media-filters-and-focus-mode) · [Find similar photos](docs/Help.md#find-similar-photos) · [Importing files](docs/Help.md#importing-your-own-files)
-- **Tag and rate what you save.** Give a thread or an exact media revision private tags. Work through untagged files in the tagging queue, apply a set of tags with a stamp, mark favourites with a heart and rate media from one to five stars. [Tagging queue](docs/Help.md#tagging-queue-and-settings) · [Media ratings](docs/Help.md#media-ratings)
-- **Search Booru sources.** Keep separate search tabs, browse results as a list, grid or gallery, and inspect source tags beside the selected image. Save available originals or follow supported searches from **Downloads → Booru Watchers**. [Booru setup](docs/Help.md#set-up-booru) · [Source maturity and limits](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
-- **Manage plugins and sources.** Choose the bundled sites for a new profile during setup or change them later under **Plugins → Sources**. The Plugins page groups sources by type and shows notices by saved on/off state, with next steps where available. Bundled source plugins can share worker processes, restart automatically after unexpected exits and isolate repeatedly crashing plugins into their own process for the session. Five local filters cover dimensions, file size and names, SHA-256 blocklists, animation and file formats, and PNG metadata. [Plugin guide and inventory](docs/plugins/README.md)
-- **Make the interface yours.** New profiles start in Simple view. Choose Barebones for a compact layout or Advanced for more controls. Pick a light, dark, system, sepia or classic theme, choose one of six colour presets (each with its own heart and star colours), import a theme from Base16, KDE, VS Code, Windows Terminal or GTK, set fonts, rounding and density, and customise keyboard shortcuts and toolbars. The interface offers 12 languages, including ten preview translations that are stored compressed in the app and load when you choose them. Toolbars move actions that can change places into **More** when space runs out. Some actions always stay in that menu. [Desktop views](docs/Help.md#desktop-view-defaults) · [Toolbars](docs/Help.md#toolbar-layout) · [Language packs](docs/Help.md#language-packs) · [Keyboard shortcuts](docs/Help.md#customizing-shortcuts)
-- **Run quietly in the tray.** Staggered watch startup, verification receipts, read budgets and process-wide disk-read diagnostics under **Status → Performance** keep background work calm and visible. Bundled source plugins can share worker processes to save memory. The network history graph keeps recording while the window is hidden. [Performance details](docs/releases/v1.2.0.md#performance)
+- **Browse a thread as a grid with a stage.** The **Media** tab shows the thread’s saved files as tiles. Select one to open the photo or video large on a resizable stage beside the grid. [Grid and stage](docs/releases/v1.2.0.md#downloads-and-mini-reader)
+- **Keep the selected file in view.** Media, Reader, Tagging and Booru show it large beside the list with its details, or below the content in a narrow window. [Media filters](docs/Help.md#media-filters-and-focus-mode)
+- **Open the Gallery.** Zoom in on a photo, play a saved clip and move through the filmstrip. Mark favourites with a heart and rate media from one to five stars. [Gallery filmstrip](docs/Help.md#gallery-filmstrip--filmstreifen-in-der-galerie) · [Media ratings](docs/Help.md#media-ratings)
+- **Search Booru sources.** Keep separate search tabs and browse results as a list, grid or gallery with source tags beside the selected image. Save available originals or follow supported searches from **Downloads → Booru Watchers**. [Booru setup](docs/Help.md#set-up-booru) · [Source maturity and limits](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
+- **Watch threads and boards.** Follow a thread on a supported source such as 4chan or 8kun, or watch a board and choose which of its threads to follow. [Board watches](docs/Help.md#board-admission-and-exclusions)
+- **Control your downloads.** Set media types and size limits globally or per source, board or thread. Limit bandwidth and parallel transfers, prioritise a thread, or pause and resume. [Rules](docs/Help.md#rule-templates) · [Download scheduling](docs/Help.md#download-scheduling)
+- **Read and search your archive.** Search captured posts, follow quotes and replies in the Reader, bookmark posts and export threads with their media as an offline HTML collection. [Archive searches](docs/Help.md#archive-filters-and-saved-searches) · [HTML export](docs/Help.md#portable-html-export)
+- **Sort your collection.** On the Media page, filter by tag, type or rating, tag files in a queue, find visually similar local photos (opt-in) and import your own files. [Tagging queue](docs/Help.md#tagging-queue-and-settings) · [Find similar photos](docs/Help.md#find-similar-photos) · [Importing files](docs/Help.md#importing-your-own-files)
+- **Manage plugins and sources.** Choose the bundled sites during setup or later under **Plugins → Sources**. Five local filters cover dimensions, file size and names, SHA-256 blocklists, animation and file formats, and PNG metadata. [Plugin guide and inventory](docs/plugins/README.md)
+- **Make the interface yours.** Choose the Barebones, Simple or Advanced view, a theme and colour preset, fonts, density, keyboard shortcuts and toolbars. The interface offers 12 languages, ten of them preview translations. [Desktop views](docs/Help.md#desktop-view-defaults) · [Toolbars](docs/Help.md#toolbar-layout) · [Language packs](docs/Help.md#language-packs) · [Keyboard shortcuts](docs/Help.md#customizing-shortcuts)
+- **Run quietly in the tray.** Staggered watch checks and read budgets keep background work low, and **Status → Performance** shows what the app is doing. [Performance details](docs/releases/v1.2.0.md#performance)
 
 ## New in 1.2.0
 
 ### Your media, up front
 
 - **Mini reader in Downloads.** Select a thread and read it on the spot. Expand saved photos, open replies under the post they answer and jump to the full Reader when you want more room. [Downloads and mini reader](docs/releases/v1.2.0.md#downloads-and-mini-reader)
-- **Grid and stage.** The **Media** tab shows everything a thread has saved as a grid. Pick a tile to open it large on a resizable stage, photo or video, while the grid stays in reach. Use **←** and **→** to move through it across rows, and right-click for rating, tags, export and more.
-- **The same media beside every list.** Media, Reader, Tagging and Booru keep the selected file large next to its details. In a narrow window the panel moves below the content.
-- **Booru with the whole page in view.** Gallery keeps one image large with its source tags, and the rest of the page sits in the **Posts** dock as tiles or a list. Step between images and pages separately, or play supported clips in the preview. [Booru setup](docs/Help.md#set-up-booru) · [Source tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
-- **A more capable offline Reader.** Search within a thread, jump to a posting day and follow plain-text replies such as `>>123`. Open **Watched · n of m** in the header to check the thread now or jump to Downloads. [Reader search and navigation](docs/Help.md#reader-find-thread-overview-and-jump-to-day)
+- **Grid and stage.** The **Media** tab shows everything a thread has saved as a grid. Select a tile to open it large on a resizable stage, photo or video, while the grid stays in reach. **←** and **→** move through the files across rows, and a right-click offers rating, tags, export and more.
+- **The media panel beside every list.** Media, Reader, Tagging and Booru keep the selected file large next to its details. In a narrow window the panel moves below the content.
+- **Gallery in every theme.** The Gallery, filmstrip and media controls follow the active theme, Light included. In the Reader and the mini reader, hovering over a saved video can play a muted loop. [Reader and workflow](docs/releases/v1.2.0.md#reader-and-workflow)
+- **Booru gallery with the whole page in view.** Gallery keeps one image large with its source tags, and the rest of the page sits in the **Posts** dock as tiles or a list. Step between images and pages separately, or play supported clips in the preview. [Booru setup](docs/Help.md#set-up-booru) · [Source tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
 
 ### Faster and calmer
 
@@ -79,13 +81,12 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 ### And more
 
-- **A redesigned start dialog.** The theme-aware mascot and progress display accompany release highlights and the **Report a bug** and **Support development** links.
-- **Opt-in Media Privacy.** Turn on **Blur local media previews** under **Settings → Reading & media** and choose the areas to cover.
-- **Light and Dark throughout the workspace.** The Gallery, filmstrip and media controls follow the active theme. Try colors live in Theme Studio, import a palette or share a local `.meowpack` with fonts, icons and a mascot. [Theme Studio and packages](docs/Help.md#theme-studio-imports-and-theme-packages)
-- **Toolbar labels adapt to available space.** Labels for higher-priority actions stay visible longer as the window narrows. [Toolbar layout](docs/Help.md#toolbar-layout)
-- **Compare files and review Trash.** Compare similar photos and duplicate or conflicting imports in a large image view. Trash shows an image preview or an available video poster before you restore or permanently delete a file. [Find similar photos](docs/releases/v1.2.0.md#find-similar-photos)
-- **Download and plugin timing.** New profiles start with a 5 MiB/s download bandwidth limit. On Windows, stalled downloads honor the read timeout from the first read, and plugin workers honor the restart delay after a failure. [Release notes](docs/releases/v1.2.0.md)
-- **Confirm a download folder for several threads at once.** MeowChan checks files already in the folder, adopts matching originals and queues missing files. The progress display lets you stop the check between threads. [Download scheduling](docs/Help.md#download-scheduling)
+- **Reader.** Search within a thread, jump to a posting day and follow plain-text replies such as `>>123`. **Watched · n of m** in the header checks the thread now or jumps to Downloads. [Reader search and navigation](docs/Help.md#reader-find-thread-overview-and-jump-to-day)
+- **Compare and Trash.** Compare similar photos and duplicate or conflicting imports in a large image view. Trash shows a preview before you restore or permanently delete a file. [Find similar photos](docs/releases/v1.2.0.md#find-similar-photos)
+- **Media Privacy (opt-in).** Turn on **Blur local media previews** under **Settings → Reading & media** and choose the areas to cover.
+- **Themes.** Try colors live in Theme Studio, import a palette or share a local `.meowpack` with fonts, icons and a mascot. [Theme Studio and packages](docs/Help.md#theme-studio-imports-and-theme-packages)
+- **Start dialog and toolbars.** The start dialog shows release highlights with **Report a bug** and **Support development** links. Toolbar labels stay visible longer for higher-priority actions as the window narrows. [Toolbar layout](docs/Help.md#toolbar-layout)
+- **Downloads.** New profiles start with a 5 MiB/s bandwidth limit. Confirm a download folder for several threads at once: MeowChan adopts matching originals already in the folder and queues only missing files. [Download scheduling](docs/Help.md#download-scheduling)
 
 [Full 1.2.0 changes](CHANGELOG.md#120) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
 
