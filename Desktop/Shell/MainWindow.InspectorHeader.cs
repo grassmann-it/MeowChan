@@ -54,7 +54,7 @@ public partial class MainWindow
         Grid.SetColumn(InspectorBarStatistics, singleLine ? 1 : 2);
         double chrome = _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32;
         double source = singleLine && !_downloadsDetailsBar && !string.IsNullOrEmpty(InspectorSource.Text)
-            ? InspectorSource.MaxWidth + InspectorSource.Margin.Left : 0;
+            ? InspectorSourceMaximumWidth + InspectorSource.Margin.Left : 0;
         double barSummary = _downloadsDetailsBar && InspectorSelection.IsVisible ? 106 : 0;
         double favoriteWidth = InspectorFavoriteWidth();
         double actionBudget = Math.Max(170, width - chrome - source - barSummary - 20 - InspectorTitleMinimumWidth
@@ -89,7 +89,7 @@ public partial class MainWindow
     }
 
     private const double InspectorHeadEndInset = 4, InspectorTabSegmentWidth = 112, InspectorTitleMinimumWidth = 120;
-    private const double InspectorStatusBudget = 180;
+    private const double InspectorStatusBudget = 180, InspectorSourceMaximumWidth = 112;
 
     private double InspectorFavoriteWidth() => InspectorThreadFavorite.IsVisible
         ? InspectorThreadFavorite.Width + InspectorThreadFavorite.Margin.Right : 0;
@@ -97,22 +97,16 @@ public partial class MainWindow
     private void ArrangeInspectorSource()
     {
         TextBlock source = InspectorSource;
-        double favoriteWidth = InspectorFavoriteWidth();
+        source.IsVisible = !_downloadsDetailsBar && !string.IsNullOrEmpty(source.Text);
         double width = InspectorTitleRow.Bounds.Width;
-        double titleMinimum = Math.Min(InspectorTitleMinimumWidth - favoriteWidth, Math.Max(0, width - favoriteWidth) / 2);
-        InspectorStatusChip.MaxWidth = favoriteWidth > 0 && width > 0
-            ? Math.Max(0, width - favoriteWidth - titleMinimum - InspectorStatusChip.Margin.Left)
+        // The title can shrink to an ellipsis. Keep some room for the source even with long localized statuses.
+        double metadataWidth = width > 0
+            ? Math.Max(0, width - InspectorFavoriteWidth() - MeasureInspectorHeaderText("…", InspectorTitle))
             : double.PositiveInfinity;
-        if (_downloadsDetailsBar || string.IsNullOrEmpty(source.Text))
-        {
-            source.IsVisible = false;
-            return;
-        }
-
-        double statusWidth = InspectorStatusChip.IsVisible ? InspectorStatusWidth() : 0;
-        double sourceWidth = Math.Min(source.MaxWidth, MeasureInspectorHeaderText(source.Text, source)) + source.Margin.Left;
-        double titleWidth = Math.Min(InspectorTitleMinimumWidth, MeasureInspectorHeaderText(InspectorTitle.Text ?? string.Empty, InspectorTitle));
-        source.IsVisible = width >= statusWidth + sourceWidth + titleWidth + favoriteWidth;
+        double statusBudget = Math.Max(0, metadataWidth - (source.IsVisible ? WorkspaceMetrics.Space24 : 0));
+        InspectorStatusChip.MaxWidth = Math.Max(0, statusBudget - InspectorStatusChip.Margin.Left);
+        double statusWidth = InspectorStatusChip.IsVisible ? Math.Min(statusBudget, InspectorStatusWidth()) : 0;
+        source.MaxWidth = Math.Clamp(metadataWidth - statusWidth - source.Margin.Left, 0, InspectorSourceMaximumWidth);
     }
 
     private double InspectorStatusWidth()
