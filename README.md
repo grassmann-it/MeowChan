@@ -116,6 +116,10 @@ Earlier highlights: 1.1.3 added side-by-side reading of text-only posts, animate
 
 *One Danbooru post up close, with its source tags and the rest of the page beside it.*
 
+<a href="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png"><img src="Assets/screenshots/1.2.0/rc-04-downloads-bottom-dock-de-dark.png" alt="A narrow German Downloads window shows the photo and its post with the reply side by side below the download list."></a>
+
+*At 900 pixels wide, the photo and its replies sit below the download list.*
+
 ### 1.1.3 captures
 
 [![Five-star favourite beneath pink flowers, with a filmstrip of saved photos below](docs/screenshots/1.1.3/gallery-overview.png)](docs/screenshots/1.1.3/gallery-overview.png)

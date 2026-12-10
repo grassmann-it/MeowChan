@@ -2,7 +2,7 @@
 
 ## Release screenshots
 
-These five scenes were captured on the final release candidate in **Dark** mode at 1×, English UI, with a 1920 × 1080 app window.
+These six scenes were captured on the final release candidate in **Dark** mode at 1×. The app window is 1920 × 1080 with the English UI, except scene 4 at 900 × 920 in German.
 They come from an isolated capture profile with visually reviewed, safe-for-work subjects.
 
 | Scene | Window contents | UI | PNG |
@@ -12,6 +12,7 @@ They come from an isolated capture profile with visually reviewed, safe-for-work
 | 13 | Downloads → Details → Media with the stage | EN | `rc-13-downloads-media-stage-en-dark.png` |
 | 3 | Downloads → Details → Media → Gallery → View | EN | `rc-03-media-gallery-filmstrip-en-dark.png` |
 | 2 | Danbooru → Gallery → Details and Posts | EN | `rc-02-booru-danbooru-gallery-en-dark.png` |
+| 4 | Downloads → Details → Posts beside media in the bottom dock | DE | `rc-04-downloads-bottom-dock-de-dark.png` |
 
 [![Downloads shows a saved cat photo with the reply expanded underneath.](rc-01-downloads-inline-reply-en-dark.png)](rc-01-downloads-inline-reply-en-dark.png)
 
@@ -42,6 +43,12 @@ They come from an isolated capture profile with visually reviewed, safe-for-work
 *One Danbooru post up close, with its source tags and the rest of the page beside it.*
 
 *Ein Danbooru-Bild in Großansicht. Daneben stehen seine Quell-Tags und die übrigen Treffer der Seite.*
+
+[![A narrow German Downloads window shows the photo and its post with the reply side by side below the download list.](rc-04-downloads-bottom-dock-de-dark.png)](rc-04-downloads-bottom-dock-de-dark.png)
+
+*At 900 pixels wide, the photo and its replies sit below the download list.*
+
+*Bei 900 Pixeln Breite stehen Foto und Antworten unter der Downloadliste.*
 
 ## Documentation smoke captures
 
