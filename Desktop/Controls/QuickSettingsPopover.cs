@@ -37,7 +37,21 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
 {
     /// <summary>The width of the popover in device-independent pixels.</summary>
     internal const double PreferredWidth = 360;
-    private const double EditorWidth = 168;
+    // Inner row width inside a card: 360 - 2*16 (surface padding) - 12 (scroll gutter) - 2*12 (card padding) - 2*1 (card border) = 290 dip.
+    internal const double CardRowWidth = PreferredWidth - 2 * WorkspaceMetrics.Space16 - WorkspaceMetrics.PanelScrollGutter - 2 * WorkspaceMetrics.Space12 - 2;
+    private const double ConditionalIndent = WorkspaceMetrics.Space24;
+    private const double RowColumnSpacing = WorkspaceMetrics.Space8;
+    private const double MinChoiceEditorWidth = 120;
+    private const double DefaultNumericEditorWidth = 144;
+    private const double DefaultSliderEditorWidth = 168;
+    private const double MaxEditorShare = 0.60;
+    // Left selector padding (12) + icon-text gap (6) + chevron slot (14) + right spacer (12) + border/rounding headroom (6).
+    private const double ComboBoxChromeWidth = WorkspaceMetrics.Space12 + WorkspaceMetrics.IconTextGap + WorkspaceMetrics.ChevronNormal + WorkspaceMetrics.Space12 + 6;
+    private const double TabHorizontalChromeWidth = 2 * WorkspaceMetrics.Space8 + 2;
+    private const double DefaultBodySize = 13;
+
+    /// <summary>The computed editor width (in dip) and whether a long choice stacks below its label to avoid clipping.</summary>
+    internal readonly record struct EditorRowSizing(double EditorWidth, bool Stacked);
 
     private readonly QuickSettingsSpec _spec;
     private readonly QuickSettingsHost _host;
@@ -336,10 +350,9 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
             button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             AutomationProperties.SetName(button, title);
             button.Click += OnTabClick;
-            // Width follows the title within limits: three equal thirds cut "Ansicht & Text" off while "Medien" had room to spare.
-            // East Asian characters are about twice as wide as Latin ones.
-            int weight = title.Sum(character => character >= '\u2E80' ? 2 : 1);
-            _tabGrid.ColumnDefinitions.Add(new ColumnDefinition(Math.Clamp(weight, 8, 16), GridUnitType.Star));
+            // Width follows the measured title plus button chrome so long translations (such as Portuguese or French) fit without clipping.
+            double weight = Math.Max(1, MeasureTextWidth(title) + TabHorizontalChromeWidth);
+            _tabGrid.ColumnDefinitions.Add(new ColumnDefinition(weight, GridUnitType.Star));
             _tabGrid.Children.Add(button); Grid.SetColumn(button, _tabs.Count);
             _tabs.Add((tab, button));
         }
@@ -394,7 +407,9 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
         ToolTip.SetTip(_all, allTip);
         AutomationProperties.SetHelpText(_all, allTip);
         AutomationProperties.SetName(this, _title.Text);
+        Config config = _host.CurrentConfig();
         SectionRow? section = null;
+        List<(SectionRow Section, Grid RowGrid, bool Indented, double EditorWidth, double LabelWordWidth)> alignedSideBySide = new();
         foreach (QuickSettingsEntry entry in _spec.Layout ?? _spec.Fields.Select(field => (QuickSettingsEntry)new QuickSettingsFieldEntry(field)).ToArray())
         {
             Control container;
@@ -418,13 +433,15 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
                     Row row = BuildRow(setting.Field);
                     _editors.Add(row);
                     _focusOrder.Add(row.Editor);
-                    container = RowLayout(row, setting.ShortcutCommandId);
+                    bool indented = setting.WhenFieldId != null;
+                    container = RowLayout(row, setting.ShortcutCommandId, indented, config, out Grid? sideBySideGrid, out double editorWidth, out double labelWordWidth);
+                    if (sideBySideGrid != null) alignedSideBySide.Add((target, sideBySideGrid, indented, editorWidth, labelWordWidth));
                     _containers[setting.Field.Id] = container;
-                    if (setting.WhenFieldId != null)
+                    if (indented)
                     {
                         container.Classes.Add(SettingsConditional.RowClass);
                         container.Margin = new Thickness(24, 0, 0, 0); // the settings page indents a conditional row by 24 too
-                        _conditionals.Add((container, setting.WhenFieldId));
+                        _conditionals.Add((container, setting.WhenFieldId!));
                     }
                     break;
                 }
@@ -441,6 +458,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
             target.Rows.Add(container);
             ((StackPanel)target.Card.Child!).Children.Add(container);
         }
+        AlignSectionEditors(alignedSideBySide);
         SyncFromConfig();
     }
 
@@ -632,8 +650,106 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
     // A volume reads "70 %"; the percent sign is the same in every language the packs cover.
     private static string SliderValueText(int value) => value.ToString(CultureInfo.InvariantCulture) + " %";
 
-    private Control RowLayout(Row row, string? shortcutCommandId = null)
+    private double MeasureTextWidth(string text)
     {
+        double size = TryFindResource("Workspace.Type.Body.Size", ActualThemeVariant, out object? resource) && resource is double body ? body : DefaultBodySize;
+        return MeasureTextWidth(text, size, FontFamily, FlowDirection);
+    }
+
+    internal static double MeasureTextWidth(string text, double size = DefaultBodySize, FontFamily? family = null, FlowDirection direction = FlowDirection.LeftToRight)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        try
+        {
+            return Math.Ceiling(new FormattedText(text, Texts.Culture, direction,
+                family is null ? Typeface.Default : new Typeface(family), size, null).WidthIncludingTrailingWhitespace);
+        }
+        catch (InvalidOperationException)
+        {
+            int weighted = text.Sum(character => character >= '\u2E80' ? 2 : 1);
+            return Math.Ceiling(weighted * size * 0.58);
+        }
+    }
+
+    internal static double LongestWordWidth(string label, Func<string, double> measureText)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return 0;
+        double widest = 0;
+        foreach (string token in label.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            // East Asian scripts wrap between characters rather than only at spaces.
+            bool cjkBreakable = token.Any(character => character is >= '\u3040' and <= '\u9FFF');
+            double width = cjkBreakable
+                ? token.Max(character => measureText(character.ToString()))
+                : measureText(token);
+            if (width > widest) widest = width;
+        }
+        return widest;
+    }
+
+    /// <summary>
+    /// Computes the editor column width from the field's longest option, capped at 60 % of the row.
+    /// When the longest option still needs more room (or would break a label word), the label stands above a full-width editor.
+    /// </summary>
+    internal static EditorRowSizing ComputeEditorRowSizing(QuickSettingField field, string label, bool indented,
+        Func<string, double> measureText, Config? config = null)
+    {
+        double rowWidth = indented ? CardRowWidth - ConditionalIndent : CardRowWidth;
+        double maxSideBySide = Math.Floor(rowWidth * MaxEditorShare);
+        double labelWordWidth = LongestWordWidth(label, measureText);
+        double needed;
+        switch (field)
+        {
+            case QuickChoiceField choice:
+            {
+                double maxText = 0;
+                foreach (QuickSettingChoice option in choice.Choices)
+                {
+                    double width = measureText(option.Label);
+                    if (width > maxText) maxText = width;
+                }
+                if (config != null && choice.UnlistedValueLabel?.Invoke(config) is { Length: > 0 } unlisted)
+                {
+                    double width = measureText(unlisted);
+                    if (width > maxText) maxText = width;
+                }
+                needed = Math.Max(MinChoiceEditorWidth, Math.Ceiling(maxText + ComboBoxChromeWidth));
+                break;
+            }
+            case QuickIntegerField { AsSlider: true }:
+                needed = Math.Min(DefaultSliderEditorWidth, maxSideBySide);
+                break;
+            case QuickIntegerField:
+                needed = Math.Min(DefaultNumericEditorWidth, maxSideBySide);
+                break;
+            default:
+                needed = Math.Min(DefaultSliderEditorWidth, maxSideBySide);
+                break;
+        }
+        bool fitsSideBySide = needed <= maxSideBySide && rowWidth - RowColumnSpacing - needed >= labelWordWidth;
+        return fitsSideBySide ? new EditorRowSizing(needed, Stacked: false) : new EditorRowSizing(rowWidth, Stacked: true);
+    }
+
+    private static void AlignSectionEditors(List<(SectionRow Section, Grid RowGrid, bool Indented, double EditorWidth, double LabelWordWidth)> rows)
+    {
+        foreach (var group in rows.GroupBy(item => (item.Section, item.Indented)))
+        {
+            var items = group.ToArray();
+            if (items.Length < 2) continue;
+            double rowWidth = group.Key.Indented ? CardRowWidth - ConditionalIndent : CardRowWidth;
+            double maxShared = items.Max(item => item.EditorWidth);
+            if (items.All(item => rowWidth - RowColumnSpacing - maxShared >= item.LabelWordWidth))
+                foreach (var item in items)
+                    item.RowGrid.ColumnDefinitions[1].Width = new GridLength(maxShared);
+        }
+    }
+
+    private Control RowLayout(Row row, string? shortcutCommandId, bool indented, Config config,
+        out Grid? sideBySideGrid, out double editorWidth, out double labelWordWidth)
+    {
+        sideBySideGrid = null;
+        editorWidth = 0;
+        labelWordWidth = 0;
         if (row.Label == null)
         {
             if (shortcutCommandId == null) return row.Visual ?? row.Editor;
@@ -644,10 +760,24 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
             line.Children.Add(shortcut); Grid.SetColumn(shortcut, 1);
             return line;
         }
-        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*," + EditorWidth.ToString(CultureInfo.InvariantCulture)), ColumnSpacing = 8 }; // 8, not 16: the label column needs the room for "Leseschriftgröße" on one line
-        grid.Children.Add(row.Label);
+        string labelText = row.Label.Text ?? string.Empty;
+        EditorRowSizing sizing = ComputeEditorRowSizing(row.Field, labelText, indented, MeasureTextWidth, config);
         Control placed = row.Visual ?? row.Editor;
+        if (sizing.Stacked)
+        {
+            row.Label.VerticalAlignment = VerticalAlignment.Top;
+            return new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { row.Label, placed } };
+        }
+        Grid grid = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*," + sizing.EditorWidth.ToString(CultureInfo.InvariantCulture)),
+            ColumnSpacing = RowColumnSpacing
+        };
+        grid.Children.Add(row.Label);
         grid.Children.Add(placed); Grid.SetColumn(placed, 1);
+        sideBySideGrid = grid;
+        editorWidth = sizing.EditorWidth;
+        labelWordWidth = LongestWordWidth(labelText, MeasureTextWidth);
         return grid;
     }
 
