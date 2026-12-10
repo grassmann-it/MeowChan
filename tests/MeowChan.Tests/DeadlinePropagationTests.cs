@@ -7,15 +7,27 @@ public sealed class DeadlinePropagationTests
     [Fact]
     public async Task IdleDeadlineCancelsTheActualReadBeforeItsParentCallbacksFinish()
     {
-        CapturedDeadlineTimeProvider clock = new CapturedDeadlineTimeProvider();
+        TimeSpan idleTimeout = TimeSpan.FromSeconds(1);
+        TimeSpan earlyCallbackLead = OperatingSystem.IsWindows() ? TimeSpan.FromMilliseconds(10) : TimeSpan.Zero;
+        CapturedDeadlineTimeProvider clock = new CapturedDeadlineTimeProvider(earlyCallbackLead);
         using CallbackBarrier parentBarrier = new CallbackBarrier();
         using DeadlineBlockedStream body = new DeadlineBlockedStream(clock, parentBarrier);
-        using IdleTimeoutReadStream stream = new IdleTimeoutReadStream(body, TimeSpan.FromSeconds(1), clock);
+        using IdleTimeoutReadStream stream = new IdleTimeoutReadStream(body, idleTimeout, clock);
 
         Task<int> read = stream.ReadAsync(new byte[1].AsMemory()).AsTask();
-        Task fireDeadline = clock.FireAsync();
+        Task fireDeadline = Task.CompletedTask;
         try
         {
+            TimeSpan remaining = idleTimeout;
+            if (earlyCallbackLead > TimeSpan.Zero)
+            {
+                clock.Advance(idleTimeout - earlyCallbackLead);
+                Assert.False(clock.DeadlineToken.IsCancellationRequested);
+                Assert.False(read.IsCompleted);
+                remaining = earlyCallbackLead;
+            }
+
+            fireDeadline = Task.Run(() => clock.Advance(remaining));
             await parentBarrier.Entered.Task.WaitAsync(TestWait.Timeout);
             // WaitAsync is registered after the barrier, which is registered after
             // the parent-to-child link. Its waiter therefore resumes while the
@@ -29,7 +41,8 @@ public sealed class DeadlinePropagationTests
         {
             parentBarrier.Release();
             await fireDeadline.WaitAsync(TestWait.Timeout);
-            await parentBarrier.Exited.Task.WaitAsync(TestWait.Timeout);
+            if (clock.DeadlineToken.IsCancellationRequested)
+                await parentBarrier.Exited.Task.WaitAsync(TestWait.Timeout);
             body.CompleteForCleanup();
             await ObserveCompletionAsync(read);
         }
@@ -154,40 +167,22 @@ public sealed class DeadlinePropagationTests
         }
     }
 
-    private sealed class CapturedDeadlineTimeProvider : TimeProvider
+    private sealed class CapturedDeadlineTimeProvider(TimeSpan earlyCallbackLead) : TimeProvider
     {
-        private CapturedTimer? _timer;
-        public CancellationToken DeadlineToken => (_timer ?? throw new InvalidOperationException("No deadline was created.")).Deadline.Token;
+        private readonly BudgetTime _clock = new BudgetTime();
+        private CancellationToken? _deadlineToken;
+        public CancellationToken DeadlineToken => _deadlineToken ?? throw new InvalidOperationException("No deadline was created.");
+        public override long TimestampFrequency => _clock.TimestampFrequency;
+        public override long GetTimestamp() => _clock.GetTimestamp();
+
+        public void Advance(TimeSpan elapsed) => _clock.Advance(elapsed);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            Assert.Null(_timer);
-            // The pinned .NET 10 runtime passes the deadline CTS as timer state.
-            // Capturing it lets the test place a barrier between its callbacks
-            // without exposing or replacing the production linked token.
-            CancellationTokenSource deadline = Assert.IsType<CancellationTokenSource>(state);
-            _timer = new CapturedTimer(callback, deadline);
-            return _timer;
-        }
-
-        public Task FireAsync()
-        {
-            CapturedTimer timer = _timer ?? throw new InvalidOperationException("No deadline was created.");
-            return Task.Run(timer.Fire);
-        }
-
-        private sealed class CapturedTimer(TimerCallback callback, CancellationTokenSource deadline) : ITimer
-        {
-            private int _disposed;
-            public CancellationTokenSource Deadline { get; } = deadline;
-            public void Fire() => callback(Deadline);
-            public bool Change(TimeSpan dueTime, TimeSpan period) => Volatile.Read(ref _disposed) == 0;
-            public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
-            public ValueTask DisposeAsync()
-            {
-                Dispose();
-                return ValueTask.CompletedTask;
-            }
+            Assert.Null(_deadlineToken);
+            // Capture the read deadline token so the body can place a barrier among its callbacks.
+            _deadlineToken = Assert.IsType<CancellationTokenSource>(state).Token;
+            return _clock.CreateTimer(callback, state, dueTime - earlyCallbackLead, period);
         }
     }
 }
