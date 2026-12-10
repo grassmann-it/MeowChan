@@ -5,6 +5,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -21,6 +23,51 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaTilePanelUrsa231AuditTests
 {
     private const BindingFlags DeclaredInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+    [Fact]
+    public void CrossingRowsRealizesTheTargetAndPreservesNativeSelectionModifiers() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: false);
+        ListBox list = CreateGridList(new(Enumerable.Range(0, 40).Select(index => $"Item {index}")),
+            () => new MediaTilePanel { CacheLength = 0 });
+        list.SelectionMode = SelectionMode.Multiple;
+        Window window = new() { Width = 430, Height = 150, Content = list, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            Assert.Equal(2, Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot).Columns);
+            ScrollViewer scroll = Assert.IsType<ScrollViewer>(list.Scroll);
+            scroll.BringIntoViewOnFocusChange = false;
+            list.SelectedIndex = 1;
+            Assert.True(Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1)).Focus());
+            Assert.Null(list.ContainerFromIndex(2));
+
+            GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowRight, RawInputModifiers.Control);
+            Assert.Equal(1, Assert.Single(list.Selection.SelectedIndexes));
+            AssertFocused(2);
+            Assert.True(scroll.Offset.Y > 0);
+
+            GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowLeft, RawInputModifiers.Control);
+            AssertFocused(1);
+            GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowRight, RawInputModifiers.Shift);
+            Assert.Equal(new[] { 1, 2 }, list.Selection.SelectedIndexes);
+            AssertFocused(2);
+
+            GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowLeft, RawInputModifiers.Shift);
+            Assert.Equal(1, Assert.Single(list.Selection.SelectedIndexes));
+            AssertFocused(1);
+        }
+        finally { window.Close(); }
+
+        void AssertFocused(int index)
+        {
+            ListBoxItem tile = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(index));
+            Assert.Same(tile, window.FocusManager!.GetFocusedElement());
+            Assert.True(PopupContentAssertions.VisibleBounds(tile, window).Height > 0);
+        }
+    });
 
     [Fact]
     public void MediaTilePanelRetainsAllWorkaroundOverridesAgainstUrsa231()

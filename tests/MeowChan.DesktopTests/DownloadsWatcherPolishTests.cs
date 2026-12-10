@@ -130,6 +130,18 @@ public sealed class DownloadsWatcherPolishTests
         Assert.Contains(Texts.T("downloads.watcher.count.Pending", 54),
             Assert.IsType<string>(ToolTip.GetTip(Find<Control>("InspectorCondensedStatistics"))));
 
+        if (dockWidth == 560)
+        {
+            GridRowNavigationAssertions.CrossFirstRow(findings, window);
+            int rowStart = Assert.IsType<MediaTilePanel>(findings.ItemsPanelRoot).Columns;
+            GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowRight, RawInputModifiers.Control);
+            Assert.Equal(rowStart - 1, findings.SelectedIndex);
+            Assert.Same(Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(rowStart)), window.FocusManager!.GetFocusedElement());
+            GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowLeft);
+            Assert.Equal(rowStart - 1, findings.SelectedIndex);
+            Assert.Same(Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(rowStart - 1)), window.FocusManager!.GetFocusedElement());
+        }
+
         var retry = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
         Assert.Equal(retryKey, Assert.IsType<InspectorKeyedMediaItem>(retry.DataContext).Key);
         ContextGestures.ShiftF10(retry);

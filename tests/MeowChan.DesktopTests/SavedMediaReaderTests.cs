@@ -1520,13 +1520,23 @@ public sealed class SavedMediaReaderTests
         menu.Close();
     }, additionalRevisions: true);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SavedMediaGridArrowsCrossRowsInArchiveAndReader(bool embedded) => Run((page, window) =>
+    {
+        ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
+        tiles.Width = 375;
+        GridRowNavigationAssertions.CrossFirstRow(tiles, window);
+    }, additionalRevisions: true, gridPreference: true, embedded: embedded);
+
     private static ArchiveAssetRow[] ShownRows(ArchivePage page, bool grid) =>
         (grid ? page.FindControl<ListBox>("ArchiveMediaTiles")!.ItemsSource : page.FindControl<DataGrid>("ArchiveMediaGrid")!.ItemsSource)!
         .Cast<ArchiveAssetRow>().ToArray();
 
     internal static void Run(Action<ArchivePage, Window> test, Action<string>? openFolder = null,
         bool additionalRevisions = false, bool withNavigation = false, bool? gridPreference = null,
-        Func<string, MediaAssetReference>? extraAsset = null) => BooruComponentDispatcher.Run(() =>
+        Func<string, MediaAssetReference>? extraAsset = null, bool embedded = false) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
@@ -1554,7 +1564,7 @@ public sealed class SavedMediaReaderTests
         {
             BooruComponentDispatcher.Wait(page.LoadThreadAsync(ThreadId, preparedThread: thread));
             BooruComponentDispatcher.Wait(page.MediaLoadTask);
-            window.Content = page.DetachReader();
+            window.Content = embedded ? page : page.DetachReader();
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             Layout(window);

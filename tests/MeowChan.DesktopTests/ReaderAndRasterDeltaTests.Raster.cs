@@ -19,6 +19,13 @@ public partial class ReaderAndRasterDeltaTests
     private static readonly Guid RasterCat = Guid.Parse("00000000-0000-0000-0000-0000000058a1");
 
     [Fact]
+    public void MediaGridArrowsCrossTheRowBoundaryInBothDirections() => RasterRun(32, (page, window, _) =>
+    {
+        GridRowNavigationAssertions.CrossFirstRow(page.Grid, window);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void RasterTenFastFilterChangesPublishOnlyTheLastResultAndCancelTheEarlierScans() => RasterRun(RasterLarge, async (page, _, library) =>
     {
         int runs = page.PresentRunCount, presented = page.PresentCount;

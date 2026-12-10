@@ -213,6 +213,7 @@ public sealed class BooruGalleryHitsDockTests
         window.Show();
         try
         {
+            window.PlatformImpl!.Activated?.Invoke();
             dock.Configure(expanded: true, canExpand: true, BooruGalleryDockView.Tiles);
             dock.Present(page, "1");
             await BooruTestSupport.WaitAsync(() => dock.BitmapCount > 0, "the dock previews");
@@ -221,6 +222,22 @@ public sealed class BooruGalleryHitsDockTests
             int requests = harness.Previews.Requests;
 
             ScrollViewer scroll = Find<ScrollViewer>(dock, "BooruGalleryHitsScroll");
+            Panel hitPanel = Find<Panel>(dock, "BooruGalleryHits");
+            int columns = BooruGalleryHitsDockPlan.ForWidth(scroll.Viewport.Width, BooruGalleryDockView.Tiles).Columns;
+            Assert.InRange(columns, 2, page.Rows.Length - 1);
+            Assert.True(hitPanel.Focus());
+            string? activated = null;
+            dock.ActivatePost = post => activated = post;
+            for (int step = 1; step <= columns; step++) GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowRight);
+            GridRowNavigationAssertions.Press(window, PhysicalKey.Enter);
+            Assert.Equal(page.Rows[columns].Post.PostId, activated);
+            GridRowNavigationAssertions.Press(window, PhysicalKey.ArrowLeft);
+            GridRowNavigationAssertions.Press(window, PhysicalKey.Enter);
+            Assert.Equal(page.Rows[columns - 1].Post.PostId, activated);
+            dock.FollowCurrent();
+            ContextGestures.Settle(window);
+            Assert.Equal(0, scroll.Offset.Y);
+
             dock.Present(page, "120");
             dock.FollowCurrent();
             await BooruTestSupport.WaitAsync(() => scroll.Offset.Y > 0, "the dock following post 120");
