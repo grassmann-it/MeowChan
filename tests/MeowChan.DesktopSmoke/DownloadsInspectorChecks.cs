@@ -1,4 +1,5 @@
 using Avalonia;
+using System.Runtime.ExceptionServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -23,10 +24,28 @@ internal static class DownloadsInspectorChecks
         DesktopThreadEntry second = SnapshotFixtures.Thread(980000002, "900000002", "Coastal light", 3, 3, board: "wg");
         first = first with { Snapshot = first.Snapshot with { Id = ShowcaseData.Hero } };
         second = second with { Snapshot = second.Snapshot with { Id = ShowcaseData.Hero with { Thread = "900000002" } } };
-        SyntheticShellRows synthetic = await SyntheticShellRows.CreateAsync(window, [first, second],
-            [SnapshotFixtures.Board(980000003, "wg")]);
         Exception? failureBeforeCleanup = null;
         try
+        {
+            await using SyntheticShellRows synthetic = await SyntheticShellRows.CreateAsync(window, [first, second],
+                [SnapshotFixtures.Board(980000003, "wg")]);
+            try { await CheckAsync(synthetic); }
+            catch (Exception error)
+            {
+                failureBeforeCleanup = error;
+                throw;
+            }
+        }
+        catch (Exception cleanup) when (failureBeforeCleanup != null && !ReferenceEquals(cleanup, failureBeforeCleanup))
+        {
+            SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE downloads inspector cleanup: " + cleanup));
+            ExceptionDispatchInfo.Throw(failureBeforeCleanup);
+        }
+
+        await MediaRetryChecks.RunAsync(window);
+        Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews, persisted dock width and compact layout.");
+
+        async Task CheckAsync(SyntheticShellRows synthetic)
         {
             DataGrid threads = window.FindControl<DataGrid>("ThreadsDataGrid")!;
             threads.SelectedItem = synthetic.Threads[0];
@@ -438,26 +457,6 @@ internal static class DownloadsInspectorChecks
                 + $"grid={tiles.Bounds}; notice={window.FindControl<TextBlock>("InspectorMediaNotice")!.Text}; "
                 + $"posts={recent.ItemCount}; postNotice={window.FindControl<TextBlock>("InspectorPostNotice")!.Text}";
         }
-        catch (Exception error)
-        {
-            failureBeforeCleanup = error;
-            throw;
-        }
-        finally
-        {
-            try
-            {
-                await synthetic.DisposeAsync();
-            }
-            catch (Exception cleanup)
-            {
-                SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE downloads inspector cleanup: " + cleanup));
-                if (failureBeforeCleanup == null) throw;
-            }
-        }
-
-        await MediaRetryChecks.RunAsync(window);
-        Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews, persisted dock width and compact layout.");
     }
 
     private static async Task CheckMediaStageLayoutsAsync(MainWindow window, Border inspector, InspectorMediaGrid tiles, ContentControl gallery)
