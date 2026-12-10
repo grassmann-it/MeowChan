@@ -23,8 +23,10 @@ internal static class DownloadsInspectorChecks
         DesktopThreadEntry second = SnapshotFixtures.Thread(980000002, "900000002", "Coastal light", 3, 3, board: "wg");
         first = first with { Snapshot = first.Snapshot with { Id = ShowcaseData.Hero } };
         second = second with { Snapshot = second.Snapshot with { Id = ShowcaseData.Hero with { Thread = "900000002" } } };
-        await using (SyntheticShellRows synthetic = await SyntheticShellRows.CreateAsync(window, [first, second],
-            [SnapshotFixtures.Board(980000003, "wg")]))
+        SyntheticShellRows synthetic = await SyntheticShellRows.CreateAsync(window, [first, second],
+            [SnapshotFixtures.Board(980000003, "wg")]);
+        Exception? failureBeforeCleanup = null;
+        try
         {
             DataGrid threads = window.FindControl<DataGrid>("ThreadsDataGrid")!;
             threads.SelectedItem = synthetic.Threads[0];
@@ -436,6 +438,16 @@ internal static class DownloadsInspectorChecks
                 + $"grid={tiles.Bounds}; notice={window.FindControl<TextBlock>("InspectorMediaNotice")!.Text}; "
                 + $"posts={recent.ItemCount}; postNotice={window.FindControl<TextBlock>("InspectorPostNotice")!.Text}";
         }
+        catch (Exception error)
+        {
+            failureBeforeCleanup = error;
+            throw;
+        }
+        finally
+        {
+            await SmokeCleanup.RunAsync(failureBeforeCleanup, () => synthetic.DisposeAsync().AsTask(),
+                cleanup => Console.Error.WriteLine("SMOKE downloads inspector cleanup: " + cleanup));
+        }
 
         await MediaRetryChecks.RunAsync(window);
         Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews, persisted dock width and compact layout.");
@@ -453,9 +465,9 @@ internal static class DownloadsInspectorChecks
             foreach (var (bottom, wide, width, height) in new[]
             {
                 (false, true, 1440, 920),
+                (true, true, 1440, 920),
                 (false, false, 960, 520),
-                (true, false, 960, 720),
-                (true, true, 1440, 920)
+                (true, false, 960, 720)
             })
             {
                 await window.SessionHost.SaveViewPreferencesAsync(config =>
@@ -497,10 +509,12 @@ internal static class DownloadsInspectorChecks
                     await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
                         && viewer.CurrentEntry?.EntryKey == entry.EntryKey);
                     CloseGallery((GalleryViewer)gallery.Content!);
-                    await Program.WaitUntilAsync(() => !gallery.IsVisible);
+                    await Program.WaitUntilAsync(() => !gallery.IsVisible
+                        && tiles.SelectedIndex >= 0
+                        && tiles.ContainerFromIndex(tiles.SelectedIndex) is ListBoxItem { IsEffectivelyVisible: true });
                 }
                 var selected = (ListBoxItem)tiles.ContainerFromIndex(tiles.SelectedIndex)!;
-                selected.Focus();
+                Require(selected.Focus(), $"The selected tile could not take focus in the {layout} dock.");
                 Press(selected, Key.Escape);
                 await Program.WaitUntilAsync(() => tiles.SelectedIndex < 0 && !stage.IsEffectivelyVisible
                     && inspector.IsEffectivelyVisible && Grid.GetRow(tiles) == 0 && Grid.GetColumn(tiles) == 0);

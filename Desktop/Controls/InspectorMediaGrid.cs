@@ -598,8 +598,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         }
         if (origin.DataContext is not GalleryEntry entry) return null;
         bool Current() => TileIsCurrent(entry, origin) && PreviewAllowed?.Invoke(entry) != false;
-        if (!Current()) return null;
-        if (_menuTarget.IsPointer)
+        if (_menuTarget.IsPointer && Current())
         {
             _preservePreviewSelection = true;
             try

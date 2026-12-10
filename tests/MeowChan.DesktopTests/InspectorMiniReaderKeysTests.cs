@@ -969,14 +969,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.DoesNotContain(media.GetVisualDescendants().OfType<VirtualizingStackPanel>(), _ => true);
             Assert.InRange(panel.Columns, 2, 5);
             await UntilAsync(downloads, () => stage.IsEffectivelyVisible && stage.Shown != null
-                && media.ContainerFromIndex(0) is ListBoxItem && media.ContainerFromIndex(panel.Columns) is ListBoxItem,
-                "the decoded stage picture and realized multi-row grid tiles");
+                && media.ContainerFromIndex(0) is ListBoxItem, "the decoded stage picture and first grid tile");
 
-            ListBoxItem firstTile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(0));
-            ListBoxItem secondRowTile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(panel.Columns));
-            Assert.InRange(firstTile.Bounds.Top, 0, 8);
-            Assert.True(secondRowTile.Bounds.Top >= firstTile.Bounds.Bottom - 2,
-                $"Expected multi-row grid starting at top; first={firstTile.Bounds}, nextRow={secondRowTile.Bounds}");
+            Rect firstTileBounds = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(0)).Bounds;
+            Assert.InRange(firstTileBounds.Top, 0, 8);
+            int nextRow = panel.Columns;
+            media.ScrollIntoView(nextRow);
+            await UntilAsync(downloads, () => media.ContainerFromIndex(nextRow) is ListBoxItem,
+                "the second grid row after bringing it into view");
+            Rect secondRowBounds = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(nextRow)).Bounds;
+            Assert.True(secondRowBounds.Top >= firstTileBounds.Bottom - 2,
+                $"Expected multi-row grid starting at top; first={firstTileBounds}, nextRow={secondRowBounds}");
 
             GridRowNavigationAssertions.CrossFirstRow(media, window);
 
@@ -1334,11 +1337,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         {
             Point point = MediaPointer(window, hit);
             window.MouseDown(point, MouseButton.Right);
-            ContextMenu menu = Assert.IsType<ContextMenu>(menuOwner.ContextMenu);
-            Assert.True(menu.IsOpen);
+            downloads.Layout();
+            ContextMenu? openedOnPress = menuOwner.ContextMenu;
+            if (ReferenceEquals(menuOwner, window.InspectorMediaStage)) Assert.NotNull(openedOnPress);
             window.MouseUp(point, MouseButton.Right);
             downloads.Layout();
-            Assert.Same(menu, menuOwner.ContextMenu);
+            ContextMenu menu = Assert.IsType<ContextMenu>(menuOwner.ContextMenu);
+            if (openedOnPress != null) Assert.Same(openedOnPress, menu);
             Assert.True(menu.IsOpen);
             Assert.False(gallery.IsVisible);
             return menu;

@@ -30,6 +30,7 @@ internal sealed class ContextMenuHost : IDisposable
     private readonly PlacementMode _placement;
     private readonly Button? _toggleAnchor;
     private readonly bool _allowNativeContextKey;
+    private readonly bool _allowNativeContextPointer;
     private readonly bool _allowItemControls;
     private readonly Func<object?, bool>? _openOnPress;
     private readonly PressOpenedContextGate? _pressContext;
@@ -60,8 +61,9 @@ internal sealed class ContextMenuHost : IDisposable
 
     internal static ContextMenuHost ForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
         Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool allowItemControls = false,
-        Func<object?, bool>? openOnPress = null) =>
-        new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, false, false, null, PlacementMode.BottomEdgeAlignedLeft, allowItemControls, openOnPress);
+        Func<object?, bool>? openOnPress = null, bool allowNativeContext = false) =>
+        new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, false, allowNativeContext, null,
+            PlacementMode.BottomEdgeAlignedLeft, allowItemControls, openOnPress, allowNativeContext);
 
     internal static void InstallForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
         Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null)
@@ -79,12 +81,13 @@ internal sealed class ContextMenuHost : IDisposable
 
     private ContextMenuHost(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus, Func<Control>? resolveOrigin,
         Func<object?, bool>? acceptSource, bool toggle, bool allowNativeContextKey, Button? toggleAnchor, PlacementMode placement,
-        bool allowItemControls, Func<object?, bool>? openOnPress = null)
+        bool allowItemControls, Func<object?, bool>? openOnPress = null, bool allowNativeContextPointer = false)
     {
         _toggle = toggle;
         _placement = placement;
         _toggleAnchor = toggleAnchor;
         _allowNativeContextKey = allowNativeContextKey;
+        _allowNativeContextPointer = allowNativeContextPointer;
         _allowItemControls = allowItemControls;
         _openOnPress = openOnPress;
         _pressContext = openOnPress == null ? null : new();
@@ -153,13 +156,13 @@ internal sealed class ContextMenuHost : IDisposable
     {
         _pressContext?.BeginPress();
         if (_disposed || _acceptSource?.Invoke(e.Source) == false || !_allowItemControls && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)
-            || MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
+            || !_allowNativeContextPointer && MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
         if (_pressContext is { } gate && ContextClick.IsPress(e, _origin) && _openOnPress?.Invoke(e.Source) == true)
         {
             e.Handled = true;
             _contextButton = ContextClick.Button(e, _origin);
-            gate.MenuOpenedByPress(_contextButton);
             Show(atPointer: true);
+            if (OpenMenu != null) gate.MenuOpenedByPress(_contextButton);
             return;
         }
         ContextClick.RequestOnMacControlPress(e, _origin);
@@ -186,7 +189,7 @@ internal sealed class ContextMenuHost : IDisposable
         if (_disposed || e.Handled || _acceptSource?.Invoke(e.Source) == false) return;
         if (!_allowItemControls && _origin is (ListBox or DataGrid) && ItemActivation.IsOwnedByInteractivePart(e.Source, _origin)) return;
         bool positioned = e.TryGetPosition(_origin, out _);
-        if ((positioned || !_allowNativeContextKey) && MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
+        if ((positioned ? !_allowNativeContextPointer : !_allowNativeContextKey) && MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
         e.Handled = true;
         if (!positioned && (_toggle ? DateTime.UtcNow - _lastKeyOpen < PairedRequestWindow : OpenMenu != null)) return;
         Activate(atPointer: positioned);

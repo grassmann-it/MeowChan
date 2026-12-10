@@ -342,7 +342,7 @@ public partial class MainWindow
             if (_inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)) return null;
             return InspectorMediaGrid.BuildMediaMenu(entry, view, () => InspectorStageIsCurrent(entry),
                 () => OpenInspectorStageGallery(entry, view));
-        }, resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage);
+        }, resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage, allowNativeContext: true);
         content.AddHandler(KeyDownEvent, OnInspectorStageKey, RoutingStrategies.Tunnel);
         view.Frame.AddHandler(PointerWheelChangedEvent, OnInspectorStageWheel, RoutingStrategies.Tunnel);
         view.Frame.AddHandler(PointerPressedEvent, OnInspectorStageMiddlePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
