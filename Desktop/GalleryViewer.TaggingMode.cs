@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -32,8 +33,15 @@ internal sealed partial class GalleryViewer
         BorderThickness = new Thickness(0, 1, 0, 0),
         VerticalAlignment = VerticalAlignment.Stretch
     };
-    private readonly WrapPanel _taggingActions = new() { Name = "GalleryTaggingActions", ItemSpacing = 8, LineSpacing = 8, Orientation = Orientation.Horizontal };
-    private readonly TextBlock _taggingProgress = new() { Name = "GalleryTaggingProgress", Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
+    private readonly MinLineWrapPanel _taggingActions = new()
+    {
+        Name = "GalleryTaggingActions", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4
+    };
+    private readonly TextBlock _taggingProgress = new()
+    {
+        Name = "GalleryTaggingProgress", Classes = { "workspace-meta" },
+        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
+    };
     private readonly TextBlock _taggingStatus = new() { Name = "GalleryTaggingStatus", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Button _taggingBack = new() { Name = "GalleryTaggingBack", Classes = { "gallery-toolbar-action" } };
     private readonly Button _taggingSkip = new() { Name = "GalleryTaggingSkip", Classes = { "gallery-toolbar-action" } };
@@ -69,7 +77,18 @@ internal sealed partial class GalleryViewer
     {
         _taggingStrip[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.DividerStrong");
         _taggingStatus[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
-        _taggingActions.Children.AddRange([_taggingBack, _taggingSkip, _taggingFavorite, _taggingStamp, _taggingDone]);
+        // Keep the walk's primary actions together. The extra actions and progress can take another line.
+        UniformGrid walkActions = new()
+        {
+            Rows = 1, Columns = 3, ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { _taggingBack, _taggingSkip, _taggingDone }
+        };
+        MinLineWrapPanel extraActions = new()
+        {
+            ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4,
+            Children = { _taggingFavorite, _taggingStamp }
+        };
+        _taggingActions.Children.AddRange([walkActions, extraActions]);
         QuickTagSurface.KeepFocusOnPointer(_taggingBack);
         QuickTagSurface.KeepFocusOnPointer(_taggingFavorite);
         QuickTagSurface.KeepFocusOnPointer(_taggingStamp);
@@ -82,10 +101,13 @@ internal sealed partial class GalleryViewer
         // The status line speaks (politely, once); the progress is read on demand, it would repeat every decision.
         AutomationProperties.SetLiveSetting(_taggingStatus, AutomationLiveSetting.Polite);
         StackPanel content = new() { Spacing = 4 };
-        Grid actionRow = new() { Name = "GalleryTaggingActionRow", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        actionRow.Children.Add(_taggingActions);
-        Grid.SetColumn(_taggingProgress, 1);
-        actionRow.Children.Add(_taggingProgress);
+        MinLineWrapPanel actionRow = new()
+        {
+            Name = "GalleryTaggingActionRow", AlignPairToEdges = true,
+            WrapBelowWidth = CompactPostWidth,
+            ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4,
+            Children = { _taggingActions, _taggingProgress }
+        };
         content.Children.Add(actionRow);
         AddFocusTagTransferRow(content);
         AddCardsRow(content); // the card mode's cards (PT4)
@@ -221,9 +243,9 @@ internal sealed partial class GalleryViewer
     private void ApplyTaggingLabels()
     {
         ApplyFocusTagTransferLabels();
-        CommandBindings.EnsureIconBeforeText(_taggingBack, CommandCatalog.Get("tags.queue.back").Icon);
+        CommandBindings.EnsureIconBeforeText(_taggingBack, CommandCatalog.Get("tags.queue.back").Icon, wrapLabel: true);
         CommandBindings.ApplyLabeled(_taggingSkip, "tags.queue.skip", Texts.T("tagging.skip"), null, keyContext: "gallery-tagging", wrapLabel: true);
-        CommandBindings.EnsureIconBeforeText(_taggingFavorite, FavoriteAndNext.Icon);
+        CommandBindings.EnsureIconBeforeText(_taggingFavorite, FavoriteAndNext.Icon, wrapLabel: true);
         _taggingFavorite.Content = FavoriteAndNext.Label();
         AutomationProperties.SetName(_taggingFavorite, FavoriteAndNext.Label());
         ToolTip.SetTip(_taggingFavorite, FavoriteAndNext.Description());

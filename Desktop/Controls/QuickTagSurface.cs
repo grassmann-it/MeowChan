@@ -706,6 +706,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         set { if (value != null) _fieldArea.Children.Add(value); }
     }
 
+    internal void UseCompactSidebarSpacing(bool compact) => _sidebarSections?.UseCompactSpacing(compact);
+
     internal void SetSidebarDock(GalleryThreadDock dock)
     {
         _sidebarDock = dock;
@@ -2080,9 +2082,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         var previousFocus = focus?.GetFocusedElement();
         Dispatcher.UIThread.Post(() =>
         {
+            if (!FocusOnAttach || !_attached || _disposed) return;
+            FocusOnAttach = false;
             // Opening the field yields to a control the user focused while the surface was attaching.
-            if (FocusOnAttach && _attached && !_disposed
-                && (focus?.GetFocusedElement() is not { } current || ReferenceEquals(current, previousFocus)))
+            // Later layout transfers restore the existing focus through the gallery host.
+            if (focus?.GetFocusedElement() is not { } current || ReferenceEquals(current, previousFocus))
                 _input.Focus();
         }, DispatcherPriority.Input);
     }

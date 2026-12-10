@@ -133,7 +133,7 @@ public sealed class LargeReaderHostingSafetyTests
         string overlay = Source("Desktop/GalleryViewer.Overlay.cs");
         Assert.Contains("bool overlay = ContextOverPicture;", overlay);
         Assert.Contains("MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body)", overlay);
-        Assert.Contains("ContextOverPicture => PostOverlayEffective || Bounds.Width < CompactPostWidth;",
+        Assert.Contains("ContextOverPicture => !UseCompactTagSidebar && (PostOverlayEffective || Bounds.Width < CompactPostWidth);",
             Source("Desktop/GalleryViewer.Overflow.cs"));
         Assert.Contains("MoveOverlayControl(_chrome,", overlay);
         Assert.Contains("GalleryControlTransfer.Move(control, target,", overlay);

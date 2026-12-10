@@ -14,8 +14,9 @@ using MeowChan.Desktop.Feedback;
 namespace MeowChan.Desktop;
 
 // V2 (PLAN-MEDIEN-VIEWER-UND-SEITE §1.1): the side panel host in the bordered slot of the post panel (_contextPanel, "GalleryContext").
-// The slot keeps its placement (docked from 900 dip, over the picture below), its auto-hide hold while open (Reading), its work-view
-// row "gallery.post-panel" and its focus return to the picture; the host adds the segment "Post | Tags", the isolated close button
+// Post can lie over the picture. Tags docks when the viewer is narrow or short, keeping its editor clear of the footer. The slot keeps
+// its auto-hide hold while open (Reading), its work-view row "gallery.post-panel" and its focus return to the picture. The host adds
+// the segment "Post | Tags", the isolated close button
 // and the drag width. The post card is _context in a ScrollViewer; the tag panel (GalleryViewer.TagPanel.cs) puts its surface into
 // the Tags slot while it is open. Shift+P shows the post, Primary+Shift+T (Ctrl+Shift+T / Cmd+Shift+T on macOS) the tags, Esc and × close the host.
 internal sealed partial class GalleryViewer
@@ -26,12 +27,17 @@ internal sealed partial class GalleryViewer
     /// <summary>The distance one arrow key moves the panel handle (the dock grip's keyboard step).</summary>
     internal const double PanelSplitterStep = 16;
 
+    private const double CompactTagSidebarHeight = 500;
+
     private GallerySidePanel _sidePanel = null!;
     private GridSplitter _panelSplitter = null!;
     private Thumb _overlayGrip = null!;
     private GalleryTagPanelPosition? _sidebarPosition;
     private double _panelWidth = Config.GalleryPanelWidthDefault;
     private double _committedPanelWidth = Config.GalleryPanelWidthDefault; // the width last handed to the owner (or read from the profile)
+
+    private bool UseCompactTagSidebar => _tagPanelOpen && Bounds.Width > 0
+        && (Bounds.Width < CompactPostWidth || Bounds.Height is > 0 and <= CompactTagSidebarHeight);
 
     internal GallerySidePanel SidePanel => _sidePanel;
 
@@ -194,7 +200,9 @@ internal sealed partial class GalleryViewer
         ColumnDefinitions columns = _body.ColumnDefinitions;
         if (docked)
         {
-            columns[0].MinWidth = MinimumPictureWidth;
+            columns[0].MinWidth = UseCompactTagSidebar
+                ? Math.Clamp(Bounds.Width - Config.GalleryPanelWidthMinimum - PanelSplitterWidth, 0, MinimumPictureWidth)
+                : MinimumPictureWidth;
             columns[0].MaxWidth = double.PositiveInfinity;
             columns[0].Width = new GridLength(1, GridUnitType.Star);
             columns[1].Width = new GridLength(PanelSplitterWidth);

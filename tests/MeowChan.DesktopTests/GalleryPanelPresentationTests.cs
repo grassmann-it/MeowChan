@@ -272,6 +272,111 @@ public sealed class GalleryPanelPresentationTests
     private static Color ColorOf(object? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
 
     [Fact]
+    public void ResizingTheTagPanelKeepsTheFieldFocusedAndEscapeReturnsToThePicture() =>
+        WithViewer("de", 1200, 320, (window, viewer, owner) =>
+        {
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: true, OverlayPostContext: true));
+            viewer.ShowTagPanel(owner);
+            Settle(window);
+            QuickTagSurface editor = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            Assert.True(viewer.IsContextOverPicture);
+            Assert.True(editor.Input.IsKeyboardFocusWithin);
+
+            foreach ((Size size, bool overlay) in new[]
+            {
+                (new Size(1200, 500), false), (new Size(1200, 600), true), (new Size(760, 600), false)
+            })
+            {
+                window.PlatformImpl!.Resize(size, WindowResizeReason.User);
+                Settle(window);
+                Assert.Equal(overlay, viewer.IsContextOverPicture);
+                Assert.Same(editor, viewer.TagSurface);
+                Assert.True(editor.Input.IsKeyboardFocusWithin);
+                Assert.True(viewer.IsMeasureValid && viewer.IsArrangeValid);
+            }
+
+            viewer.FocusGallerySurface();
+            window.PlatformImpl!.Resize(new Size(1200, 600), WindowResizeReason.User);
+            Settle(window);
+            Assert.True(viewer.IsContextOverPicture && viewer.IsFocused);
+
+            window.PlatformImpl!.Resize(new Size(760, 500), WindowResizeReason.User);
+            Settle(window);
+            Assert.False(viewer.IsContextOverPicture);
+            Assert.True(viewer.IsFocused);
+            editor.FocusField();
+            editor.Input.Dismiss();
+            var input = Assert.IsType<TextBox>(window.FocusManager?.GetFocusedElement());
+            ContextGestures.KeyStroke(input, Key.Escape, PhysicalKey.Escape);
+            Assert.True(viewer.IsFocused && viewer.IsTagPanelOpen);
+            ContextGestures.KeyStroke(viewer, Key.Escape, PhysicalKey.Escape);
+            Assert.True(viewer.IsFocused);
+            Assert.False(viewer.IsTagPanelOpen);
+        }, viewerHeight: 600);
+
+    [Theory]
+    [InlineData("en", 280, false)]
+    [InlineData("de", 320, true)]
+    [InlineData("de", 480, false)]
+    public void CompactTaggingKeepsTheEditorAndActionsWithinTheirOwnColumns(string language, int panelWidth, bool overlayControls) =>
+        WithViewer(language, 760, panelWidth, (window, viewer, owner) =>
+        {
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: overlayControls, OverlayPostContext: true));
+            Assert.True(viewer.IsContextOverPicture);
+            using TaggingWalk walk = new(owner.Entries.Select(e => new TaggingWalkItem(e.EntryKey,
+                TagQueueKey.From(e.Key.Thread, e.Key.Directory, e.Key.AssetId, e.Post?.PostId, null, null, null),
+                e.Asset.OriginalFileName!)).ToArray(),
+                0, TagQueueSnapshot.Empty, new TaggingDecisionLogTests.FakeWriter());
+            viewer.StartTaggingMode(walk, owner, focusTagField: false);
+
+            foreach (bool cards in Modes)
+            {
+                viewer.SetCardMode(cards, persist: false);
+                Settle(window);
+                Border frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
+                Assert.False(viewer.IsContextOverPicture);
+                Assert.True(viewer.PanelSplitter.IsEffectivelyVisible);
+                Assert.True(BoundsIn(viewer.TaggingStrip).Right <= BoundsIn(frame).Left + 0.5);
+
+                QuickTagSurface editor = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+                var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>(), v => v.Name == "GalleryTagPanelScroll");
+                GalleryDecisionRow decisions = Assert.IsType<GalleryDecisionRow>(viewer.DecisionRow);
+                foreach (Control target in decisions.StarButtons.Cast<Control>().Append(decisions.FavoriteButton).Append(editor.Input))
+                {
+                    Rect bounds = BoundsIn(target);
+                    Assert.True(bounds.Height >= 32 && BoundsIn(scroll).Inflate(0.5).Contains(bounds), target.Name);
+                    AssertHit(target);
+                }
+
+                if (cards)
+                {
+                    Assert.Equal(5, viewer.TaggingCardButtons.Count);
+                    foreach (Button card in viewer.TaggingCardButtons)
+                    {
+                        Assert.True(BoundsIn(viewer.TaggingStrip).Inflate(0.5).Contains(BoundsIn(card)));
+                        if (card.IsEffectivelyEnabled) AssertHit(card);
+                    }
+                }
+                else
+                {
+                    Rect done = BoundsIn(viewer.TaggingDoneButton);
+                    Assert.Equal(done.Top, BoundsIn(viewer.TaggingBackButton).Top, 0.5);
+                    Assert.Equal(done.Top, BoundsIn(viewer.TaggingSkipButton).Top, 0.5);
+                    Assert.True(BoundsIn(viewer.TaggingProgressText).Top >= done.Bottom - 0.5);
+                    AssertHit(viewer.TaggingDoneButton);
+                }
+            }
+
+            Rect BoundsIn(Control control) => new(Assert.IsType<Point>(control.TranslatePoint(default, window)), control.Bounds.Size);
+
+            void AssertHit(Control control)
+            {
+                var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(BoundsIn(control).Center));
+                Assert.Contains(control, hit.GetSelfAndVisualAncestors());
+            }
+        }, viewerHeight: 500);
+
+    [Fact]
     public void SelectingAndCopyingTheGalleryFileNameIncludesItsHiddenMiddle() =>
         WithViewer("en", 800, 280, (window, viewer, owner) =>
         {
@@ -284,7 +389,8 @@ public sealed class GalleryPanelPresentationTests
             MediaFactGridTests.AssertFullSelectionAndCopy(window, value, name);
         });
 
-    private static void WithViewer(string language, int viewerWidth, int panelWidth, Action<Window, GalleryViewer, IGalleryTagPanelOwner> inspect) =>
+    private static void WithViewer(string language, int viewerWidth, int panelWidth, Action<Window, GalleryViewer, IGalleryTagPanelOwner> inspect,
+        int viewerHeight = 900) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -295,7 +401,7 @@ public sealed class GalleryPanelPresentationTests
             var owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
             GalleryViewer viewer = new() { PanelWidth = panelWidth, DecodeImageAsync = (_, _, _) =>
                 Task.FromResult<(Bitmap, GalleryImageInfo)>((new RenderTargetBitmap(new PixelSize(64, 64)), new(64, 64, "PNG", false))) };
-            Window window = new() { Width = viewerWidth, Height = 900, Content = viewer,
+            Window window = new() { Width = viewerWidth, Height = viewerHeight, Content = viewer,
                 RequestedThemeVariant = ThemeVariant.Dark, Classes = { "motion-off" } };
             try
             {

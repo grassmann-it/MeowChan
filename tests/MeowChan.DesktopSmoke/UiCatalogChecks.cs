@@ -151,13 +151,19 @@ internal static partial class UiCatalogChecks
         UiCatalog.Record(window, key, Standard, note);
         if (!narrow) return;
         await WorkViewCaptures.ResizeAsync(window, Math.Max(NarrowWidth, Math.Ceiling(window.MinWidth)), Math.Max(NarrowHeight, Math.Ceiling(window.MinHeight)));
-        if (reenter != null) await reenter();
-        await Settle(window, 450);
-        verify?.Invoke(true);
-        UiCatalog.Record(window, key, Narrow, note);
-        await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
-        if (reenter != null) await reenter();
-        await Settle(window, 250);
+        try
+        {
+            if (reenter != null) await reenter();
+            await Settle(window, 450);
+            verify?.Invoke(true);
+            UiCatalog.Record(window, key, Narrow, note);
+        }
+        finally
+        {
+            await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
+            if (reenter != null) await reenter();
+            await Settle(window, 250);
+        }
     }
 
     /// <summary>A step inside a multi-capture scene: a failure is a gap of that capture only and the scene goes on.</summary>

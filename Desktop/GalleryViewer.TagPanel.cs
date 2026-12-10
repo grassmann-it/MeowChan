@@ -17,9 +17,9 @@ using MeowChan.Tags;
 namespace MeowChan.Desktop;
 
 // The quick tag panel (PLAN-SCHNELL-TAGGEN §1.1, decision E1): the Tags segment of the gallery side panel host (V2,
-// GalleryViewer.SidePanel.cs). It is the same bordered slot (_contextPanel), so its placement (docked from 900 dip, over the picture
-// below), the auto-hide hold of the controls while it is open, the work-view policy row "gallery.post-panel" and the focus handling
-// are shared and not copied; only the shown segment changes. Post and tags exclude each other (P and the Post segment switch to the
+// GalleryViewer.SidePanel.cs). The bordered slot (_contextPanel) shares the auto-hide hold, the work-view policy row
+// "gallery.post-panel" and the focus handling. The Tags segment docks when the viewer is narrow or short.
+// Post and tags exclude each other (P and the Post segment switch to the
 // post, Ctrl+Shift+T and the Tags segment to the tags); the host's × closes both.
 // The viewer shows state and raises requests; everything that touches the tag store lives in the owner (IGalleryTagPanelOwner).
 internal sealed partial class GalleryViewer
