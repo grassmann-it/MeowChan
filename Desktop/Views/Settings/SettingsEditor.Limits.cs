@@ -518,8 +518,8 @@ public partial class SettingsEditor
             RetireSavedStatus();
             _destinationWait?.Cancel();
             _destinationStatus = null;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NormalizedDestination)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+            NotifyDestinationPreviewChanged();
+            NotifyDestinationStatusChanged();
         };
         TextBlock label = new() { Classes = { "workspace-field-label" }, TextWrapping = TextWrapping.Wrap };
         TextBlock hint = new() { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
