@@ -69,7 +69,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(Texts.T("detail.infoSessionInterval", Texts.T("perf.duration.seconds", "60")), fixture.Find<TextBlock>("InspectorInfoInterval").Text);
         Assert.Contains("All types", fixture.Find<TextBlock>("InspectorInfoRulesSummary").Text);
         Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
-        Assert.False(fixture.Find<StackPanel>("InspectorSourceDetails").IsEffectivelyVisible);
+        Assert.True(fixture.Find<StackPanel>("InspectorSourceDetails").IsEffectivelyVisible);
         Assert.True(fixture.Find<ActionLabelRow>("InspectorActionRow").IsEffectivelyVisible);
 
         var bodies = new[] { ("InspectorInfoTab", "InspectorInfoBody"), ("InspectorPostTab", "InspectorPostBody"),
@@ -647,7 +647,7 @@ public sealed class InspectorMiniReaderHeaderTests
             TextBlock storage = fixture.Find<TextBlock>("InspectorInfoStorage");
             Assert.Equal(expected, storage.Text);
             Assert.Equal(expected != null, storage.IsEffectivelyVisible);
-            Assert.False(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
+            Assert.True(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
 
             // The Posts count opens the mini reader from the keyboard.
             Button postsTile = fixture.Find<Button>("InspectorInfoPostsTile");
@@ -815,6 +815,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.False(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
             Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
             await AssertOpeningPostLink(fixture, thread);
+            await AssertInfoActionFocusReturnsAsync(fixture);
 
             DateTimeOffset check = DateTimeOffset.UtcNow;
             var bothChecks = healthy with { Snapshot = healthy.Snapshot with
@@ -868,7 +869,7 @@ public sealed class InspectorMiniReaderHeaderTests
             AssertMissing("InspectorInfoNextCheck");
             Assert.NotEqual("2 MiB", size.Text);
             Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
-            Assert.False(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
+            Assert.True(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
             Assert.Equal(fixture.Find<Grid>("InspectorInfoSections").Bounds.Width,
                 fixture.Find<Border>("InspectorInfoWatchCard").Bounds.Width, 0);
             AssertTrimmedTabs(fixture);
@@ -945,6 +946,73 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(link.IsFocused);
     }
 
+    private static async Task AssertInfoActionFocusReturnsAsync(DownloadWindowFixture fixture)
+    {
+        MainWindow window = fixture.Window;
+        Button gallery = fixture.Find<Button>("InspectorInfoGallery");
+        Assert.True(gallery.Focus());
+        Press(window, Key.Enter, PhysicalKey.Enter);
+        ContentControl host = fixture.Find<ContentControl>("GalleryHost");
+        await BooruTestSupport.WaitAsync(() => host.IsEffectivelyVisible && host.IsKeyboardFocusWithin, "the gallery from Info");
+        Button galleryClose = Assert.Single(Assert.IsType<GalleryViewer>(host.Content).GetGalleryVisualDescendants()
+            .OfType<Button>(), button => button.Name == "GalleryClose");
+        galleryClose.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => !host.IsEffectivelyVisible && gallery.IsFocused, "focus to return to the Info gallery button");
+
+        Button export = fixture.Find<Button>("InspectorInfoExport");
+        Assert.True(export.Focus());
+        Press(window, Key.Enter, PhysicalKey.Enter);
+        Button exportClose = window.ArchivePage.FindControl<Button>("ArchiveExportClose")!;
+        await BooruTestSupport.WaitAsync(() => exportClose.IsEffectivelyVisible && exportClose.IsEffectivelyEnabled,
+            "the export dialog from Info");
+        exportClose.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads && export.IsFocused,
+            "focus to return to the Info export button");
+    }
+
+    [Fact]
+    public void InfoDirectActionsReplaceTheirOverflowEntriesOnlyWhileVisibleAndRejectAStaleMenu() => RunWithGrid(fixture =>
+    {
+        fixture.ShowThreads([Thread(1), Thread(2)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        (string Direct, string Menu, string Key)[] actions =
+        [
+            ("InspectorInfoGallery", "InspectorGallery", "detail.infoOpenGallery"),
+            ("InspectorInfoArchive", "InspectorArchiveMenu", "downloads.completed.showInArchive"),
+            ("InspectorInfoExport", "InspectorHtmlExport", "detail.infoExportHtml")
+        ];
+
+        foreach (string tab in new[] { "InspectorInfoTab", "InspectorPostTab", "InspectorMediaTab" })
+        {
+            fixture.SelectInspectorTab(tab);
+            bool direct = tab == "InspectorInfoTab";
+            MenuFlyout menu = fixture.OpenInspectorMenu();
+            foreach (var (directName, menuName, key) in actions)
+            {
+                Button button = fixture.Find<Button>(directName);
+                MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), candidate => candidate.Name == menuName);
+                Assert.Equal(direct, button.IsEffectivelyVisible);
+                Assert.Equal(!direct, item.IsEffectivelyVisible);
+                Assert.True(button.IsEffectivelyEnabled);
+                Assert.Equal(Texts.T(key), AutomationProperties.GetName(button));
+            }
+            menu.Hide();
+        }
+
+        MenuFlyout open = fixture.OpenInspectorMenu();
+        MenuItem export = Assert.Single(open.Items.OfType<MenuItem>(), item => item.Name == "InspectorHtmlExport");
+        Assert.True(export.IsEffectivelyVisible && export.IsEnabled);
+        fixture.Select(2);
+        Assert.False(open.IsOpen);
+        export.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(MainWindow.WorkspacePage.Downloads, fixture.Window.SelectedPage);
+        fixture.Select(1, 2);
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        Assert.All(actions, action => Assert.False(fixture.Find<Button>(action.Direct).IsEffectivelyVisible));
+        return Task.CompletedTask;
+    });
+
     private static async Task AssertInfoWidthsAsync(DownloadWindowFixture fixture)
     {
         MainWindow window = fixture.Window;
@@ -955,6 +1023,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Grid rightHost = fixture.Find<Grid>("WorkspaceContentGrid");
         Grid bottomHost = fixture.Find<Grid>("WorkspaceBody");
         Panel metrics = fixture.Find<Panel>("InspectorThreadInfo");
+        EqualWidthWrapPanel actions = fixture.Find<EqualWidthWrapPanel>("InspectorInfoActions");
         Border watch = fixture.Find<Border>("InspectorInfoWatchCard");
         Border source = fixture.Find<Border>("InspectorInfoSourceCard");
         Border quote = fixture.Find<Border>("InspectorInfoExcerptSection");
@@ -1003,8 +1072,18 @@ public sealed class InspectorMiniReaderHeaderTests
                 else
                 {
                     Assert.Equal(At(quote).X, At(watch).X, 0);
-                    Assert.Equal(At(quote).Y + quote.Bounds.Height + 12, At(watch).Y, 0);
+                    Assert.Equal(At(actions).Y + actions.Bounds.Height + 12, At(watch).Y, 0);
                 }
+
+                Assert.Equal(At(quote).X, At(actions).X, 0);
+                Assert.True(At(quote).Y + quote.Bounds.Height <= At(actions).Y);
+                Assert.All(actions.Children, button =>
+                {
+                    Assert.True(button.IsEffectivelyVisible);
+                    Assert.Equal(actions.ItemWidth, button.Bounds.Width, 0);
+                    Assert.True(At(button).X + button.Bounds.Width <= At(actions).X + actions.Bounds.Width + 1);
+                });
+                if (width == 320) Assert.True(actions.Columns < actions.Children.Count);
 
                 Control[] counts = metrics.Children.Where(item => item.IsEffectivelyVisible).ToArray();
                 Assert.Equal(3, counts.Length);

@@ -129,6 +129,7 @@ public sealed class InspectorCheckLabelTests
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
+        fixture.SelectInspectorTab("InspectorPostTab");
         MenuFlyout menu = fixture.OpenInspectorMenu();
         MenuItem export = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorHtmlExport");
         Assert.True(export.IsEffectivelyVisible);

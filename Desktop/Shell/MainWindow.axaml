@@ -797,7 +797,6 @@
                                             <Separator x:Name="InspectorLocationSeparator" />
                                             <MenuItem x:Name="InspectorOpenFolderButton" Click="OnInspectorMoreItemClick" />
                                             <MenuItem x:Name="InspectorOpenBrowserButton" Click="OnInspectorMoreItemClick" />
-                                            <MenuItem x:Name="InspectorSourceDetailsMenu" Click="OnInspectorMoreItemClick" />
                                             <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorMoreItemClick" />
                                             <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorMoreItemClick" />
                                             <Separator x:Name="InspectorWatchSeparator" />
@@ -971,6 +970,13 @@
                                                                              AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoExcerptHeading}" />
                                                     </StackPanel>
                                                 </Border>
+                                                <controls:EqualWidthWrapPanel x:Name="InspectorInfoActions" FillLine="False"
+                                                                              ItemSpacing="{StaticResource Workspace.Space.8}"
+                                                                              LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                                                    <Button x:Name="InspectorInfoGallery" Classes="subtle inspector-info-button" Click="OnInspectorInfoActionClick" />
+                                                    <Button x:Name="InspectorInfoArchive" Classes="subtle inspector-info-button settings-action-text" Click="OnInspectorInfoActionClick" />
+                                                    <Button x:Name="InspectorInfoExport" Classes="subtle inspector-info-button" Click="OnInspectorInfoActionClick" />
+                                                </controls:EqualWidthWrapPanel>
                                             </StackPanel>
                                             <StackPanel x:Name="InspectorInfoFacts" Spacing="{StaticResource Workspace.Space.12}" IsVisible="False">
                                                 <Border x:Name="InspectorInfoWatchCard" IsVisible="False">
@@ -1030,6 +1036,8 @@
                                                                     <Button x:Name="InspectorCopyUrlButton" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
                                                                 </Grid>
                                                             </Grid>
+                                                            <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
+                                                                       IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                                             <Grid x:Name="InspectorDirectoryRow" Classes="inspector-info-fact" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" IsVisible="False">
                                                                 <Grid Classes="inspector-info-source-label" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                                                     <ContentControl x:Name="InspectorDirectoryIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
@@ -1042,11 +1050,9 @@
                                                                     <Button x:Name="InspectorCopyDirectoryButton" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
                                                                 </Grid>
                                                             </Grid>
+                                                            <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
+                                                                       IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                                         </StackPanel>
-                                                        <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
-                                                                   IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                                        <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
-                                                                   IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                                         <Grid Classes="inspector-info-fact" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" IsVisible="False">
                                                             <TextBlock x:Name="InspectorInfoCreatedLabel" Classes="localized workspace-meta inspector-info-label"
                                                                        Tag="detail.infoCreated" TextWrapping="Wrap" />

@@ -30,9 +30,10 @@ public partial class MainWindow
     {
         InspectorInfoSourceCard.IsVisible = InspectorInfoCreated.Parent is Control { IsVisible: true }
             || InspectorInfoLastPost.Parent is Control { IsVisible: true }
-            || InspectorSourceDetails.IsVisible || InspectorCopyUrlStatus.IsVisible || InspectorCopyDirectoryStatus.IsVisible;
+            || InspectorSourceDetails.IsVisible;
         InspectorInfoFacts.IsVisible = InspectorInfoWatchCard.IsVisible || InspectorInfoSourceCard.IsVisible;
-        InspectorInfoLead.IsVisible = InspectorThreadInfo.IsVisible || InspectorInfoFiltered.IsVisible || InspectorInfoExcerptSection.IsVisible;
+        InspectorInfoLead.IsVisible = InspectorThreadInfo.IsVisible || InspectorInfoFiltered.IsVisible
+            || InspectorInfoExcerptSection.IsVisible || InspectorInfoActions.IsVisible;
         InspectorInfoBody.Classes.Set("inspector-info-narrow", InspectorLayout.Bounds.Width < InspectorInfoNarrowWidth);
         InspectorInfoExcerpt.MaxLines = InspectorInfoBody.Bounds.Height < 120 ? 1 : 4;
         ArrangeInspectorInfoSections(InspectorInfoSections, InspectorInfoLead, InspectorInfoFacts, InspectorInfoUsesColumns);

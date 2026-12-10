@@ -72,6 +72,8 @@ internal static class DetailsActionRowChecks
         MenuFlyout moreFlyout = moreButton.Flyout as MenuFlyout
             ?? throw new InvalidOperationException("InspectorMoreActions does not carry a MenuFlyout.");
 
+        TabControl inspectorTabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+        TabItem originalInspectorTab = (TabItem)inspectorTabs.SelectedItem!;
         try
         {
             SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Downloads);
@@ -84,6 +86,8 @@ internal static class DetailsActionRowChecks
             if (!inspector.IsVisible)
                 SmokeActionClick.Execute(window.FindControl<ToggleButton>("DetailsToggleButton")!);
             await Program.WaitUntilAsync(() => inspector.IsVisible && inspector.IsEffectivelyVisible);
+
+            inspectorTabs.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");
 
             foreach (string language in new[] { "en", "de" })
             {
@@ -176,6 +180,7 @@ internal static class DetailsActionRowChecks
         finally
         {
             moreFlyout.Hide();
+            inspectorTabs.SelectedItem = originalInspectorTab;
             tabs.SelectedIndex = 0;
             threads.SelectedItems.Clear();
             workspace.ColumnDefinitions[2].Width = originalInspectorWidth;

@@ -513,7 +513,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void DownloadsInspectorSourceIsBehindTheMoreMenuAndShowsBothCopyActionsOnDemand() => RunWithGrid(async fixture =>
+    public void DownloadsInspectorShowsSourceOnInfoAndOffersCopyFromTheOtherTabs() => RunWithGrid(async fixture =>
     {
         DesktopThreadEntry entry = Thread(1, directory: fixture.Window.SessionHost.Config.DownloadPath);
         fixture.ShowThreads([entry]);
@@ -521,17 +521,27 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         var details = fixture.Find<ToggleButton>("DetailsToggleButton");
         if (details.IsChecked != true) Click(fixture, details);
         var source = fixture.Find<StackPanel>("InspectorSourceDetails");
-        fixture.Layout();
-        // MR-01: URL and folder no longer take header room; the "..." menu offers them and shows this block on demand.
-        Assert.False(source.IsEffectivelyVisible);
-        Button more = fixture.Find<Button>("InspectorMoreActions");
-        Click(fixture, more);
-        var menu = Assert.IsType<MenuFlyout>(more.Flyout);
-        Assert.True(menu.IsOpen);
-        MenuItem showSource = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorSourceDetailsMenu");
-        ContextGestures.Click(showSource);
-        fixture.Layout();
+        fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.True(source.IsEffectivelyVisible);
+        MenuFlyout menu = fixture.OpenInspectorMenu();
+        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorSourceDetailsMenu");
+        foreach (string name in new[] { "InspectorCopyUrlMenu", "InspectorCopyDirectoryMenu" })
+            Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == name).IsVisible);
+        menu.Hide();
+
+        foreach (string tab in new[] { "InspectorPostTab", "InspectorMediaTab" })
+        {
+            fixture.SelectInspectorTab(tab);
+            Assert.False(source.IsEffectivelyVisible);
+            menu = fixture.OpenInspectorMenu();
+            foreach (string name in new[] { "InspectorCopyUrlMenu", "InspectorCopyDirectoryMenu" })
+            {
+                MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == name);
+                Assert.True(copy.IsEffectivelyVisible && copy.IsEffectivelyEnabled);
+            }
+            menu.Hide();
+        }
+        fixture.SelectInspectorTab("InspectorInfoTab");
         var clipboard = fixture.Window.Clipboard!;
         foreach (var (textName, buttonName, value) in new[]
         {
@@ -544,6 +554,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.True(text.IsEffectivelyVisible && button.IsEffectivelyVisible);
             Assert.InRange(Math.Abs(CenterY(text, source) - CenterY(button, source)), 0, 1);
             Assert.Contains("icon-square", button.Classes);
+            button.BringIntoView();
+            fixture.Layout();
             Click(fixture, button);
             Assert.Equal(value, await clipboard.TryGetTextAsync());
         }

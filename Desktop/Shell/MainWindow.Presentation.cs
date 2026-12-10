@@ -506,6 +506,7 @@ public partial class MainWindow
             RefreshInspectorThreadFavorite(null);
             RefreshInspectorThreadInfo(null);
             RefreshInspectorInfoNotice(null, []);
+            InspectorInfoActions.IsVisible = false;
             SetWatcherInspectorMode(true);
             InspectorInfoBody.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible =
                 InspectorPreviewSlot.IsVisible = _inspectorPostsWanted = false;
@@ -624,8 +625,7 @@ public partial class MainWindow
         ArrangeInspectorHeader();
         SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
-        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread)
-            && (isThread || InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
+        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
         string? infoContext = problemThread == null ? null : InspectorThreadInfoContext(problemThread);
         SetInspectorText(InspectorContext, infoContext);

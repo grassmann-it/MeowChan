@@ -50,7 +50,10 @@ public partial class MainWindow
         LocalizeInspectorMenuItem(InspectorArchiveMenu, "downloads.completed.showInArchive", "archive");
         LocalizeInspectorMenuItem(InspectorWatchSettingsMenu, "detail.watchSettings", "sliders");
         PresentInspectorAction(InspectorRetryAction, "watch.retry-media", CommandCatalog.Label("watch.retry-media"));
-        CommandBindings.Apply(InspectorHtmlExport, "export.open-html-dialog", () => InspectorLocalActionReason(SingleSelectedThread()));
+        CommandBindings.Apply(InspectorHtmlExport, "export.open-html-dialog", InspectorLocalActionBusyReason);
+        CommandBindings.ApplyLabeled(InspectorInfoGallery, "gallery.open", Texts.T("detail.infoOpenGallery"), describe: null, wrapLabel: true);
+        CommandBindings.ApplyLabeled(InspectorInfoExport, "export.open-html-dialog", Texts.T("detail.infoExportHtml"), describe: null, wrapLabel: true);
+        InspectorInfoArchive.Content = Texts.T("downloads.completed.showInArchive");
         CommandBindings.Apply(InspectorReadMenu, "thread.read", () => InspectorLocalActionReason(SingleSelectedThread()));
         CommandBindings.Apply(InspectorRetryMenu, "watch.retry-media",
             () => InspectorRetryMenu.IsEnabled ? null : Texts.T("menu.unavailable.nothingToRetry"),
@@ -62,11 +65,11 @@ public partial class MainWindow
         InspectorDirectoryIcon.Content ??= CommandBindings.NamedIcon("folder", 14);
         AutomationProperties.SetName(InspectorUrl, Texts.T("detail.url"));
         AutomationProperties.SetName(InspectorDirectory, Texts.T("detail.directory"));
-        SetInspectorSourceDetailsMenuText();
         LocalizeInspectorCopyMenu(InspectorCopyUrlMenu, "action.copyUrl");
         LocalizeInspectorCopyMenu(InspectorCopyDirectoryMenu, "detail.copyDirectory");
         UpdateInspectorCopyDirectoryTip(_inspectorCopyValues == null || !string.IsNullOrWhiteSpace(_inspectorCopyValues.Directory));
         LocalizeInspectorMedia();
+        RefreshInspectorLocalActions(SingleSelectedThread());
     }
 
     private static string InspectorRemoveLabel(int count)
@@ -286,11 +289,9 @@ public partial class MainWindow
         ActionLabelRow.SetOffered(InspectorRetryAction, singleThread && canRetry);
         _inspectorRetryInMenu = canRetry && !singleThread;
 
-        InspectorGallery.IsVisible = InspectorHtmlExport.IsVisible = InspectorArchiveMenu.IsVisible = singleThread;
-        InspectorRulesMenu.IsVisible = single;
-        InspectorWatchSettingsMenu.IsVisible = single || threads.Length > 0;
-        InspectorSourceDetailsMenu.IsVisible = singleThread && WorkViewGate.Visible(InspectorSourceDetails, view);
-        RefreshInspectorCopyMenu(single);
+        InspectorInfoActions.IsVisible = singleThread && InspectorLocalActionsAllowed;
+        UpdateInspectorInfoSectionsLayout();
+        RefreshInspectorSecondaryMenu(single, singleThread, threads.Length > 0);
         RefreshInspectorRemoval(count, boardCount > 1);
         InspectorMoreActions.IsVisible = single || threads.Length > 0;
         if (InspectorMoreActions.IsVisible)
@@ -313,10 +314,20 @@ public partial class MainWindow
         RefreshInspectorRemoveLabel(count);
     }
 
-    private void RefreshInspectorCopyMenu(bool single)
+    private bool InspectorLocalActionsAllowed => WorkViewGate.Visible(InspectorReadPosts, ConfiguredWorkView);
+
+    private void RefreshInspectorSecondaryMenu(bool single, bool singleThread, bool hasThreads)
     {
-        InspectorCopyUrlMenu.IsVisible = single && !InspectorCopyUrlButton.IsEffectivelyVisible;
-        InspectorCopyDirectoryMenu.IsVisible = single && !InspectorCopyDirectoryButton.IsEffectivelyVisible;
+        bool local = singleThread && InspectorLocalActionsAllowed;
+        InspectorGallery.IsVisible = local && !InspectorInfoGallery.IsEffectivelyVisible;
+        InspectorArchiveMenu.IsVisible = local && !InspectorInfoArchive.IsEffectivelyVisible;
+        InspectorHtmlExport.IsVisible = local && !InspectorInfoExport.IsEffectivelyVisible;
+        InspectorRulesMenu.IsVisible = single && !InspectorInfoRules.IsEffectivelyVisible;
+        InspectorWatchSettingsMenu.IsVisible = (single || hasThreads) && !InspectorInfoWatchSettings.IsEffectivelyVisible;
+
+        bool copy = single && WorkViewGate.Visible(InspectorSourceDetails, ConfiguredWorkView);
+        InspectorCopyUrlMenu.IsVisible = copy && InspectorCopyUrlButton.IsEnabled && !InspectorCopyUrlButton.IsEffectivelyVisible;
+        InspectorCopyDirectoryMenu.IsVisible = copy && InspectorCopyDirectoryButton.IsEnabled && !InspectorCopyDirectoryButton.IsEffectivelyVisible;
     }
 
     private static void SetInspectorCoreAction(Button button, bool offered)
@@ -342,7 +353,7 @@ public partial class MainWindow
         bool work = InspectorReadMenu.IsVisible || InspectorPauseMenu.IsVisible || InspectorCheckMenu.IsVisible
             || InspectorRetryMenu.IsVisible || InspectorGallery.IsVisible || InspectorHtmlExport.IsVisible || InspectorArchiveMenu.IsVisible;
         bool locations = InspectorOpenFolderButton.IsVisible || InspectorOpenBrowserButton.IsVisible
-            || InspectorSourceDetailsMenu.IsVisible || InspectorCopyUrlMenu.IsVisible || InspectorCopyDirectoryMenu.IsVisible;
+            || InspectorCopyUrlMenu.IsVisible || InspectorCopyDirectoryMenu.IsVisible;
         InspectorLocationSeparator.IsVisible = work && locations;
         InspectorWatchSeparator.IsVisible = (work || locations) && (InspectorRulesMenu.IsVisible || InspectorWatchSettingsMenu.IsVisible
             || InspectorRemoveButton.IsVisible || InspectorPriorityMenu.IsVisible || _inspectorPriorityAction?.IsVisible == true);
@@ -373,15 +384,13 @@ public partial class MainWindow
         DownloadMenuTarget? target = _inspectorMenuSelection?.Target;
         ThreadRow[] threads = target is { Boards: false } ? SelectedThreads() : [];
         int count = target?.WatchIds.Length ?? 0;
-        RefreshInspectorCopyMenu(count == 1);
+        RefreshInspectorSecondaryMenu(count == 1, threads.Length == 1, threads.Length > 0);
         RefreshInspectorRemoval(count, target is { Boards: true, WatchIds.Length: > 1 });
         RefreshInspectorOverflow();
         InspectorOpenFolderButton.IsEnabled = InspectorFolderAction.IsEnabled;
         InspectorOpenBrowserButton.IsEnabled = InspectorBrowserAction.IsEnabled;
-        InspectorArchiveMenu.IsEnabled = InspectorReadPosts.IsEnabled;
         InspectorReadMenu.IsEnabled = InspectorReadPosts.IsEnabled;
         InspectorCheckMenu.IsEnabled = target?.Checkable.Length > 0 && InspectorCheckButton.IsEnabled;
-        SetInspectorSourceDetailsMenuText();
 
         InspectorMenuSelection? menu = _inspectorMenuSelection;
         bool CanPrioritize() => menu != null && ReferenceEquals(menu, _inspectorMenuSelection)
@@ -464,21 +473,45 @@ public partial class MainWindow
             OpenActions.Start(() => RunCheckTargetsAsync(target.Retriable, retry: true, item =>
                 IsCurrentInspectorRow(menu, item.WatchId) && IsCurrentDownloadTarget(item) && !_mediaRetryCommands.Contains(item.WatchId)
                 && _session.CanRetryMissingMedia(item.WatchId)), "watch.retry-media");
-        else if (ReferenceEquals(sender, InspectorGallery) && !NothingCaptured(LeadRowOf(target)))
-            OpenActions.Start(() => OpenGalleryAsync(target.Lead, origin: InspectorMoreActions), "inspector.gallery");
-        else if (ReferenceEquals(sender, InspectorHtmlExport))
-            OpenActions.Start(() => ExportFrozenThreadsAsync(target.Threads, InspectorMoreActions), "inspector.export");
-        else if (ReferenceEquals(sender, InspectorArchiveMenu))
-            OpenActions.Start(() => ShowThreadInArchiveAsync(target.Lead), "inspector.archive");
+        else if (ReferenceEquals(sender, InspectorGallery) || ReferenceEquals(sender, InspectorHtmlExport) || ReferenceEquals(sender, InspectorArchiveMenu))
+            InvokeInspectorLocalAction((Control)sender, menu, InspectorMoreActions);
         else if (ReferenceEquals(sender, InspectorRulesMenu)) EditFrozenRules(target.Lead);
         else if (ReferenceEquals(sender, InspectorWatchSettingsMenu)) ShowSettingsAt(SettingsFieldId.RecheckTimer);
         else if (ReferenceEquals(sender, InspectorOpenFolderButton)) OpenWatchFolders(target.Lead, target.Folder);
         else if (ReferenceEquals(sender, InspectorOpenBrowserButton)) OpenTarget(target.Url);
-        else if (ReferenceEquals(sender, InspectorSourceDetailsMenu)) OnInspectorSourceDetailsMenuClick(sender, e);
         else if (ReferenceEquals(sender, InspectorCopyUrlMenu)) CopyInspectorValue(target.Url, InspectorCopyUrlStatus, "detail.urlCopied");
         else if (ReferenceEquals(sender, InspectorCopyDirectoryMenu)) CopyInspectorValue(target.Folder, InspectorCopyDirectoryStatus, "media.copyPath.done");
         else if (ReferenceEquals(sender, InspectorRemoveButton) && CanRemoveFromInspector)
             OpenActions.Start(() => StopWatchingFromInspectorAsync(menu), "watch.remove");
+    }
+
+    private void OnInspectorInfoActionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } button
+            && CaptureInspectorMenuSelection() is { } menu)
+            InvokeInspectorLocalAction(button, menu, button);
+    }
+
+    private void InvokeInspectorLocalAction(Control action, InspectorMenuSelection menu, Control origin)
+    {
+        if (menu.Target is not { Boards: false, Threads.Length: 1, WatchIds.Length: 1 } target
+            || !CanUseInspectorMenu(menu) || !InspectorLocalActionsAllowed
+            || LeadRowOf(target) is not { } row) return;
+
+        if (ReferenceEquals(action, InspectorHtmlExport) || ReferenceEquals(action, InspectorInfoExport))
+        {
+            if (InspectorLocalActionBusyReason() == null)
+                OpenActions.Start(() => ExportFrozenThreadsAsync(target.Threads, origin), "inspector.export");
+        }
+        else if (ReferenceEquals(action, InspectorGallery) || ReferenceEquals(action, InspectorInfoGallery))
+        {
+            bool Current() => CanUseInspectorMenu(menu) && InspectorLocalActionsAllowed
+                && InspectorLocalActionReason(row) == null && AllowsInspectorPixels(target.Lead);
+            if (Current())
+                OpenActions.Start(() => OpenGalleryAsync(target.Lead, origin: origin, stillRequested: Current), "inspector.gallery");
+        }
+        else if (InspectorLocalActionReason(row) == null)
+            OpenActions.Start(() => ShowThreadInArchiveAsync(target.Lead), "inspector.archive");
     }
 
     private bool IsCurrentInspectorRow(InspectorMenuSelection menu, long id)

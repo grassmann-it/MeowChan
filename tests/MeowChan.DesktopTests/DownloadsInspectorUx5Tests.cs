@@ -76,7 +76,7 @@ public sealed class DownloadsInspectorUx5Tests
         fixture.ShowThreads([uncaptured]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
-        fixture.CallWindow("OpenInspectorSourceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
         fixture.Layout();
 
         Button close = fixture.Find<Button>("InspectorCloseButton");
@@ -85,7 +85,7 @@ public sealed class DownloadsInspectorUx5Tests
         Button openFolder = fixture.Find<Button>("InspectorFolderAction");
         Assert.True(openFolder.IsEffectivelyVisible);
         Button copyFolder = fixture.Find<Button>("InspectorCopyDirectoryButton");
-        MenuItem gallery = MenuAction(menu, "InspectorGallery", "gallery.open");
+        Button gallery = fixture.Find<Button>("InspectorInfoGallery");
         Button check = fixture.Find<Button>("InspectorCheckButton");
 
         string expectedEsc = ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform);
@@ -96,7 +96,7 @@ public sealed class DownloadsInspectorUx5Tests
         AssertDisabledExplained(openFolder, CommandBindings.Tooltip("location.open-folder", Texts.T("detail.noDirectory")));
         AssertDisabledExplained(copyFolder, Texts.T("detail.copyDirectory") + " · " + Texts.T("detail.noDirectory"));
         Assert.Equal(Texts.T("detail.copyDirectory"), AutomationProperties.GetName(copyFolder));
-        AssertDisabledExplained(gallery, CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured")));
+        AssertDisabledExplained(gallery, CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured"), Texts.T("detail.infoOpenGallery")));
         AssertDisabledExplained(check, CommandBindings.Tooltip("watch.check", Texts.T("menu.unavailable.nothingToCheck"),
             visibleLabel: Texts.T("check.action")));
 
@@ -109,7 +109,7 @@ public sealed class DownloadsInspectorUx5Tests
 
             AssertDisabledExplained(openFolder, CommandBindings.Tooltip("location.open-folder", Texts.T("detail.noDirectory")));
             AssertDisabledExplained(copyFolder, Texts.T("detail.copyDirectory") + " · " + Texts.T("detail.noDirectory"));
-            AssertDisabledExplained(gallery, CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured")));
+            AssertDisabledExplained(gallery, CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured"), Texts.T("detail.infoOpenGallery")));
             AssertDisabledExplained(check, CommandBindings.Tooltip("watch.check", Texts.T("menu.unavailable.nothingToCheck"),
                 visibleLabel: Texts.T("check.action")));
         }
@@ -127,7 +127,7 @@ public sealed class DownloadsInspectorUx5Tests
         Assert.True(copyFolder.IsEnabled);
         Assert.Equal(Texts.T("detail.copyDirectory"), ToolTip.GetTip(copyFolder));
         Assert.True(gallery.IsEnabled);
-        Assert.Equal(CommandBindings.Tooltip("gallery.open"), ToolTip.GetTip(gallery));
+        Assert.Equal(CommandBindings.Tooltip("gallery.open", visibleLabel: Texts.T("detail.infoOpenGallery")), ToolTip.GetTip(gallery));
         Assert.True(check.IsEnabled);
         Assert.Equal(CommandBindings.Tooltip("watch.check", visibleLabel: Texts.T("check.action")), ToolTip.GetTip(check));
         menu.Hide();
@@ -416,6 +416,7 @@ public sealed class DownloadsInspectorUx5Tests
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
 
+        fixture.SelectInspectorTab("InspectorPostTab");
         Button read = fixture.Find<Button>("InspectorReadPosts");
         MenuFlyout menu = fixture.OpenInspectorMenu();
         MenuItem gallery = MenuAction(menu, "InspectorGallery", "gallery.open");

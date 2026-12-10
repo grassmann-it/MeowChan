@@ -37,7 +37,6 @@ public partial class MainWindow
     private CancellationTokenSource? _inspectorMediaRead;
     private GalleryEntry[] _inspectorMediaEntries = Array.Empty<GalleryEntry>();
     private int? _inspectorMediaCount;
-    private bool _inspectorSourceDetailsOpen;
     private bool _inspectorMediaNeedsRead;
     private int _inspectorMediaVisit;
     private string? _inspectorMediaNoticeKey;
@@ -228,27 +227,6 @@ public partial class MainWindow
         FocusInspectorPreviewTabs();
     }
 
-    private bool InspectorSourceDetailsShowing => _inspectorSourceDetailsOpen && ActiveInspectorTab == InspectorDetailTab.Info;
-
-    private void OnInspectorSourceDetailsMenuClick(object? sender, RoutedEventArgs e) =>
-        SetInspectorSourceDetailsOpen(!InspectorSourceDetailsShowing);
-
-    internal void OpenInspectorSourceDetails() => SetInspectorSourceDetailsOpen(true);
-
-    private void SetInspectorSourceDetailsOpen(bool open)
-    {
-        _inspectorSourceDetailsOpen = open;
-        if (open) InspectorPreviewTabs.SelectedItem = InspectorInfoTab;
-        SetInspectorSourceDetailsMenuText();
-        RefreshWorkspaceInspector();
-    }
-
-    private void SetInspectorSourceDetailsMenuText()
-    {
-        InspectorSourceDetailsMenu.Header = Texts.T(InspectorSourceDetailsShowing ? "detail.hideSource" : "detail.showSource");
-        InspectorSourceDetailsMenu.Icon ??= CommandBindings.NamedIcon("link");
-    }
-
     // Posts can load after a keyboard opening.
     private bool _keyDispatch;
     private bool _inspectorFocusPosts;
@@ -341,7 +319,11 @@ public partial class MainWindow
             _watcherInspectorSessionTab = tab;
             DownloadsWatcherInspector.Offset = default;
         }
-        else _inspectorSessionTab = tab;
+        else
+        {
+            InspectorMoreActions.Flyout?.Hide();
+            _inspectorSessionTab = tab;
+        }
         RefreshInspectorPreviewTab();
         if (tab == InspectorDetailTab.Problems) return;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
