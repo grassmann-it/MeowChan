@@ -1472,8 +1472,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <see cref="VisibleStripIndexes"/>. One file or none hides the strip.
     /// </summary>
     internal bool ShowStrip(int count, int current, int limit, Func<int, string> nameOf, bool samePost,
-        Func<int, StripTarget>? targetOf = null, Func<int, bool>? isVideoOf = null,
-        Func<int, LocalPreviewBinding?>? localPreviewOf = null)
+        Func<int, StripTarget>? targetOf = null, Func<int, bool>? isVideoOf = null)
     {
         _ = limit;
         if (!ReaderMediaMultiRules.ShowsStrip(count)) { ClearStrip(); return false; }
@@ -1482,22 +1481,21 @@ internal sealed partial class ReaderMediaSidebar : Border
         bool rebuilt = _strip.Show(count, current, nameOf, samePost,
             tagOf: targetOf == null ? null : index => targetOf(index),
             isVideoOf: isVideoOf,
-            labelOf: index => ReaderMediaMultiRules.ItemName(index, count, nameOf(index)),
-            localPreviewOf: localPreviewOf);
+            labelOf: index => ReaderMediaMultiRules.ItemName(index, count, nameOf(index)));
         _stripCounter.Text = ReaderMediaMultiRules.CounterText(current, count);
         _stripRow.IsVisible = true;
         return rebuilt || !wasVisible;
     }
 
     /// <summary>The picture of one thumbnail; given back at once when that file is outside the visible window or the strip is hidden.</summary>
-    internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release)
+    internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release, LocalPreviewIdentity? identity = null)
     {
         if (!_stripRow.IsVisible)
         {
             release(bitmap);
             return;
         }
-        _strip.SetPicture(index, bitmap, release);
+        _strip.SetPicture(index, bitmap, release, identity);
     }
 
     /// <summary>Hides the strip and gives every thumbnail back.</summary>

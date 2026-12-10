@@ -408,6 +408,7 @@ public partial class MainWindow
             if (e.OldValue is WindowState before && e.NewValue is WindowState after
                 && FullscreenPresentationChanged(before, after))
             {
+                LocalMediaPreviewPrivacy.ResetInput();
                 bool enteringFullscreen = after == WindowState.FullScreen;
                 ApplyShellChromePresentation(enteringFullscreen);
                 if (enteringFullscreen) QueueFullscreenContentFocus();

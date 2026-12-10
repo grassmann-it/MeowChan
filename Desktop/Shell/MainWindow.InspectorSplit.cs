@@ -101,6 +101,10 @@ public partial class MainWindow
         };
         InspectorSplitMedia.StripViewportChanged += (_, _) => LoadInspectorSplitStripThumbnails();
         InspectorSplitMedia.StripTargetIsCurrent = target => InspectorSplitEntryFor(target) != null;
+        InspectorSplitMedia.Filmstrip.CanRevealLocalPicture = (index, identity) =>
+            (uint)index < (uint)_shownInspectorSplitEntries.Count
+            && LocalPreviewIdentity.FromEntry(_shownInspectorSplitEntries[index]) == identity
+            && AllowsInspectorSplitMedia(_shownInspectorSplitEntries[index]);
         InspectorSplitMedia.OpenTagsAsync = EditInspectorSplitTagsAsync;
         InstallInspectorSplitMediaMenus();
         InspectorSplitMedia.AddHandler(KeyDownEvent, OnInspectorSplitMediaKey, RoutingStrategies.Tunnel);
@@ -547,14 +551,7 @@ public partial class MainWindow
             if (bitmap == null) return;
             if (token.IsCancellationRequested || !AllowsInspectorSplitMedia(entry) || index >= _shownInspectorSplitEntries.Count
                 || !ReferenceEquals(_shownInspectorSplitEntries[index], entry)) release(bitmap);
-            else
-            {
-                InspectorSplitMedia.Filmstrip.BindLocalPicture(index, new(LocalPreviewIdentity.FromEntry(entry),
-                    BooruPreviewTreatment.Show,
-                    () => index < _shownInspectorSplitEntries.Count && ReferenceEquals(_shownInspectorSplitEntries[index], entry)
-                        && AllowsInspectorSplitMedia(entry)));
-                InspectorSplitMedia.SetStripPicture(index, bitmap, release);
-            }
+            else InspectorSplitMedia.SetStripPicture(index, bitmap, release, LocalPreviewIdentity.FromEntry(entry));
         }
     }
 

@@ -57,10 +57,11 @@ internal sealed partial class ReaderMediaSidebar
             };
         }
 
+        if (_localPicture is null && binding is null) return;
         bool wasExposed = IsLocalPictureExposed;
         if (_localPicture is not null) _localPicture.PictureExposureChanged -= OnLocalPictureExposureChanged;
         _localPicture = LocalPreviewPresentation.Bind(_localPicture, LocalPreviewPolicy.Get(this), binding,
-            _frame, _image, _frame, _frame, mediaName: string.IsNullOrEmpty(_fileName) ? null : _fileName);
+            _frame, _image, _frame, _frameOnly ? this : _frame, mediaName: string.IsNullOrEmpty(_fileName) ? null : _fileName);
         if (_localPicture is not null) _localPicture.PictureExposureChanged += OnLocalPictureExposureChanged;
         SyncLocalPictureExposure();
         if (wasExposed != IsLocalPictureExposed) LocalPictureExposureChanged?.Invoke();
@@ -82,11 +83,13 @@ internal sealed partial class ReaderMediaSidebar
     internal void SetBooruPictureTreatment(BooruPreviewTreatment treatment, bool resetReveal = false, Func<bool>? canReveal = null)
     {
         _canRevealBooruPicture = canReveal;
+        bool removedLocal = false;
         if (treatment != BooruPreviewTreatment.Show && _localPicture is not null)
         {
             _localPicture.PictureExposureChanged -= OnLocalPictureExposureChanged;
             _localPicture.Dispose();
             _localPicture = null;
+            removedLocal = true;
         }
         if (_booruPicturePresentation is null && treatment != BooruPreviewTreatment.Show)
         {
@@ -96,6 +99,7 @@ internal sealed partial class ReaderMediaSidebar
             _frame.Children.Insert(index, _booruPicturePresentation);
         }
         _booruPicturePresentation?.SetTreatment(treatment, resetReveal);
-        if (_localPictureBinding.HasValue) RefreshLocalPicture();
+        if (removedLocal) SyncLocalPictureExposure();
+        else if (_localPictureBinding.HasValue) RefreshLocalPicture();
     }
 }

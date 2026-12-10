@@ -64,6 +64,8 @@ public sealed class PostMediaView : Panel
         _filmstrip.CurrentActivated += (_, index) => OnFilmstripCurrentActivated(index);
         _filmstrip.ItemDoubleClicked += (_, index) => OpenEntryAt(index);
         _filmstrip.ViewportWindowChanged += (_, _) => RefreshFilmstripThumbnails();
+        _filmstrip.CanRevealLocalPicture = (index, identity) => !_paused && _inViewport && (uint)index < (uint)_entries.Count
+            && LocalPreviewIdentity.FromEntry(_entries[index]) == identity && PreviewAllowed?.Invoke(_entries[index]) != false;
         AddHandler(TappedEvent, OnLargeFieldTapped, RoutingStrategies.Tunnel);
         AddHandler(DoubleTappedEvent, OnMediaDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
         AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; LocalizeFilmstrip(); };
@@ -532,11 +534,7 @@ public sealed class PostMediaView : Panel
                 release(bitmap);
                 return;
             }
-            if (ShortcutContext != "gallery")
-                _filmstrip.BindLocalPicture(index, new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
-                    () => !_paused && _inViewport && index < _entries.Count && ReferenceEquals(_entries[index], entry)
-                        && PreviewAllowed?.Invoke(entry) != false));
-            _filmstrip.SetPicture(index, bitmap, release);
+            _filmstrip.SetPicture(index, bitmap, release, ShortcutContext == "gallery" ? null : LocalPreviewIdentity.FromEntry(entry));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)

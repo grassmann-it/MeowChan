@@ -481,6 +481,7 @@ public partial class MainWindow
             Content = Texts.T("mediaPrivacy.session"),
             IsChecked = LocalMediaPreviewPrivacy.IsActive(LocalPreviewArea.Downloads)
         };
+        AutomationProperties.SetAutomationId(option, "mediaPrivacy.session");
         option.Click += (_, _) =>
         {
             LocalMediaPreviewPrivacy.ToggleSession(LocalPreviewArea.Downloads);

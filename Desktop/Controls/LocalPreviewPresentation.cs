@@ -26,7 +26,7 @@ internal sealed class LocalPreviewPresentation : IDisposable
     private readonly Panel _container;
     private readonly Control _picture, _pointerHost, _keyboardHost;
     private readonly BooruPreviewPresentation _mask;
-    private readonly string? _originalHelp, _originalName;
+    private string? _originalHelp, _installedHelp, _originalName, _installedName;
     private object? _originalTip, _installedTip;
     private readonly bool _wasFocusable, _wasTabStop;
     private readonly IBrush? _originalBackground;
@@ -37,7 +37,7 @@ internal sealed class LocalPreviewPresentation : IDisposable
     private object _ticket = new();
     private Point? _lastPointer;
     private Key? _keyboard;
-    private bool _disposed, _detaching, _ownsMediaName;
+    private bool _disposed, _detaching;
 
     private LocalPreviewPresentation(LocalPreviewPolicy policy, Panel container, Control picture,
         Control pointerHost, Control keyboardHost, BooruPreviewHint hint)
@@ -120,7 +120,9 @@ internal sealed class LocalPreviewPresentation : IDisposable
 
     internal void UpdateMediaName(string name)
     {
-        _ownsMediaName = true;
+        string? currentName = AutomationProperties.GetName(_keyboardHost);
+        if (currentName != _installedName) _originalName = currentName;
+        _installedName = name;
         _keyboardHost.SetCurrentValue(AutomationProperties.NameProperty, name);
     }
 
@@ -133,7 +135,9 @@ internal sealed class LocalPreviewPresentation : IDisposable
     private bool InView => !_disposed && !_detaching && _policy.IsActive
         && _picture.IsEffectivelyVisible && _pointerHost.IsAttachedToVisualTree();
 
-    private bool MayReveal => InView && _binding.MayReveal?.Invoke() == true;
+    private bool MayReveal => InView && _pointerHost.IsEffectivelyEnabled
+        && TopLevel.GetTopLevel(_pointerHost) is not Window { IsActive: false }
+        && _binding.MayReveal?.Invoke() == true;
 
     private void Connect()
     {
@@ -202,7 +206,8 @@ internal sealed class LocalPreviewPresentation : IDisposable
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (!_keyboardHost.IsFocused || !MayReveal || _reveal is null
-            || !ShortcutService.Current.MatchesLocalPreview(e, _policy.ShortcutContext)) return;
+            || !ShortcutService.Current.MatchesLocalPreview(e, _policy.ShortcutContext)
+            || !CommandRouter.IsRoutingContextActive(_keyboardHost, e.Source)) return;
         if (!_policy.Scope.IsInitialPress(e))
         {
             if (_keyboard == e.Key) e.Handled = true;
@@ -287,7 +292,10 @@ internal sealed class LocalPreviewPresentation : IDisposable
         _mask.SetTreatment(_mask.Treatment);
         string? gesture = CommandCatalog.ShortcutTooltipDisplay(CommandCatalog.BooruRevealPreview, _policy.ShortcutContext);
         string help = gesture is null ? Texts.T("booru.previewPrivacy.revealPointer") : Texts.T("booru.previewPrivacy.reveal", gesture);
-        _keyboardHost.SetCurrentValue(AutomationProperties.HelpTextProperty, help);
+        string? currentHelp = AutomationProperties.GetHelpText(_keyboardHost);
+        if (currentHelp != _installedHelp) _originalHelp = currentHelp;
+        _installedHelp = string.IsNullOrEmpty(_originalHelp) ? help : _originalHelp + Environment.NewLine + help;
+        _keyboardHost.SetCurrentValue(AutomationProperties.HelpTextProperty, _installedHelp);
         object? currentTip = ToolTip.GetTip(_keyboardHost);
         if (!Equals(currentTip, _installedTip)) _originalTip = currentTip;
         _installedTip = _originalTip switch
@@ -313,8 +321,10 @@ internal sealed class LocalPreviewPresentation : IDisposable
         _keyboardHost.LostFocus -= OnLostFocus;
         _keyboardHost.SetCurrentValue(InputElement.FocusableProperty, _wasFocusable);
         _keyboardHost.SetCurrentValue(InputElement.IsTabStopProperty, _wasTabStop);
-        _keyboardHost.SetCurrentValue(AutomationProperties.HelpTextProperty, _originalHelp);
-        if (_ownsMediaName) _keyboardHost.SetCurrentValue(AutomationProperties.NameProperty, _originalName);
+        if (AutomationProperties.GetHelpText(_keyboardHost) == _installedHelp)
+            _keyboardHost.SetCurrentValue(AutomationProperties.HelpTextProperty, _originalHelp);
+        if (_installedName is not null && AutomationProperties.GetName(_keyboardHost) == _installedName)
+            _keyboardHost.SetCurrentValue(AutomationProperties.NameProperty, _originalName);
         if (Equals(ToolTip.GetTip(_keyboardHost), _installedTip))
             _keyboardHost.SetCurrentValue(ToolTip.TipProperty, _originalTip);
         if (_addedHitSurface && _pointerHost is Panel panel)

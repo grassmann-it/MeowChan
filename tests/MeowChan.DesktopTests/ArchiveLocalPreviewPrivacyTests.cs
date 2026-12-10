@@ -60,6 +60,7 @@ public sealed class ArchiveLocalPreviewPrivacyTests
         using IDisposable privacyRoot = privacy.For(LocalPreviewArea.Archive).AttachTo(root);
         Window window = new() { Content = root, Width = 480, Height = 650 };
         window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
         try
         {
             await BooruTestSupport.WaitAsync(() =>
@@ -146,6 +147,7 @@ public sealed class ArchiveLocalPreviewPrivacyTests
         using IDisposable privacyRoot = privacy.For(LocalPreviewArea.Archive).AttachTo(quote.View);
         Window window = new() { Content = quote.View, Width = 480, Height = 440 };
         window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
         try
         {
             quote.Show(row, 1, new Size(200, 150), 1, ReaderInlineVideoOptions.Default);

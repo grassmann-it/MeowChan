@@ -134,7 +134,7 @@ public sealed partial class TaggingPage
 
     private static string SelectionMenuName(int count) => count > 0
         ? Texts.T("tagging.page.selection.name") + " · " + MediaLibraryCatalog.SelectionCount(count)
-        : Texts.T("workview.pageActions", Texts.T("tagging.page.title"));
+        : Texts.T("tagging.page.selection.name");
 
     private ContextMenuBuilder? ComposeSelectionMenu(bool forHeader = false)
     {

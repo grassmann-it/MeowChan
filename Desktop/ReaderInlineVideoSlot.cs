@@ -388,7 +388,11 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         _localPreviewExposed = exposed;
         if (!exposed)
         {
-            if (_player is { } player) player.Player.IsVisible = false;
+            if (_player is { } player)
+            {
+                player.Player.IsVisible = false;
+                player.Player.DismissScrubPreview();
+            }
             if (_player is not null || _activation is not null)
                 OpenActions.Start(RetireForHostAsync, "reader.video.preview-masked");
         }

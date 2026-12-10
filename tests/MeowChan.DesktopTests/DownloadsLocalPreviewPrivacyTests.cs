@@ -36,6 +36,7 @@ public sealed class DownloadsLocalPreviewPrivacyTests
         using IDisposable privacyRoot = privacy.For(LocalPreviewArea.Downloads).AttachTo(root);
         Window window = new() { Content = root, Width = 480, Height = 440 };
         window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
         try
         {
             stage.SetImageVerification(true, one);

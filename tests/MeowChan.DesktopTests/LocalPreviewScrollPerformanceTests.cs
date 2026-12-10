@@ -35,6 +35,8 @@ public sealed class LocalPreviewScrollPerformanceTests
             int held = strip.HeldThumbnails;
             Assert.InRange(realized, 1, 32);
             Assert.InRange(held, realized, realized + 2 * strip.Preload);
+            Assert.All(strip.LiveTileIndices, index =>
+                Assert.False(GalleryLocalPreviewPrivacyTests.IsMasked(strip.TileControl(index)!)));
 
             scope.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
             Assert.Equal(decoded, Volatile.Read(ref loads));

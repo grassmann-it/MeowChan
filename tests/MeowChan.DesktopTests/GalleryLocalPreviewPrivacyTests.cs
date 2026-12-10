@@ -60,6 +60,15 @@ public sealed class GalleryLocalPreviewPrivacyTests
             Assert.True(IsMasked(first));
             Assert.False(IsMasked(second));
             Assert.Same(entries[0], viewer.CurrentEntry);
+
+            scope.ResetInput(); // The shell calls this on entry to and exit from fullscreen.
+            Assert.True(IsMasked(second));
+            Assert.False(IsMasked(main));
+            window.KeyPress(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
+            Assert.True(IsMasked(second));
+            window.KeyRelease(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
+            window.KeyPress(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
+            Assert.False(IsMasked(second));
             window.KeyRelease(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
             Assert.True(IsMasked(second));
 

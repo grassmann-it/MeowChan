@@ -1422,6 +1422,89 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
+    public Task LocalMediaPrivacyFollowsTheStageIntoTheBottomDockAndLeavesTheFullScreenPictureClear() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            Button settings = downloads.Find<Button>("InspectorMediaSettings");
+            StackPanel menu = downloads.Find<StackPanel>("InspectorMediaSettingsContent");
+
+            settings.Flyout!.ShowAt(settings);
+            Assert.DoesNotContain(menu.Children, IsPrivacyItem);
+            settings.Flyout.Hide();
+            await UntilAsync(downloads, () => media.ItemCount == 6, "the downloads media grid");
+            media.SelectAndReveal(0);
+            await UntilAsync(downloads, () => window.InspectorMediaStage?.Picture.Source is Bitmap
+                && media.ContainerFromIndex(0) is ListBoxItem tile && TilePicture(tile) != null,
+                "the selected tile and right-docked stage");
+            ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+            Assert.False(DownloadsLocalPreviewPrivacyTests.Masked(stage.Picture));
+
+            window.LocalMediaPreviewPrivacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
+            settings.Flyout.ShowAt(settings);
+            Assert.True(Assert.IsType<CheckBox>(Assert.Single(menu.Children, IsPrivacyItem)).IsChecked);
+            settings.Flyout.Hide();
+            downloads.Layout();
+            CheckRevealFromStage();
+
+            await window.SessionHost.SaveViewPreferencesAsync(config =>
+            {
+                config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+                config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            });
+            window.PlatformImpl!.Resize(new Size(800, 800), WindowResizeReason.User);
+            downloads.CallWindow("UpdateWorkspaceLayout");
+            await UntilAsync(downloads, () => Grid.GetColumn(media) == 2 && stage.IsEffectivelyVisible && stage.Picture.Source is Bitmap
+                && media.ContainerFromIndex(0) is ListBoxItem tile && TilePicture(tile) != null, "the same stage and tile in the bottom dock");
+            Assert.Same(stage, window.InspectorMediaStage);
+            CheckRevealFromStage();
+
+            stage.Open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+            await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer
+                && viewer.Filmstrip.LiveTileIndices.Any(viewer.Filmstrip.IsTileLoaded)
+                && viewer.GetGalleryVisualDescendants().OfType<Image>().Any(image => image.Name == "GalleryImage" && image.Source is Bitmap),
+                "the local gallery picture and filmstrip");
+            GalleryViewer openGallery = Assert.IsType<GalleryViewer>(gallery.Content);
+            Image picture = Assert.Single(openGallery.GetGalleryVisualDescendants().OfType<Image>(), image => image.Name == "GalleryImage");
+            GalleryFilmstrip strip = openGallery.Filmstrip;
+            int index = strip.LiveTileIndices.First(strip.IsTileLoaded);
+            Control preview = Assert.IsAssignableFrom<Control>(strip.TileControl(index));
+            Assert.True(preview.Focus(NavigationMethod.Tab));
+            Assert.True(GalleryLocalPreviewPrivacyTests.IsMasked(preview));
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.False(GalleryLocalPreviewPrivacyTests.IsMasked(preview));
+            window.WindowState = WindowState.FullScreen;
+            Assert.Equal(WindowState.FullScreen, window.WindowState);
+            Assert.True(GalleryLocalPreviewPrivacyTests.IsMasked(preview));
+            Assert.False(DownloadsLocalPreviewPrivacyTests.Masked(picture));
+            Assert.NotNull(picture.Source);
+            window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+
+            void CheckRevealFromStage()
+            {
+                ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(0));
+                Image preview = Assert.IsType<Image>(TilePicture(tile));
+                Assert.True(DownloadsLocalPreviewPrivacyTests.Masked(preview));
+                Assert.True(DownloadsLocalPreviewPrivacyTests.Masked(stage.Picture));
+                Assert.True(stage.Focus(NavigationMethod.Tab));
+                window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+                Assert.False(DownloadsLocalPreviewPrivacyTests.Masked(stage.Picture));
+                Assert.False(DownloadsLocalPreviewPrivacyTests.Masked(preview));
+                window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+                Assert.True(DownloadsLocalPreviewPrivacyTests.Masked(stage.Picture));
+                Assert.True(DownloadsLocalPreviewPrivacyTests.Masked(preview));
+            }
+
+            static Image? TilePicture(Control tile) =>
+                tile.GetVisualDescendants().OfType<Image>().SingleOrDefault(image => image.Source is Bitmap);
+
+            static bool IsPrivacyItem(Control control) => AutomationProperties.GetAutomationId(control) == "mediaPrivacy.session";
+        }, configure: config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+
+    [Fact]
     public Task MediaStageAnimatesASavedGifWithTheSidebarPicturePlayer() => RunAsync(async (window, downloads, _) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");

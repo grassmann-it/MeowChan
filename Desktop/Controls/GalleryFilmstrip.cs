@@ -156,6 +156,8 @@ internal sealed class GalleryFilmstrip : Border
 
     private LocalPreviewPolicy? _localPreviewPolicy;
     private IDisposable? _localPreviewAttachment;
+    private bool _localPreviewActive;
+    private bool _localPreviewConfigured;
     internal bool HasLocalPreviewSessionItem => _localPreviewPolicy?.Scope.IsConfigured(LocalPreviewArea.GalleryFilmstrip) == true;
     internal bool LocalPreviewSessionChecked => _localPreviewPolicy?.IsActive == true;
     internal event Action? LocalPreviewSettingsChanged;
@@ -164,6 +166,7 @@ internal sealed class GalleryFilmstrip : Border
     {
         if (ReferenceEquals(_localPreviewPolicy, policy)) return;
         DetachLocalPreviewPolicy();
+        foreach (FilmstripTile tile in _live.Values) tile.ResetLocalPreview();
         _localPreviewPolicy = policy;
         _localPreviewAttachment = policy.AttachTo(this);
         policy.Scope.Changed += RefreshLocalPreviewPrivacy;
@@ -174,6 +177,7 @@ internal sealed class GalleryFilmstrip : Border
     {
         if (_localPreviewPolicy is { } policy) policy.Scope.Changed -= RefreshLocalPreviewPrivacy;
         _localPreviewPolicy = null;
+        _localPreviewActive = _localPreviewConfigured = false;
         _localPreviewAttachment?.Dispose();
         _localPreviewAttachment = null;
     }
@@ -185,14 +189,20 @@ internal sealed class GalleryFilmstrip : Border
 
     private void RefreshLocalPreviewPrivacy()
     {
-        foreach ((int index, FilmstripTile tile) in _live)
+        bool active = LocalPreviewSessionChecked;
+        bool configured = HasLocalPreviewSessionItem;
+        if (active != _localPreviewActive)
         {
-            if (EntryAt(index) is not { } entry) continue;
-            BooruPreviewTreatment treatment = PreviewTreatmentFor(entry);
-            if (tile.HasLocalPreviewFor(entry) && treatment != BooruPreviewTreatment.Show)
-                BindTile(tile, index);
-            else BindLocalPreview(tile, index, entry, treatment);
+            _localPreviewActive = active;
+            foreach ((int index, FilmstripTile tile) in _live)
+            {
+                if (!active) tile.ResetLocalPreview();
+                else if (EntryAt(index) is { } entry)
+                    BindLocalPreview(tile, index, entry, PreviewTreatmentFor(entry));
+            }
         }
+        else if (configured == _localPreviewConfigured) return;
+        _localPreviewConfigured = configured;
         LocalPreviewSettingsChanged?.Invoke();
     }
 

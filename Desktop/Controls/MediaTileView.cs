@@ -28,7 +28,6 @@ internal sealed class MediaTileView : Grid
     private BooruPreviewPresentation? _booruPreview;
     private LocalPreviewBinding? _localBinding;
     private LocalPreviewPresentation? _localPreview;
-    private bool _localThumbnailPublished;
     private readonly Border _selectionCheck;
     private readonly Border? _selectionRing;
     private IDisposable? _selection;
@@ -118,14 +117,10 @@ internal sealed class MediaTileView : Grid
     internal BooruPreviewTreatment PresentedThumbnailTreatment => _booruPreview?.Treatment ?? BooruPreviewTreatment.Show;
     internal Action? ThumbnailAssigned { get; set; }
 
-    internal bool IsLocalThumbnailExposed => _localPreview?.IsPictureExposed != false;
-    internal Action? LocalThumbnailExposureChanged { get; set; }
-
     /// <summary>Supply the delivered occurrence and version before assigning a thumbnail, including cache hits.</summary>
     internal void BindLocalThumbnail(LocalPreviewBinding? binding)
     {
         _localBinding = binding;
-        _localThumbnailPublished = false;
         RefreshLocalThumbnail();
     }
 
@@ -139,6 +134,7 @@ internal sealed class MediaTileView : Grid
     {
         LocalPreviewPolicy? policy = LocalPreviewPolicy.Get(this);
         LocalPreviewBinding? binding = _localBinding;
+        if (_localPreview is null && (policy is null || binding is null)) return;
         if (_booruPreview?.Treatment is BooruPreviewTreatment.Blur or BooruPreviewTreatment.Hide) binding = null;
         if (binding is { } target && policy?.Protects(target.BaseDecision) == true)
         {
@@ -148,19 +144,13 @@ internal sealed class MediaTileView : Grid
                 LocalPreviewPresentation.Unwrap(_preview, old, _image);
                 _booruPreview = null;
             }
-            binding = target with { MayReveal = () => _localThumbnailPublished && HasBitmap && target.MayReveal?.Invoke() == true };
+            binding = target with { MayReveal = () => HasBitmap && target.MayReveal?.Invoke() == true };
         }
 
-        bool wasExposed = IsLocalThumbnailExposed;
-        if (_localPreview is not null) _localPreview.PictureExposureChanged -= OnLocalThumbnailExposureChanged;
         _localPreview = LocalPreviewPresentation.Bind(_localPreview, policy, binding, _preview, _image, _preview, this,
             hint: BooruPreviewHint.Badge, mediaName: string.IsNullOrWhiteSpace(Title.Text) ? null : Title.Text);
-        if (_localPreview is not null) _localPreview.PictureExposureChanged += OnLocalThumbnailExposureChanged;
         _preview.PictureHost = _localPreview?.PictureHost ?? _booruPreview;
-        if (wasExposed != IsLocalThumbnailExposed) OnLocalThumbnailExposureChanged();
     }
-
-    private void OnLocalThumbnailExposureChanged() => LocalThumbnailExposureChanged?.Invoke();
 
     internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal)
     {
@@ -169,7 +159,6 @@ internal sealed class MediaTileView : Grid
             ResetHoverScale();
             if (_localPreview is not null)
             {
-                _localPreview.PictureExposureChanged -= OnLocalThumbnailExposureChanged;
                 _localPreview.Dispose();
                 _localPreview = null;
                 _preview.PictureHost = null;
@@ -202,7 +191,6 @@ internal sealed class MediaTileView : Grid
     {
         if (value == null)
         {
-            _localThumbnailPublished = false;
             _localPreview?.Reset();
             CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
             _hasThumbnailFade = false;
@@ -213,7 +201,6 @@ internal sealed class MediaTileView : Grid
 
         SetLoading(false);
         SetPicture(value);
-        _localThumbnailPublished = true;
         if (Title.Text is { Length: > 0 } title) _localPreview?.UpdateMediaName(title);
         CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
         _hasThumbnailFade = arrivedAsync && CompositionMotion.FadeInThumbnail(_image, arrivedAsync: true, hasSource: true);

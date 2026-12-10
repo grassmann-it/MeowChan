@@ -59,6 +59,7 @@ internal sealed class LocalPreviewScope : IDisposable
     private bool _disposed;
     private bool _enabled, _downloads, _archive, _media, _tagging, _filmstrip;
     private bool _paused;
+    private bool _trackingInput;
 
     internal event Action? Changed;
     internal event Action? InputReset;
@@ -83,6 +84,7 @@ internal sealed class LocalPreviewScope : IDisposable
              config.LocalMediaPreviewPrivacyTagging, config.LocalMediaPreviewPrivacyFilmstrip);
         if (before == (_enabled, _downloads, _archive, _media, _tagging, _filmstrip)) return;
         if (before.Enabled != _enabled) _paused = false;
+        UpdateInputTracking(_enabled && (_downloads || _archive || _media || _tagging || _filmstrip));
         Changed?.Invoke();
     }
 
@@ -130,6 +132,11 @@ internal sealed class LocalPreviewScope : IDisposable
             return;
         }
         _inputRoots.Add(topLevel, 1);
+        if (_trackingInput) SubscribeInput(topLevel);
+    }
+
+    private void SubscribeInput(TopLevel topLevel)
+    {
         topLevel.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         topLevel.AddHandler(InputElement.KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         if (topLevel is Window window) window.Deactivated += OnDeactivated;
@@ -142,10 +149,29 @@ internal sealed class LocalPreviewScope : IDisposable
         else
         {
             _inputRoots.Remove(topLevel);
-            topLevel.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
-            topLevel.RemoveHandler(InputElement.KeyUpEvent, OnKeyUp);
-            if (topLevel is Window window) window.Deactivated -= OnDeactivated;
+            if (_trackingInput) UnsubscribeInput(topLevel);
         }
+    }
+
+    private void UnsubscribeInput(TopLevel topLevel)
+    {
+        topLevel.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
+        topLevel.RemoveHandler(InputElement.KeyUpEvent, OnKeyUp);
+        if (topLevel is Window window) window.Deactivated -= OnDeactivated;
+    }
+
+    private void UpdateInputTracking(bool track)
+    {
+        if (_trackingInput == track) return;
+        _trackingInput = track;
+        foreach (TopLevel topLevel in _inputRoots.Keys)
+        {
+            if (track) SubscribeInput(topLevel);
+            else UnsubscribeInput(topLevel);
+        }
+        if (track) return;
+        _heldKeys.Clear();
+        _keyOwners.Clear();
     }
 
     internal bool IsInitialPress(KeyEventArgs e) => _initialPress.TryGetTarget(out var press) && ReferenceEquals(press, e);
@@ -168,25 +194,19 @@ internal sealed class LocalPreviewScope : IDisposable
         if (_keyOwners.Remove(e.Key, out var release)) release();
     }
 
-    private void OnDeactivated(object? sender, EventArgs e)
-    {
-        // Keep the latch across popup and window changes. A repeat must not reveal a different slot.
-        InputReset?.Invoke();
-    }
+    private void OnDeactivated(object? sender, EventArgs e) => ResetInput();
+
+    // Keep the latch across popup, window and fullscreen changes. A repeat must not reveal a different slot.
+    internal void ResetInput() => InputReset?.Invoke();
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         Changed?.Invoke();
-        InputReset?.Invoke();
-        foreach (var topLevel in new List<TopLevel>(_inputRoots.Keys))
-        {
-            _inputRoots[topLevel] = 1;
-            UntrackInput(topLevel);
-        }
-        _heldKeys.Clear();
-        _keyOwners.Clear();
+        ResetInput();
+        UpdateInputTracking(false);
+        _inputRoots.Clear();
         _reveals.Clear();
         Changed = null;
         InputReset = null;
@@ -229,6 +249,7 @@ internal sealed class LocalPreviewPolicy(LocalPreviewScope scope, LocalPreviewAr
         private readonly LocalPreviewPolicy _policy;
         private readonly Control _root;
         private TopLevel? _topLevel;
+        private bool _active;
 
         internal RootAttachment(LocalPreviewPolicy policy, Control root)
         {
@@ -241,7 +262,14 @@ internal sealed class LocalPreviewPolicy(LocalPreviewScope scope, LocalPreviewAr
             Refresh();
         }
 
-        private void Refresh() => _root.SetValue(ActiveProperty, _policy.IsActive ? _policy : null);
+        private void Refresh()
+        {
+            bool active = _policy.IsActive;
+            if (_active == active) return;
+            _active = active;
+            if (active) _root.SetValue(ActiveProperty, _policy);
+            else _root.ClearValue(ActiveProperty);
+        }
         private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e) => TrackInput();
         private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => UntrackInput();
 
@@ -266,6 +294,8 @@ internal sealed class LocalPreviewPolicy(LocalPreviewScope scope, LocalPreviewAr
             _root.AttachedToVisualTree -= OnAttached;
             _root.DetachedFromVisualTree -= OnDetached;
             UntrackInput();
+            if (!_active) return;
+            _active = false;
             _root.ClearValue(ActiveProperty);
         }
     }

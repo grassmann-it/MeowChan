@@ -264,6 +264,10 @@ public partial class ArchivePage
         };
         sidebar.Open.Click += (_, e) => { e.Handled = true; OpenMediaSidebarMedia(); };
         sidebar.StripTargetIsCurrent = target => CurrentSidebarStripPost(target) != null;
+        sidebar.Filmstrip.CanRevealLocalPicture = (index, identity) => !_ended && !_obscuredByGallery
+            && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post
+            && (uint)index < (uint)post.Attachments.Count && !post.Attachments[index].Shown.IsDeleted
+            && LocalPreviewIdentity.FromEntry(post.Attachments[index].DisplayEntry) == identity;
         sidebar.StripSelected += (_, index) => SelectMediaSidebarIndex(index, autoplay: true);
         sidebar.StripActivated += (_, index) => { SelectMediaSidebarIndex(index); OpenMediaSidebarMedia(); };
         sidebar.StripViewportChanged += (_, _) =>
@@ -1471,11 +1475,8 @@ public partial class ArchivePage
                 Bitmap? bitmap = await load(ReaderMediaMultiRules.ThumbnailDecodeWidth, ReaderMediaMultiRules.ThumbnailDecodeHeight, token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested || _ended || !_mediaSidebarShown) { MediaTileThumbnails.Release(bitmap); return; }
-                ArchiveAttachmentRow row = post.Attachments[index];
-                sidebar.Filmstrip.BindLocalPicture(index, new(LocalPreviewIdentity.FromEntry(row.DisplayEntry), BooruPreviewTreatment.Show,
-                    () => !_ended && _mediaSidebarShown && !_obscuredByGallery && ReferenceEquals(ArchivePosts.SelectedItem, post)
-                        && post.ShowsMedia && !row.Shown.IsDeleted));
-                sidebar.SetStripPicture(index, bitmap, MediaTileThumbnails.Release);
+                sidebar.SetStripPicture(index, bitmap, MediaTileThumbnails.Release,
+                    LocalPreviewIdentity.FromEntry(post.Attachments[index].DisplayEntry));
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
