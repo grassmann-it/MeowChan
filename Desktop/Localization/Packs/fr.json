@@ -3659,6 +3659,7 @@
     "destination.check": "Vérifier le dossier",
     "destination.cancel": "Annuler la vérification",
     "destination.policy": "Enregistrer vérifie le dossier existant sans en créer ; Abandonner le brouillon conserve le dossier précédent.",
+    "setup.destinationPolicy": "« {0} » vérifie le dossier existant sans en créer. « {1} » laisse les paramètres inchangés.",
     "destination.scope": "Les nouveaux téléchargements utilisent ce dossier. Les téléchargements acceptés et les nouvelles tentatives gardent leur destination. Les fichiers existants restent à leur emplacement.",
     "destination.normalized": "Destination absolue (liens non résolus) : {0}",
     "destination.noPreview": "Aucun aperçu de destination absolue : corrigez d’abord le chemin.",

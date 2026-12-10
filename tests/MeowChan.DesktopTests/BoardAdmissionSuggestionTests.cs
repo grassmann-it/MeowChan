@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -40,6 +41,64 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
     private static readonly ThreadTextRule Suggested = new(ThreadTextField.Title, ThreadTextAction.Include, Rpt);
     private static readonly string[] ExpectedLiteralRules = ["lens advice crew", "recent photo thread"];
     private static readonly string[] ExpectedCatalogRequests = ["g", "p"];
+
+    [Fact]
+    public void LongSuggestionsAndRulesScrollWhileRetryAndCatalogStayInView() => Run(() =>
+    {
+        BoardAdmissionPolicy initial = new(Enumerable.Range(1, 16)
+            .Select(i => new ThreadTextRule(ThreadTextField.Title, ThreadTextAction.Exclude, $"rule {i}")));
+        BoardTitleSuggestions suggestions = new(80, Now, Enumerable.Range(1, 32)
+            .Select(i => new BoardTitleSuggestion($"suggestion {i}", 4, Now.AddDays(-4), Now, TimeSpan.Zero, $"example {i}")).ToArray());
+        int attempts = 0;
+        using BoardAdmissionWindow dialog = NewDialog(_ => initial, (_, _) => ++attempts == 1
+            ? Task.FromException<BoardAdmissionPreview>(new InvalidOperationException("Offline fixture"))
+            : Task.FromResult(Preview(initial)), suggest: (_, _) => Task.FromResult(suggestions));
+        Window owner = new();
+        owner.Show();
+        try
+        {
+            _ = dialog.ShowDialog<BoardAdmissionSelection?>(owner);
+            dialog.PlatformImpl!.Resize(WorkspaceMetrics.DialogMinimumSize(DialogSize.XL), WindowResizeReason.User);
+            Layout(dialog);
+            ScrollViewer header = Assert.Single(dialog.GetVisualDescendants().OfType<ScrollViewer>(),
+                control => control.Name == "BoardAdmissionHeaderScroll");
+            ListBox list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), control => control.Name == "BoardAdmissionPreview");
+            Button retry = Find<Button>(dialog, "BoardAdmissionRetry");
+            Assert.True(header.Viewport.Height > 0 && header.Extent.Height > header.Viewport.Height);
+            Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
+            Within(retry, dialog);
+            Assert.True(list.Bounds.Height >= list.MinHeight);
+            Within(list, dialog);
+
+            Click(retry);
+            Layout(dialog);
+            Assert.Equal(4, list.ItemCount);
+            TextBlock summary = Find<TextBlock>(dialog, "BoardAdmissionSummary");
+            Assert.True(summary.IsEffectivelyVisible);
+            Within(summary, dialog);
+            Assert.True(list.Bounds.Height >= list.MinHeight);
+            Within(list, dialog);
+
+            TextBox lastRule = Editors(dialog).Last();
+            header.Offset = new Vector(0, header.Extent.Height - header.Viewport.Height);
+            Layout(dialog);
+            Assert.Equal("rule 16", lastRule.Text);
+            Within(lastRule, header);
+            Within(list, dialog);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            owner.Close();
+        }
+
+        static void Within(Control control, Control container)
+        {
+            Assert.True(control.Bounds.Height > 0);
+            Point position = Assert.IsType<Point>(control.TranslatePoint(default, container));
+            Assert.InRange(position.Y, -1, container.Bounds.Height - control.Bounds.Height + 1);
+        }
+    });
 
     [Fact]
     public void ToggleAndEditUpdateTheExistingPreviewAndApplyReturnsOnlyTheDraft() => Run(() =>

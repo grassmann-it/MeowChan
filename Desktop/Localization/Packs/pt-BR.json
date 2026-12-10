@@ -3061,6 +3061,7 @@
     "destination.check": "Verificar pasta",
     "destination.cancel": "Cancelar verificação",
     "destination.policy": "Salvar verifica a pasta existente sem criar nenhuma; Descartar rascunho mantém a pasta anterior.",
+    "setup.destinationPolicy": "“{0}” verifica a pasta existente sem criar uma nova. “{1}” mantém as configurações atuais.",
     "destination.scope": "Novos downloads usam esta pasta. Os downloads aceitos e as novas tentativas mantêm seu destino. Os arquivos existentes permanecem onde estão.",
     "destination.normalized": "Destino absoluto (links não resolvidos): {0}",
     "destination.noPreview": "Sem prévia do destino absoluto: corrija o caminho primeiro.",

@@ -108,6 +108,7 @@ public partial class ArchivePage : UserControl
             if (size == ArchiveThreadPreviewSizePreference) return;
             ArchiveThreads.SetValue(ArchiveAttachmentView.ThreadListPreviewSizeProperty, size);
             if (ArchiveThreads.ItemsPanelRoot is MountedStackPanel panel) panel.SetEstimatedHeight(size + ThreadRowInsetEstimate);
+            InvalidateFilterResultsReserve();
         }
     }
     internal string ArchiveLayoutPreference
@@ -119,9 +120,11 @@ public partial class ArchivePage : UserControl
             _updatingList = true;
             try
             {
+                bool wasThreadTable = _threadTable;
                 _archiveLayout = value == "Table" ? "Table" : "List";
                 _threadTable = _archiveLayout == "Table";
                 UpdateLayoutMode();
+                if (wasThreadTable != _threadTable) InvalidateFilterResultsReserve();
                 // DataGrid initializes/reconciles its selection when first shown.
                 // Finish that layout before restoring the identity-owned selection.
                 if (this.IsAttachedToVisualTree()) UpdateLayout();

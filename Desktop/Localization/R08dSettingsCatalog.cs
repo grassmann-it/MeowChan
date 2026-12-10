@@ -8,6 +8,7 @@ internal static class R08dSettingsCatalog
         ("setup.intro", "You can change these download settings later.", "Diese Download-Einstellungen kannst du später ändern."),
         ("setup.bandwidth", "Bandwidth limit", "Bandbreitenlimit"),
         ("setup.folderHint", "Choose an existing folder for new downloads.", "Wähle einen vorhandenen Ordner für neue Downloads."),
+        ("setup.destinationPolicy", "“{0}” checks the existing folder without creating one. “{1}” leaves your settings unchanged.", "„{0}“ prüft den vorhandenen Ordner und legt dabei keinen neuen an. „{1}“ lässt deine Einstellungen unverändert."),
         ("setup.folderPreview", "Download folder: {0}", "Downloadordner: {0}"),
         ("setup.folderPreviewInvalid", "Enter a valid path to see the download folder.", "Gib einen gültigen Pfad ein, um den Downloadordner zu sehen."),
         ("setup.accept", "Apply and get started", "Übernehmen und loslegen"),

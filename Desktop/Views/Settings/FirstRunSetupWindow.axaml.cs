@@ -207,7 +207,7 @@ internal partial class FirstRunSetupWindow : Window
         SetActionLabel(SetupCancelCheckButton, "destination.cancel");
         SetupReserveHint.Text = Texts.T("setup.reserve", _baseline.MinimumFreeSpaceGiB);
         SetupScopeHint.Text = Texts.T("destination.scope");
-        SetupProbePolicy.Text = Texts.T("destination.policy");
+        SetupProbePolicy.Text = Texts.T("setup.destinationPolicy", Texts.T("setup.accept"), Texts.T("setup.later"));
         RefreshCommitStatus();
         RefreshFolderStatus();
         if (SetupLimitsError.IsVisible) SetupLimitsError.Text = Texts.T("setup.positiveLimits");

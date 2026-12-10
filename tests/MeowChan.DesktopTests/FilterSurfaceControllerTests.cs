@@ -161,4 +161,53 @@ public sealed class FilterSurfaceControllerTests
             layout.Arrange(new Rect(size));
         }
     }
+
+    [Fact]
+    public void TheOpenArchiveFilterRecalculatesItsBudgetWhenResultRowsChangeAtTheSameSize() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = new() { ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMaximum };
+            try
+            {
+                ArchiveFilterListLayout layout = page.FindControl<ArchiveFilterListLayout>("ArchiveFilterLayout")!;
+                Border filter = page.FindControl<Border>("ArchiveFilterSurface")!;
+                Border results = page.FindControl<Border>("ArchiveResultsSurface")!;
+                // Fix the available size so a change of window or pane size cannot trigger a new measure.
+                const double width = 800;
+                Size available = new(width, layout.ReserveResultsHeight(width) + 160);
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMinimum;
+                page.FindControl<FilterToggleButton>("ArchiveFilters")!.IsChecked = true;
+                Assert.True(filter.IsVisible);
+                Reflow();
+                Reflow();
+                Assert.True(layout.IsMeasureValid);
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMaximum;
+                Assert.False(layout.IsMeasureValid);
+                Reflow();
+                Assert.Equal(0, results.Bounds.Top);
+                Assert.True(filter.Bounds.Intersects(results.Bounds));
+
+                page.ArchiveLayoutPreference = "Table";
+                Reflow();
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+
+                page.ArchiveLayoutPreference = "List";
+                Reflow();
+                Assert.True(filter.Bounds.Intersects(results.Bounds));
+
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMinimum;
+                Reflow();
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+
+                void Reflow()
+                {
+                    layout.Measure(available);
+                    layout.Arrange(new Rect(available));
+                }
+            }
+            finally { page.EndLifetime(); }
+        });
 }

@@ -119,8 +119,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         Title = Texts.T("wizard.title");
         // Modals plan MD3: a modal assistant on the XL step (size, centring, screen fit, no taskbar entry, no minimize).
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.XL, modal: true);
-        // Shared dialog frame with fillBody: the board controls at the top and the batch actions in the footer stay fixed;
-        // only the catalog preview list inside the active tab scrolls. Permanent prose lives in the "?" HelpPopover.
+        // The board tabs and batch actions stay fixed. The active tab scrolls its board controls and catalog list independently.
         var selectionHelp = new HelpButton
         {
             Name = "BoardAdmissionHelpButton", HelpKey = "help.admissionRules",
@@ -214,21 +213,31 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
                 await LoadSuggestionCatalogCountsAsync(draft);
             };
             previewHeader.Children.Add(retry);
-            var previewPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8 };
-            previewPanel.Children.Add(previewHeader);
-            Grid.SetRow(list, 1);
-            previewPanel.Children.Add(list);
             var divider = new Border
             {
                 Height = 1, IsHitTestVisible = false,
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Divider")
             };
-            var content = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(0, 8, 0, 0) };
-            content.Children.Add(header);
+            var headerScroll = new ScrollViewer
+            {
+                Name = "BoardAdmissionHeaderScroll", Content = header,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            // Count the preview summary or retry controls at their measured height before sharing space with the rules.
+            var content = new CappedAutoRowGrid
+            {
+                RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), CappedRow = 0,
+                RowSpacing = 8, Margin = new Thickness(0, 8, 0, 0)
+            };
+            content.RowDefinitions[3].MinHeight = list.MinHeight;
+            content.Children.Add(headerScroll);
             Grid.SetRow(divider, 1);
             content.Children.Add(divider);
-            Grid.SetRow(previewPanel, 2);
-            content.Children.Add(previewPanel);
+            Grid.SetRow(previewHeader, 2);
+            content.Children.Add(previewHeader);
+            Grid.SetRow(list, 3);
+            content.Children.Add(list);
             var tab = new TabItem
             {
                 Header = new Uri(url).Host + new Uri(url).AbsolutePath, Content = content,

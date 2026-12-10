@@ -175,7 +175,7 @@
         <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" Background="{DynamicResource Workspace.Background}"
                       HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
             <Grid x:Name="SettingsContentLayout" MaxWidth="880" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}"
-                  RowDefinitions="*,Auto">
+                  RowDefinitions="Auto,Auto">
             <Grid x:Name="SettingsWorkViewsPage" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}"
                   IsVisible="False" IsEnabled="{Binding IsEditable}">
                 <TextBlock x:Name="SettingsWorkViewsHeading" Text="{Binding WorkViewsTitle}" Classes="section-title" TextWrapping="Wrap" />

@@ -3447,6 +3447,7 @@
     "destination.check": "检查文件夹",
     "destination.cancel": "取消检查",
     "destination.policy": "“保存”会检查现有文件夹且不会新建文件夹；“放弃草稿”会保留原来的文件夹。",
+    "setup.destinationPolicy": "选择“{0}”会检查现有文件夹，无需新建文件夹。选择“{1}”会保留当前设置。",
     "destination.scope": "新下载使用此文件夹。已受理的下载及其重试仍使用原目标位置。现有文件保留在原处。",
     "destination.normalized": "绝对目标路径（未解析链接）：{0}",
     "destination.noPreview": "无法预览绝对目标路径：请先更正路径。",

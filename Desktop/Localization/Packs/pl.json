@@ -3090,6 +3090,7 @@
     "destination.check": "Sprawdź folder",
     "destination.cancel": "Anuluj sprawdzanie",
     "destination.policy": "„Zapisz” sprawdza istniejący folder bez tworzenia nowego; „Odrzuć wersję roboczą” zachowuje poprzedni folder.",
+    "setup.destinationPolicy": "Opcja „{0}” sprawdza istniejący folder bez tworzenia nowego. Opcja „{1}” pozostawia ustawienia bez zmian.",
     "destination.scope": "Nowe pobrania korzystają z tego folderu. Przyjęte pobrania i ponowne próby zachowują swoje miejsce docelowe. Istniejące pliki pozostają na swoim miejscu.",
     "destination.normalized": "Bezwzględne miejsce docelowe (bez rozwiązywania dowiązań): {0}",
     "destination.noPreview": "Brak podglądu bezwzględnego miejsca docelowego: najpierw popraw ścieżkę.",
