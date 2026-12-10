@@ -17,7 +17,8 @@ internal static class BooruComponentDispatcher
 {
     private const BindingFlags StaticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan CleanupGrace = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(25);
     // The pinned Avalonia's public RunJobs drains without cancellation. The overload checks between jobs.
     private static readonly Action<Dispatcher, DispatcherPriority?, CancellationToken> RunJobsUntilCanceled =
         typeof(Dispatcher).GetMethod(nameof(Dispatcher.RunJobs), BindingFlags.Instance | BindingFlags.NonPublic,
@@ -111,7 +112,26 @@ internal static class BooruComponentDispatcher
     }
 
     internal static void WaitUntil(Func<bool> condition, string expected) =>
-        Wait(BooruTestSupport.WaitAsync(condition, expected), expected);
+        Wait(WaitUntilAsync(condition, expected), expected);
+
+    internal static async Task WaitUntilAsync(Func<bool> condition, string expected, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        Dispatcher owner = Dispatcher.UIThread;
+        owner.VerifyAccess();
+        AvaloniaSynchronizationContext.InstallIfNeeded();
+        CancellationToken cancellation = Cancellation;
+        if (condition()) return;
+        Checkpoint($"waiting for {expected}");
+        DateTime end = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (DateTime.UtcNow > end) throw new TimeoutException("Timed out waiting for " + expected);
+            await Task.Delay(5, cancellation);
+            if (condition()) return;
+        }
+    }
 
     private static void PumpUntilCompleted(Task task, string work)
     {
@@ -123,8 +143,13 @@ internal static class BooruComponentDispatcher
         // async fixture disposal can finish on the dispatcher that owns them.
         Owner fixture = Current;
         DispatcherFrame frame = new();
-        using CancellationTokenRegistration stop = fixture.CleanupDeadline.Register(() => frame.Continue = false);
-        _ = task.ContinueWith(_ => { frame.Continue = false; }, CancellationToken.None,
+        void StopFrame()
+        {
+            frame.Continue = false;
+            if (!owner.CheckAccess()) owner.Post(static () => { }, DispatcherPriority.Send);
+        }
+        using CancellationTokenRegistration stop = fixture.CleanupDeadline.Register(StopFrame);
+        _ = task.ContinueWith(_ => StopFrame(), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         fixture.Pump(owner, frame, task, work);
     }
@@ -140,7 +165,10 @@ internal static class BooruComponentDispatcher
         private readonly Func<string>? _waitingFor;
         private readonly string _name;
         private readonly string? _tracePath;
+        private CancellationTokenRegistration _deadlineSnapshot;
+        private long _started;
         private string _phase = "starting dispatcher thread";
+        private string? _phaseAtDeadline;
         private PendingWork? _activeWait;
         private ExceptionDispatchInfo? _failure;
 
@@ -173,14 +201,26 @@ internal static class BooruComponentDispatcher
         // The watchdog reads only this snapshot and never calls into UI code or arbitrary diagnostics callbacks.
         private string Describe()
         {
-            string description = $"Component {_name}, owner thread {_thread.ManagedThreadId}, last phase: {Volatile.Read(ref _phase)}.";
+            long started = Volatile.Read(ref _started);
+            string elapsed = started == 0 ? string.Empty
+                : $", elapsed {Stopwatch.GetElapsedTime(started).TotalSeconds:F1}s/{_timeout.TotalSeconds:F0}s";
+            string phase = Volatile.Read(ref _phase);
+            string? deadlinePhase = Volatile.Read(ref _phaseAtDeadline);
+            string deadlineNote = deadlinePhase is not null && !string.Equals(deadlinePhase, phase, StringComparison.Ordinal)
+                ? $" (deadline hit during: {deadlinePhase})"
+                : string.Empty;
+            string description = $"Component {_name}, owner thread {_thread.ManagedThreadId}{elapsed}, last phase: {phase}{deadlineNote}.";
             return Volatile.Read(ref _activeWait) is { } wait
                 ? description + $" Pumping {wait.Label} ({wait.Task.Status})."
                 : description;
         }
 
+        private void CaptureDeadlinePhase() =>
+            Interlocked.CompareExchange(ref _phaseAtDeadline, Volatile.Read(ref _phase), null);
+
         internal void Record(string phase)
         {
+            if (Cancellation.IsCancellationRequested) CaptureDeadlinePhase();
             Volatile.Write(ref _phase, phase);
             if (_tracePath == null) return;
             string line = $"{DateTimeOffset.UtcNow:O} {_name} [thread {_thread.ManagedThreadId}] {phase}";
@@ -213,8 +253,10 @@ internal static class BooruComponentDispatcher
 
         internal void Run()
         {
+            Volatile.Write(ref _started, Stopwatch.GetTimestamp());
+            _deadlineSnapshot = _deadline.Token.Register(CaptureDeadlinePhase);
             _deadline.CancelAfter(_timeout);
-            _cleanupDeadline.CancelAfter(_timeout + ShutdownGrace / 2);
+            _cleanupDeadline.CancelAfter(_timeout + CleanupGrace);
             _thread.Start();
             if (!_thread.Join(_timeout + ShutdownGrace))
             {
@@ -248,6 +290,7 @@ internal static class BooruComponentDispatcher
 
         public void Dispose()
         {
+            _deadlineSnapshot.Dispose();
             _cleanupDeadline.Dispose();
             _deadline.Dispose();
         }

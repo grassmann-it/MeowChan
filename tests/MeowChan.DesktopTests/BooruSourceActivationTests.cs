@@ -8,6 +8,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -138,6 +139,7 @@ public sealed class BooruSourceActivationTests
     [Fact]
     public void SiteSwitchesControlTransportAndPersistAcrossTabRestore() => BooruComponentDispatcher.Run(async () =>
     {
+        CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
         using CountingTransport network = new();
@@ -155,86 +157,164 @@ public sealed class BooruSourceActivationTests
         string delivered = Path.Combine(AppContext.BaseDirectory, "plugins");
         if (!File.Exists(Path.Combine(delivered, "MeowChan.Plugin.E621.plugin.json")))
             fixtureSources.Add("DescribeSource(\"e621\", \"e621.net\"), DescribeSource(\"e926\", \"e926.net\")");
+        BooruComponentDispatcher.Checkpoint("writing TestBooru fixture plugin");
         await File.WriteAllTextAsync(Path.Combine(plugins, "TestBooru.cs"),
-            FixturePlugin.Replace("SOURCE_DECLARATIONS", string.Join(", ", fixtureSources), StringComparison.Ordinal));
+            FixturePlugin.Replace("SOURCE_DECLARATIONS", string.Join(", ", fixtureSources), StringComparison.Ordinal),
+            cancellation);
 
         DesktopSessionHost Create() => new(profile.Path, providers: null,
             updateSessionFactory: (path, config) => new UpdateSession(path, config, network.Client(), disableEnvironment: () => "1"),
             pluginTransportFactory: network.Client);
 
+        BooruComponentDispatcher.Checkpoint("creating initial desktop session host and main window");
         await using (DesktopSessionHost host = Create())
-        await using (MainWindow window = new(host))
         {
-            window.Show();
-            window.PlatformImpl!.Activated?.Invoke();
-            await window.StartupTimingRestoreTask;
-            BooruReviewTestPlatform.Resize(window, 1920);
-            await WaitForSourceAsync(host, "safebooru");
-            Assert.Contains(host.ActiveBooruServices, services => services.Search.ProviderId == "e926");
-            Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId is "e621" or "gelbooru.com");
-            Assert.Empty(network.Hosts);
-
-            await SearchFromSiblingWorkerAsync(host, "e926", "e621");
-            await SearchFromSiblingWorkerAsync(host, "safebooru", "gelbooru.com");
-            Assert.Empty(network.Hosts);
-
-            BooruWorkspaceContent content = Assert.IsType<BooruWorkspaceContent>(host.BooruContent);
-            await host.SaveBooruContentAsync(new(content.Snapshot, BooruPostClaimRating.Sensitive, ""));
-            Button navigation = FindButton(window, "SourcesNavigationButton");
-            await BooruTestSupport.WaitAsync(() => navigation.IsEffectivelyVisible && navigation.IsEffectivelyEnabled, "Plugins navigation");
-            Click(navigation);
-            window.UpdateLayout();
-            SourcesPage sources = Assert.Single(window.GetVisualDescendants().OfType<SourcesPage>(), page => page.IsEffectivelyVisible);
-            await sources.ActivateAsync();
-            await ToggleAsync(sources, "e621", enable: true);
-            await WaitForSourceAsync(host, "e621");
-            BooruWorkbenchServices e621 = Source(host, "e621");
-            Assert.Equal(BooruCallStatus.Ok, (await e621.Search.SearchAsync("cat", 1, 10, CancellationToken.None)).Status);
-            Assert.Equal("e621.net", Assert.Single(network.Hosts));
-
-            await ToggleAsync(sources, "gelbooru.com", enable: true);
-            await WaitForSourceAsync(host, "gelbooru.com");
-            BooruWorkbenchServices gelbooru = Source(host, "gelbooru.com");
-            Assert.Equal(BooruCallStatus.Ok, (await gelbooru.Search.SearchAsync("cat", 1, 10, CancellationToken.None)).Status);
-            Assert.Equal(new[] { "e621.net", "gelbooru.com" }, network.Hosts);
-
-            // A sibling worker shares the host transport, outside the disabled site's workbench lifetime.
-            BooruProviderBinding sibling = host.Plugins!.BooruSources["safebooru"];
-            IPluginWorkerClient? worker = await sibling.GetWorkerAsync(CancellationToken.None);
-            Assert.NotNull(worker);
-            BooruSearchService search = new(sibling.Services);
-            Task entered = network.HoldNextGelbooru();
-            Task<BooruSearchResult> pending = search.SearchAsync(worker, "gelbooru.com", "dog", 1);
             try
             {
-                await entered.WaitAsync(TimeSpan.FromSeconds(10));
-                await ToggleAsync(sources, "gelbooru.com", enable: false);
+                await using (MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } })
+                {
+                    try
+                    {
+                        BooruComponentDispatcher.Checkpoint("showing main window and awaiting startup restore");
+                        window.Show();
+                        window.PlatformImpl!.Activated?.Invoke();
+                        await window.StartupTimingRestoreTask.WaitAsync(cancellation);
+                        BooruReviewTestPlatform.Resize(window, 1920);
+                        BooruComponentDispatcher.Checkpoint("waiting for initial safebooru source");
+                        await WaitForSourceAsync(host, "safebooru", cancellation);
+                        Assert.Contains(host.ActiveBooruServices, services => services.Search.ProviderId == "e926");
+                        Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId is "e621" or "gelbooru.com");
+                        Assert.Empty(network.Hosts);
+
+                        await SearchFromSiblingWorkerAsync(host, "e926", "e621", cancellation);
+                        await SearchFromSiblingWorkerAsync(host, "safebooru", "gelbooru.com", cancellation);
+                        Assert.Empty(network.Hosts);
+
+                        BooruComponentDispatcher.Checkpoint("saving Booru content rating");
+                        BooruWorkspaceContent content = Assert.IsType<BooruWorkspaceContent>(host.BooruContent);
+                        await host.SaveBooruContentAsync(new(content.Snapshot, BooruPostClaimRating.Sensitive, "")).WaitAsync(cancellation);
+                        Button navigation = FindButton(window, "SourcesNavigationButton");
+                        BooruComponentDispatcher.Checkpoint("waiting for Sources navigation button");
+                        await WaitAsync(() => navigation.IsEffectivelyVisible && navigation.IsEffectivelyEnabled, "Plugins navigation", cancellation);
+                        Click(navigation);
+                        window.UpdateLayout();
+                        SourcesPage sources = Assert.Single(window.GetVisualDescendants().OfType<SourcesPage>(), page => page.IsEffectivelyVisible);
+                        BooruComponentDispatcher.Checkpoint("activating Sources page plugin inventory");
+                        await sources.ActivateAsync().WaitAsync(cancellation);
+                        BooruComponentDispatcher.Checkpoint("enabling e621 site switch");
+                        await ToggleAsync(sources, "e621", enable: true, cancellation);
+                        BooruComponentDispatcher.Checkpoint("waiting for e621 source composition");
+                        await WaitForSourceAsync(host, "e621", cancellation);
+                        BooruWorkbenchServices e621 = Source(host, "e621");
+                        BooruComponentDispatcher.Checkpoint("searching enabled e621 source");
+                        Assert.Equal(BooruCallStatus.Ok, (await e621.Search.SearchAsync("cat", 1, 10, cancellation)).Status);
+                        Assert.Equal("e621.net", Assert.Single(network.Hosts));
+
+                        BooruComponentDispatcher.Checkpoint("enabling gelbooru.com site switch");
+                        await ToggleAsync(sources, "gelbooru.com", enable: true, cancellation);
+                        BooruComponentDispatcher.Checkpoint("waiting for gelbooru.com source composition");
+                        await WaitForSourceAsync(host, "gelbooru.com", cancellation);
+                        BooruWorkbenchServices gelbooru = Source(host, "gelbooru.com");
+                        BooruComponentDispatcher.Checkpoint("searching enabled gelbooru.com source");
+                        Assert.Equal(BooruCallStatus.Ok, (await gelbooru.Search.SearchAsync("cat", 1, 10, cancellation)).Status);
+                        Assert.Equal(new[] { "e621.net", "gelbooru.com" }, network.Hosts);
+
+                        // A sibling worker shares the host transport, outside the disabled site's workbench lifetime.
+                        BooruProviderBinding sibling = host.Plugins!.BooruSources["safebooru"];
+                        BooruComponentDispatcher.Checkpoint("resolving safebooru sibling worker for held transport");
+                        IPluginWorkerClient? worker = await sibling.GetWorkerAsync(cancellation);
+                        Assert.NotNull(worker);
+                        BooruSearchService search = new(sibling.Services);
+                        using CancellationTokenSource heldSearch = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                        Task entered = network.HoldNextGelbooru();
+                        BooruComponentDispatcher.Checkpoint("starting held gelbooru.com search on safebooru sibling worker");
+                        Task<BooruSearchResult> pending = search.SearchAsync(worker, "gelbooru.com", "dog", 1, heldSearch.Token);
+                        try
+                        {
+                            try
+                            {
+                                BooruComponentDispatcher.Checkpoint("waiting for gelbooru.com request to enter held transport");
+                                await entered.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+                                BooruComponentDispatcher.Checkpoint("disabling gelbooru.com while transport request is held");
+                                await ToggleAsync(sources, "gelbooru.com", enable: false, cancellation);
+                            }
+                            finally
+                            {
+                                BooruComponentDispatcher.RecordPhase("releasing held gelbooru.com transport");
+                                network.ReleaseGelbooru();
+                            }
+                            BooruComponentDispatcher.Checkpoint("awaiting failed held gelbooru.com search");
+                            Assert.IsType<BooruSearchFailure>(await pending);
+                        }
+                        finally
+                        {
+                            if (!pending.IsCompleted)
+                            {
+                                BooruComponentDispatcher.RecordPhase("canceling unfinished held gelbooru.com search");
+                                heldSearch.Cancel();
+                                network.ReleaseGelbooru();
+                                try { await pending; }
+                                catch (OperationCanceledException) when (heldSearch.IsCancellationRequested) { }
+                            }
+                        }
+
+                        Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId == "gelbooru.com");
+                        BooruComponentDispatcher.Checkpoint("verifying stale gelbooru.com ports return unavailable");
+                        await AssertStalePortsUnavailableAsync(gelbooru, cancellation);
+                        Assert.Equal(new[] { "e621.net", "gelbooru.com", "gelbooru.com" }, network.Hosts);
+
+                        BooruComponentDispatcher.Checkpoint("writing Booru search tabs before restart");
+                        host.CreateBooruSearchTabStore().Write(new(0, [new("e621", null, null, "cat"), new("gelbooru.com", null, null, "cat")]));
+                    }
+                    finally
+                    {
+                        BooruComponentDispatcher.RecordPhase("disposing main window");
+                    }
+                }
             }
-            finally { network.ReleaseGelbooru(); }
-            Assert.IsType<BooruSearchFailure>(await pending);
-
-            Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId == "gelbooru.com");
-            await AssertStalePortsUnavailableAsync(gelbooru);
-            Assert.Equal(new[] { "e621.net", "gelbooru.com", "gelbooru.com" }, network.Hosts);
-
-            host.CreateBooruSearchTabStore().Write(new(0, [new("e621", null, null, "cat"), new("gelbooru.com", null, null, "cat")]));
+            finally
+            {
+                BooruComponentDispatcher.RecordPhase("disposing initial desktop session host");
+            }
         }
 
-        await using DesktopSessionHost restarted = Create();
-        await restarted.StartAsync();
-        await WaitForSourceAsync(restarted, "e621");
-        IReadOnlyList<BooruWorkbenchServices> active = restarted.ActiveBooruServices;
-        using BooruPage page = new(Source(restarted, "e621"), active);
-        await page.RestoreSearchTabs(restarted.CreateBooruSearchTabStore(), restarted.Config);
-        BooruSearchTabs tabs = page.View.SearchTabs;
-        Assert.Equal("e621", page.Model.Search.View.ProviderId);
-        Assert.NotEqual(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
-        Assert.True(tabs.Select(tabs.Ids[1]));
-        Assert.Equal("gelbooru.com", page.Model.Search.View.ProviderId);
-        Assert.Equal(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
-        await page.Model.Search.SubmitAsync();
-        Assert.Equal(new[] { "e621.net", "gelbooru.com", "gelbooru.com" }, network.Hosts);
-    });
+        BooruComponentDispatcher.Checkpoint("starting restarted desktop session host");
+        await using (DesktopSessionHost restarted = Create())
+        {
+            try
+            {
+                await restarted.StartAsync().WaitAsync(cancellation);
+                BooruComponentDispatcher.Checkpoint("waiting for e621 source after restart");
+                await WaitForSourceAsync(restarted, "e621", cancellation);
+                IReadOnlyList<BooruWorkbenchServices> active = restarted.ActiveBooruServices;
+                using (BooruPage page = new(Source(restarted, "e621"), active))
+                {
+                    try
+                    {
+                        BooruComponentDispatcher.Checkpoint("restoring Booru search tabs after restart");
+                        await page.RestoreSearchTabs(restarted.CreateBooruSearchTabStore(), restarted.Config).WaitAsync(cancellation);
+                        BooruSearchTabs tabs = page.View.SearchTabs;
+                        Assert.Equal("e621", page.Model.Search.View.ProviderId);
+                        Assert.NotEqual(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
+                        Assert.True(tabs.Select(tabs.Ids[1]));
+                        Assert.Equal("gelbooru.com", page.Model.Search.View.ProviderId);
+                        Assert.Equal(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
+                        BooruComponentDispatcher.Checkpoint("submitting search on unavailable gelbooru.com tab");
+                        await page.Model.Search.SubmitAsync().WaitAsync(cancellation);
+                        Assert.Equal(new[] { "e621.net", "gelbooru.com", "gelbooru.com" }, network.Hosts);
+                    }
+                    finally
+                    {
+                        BooruComponentDispatcher.RecordPhase("disposing restarted Booru page");
+                    }
+                }
+            }
+            finally
+            {
+                BooruComponentDispatcher.RecordPhase("disposing restarted desktop session host");
+            }
+        }
+    }, timeout: TimeSpan.FromMinutes(2));
 
     private static async Task StageE621FamilyAsync(string profile)
     {
@@ -245,24 +325,38 @@ public sealed class BooruSourceActivationTests
             "DescribeSource(\"e621\", \"e621.net\"), DescribeSource(\"e926\", \"e926.net\")", StringComparison.Ordinal));
     }
 
-    private static Task WaitForSourceAsync(DesktopSessionHost host, string sourceId) =>
-        BooruTestSupport.WaitAsync(() => host.ActiveBooruServices.Any(services => services.Search.ProviderId == sourceId), sourceId);
+    private static async Task WaitAsync(Func<bool> condition, string what, CancellationToken cancellationToken, int milliseconds = 5000)
+    {
+        DateTime end = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (!condition())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (DateTime.UtcNow > end) throw new TimeoutException("Timed out waiting for " + what);
+            await Task.Delay(5, cancellationToken);
+        }
+    }
+
+    private static Task WaitForSourceAsync(DesktopSessionHost host, string sourceId, CancellationToken cancellationToken) =>
+        WaitAsync(() => host.ActiveBooruServices.Any(services => services.Search.ProviderId == sourceId), sourceId,
+            cancellationToken, milliseconds: 10_000);
 
     private static BooruWorkbenchServices Source(DesktopSessionHost host, string sourceId) =>
         Assert.Single(host.ActiveBooruServices, services => services.Search.ProviderId == sourceId);
 
-    private static async Task SearchFromSiblingWorkerAsync(DesktopSessionHost host, string sibling, string disabledSource)
+    private static async Task SearchFromSiblingWorkerAsync(DesktopSessionHost host, string sibling, string disabledSource,
+        CancellationToken cancellationToken)
     {
         BooruProviderBinding binding = host.Plugins!.BooruSources[sibling];
-        IPluginWorkerClient? worker = await binding.GetWorkerAsync(CancellationToken.None);
+        BooruComponentDispatcher.Checkpoint($"resolving sibling worker {sibling} for disabled {disabledSource}");
+        IPluginWorkerClient? worker = await binding.GetWorkerAsync(cancellationToken);
         Assert.NotNull(worker);
         BooruSearchService search = new(binding.Services);
-        Assert.IsType<BooruSearchFailure>(await search.SearchAsync(worker, disabledSource, "cat", 1));
+        BooruComponentDispatcher.Checkpoint($"searching disabled {disabledSource} via sibling worker {sibling}");
+        Assert.IsType<BooruSearchFailure>(await search.SearchAsync(worker, disabledSource, "cat", 1, cancellationToken));
     }
 
-    private static async Task AssertStalePortsUnavailableAsync(BooruWorkbenchServices services)
+    private static async Task AssertStalePortsUnavailableAsync(BooruWorkbenchServices services, CancellationToken cancellationToken)
     {
-        CancellationToken token = CancellationToken.None;
         Uri origin = services.Source!.BaseUri;
         BooruPostView post = BooruPostView.From(new BooruPost(new(services.Search.ProviderId, "41"),
             BooruFieldPresence.Rating | BooruFieldPresence.Media, new Uri(origin, "/posts/41"),
@@ -271,16 +365,16 @@ public sealed class BooruSourceActivationTests
                 new(BooruMediaRole.Sample, new Uri(origin, "/sample/41.png"), "png"),
                 new(BooruMediaRole.Preview, new Uri(origin, "/preview/41.png"), "png")]));
 
-        Assert.Equal(BooruCallStatus.Unavailable, (await services.Search.SearchAsync("cat", 1, 10, token)).Status);
-        Assert.Equal(BooruCallStatus.Unavailable, (await services.Search.ReadPostAsync("41", token)).Status);
-        Assert.Null(await services.Previews.LoadPreviewAsync(post, token));
+        Assert.Equal(BooruCallStatus.Unavailable, (await services.Search.SearchAsync("cat", 1, 10, cancellationToken)).Status);
+        Assert.Equal(BooruCallStatus.Unavailable, (await services.Search.ReadPostAsync("41", cancellationToken)).Status);
+        Assert.Null(await services.Previews.LoadPreviewAsync(post, cancellationToken));
         IBooruSamplePort samples = Assert.IsAssignableFrom<IBooruSamplePort>(services.Previews);
-        Assert.Null((await samples.LoadSampleAsync(post, 1024 * 1024, 1024 * 1024, TimeSpan.FromSeconds(5), token)).Bytes);
-        Assert.Equal(BooruCodes.SourceUnavailable, (await services.Queue.LoadOriginalAsync(post, BooruLoadOrigin.Search, token)).Code);
-        Assert.Equal(BooruCodes.SourceUnavailable, (await services.Watchers.CreateAsync("cat", token)).Code);
+        Assert.Null((await samples.LoadSampleAsync(post, 1024 * 1024, 1024 * 1024, TimeSpan.FromSeconds(5), cancellationToken)).Bytes);
+        Assert.Equal(BooruCodes.SourceUnavailable, (await services.Queue.LoadOriginalAsync(post, BooruLoadOrigin.Search, cancellationToken)).Code);
+        Assert.Equal(BooruCodes.SourceUnavailable, (await services.Watchers.CreateAsync("cat", cancellationToken)).Code);
     }
 
-    private static async Task ToggleAsync(SourcesPage page, string sourceId, bool enable)
+    private static async Task ToggleAsync(SourcesPage page, string sourceId, bool enable, CancellationToken cancellationToken)
     {
         page.SelectSource(sourceId);
         Button button = Assert.IsType<Button>(page.FindControl<Button>("SourcePluginEnabled"));
@@ -289,8 +383,9 @@ public sealed class BooruSourceActivationTests
         // The family plugin is on, the site is not: the master button's "already enabled" reason must not leak onto the site switch.
         Assert.NotEqual(Texts.T("plugins.reason.alreadyEnabled"), Avalonia.Automation.AutomationProperties.GetHelpText(button));
         Click(button);
-        await BooruTestSupport.WaitAsync(() => button.IsEffectivelyEnabled &&
-            AutomationName(button) == Texts.T(enable ? "sources.site.disable" : "sources.site.enable"), "the saved site switch");
+        await WaitAsync(() => button.IsEffectivelyEnabled &&
+            AutomationName(button) == Texts.T(enable ? "sources.site.disable" : "sources.site.enable"),
+            "the saved site switch", cancellationToken);
         TextBlock summary = Assert.IsType<TextBlock>(page.FindControl<TextBlock>("SourceWatchSummary"));
         Assert.Equal(Texts.T(enable ? "sources.booruWatchHint" : "sources.inactiveHint"), summary.Text);
     }
@@ -319,6 +414,12 @@ public sealed class BooruSourceActivationTests
         }
 
         internal void ReleaseGelbooru() => _gelbooruReleased.TrySetResult();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) ReleaseGelbooru();
+            base.Dispose(disposing);
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

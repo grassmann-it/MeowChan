@@ -114,6 +114,62 @@ public sealed class BooruComponentDispatcherTests
     }
 
     [Fact]
+    public void AsyncDeadlineCancelsWaitUntilReleasesHeldWorkAndStartsNextFixtureCleanly()
+    {
+        TaskCompletionSource heldTransport = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool transportReleased = false;
+        bool workerFinished = false;
+        bool asyncDisposedOnOwner = false;
+        Thread? endedOwner = null;
+        Dispatcher? endedDispatcher = null;
+        bool dispatcherShutDown = false;
+
+        TimeoutException failure = Assert.Throws<TimeoutException>(() => BooruComponentDispatcher.Run(async () =>
+        {
+            Dispatcher owner = Dispatcher.UIThread;
+            endedOwner = Thread.CurrentThread;
+            endedDispatcher = owner;
+            owner.ShutdownFinished += (_, _) => dispatcherShutDown = true;
+
+            await using AsyncCleanupProbe fixture = new(async () =>
+            {
+                BooruComponentDispatcher.RecordPhase("disposing async fixture");
+                await owner.InvokeAsync(() => asyncDisposedOnOwner = owner.CheckAccess(),
+                    DispatcherPriority.Background);
+            });
+
+            Task worker = Task.Run(async () =>
+            {
+                await heldTransport.Task;
+                workerFinished = true;
+            });
+            try
+            {
+                await BooruComponentDispatcher.WaitUntilAsync(() => false, "never-ready source", TimeSpan.FromSeconds(30));
+            }
+            finally
+            {
+                BooruComponentDispatcher.RecordPhase("releasing held transport");
+                transportReleased = heldTransport.TrySetResult();
+                await worker;
+            }
+        }, timeout: TimeSpan.FromSeconds(1)));
+
+        Assert.Contains("deadline hit during: waiting for never-ready source", failure.Message);
+        Assert.True(transportReleased);
+        Assert.True(workerFinished);
+        Assert.True(asyncDisposedOnOwner);
+        Assert.False(endedOwner!.IsAlive);
+        Assert.True(dispatcherShutDown);
+        BooruComponentDispatcher.Run(() =>
+        {
+            Assert.NotSame(endedDispatcher, Dispatcher.UIThread);
+            Assert.Empty(BooruComponentDispatcher.LanguageSubscribers());
+            Assert.True(Dispatcher.UIThread.CheckAccess());
+        });
+    }
+
+    [Fact]
     public void DeadlineStopsDrainingAtTheActivePhaseAndShutsDownTheOwner()
     {
         bool laterJobRan = false;
@@ -216,5 +272,10 @@ public sealed class BooruComponentDispatcherTests
         Assert.Equal(1, ownLanguageChanges); // Restore must not invoke ended test subscribers.
         GC.KeepAlive(shortcut);
         GC.KeepAlive(changed);
+    }
+
+    private sealed class AsyncCleanupProbe(Func<ValueTask> dispose) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => dispose();
     }
 }
