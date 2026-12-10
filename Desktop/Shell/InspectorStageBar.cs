@@ -25,8 +25,9 @@ internal sealed class InspectorStageBar : Panel
     {
         Name = "InspectorStageMetadata", Classes = { "workspace-meta", "tnum" },
         TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-        TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
+        TextTrimming = TextTrimming.CharacterEllipsis, ClipToBounds = true, IsVisible = false
     };
+    private double _preferredActionsWidth;
 
     internal ActionToolBar Actions { get; }
     internal ArchiveFavoriteButton Favorite { get; } = new()
@@ -54,6 +55,7 @@ internal sealed class InspectorStageBar : Panel
         Actions = new ActionToolBar
         {
             Name = "InspectorStageActions", Padding = default, BorderThickness = default, OverflowContextMenu = more,
+            FillAvailableWidth = true, FitToArrangedWidth = true,
             Items = { Favorite, Reader, Gallery, Queue }
         };
         KeyboardNavigation.SetTabNavigation(Actions, KeyboardNavigationMode.Continue);
@@ -102,24 +104,25 @@ internal sealed class InspectorStageBar : Panel
     {
         _position.Measure(Size.Infinity);
         _close.Measure(Size.Infinity);
-        double width = Math.Max(0, availableSize.Width - _position.DesiredSize.Width - _close.DesiredSize.Width - 2 * Gap);
-        Actions.Measure(new Size(width, Height));
+        // The current projection must not shrink the slot used to decide which actions fit.
+        // Leave the return margin when allocating space for the fully labelled row.
+        _preferredActionsWidth = Actions.MeasurePreferredInlineWidth() + ToolbarLabelTiers.LabelReturnRoom;
+        double chromeWidth = _position.DesiredSize.Width + _close.DesiredSize.Width + 2 * Gap;
+        double remaining = Math.Max(0, availableSize.Width - chromeWidth);
+        double actionsWidth = Math.Min(remaining, _preferredActionsWidth);
+        Actions.Measure(new Size(actionsWidth, Height));
 
-        double remaining = width - Actions.DesiredSize.Width - Gap;
-        _metadata.IsVisible = remaining >= MinimumMetadataWidth && !string.IsNullOrEmpty(_metadata.Text)
-            && (!Reader.IsVisible || HasLabel(Reader)) && HasLabel(Gallery) && HasLabel(Queue);
-        _metadata.Measure(new Size(Math.Max(0, remaining), Height));
-        return new Size(_position.DesiredSize.Width + Actions.DesiredSize.Width + _metadata.DesiredSize.Width
-            + _close.DesiredSize.Width + (_metadata.IsVisible ? 3 : 2) * Gap, Height);
+        double metadataWidth = remaining - actionsWidth - Gap;
+        _metadata.IsVisible = metadataWidth >= MinimumMetadataWidth && !string.IsNullOrEmpty(_metadata.Text);
+        _metadata.Measure(new Size(Math.Max(0, metadataWidth), Height));
+        return new Size(chromeWidth + actionsWidth + (_metadata.IsVisible ? Gap + _metadata.DesiredSize.Width : 0), Height);
     }
-
-    private bool HasLabel(Button action) => OnRow(action) && ((IconLabel)action.Content!).Label.IsVisible;
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         double closeLeft = finalSize.Width - _close.DesiredSize.Width;
         double actionsLeft = _position.DesiredSize.Width + Gap;
-        double actionsWidth = Math.Min(Actions.DesiredSize.Width, Math.Max(0, closeLeft - Gap - actionsLeft));
+        double actionsWidth = Math.Min(_preferredActionsWidth, Math.Max(0, closeLeft - Gap - actionsLeft));
         _position.Arrange(new Rect(0, 0, _position.DesiredSize.Width, finalSize.Height));
         Actions.Arrange(new Rect(actionsLeft, 0, actionsWidth, finalSize.Height));
         if (_metadata.IsVisible)
