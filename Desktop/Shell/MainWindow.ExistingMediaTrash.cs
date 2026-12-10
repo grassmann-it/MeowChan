@@ -197,7 +197,7 @@ public partial class MainWindow
     private void StartMediaTrashRetention()
     {
         // Scheduling does not read the journal or profile data on the startup path.
-        if (!OperatingSystem.IsWindows()) return;
+        if (!LegacyTrashService.SupportsAutomaticRetention) return;
         _mediaTrashTimer ??= new DispatcherTimer(TimeSpan.FromMinutes(15), DispatcherPriority.Background, (_, _) =>
             OpenActions.Start(RunMediaTrashRetentionAsync, "media-trash.retention"));
         _mediaTrashTimer.Start();

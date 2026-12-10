@@ -156,7 +156,7 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         Assert.Equal(rival, EvidenceAt(conflict.Payload));
         Assert.Equal(occupant, EvidenceAt(files.At(files.OriginalPath)));
         Assert.Equal(original, EvidenceAt(files.At(files.SavedOriginalPath)));
-        Assert.Throws<PlatformNotSupportedException>(() => fresh.Purge(conflict.Id, _ => throw new InvalidOperationException(), recoveredAdmission, default));
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => fresh.Purge(conflict.Id, _ => throw new InvalidOperationException(), recoveredAdmission, default));
 
         const string alternateName = "returned-rival.bin";
         Assert.Throws<LegacyTrashReturnNameException>(() => fresh.PrepareReturn(conflict.Id, conflict.RecoveryRevision,
@@ -188,7 +188,7 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
     }
 
     [LegacyTrashPosixFact]
-    public void AVerifiedParkedFileCannotBePermanentlyDeleted()
+    public void DeletesOnlyTheJournaledPayloadAndRetainsItsTombstone()
     {
         using TempDirectory temp = new();
         MediaFiles files = new(temp.Path);
@@ -199,16 +199,148 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         LegacyTrashSnapshot approved = files.Prepare(service);
         LegacyTrashEntry parked = Park(service, approved, admission);
 
-        Assert.False(service.CanPurge);
-        Assert.Throws<PlatformNotSupportedException>(() => service.Purge(parked.Id, _ => throw new InvalidOperationException(), admission, default));
-        using ILegacyTrashFile? opened = LegacyMediaPosixFile.OpenVerified(parked.Payload, approved.Evidence, default);
-        LegacyMediaPosixFile payload = Assert.IsType<LegacyMediaPosixFile>(opened);
-        Assert.Throws<PlatformNotSupportedException>(payload.Purge);
+        Assert.True(service.CanPurge);
+        Assert.False(LegacyTrashService.SupportsAutomaticRetention);
+        service.Purge(parked.Id, current => Assert.Equal(parked.Id, current.Id), admission, default);
 
-        Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
-        Assert.Equal(approved.Evidence, EvidenceAt(parked.Payload));
+        Assert.Equal(LegacyTrashPhase.Purged, new LegacyTrashService(lease).FindByOriginalPath(files.OriginalPath)?.Phase);
+        Assert.True(LegacyTrashService.ReadReservedPaths(files.Profile).Contains(files.OriginalPath));
+        Assert.True(LegacyMediaPosixFile.IsStageEmpty(parked.Payload.AbsoluteDirectory, parked.StageIdentity!));
         Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(approved.Original).Kind);
+        Assert.Equal(new byte[] { 1, 3, 5, 7 }, File.ReadAllBytes(files.RivalPath));
     }
+
+    [LegacyTrashPosixFact]
+    public void AGenericPosixHandleCannotDeleteAnOriginalOrPayload()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease);
+        LegacyTrashSnapshot approved = files.Prepare(service);
+        using (ILegacyTrashFile original = LegacyMediaPosixFile.OpenVerified(approved.Original, approved.Evidence, default)!)
+            Assert.Throws<PlatformNotSupportedException>(original.Purge);
+        LegacyTrashEntry parked = Park(service, approved, admission);
+        using ILegacyTrashFile payload = LegacyMediaPosixFile.OpenVerified(parked.Payload, approved.Evidence, default)!;
+        Assert.Throws<PlatformNotSupportedException>(payload.Purge);
+        Assert.Equal(approved.Evidence, EvidenceAt(parked.Payload));
+    }
+
+    [LegacyTrashPosixFact]
+    public void PurgeRefusesChangedFilesUnsafeStagesAndOccupiedNames()
+    {
+        foreach (string change in new[] { "identity", "hash", "stage", "sibling", "mode", "symlink", "hardlink", "occupied" })
+        {
+            using TempDirectory temp = new();
+            MediaFiles files = new(temp.Path);
+            files.Seed();
+            using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+            using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+            LegacyTrashService service = new(lease);
+            LegacyTrashEntry parked = Park(service, files.Prepare(service), admission);
+            string stage = parked.Payload.AbsoluteDirectory;
+            string payload = Path.Combine(stage, parked.Payload.Name);
+            string rival = files.RivalPath;
+            byte[] accepted = File.ReadAllBytes(payload);
+            string? spare = null;
+            switch (change)
+            {
+                case "identity":
+                    spare = payload + ".saved";
+                    File.Move(payload, spare);
+                    File.Copy(rival, payload);
+                    break;
+                case "hash":
+                    File.WriteAllBytes(payload, [9, 8, 7, 6]);
+                    break;
+                case "stage":
+                    Directory.Move(stage, stage + ".saved");
+                    Directory.CreateDirectory(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    spare = Path.Combine(stage + ".saved", "payload");
+                    File.Copy(spare, payload);
+                    break;
+                case "sibling":
+                    spare = Path.Combine(stage, "unknown");
+                    File.Copy(rival, spare);
+                    break;
+                case "mode":
+                    File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupExecute);
+                    break;
+                case "symlink":
+                    spare = payload + ".saved";
+                    File.Move(payload, spare);
+                    File.CreateSymbolicLink(payload, rival);
+                    break;
+                case "hardlink":
+                    spare = Path.Combine(temp.Path, "unrelated-link");
+                    Assert.Equal(0, Link(payload, spare));
+                    break;
+                case "occupied":
+                    files.OccupyOriginal();
+                    break;
+            }
+            byte[] previousPayload = File.ReadAllBytes(payload);
+            Exception? error = Record.Exception(() => service.Purge(parked.Id, _ => { }, admission, default));
+            Assert.True(error is IOException or InvalidDataException, change);
+            Assert.Equal(previousPayload, File.ReadAllBytes(payload));
+            Assert.Equal(accepted, File.ReadAllBytes(rival));
+            if (spare != null) Assert.Equal(accepted, File.ReadAllBytes(spare));
+            if (change == "occupied") Assert.Equal(MediaFiles.NewOccupant, File.ReadAllBytes(files.OriginalPath));
+            if (change == "symlink") Assert.Equal(rival, new FileInfo(payload).LinkTarget);
+            Assert.NotEqual(LegacyTrashPhase.Purged, service.FindByOriginalPath(files.OriginalPath)?.Phase);
+        }
+    }
+
+    [LegacyTrashPosixFact]
+    public void PathsWithAnIntermediateSymlinkCannotSupplyAnOriginal()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        string alias = Path.Combine(temp.Path, "alias");
+        Directory.CreateSymbolicLink(alias, files.RegisteredRoot);
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        LegacyTrashService service = new(lease);
+        byte[] bytes = File.ReadAllBytes(files.OriginalPath);
+        Assert.Throws<IOException>(() => service.Prepare(temp.Path, Path.Combine(alias, "thread", "original.bin"),
+            Convert.ToHexString(SHA256.HashData(bytes)), bytes.Length, default));
+        Assert.Equal(bytes, File.ReadAllBytes(files.OriginalPath));
+        Assert.Empty(service.Read());
+    }
+
+    [LegacyTrashPosixFact]
+    public void ReopenedJournalReconcilesUnlinkCheckpointsWithoutReplayingDeletion()
+    {
+        foreach (bool afterUnlink in new[] { false, true })
+        {
+            using TempDirectory temp = new();
+            MediaFiles files = new(temp.Path);
+            files.Seed();
+            LegacyTrashEntry parked;
+            using (ProfileLease lease = ProfileLease.Acquire(files.Profile))
+            using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+            {
+                LegacyTrashService service = new(lease, backend: new PosixBackend(purgeCheckpoint: () =>
+                    throw new InterruptedOperationException(), afterUnlink: afterUnlink));
+                parked = Park(service, files.Prepare(service), admission);
+                Assert.Throws<InterruptedOperationException>(() => service.Purge(parked.Id, _ => { }, admission, default));
+                Assert.Equal(LegacyTrashPhase.Purging, Assert.Single(service.Read()).Phase);
+            }
+            using ProfileLease reopened = ProfileLease.Acquire(files.Profile);
+            using ProfileAdmissionToken recoveredAdmission = reopened.Admission.EnterStoreWriter();
+            LegacyTrashEntry recovered = Assert.Single(new LegacyTrashService(reopened).Recover(recoveredAdmission, default));
+            Assert.Equal(afterUnlink ? LegacyTrashPhase.RecoveryRequired : LegacyTrashPhase.Parked, recovered.Phase);
+            Assert.Equal(afterUnlink ? LegacyTrashRecoveryReason.PurgeUncertain : LegacyTrashRecoveryReason.None, recovered.RecoveryReason);
+            Assert.True(LegacyTrashService.ReadReservedPaths(files.Profile).Contains(files.OriginalPath));
+            Assert.Equal(!afterUnlink, File.Exists(Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name)));
+            Assert.Equal(new byte[] { 1, 3, 5, 7 }, File.ReadAllBytes(files.RivalPath));
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "link")]
+    private static extern int Link([MarshalAs(UnmanagedType.LPUTF8Str)] string source, [MarshalAs(UnmanagedType.LPUTF8Str)] string alias);
 
     [LegacyTrashPosixFact]
     public void ACompletedNativeMoveWithoutFinalJournalUpdateIsRecoveredWhenTheLeaseReopens()
@@ -384,7 +516,7 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
     {
         private static readonly byte[] Accepted = [1, 3, 5, 7];
         internal static readonly byte[] NewOccupant = [2, 4, 6, 8, 10];
-        private string RegisteredRoot => Path.Combine(root, "legacy");
+        internal string RegisteredRoot => Path.Combine(root, "legacy");
         private string OriginalDirectory => Path.Combine(RegisteredRoot, "thread");
         internal string Profile => Path.Combine(root, "profile");
         internal string OriginalPath => Path.Combine(OriginalDirectory, "original.bin");
@@ -427,9 +559,19 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
     private sealed class PosixBackend(
         Action? beforeRename = null,
         Action<LegacyTrashEntryObservation>? afterDisplacement = null,
-        Action<LegacyTrashNativeResult>? afterRename = null) : ILegacyTrashBackend
+        Action<LegacyTrashNativeResult>? afterRename = null,
+        Action? purgeCheckpoint = null, bool afterUnlink = false) : ILegacyTrashBackend
     {
-        public bool CanPurge => false;
+        public bool CanPurge => purgeCheckpoint != null;
+        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        {
+            LegacyMediaPosixFile.PurgeParked(parked, () =>
+            {
+                commitIntent();
+                if (!afterUnlink) purgeCheckpoint?.Invoke();
+            }, token);
+            if (afterUnlink) purgeCheckpoint?.Invoke();
+        }
         public string CaptureDirectoryToken(string directory) => LegacyMediaPosixFile.CaptureDirectoryToken(directory);
         public string CreateStageDirectory(string directory, string token, string name) =>
             LegacyMediaPosixFile.CreateStageDirectory(directory, token, name);

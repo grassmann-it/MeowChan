@@ -113,7 +113,7 @@ internal sealed partial class DesktopSessionHost
         RunInteractiveWithAdmissionAsync(nameof(SweepMediaTrashAsync), "existing-media", admission => Task.Run<IReadOnlyList<LegacyTrashEntry>>(() =>
         {
             EnsureReady();
-            if (!CanPurgeLegacyTrash || Config.TrashPolicy.Days == 0) return [];
+            if (!LegacyTrashService.SupportsAutomaticRetention || !CanPurgeLegacyTrash || Config.TrashPolicy.Days == 0) return [];
             var visible = LegacyTrashSelection.FilterByContentBoundary(LegacyTrash.Read(), ReadLocalMediaBoundary()).Visible;
             return LegacyTrash.PurgeExpired(visible, () => Config.TrashPolicy, TimeProvider.System.GetUtcNow(),
                 (approved, current) => AuthorizeLegacyTrashEntry(approved, current, token),

@@ -82,9 +82,14 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     {
         // For a directory, ReadData is FILE_LIST_DIRECTORY. The handle pins the recorded stage and denies deletion.
         using SafeFileHandle stage = OpenDirectory(directory, ReadData | Synchronize, directoryToken);
+        return HasOnlyEntries(stage);
+    }
+
+    private static bool HasOnlyEntries(SafeFileHandle stage, bool allowPayload = false)
+    {
         WindowsFileBasicInfo before = ReadBasic(stage);
         byte[] names = new byte[1024];
-        for (int attempt = 0; attempt < 3; attempt++)
+        for (int attempt = 0; attempt < (allowPayload ? 4 : 3); attempt++)
         {
             int status = NtQueryDirectoryFile(stage, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out IoStatusBlock info,
                 names, (uint)names.Length, FileNamesInformation, returnSingleEntry: true, IntPtr.Zero, restartScan: attempt == 0);
@@ -101,7 +106,10 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             int length = BinaryPrimitives.ReadInt32LittleEndian(names.AsSpan(8, 4));
             if (written < headerSize || written > names.Length || length <= 0 || length > written - headerSize || (length & 1) != 0)
                 throw new InvalidDataException("The legacy trash stage returned an incomplete entry name.");
-            if (names.AsSpan(headerSize, length) is not ([0x2e, 0] or [0x2e, 0, 0x2e, 0])) return false;
+            ReadOnlySpan<byte> name = names.AsSpan(headerSize, length);
+            if (name is not ([0x2e, 0] or [0x2e, 0, 0x2e, 0])
+                && !(allowPayload && name is [0x70, 0, 0x61, 0, 0x79, 0, 0x6c, 0, 0x6f, 0, 0x61, 0, 0x64, 0]))
+                return false;
         }
         return false;
     }
@@ -173,6 +181,29 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         _file.Dispose();
         if (InspectRelative(_directory, _name).Kind != LegacyTrashEntryKind.Missing)
             throw new IOException("The former trash name is occupied after purge.");
+    }
+
+    internal static void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+    {
+        if (parked.Phase != LegacyTrashPhase.Parked) throw new LegacyTrashRecoveryRequiredException();
+        LegacyTrashService.ValidateSnapshot(parked.Snapshot);
+        var snapshot = parked.Snapshot;
+        using SafeFileHandle root = OpenDirectory(snapshot.Root, 0, snapshot.RootIdentity);
+        using SafeFileHandle stage = OpenRelative(root, parked.StageName, ReadAttributes | ReadData | Traverse | Synchronize,
+            ShareReadWrite, Open, DirectoryFile) ?? throw new LegacyTrashRecoveryRequiredException();
+        RequireDirectory(stage);
+        if (DirectoryToken(ReadIdentity(stage)) != parked.StageIdentity || !HasOnlyEntries(stage, allowPayload: true))
+            throw new LegacyTrashRecoveryRequiredException();
+        using SafeFileHandle original = OpenDirectory(snapshot.Original.AbsoluteDirectory, 0, snapshot.Original.DirectoryIdentity);
+        using ILegacyTrashFile payload = OpenVerified(parked.Payload, snapshot.Evidence, token)
+            ?? throw new LegacyTrashRecoveryRequiredException();
+        commitIntent();
+        if (!HasOnlyEntries(stage, allowPayload: true)) throw new LegacyTrashRecoveryRequiredException();
+        if (InspectRelative(original, snapshot.Original.Name).Kind != LegacyTrashEntryKind.Missing)
+            throw new LegacyTrashNameConflictException();
+        token.ThrowIfCancellationRequested();
+        payload.Purge();
+        if (!HasOnlyEntries(stage)) throw new LegacyTrashRecoveryRequiredException();
     }
 
     internal static SafeFileHandle OpenRelocationDirectory(string path, string expectedIdentity, bool forDeletion = false)
@@ -341,15 +372,26 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException("An absolute trash directory is required.");
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (full.StartsWith(@"\\?\", StringComparison.Ordinal)) full = full[4..];
-        if (Path.GetPathRoot(full) is not [_, ':', '\\'])
+        string? root = Path.GetPathRoot(full);
+        if (root is not [_, ':', '\\'])
             throw new InvalidDataException("The trash directory needs a local Windows volume.");
-        SafeFileHandle directory = WindowsCreateFile(@"\\?\" + full, ReadAttributes | Traverse | writeAccess,
+        SafeFileHandle directory = WindowsCreateFile(@"\\?\" + root, ReadAttributes | Traverse | (full == root ? writeAccess : 0),
             ShareReadWrite, IntPtr.Zero, 3 /* OPEN_EXISTING */, BackupSemantics | OpenReparsePoint, IntPtr.Zero);
         try
         {
             if (directory.IsInvalid)
                 throw NativeError("The trash directory could not be opened.", Marshal.GetLastPInvokeError());
             RequireDirectory(directory);
+            string[] parts = full[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                uint access = ReadAttributes | Traverse | Synchronize | (i == parts.Length - 1 ? writeAccess : 0);
+                SafeFileHandle child = OpenRelative(directory, parts[i], access, ShareReadWrite, Open, DirectoryFile)
+                    ?? throw new DirectoryNotFoundException("The trash directory no longer exists.");
+                directory.Dispose();
+                directory = child;
+                RequireDirectory(directory);
+            }
             if (expectedToken != null && DirectoryToken(ReadIdentity(directory)) != expectedToken)
                 throw new InvalidDataException("The trash directory identity has changed.");
             char[] fileSystem = new char[32];
