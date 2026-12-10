@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Automation;
 using Avalonia.Controls.Templates;
+using Avalonia.Styling;
 using MeowChan.Gallery;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -72,12 +73,73 @@ public partial class ArchivePage
         TextBlock empty = emptyState.Sentence!;
         emptyState.IsVisible = empty.IsVisible = false;
         ListBox list = new() { Name = "FavoritesList", SelectionMode = SelectionMode.Single };
+        list.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
+        {
+            Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) }
+        });
+        HashSet<FavoriteAssetKey> expandedDetails = new();
         list.ItemTemplate = new FuncDataTemplate<FavoriteOverviewRow>((row, _) =>
         {
-            StackPanel item = new() { Spacing = 4, Margin = new Thickness(4, 8) };
-            item.Children.Add(new TextBlock { Text = row?.Label, TextWrapping = TextWrapping.Wrap });
-            TextBlock identity = new() { Text = row?.Identity, TextWrapping = TextWrapping.Wrap };
-            identity.Classes.Add("workspace-meta"); item.Children.Add(identity);
+            if (row == null) return new Panel();
+            bool open = expandedDetails.Contains(row.Entry.Key);
+            TextBlock label = new()
+            {
+                Name = "FavoriteRowLabel",
+                Text = row.Label,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            MeowChan.Desktop.Controls.IconGlyph chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron(
+                open ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronDown : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronRight,
+                compact: true);
+            string detailsText = Texts.T("action.details");
+            MeowChan.Desktop.Controls.DisclosureButton detailsToggle = new()
+            {
+                Name = "FavoriteRowDetailsToggle",
+                Classes = { "disclosure" },
+                IsChecked = open,
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = WorkspaceMetrics.Space4,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { new TextBlock { Text = detailsText, VerticalAlignment = VerticalAlignment.Center }, chevron }
+                }
+            };
+            AutomationProperties.SetName(detailsToggle, detailsText + ", " + row.Label);
+            SelectableTextBlock identity = new()
+            {
+                Name = "FavoriteRowDetails",
+                Text = row.Identity,
+                TextWrapping = TextWrapping.Wrap,
+                Focusable = true,
+                IsVisible = open,
+                Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0),
+                Classes = { "workspace-meta", "tnum" }
+            };
+            AutomationProperties.SetLabeledBy(identity, detailsToggle);
+            detailsToggle.PropertyChanged += (_, change) =>
+            {
+                if (change.Property != Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) return;
+                bool expanded = detailsToggle.IsChecked == true;
+                if (expanded) expandedDetails.Add(row.Entry.Key);
+                else expandedDetails.Remove(row.Entry.Key);
+                identity.IsVisible = expanded;
+                chevron.Role = expanded
+                    ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronDown
+                    : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronRight;
+            };
+            Grid headerRow = new()
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = WorkspaceMetrics.Space8,
+                Children = { label, detailsToggle }
+            };
+            Grid.SetColumn(detailsToggle, 1);
+            StackPanel item = new() { Margin = new Thickness(4, 4), Children = { headerRow, identity } };
+            AutomationProperties.SetName(item, row.Label);
+            ToolTip.SetTip(item, row.Identity);
             return item;
         });
         Button view = new() { Name = "FavoritesView", Content = Texts.T("viewer.favorites.view") };
@@ -271,6 +333,7 @@ public partial class ArchivePage
             try
             {
                 await RemoveFavoriteAsync(selected.Entry);
+                expandedDetails.Remove(selected.Entry.Key);
                 await LoadScopeAsync(scopeChanged: false);
                 if (list.ItemCount > 0) list.SelectedIndex = Math.Min(index, list.ItemCount - 1);
                 selection = (list.SelectedItem as FavoriteOverviewRow)?.Entry.Key;
