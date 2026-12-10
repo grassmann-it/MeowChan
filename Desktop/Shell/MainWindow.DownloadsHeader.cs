@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Commands;
@@ -228,29 +229,33 @@ public partial class MainWindow
         _ => value?.ToString()
     };
 
-    private void RefreshWorkspaceModeDescriptions()
+    internal static void ApplyWorkspaceModeDescriptions(ComboBox modes)
     {
-        foreach ((string name, string mode) in new[] { ("BarebonesModeItem", "barebones"), ("SimpleModeItem", "simple"), ("AdvancedModeItem", "advanced") })
+        string sameSession = Texts.T("mode.sameSession");
+        foreach (ComboBoxItem item in modes.Items.OfType<ComboBoxItem>())
         {
-            ComboBoxItem item = WorkspaceControl<ComboBoxItem>(name);
+            if (item.Tag is not string rawMode) continue;
+            string mode = rawMode.ToLowerInvariant();
             string title = Texts.T("mode." + mode);
             string description = Texts.T("workview.description." + mode);
-            string sameSession = Texts.T("mode.sameSession");
             item.Content = title;
             item.ContentTemplate = new FuncDataTemplate<string>((label, _) =>
                 new StackPanel { Spacing = 4, MaxWidth = 320, Children =
                 {
                     new TextBlock { Text = label, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                    new TextBlock { Text = description, TextWrapping = Avalonia.Media.TextWrapping.Wrap }.MetaText(),
-                    new TextBlock { Text = sameSession, TextWrapping = Avalonia.Media.TextWrapping.Wrap }.CaptionText()
+                    new TextBlock { Text = description, TextWrapping = Avalonia.Media.TextWrapping.Wrap }.MetaText()
                 }});
             AutomationProperties.SetName(item, title);
-            AutomationProperties.SetHelpText(item, description + "\n" + sameSession);
+            AutomationProperties.SetHelpText(item, description);
         }
+        ComboBoxPopup.SetFooterText(modes, sameSession);
+        AutomationProperties.SetHelpText(modes, sameSession);
         // The selected item object stays the same when its label is localized. Avalonia
         // can keep its cached selection box content until the template changes.
-        RefreshWorkspaceModeSelectionPresentation(WorkspaceModeComboBox);
+        RefreshWorkspaceModeSelectionPresentation(modes);
     }
+
+    private void RefreshWorkspaceModeDescriptions() => ApplyWorkspaceModeDescriptions(WorkspaceModeComboBox);
 
     private static readonly string[] DownloadsHeaderCommandButtons = ["DownloadSearchButton", "DownloadsColumnsButton"];
     private (WorkView View, object? Languages, object Shortcuts)? _downloadsHeaderLayoutKey;

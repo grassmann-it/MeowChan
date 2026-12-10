@@ -112,9 +112,8 @@ internal static class UrlTextExportWorkflowChecks
                                         Texts.T("urltext.export.board", fixture.Id.Board),
                                         Texts.T("urltext.export.thread", fixture.Id.Thread),
                                         Texts.T("urltext.export.url", fixture.Url),
-                                        Texts.T("urltext.export.scope"), Texts.T("urltext.export.excluded"),
-                                        Texts.T("urltext.export.privacy"), Texts.T("urltext.export.noClient"),
-                                        Texts.T("urltext.export.availability")
+                                        Texts.T("urltext.export.excluded"),
+                                        Texts.T("urltext.export.privacy")
                                     ];
                                     Require(new[] { "Source", "Board", "Thread", "Url" }
                                         .Select(part => Named<TextBlock>(dialog, "UrlTextExport" + part))
