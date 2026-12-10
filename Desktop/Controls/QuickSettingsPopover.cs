@@ -337,7 +337,9 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
             AutomationProperties.SetName(button, title);
             button.Click += OnTabClick;
             // Width follows the title within limits: three equal thirds cut "Ansicht & Text" off while "Medien" had room to spare.
-            _tabGrid.ColumnDefinitions.Add(new ColumnDefinition(Math.Clamp(title.Length, 8, 16), GridUnitType.Star));
+            // East Asian characters are about twice as wide as Latin ones.
+            int weight = title.Sum(character => character >= '\u2E80' ? 2 : 1);
+            _tabGrid.ColumnDefinitions.Add(new ColumnDefinition(Math.Clamp(weight, 8, 16), GridUnitType.Star));
             _tabGrid.Children.Add(button); Grid.SetColumn(button, _tabs.Count);
             _tabs.Add((tab, button));
         }

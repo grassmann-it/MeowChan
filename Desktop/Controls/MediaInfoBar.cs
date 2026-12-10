@@ -279,7 +279,7 @@ internal sealed class MediaInfoBar : Grid
         label.Margin = _labelBesideStars ? new Thickness(gap, 0) : new Thickness(0, gap, 0, 0);
         // On its own row under the stars the label picker spans the row like the fields around it; beside the stars it stays compact.
         label.HorizontalAlignment = _labelBesideStars ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        label.HorizontalContentAlignment = _labelBesideStars ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        label.HorizontalContentAlignment = _labelBesideStars ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         label.MaxWidth = _labelBesideStars ? MediaColorLabelEditor.CompactMaxWidth : double.PositiveInfinity;
     }
 
