@@ -43,13 +43,15 @@ internal static class TileHoverPreviewNativeChecks
             await using DesktopSessionHost session = new(profile, Array.Empty<IImageBoard>());
             await using MainWindow shell = new(session) { Width = 1240, Height = 820 };
             shell.Show(owner);
+            await shell.StartupTimingRestoreTask;
             await Program.WaitUntilAsync(() => session.State == DesktopSessionState.Ready && shell.IsActive);
             using MediaNativeInput native = new(shell);
             Button media = shell.FindControl<Button>("MediaNavigationButton")!;
             Button settings = shell.FindControl<Button>("SettingsNavigationButton")!;
             await native.ClickButtonAsync(media);
-            Control picture = await MediaPictureAsync(shell);
+            Control picture = await MediaPictureAsync(shell, native);
             await native.MoveAsync(picture);
+            Require(picture.IsPointerOver, "The native pointer did not reach the loaded Media tile with hover disabled.");
             await Task.Delay(TileHoverPreview.DelayMilliseconds + 100);
             Require(Overlay(picture) == null && !session.Config.TileHoverPreview, "Media hover was enabled in a new profile.");
 
@@ -66,7 +68,7 @@ internal static class TileHoverPreviewNativeChecks
             Require(Config.LoadConfig(profile).TileHoverPreview, "Saving the native Settings control did not persist tile hover.");
 
             await native.ClickButtonAsync(media);
-            picture = await MediaPictureAsync(shell);
+            picture = await MediaPictureAsync(shell, native);
             await native.MoveAsync(picture);
             await Program.WaitUntilAsync(() => Overlay(picture) is { IsArrangeValid: true, IsEffectivelyVisible: true });
             CheckBorrowedPicture(picture);
@@ -168,13 +170,30 @@ internal static class TileHoverPreviewNativeChecks
             && frame.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
     }
 
-    private static async Task<Control> MediaPictureAsync(MainWindow shell)
+    private static async Task<Control> MediaPictureAsync(MainWindow shell, MediaNativeInput native)
     {
-        MediaTileView? tile = null;
-        await Program.WaitUntilAsync(() => (tile = shell.MediaPageForTests?.GetVisualDescendants().OfType<MediaTileView>()
-            .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.PictureSlot.IsArrangeValid
-                && candidate.PictureSlot.GetVisualDescendants().OfType<Image>().Any(image => TileBitmap(image) != null))) != null);
-        return tile!.PictureSlot;
+        MediaPage? page = null;
+        Control? picture = null;
+        await Program.WaitUntilAsync(() =>
+        {
+            if (!native.OwnerHasInputFocus() || shell.SelectedPage != MainWindow.WorkspacePage.Media) return false;
+            page = shell.MediaPageForTests;
+            if (page?.Snapshot is not { Complete: true, Entries.Count: 3 }) return false;
+            picture = page.Grid.GetRealizedContainers().OfType<ListBoxItem>()
+                .Where(item => item.IsEffectivelyVisible && item.DataContext is MediaLibraryTileRow)
+                .SelectMany(item => item.GetVisualDescendants().OfType<MediaLibraryTileView>())
+                .Where(tile => tile.HasThumbnail && tile.IsEffectivelyVisible)
+                .Select(tile => tile.Content).OfType<MediaTileView>().Select(tile => tile.PictureSlot)
+                .FirstOrDefault(slot => TopLevel.GetTopLevel(slot) == shell
+                    && slot.GetVisualDescendants().OfType<Image>().Any(image =>
+                        image.IsEffectivelyVisible && image.IsArrangeValid && TileBitmap(image) != null)
+                    && MediaInteractionSmokeHelpers.IsPointerTargetReady(slot));
+            return picture != null;
+        }, () => $"Media tile: page={shell.SelectedPage}; active={native.OwnerHasInputFocus()}; entries={page?.Snapshot?.Entries.Count}; "
+            + $"items={page?.Grid.ItemCount}; realized={page?.Grid.GetRealizedContainers().Count()}; "
+            + $"loaded={page?.Grid.GetVisualDescendants().OfType<MediaLibraryTileView>().Count(tile => tile.HasThumbnail)}; "
+            + $"pending={MediaLibraryTileView.PendingThumbnailLoads}");
+        return picture!;
     }
 
     private static Bitmap? TileBitmap(Image image) => image is SlotImage slot ? slot.Bitmap : image.Source as Bitmap;

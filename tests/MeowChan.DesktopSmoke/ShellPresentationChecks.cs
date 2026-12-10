@@ -70,8 +70,33 @@ internal static class ShellPresentationChecks
             foreach (string name in new[] { "BrandAboutButton", "WorkspaceMenuItem", "FullscreenButton" })
             {
                 Control target = window.FindControl<Control>(name)!;
-                await Move(target);
-                Require(target.IsPointerOver, $"The fullscreen header did not receive native hover on {name}.");
+                // The frame can be arranged one compositor turn before the
+                // owner starts hit-testing its newly revealed controls.
+                await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && TopLevel.GetTopLevel(target) == window
+                    && MediaInteractionSmokeHelpers.IsPointerTargetReady(target), State);
+                Point point = new Rect(target.Bounds.Size).Center;
+                Point expected = window.PointToClient(target.PointToScreen(point));
+                double pixel = 1 / window.RenderScaling;
+                bool received = false;
+                string? source = null;
+                string? capture = null;
+                void ObserveMove(object? _, PointerEventArgs e)
+                {
+                    if (e.Pointer.Type != PointerType.Mouse) return;
+                    source = (e.Source as Control)?.Name ?? e.Source?.GetType().Name;
+                    capture = (e.Pointer.Captured as Control)?.Name ?? e.Pointer.Captured?.GetType().Name;
+                    Point actual = e.GetPosition(window);
+                    received |= Math.Abs(actual.X - expected.X) <= pixel && Math.Abs(actual.Y - expected.Y) <= pixel
+                        && e.Source is Visual hit && (ReferenceEquals(hit, target) || target.IsVisualAncestorOf(hit));
+                }
+                window.AddHandler(InputElement.PointerMovedEvent, ObserveMove, RoutingStrategies.Tunnel, handledEventsToo: true);
+                try { await Move(target, point); }
+                finally { window.RemoveHandler(InputElement.PointerMovedEvent, ObserveMove); }
+                Require(received && target.IsPointerOver,
+                    $"The fullscreen header did not receive native hover on {name}. {State()} source={source}; capture={capture}.");
+
+                string State() => $"active={native.OwnerHasInputFocus()}; frame={frame.IsVisible}; "
+                    + System.Text.Json.JsonSerializer.Serialize(MediaInteractionSmokeHelpers.DescribeTarget(target));
             }
             await Task.Delay(window.SessionHost.Config.FullscreenHeaderHideDelayMs + 50);
             Require(visibility.SequenceEqual(new[] { true }) && pages.Bounds == pageBounds,

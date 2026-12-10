@@ -197,6 +197,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private Action? _openGallery;
     private string? _playerKey;
     private (IPointer Pointer, string? Key)? _pointerPlay;
+    private (IPointer Pointer, int ClickCount, string Key)? _picturePress;
+    private (IPointer Pointer, string? Key)? _pictureDoubleClick;
     private bool _current;
     private bool _startsBlocked;
     private bool _localPreviewExposed = true;
@@ -225,12 +227,15 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         _viewport = initialViewport;
         Activator = CreateActivator();
         if (showPlayMark) AddPlayMark(area, Activator);
+        area.AddHandler(InputElement.PointerPressedEvent, OnPicturePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        area.AddHandler(InputElement.PointerReleasedEvent, OnPictureReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        area.PointerCaptureLost += (_, e) =>
+        {
+            if (_pictureDoubleClick?.Pointer == e.Pointer && e.Pointer.Captured != area) _pictureDoubleClick = null;
+        };
         area.DoubleTapped += (_, e) =>
         {
-            if (_openGallery is not { } open || !CanPlayHere() || e.Source is not Visual source
-                || !Activator.IsVisualAncestorOf(source) && !ReferenceEquals(Activator, source)
-                    && Player?.IsVisualAncestorOf(source) != true && !ReferenceEquals(Player, source)
-                || MediaActions.MediaMenuPresenter.IsNativeTextSource(source)) return;
+            if (_openGallery is not { } open || !CanPlayHere() || !IsVideoPictureSource(e.Source)) return;
             e.Handled = true;
             open();
         };
@@ -291,6 +296,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         }
         void HidePlayback()
         {
+            ForgetPictureClick();
             SuppressAutoplay();
             HostHidden?.Invoke();
             OpenActions.Start(RetireForHostAsync, "reader.video.host-hidden");
@@ -327,6 +333,55 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             target.AddHandler(InputElement.KeyDownEvent, (_, e) => OnKeyDown(e), RoutingStrategies.Bubble);
             target.AddHandler(InputElement.KeyDownEvent, (_, e) => OnNavigationKey(e), RoutingStrategies.Tunnel);
         }
+    }
+
+    private bool IsVideoPictureSource(object? source) => source is Visual visual
+        && !MediaActions.MediaMenuPresenter.IsNativeTextSource(visual)
+        && (Contains(Activator, visual) || Player is { } player && _playerKey == _key && Contains(player, visual));
+
+    private static bool Contains(Control surface, Visual source) => surface.IsEffectivelyVisible
+        && (ReferenceEquals(surface, source) || surface.IsVisualAncestorOf(source));
+
+    private bool CanOpenFromPicture(IPointer pointer) => IsOffered && CanPlayHere()
+        && (_area.FindAncestorOfType<ReaderMediaSidebar>() is not { } sidebar || sidebar.CanPlayFromFrame(pointer, _posterKey));
+
+    private void OnPicturePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Mouse) return;
+        var previous = _picturePress;
+        _picturePress = null;
+        if (e.Handled || _openGallery == null || _key is not { } key || !IsVideoPictureSource(e.Source)
+            || e.GetCurrentPoint(_area).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed
+            || !CanOpenFromPicture(e.Pointer)) return;
+
+        _picturePress = (e.Pointer, e.ClickCount, key);
+        if (e.ClickCount % 2 != 0 || previous is not { } first || first.Pointer != e.Pointer
+            || first.ClickCount + 1 != e.ClickCount || first.Key != key) return;
+
+        // The first click can replace the activator with a player under the same point.
+        // Avalonia pairs taps on the same captured element. Pair mouse clicks on the slot.
+        e.Handled = true;
+        _pictureDoubleClick = (e.Pointer, key);
+        e.Pointer.Capture(_area);
+    }
+
+    private void OnPictureReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton != MouseButton.Left || _pictureDoubleClick is not { } click || click.Pointer != e.Pointer) return;
+        _pictureDoubleClick = null;
+        bool handled = e.Handled;
+        e.Handled = true;
+        if (!ReferenceEquals(e.Pointer.Captured, _area)) return;
+        e.Pointer.Capture(null);
+        if (!handled && click.Key != null && _key == click.Key && _openGallery is { } open && CanOpenFromPicture(e.Pointer)
+            && IsVideoPictureSource(MiddleClickTracker.HitAt(e, _area))) open();
+    }
+
+    private void ForgetPictureClick()
+    {
+        _picturePress = null;
+        // Consume an already captured release even when its video has gone away.
+        if (_pictureDoubleClick is { } click) _pictureDoubleClick = (click.Pointer, null);
     }
 
     internal static Button CreateActivator() => new()
@@ -388,6 +443,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         _localPreviewExposed = exposed;
         if (!exposed)
         {
+            ForgetPictureClick();
             if (_player is { } player)
             {
                 player.Player.IsVisible = false;
@@ -465,6 +521,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (!usable) { key = null; resolve = null; name = string.Empty; }
         if (!ReferenceEquals(controller, _controller) || !string.Equals(key, _key, StringComparison.Ordinal))
         {
+            ForgetPictureClick();
             OpenActions.Start(ReleaseAsync, "reader.video.release");
             _showRetiredActivator = false;
         }
