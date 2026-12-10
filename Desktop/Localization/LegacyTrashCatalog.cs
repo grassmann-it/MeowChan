@@ -55,5 +55,10 @@ internal static class LegacyTrashCatalog
         ("legacyTrash.nameConflict", "The destination path is occupied. No existing file was replaced.", "Der Zielpfad ist belegt. Keine vorhandene Datei wurde ersetzt."),
         ("legacyTrash.recoveryRequired", "The operation was interrupted. Open the entry for paths and recovery details.", "Der Vorgang wurde unterbrochen. Der Eintrag zeigt Pfade und Angaben zur Wiederherstellung."),
         ("legacyTrash.failed", "The recycle bin operation could not be completed. Refresh the list and try again.", "Der Papierkorbvorgang konnte nicht abgeschlossen werden. Aktualisiere die Liste und versuche es erneut."),
+        ("legacyTrash.preview", "Preview of {0}", "Vorschau für {0}"),
+        ("legacyTrash.previewLoading", "Loading preview…", "Vorschau wird geladen…"),
+        ("legacyTrash.previewMissing", "File missing", "Datei fehlt"),
+        ("legacyTrash.previewUnavailable", "No preview", "Keine Vorschau"),
+        ("legacyTrash.previewVideoUnavailable", "No video frame", "Kein Videobild"),
     ];
 }

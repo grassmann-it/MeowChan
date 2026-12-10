@@ -1,10 +1,14 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -916,5 +920,321 @@ public sealed class LegacyTrashWindowTests
         await BooruTestSupport.WaitAsync(() => owner.OwnedWindows.Any(Matches), id);
         return Assert.Single(owner.OwnedWindows, Matches);
         bool Matches(Window window) => window.IsVisible && AutomationProperties.GetAutomationId(window) == id;
+    }
+
+    [Fact]
+    public void ParkedImageEntryDisplaysDecodedThumbnailAndReleasesCacheLeaseOnClose() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        byte[] png = EncodeTestPng(24, 18, SKColors.SteelBlue);
+        LegacyTrashEntry parked = ParkedEntryOnDisk(temp.Path, "sample-photo.png", png);
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(ReadOnly(() => [parked])) { Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Image,
+                "parked image preview decoded");
+            Border preview = Find<Border>(dialog, "LegacyTrashPreview");
+            Image image = Find<Image>(dialog, "LegacyTrashPreviewImage");
+            StackPanel placeholder = Find<StackPanel>(dialog, "LegacyTrashPreviewPlaceholder");
+            ListBox entries = Find<ListBox>(dialog, "LegacyTrashEntries");
+            Button restore = Find<Button>(dialog, "LegacyTrashRestore");
+            Button purge = Find<Button>(dialog, "MediaTrashPurgeSelected");
+
+            Bitmap shownBitmap = Assert.IsType<Bitmap>(dialog.CurrentPreviewBitmapForTests);
+            Assert.Same(shownBitmap, image.Source);
+            Assert.True(image.IsVisible);
+            Assert.False(placeholder.IsVisible);
+            Assert.Equal(Texts.T("legacyTrash.preview", "sample-photo.png"), AutomationProperties.GetName(preview));
+            Assert.False(preview.Focusable);
+            Assert.False(preview.IsTabStop);
+            Assert.True(entries.IsFocused || entries.IsKeyboardFocusWithin);
+            Assert.True(restore.IsVisible && restore.IsEffectivelyEnabled);
+            Assert.True(purge.IsVisible && purge.IsEffectivelyEnabled);
+            Assert.True(MediaTileThumbnails.Cache.LeasesOf(shownBitmap) >= 1);
+
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+            Assert.Equal(0, MediaTileThumbnails.Cache.LeasesOf(shownBitmap));
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
+    public void MissingParkedFileShowsPlaceholderEvenWhenThumbnailCacheIsWarm() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        byte[] png = EncodeTestPng(16, 12, SKColors.CornflowerBlue);
+        LegacyTrashEntry missing = ParkedEntryOnDisk(temp.Path, "missing-photo.png", png, writePayload: false);
+        string cacheKey = missing.Snapshot.Evidence.Sha256.ToLowerInvariant() + ":" + missing.Snapshot.Evidence.Length;
+        using (MemoryStream stream = new(png, writable: false))
+        {
+            Bitmap? created = new(stream);
+            try
+            {
+                Bitmap warm = MediaTileThumbnails.Cache.Add(cacheKey, created);
+                created = null;
+                MediaTileThumbnails.Release(warm);
+            }
+            finally { created?.Dispose(); }
+        }
+        Assert.True(MediaTileThumbnails.Cache.Contains(cacheKey));
+
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(ReadOnly(() => [missing])) { Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Missing,
+                "missing file placeholder shown");
+            Image image = Find<Image>(dialog, "LegacyTrashPreviewImage");
+            StackPanel placeholder = Find<StackPanel>(dialog, "LegacyTrashPreviewPlaceholder");
+            TextBlock caption = Find<TextBlock>(dialog, "LegacyTrashPreviewPlaceholderText");
+
+            Assert.False(image.IsVisible);
+            Assert.Null(image.Source);
+            Assert.Null(dialog.CurrentPreviewBitmapForTests);
+            Assert.True(placeholder.IsVisible);
+            Assert.Equal(Texts.T("legacyTrash.previewMissing"), caption.Text);
+
+            string stageDir = Directory.CreateDirectory(Path.Combine(missing.Snapshot.Root, missing.StageName)).FullName;
+            File.WriteAllBytes(Path.Combine(stageDir, "payload"), png);
+            Click(Find<Button>(dialog, "LegacyTrashRefresh"));
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Image,
+                "refresh picks up restored payload file");
+            Assert.True(image.IsVisible);
+            Assert.NotNull(image.Source);
+            Assert.False(placeholder.IsVisible);
+
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
+    public void MismatchedPayloadAndNonMediaFilesShowUnavailablePlaceholder() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        byte[] png = EncodeTestPng(16, 12, SKColors.Coral);
+        LegacyTrashEntry mismatched = ParkedEntryOnDisk(temp.Path, "tampered.png", png,
+            deletedAt: DateTimeOffset.UtcNow, shaOverride: new string('f', 64));
+        LegacyTrashEntry document = ParkedEntryOnDisk(temp.Path, "notes.pdf", [1, 2, 3, 4, 5],
+            deletedAt: DateTimeOffset.UtcNow.AddMinutes(-1));
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(ReadOnly(() => [mismatched, document])) { Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Unavailable,
+                "mismatched image payload rejected");
+            Border preview = Find<Border>(dialog, "LegacyTrashPreview");
+            Image image = Find<Image>(dialog, "LegacyTrashPreviewImage");
+            TextBlock caption = Find<TextBlock>(dialog, "LegacyTrashPreviewPlaceholderText");
+            Assert.Equal(Texts.T("legacyTrash.preview", "tampered.png"), AutomationProperties.GetName(preview));
+            Assert.False(image.IsVisible);
+            Assert.Null(image.Source);
+            Assert.Equal(Texts.T("legacyTrash.previewUnavailable"), caption.Text);
+
+            ListBox list = Find<ListBox>(dialog, "LegacyTrashEntries");
+            list.SelectedItem = document;
+            await BooruTestSupport.WaitAsync(() => ReferenceEquals(list.SelectedItem, document)
+                && dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Unavailable,
+                "non-media payload shows unavailable placeholder");
+            Assert.Equal(Texts.T("legacyTrash.preview", "notes.pdf"), AutomationProperties.GetName(preview));
+            Assert.False(image.IsVisible);
+            Assert.Equal(Texts.T("legacyTrash.previewUnavailable"), caption.Text);
+
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
+    public void ParkedVideoEntryShowsCachedPosterWithoutPlayerAndFallsBackWhenPosterUnavailable() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        string posterCache = Path.Combine(temp.Path, "cache", VideoPosterCache.DirectoryName);
+        Directory.CreateDirectory(posterCache);
+        byte[] videoBytes = [0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x02, 0x03, 0x04];
+        LegacyTrashEntry withPoster = ParkedEntryOnDisk(temp.Path, "clip.webm", videoBytes, deletedAt: DateTimeOffset.UtcNow);
+        byte[] posterPng = EncodeTestPng(32, 24, SKColors.MediumSeaGreen);
+        File.WriteAllBytes(Path.Combine(posterCache, withPoster.Snapshot.Evidence.Sha256.ToLowerInvariant() + ".png"), posterPng);
+        LegacyTrashEntry withoutPoster = ParkedEntryOnDisk(temp.Path, "no-frame.mp4", [0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70],
+            deletedAt: DateTimeOffset.UtcNow.AddMinutes(-1));
+
+        var actions = ReadOnly(() => [withPoster, withoutPoster]) with { PosterCacheDirectory = posterCache };
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(actions)
+        {
+            Classes = { MotionPolicy.OffClass },
+            VideoPosterDecoderForTests = (_, _, _) => Task.FromResult<byte[]?>(null)
+        };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.VideoPoster,
+                "cached video poster shown");
+            Image image = Find<Image>(dialog, "LegacyTrashPreviewImage");
+            MediaBadgeView badges = Find<MediaBadgeView>(dialog, "LegacyTrashPreviewBadges");
+            Bitmap posterBitmap = Assert.IsType<Bitmap>(dialog.CurrentPreviewBitmapForTests);
+            Assert.Same(posterBitmap, image.Source);
+            Assert.True(image.IsVisible);
+            Assert.Equal(MediaBadgeKind.Video, badges.State.Kind);
+            Assert.DoesNotContain(badges.Plan.Badges, placed => placed.Badge.Id == MediaBadgeId.PlayMark);
+
+            ListBox list = Find<ListBox>(dialog, "LegacyTrashEntries");
+            list.SelectedItem = withoutPoster;
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.VideoUnavailable,
+                "video without poster falls back to placeholder");
+            Assert.Equal(0, MediaTileThumbnails.Cache.LeasesOf(posterBitmap));
+            Assert.False(image.IsVisible);
+            Assert.Equal(Texts.T("legacyTrash.previewVideoUnavailable"), Find<TextBlock>(dialog, "LegacyTrashPreviewPlaceholderText").Text);
+
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
+    public void NarrowWindowAdaptsPreviewLayoutAndSelectionSwitchReleasesLeaseWithoutStealingFocus() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        byte[] png = EncodeTestPng(20, 15, SKColors.Goldenrod);
+        LegacyTrashEntry present = ParkedEntryOnDisk(temp.Path, "first.png", png, deletedAt: DateTimeOffset.UtcNow);
+        LegacyTrashEntry missing = ParkedEntryOnDisk(temp.Path, "second.png", png, deletedAt: DateTimeOffset.UtcNow.AddMinutes(-1), writePayload: false);
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(ReadOnly(() => [present, missing]))
+        {
+            Classes = { MotionPolicy.OffClass },
+            Width = 480,
+            Height = 400
+        };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Image,
+                "narrow dialog preview loaded");
+            Border preview = Find<Border>(dialog, "LegacyTrashPreview");
+            Grid header = Find<Grid>(dialog, "LegacyTrashDetailHeader");
+            Control details = (Control)header.Children[1];
+            ListBox entries = Find<ListBox>(dialog, "LegacyTrashEntries");
+            Bitmap firstBitmap = Assert.IsType<Bitmap>(dialog.CurrentPreviewBitmapForTests);
+
+            Assert.Equal(96, preview.Width);
+            Assert.Equal(72, preview.Height);
+            Assert.Equal(1, Grid.GetColumn(details));
+            Assert.Equal(0, Grid.GetRow(details));
+            Assert.True(entries.IsFocused || entries.IsKeyboardFocusWithin);
+
+            entries.SelectedItem = missing;
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Missing,
+                "selection switch updates preview to missing placeholder");
+            Assert.Equal(0, MediaTileThumbnails.Cache.LeasesOf(firstBitmap));
+            Assert.True(entries.IsFocused || entries.IsKeyboardFocusWithin);
+
+            dialog.MinWidth = 360;
+            dialog.Width = 380;
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            await BooruTestSupport.WaitAsync(() => Grid.GetRow(details) == 1 && Grid.GetColumn(details) == 0,
+                "ultra-narrow dialog stacks preview above details");
+
+            Escape(dialog);
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
+    public void PreviewTextsExistInEnglishGermanAndEveryBundledLanguagePack()
+    {
+        string[] previewKeys =
+        [
+            "legacyTrash.preview",
+            "legacyTrash.previewLoading",
+            "legacyTrash.previewMissing",
+            "legacyTrash.previewUnavailable",
+            "legacyTrash.previewVideoUnavailable"
+        ];
+        string previous = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            foreach (string key in previewKeys)
+            {
+                var entry = Assert.Single(LegacyTrashCatalog.Entries, row => row.Key == key);
+                Texts.SetLanguage("en");
+                Assert.Equal(entry.English, Texts.T(key));
+                Texts.SetLanguage("de");
+                Assert.Equal(entry.German, Texts.T(key));
+                Assert.NotEqual(entry.English, entry.German);
+            }
+
+            foreach (string code in Texts.BundledPackCodes())
+            {
+                using Stream pack = Texts.OpenBundledPack(code);
+                using JsonDocument json = JsonDocument.Parse(pack);
+                JsonElement strings = json.RootElement.GetProperty("strings");
+                Texts.SetLanguage(code);
+                foreach (string key in previewKeys)
+                {
+                    var entry = LegacyTrashCatalog.Entries.Single(row => row.Key == key);
+                    Assert.True(strings.TryGetProperty(key, out JsonElement value), $"{code}: {key}");
+                    string translated = value.GetString()!;
+                    Assert.False(string.IsNullOrWhiteSpace(translated), $"{code}: {key}");
+                    Assert.NotEqual(entry.English, translated);
+                    Assert.Equal(translated, Texts.T(key));
+                    string[] expectedPlaceholders = Regex.Matches(entry.English, @"\{[0-9]+\}").Select(m => m.Value).Order().ToArray();
+                    string[] actualPlaceholders = Regex.Matches(translated, @"\{[0-9]+\}").Select(m => m.Value).Order().ToArray();
+                    Assert.Equal(expectedPlaceholders, actualPlaceholders);
+                }
+                string formatted = Texts.T("legacyTrash.preview", "photo.png");
+                Assert.Contains("photo.png", formatted, StringComparison.Ordinal);
+                Assert.DoesNotContain("{0}", formatted, StringComparison.Ordinal);
+            }
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
+    private static LegacyTrashEntry ParkedEntryOnDisk(
+        string baseDirectory,
+        string name,
+        byte[] content,
+        DateTimeOffset? deletedAt = null,
+        bool writePayload = true,
+        string? shaOverride = null)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(baseDirectory, "trash-root")).FullName;
+        string originalDir = Directory.CreateDirectory(Path.Combine(root, "existing")).FullName;
+        Guid id = Guid.NewGuid();
+        string sha = shaOverride ?? Convert.ToHexStringLower(SHA256.HashData(content));
+        var snapshot = new LegacyTrashSnapshot(root, "root-id", new(originalDir, "directory-id", name),
+            new(new("vol-1", "file-" + id.ToString("N"), "creation-1"), content.Length, sha, 1));
+        var entry = new LegacyTrashEntry(id, snapshot, "stage-id", "owner-revision", [],
+            deletedAt ?? DateTimeOffset.UtcNow, LegacyTrashPhase.Parked);
+        if (writePayload)
+        {
+            string stageDir = Directory.CreateDirectory(Path.Combine(root, entry.StageName)).FullName;
+            File.WriteAllBytes(Path.Combine(stageDir, "payload"), content);
+        }
+        return entry;
+    }
+
+    private static byte[] EncodeTestPng(int width, int height, SKColor color)
+    {
+        using SKBitmap bitmap = new(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        bitmap.Erase(color);
+        using SKImage image = SKImage.FromBitmap(bitmap);
+        using SKData data = image.Encode(SKEncodedImageFormat.Png, 90);
+        return data.ToArray();
     }
 }

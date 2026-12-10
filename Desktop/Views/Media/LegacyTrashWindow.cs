@@ -33,7 +33,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         bool CanPurge,
         Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashConflictObservation>> InspectConflict,
         Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)>>? FilterVisible = null,
-        MigrationActions? Migration = null, Func<MediaTrashPolicy>? ReadPolicy = null);
+        MigrationActions? Migration = null, Func<MediaTrashPolicy>? ReadPolicy = null, string? PosterCacheDirectory = null);
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
@@ -116,10 +116,11 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         };
         // The entry list takes all the room that is left and grows with the window; the details and the actions of the
         // selected entry stand below it on one quiet card (no list that shrinks when an entry is selected).
+        InitializePreview();
         _detailCard.Child = new StackPanel
         {
             Spacing = WorkspaceMetrics.Space12,
-            Children = { _details, entryActions, _recoveryDetails, _purgeUnavailable }
+            Children = { _detailHeader, entryActions, _recoveryDetails, _purgeUnavailable }
         };
         Grid listHost = new() { Children = { _entries, _emptyState } };
         Grid.SetRow(listHost, 1);
@@ -177,6 +178,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
                 RenderRecoveryDetails(entry);
         }
         _detailCard.IsVisible = entry != null || _purgeUnavailable.IsVisible;
+        UpdatePreviewForSelection(entry);
         UpdateActions();
     }
 
@@ -332,6 +334,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Guid? previous = Selected?.Id ?? _selectionBeforeRefresh;
         _shown = visible.OrderByDescending(row => row.DeletedAt).ToArray();
         _loaded = true;
+        InvalidatePreview();
         _entries.ItemsSource = _shown;
         _entries.SelectedItem = _shown.FirstOrDefault(entry => entry.Id == previous) ?? _shown.FirstOrDefault();
         _selectionBeforeRefresh = null;
@@ -570,7 +573,11 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         SetMessage(_status, Texts.T("legacyTrash.working"));
         UpdateActions();
         CancellationToken token = _lifetime.Token;
-        try { await execute(token); }
+        try
+        {
+            await DrainPreviewReadAsync(token);
+            await execute(token);
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (IsOperationError(error)) { ReportError(error); }
         finally
@@ -582,6 +589,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             {
                 SetMessage(_status, null);
                 UpdateActions();
+                ResumePreviewIfNeeded();
                 if (focusEntriesOnLoad && _shown.Count > 0 && _entries is { IsVisible: true, IsEffectivelyEnabled: true })
                     _entries.Focus();
                 if (FocusManager?.GetFocusedElement() == null)
@@ -646,6 +654,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        DisposePreview();
         _lifetime.Cancel();
     }
 
