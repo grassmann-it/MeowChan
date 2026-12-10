@@ -13,6 +13,10 @@ internal static class PhotoHashCatalog
 
         ("phash.window.title", "Find similar: {0}", "Ähnliche finden: {0}"),
         ("phash.window.titleUnnamed", "Find similar", "Ähnliche finden"),
+        ("phash.stage.title", "Match preview", "Treffervorschau"),
+        ("phash.stage.chooseMatch", "Select a match to preview it.", "Wähle einen Treffer für die Vorschau."),
+        ("phash.stage.compareHint", "Press Enter to compare the selected match.", "Drücke die Eingabetaste, um den gewählten Treffer zu vergleichen."),
+        ("phash.stage.resize", "Resize the list and preview", "Größe von Liste und Vorschau ändern"),
         ("phash.status.searching", "Searching for similar media…", "Ähnliche Medien werden gesucht…"),
         ("phash.status.ready", "{0} of {1} photos indexed", "{0} von {1} Fotos indiziert"),
         ("phash.status.indexing", "Building index: {0} of {1} photos indexed", "Index wird aufgebaut: {0} von {1} Fotos indiziert"),

@@ -58,6 +58,142 @@ public sealed class PhotoSimilarityUiTests : IDisposable
     }
 
     [Fact]
+    public void SelectedPreviewCoalescesChangesAndReleasesAStaleDecodeWithinTheSharedGate() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using WriteableBitmap stale = CreateBitmap();
+            using WriteableBitmap latest = CreateBitmap();
+            CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+            MediaLibraryEntry first = ChanPhoto("m1", "first.jpg", "42", "p10");
+            MediaLibraryEntry second = ChanPhoto("m2", "second.jpg", "42", "p11");
+            MediaLibraryEntry last = ChanPhoto("m3", "last.jpg", "42", "p12");
+            TaskCompletionSource<CancellationToken> firstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<Bitmap?> firstResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            List<MediaLibraryEntry> stageDecodes = [];
+            List<Bitmap> released = [];
+            bool stagePhase = false;
+            using SimilarPhotosWindow window = new(new SimilarPhotosServices(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, 1,
+                    [new(first, 1, 1), new(second, 2, 1), new(last, 3, 1)], 3, 3)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
+                DecodeThumbnailAsync: (entry, _, token) =>
+                {
+                    if (!stagePhase) return Task.FromResult<Bitmap?>(null);
+                    stageDecodes.Add(entry);
+                    if (entry == first)
+                    {
+                        firstStarted.TrySetResult(token);
+                        return firstResult.Task;
+                    }
+                    return Task.FromResult<Bitmap?>(latest);
+                },
+                ReleaseThumbnail: released.Add, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
+                PreviewParallelism: 1));
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(deadline);
+                window.UpdateLayout();
+                await window.ActiveThumbnailTasks.WaitAsync(deadline);
+                var list = ByName<ListBox>(window, "SimilarPhotosRows");
+                var stage = ByName<ReaderMediaSidebar>(window, "SimilarPhotosStage");
+                stagePhase = true;
+                list.SelectedIndex = 0;
+                Assert.True(firstStarted.Task.IsCompletedSuccessfully);
+                CancellationToken firstToken = await firstStarted.Task.WaitAsync(deadline);
+
+                list.SelectedIndex = 1;
+                list.SelectedIndex = 2;
+                await BooruTestSupport.WaitAsync(() => firstToken.IsCancellationRequested, "latest selection to supersede the first preview");
+                Assert.Equal(0, window.ThumbnailGateAvailableForTests);
+                Assert.Equal(first, Assert.Single(stageDecodes));
+
+                firstResult.SetResult(stale);
+                await BooruTestSupport.WaitAsync(() => ReferenceEquals(stage.Shown, latest) && released.Contains(stale),
+                    "latest selected picture and stale bitmap release");
+                Assert.Equal(new[] { first, last }, stageDecodes);
+                Assert.Equal(stale, Assert.Single(released));
+                await BooruTestSupport.WaitAsync(() => window.ThumbnailGateAvailableForTests == 1, "preview slot to return");
+
+                window.RefreshContentBoundary();
+                Assert.Null(stage.Shown);
+                Assert.False(stage.IsEffectivelyVisible);
+                Assert.Equal(new Bitmap[] { stale, latest }, released);
+            }
+            finally
+            {
+                firstResult.TrySetResult(null);
+                window.Close();
+            }
+        });
+
+    [Theory]
+    [InlineData("de", true)]
+    [InlineData("ru", false)]
+    [InlineData("ko", true)]
+    public void PreviewDocksBelow640AndEnterComparesTheSelectedRowAcrossThemesAndLanguages(string language, bool dark) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.SetLanguage(language);
+            ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            Application.Current!.RequestedThemeVariant = theme;
+            MediaLibraryEntry first = ChanPhoto("m1", "first.jpg", "42", "p10");
+            MediaLibraryEntry second = ChanPhoto("m2", "second.jpg", "42", "p11");
+            List<(MediaLibraryEntry Entry, long Generation)> compared = [];
+            using SimilarPhotosWindow window = new(new SimilarPhotosServices(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, 7,
+                    [new(first, 1, 1), new(second, 2, 1)], 2, 2)),
+                ReadContentGeneration: () => 7,
+                SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
+                DecodeThumbnailAsync: null, ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
+                CompareEntryAsync: (entry, generation, _) =>
+                {
+                    compared.Add((entry, generation));
+                    return Task.CompletedTask;
+                }));
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.UpdateLayout();
+                var list = ByName<ListBox>(window, "SimilarPhotosRows");
+                var stage = ByName<ReaderMediaSidebar>(window, "SimilarPhotosStage");
+                var grip = ByName<GridSplitter>(window, "SimilarPhotosStageGrip");
+                Assert.True(stage.IsEffectivelyVisible);
+                Assert.Equal(theme, stage.ActualThemeVariant);
+                Assert.Equal(Texts.T("phash.stage.title"), AutomationProperties.GetName(stage));
+                Assert.Equal(Texts.T("phash.stage.compareHint"), AutomationProperties.GetHelpText(list));
+                Assert.Equal(Texts.T("phash.stage.resize"), AutomationProperties.GetName(grip));
+
+                list.SelectedIndex = 1;
+                list.ScrollIntoView(1);
+                window.UpdateLayout();
+                var selected = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+                Assert.True(selected.Focus());
+
+                BooruReviewTestPlatform.Resize(window, 639);
+                Assert.True(stage.TranslatePoint(default, window)!.Value.Y > list.TranslatePoint(default, window)!.Value.Y);
+                Assert.Same(selected, window.FocusManager?.GetFocusedElement());
+                Assert.Equal(1, list.SelectedIndex);
+
+                var enter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                selected.RaiseEvent(enter);
+                Assert.True(enter.Handled);
+                Assert.Equal((second, 7L), Assert.Single(compared));
+
+                BooruReviewTestPlatform.Resize(window, 640);
+                Assert.True(stage.TranslatePoint(default, window)!.Value.X > list.TranslatePoint(default, window)!.Value.X);
+                Assert.Equal(1, list.SelectedIndex);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
     public void FormattingShowsDistanceSimilarityAndDistinguishesIndexingFromEmptyReadyAcrossLanguages()
     {
         Assert.Equal(100, SimilarPhotoFormatting.SimilarityPercent(0));
