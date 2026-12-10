@@ -249,7 +249,8 @@ public partial class MainWindow
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
             () => ShowNotification(Texts.T("media.albums.title"), Texts.T("media.albums.galleryUnavailable"), NotificationType.Warning, operation: "media.albums.gallery"));
         _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync);
-        _mediaPage.AttachMediaTrash(() => OpenLegacyTrashAsync(), TrashExistingMediaAsync);
+        _mediaPage.AttachMediaTrash(() => OpenLegacyTrashAsync(), TrashExistingMediaAsync,
+            _session.CanPurgeLegacyTrash ? DeleteExistingMediaAsync : null);
         _mediaPage.SetBooruPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         _mediaPage.PlaybackGate = _playbackGate;
         // The order the user chose last visit; the random order is not kept, the last other choice stays (MediaSortPreference.Remember).
@@ -370,7 +371,7 @@ public partial class MainWindow
             _mediaPage?.RefreshTagQueue(contentChanged: true);
             _archivePage?.RevokeReaderHoverContent();
             _archivePage?.RefreshFavoriteContentBoundary();
-            _trashMoveConfirmation?.Close();
+            CancelMediaTrashOperation();
             _legacyTrashDialog?.RefreshContentBoundary();
             _refreshRatingsManagerBoundary?.Invoke();
             OpenActions.Start(RefreshLocalGalleryContentBoundaryAsync, "gallery.refresh-content");

@@ -14,7 +14,7 @@ public partial class MainWindow
     internal async Task OpenLegacyTrashAsync(Window? owner = null)
     {
         Window dialogOwner = owner ?? this;
-        if (_legacyTrashDialog != null || _isClosing || !_restoreCompleted || !dialogOwner.IsVisible
+        if (_legacyTrashDialog != null || _existingMediaTrashOpen || _isClosing || !_restoreCompleted || !dialogOwner.IsVisible
             || WorkspaceCommandBusy || _session.State != DesktopSessionState.Ready)
             return;
 
@@ -30,12 +30,18 @@ public partial class MainWindow
                 _session.CanPurgeLegacyTrash, _session.InspectLegacyTrashConflictAsync,
                 _session.FilterVisibleLegacyTrashAsync, new(
                     _session.ReadPendingMediaTrashAsync, _session.RemovePendingMediaTrashAsync,
-                    _session.PreparePendingMediaTrashAsync, async (preview, key, token) =>
+                    async (key, token) =>
                     {
+                        await ReleaseTrashOriginalReadersAsync();
+                        return await _session.PreparePendingMediaTrashAsync(key, token);
+                    }, async (preview, key, token) =>
+                    {
+                        await ReleaseTrashOriginalReadersAsync();
                         var moved = await _session.ParkLegacyTrashAsync(preview, token, key);
                         if (!_isClosing) RefreshTrashMediaViews([moved]);
                     }), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory),
-                LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), _session.AllowsLegacyTrashPreview));
+                LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), _session.AllowsLegacyTrashPreview,
+                _session.VerifyParkedTrashForPurgeAsync));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
             finally

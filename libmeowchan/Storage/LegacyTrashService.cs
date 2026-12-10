@@ -25,7 +25,15 @@ internal sealed class LegacyTrashService
     }
 
     internal bool CanPurge => _backend.CanPurge;
+    internal static bool SupportsAutomaticRetention => OperatingSystem.IsWindows();
     internal IReadOnlyList<LegacyTrashEntry> Read() => _store.Read();
+    internal bool IsParkedPayloadPresent(LegacyTrashEntry entry)
+    {
+        if (entry.Phase != LegacyTrashPhase.Parked) return false;
+        RequireRoot(entry.Snapshot);
+        return _backend.Inspect(entry.Payload) ==
+            new LegacyTrashEntryObservation(LegacyTrashEntryKind.Regular, entry.Snapshot.Evidence.Identity);
+    }
     internal LegacyTrashEntry? FindByOriginalPath(string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         ? _store.FindByOriginalPath(Path.GetFullPath(absolutePath)) : null;
     internal LegacyTrashConflictObservation InspectConflict(LegacyTrashEntry approved) => _lease.RunExclusive<LegacyTrashConflictObservation>(() =>
@@ -135,16 +143,19 @@ internal sealed class LegacyTrashService
         _lease.EnsureDirectoryIdentity();
         LegacyTrashEntry parked = RequireParked(id);
         RequireRoot(parked.Snapshot);
+        var relocation = new StorageRelocationJournal(_lease);
+        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Original.AbsoluteDirectory);
+        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Root);
         if (_backend.Inspect(parked.Snapshot.Original).Kind != LegacyTrashEntryKind.Missing)
             throw new LegacyTrashNameConflictException();
         LegacyTrashEntry purging = parked with { Phase = LegacyTrashPhase.Purging };
-        using (ILegacyTrashFile payload = OpenParkedPayload(parked, token))
+        RequireParkedPayloadIdentity(parked, () => authorize(parked));
+        _backend.PurgeParked(parked, () =>
         {
             authorize(parked);
             token.ThrowIfCancellationRequested();
             _store.Update(parked, purging);
-            payload.Purge();
-        }
+        }, token);
         if (_backend.Inspect(parked.Payload).Kind != LegacyTrashEntryKind.Missing)
             throw new LegacyTrashRecoveryRequiredException();
         _store.Update(purging, purging with { Phase = LegacyTrashPhase.Purged });
@@ -251,7 +262,7 @@ internal sealed class LegacyTrashService
         foreach (LegacyTrashEntry entry in _store.Read())
         {
             token.ThrowIfCancellationRequested();
-            if (entry.Phase == LegacyTrashPhase.Parked || entry.Phase == LegacyTrashPhase.RecoveryRequired
+            if (entry.Phase is LegacyTrashPhase.Parked or LegacyTrashPhase.Purged || entry.Phase == LegacyTrashPhase.RecoveryRequired
                 && entry.RecoveryReason is not (LegacyTrashRecoveryReason.Displacement or LegacyTrashRecoveryReason.ReturnConflict)) continue;
             try { Reconcile(entry, token); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
@@ -442,14 +453,20 @@ internal sealed class LegacyTrashService
 
     private ILegacyTrashFile OpenParkedPayload(LegacyTrashEntry parked, CancellationToken token)
     {
+        RequireParkedPayloadIdentity(parked);
+        return OpenExact(parked.Payload, parked.Snapshot.Evidence, token);
+    }
+
+    private void RequireParkedPayloadIdentity(LegacyTrashEntry parked, Action? authorizeRecovery = null)
+    {
         LegacyTrashEntryObservation observation = _backend.Inspect(parked.Payload);
         if (observation.Kind != LegacyTrashEntryKind.Regular || observation.Identity != parked.Snapshot.Evidence.Identity)
         {
+            authorizeRecovery?.Invoke();
             _store.Update(parked, parked with { Phase = LegacyTrashPhase.RecoveryRequired,
                 RecoveryReason = LegacyTrashRecoveryReason.AmbiguousLocation, Displaced = observation });
             throw new LegacyTrashRecoveryRequiredException();
         }
-        return OpenExact(parked.Payload, parked.Snapshot.Evidence, token);
     }
 
     private bool IsExact(LegacyTrashLocation location, LegacyTrashEntryObservation observation, LegacyTrashFileEvidence expected,
@@ -543,7 +560,7 @@ internal sealed class LegacyTrashService
 
     private sealed class NativeBackend : ILegacyTrashBackend
     {
-        public bool CanPurge => OperatingSystem.IsWindows();
+        public bool CanPurge => OperatingSystem.IsWindows() || LegacyMediaPosixFile.IsSupported;
 
         public string CaptureDirectoryToken(string directory) => OperatingSystem.IsWindows()
             ? LegacyMediaWindowsFile.CaptureDirectoryToken(directory) : LegacyMediaPosixFile.CaptureDirectoryToken(directory);
@@ -561,5 +578,11 @@ internal sealed class LegacyTrashService
         public ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected, CancellationToken token)
             => OperatingSystem.IsWindows() ? LegacyMediaWindowsFile.OpenVerified(location, expected, token)
                 : LegacyMediaPosixFile.OpenVerified(location, expected, token);
+
+        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        {
+            if (OperatingSystem.IsWindows()) LegacyMediaWindowsFile.PurgeParked(parked, commitIntent, token);
+            else LegacyMediaPosixFile.PurgeParked(parked, commitIntent, token);
+        }
     }
 }

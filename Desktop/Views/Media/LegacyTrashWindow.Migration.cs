@@ -6,10 +6,10 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 
@@ -21,35 +21,31 @@ internal sealed partial class LegacyTrashWindow
         Func<FavoriteAssetKey, CancellationToken, Task<LegacyTrashPreview>> Prepare,
         Func<LegacyTrashPreview, FavoriteAssetKey, CancellationToken, Task> Park);
 
-    private readonly ListBox _pending = new() { Name = "MediaTrashPending", MaxHeight = 140 };
-    private readonly Expander _migrationPanel = new() { IsVisible = false };
+    private readonly ListBox _pending = CreateList();
+    private readonly Button _switchList = Button("MediaTrashSwitchList", "legacyTrash.title");
+    private readonly TextBlock _pendingHint = Line(text: Texts.T("mediaTrash.pendingHint"));
     private readonly Button _keepPending = Button("MediaTrashKeepPending", "mediaTrash.keepOriginal");
     private readonly Button _parkPending = Button("MediaTrashParkPending", "existingMediaTrash.action");
+    private bool _showPending;
 
-    private Control BuildMigrationPanel()
+    private void InitializeMigrationList()
     {
-        string title = Texts.T("mediaTrash.pending");
-        _migrationPanel.Header = title;
-        AutomationProperties.SetName(_pending, title);
-        _pending.ItemTemplate = new FuncDataTemplate<FavoriteAssetKey>((key, _) => key == null ? null : new TextBlock
+        _pending.Name = "MediaTrashPending";
+        AutomationProperties.SetAutomationId(_pending, "MediaTrashPending");
+        _pending.ItemTemplate = new FuncDataTemplate<FavoriteAssetKey>((key, _) => key == null ? null : Line(text:
+            BooruMediaIdentity.TryGetPostKey(key.Thread, out var post)
+                ? Texts.T("mediaTrash.pendingBooru", post.PostId)
+                : Texts.T("mediaTrash.pendingOrigin", string.Join(" / ", key.Thread.Source, key.Thread.Board, key.Thread.Thread))));
+        _pending.SelectionChanged += (_, _) => RenderSelection();
+        _switchList.Click += (_, _) =>
         {
-            Text = Texts.T("mediaTrash.pendingRow", key.MediaIdentifier, key.Thread.Source, key.Thread.Board, key.Thread.Thread)
-                + " · " + key.Variant + " · " + key.Sha256[..12],
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-        _pending.SelectionChanged += (_, _) => UpdateMigrationActions();
+            if (_busy || !_loaded) return;
+            _showPending = !_showPending;
+            RenderSelection();
+            FocusEntries();
+        };
         _keepPending.Click += (_, _) => OpenActions.Start(() => RunAsync(KeepPendingAsync), "media-trash.keep-original");
         _parkPending.Click += (_, _) => OpenActions.Start(() => RunAsync(ParkPendingAsync), "media-trash.move-pending");
-        _migrationPanel.Content = new StackPanel
-        {
-            Spacing = WorkspaceMetrics.Space8,
-            Children =
-            {
-                Line(text: Texts.T("mediaTrash.pendingHint")), _pending,
-                new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, Children = { _keepPending, _parkPending } }
-            }
-        };
-        return _migrationPanel;
     }
 
     private void SetPending(IReadOnlyList<FavoriteAssetKey> pending)
@@ -57,37 +53,40 @@ internal sealed partial class LegacyTrashWindow
         var selected = _pending.SelectedItem as FavoriteAssetKey;
         _pending.ItemsSource = pending;
         _pending.SelectedItem = selected != null && pending.Contains(selected) ? selected : pending.FirstOrDefault();
-        if (!_migrationPanel.IsVisible && pending.Count > 0) _migrationPanel.IsExpanded = true;
-        _migrationPanel.IsVisible = pending.Count > 0;
-        UpdateMigrationActions();
     }
 
     private void UpdateMigrationActions()
     {
+        string title = Texts.T("mediaTrash.pendingCount", _pending.ItemCount);
+        AutomationProperties.SetName(_pending, title);
+        _switchList.Content = _showPending ? Texts.T("legacyTrash.title") : title;
+        _switchList.IsVisible = _showPending || _pending.ItemCount > 0;
+        _switchList.IsEnabled = !_busy && _loaded;
         _pending.IsEnabled = !_busy;
-        _keepPending.IsEnabled = _parkPending.IsEnabled = !_busy && _pending.SelectedItem is FavoriteAssetKey;
+        _keepPending.IsVisible = _parkPending.IsVisible = _showPending && _pending.SelectedItem != null;
+        _keepPending.IsEnabled = _parkPending.IsEnabled = !_busy && _loaded && _keepPending.IsVisible;
     }
 
     private Task KeepPendingAsync(CancellationToken token) =>
-        _pending.SelectedItem is FavoriteAssetKey key && _actions.Migration is { } migration
+        _showPending && _pending.SelectedItem is FavoriteAssetKey key && _actions.Migration is { } migration
             ? MutateAndRefreshAsync(ct => migration.Remove(key, ct), token) : Task.CompletedTask;
 
     private async Task ParkPendingAsync(CancellationToken token)
     {
-        if (_pending.SelectedItem is not FavoriteAssetKey key || _actions.Migration is not { } migration) return;
+        if (!_showPending || _pending.SelectedItem is not FavoriteAssetKey key || _actions.Migration is not { } migration) return;
         long revision = _boundaryRevision;
-        LegacyTrashPreview preview = await migration.Prepare(key, token);
+        LegacyTrashPreview preview = await ReadWithStatusAsync("mediaTrash.checkingEntry", ct => migration.Prepare(key, ct), token);
         if (revision != _boundaryRevision) return;
         if (preview.Selection.IsShared)
         {
             SetMessage(_error, Texts.T("mediaTrash.shared"));
             return;
         }
-        var body = Line(text: Texts.T("existingMediaTrash.previewWithSize", preview.Snapshot.OriginalPath,
-            SizeText.Format(preview.Snapshot.Evidence.Length), preview.Snapshot.Root,
-            string.Join("\n", preview.Selection.References), preview.Snapshot.Evidence.Sha256));
-        if (await ConfirmAsync("MediaTrashMigration", "existingMediaTrash.action", "existingMediaTrash.action", body, danger: false)
-            && revision == _boundaryRevision)
+        var prompt = DialogPrompt.Build(Texts.T("existingMediaTrash.action"),
+            Texts.T("mediaTrash.pendingPark", preview.Snapshot.Original.Name, SizeText.Format(preview.Snapshot.Evidence.Length)),
+            Texts.T("existingMediaTrash.action"), Texts.T("action.cancel"), danger: false, automationId: "MediaTrashMigrationConfirm",
+            detail: Texts.T("mediaTrash.pendingParkHint"));
+        if (await ShowConfirmationAsync<bool>(prompt.Window) && revision == _boundaryRevision)
             await MutateAndRefreshAsync(ct => migration.Park(preview, key, ct), token);
     }
 }

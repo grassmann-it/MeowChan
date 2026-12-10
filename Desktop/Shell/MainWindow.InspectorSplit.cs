@@ -694,7 +694,9 @@ public partial class MainWindow
     {
         EndInspectorVideoHover(resumeStage: false);
         return Task.WhenAll(InspectorSplitVideo?.RetireForHostAsync() ?? Task.CompletedTask,
-            InspectorMediaStageVideo?.RetireForHostAsync() ?? Task.CompletedTask, _inspectorVideoController.ReleaseAllAsync());
+            InspectorSplitVideo?.ActivationTask ?? Task.CompletedTask,
+            InspectorMediaStageVideo?.RetireForHostAsync() ?? Task.CompletedTask,
+            InspectorMediaStageVideo?.ActivationTask ?? Task.CompletedTask, _inspectorVideoController.ReleaseAllAsync());
     }
 
     private GalleryEntry? InspectorSplitEntryFor(ReaderMediaSidebar.StripTarget target) =>

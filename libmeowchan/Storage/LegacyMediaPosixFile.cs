@@ -20,7 +20,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     private const int NoEntry = 2;
     private const int RegularMode = 0x8000, DirectoryMode = 0x4000, SymlinkMode = 0xA000, TypeMask = 0xF000;
     private const uint PrivateDirectoryMode = 0x1C0; // 0700
-    private const uint AccessModeMask = 0x1FF; // 0777
+    private const uint AccessModeMask = 0xFFF; // 07777
     private const uint LinuxRequiredStatus = 0x3CF; // type, mode, nlink, uid, mtime, ctime, ino, size
     private const uint LinuxBirthTime = 0x800;
     private readonly LegacyTrashLocation _original;
@@ -37,6 +37,8 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     }
 
     public LegacyTrashFileEvidence Evidence { get; }
+    internal static bool IsSupported => (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
 
     internal static string CaptureDirectoryToken(string directory)
     {
@@ -266,6 +268,67 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     public void Purge() => throw new PlatformNotSupportedException(
         "POSIX cannot exclusively unlink this opened original by file identity.");
 
+    internal static void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+    {
+        if (parked.Phase != LegacyTrashPhase.Parked) throw new LegacyTrashRecoveryRequiredException();
+        LegacyTrashService.ValidateSnapshot(parked.Snapshot);
+        const string name = "payload";
+        var snapshot = parked.Snapshot;
+        using SafeFileHandle root = OpenMatchingDirectory(snapshot.Root, snapshot.RootIdentity);
+        using SafeFileHandle stage = TryOpenPrivateChild(root, parked.StageName)
+            ?? throw new LegacyTrashRecoveryRequiredException();
+        using SafeFileHandle original = OpenMatchingDirectory(snapshot.Original.AbsoluteDirectory, snapshot.Original.DirectoryIdentity);
+        LegacyTrashFileEvidence expected = snapshot.Evidence;
+        if (ProfileDirectoryIdentity.Capture(stage).RelocationToken != parked.StageIdentity
+            || ReadHandle(stage).Identity.VolumeId != expected.Identity.VolumeId)
+            throw new LegacyTrashRecoveryRequiredException();
+
+        RequireAttachedStage();
+        if (ReadAt(stage, name) is not { Kind: LegacyTrashEntryKind.Regular, Links: 1 } entry
+            || entry.Identity != expected.Identity || entry.Length != expected.Length)
+            throw new LegacyTrashRecoveryRequiredException();
+        using FileStream file = RegularProfileFile.OpenReadRelative(stage, name);
+        if (ReadHandle(file.SafeFileHandle) != entry || ReadEvidence(file, token) != expected)
+            throw new LegacyTrashRecoveryRequiredException();
+
+        // Check syncing support and ownership before recording intent, then recheck the
+        // names and held object at the destructive boundary after the durable write.
+        FlushDirectory(stage);
+        RequireAttachedStage();
+        RequireVacantOriginal();
+        commitIntent();
+        if (ReadEvidence(file, token) != expected) throw new LegacyTrashRecoveryRequiredException();
+        RequireAttachedStage();
+        RequireVacantOriginal();
+        if (ReadHandle(file.SafeFileHandle) != entry || ReadAt(stage, name) != entry)
+            throw new LegacyTrashRecoveryRequiredException();
+        token.ThrowIfCancellationRequested();
+        // The private directory excludes other users. A same-UID process can still race
+        // this name-based syscall, so an ambiguous result must never commit a tombstone.
+        if (UnlinkAt(stage, name, 0) != 0)
+            throw NativeFailure("The verified legacy trash payload could not be removed.", Marshal.GetLastPInvokeError());
+        if (ReadHandle(file.SafeFileHandle) is not { Links: 0 } removed || removed.Identity != expected.Identity)
+            throw new LegacyTrashRecoveryRequiredException();
+        FlushDirectory(stage);
+        RequireAttachedStage();
+        if (ReadAt(stage, name) is not null) throw new LegacyTrashRecoveryRequiredException();
+
+        void RequireAttachedStage()
+        {
+            using SafeFileHandle resolvedRoot = OpenMatchingDirectory(snapshot.Root, snapshot.RootIdentity);
+            PosixStatus status = RequirePrivateStage(stage);
+            if (!SameEntry(ReadAt(root, parked.StageName), status) || !HasOnlyEntries(stage, name)
+                || RequirePrivateStage(stage) != status || ReadAt(root, parked.StageName) != status)
+                throw new LegacyTrashRecoveryRequiredException();
+        }
+
+        void RequireVacantOriginal()
+        {
+            EnsureDirectoryName(snapshot.Original);
+            if (ReadAt(original, snapshot.Original.Name) is not null) throw new LegacyTrashNameConflictException();
+        }
+    }
+
     public void Dispose()
     {
         try { _file.Dispose(); }
@@ -358,12 +421,27 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     private static SafeFileHandle OpenDirectory(string path)
     {
-        if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
-            || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
+        if (!IsSupported)
             throw new PlatformNotSupportedException("The legacy trash POSIX backend requires Linux or macOS on x64 or arm64.");
         if (!Path.IsPathFullyQualified(path) || path.Contains('\0'))
             throw new InvalidDataException("Legacy trash requires an absolute directory.");
-        return CheckedHandle(Open(Path.TrimEndingDirectorySeparator(path), DirectoryFlags, 0));
+        SafeFileHandle current = CheckedHandle(Open("/", DirectoryFlags, 0));
+        try
+        {
+            foreach (string part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part is "." or "..") throw new InvalidDataException("A normalized legacy trash directory is required.");
+                SafeFileHandle child = CheckedHandle(OpenAt(current, part, DirectoryFlags, 0));
+                current.Dispose();
+                current = child;
+            }
+            return current;
+        }
+        catch
+        {
+            current.Dispose();
+            throw;
+        }
     }
 
     private static int DirectoryFlags => OperatingSystem.IsMacOS() ? 0x100000 | 0x100 | 0x1000000
@@ -530,6 +608,9 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
     private static extern int MakeDirectoryAt(SafeFileHandle parent, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, uint mode);
+
+    [DllImport("libc", EntryPoint = "unlinkat", SetLastError = true)]
+    private static extern int UnlinkAt(SafeFileHandle parent, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, int flags);
 
     [DllImport("libc", EntryPoint = "fdopendir", SetLastError = true)]
     private static extern IntPtr OpenDirectoryStream(int descriptor);

@@ -182,7 +182,8 @@ internal sealed partial class LegacyTrashWindow
     {
         double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
         bool stacked = width > 0 && width < NarrowStackWindowWidth;
-        bool compact = width > 0 && width < CompactPreviewWindowWidth;
+        double height = ClientSize.Height > 0 ? ClientSize.Height : Height;
+        bool compact = (width > 0 && width < CompactPreviewWindowWidth) || (height > 0 && height < 510);
         double previewWidth = compact ? CompactPreviewWidthDip : DefaultPreviewWidthDip;
         double previewHeight = compact ? CompactPreviewHeightDip : DefaultPreviewHeightDip;
         _previewHost.Width = previewWidth;
@@ -359,6 +360,12 @@ internal sealed partial class LegacyTrashWindow
             return;
         }
 
+        if (_actions.LocalPreview?.IsActive == true)
+        {
+            if (result.Bitmap is { } protectedBitmap) MediaTileThumbnails.Release(protectedBitmap);
+            ShowHiddenPreview();
+            return;
+        }
         ApplyPreviewResult(entry, result);
     }
 

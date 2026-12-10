@@ -66,6 +66,46 @@ public sealed class LegacyMediaWindowsFileTests
     }
 
     [WindowsLegacyTrashFact]
+    public void JournaledPurgePreservesBusyPayloadOccupiedNameAndUnknownStageEntries()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string profile = Directory.CreateDirectory(Path.Combine(folder.Path, "profile")).FullName;
+        string root = Path.Combine(folder.Path, "legacy");
+        string directory = Directory.CreateDirectory(Path.Combine(root, "thread")).FullName;
+        string original = Path.Combine(directory, "original.bin");
+        File.WriteAllBytes(original, CrashOriginal);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease);
+        var snapshot = service.Prepare(root, original, Convert.ToHexString(SHA256.HashData(CrashOriginal)), CrashOriginal.Length, default);
+        LegacyTrashEntry parked = service.Park(snapshot, "owner", ["archive/media"], () => { }, admission, default);
+
+        string payload = PathOf(parked.Payload);
+        using (FileStream open = new(payload, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Throws<IOException>(() => service.Purge(parked.Id, _ => { }, admission, default));
+        Assert.Equal(CrashOriginal, File.ReadAllBytes(payload));
+
+        string sibling = Path.Combine(parked.Payload.AbsoluteDirectory, "unrelated.bin");
+        File.WriteAllBytes(sibling, CrashReplacement);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Purge(parked.Id, _ => { }, admission, default));
+        Assert.Equal(CrashOriginal, File.ReadAllBytes(payload));
+        Assert.Equal(CrashReplacement, File.ReadAllBytes(sibling));
+        File.Delete(sibling);
+
+        File.WriteAllBytes(original, CrashReplacement);
+        Assert.Throws<LegacyTrashNameConflictException>(() => service.Purge(parked.Id, _ => { }, admission, default));
+        Assert.Equal(CrashReplacement, File.ReadAllBytes(original));
+        Assert.Equal(CrashOriginal, File.ReadAllBytes(payload));
+        File.Move(original, original + ".saved");
+
+        service.Purge(parked.Id, _ => { }, admission, default);
+        Assert.Equal(LegacyTrashPhase.Purged, service.FindByOriginalPath(original)?.Phase);
+        Assert.False(File.Exists(payload));
+        Assert.Equal(CrashReplacement, File.ReadAllBytes(original + ".saved"));
+    }
+
+    [WindowsLegacyTrashFact]
     public void RestoreRetainsBothObjectsWhenAnUnrelatedFileUsesTheOriginalName()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -353,6 +393,8 @@ public sealed class LegacyMediaWindowsFileTests
     private sealed class CrashCheckpointBackend(Action checkpoint) : ILegacyTrashBackend
     {
         public bool CanPurge => true;
+        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token) =>
+            LegacyMediaWindowsFile.PurgeParked(parked, commitIntent, token);
         public string CaptureDirectoryToken(string directory) => LegacyMediaWindowsFile.CaptureDirectoryToken(directory);
         public string CreateStageDirectory(string directory, string token, string name) =>
             LegacyMediaWindowsFile.CreateStageDirectory(directory, token, name);

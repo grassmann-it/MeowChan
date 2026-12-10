@@ -33,6 +33,7 @@ internal interface ILegacyTrashBackend
     bool IsStageEmpty(string directory, string directoryToken);
     LegacyTrashEntryObservation Inspect(LegacyTrashLocation location);
     ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected, CancellationToken token);
+    void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token);
 }
 
 internal sealed record LegacyTrashSnapshot(string Root, string RootIdentity, LegacyTrashLocation Original,

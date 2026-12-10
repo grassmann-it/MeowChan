@@ -478,6 +478,12 @@ public sealed class LegacyTrashServiceTests
         }
 
         public bool CanPurge => true;
+        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        {
+            using ILegacyTrashFile file = OpenVerified(parked.Payload, parked.Snapshot.Evidence, token)!;
+            commitIntent();
+            file.Purge();
+        }
         internal void Set(string path, LegacyTrashFileEvidence evidence) => _files[path] = evidence;
         internal void Remove(string path) => _files.Remove(path);
         internal void SetDirectory(string path, string identity) => _directories[path] = identity;
