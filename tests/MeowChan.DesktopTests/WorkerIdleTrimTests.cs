@@ -20,11 +20,11 @@ public sealed class WorkerIdleTrimTests
         SettingsSnapshot empty = new("1", []);
         PluginConfiguration configuration = new("cfg-trim", empty, new Dictionary<string, SettingsSnapshot> { ["4chan"] = empty });
 
-        string requestPipe = $"mc-trim-req-{Guid.NewGuid():N}";
-        string responsePipe = $"mc-trim-res-{Guid.NewGuid():N}";
-        using NamedPipeServerStream hostToWorkerWrite = new(requestPipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        string requestPipe = CreatePipeName("mc-trim-req");
+        string responsePipe = CreatePipeName("mc-trim-res");
+        using NamedPipeServerStream hostToWorkerWrite = CreatePipeServer(requestPipe);
         using NamedPipeClientStream workerInput = new(".", requestPipe, PipeDirection.In, PipeOptions.Asynchronous);
-        using NamedPipeServerStream workerOutput = new(responsePipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using NamedPipeServerStream workerOutput = CreatePipeServer(responsePipe);
         using NamedPipeClientStream hostFromWorkerRead = new(".", responsePipe, PipeDirection.In, PipeOptions.Asynchronous);
         await Task.WhenAll(hostToWorkerWrite.WaitForConnectionAsync(timeout.Token), workerInput.ConnectAsync(timeout.Token),
             workerOutput.WaitForConnectionAsync(timeout.Token), hostFromWorkerRead.ConnectAsync(timeout.Token));
@@ -81,11 +81,11 @@ public sealed class WorkerIdleTrimTests
             new("1", [new SettingValue("unknown", SettingKind.Text, "x")]),
             new Dictionary<string, SettingsSnapshot> { ["4chan"] = empty });
 
-        string requestPipe = $"mc-slot-req-{Guid.NewGuid():N}";
-        string responsePipe = $"mc-slot-res-{Guid.NewGuid():N}";
-        using NamedPipeServerStream hostToWorkerWrite = new(requestPipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        string requestPipe = CreatePipeName("mc-slot-req");
+        string responsePipe = CreatePipeName("mc-slot-res");
+        using NamedPipeServerStream hostToWorkerWrite = CreatePipeServer(requestPipe);
         using NamedPipeClientStream workerInput = new(".", requestPipe, PipeDirection.In, PipeOptions.Asynchronous);
-        using NamedPipeServerStream workerOutput = new(responsePipe, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using NamedPipeServerStream workerOutput = CreatePipeServer(responsePipe);
         using NamedPipeClientStream hostFromWorkerRead = new(".", responsePipe, PipeDirection.In, PipeOptions.Asynchronous);
         await Task.WhenAll(hostToWorkerWrite.WaitForConnectionAsync(timeout.Token), workerInput.ConnectAsync(timeout.Token),
             workerOutput.WaitForConnectionAsync(timeout.Token), hostFromWorkerRead.ConnectAsync(timeout.Token));
@@ -157,6 +157,27 @@ public sealed class WorkerIdleTrimTests
         }
 
         Assert.Equal(0, await running.WaitAsync(timeout.Token));
+    }
+
+    private static string CreatePipeName(string prefix)
+    {
+        string name = $"{prefix}-{Guid.NewGuid():N}";
+        // Absolute paths bypass the Unix pipe prefix based on the runner's temp directory.
+        return OperatingSystem.IsMacOS() ? Path.Combine("/tmp", name) : name;
+    }
+
+    private static NamedPipeServerStream CreatePipeServer(string name)
+    {
+        try
+        {
+            return new(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        }
+        catch (Exception error) when (OperatingSystem.IsMacOS())
+        {
+            throw new InvalidOperationException(
+                $"Could not create worker test pipe '{name}' with temp directory '{Path.GetTempPath()}'. " +
+                $"{error.GetType().Name}: {error.Message}", error);
+        }
     }
 
     private static WireEnvelope<TPayload> Envelope<TPayload>(string operation, string requestId, TPayload payload) =>
