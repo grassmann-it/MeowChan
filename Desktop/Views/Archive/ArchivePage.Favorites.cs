@@ -9,8 +9,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Automation;
-using Avalonia.Controls.Templates;
-using Avalonia.Styling;
 using MeowChan.Gallery;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -35,15 +33,15 @@ public partial class ArchivePage
     internal Func<FavoriteEntry, Task>? RemoveFavoriteAsync { get; set; }
     internal Func<IReadOnlyList<GalleryEntry>, GalleryEntryKey, Action, Task>? OpenFavoritesGallery { get; set; }
     private sealed record FavoriteOverviewState(int Scope, string Search, FavoriteAssetKey? Selected);
+    internal Func<bool>? ArchiveDialogPixelsReady { get; set; }
+    internal Func<GalleryFitPreferences>? ArchiveDialogFit { get; set; }
+    internal ReaderInlineVideoController? ArchiveDialogVideo { get; set; }
+    internal Func<Func<ResourceId, bool>>? SnapshotArchiveDialogContent { get; set; }
+    private bool CanShowArchiveDialogMedia => !_ended && !_readerView.HideMedia && ArchiveDialogPixelsReady?.Invoke() != false;
+
     internal static string FavoriteIdentity(FavoriteAssetKey key) =>
         key.MediaIdentifier + " · " + MediaVariantText.Label(key.Variant) + " · "
             + Texts.T("archive.media.sha256", key.Sha256);
-
-    private sealed record FavoriteOverviewRow(FavoriteEntry Entry, bool Missing)
-    {
-        public string Label => (Missing ? Texts.T("viewer.favorites.missing") + " · " : string.Empty) + FavoriteLabel(Entry);
-        public string Identity => FavoriteIdentity(Entry.Key);
-    }
 
     private enum FavoriteScope { CurrentThread, SelectedThreads, FilteredThreads, All }
 
@@ -73,85 +71,28 @@ public partial class ArchivePage
         Button clearSearch = new() { Name = "FavoritesClearSearch", Content = Texts.T("viewer.favorites.clearSearch"), IsVisible = false };
         // The empty state stands in the area of the list (rule 2.6); its sentence keeps the name FavoritesEmpty.
         MeowChan.Desktop.Controls.WorkspaceEmptyState emptyState = MeowChan.Desktop.Controls.WorkspaceEmptyState.Create("FavoritesEmptyState", string.Empty, clearSearch, sentenceName: "FavoritesEmpty");
+        emptyState.MaxWidth = double.PositiveInfinity;
+        emptyState.HorizontalAlignment = HorizontalAlignment.Stretch;
+        clearSearch.HorizontalAlignment = HorizontalAlignment.Stretch;
+        clearSearch.HorizontalContentAlignment = HorizontalAlignment.Center;
         TextBlock empty = emptyState.Sentence!;
         emptyState.IsVisible = empty.IsVisible = false;
-        ListBox list = new() { Name = "FavoritesList", SelectionMode = SelectionMode.Single };
-        list.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
-        {
-            Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) }
-        });
-        HashSet<FavoriteAssetKey> expandedDetails = new();
-        list.ItemTemplate = new FuncDataTemplate<FavoriteOverviewRow>((row, _) =>
-        {
-            if (row == null) return new Panel();
-            bool open = expandedDetails.Contains(row.Entry.Key);
-            TextBlock label = new()
-            {
-                Name = "FavoriteRowLabel",
-                Text = row.Label,
-                TextWrapping = TextWrapping.Wrap,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            MeowChan.Desktop.Controls.IconGlyph chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron(
-                open ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronDown : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronRight,
-                compact: true);
-            string detailsText = Texts.T("action.details");
-            MeowChan.Desktop.Controls.DisclosureButton detailsToggle = new()
-            {
-                Name = "FavoriteRowDetailsToggle",
-                Classes = { "disclosure" },
-                IsChecked = open,
-                VerticalAlignment = VerticalAlignment.Center,
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = WorkspaceMetrics.Space4,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children = { new TextBlock { Text = detailsText, VerticalAlignment = VerticalAlignment.Center }, chevron }
-                }
-            };
-            AutomationProperties.SetName(detailsToggle, detailsText + ", " + row.Label);
-            SelectableTextBlock identity = new()
-            {
-                Name = "FavoriteRowDetails",
-                Text = row.Identity,
-                TextWrapping = TextWrapping.Wrap,
-                Focusable = true,
-                IsVisible = open,
-                Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0),
-                Classes = { "workspace-meta", "tnum" }
-            };
-            AutomationProperties.SetLabeledBy(identity, detailsToggle);
-            detailsToggle.PropertyChanged += (_, change) =>
-            {
-                if (change.Property != Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) return;
-                bool expanded = detailsToggle.IsChecked == true;
-                if (expanded) expandedDetails.Add(row.Entry.Key);
-                else expandedDetails.Remove(row.Entry.Key);
-                identity.IsVisible = expanded;
-                chevron.Role = expanded
-                    ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronDown
-                    : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronRight;
-            };
-            Grid headerRow = new()
-            {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                ColumnSpacing = WorkspaceMetrics.Space8,
-                Children = { label, detailsToggle }
-            };
-            Grid.SetColumn(detailsToggle, 1);
-            StackPanel item = new() { Margin = new Thickness(4, 4), Children = { headerRow, identity } };
-            AutomationProperties.SetName(item, row.Label);
-            ToolTip.SetTip(item, row.Identity);
-            return item;
-        });
+        InspectorMediaGrid list = new() { Name = "FavoritesList" };
+        list.ConfigureDialogItems(_thumbnailGate);
+        list.PreviewAllowed = _ => CanShowArchiveDialogMedia;
+        AutomationProperties.SetName(list, Texts.T("viewer.favorites.title"));
+        AutomationProperties.SetName(scope, Texts.T("rules.scopeKind"));
+        AutomationProperties.SetName(search, Texts.T("viewer.favorites.search"));
+        using DialogMediaStage stage = new("FavoritesStage", list, _thumbnailGate, ArchiveDialogFit?.Invoke() ?? new(),
+            "archive", ArchiveDialogVideo, openPicture: true);
+        using IDisposable? privacy = _archiveLocalPreview?.AttachTo(dialog);
+        DialogMediaDetails details = new("FavoriteRowDetails");
         Button view = new() { Name = "FavoritesView", Content = Texts.T("viewer.favorites.view") };
-        MeowChan.Desktop.Controls.IconButtons.WithText(view, "eye");
-        // A double click or Enter on a row runs the "View" button, refused exactly when the button is disabled.
-        MeowChan.Desktop.Controls.ListRowActions.OnActivate(list, () =>
+        IconButtons.WithText(view, "eye");
+        list.DialogActivate = () =>
         {
             if (view.IsEnabled) view.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        });
+        };
         Button remove = new() { Name = "FavoritesRemove", Content = Texts.T("viewer.favorite.remove") };
         AutomationProperties.SetName(view, Texts.T("viewer.favorites.view"));
         AutomationProperties.SetName(remove, Texts.T("viewer.favorite.remove"));
@@ -178,32 +119,30 @@ public partial class ArchivePage
         export.Name = "FavoritesExportOriginals";
         MeowChan.Desktop.Controls.IconButtons.WithText(export, CommandCatalog.Get("favorites.export-originals").Icon);
         Button close = new() { Content = Texts.T("action.close") };
-        remove.Classes.Add("danger"); summary.Classes.Add("workspace-meta");
-        ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        // The search field takes the rest of the row up to the right column edge.
-        Grid filters = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        export.Classes.Add("primary");
+        remove.Classes.Add("danger");
+        summary.Classes.Add("workspace-meta");
+        Grid filters = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
         filters.Children.Add(scope); filters.Children.Add(search); Grid.SetColumn(search, 1);
-        // Selection actions stay with the list; export always targets the shown set.
-        WrapPanel selectionActions = new() { ItemSpacing = 8, LineSpacing = 8 };
-        selectionActions.Children.Add(view); selectionActions.Children.Add(remove);
-        StackPanel header = new() { Spacing = 12 };
-        header.Children.Add(filters); header.Children.Add(summary);
-        Grid content = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space12 };
-        Grid results = new();
-        results.Children.Add(list); results.Children.Add(emptyState);
-        content.Children.Add(results);
-        content.Children.Add(selectionActions); Grid.SetRow(selectionActions, 1);
-        // Close is the way out (primary); the managing export action stands at the left edge (rule 2.1); the status keeps the full width above.
-        Border footer = MeowChan.Desktop.Controls.DialogFooter.Build(close, null,
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { filters, summary } };
+        Grid results = new() { Children = { list, emptyState } };
+        Grid content = new()
+        {
+            RowDefinitions = new("0,*,Auto"), RowSpacing = WorkspaceMetrics.Space8, Children = { results, details }
+        };
+        Grid.SetRow(results, 1);
+        Grid.SetRow(details, 2);
+        stage.HostAbove(content, 0);
+        Border footer = DialogFooter.Build(export, [close],
             new ScrollViewer { Content = status, MaxHeight = 96, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
-            statusAbove: true, leading: new Control[] { export });
+            statusAbove: true, leading: [view, remove], order: DialogButtonOrder.PrimaryRight);
         // Scope and search stay fixed; the list keeps its own virtualized scrolling and fills the body exactly (fillBody).
         Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header, MeowChan.Desktop.Controls.DialogFrame.Body(content), footer,
             errorStrip, fillBody: true);
         MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, layout, modal: true);
         close.Click += (_, _) => dialog.Close();
         clearSearch.Click += (_, _) => { search.Text = string.Empty; search.Focus(); };
-        MeowChan.Desktop.Controls.DialogEscape.Attach(dialog);
+        DialogEscape.Attach(dialog, stage.Dismiss);
 
         // Nothing is listed until the first scope has loaded: the restored scope's name must not stand over the full list.
         FavoriteEntry[] scoped = Array.Empty<FavoriteEntry>();
@@ -221,6 +160,7 @@ public partial class ArchivePage
         GalleryEntryKey? galleryStart = null;
         FavoriteOverviewState? returnState = null;
         HashSet<FavoriteAssetKey> missing = new();
+        IReadOnlyDictionary<FavoriteAssetKey, GalleryEntry> previews = new Dictionary<FavoriteAssetKey, GalleryEntry>();
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         // The newest scope wins: changing the scope cancels the load that runs, waits until it has unwound and then loads the new one.
         LatestWinsLoad scopeLoads = new(loading.Token);
@@ -231,27 +171,52 @@ public partial class ArchivePage
             try { await task; }
             finally { operations.Remove(task); }
         }
-        dialog.Closed += (_, _) => loading.Cancel();
+        dialog.Closed += (_, _) =>
+        {
+            loading.Cancel();
+            list.SetDecodePaused(true);
+            stage.Clear();
+        };
+        FavoriteEntry? SelectedFavorite() => (list.SelectedItem as InspectorDialogMediaItem)?.Value as FavoriteEntry;
+        string FileName(FavoriteEntry favorite) => favorite.OriginalFileName
+            ?? previews.GetValueOrDefault(favorite.Key)?.Asset.RequestedFileName ?? Texts.T("filename.search.unknown");
+        string Label(FavoriteEntry favorite) =>
+            $"{favorite.Key.Thread.Source} /{favorite.Key.Thread.Board}/ {favorite.Key.Thread.Thread} · {FileName(favorite)}";
         void Render()
         {
+            bool detailsExpanded = details.IsExpanded;
             string term = search.Text?.Trim() ?? string.Empty;
-            visible = string.IsNullOrEmpty(term) ? scoped : scoped.Where(entry =>
-                FavoriteLabel(entry).Contains(term, StringComparison.CurrentCultureIgnoreCase)).ToArray();
-            selection = (list.SelectedItem as FavoriteOverviewRow)?.Entry.Key ?? selection;
-            FavoriteOverviewRow[] rows = visible.Select(entry => new FavoriteOverviewRow(entry, missing.Contains(entry.Key))).ToArray();
-            list.ItemsSource = rows;
-            list.SelectedItem = rows.FirstOrDefault(row => row.Entry.Key == selection);
+            visible = term.Length == 0 ? scoped : scoped.Where(entry =>
+                Label(entry).Contains(term, StringComparison.CurrentCultureIgnoreCase)).ToArray();
+            selection = SelectedFavorite()?.Key ?? selection;
+            InspectorDialogMediaItem[] rows = visible.Select(entry => new InspectorDialogMediaItem(entry, FileName(entry),
+                Status: missing.Contains(entry.Key) ? Texts.T("viewer.favorites.missing") : null)
+                { Preview = previews.GetValueOrDefault(entry.Key) }).ToArray();
+            int selectedIndex = Array.FindIndex(visible, entry => entry.Key == selection);
+            list.SetDialogItems(rows, selectedIndex);
             emptyState.IsVisible = empty.IsVisible = !scopeLoading && rows.Length == 0 && (scoped.Length > 0 || string.IsNullOrEmpty(error.Text));
             empty.Text = Texts.T(term.Length == 0 ? "viewer.favorites.emptyScope" : "viewer.favorites.noResults");
             clearSearch.IsVisible = emptyState.IsVisible && term.Length > 0;
-            list.IsVisible = !emptyState.IsVisible;
+            list.IsVisible = rows.Length > 0;
+            list.SetDecodePaused(rows.Length == 0 || loading.IsCancellationRequested);
             RefreshActions();
+            if (selectedIndex >= 0 && detailsExpanded) details.IsExpanded = true;
             summary.Text = Texts.T("viewer.favorites.count", scoped.Length, visible.Length);
         }
         void RefreshActions()
         {
-            FavoriteOverviewRow? selected = list.SelectedItem as FavoriteOverviewRow;
-            view.IsEnabled = !scopeLoading && !actionRunning && selected is { Missing: false } && OpenFavoritesGallery != null;
+            FavoriteEntry? selected = SelectedFavorite();
+            bool selectedMissing = selected != null && missing.Contains(selected.Key);
+            view.IsEnabled = !scopeLoading && !actionRunning && selected != null && !selectedMissing && OpenFavoritesGallery != null;
+            string? identity = null;
+            if (selected != null)
+            {
+                string mediaId = selected.Key.MediaIdentifier;
+                string assetId = previews.GetValueOrDefault(selected.Key)?.Asset.AssetId ?? mediaId;
+                identity = Label(selected) + " · " + SizeText.Format(selected.Length) + Environment.NewLine
+                    + (assetId == mediaId ? string.Empty : assetId + " · ") + FavoriteIdentity(selected.Key);
+            }
+            details.Present(identity, selected == null ? null : FileName(selected));
             remove.IsEnabled = !scopeLoading && !actionRunning && selected != null && RemoveFavoriteAsync != null;
             string exportLabel = Texts.T("viewer.favorites.exportShown", visible.Length);
             export.Content = exportLabel;
@@ -261,7 +226,7 @@ public partial class ArchivePage
             AutomationProperties.SetHelpText(export, exportHint);
             clearSearch.IsEnabled = !actionRunning;
             export.IsEnabled = !scopeLoading && !actionRunning && visible.Length > 0;
-            if (selected?.Missing == true) Notice(Texts.Count("viewer.favorites.unavailable", 1));
+            if (selectedMissing) Notice(Texts.Count("viewer.favorites.unavailable", 1));
         }
         list.SelectionChanged += (_, _) => RefreshActions();
         // scopeChanged: the list of the scope that was shown is dropped at once (it must never stand under another scope's name while the new
@@ -272,7 +237,12 @@ public partial class ArchivePage
             try
             {
                 scopeLoading = true;
-                if (scopeChanged) { scoped = Array.Empty<FavoriteEntry>(); missing = new HashSet<FavoriteAssetKey>(); }
+                if (scopeChanged)
+                {
+                    scoped = [];
+                    missing = [];
+                    previews = new Dictionary<FavoriteAssetKey, GalleryEntry>();
+                }
                 Render();
                 Notice(Texts.T("viewer.favorites.loading"));
                 FavoriteScope choice = (FavoriteScope)Math.Clamp(scope.SelectedIndex, 0, 3);
@@ -287,13 +257,17 @@ public partial class ArchivePage
                     };
                     FavoriteEntry[] current = GetFavorites().ToArray();
                     FavoriteEntry[] next = threadIds == null ? current : current.Where(entry => threadIds.Contains(entry.Key.Thread)).ToArray();
+                    Func<ResourceId, bool>? allowsContent = SnapshotArchiveDialogContent?.Invoke();
+                    CompiledPostFilters filters = _postFilter.Filters;
                     FavoriteResolutionSnapshot resolved = await ResolveFavoriteAssets(next, token);
-                    return new FavoriteScopeLoad(next, resolved.Missing.Select(entry => entry.Key).ToHashSet());
+                    var allowedPreviews = await Task.Run(() => FavoritePreviewsAsync(resolved, allowsContent, filters, token), token);
+                    return new FavoriteScopeLoad(next, resolved.Missing.Select(entry => entry.Key).ToHashSet(), allowedPreviews);
                 });
                 // Null: a newer scope took over (it owns the state and the messages now) or the dialog closed.
                 if (loaded == null || loading.IsCancellationRequested) return;
                 scoped = loaded.Scoped;
                 missing = loaded.Missing;
+                previews = loaded.Previews;
                 Notice(missing.Count == 0 ? string.Empty : Texts.Count("viewer.favorites.unavailable", missing.Count));
                 scopeLoading = false;
                 Render();
@@ -329,17 +303,16 @@ public partial class ArchivePage
         remove.Click += async (_, _) => await TrackAsync(RemoveAsync());
         async Task RemoveAsync()
         {
-            if (loading.IsCancellationRequested || scopeLoading || actionRunning || list.SelectedItem is not FavoriteOverviewRow selected || RemoveFavoriteAsync == null) return;
+            if (loading.IsCancellationRequested || scopeLoading || actionRunning || SelectedFavorite() is not { } selected || RemoveFavoriteAsync == null) return;
             int index = list.SelectedIndex;
             actionRunning = true; RefreshActions();
             Notice(string.Empty);
             try
             {
-                await RemoveFavoriteAsync(selected.Entry);
-                expandedDetails.Remove(selected.Entry.Key);
+                await RemoveFavoriteAsync(selected);
                 await LoadScopeAsync(scopeChanged: false);
                 if (list.ItemCount > 0) list.SelectedIndex = Math.Min(index, list.ItemCount - 1);
-                selection = (list.SelectedItem as FavoriteOverviewRow)?.Entry.Key;
+                selection = SelectedFavorite()?.Key;
             }
             catch (Exception failure) { FailWith("viewer.favorites.removeFailed", failure); }
             finally { actionRunning = false; RefreshActions(); }
@@ -347,23 +320,20 @@ public partial class ArchivePage
         view.Click += async (_, _) => await TrackAsync(ViewAsync());
         async Task ViewAsync()
         {
-            if (loading.IsCancellationRequested || scopeLoading || actionRunning || list.SelectedItem is not FavoriteOverviewRow selected || OpenFavoritesGallery == null) return;
+            if (loading.IsCancellationRequested || scopeLoading || actionRunning || SelectedFavorite() is not { } selected || OpenFavoritesGallery == null) return;
             FavoriteEntry[] frozen = visible.ToArray();
-            returnState = new FavoriteOverviewState(scope.SelectedIndex, search.Text ?? string.Empty, selected.Entry.Key);
+            returnState = new FavoriteOverviewState(scope.SelectedIndex, search.Text ?? string.Empty, selected.Key);
             actionRunning = true; RefreshActions();
             try
             {
                 FavoriteResolutionSnapshot resolved = await ResolveFavoriteAssets(frozen, loading.Token);
-                galleryEntries = resolved.Available.Select(item =>
-                {
-                    MediaAssetReference asset = item.Manifest.FindById(item.AssetId)!;
-                    return new GalleryEntry(new GalleryAssetKey(item.Key.Thread, item.Manifest.Directory, item.AssetId),
-                        item.Manifest, asset, null, null, !asset.IsCurrent, true);
-                }).ToArray();
-                galleryStart = galleryEntries.FirstOrDefault(entry => FavoriteAssetKey.From(entry.Key.Thread, entry.Asset) == selected.Entry.Key)?.EntryKey;
+                galleryEntries = resolved.Available.Select(FavoritePreviewEntry).ToArray();
+                galleryStart = galleryEntries.FirstOrDefault(entry => FavoriteAssetKey.From(entry.Key.Thread, entry.Asset) == selected.Key)?.EntryKey;
                 if (galleryStart == null)
                 {
-                    missing.Add(selected.Entry.Key); Render();
+                    missing.Add(selected.Key);
+                    previews = previews.Where(item => item.Key != selected.Key).ToDictionary(item => item.Key, item => item.Value);
+                    Render();
                     Notice(Texts.Count("viewer.favorites.unavailable", 1));
                     return;
                 }
@@ -381,7 +351,18 @@ public partial class ArchivePage
             Render();
             OpenActions.Start(() => TrackAsync(LoadScopeAsync()), "archive.favorites.refresh");
         }
+        void RefreshPixels()
+        {
+            list.RefreshDialogPreviews(preservePreview: false);
+            stage.Refresh();
+        }
+        void OnPreviewRulesChanged(object? sender, EventArgs e) => RefreshPixels();
+        void OnPostPreviewRulesChanged(object? sender, EventArgs e) => RefreshOverview();
+        _readerView.Changed += OnPreviewRulesChanged;
+        _postFilter.Changed += OnPostPreviewRulesChanged;
+        FavoritePreviewRulesChanged += RefreshOverview;
         FavoriteContentChanged += RefreshOverview;
+        dialog.Opened += (_, _) => search.Focus();
         Render();
         try
         {
@@ -392,6 +373,9 @@ public partial class ArchivePage
         finally
         {
             FavoriteContentChanged -= RefreshOverview;
+            FavoritePreviewRulesChanged -= RefreshOverview;
+            _readerView.Changed -= OnPreviewRulesChanged;
+            _postFilter.Changed -= OnPostPreviewRulesChanged;
             // Closing a window does not await its async event handlers. Drain every consumer before disposing the source.
             loading.Cancel();
             await Task.WhenAll(operations.ToArray());
@@ -401,7 +385,72 @@ public partial class ArchivePage
     }
 
     /// <summary>What one finished scope load publishes: the favorites in the scope and which of those have no intact original.</summary>
-    private sealed record FavoriteScopeLoad(FavoriteEntry[] Scoped, HashSet<FavoriteAssetKey> Missing);
+    private sealed record FavoriteScopeLoad(FavoriteEntry[] Scoped, HashSet<FavoriteAssetKey> Missing,
+        IReadOnlyDictionary<FavoriteAssetKey, GalleryEntry> Previews);
+
+    private event Action? FavoritePreviewRulesChanged;
+    internal void RefreshFavoritePreviewRules() => FavoritePreviewRulesChanged?.Invoke();
+
+    private async Task<Dictionary<FavoriteAssetKey, GalleryEntry>> FavoritePreviewsAsync(FavoriteResolutionSnapshot resolved,
+        Func<ResourceId, bool>? allowsContent, CompiledPostFilters filters, CancellationToken token)
+    {
+        Dictionary<FavoriteAssetKey, GalleryEntry> previews = new();
+        ArchiveReader? reader = null;
+        try
+        {
+            foreach (var group in resolved.Available.GroupBy(item => item.Key.Thread))
+            {
+                token.ThrowIfCancellationRequested();
+                if (allowsContent?.Invoke(group.Key) == false) continue;
+                if (!filters.AppliesTo(group.Key))
+                {
+                    foreach (FavoriteExportAsset asset in group) previews.Add(asset.Key, FavoritePreviewEntry(asset));
+                    continue;
+                }
+
+                // When a rule conceals a post, use the same post association as the Downloads grid.
+                if (_openReader == null) continue;
+                try
+                {
+                    reader ??= await _openReader(token).ConfigureAwait(false);
+                    if (await reader.ReadThreadAsync(group.Key, token).ConfigureAwait(false) is not { } thread) continue;
+                    ReaderPostVerdict[]? verdicts = InspectorPostProjection.Classify(thread, filters, token);
+                    if (verdicts?.Any(verdict => verdict.Visibility != ReaderPostVisibility.Shown) != true)
+                    {
+                        foreach (FavoriteExportAsset asset in group) previews.Add(asset.Key, FavoritePreviewEntry(asset));
+                        continue;
+                    }
+
+                    var manifests = group.Select(asset => asset.Manifest).DistinctBy(manifest => manifest.Directory);
+                    var entries = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true, includeOtherMedia: true, token);
+                    var visiblePosts = entries.Entries.Where(entry => entry.Post is { } post
+                        && InspectorPostProjection.IsShown(verdicts, thread.FindPostIndex(post.PostId))).ToLookup(entry => entry.Key);
+                    foreach (FavoriteExportAsset asset in group)
+                    {
+                        GalleryAssetKey key = new(group.Key, asset.Manifest.Directory, asset.AssetId);
+                        if (visiblePosts[key].FirstOrDefault() is { } visible) previews.Add(asset.Key, visible);
+                    }
+                }
+                catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException
+                    or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+                {
+                    Serilog.Log.Debug("Could not check the post filter for a favorite ({FailureType}).", error.GetType().Name);
+                }
+            }
+        }
+        finally
+        {
+            if (reader != null) await reader.DisposeAsync().ConfigureAwait(false);
+        }
+        return previews;
+    }
+
+    private static GalleryEntry FavoritePreviewEntry(FavoriteExportAsset item)
+    {
+        MediaAssetReference asset = item.Manifest.FindById(item.AssetId)!;
+        return new GalleryEntry(new(item.Key.Thread, item.Manifest.Directory, item.AssetId),
+            item.Manifest, asset, null, null, !asset.IsCurrent, true);
+    }
 
     internal static DialogErrorText FavoriteOverviewError(string key, Exception failure) =>
         DialogErrorText.FromException(key, failure);
@@ -413,10 +462,6 @@ public partial class ArchivePage
         await using var reader = await _openReader(token);
         return (await ResolveExportResultIdsAsync(reader, query, eligibleUrls, token)).ToHashSet();
     }
-
-    private static string FavoriteLabel(FavoriteEntry entry) =>
-        entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + " · " +
-        (entry.OriginalFileName ?? entry.Key.MediaIdentifier) + " · " + SizeText.Format(entry.Length);
 
     internal Func<(IReadOnlyDictionary<FavoriteAssetKey, int> Ratings, IReadOnlyDictionary<FavoriteAssetKey, string> Labels)>? ReadSidecarExportRatings { get; set; }
     internal Func<FavoriteExportAsset, bool>? AllowsSidecarExport { get; set; }

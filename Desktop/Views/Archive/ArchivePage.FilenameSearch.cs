@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +10,9 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -108,7 +113,13 @@ public partial class ArchivePage
         try
         {
             if (!FilenameSearchMayReturn(operation)) return;
-            var dialog = new FilenameSearchDialog(_openReader!, query, FilenameSearchPageSize);
+            var dialog = new FilenameSearchDialog(_openReader!, query, FilenameSearchPageSize,
+                ReadFilenamePreviewsAsync, _ => CanShowArchiveDialogMedia,
+                _thumbnailGate, ArchiveDialogFit?.Invoke(), ArchiveDialogVideo);
+            using IDisposable? privacy = _archiveLocalPreview?.AttachTo(dialog);
+            _postFilter.Changed += OnPreviewRulesChanged;
+            _readerView.Changed += OnPreviewRulesChanged;
+            void OnPreviewRulesChanged(object? sender, EventArgs e) => dialog.RefreshPreviewRules();
             operation.Dialog = dialog;
             ArchiveFilenameHit? selected;
             try
@@ -118,6 +129,8 @@ public partial class ArchivePage
             }
             finally
             {
+                _postFilter.Changed -= OnPreviewRulesChanged;
+                _readerView.Changed -= OnPreviewRulesChanged;
                 await dialog.TerminateAsync();
                 // Also covers a failed native Show; never release reservation before session drain.
                 if (dialog.IsVisible) dialog.Close();
@@ -142,6 +155,69 @@ public partial class ArchivePage
             // cancellation, workspace replacement and explicit navigation never focus an old origin.
         }
     }
+
+    internal void RefreshArchiveDialogPreviewRules()
+    {
+        RefreshFavoritePreviewRules();
+        FilenameSearchWindow?.RefreshPreviewRules();
+    }
+
+    private Task<GalleryEntry?[]> ReadFilenamePreviewsAsync(ImmutableArray<ArchiveFilenameHit> hits, CancellationToken token)
+    {
+        // Capture presentation rules on the UI thread, before catalog and manifest reads.
+        if (!CanShowArchiveDialogMedia) return Task.FromResult(new GalleryEntry?[hits.Length]);
+        var groups = hits.Select((hit, index) => (Hit: hit, Index: index)).GroupBy(row => row.Hit.Thread).ToArray();
+        CompiledPostFilters filters = _postFilter.Filters;
+        Func<ResourceId, bool>? allowsContent = SnapshotArchiveDialogContent?.Invoke();
+        return Task.Run(async () =>
+        {
+            GalleryEntry?[] previews = new GalleryEntry?[hits.Length];
+            if (groups.Length == 0) return previews;
+            await using ArchiveReader reader = await _openReader!(token).ConfigureAwait(false);
+            foreach (var group in groups)
+            {
+                token.ThrowIfCancellationRequested();
+                if (allowsContent?.Invoke(group.Key) == false) continue;
+                try
+                {
+                    if (await reader.ReadThreadAsync(group.Key, token).ConfigureAwait(false) is not { } thread
+                        || thread.MediaDirectories.Count == 0) continue;
+                    ReaderPostVerdict[]? verdicts = filters.AppliesTo(group.Key)
+                        ? InspectorPostProjection.Classify(thread, filters, token) : null;
+                    InspectorManifestSet manifests = await InspectorThreadReads.ReadManifestSetAsync(
+                        thread.MediaDirectories, thread.ProfileDirectory, (directory, _, ct) => _openMedia(directory, ct), token)
+                        .ConfigureAwait(false);
+                    MediaAttachmentResolver.SnapshotSet resolver = new(manifests.Manifests, token);
+                    foreach (var (hit, index) in group)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int postIndex = thread.FindPostIndex(hit.Post);
+                        if (!InspectorPostProjection.IsShown(verdicts, postIndex)) continue;
+                        CapturedPost post = thread.Posts[postIndex];
+                        CapturedAttachment? attachment = MatchFilenameAttachment(hit, post);
+                        if (attachment == null || resolver.Resolve(hit.Thread, hit.Post, attachment) is not { } match
+                            || !File.Exists(match.Asset.Path)) continue;
+                        previews[index] = new GalleryEntry(new(hit.Thread, match.Snapshot.Directory, match.Asset.AssetId),
+                            match.Snapshot, match.Asset, post, attachment, !match.Asset.IsCurrent, false)
+                        {
+                            AttachmentResolution = match, ThreadUrl = thread.Summary.Url
+                        };
+                    }
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                    or Microsoft.Data.Sqlite.SqliteException)
+                {
+                    Serilog.Log.Debug("Could not read one filename result's local media ({FailureType}).", error.GetType().Name);
+                }
+            }
+            return previews;
+        }, token);
+    }
+
+    internal static CapturedAttachment? MatchFilenameAttachment(ArchiveFilenameHit hit, CapturedPost post) =>
+        post.PostId != hit.Post ? null : post.Attachments?.FirstOrDefault(attachment => attachment.Position == hit.Position
+            && attachment.Variant == hit.Variant && attachment.OriginalFileName == hit.OriginalName
+            && attachment.AttachmentRevisionKey == hit.AttachmentRevisionKey);
 
     private async Task NavigateFilenameHitAsync(FilenameSearchOwner operation, ArchiveFilenameHit hit)
     {

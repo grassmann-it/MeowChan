@@ -222,6 +222,63 @@ public sealed class ManualImportDesktopTests : IDisposable
     }
 
     [Fact]
+    public void ImportGridRealizesOnlyNearbyFilesAndUsesSelectedLocalBytes() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+        string selectedPath = Path.Combine(folder.Path, "a.png");
+        File.WriteAllBytes(selectedPath, png);
+        var selected = Candidate("a.png", ManualImportDisposition.AlreadyInLibrary) with
+        {
+            SourcePath = selectedPath, Length = png.Length, Sha256 = Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant()
+        };
+        var unsupported = Candidate("bad.png", ManualImportDisposition.Unsupported) with { Sha256 = selected.Sha256 };
+        ManualImportPlan plan = Plan([selected, unsupported, .. Enumerable.Range(0, 4_000)
+            .Select(i => Candidate($"unsupported-{i}.txt", ManualImportDisposition.Unsupported))]);
+        int imports = 0;
+        ManualImportSession session = new((_, _, _) => Task.FromResult(plan), (_, _, _, _) =>
+        {
+            imports++;
+            return Task.FromResult(new ManualImportOutcome(SummaryBatch(true, SummaryItem(ManualImportItemState.Committed)),
+                false, false, null));
+        }, DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => folder.Path, () => null);
+        dialog.Show();
+        try
+        {
+            session.AddRoots([folder.Path]);
+            await session.WorkTask;
+            InspectorMediaGrid grid = Assert.IsType<InspectorMediaGrid>(dialog.List);
+            await BooruTestSupport.WaitAsync(() => grid.ItemCount == plan.Items.Count, "import grid populated");
+            ContextGestures.Settle(dialog);
+            Assert.InRange(grid.GetRealizedContainers().Count(), 2, 100);
+            Assert.Equal(0, imports);
+            var first = Assert.IsType<InspectorDialogMediaItem>(grid.Items[0]);
+            var second = Assert.IsType<InspectorDialogMediaItem>(grid.Items[1]);
+            Assert.Equal(ManualImportSession.StatusText(selected), first.Status);
+            Assert.Equal(ManualImportSession.StatusText(unsupported), second.Status);
+            Assert.Equal(selectedPath, first.PreviewSource?.Asset.Path);
+            Assert.Null(second.PreviewSource);
+
+            DialogMediaStage stage = Assert.Single(dialog.GetVisualDescendants().OfType<DialogMediaStage>());
+            grid.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() => stage.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null),
+                "stage decoded from the selected file even though its bytes are already in the library");
+            dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.False(stage.IsVisible);
+            Assert.True(dialog.IsVisible);
+            grid.SelectedIndex = 1;
+            Assert.False(stage.IsVisible);
+            var tile = Assert.IsAssignableFrom<Control>(grid.ContainerFromIndex(1));
+            Assert.Contains(ManualImportSession.StatusText(unsupported), Avalonia.Automation.AutomationProperties.GetName(tile));
+            ContextGestures.KeyStroke(tile, Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => imports == 1, "Enter ran the link-only main action");
+        }
+        finally { dialog.CloseForLifetime(); }
+    });
+
+    [Fact]
     public void CopyProgressKeepsThePreviewStableAndTheDialogCanStillCancel() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -334,8 +391,10 @@ public sealed class ManualImportDesktopTests : IDisposable
             Assert.Equal(Texts.T("import.start.linkOnly"), dialog.ImportButton.Content);
             Assert.True(dialog.ImportButton.IsEnabled);
 
-            StackPanel roots = FindNamed<StackPanel>(dialog, "ManualImportRoots");
-            Assert.Single(roots.GetLogicalDescendants().OfType<Button>()).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ListBox roots = FindNamed<ListBox>(dialog, "ManualImportRoots");
+            ContextGestures.Settle(dialog);
+            Assert.Single(roots.GetVisualDescendants().OfType<Button>(), button => button.Content != null)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(session.Roots);
             Assert.True(empty.IsEffectivelyVisible);

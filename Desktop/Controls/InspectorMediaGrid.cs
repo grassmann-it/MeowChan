@@ -27,6 +27,15 @@ using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Controls;
 
+/// <summary>One dialog result, with a verified local preview source when one is known.</summary>
+internal sealed record InspectorDialogMediaItem(object Value, string FileName, string? Caption = null,
+    string? Status = null, Func<GalleryEntry?>? CreatePreview = null)
+{
+    internal GalleryEntry? Preview { get; set; }
+    internal GalleryEntry? PreviewSource => Preview ??= CreatePreview?.Invoke();
+    internal string Label => string.Join(" · ", new[] { FileName, Caption, Status }.OfType<string>());
+}
+
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "The menu host closes on visual detach and lives with this grid's input handlers.")]
 internal sealed partial class InspectorMediaGrid : MountedListBox
 {
@@ -53,6 +62,10 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     private double _stripMaximumCellSize = Config.InspectorTileSizeDefault + WorkspaceMetrics.Space4;
     private TopLevel? _scaleOwner;
     private bool _opening;
+    private bool _dialogItems;
+    private bool _dialogList;
+    internal Action? DialogActivate { get; set; }
+    internal Action? DialogToggleStage { get; set; }
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal Func<GalleryEntry, ListBoxItem, Task>? OpenRequested { get; set; }
@@ -113,6 +126,40 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             if (UseKeyedItems || SelectedIndex >= 0) FocusItem(Math.Max(0, SelectedIndex));
             else FocusCursorContainer();
         };
+    }
+
+    internal void ConfigureDialogItems(ThumbnailDecodeGate gate, bool list = false)
+    {
+        _dialogItems = true;
+        _dialogList = list;
+        Classes.Add("inspector-media-grid");
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Once);
+        ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(this, ScrollBarVisibility.Auto);
+        UseDecodeGate(gate);
+        SetTileSize(112);
+        if (!list) _panel.SetTileEdgeRange(96, 144);
+        if (list)
+        {
+            // Keep the shared virtualizer and keyboard navigation for full-width filename rows.
+            _panel.ColumnWidth = double.MaxValue;
+            _panel.ItemHeight = 72;
+        }
+    }
+
+    internal void SetDialogItems(IReadOnlyList<InspectorDialogMediaItem> items, int selection = -1)
+    {
+        bool hadFocus = IsKeyboardFocusWithin;
+        ClearEntries();
+        _entries.AddRange(items);
+        if (selection < 0) return;
+        SelectAndReveal(selection);
+        if (hadFocus) FocusCursorContainer(NavigationMethod.Tab);
+    }
+
+    internal void RefreshDialogPreviews(bool preservePreview = true)
+    {
+        foreach (Tile tile in _realized) tile.Refresh(preservePreview);
     }
 
     internal void EnableLargePreview(Func<bool> allowsPreview, Func<bool> allowsHover)
@@ -354,6 +401,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             ToolTip.SetTip(container, item.Presentation.Label);
             return;
         }
+        if (_entries[index] is InspectorDialogMediaItem dialogItem)
+        {
+            AutomationProperties.SetName(container, dialogItem.Label);
+            ToolTip.SetTip(container, dialogItem.Label);
+            return;
+        }
         GalleryEntry entry = (GalleryEntry)_entries[index];
         string fileName = entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path);
         string label = Texts.T(entry.Kind == SavedMediaKind.Video ? "detail.videoTile" : "detail.imageTile", index + 1, _entries.Count, fileName);
@@ -478,6 +531,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                     SelectedItem = item;
                     if (e.Key == Key.Enter) KeyedOpenRequested?.Invoke(item.Key, origin);
                     break;
+                case InspectorDialogMediaItem:
+                    e.Handled = true;
+                    bool alreadySelected = SelectedIndex == itemIndex;
+                    SelectPreviewIndex(itemIndex);
+                    if (e.Key == Key.Enter) DialogActivate?.Invoke();
+                    else if (alreadySelected) DialogToggleStage?.Invoke();
+                    break;
                 case GalleryEntry entry:
                     e.Handled = true;
                     _cursorIndex = itemIndex;
@@ -575,6 +635,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 e.Handled = true;
                 KeyedOpenRequested?.Invoke(item.Key, origin);
                 break;
+            case InspectorDialogMediaItem:
+                e.Handled = true;
+                SelectPreviewIndex(index);
+                DialogActivate?.Invoke();
+                break;
             case GalleryEntry entry:
                 e.Handled = true;
                 _cursorIndex = index;
@@ -643,7 +708,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly Control _placeholder = CommandBindings.NamedIcon("image", 20);
+        private readonly Control? _fileIcon;
         private readonly Grid _frame;
+        private readonly TextBlock? _dialogTitle;
+        private readonly TextBlock? _dialogCaption;
+        private readonly TextBlock? _dialogStatus;
+        private readonly Border? _dialogBadge;
         private readonly BooruPreviewPresentation? _protectedPreview;
         private LocalPreviewPresentation? _localPreview;
         private readonly TextBlock _postNumber = new()
@@ -728,8 +798,55 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 tile.Children.Add(_favoriteBadge);
                 SizeChanged += (_, _) => RefreshFavoriteBadge();
             }
-            tile.Children.Add(_more);
-            Child = tile;
+            if (owner._dialogItems)
+            {
+                _fileIcon = CommandBindings.NamedIcon("file-text", 20);
+                _fileIcon.HorizontalAlignment = HorizontalAlignment.Center;
+                _fileIcon.VerticalAlignment = VerticalAlignment.Center;
+                _fileIcon[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon");
+                _frame.Children.Insert(2, _fileIcon);
+                AutomationProperties.SetAccessibilityView(_fileIcon, AccessibilityView.Raw);
+                if (owner._dialogList)
+                {
+                    tile.Width = 72;
+                    _image.Stretch = Stretch.Uniform;
+                    _dialogTitle = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+                    _dialogCaption = new()
+                    {
+                        Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis
+                    };
+                    StackPanel text = new()
+                    {
+                        Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center,
+                        Children = { _dialogTitle, _dialogCaption }
+                    };
+                    Grid.SetColumn(text, 1);
+                    Child = new Grid
+                    {
+                        ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space12,
+                        Children = { tile, text }
+                    };
+                }
+                else
+                {
+                    _dialogStatus = new() { TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "workspace-meta" } };
+                    _dialogBadge = new()
+                    {
+                        Child = _dialogStatus, Padding = new Thickness(WorkspaceMetrics.Space4, 2),
+                        Margin = new Thickness(WorkspaceMetrics.Space4), VerticalAlignment = VerticalAlignment.Bottom,
+                        HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false
+                    };
+                    _dialogBadge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.SelectionSurface");
+                    _dialogBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
+                    tile.Children.Add(_dialogBadge);
+                    Child = tile;
+                }
+            }
+            else
+            {
+                tile.Children.Add(_more);
+                Child = tile;
+            }
             _more.Click += (_, e) =>
             {
                 e.Handled = true;
@@ -872,6 +989,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         internal void RefreshBadge()
         {
             var item = DataContext as InspectorKeyedMediaItem;
+            if (_fileIcon is not null)
+            {
+                _fileIcon.IsVisible = _previewEntry is null;
+                _placeholder.IsVisible = _previewEntry is not null && _image.Source is null;
+                return;
+            }
             bool isNew = item?.Presentation.IsNew == true;
             _newBadge.IsVisible = isNew;
             _new.IsVisible = isNew;
@@ -899,7 +1022,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         internal void Refresh(bool preservePreview = false)
         {
             var item = DataContext as InspectorKeyedMediaItem;
-            GalleryEntry? entry = item?.Presentation.Preview ?? DataContext as GalleryEntry;
+            var dialogItem = DataContext as InspectorDialogMediaItem;
+            GalleryEntry? entry = item?.Presentation.Preview ?? DataContext as GalleryEntry ?? dialogItem?.PreviewSource;
+            if (_dialogTitle != null) _dialogTitle.Text = dialogItem?.FileName;
+            if (_dialogCaption != null) _dialogCaption.Text = dialogItem?.Caption;
+            if (_dialogStatus != null) _dialogStatus.Text = dialogItem?.Status;
+            if (_dialogBadge != null) _dialogBadge.IsVisible = !string.IsNullOrEmpty(dialogItem?.Status);
             var treatment = item?.Presentation.Treatment ?? BooruPreviewTreatment.Show;
             if (preservePreview && ReferenceEquals(_previewEntry, entry) && (_protectedPreview?.Treatment ?? BooruPreviewTreatment.Show) == treatment)
             {
@@ -982,7 +1110,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 if (debounce) await Task.Delay(InspectorVideoPosters.ResizeDelayMilliseconds, token);
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(
                     new ArchiveAssetRow(entry.Manifest, entry.Asset),
-                    posterCacheDirectory: null, token, gate, lowPriority: false, target: target), token);
+                    posterCacheDirectory: null, token, gate, lowPriority: false, target: target,
+                    verifyOccurrence: _owner._dialogItems), token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested || _owner._paused || !ReferenceEquals(_previewEntry, entry)
                     || _owner.PreviewAllowed?.Invoke(entry) == false
@@ -1005,7 +1134,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             catch (Exception error)
             {
                 if (!token.IsCancellationRequested)
-                    Serilog.Log.Debug("Could not load a Downloads inspector thumbnail ({FailureType}).", error.GetType().Name);
+                    Serilog.Log.Debug("Could not load an inspector thumbnail ({FailureType}).", error.GetType().Name);
             }
             finally
             {

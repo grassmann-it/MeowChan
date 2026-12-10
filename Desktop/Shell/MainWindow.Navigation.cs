@@ -13,6 +13,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Input;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -21,6 +22,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Diagnostics;
+using MeowChan.Gallery;
 using Serilog;
 
 namespace MeowChan;
@@ -264,6 +266,15 @@ public partial class MainWindow
         _archivePage.ReaderMediaSidebarFit = ReaderSettingsPreferences.Gallery(_config);
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
         _archivePage.GetFavorites = ReadVisibleLocalFavorites;
+        _archivePage.ArchiveDialogPixelsReady = () => InspectorPostFiltersReady;
+        _archivePage.SnapshotArchiveDialogContent = () =>
+        {
+            var policy = _session.CreateLocalBooruPreviewPolicy();
+            return thread => !BooruMediaIdentity.IsProviderNamespace(thread)
+                || BooruMediaIdentity.TryGetPostKey(thread, out var post) && policy.For(post) == BooruPreviewTreatment.Show;
+        };
+        _archivePage.ArchiveDialogFit = () => ReaderSettingsPreferences.Gallery(_config);
+        _archivePage.ArchiveDialogVideo = _inspectorVideoController;
         _archivePage.SidebarMetadataDelaySource = () => _config.MediaUnavailableDelayMs;
         _archivePage.GetMediaRating = _session.GetMediaRating;
         _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;

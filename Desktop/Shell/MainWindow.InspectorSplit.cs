@@ -535,43 +535,10 @@ public partial class MainWindow
     }
 
     private Task LoadInspectorPictureAsync(ReaderMediaSidebar view, GalleryEntry entry, string key, Size box, double scale,
-        ReaderMediaLoadTicket ticket, GalleryFitPreferences fit, Func<bool> current, CancellationToken token, bool usePostPreload = false)
-    {
-        ReaderMediaSidebarImageLoad load = new(view, key, ticket, fit, current, token);
-        return load.RunAsync(ReadAsync, picture =>
-        {
-            if (entry.Kind == SavedMediaKind.Video) view.SetImageVerification(true, entry);
-            view.SetDetail(picture.Source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty);
-        }, authorizePicture: _ => Task.FromResult(current()));
-
-        async Task<ReaderMediaSidebarContent> ReadAsync(CancellationToken ct)
-        {
-            if (!current()) return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
-            if (entry.Kind == SavedMediaKind.Image)
-            {
-                if (usePostPreload && InspectorRecentList.TakePreloaded(entry, box, scale) is { } preload)
-                {
-                    if (preload.Info.Pixels > fit.PreviewMaximumPixels)
-                    {
-                        GalleryImageCache.Shared.Release(preload.Bitmap);
-                        throw new GalleryPreviewTooLargeException();
-                    }
-                    view.SetImageVerification(true, entry);
-                    bool gif = string.Equals(preload.Info.Format, "GIF", StringComparison.OrdinalIgnoreCase);
-                    return new ReaderMediaSidebarContent.Picture(preload.Bitmap, GalleryImageCache.Shared.Release,
-                        preload.Info.StillFrame && !gif, new PixelSize(preload.Info.Width, preload.Info.Height), gif ? entry : null);
-                }
-                var target = ReaderMediaSidebarRules.PhysicalTarget(box, scale);
-                return await load.ReadImageAsync(entry, new(target.Width, target.Height), ct, gate: InspectorSplitPreviewGate);
-            }
-            InspectorVideoPoster poster = await InspectorRecentList.VideoPosters.LoadAsync(entry,
-                InspectorVideoPosters.Target(box, scale), ThumbnailDecodePriority.Image, ct);
-            if (current() && !ct.IsCancellationRequested) view.SetBottomVideoEntry(key, entry, poster.Duration);
-            return poster.Bitmap is { } bitmap
-                ? new ReaderMediaSidebarContent.Picture(bitmap, InspectorVideoPosters.Release, Playable: true)
-                : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", InspectorVideoPoster.PlaceholderText(entry, poster.Duration));
-        }
-    }
+        ReaderMediaLoadTicket ticket, GalleryFitPreferences fit, Func<bool> current, CancellationToken token, bool usePostPreload = false) =>
+        InspectorStagePicture.LoadAsync(view, entry, key, box, scale, ticket, fit, current, token,
+            InspectorSplitPreviewGate, InspectorRecentList.VideoPosters,
+            usePostPreload ? () => InspectorRecentList.TakePreloaded(entry, box, scale) : null);
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The field tracks the active thumbnail request; its async operation disposes the source after joining the thumbnail tasks.")]
     private CancellationTokenSource? _inspectorSplitStripLoad;

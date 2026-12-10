@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -17,6 +16,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan;
 
@@ -181,16 +181,27 @@ internal sealed class FilenameSearchSession
     }
 }
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "The window owns preview resources and releases them in TerminateAsync on close or owner invalidation.")]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+    Justification = "TerminateAsync disposes the preview lifetime and stage on every close path.")]
 internal sealed class FilenameSearchDialog : Window
 {
-    private sealed record Row(ArchiveFilenameHit Hit, string Label) { public override string ToString() => Label; }
+    private readonly CancellationTokenSource _previewLifetime = new();
+    private readonly LatestWinsLoad _previewLoads;
+    private readonly Func<ImmutableArray<ArchiveFilenameHit>, CancellationToken, Task<GalleryEntry?[]>>? _readPreviews;
+    private Task _previewTask = Task.CompletedTask;
+    private ImmutableArray<ArchiveFilenameHit> _renderedHits;
+    private InspectorDialogMediaItem[] _rows = [];
+    private readonly DialogMediaStage _stage;
+    private readonly DialogMediaDetails _details = new("FilenameSearchDetails");
     private readonly FilenameSearchSession _session;
     private readonly TextBox _query = new() { Name = "FilenameSearchQuery" };
     private readonly TextBlock _label = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { Name = "FilenameSearchStatus", TextWrapping = TextWrapping.Wrap };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("FilenameSearchEmpty", "");
-    private readonly ListBox _results = new() { Name = "FilenameSearchResults" };
+    private readonly InspectorMediaGrid _results = new() { Name = "FilenameSearchResults" };
     private readonly Button _search = new() { Name = "FilenameSearchSubmit" };
     private readonly Button _cancel = new() { Name = "FilenameSearchCancel" };
     private readonly Button _previous = new() { Name = "FilenameSearchPrevious" };
@@ -204,8 +215,18 @@ internal sealed class FilenameSearchDialog : Window
     // initialQuery: the draft of the scoped search field (AP2). A non-empty draft is searched once when the
     // dialog opens, exactly as if Search had been chosen; the dialog's own field stays editable.
     internal FilenameSearchDialog(Func<CancellationToken, Task<ArchiveReader>> readerFactory, string? initialQuery = null,
-        int pageSize = FilenameSearchSession.PageSize)
+        int pageSize = FilenameSearchSession.PageSize,
+        Func<ImmutableArray<ArchiveFilenameHit>, CancellationToken, Task<GalleryEntry?[]>>? readPreviews = null,
+        Func<GalleryEntry, bool>? allowsPreview = null, ThumbnailDecodeGate? gate = null, GalleryFitPreferences? fit = null,
+        ReaderInlineVideoController? video = null)
     {
+        _readPreviews = readPreviews;
+        _previewLoads = new(_previewLifetime.Token);
+        gate ??= new(ThumbnailDecodeGate.ArchiveSlots);
+        _results.ConfigureDialogItems(gate, list: true);
+        _results.SetDecodePaused(false);
+        _results.PreviewAllowed = allowsPreview;
+        _stage = new("FilenameSearchStage", _results, gate, fit ?? new(), "archive", video);
         _session = new(readerFactory, pageSize);
         if (!string.IsNullOrEmpty(initialQuery))
         {
@@ -224,23 +245,28 @@ internal sealed class FilenameSearchDialog : Window
         _label.Classes.Add("workspace-field-label"); _scope.Classes.Add("workspace-meta");
         _status.Classes.Add("workspace-meta"); _status.Classes.Add("tnum");
         AutomationProperties.SetLabeledBy(_query, _label);
-        var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
-        Grid.SetColumn(_search, 1); Grid.SetColumn(_cancel, 2);
-        _search.VerticalAlignment = VerticalAlignment.Center; _cancel.VerticalAlignment = VerticalAlignment.Center;
-        inputRow.Children.Add(_query); inputRow.Children.Add(_search); inputRow.Children.Add(_cancel);
+        var tools = new EqualWidthWrapPanel { FillLine = false, Children = { _search, _cancel } };
+        var inputRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { _query, tools } };
+        Grid.SetColumn(tools, 1);
         var header = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
         header.Children.Add(_label); header.Children.Add(inputRow);
         _select.Classes.Add("primary");
         // The result line keeps the full width above the buttons; between the pager and Close it wrapped into three short lines.
-        var footer = DialogFooter.Build(_select, new Control[] { _close }, status: _status, statusAbove: true, leading: new Control[] { _previous, _next });
-        _results.ItemTemplate = new FuncDataTemplate<Row>((row, _) => new TextBlock
-        { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4) });
-        var list = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
-        Grid.SetRow(_scope, 1);
-        // Zero hits: the empty state stands where the list would be (rule 2.6); it shows after a search that found nothing.
-        var results = new Grid();
-        results.Children.Add(_results); results.Children.Add(_empty);
-        list.Children.Add(results); list.Children.Add(_scope);
+        var pages = new EqualWidthWrapPanel { FillLine = false, Children = { _previous, _next } };
+        var footer = DialogFooter.Build(_select, [_close], status: _status, statusAbove: true,
+            leading: [pages], order: DialogButtonOrder.PrimaryRight);
+        var list = new Grid { RowDefinitions = new("0,*,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
+        var results = new Grid { Children = { _results, _empty } };
+        Grid.SetRow(results, 1);
+        Grid.SetRow(_details, 2);
+        Grid.SetRow(_scope, 3);
+        _empty.MaxWidth = double.PositiveInfinity;
+        _empty.HorizontalAlignment = HorizontalAlignment.Stretch;
+        list.Children.Add(results);
+        list.Children.Add(_details);
+        list.Children.Add(_scope);
+        _stage.HostAbove(list, 0);
         var frame = DialogFrame.Build(header, DialogFrame.Body(list), footer, fillBody: true);
         // The caption bar sits outside the frame; the window keeps cycling Tab through both.
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
@@ -252,10 +278,9 @@ internal sealed class FilenameSearchDialog : Window
         // I1b: the tools carry a catalog icon before their text (the primary Close stays text).
         MeowChan.Desktop.Controls.IconButtons.WithText(_search, "search"); MeowChan.Desktop.Controls.IconButtons.WithText(_cancel, "x"); MeowChan.Desktop.Controls.IconButtons.WithText(_previous, "chevron-left"); MeowChan.Desktop.Controls.IconButtons.WithText(_next, "chevron-right"); MeowChan.Desktop.Controls.IconButtons.WithText(_select, "corner-up-right");
         _results.SelectionChanged += OnSelection;
-        // A double click or Enter on a result runs "Select" (refused exactly when the button is disabled).
-        MeowChan.Desktop.Controls.ListRowActions.OnActivate(_results, () => { if (_select.IsEnabled) OnSelect(_select, new Avalonia.Interactivity.RoutedEventArgs()); });
+        _results.DialogActivate = () => OnSelect(_select, new Avalonia.Interactivity.RoutedEventArgs());
         Opened += OnOpened; Closed += OnClosed;
-        DialogEscape.Attach(this);
+        DialogEscape.Attach(this, _stage.Dismiss);
         _session.Changed += OnChanged; Texts.Changed += OnLanguageChanged;
         Refresh();
     }
@@ -274,14 +299,23 @@ internal sealed class FilenameSearchDialog : Window
     }
     private void OnChanged() => Dispatcher.UIThread.Post(Refresh);
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Refresh);
-    private void OnSelection(object? sender, SelectionChangedEventArgs e) => _select.IsEnabled = _session.CanReturn((_results.SelectedItem as Row)?.Hit);
+    private ArchiveFilenameHit? SelectedHit => (_results.SelectedItem as InspectorDialogMediaItem)?.Value as ArchiveFilenameHit;
+
+    private void OnSelection(object? sender, SelectionChangedEventArgs e) => PresentSelection();
+
+    private void PresentSelection()
+    {
+        ArchiveFilenameHit? hit = SelectedHit;
+        _select.IsEnabled = _session.CanReturn(hit);
+        _details.Present(hit == null ? null : DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args)), hit?.OriginalName);
+    }
     private async void OnSearch(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _session.SearchAsync();
     private void OnCancel(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _session.CancelSearch();
     private async void OnPrevious(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _session.PreviousAsync();
     private async void OnNext(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _session.NextAsync();
     private void OnSelect(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        var hit = (_results.SelectedItem as Row)?.Hit;
+        var hit = SelectedHit;
         if (_session.CanReturn(hit)) Close(hit);
     }
     private void OnClose(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => Close();
@@ -314,27 +348,74 @@ internal sealed class FilenameSearchDialog : Window
         _cancel.IsEnabled = view.Busy; _previous.IsEnabled = view.CanPrevious; _next.IsEnabled = view.CanNext;
         _status.Text = view.StatusKey == "filename.search.ready"
             ? FilenameSearchCatalog.T(view.StatusKey, view.Total, view.Rows.Length, view.Offset) : FilenameSearchCatalog.T(view.StatusKey);
-        var selected = (_results.SelectedItem as Row)?.Hit;
-        var rows = view.Rows.Select(hit => new Row(hit, DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args)))).ToArray();
-        _results.ItemsSource = rows;
-        _results.SelectedItem = rows.FirstOrDefault(row => ReferenceEquals(row.Hit, selected));
-        _select.IsEnabled = _session.CanReturn((_results.SelectedItem as Row)?.Hit);
+        bool newPage = _renderedHits != view.Rows;
+        if (newPage || _rows.Length > 0 && _renderedLanguage != Texts.Language)
+        {
+            bool detailsExpanded = _details.IsExpanded;
+            ArchiveFilenameHit? selected = SelectedHit;
+            InspectorDialogMediaItem[] previous = _rows;
+            _rows = view.Rows.Select((hit, index) => new InspectorDialogMediaItem(hit, hit.OriginalName, HitLocation(hit))
+                { Preview = newPage ? null : previous[index].Preview }).ToArray();
+            _renderedHits = view.Rows;
+            _renderedLanguage = Texts.Language;
+            _results.SetDialogItems(_rows, Array.FindIndex(_rows, row => ReferenceEquals(row.Value, selected)));
+            if (newPage) RefreshPreviewRules();
+            else if (selected != null && detailsExpanded) _details.IsExpanded = true;
+        }
+        PresentSelection();
+        _stage.Localize();
         bool none = view.StatusKey == "filename.search.ready" && view.Rows.Length == 0;
         _empty.IsVisible = none; _results.IsVisible = !none;
         if (none) _empty.Show(_status.Text ?? "");
     }
+    private string? _renderedLanguage;
+
+    internal static string HitLocation(ArchiveFilenameHit hit) =>
+        FilenameSearchCatalog.T("filename.search.location", hit.Thread.Source, hit.Thread.Board, hit.Thread.Thread, hit.Post);
+
+    internal void RefreshPreviewRules()
+    {
+        if (_terminated || _readPreviews == null) return;
+        foreach (InspectorDialogMediaItem row in _rows) row.Preview = null;
+        _results.RefreshDialogPreviews();
+        _stage.Refresh();
+        var rows = _renderedHits;
+        _previewTask = LoadPreviewsAsync(rows);
+    }
+
+    private async Task LoadPreviewsAsync(ImmutableArray<ArchiveFilenameHit> hits)
+    {
+        try
+        {
+            GalleryEntry?[]? previews = await _previewLoads.RunAsync(token => hits.IsDefaultOrEmpty
+                ? Task.FromResult(Array.Empty<GalleryEntry?>()) : _readPreviews!(hits, token));
+            if (previews == null || _terminated || hits != _renderedHits) return;
+            for (int i = 0; i < previews.Length; i++) _rows[i].Preview = previews[i];
+            _results.RefreshDialogPreviews();
+            _stage.Refresh();
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Serilog.Log.Debug("Could not read filename search previews ({FailureType}).", error.GetType().Name);
+        }
+    }
+
     private void OnClosed(object? sender, EventArgs e) => _ = TerminateAsync();
-    internal Task TerminateAsync()
+    internal async Task TerminateAsync()
     {
         if (!_terminated)
         {
             _terminated = true;
+            _previewLifetime.Cancel();
+            _previewLifetime.Dispose();
+            _results.SetDecodePaused(true);
+            _stage.Dispose();
             _session.Changed -= OnChanged; Texts.Changed -= OnLanguageChanged;
             _query.PropertyChanged -= OnQueryChanged; _query.RemoveHandler(KeyDownEvent, OnQueryKey);
             _search.Click -= OnSearch; _cancel.Click -= OnCancel; _previous.Click -= OnPrevious; _next.Click -= OnNext;
             _select.Click -= OnSelect; _close.Click -= OnClose; _results.SelectionChanged -= OnSelection;
             Opened -= OnOpened; Closed -= OnClosed;
         }
-        return _session.CloseAsync();
+        await Task.WhenAll(_session.CloseAsync(), _previewTask);
     }
 }

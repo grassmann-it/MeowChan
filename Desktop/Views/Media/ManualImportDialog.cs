@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -15,19 +16,15 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.Styling;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Import;
+using MeowChan.Storage;
 using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
-
-/// <summary>One preview row: name, size, kind and status as text.</summary>
-internal sealed record ManualImportRow(ManualImportCandidate Item)
-{
-    internal string Text => string.Join(" · ", new[] { Item.Name, Item.Length > 0 ? ManualImportSession.Size(Item.Length) : string.Empty,
-        ManualImportSession.KindText(Item.Kind), ManualImportSession.StatusText(Item) }.Where(part => part.Length > 0));
-}
 
 /// <summary>
 /// Imports own files into the media library (contract manual-import-v1, phase 1): choose or drop files and folders, the
@@ -64,14 +61,17 @@ internal sealed class ManualImportDialog : Window, IDisposable
         ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
         RowDefinitions = new RowDefinitions("Auto,Auto")
     };
-    private readonly WrapPanel _pick = new() { Classes = { "workspace-tool-group" } };
+    private readonly EqualWidthWrapPanel _pick = new() { FillLine = false };
     private readonly WrapPanel _switches = new() { ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.Space4 };
     private readonly ImportBody _body = new()
     {
         RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8
     };
     private readonly TextBlock _rootsLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
-    private readonly StackPanel _roots = new() { Name = "ManualImportRoots", Spacing = WorkspaceMetrics.Space4 };
+    private readonly ListBox _roots = new()
+    {
+        Name = "ManualImportRoots", MaxHeight = 5 * WorkspaceMetrics.InputHeight + 4 * WorkspaceMetrics.Space4
+    };
     private readonly Button _addFiles = new() { Name = "ManualImportAddFiles" };
     private readonly Button _addFolder = new() { Name = "ManualImportAddFolder" };
     private readonly CheckBox _subfolders = new() { Name = "ManualImportSubfolders" };
@@ -80,7 +80,12 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private readonly TextBlock _progressText = new() { Name = "ManualImportProgressText", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _counts = new() { Name = "ManualImportCounts", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold, Classes = { "tnum" } };
     private readonly TextBlock _duplicateHint = new() { Name = "ManualImportDuplicateHint", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
-    private readonly ListBox _list = new() { Name = "ManualImportList", MinHeight = 120 };
+    private readonly InspectorMediaGrid _list = new() { Name = "ManualImportList", MinHeight = 120 };
+    private readonly DialogMediaStage _stage;
+    private readonly IDisposable? _previewPrivacy;
+    private readonly string? _profileDirectory;
+    private ManualImportPlan? _renderedPlan;
+    private string? _renderedLanguage;
     private readonly TextBlock _nameLabel;
     private readonly TextBox _name = new() { Name = "ManualImportBatchName", MaxLength = ManualImportCatalogStore.MaximumBatchNameLength };
     private readonly TextBlock _tagsLabel;
@@ -124,7 +129,9 @@ internal sealed class ManualImportDialog : Window, IDisposable
     internal Func<Task<string?>>? ChooseFolder { get; set; }
 
     internal ManualImportDialog(ManualImportSession session, Func<string> targetFolder, Func<PrivateTagStoreSnapshot?> tagSnapshot,
-        Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null, Action? changeTarget = null)
+        Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null, Action? changeTarget = null,
+        LocalPreviewPolicy? privacy = null, GalleryFitPreferences? fit = null, string? profileDirectory = null,
+        ReaderInlineVideoController? video = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _tagSnapshot = tagSnapshot ?? throw new ArgumentNullException(nameof(tagSnapshot));
@@ -132,6 +139,20 @@ internal sealed class ManualImportDialog : Window, IDisposable
         ChangeTarget = changeTarget;
         _targetFolder = targetFolder ?? throw new ArgumentNullException(nameof(targetFolder));
         Name = "ManualImportDialog";
+        _profileDirectory = profileDirectory;
+        _previewPrivacy = privacy?.AttachTo(this);
+        ThumbnailDecodeGate gate = new(ThumbnailDecodeGate.ArchiveSlots);
+        _list.ConfigureDialogItems(gate);
+        _list.PreviewAllowed = _ => IsVisible && _session.Stage == ManualImportStage.Ready;
+        _stage = new("ManualImportStage", _list, gate, fit ?? new(), "media", video);
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsVisibleProperty) RefreshPreviewVisibility();
+        };
+        _list.DialogActivate = () =>
+        {
+            if (_import.IsEnabled) _import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
         // Modals plan MD2: a modeless assistant on the list step (it keeps minimize and its taskbar entry), fitted to the
         // screen; the title stands in the title bar only.
         DialogWindow.Configure(this, DialogSize.L, modal: false);
@@ -142,14 +163,39 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _status.Classes.Add("workspace-meta");
         AutomationProperties.SetLabeledBy(_target, _targetLabel);
         ToolTip.SetShowOnDisabled(_import, true);
-        _list.ItemTemplate = new FuncDataTemplate<ManualImportRow>((row, _) =>
+        ScrollViewer.SetHorizontalScrollBarVisibility(_roots, ScrollBarVisibility.Disabled);
+        _roots.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
         {
-            TextBlock text = new() { TextWrapping = TextWrapping.Wrap, Text = row?.Text };
-            if (row != null) AutomationProperties.SetName(text, row.Text);
-            return text;
+            Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) }
         });
-        // A long selection is a virtualized list, never one control per file.
-        ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        _roots.ItemTemplate = new FuncDataTemplate<string>((root, _) =>
+        {
+            if (root == null) return new Panel();
+            Grid row = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+            TextBlock text = new()
+            {
+                Text = root, TextTrimming = TextTrimming.LeadingCharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+            };
+            ToolTip.SetTip(text, root);
+            Button remove = new() { Classes = { "ghost" } };
+            WorkspaceIcons.MakeSquare(remove, WorkspaceIcons.Close, Texts.T("import.roots.remove", Path.GetFileName(root)));
+            remove.Click += (_, _) =>
+            {
+                IReadOnlyList<string> roots = _session.Roots;
+                for (int index = 0; index < roots.Count; index++)
+                {
+                    if (roots[index] != root) continue;
+                    SetPickerError(null);
+                    _session.RemoveRoot(index);
+                    _addFiles.Focus();
+                    break;
+                }
+            };
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(text);
+            row.Children.Add(remove);
+            return row;
+        });
 
         Grid header = (Grid)DialogSections.Header(null, _help, _changeTarget);
         Grid facts = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
@@ -175,11 +221,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _selectionHeader.Children.Add(_rootsLabel);
         _selectedDropBody.Children.Add(_selectionHeader);
         _dropZone.SizeChanged += (_, e) => ArrangeSelectionHeader(e.NewSize.Width);
-        _selectedDropBody.Children.Add(new ScrollViewer
-        {
-            Content = _roots, MaxHeight = 5 * WorkspaceMetrics.InputHeight + 4 * WorkspaceMetrics.Space4,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        });
+        _selectedDropBody.Children.Add(_roots);
         Rectangle outline = new() { Classes = { "dialog-drop-outline" }, IsHitTestVisible = false };
         Thickness inset = new(WorkspaceMetrics.Space12);
         _emptyDropBody.Margin = _selectedDropBody.Margin = inset;
@@ -188,13 +230,14 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _dropContent.Children.Add(_emptyDropBody);
         _dropZone.Child = _dropContent;
 
-        Grid previewBody = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space4 };
+        Grid previewBody = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,0,*"), RowSpacing = WorkspaceMetrics.Space4 };
         Control[] previewParts = [_progress, _progressText, _counts, _duplicateHint, _list];
         for (int i = 0; i < previewParts.Length; i++)
         {
-            Grid.SetRow(previewParts[i], i);
+            Grid.SetRow(previewParts[i], previewParts[i] == _list ? 5 : i);
             previewBody.Children.Add(previewParts[i]);
         }
+        _stage.HostAbove(previewBody, 4);
         Border previewCard = new() { Child = previewBody, Classes = { "dialog-section-card" } };
         void RefreshPreviewCard() => previewCard.IsVisible = previewParts.Any(part => part.IsVisible);
         foreach (Control part in previewParts)
@@ -231,7 +274,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _body.Children.Add(previewCard);
         _body.Children.Add(_switches);
         _body.Children.Add(_batchSection);
-        Border footer = DialogFooter.Build(_import, [_cancel, _close], _status, statusAbove: true, leading: [_showBatch]);
+        Border footer = DialogFooter.Build(_import, [_cancel, _close], _status, statusAbove: true, leading: [_showBatch], order: DialogButtonOrder.PrimaryRight);
         Border bodyInset = DialogFrame.Body(_body);
         Grid frame = DialogFrame.Build(header, bodyInset, footer, DialogFrame.ErrorStrip(_error), fillBody: true);
         // Keep the preview bounded when the outer scroll is needed at small heights or for a long batch section.
@@ -267,7 +310,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
             string next = _name.Text ?? string.Empty;
             if (next != _session.BatchName) _pickerErrorKey = null;
             _session.BatchName = next;
-            _import.IsEnabled = _session.CanImport;
+            _import.IsDefault = _import.IsEnabled = _session.CanImport;
             RefreshBatchSection();
             RefreshStatus();
         };
@@ -280,6 +323,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
         // Escape stops a running step; otherwise it closes (an open suggestion list takes it first, see OnKey).
         DialogEscape.Attach(this, () =>
         {
+            if (_stage.Dismiss()) return true;
             if (!_session.Busy) return false;
             _session.Cancel(); return true;
         });
@@ -526,26 +570,10 @@ internal sealed class ManualImportDialog : Window, IDisposable
         finally { _syncing = false; }
 
         bool editable = _session.Stage is not (ManualImportStage.Importing or ManualImportStage.Done);
-        _roots.Children.Clear();
-        for (int index = 0; index < _session.Roots.Count; index++)
-        {
-            int at = index;
-            string root = _session.Roots[index];
-            Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-            TextBlock text = new() { Text = root, TextTrimming = TextTrimming.LeadingCharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center };
-            ToolTip.SetTip(text, root);
-            Button remove = new() { IsEnabled = editable, Classes = { "ghost" } };
-            WorkspaceIcons.MakeSquare(remove, WorkspaceIcons.Close, Texts.T("import.roots.remove", System.IO.Path.GetFileName(root)));
-            remove.Click += (_, _) =>
-            {
-                SetPickerError(null);
-                _session.RemoveRoot(at);
-                if (_session.Roots.Count == 0) _addFiles.Focus();
-            };
-            row.Children.Add(text); row.Children.Add(remove); Grid.SetColumn(remove, 1);
-            _roots.Children.Add(row);
-        }
+        if (_roots.ItemsSource is not string[] shownRoots || !shownRoots.SequenceEqual(_session.Roots) || _renderedLanguage != Texts.Language)
+            _roots.ItemsSource = _session.Roots.ToArray();
+        _roots.IsEnabled = editable;
+        AutomationProperties.SetName(_roots, _rootsLabel.Text);
         _addFiles.IsEnabled = _addFolder.IsEnabled = _subfolders.IsEnabled = _otherFiles.IsEnabled = editable;
         _name.IsEnabled = _tagInput.IsEnabled = _tagAdd.IsEnabled = editable;
         RefreshBatchSection();
@@ -571,15 +599,26 @@ internal sealed class ManualImportDialog : Window, IDisposable
         AutomationProperties.SetName(_counts, _counts.Text);
         _duplicateHint.IsVisible = plan != null && (!plan.DuplicateCheckComplete || _session.LinkedCount > 0);
         _duplicateHint.Text = plan == null ? string.Empty : !plan.DuplicateCheckComplete ? Texts.T("import.dedupe.incomplete") : Texts.T("import.dedupe.linked");
-        IEnumerable<ManualImportCandidate> rows = plan?.Items ?? Enumerable.Empty<ManualImportCandidate>();
-        // Group by status: new first, then linked, then what is left out.
-        _list.ItemsSource = rows.OrderBy(item => (int)item.Disposition).Select(item => new ManualImportRow(item)).ToArray();
+        if (!ReferenceEquals(plan, _renderedPlan) || _renderedLanguage != Texts.Language)
+        {
+            bool samePlan = ReferenceEquals(plan, _renderedPlan);
+            _renderedPlan = plan;
+            _renderedLanguage = Texts.Language;
+            InspectorDialogMediaItem[] rows = plan?.Items.OrderBy(item => item.Disposition)
+                .Select(item => new InspectorDialogMediaItem(item, item.Name,
+                    string.Join(" · ", ManualImportSession.KindText(item.Kind), ManualImportSession.Size(item.Length)),
+                    ManualImportSession.StatusText(item), () => ImportPreview(item, _profileDirectory))).ToArray() ?? [];
+            _list.SetDialogItems(rows, samePlan ? _list.SelectedIndex : -1);
+        }
+        RefreshPreviewVisibility();
+        _stage.Localize();
         _list.IsVisible = plan is { Items.Count: > 0 };
         AutomationProperties.SetName(_list, Texts.T("import.list"));
 
         bool done = _session.Stage == ManualImportStage.Done;
         _import.IsVisible = !done;
         _import.IsEnabled = _session.CanImport;
+        _import.IsDefault = _import.IsEnabled && !done;
         _import.Content = plan == null ? Texts.T("import.start.idle")
             : _session.NewCount > 0 ? Texts.Count("import.start", _session.NewCount) : Texts.T("import.start.linkOnly");
         string? importTip = plan == null ? Texts.T("import.start.idle.tip") : null;
@@ -591,6 +630,25 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _showBatch.IsVisible = done && _session.Outcome is { Batch: var batch } && batch.Count(ManualImportItemState.Committed) > 0 && ShowBatch != null;
 
         RefreshStatus();
+    }
+
+    internal static GalleryEntry? ImportPreview(ManualImportCandidate item, string? profileDirectory)
+    {
+        if (!item.Importable || item.Sha256 is not { Length: 64 } sha
+            || item.Kind is not (SavedMediaKind.Image or SavedMediaKind.Video)) return null;
+        string directory = Path.GetDirectoryName(item.SourcePath)!;
+        MediaAssetReference asset = new(sha, sha, "original", item.Name, item.SourcePath, item.Length, sha, string.Empty, null, true);
+        var manifest = new MediaAssetSnapshot(directory, MediaManifestStatus.Available, null, null, [asset]).ForProfile(profileDirectory);
+        return new GalleryEntry(new(new ResourceId("manual-import", "local", "selection"), directory, sha),
+            manifest, asset, null, null, false, true);
+    }
+
+    private void RefreshPreviewVisibility()
+    {
+        bool canPreview = IsVisible && _session.Stage == ManualImportStage.Ready;
+        _list.SetDecodePaused(!canPreview);
+        if (canPreview) _stage.Refresh();
+        else _stage.Clear();
     }
 
     private void RefreshTarget()
@@ -792,6 +850,9 @@ internal sealed class ManualImportDialog : Window, IDisposable
         {
             // A running check stops; a running copy stops at once (finished files stay, the file in progress is not kept).
             _session.Cancel();
+            _list.SetDecodePaused(true);
+            _stage.Dispose();
+            _previewPrivacy?.Dispose();
             _session.Updated -= OnSessionUpdated;
             _session.ProgressUpdated -= OnSessionProgressUpdated;
             Texts.Changed -= OnLanguageChanged;

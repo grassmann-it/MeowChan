@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -412,16 +413,34 @@ internal static class FilenameSearchChecks
     {
         Require(dialog.Session.Current.Rows.SequenceEqual(expected), "Real DB UI page metadata does not match exact fixture identities/revisions.");
         var list = C<ListBox>(dialog, "FilenameSearchResults");
-        Require(list.Items.Count == expected.Length && list.Items.Cast<object>().Select(row => row.ToString()).SequenceEqual(
-            expected.Select(hit => FilenameSearchDialog.DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args)))),
-            "Actual bound row labels omit/alter captured identity metadata.");
+        Require(list.Items.Count == expected.Length && list.Items.Cast<InspectorDialogMediaItem>().Select(row => row.Value).SequenceEqual(expected),
+            "Actual bound rows lost the original metadata hits.");
     }
     private static async Task CheckRenderedFirstAsync(FilenameSearchDialog dialog, ArchiveFilenameHit hit)
     {
         var list = C<ListBox>(dialog, "FilenameSearchResults");
-        list.ScrollIntoView(list.Items[0]!); await SmokeDispatcher.SettleAsync();
-        string label = FilenameSearchDialog.DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args));
-        await UntilAsync(() => list.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label));
+        int selected = list.SelectedIndex;
+        list.ScrollIntoView(list.Items[0]!);
+        await SmokeDispatcher.SettleAsync();
+        string location = ShippedFilenameText("filename.search.location", Texts.Language,
+            hit.Thread.Source, hit.Thread.Board, hit.Thread.Thread, hit.Post);
+        await UntilAsync(() => list.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == hit.OriginalName)
+            && list.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == location));
+        Require(list.ContainerFromIndex(0) is Control tile
+            && AutomationProperties.GetName(tile) == hit.OriginalName + " · " + location,
+            "The result's accessible name must describe the filename and source location.");
+        list.SelectedIndex = 0;
+        await SmokeDispatcher.SettleAsync();
+        var details = C<SelectableTextBlock>(dialog, "FilenameSearchDetails");
+        var toggle = C<Expander>(dialog, "FilenameSearchDetailsToggle");
+        Require(!details.IsEffectivelyVisible, "Result details were initially shown.");
+        toggle.IsExpanded = true;
+        await UntilAsync(() => details.IsEffectivelyVisible);
+        string label = details.Text ?? string.Empty;
+        Require(label == FilenameSearchDialog.DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args)),
+            "Details omit or alter captured metadata.");
+        toggle.IsExpanded = false;
+        list.SelectedIndex = selected;
         Require(label.Contains(hit.OriginalName, StringComparison.Ordinal) && label.Contains(hit.Thread.Source, StringComparison.Ordinal)
             && label.Contains(hit.Thread.Board, StringComparison.Ordinal) && label.Contains(hit.Thread.Thread!, StringComparison.Ordinal)
             && label.Contains(hit.Post, StringComparison.Ordinal) && label.Contains(MediaVariantText.Label(hit.Variant), StringComparison.Ordinal), "Rendered identity coverage is incomplete.");
