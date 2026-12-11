@@ -134,6 +134,7 @@ public partial class MainWindow
                 if (CanChangeFullscreen && _archivePage?.IsReaderDialogOpen != true)
                     ToggleFullscreen();
             });
+        if (CanOpenTrash(this)) Add(CommandCatalog.OpenTrash, OpenTrashFromShell);
         if (CanOpenManualImport)
             Add("import.open", () =>
             {

@@ -25,7 +25,7 @@ public partial class MainWindow
         Dictionary<string, Control?> known = new()
         {
             ["resume"] = _resumeReadingMenu, ["history"] = _readingHistoryMenu, ["postBookmarks"] = _postBookmarksMenu,
-            ["readerGroups"] = ReaderGroupsMenuItem, ["import"] = ManualImportMenuItem, ["booru"] = _booruMenu, ["profile"] = _profileMenu,
+            ["readerGroups"] = ReaderGroupsMenuItem, ["import"] = ManualImportMenuItem, ["booru"] = _booruMenu, ["trash"] = CreateTrashMenuItem(), ["profile"] = _profileMenu,
             ["pause"] = PauseMenuItem, ["theme"] = _themeMenu, ["fullscreen"] = _fullscreenMenu, ["view"] = _workViewGroupMenu,
             ["settings"] = SettingsMenuItem, ["palette"] = CreateCommandPaletteMenu(), ["shortcuts"] = ShortcutHelpMenuItem, ["guide"] = UserGuideMenuItem,
             ["updates"] = _checkUpdatesMenu, ["about"] = AboutMenuItem,

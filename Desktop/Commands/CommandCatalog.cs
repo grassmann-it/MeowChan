@@ -178,7 +178,7 @@ public static class CommandCatalog
         new(MoveMediaToTrash, "media.managed.park", "Move to trash", "In den Papierkorb", "trash-2", "Delete",
             CommandScope.Media | CommandScope.Gallery | CommandScope.Reader, new[] { "media-selection-bar", "media-context-menu", "gallery-toolbar", "gallery-menu", "reader-attachment-menu" },
             new[] { "media", "gallery", "gallery-tagging" }),
-        new(OpenTrash, "media.managed.trash", "Trash", "Papierkorb", "trash-2", null, CommandScope.Media, new[] { "media-page-menu" }),
+        new(OpenTrash, "media.managed.trash", "Trash", "Papierkorb", "trash-2", null, CommandScope.Application | CommandScope.Media, new[] { "shell", "app-menu", "media-page-menu" }),
         new(RestoreFromTrash, "media.managed.restore", "Restore", "Wiederherstellen", "rotate-ccw", null,
             CommandScope.Dialog, new[] { "trash-selection" }, new[] { TrashContext }),
         new(PurgeTrashSelection, "media.managed.purge", "Delete permanently…", "Endgültig löschen…", "x-circle", null,

@@ -78,6 +78,23 @@ public sealed class CommandPaletteTests : IDisposable
         await BooruTestSupport.WaitAsync(() => ReferenceEquals(origin, window.FocusManager!.GetFocusedElement()),
             "Escape to restore the Downloads tab without an explicit Focus call");
 
+        MenuItem menu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+        MenuItem trash = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "WorkspaceTrashMenuItem");
+        Assert.Equal(CommandCatalog.OpenTrash, CommandBindings.ActionId(trash));
+        Assert.Equal("trash-2", MenuIcons.KeyOf(trash));
+        Assert.True(trash.Command!.CanExecute(null));
+        trash.Command.Execute(null);
+        await CloseTrashAsync();
+
+        palette = await OpenFromShellAsync();
+        TextBox trashSearch = Assert.Single(palette.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
+        trashSearch.Text = "Trash";
+        ListBox trashResults = Assert.Single(palette.GetVisualDescendants().OfType<ListBox>(), control => control.Name == "CommandPaletteResults");
+        await BooruTestSupport.WaitAsync(() => trashResults.SelectedItem is CommandPaletteDialog.Entry { Id: CommandCatalog.OpenTrash },
+            "Trash as the first shell result");
+        Press(palette, PhysicalKey.Enter);
+        await CloseTrashAsync();
+
         palette = await OpenFromShellAsync();
         TextBox search = Assert.Single(palette.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
         Assert.Same(search, palette.FocusManager!.GetFocusedElement());
@@ -102,6 +119,16 @@ public sealed class CommandPaletteTests : IDisposable
         Press(palette, PhysicalKey.Enter);
         await BooruTestSupport.WaitAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Settings && !palette.IsVisible,
             "Enter on the palette result to run the shell command");
+
+        async Task CloseTrashAsync()
+        {
+            await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<LegacyTrashWindow>().Any(dialog => dialog.IsVisible),
+                "the existing Trash dialog to open");
+            var opened = window.OwnedWindows.OfType<LegacyTrashWindow>().Single(dialog => dialog.IsVisible);
+            opened.Close();
+            window.PlatformImpl!.Activated?.Invoke();
+            await BooruTestSupport.WaitAsync(() => window.IsEnabled, "the owner to be re-enabled after closing Trash");
+        }
 
         async Task<Window> OpenFromShellAsync()
         {
