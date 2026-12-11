@@ -21,7 +21,7 @@ internal static class GalleryPlaybackCatalog
     // Data-only entries integrated into the normal global EN/DE catalog and language packs.
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("viewer.playback.status.ready", "Ready — start slideshow explicitly", "Bereit — Diashow bewusst starten"),
+        ("viewer.playback.status.ready", "Ready — start slideshow explicitly", "Bereit — Diashow mit ▶ starten"),
         ("viewer.playback.status.running", "Slideshow running", "Diashow läuft"),
         ("viewer.playback.status.loading", "Waiting for the medium to load", "Wartet auf das Laden des Mediums"),
         ("viewer.playback.status.context", "Paused — close post context to continue", "Pausiert — Post-Kontext zum Fortsetzen schließen"),
@@ -31,8 +31,8 @@ internal static class GalleryPlaybackCatalog
         ("viewer.playback.status.ended", "End of this sequence", "Ende dieser Medienfolge"),
         ("viewer.playback.status.noMedia", "No playable medium selected", "Kein abspielbares Medium ausgewählt"),
         ("viewer.playback.status.failed", "Playback failed — inspect the media error", "Wiedergabe fehlgeschlagen — Medienfehler prüfen"),
-        ("viewer.playback.status.seekPaused", "Paused after seeking — resume explicitly", "Nach Spulen pausiert — bewusst fortsetzen"),
-        ("viewer.playback.status.paused", "Paused — resume explicitly", "Pausiert — bewusst fortsetzen"),
+        ("viewer.playback.status.seekPaused", "Paused after seeking — resume explicitly", "Nach Spulen pausiert — mit ▶ fortsetzen"),
+        ("viewer.playback.status.paused", "Paused — resume explicitly", "Pausiert — mit ▶ fortsetzen"),
         ("viewer.playback.status.tagHold", "Slideshow waits while you tag — it goes on with this medium when you leave the tag panel", "Diashow wartet, während du taggst — sie macht mit diesem Medium weiter, wenn du das Tag-Panel verlässt"),
         ("viewer.playback.menu", "Slideshow settings", "Diashow-Einstellungen"),
         ("viewer.playback.menuHelp", "Playback mode, seconds per image and what happens with videos", "Wiedergabemodus, Sekunden pro Bild und Umgang mit Videos"),
