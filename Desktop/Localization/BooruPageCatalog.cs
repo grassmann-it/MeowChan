@@ -5,7 +5,7 @@ internal static class BooruPageCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("booru.toolbar.filter", "Filter", "Filter"),
+        ("booru.toolbar.filter", "Filters", "Filter"),
         ("booru.toolbar.filterActive", "Active filters", "Aktive Filter"),
         ("booru.toolbar.draft", "Search draft", "Suchentwurf"),
         ("booru.toolbar.displayed", "Displayed results", "Angezeigte Treffer"),

@@ -6512,7 +6512,7 @@
     "reader.sidebar.compact": "미디어",
     "command.reader.sidebar.previous-media": "게시물의 이전 미디어",
     "command.reader.sidebar.next-media": "게시물의 다음 미디어",
-    "reader.sidebar.title": "게시물 미디어",
+    "reader.sidebar.title": "미디어 사이드바",
     "reader.sidebar.close": "미디어 사이드바 닫기",
     "reader.sidebar.open": "갤러리에서 열기",
     "thread.media.total": "스레드 첨부 파일: {0}개",

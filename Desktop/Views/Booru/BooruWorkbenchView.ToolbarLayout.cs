@@ -24,7 +24,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToolbarLabel _privacyLabel = new(CommandCatalog.Get(PreviewPrivacyCommand).Icon);
     private readonly ToolbarLabel _submitLabel = new("search");
     private readonly ToolbarLabel _cancelLabel = new(CardMenuIcons.Cancel);
-    private readonly ToolbarLabel _filterLabel = new("sliders", opensMenu: true);
+    private readonly ToolbarLabel _filterLabel = new("filter", opensMenu: true);
 
     private static double ToolbarHeight(Control host) =>
         host.TryFindResource(WorkspaceTokens.SizeControl, out object? token) && token is double height
@@ -85,7 +85,7 @@ internal sealed partial class BooruWorkbenchView
         IconButtons.Record(_submit, "search");
         _cancel.Content = _cancelLabel;
         IconButtons.Record(_cancel, CardMenuIcons.Cancel);
-        IconButtons.Record(_searchOverflow, "sliders");
+        IconButtons.Record(_searchOverflow, "filter");
         _searchOverflow.Content = new Panel { Children = { _filterLabel, _filterMark } };
         _searchOverflow.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _searchOverflow.VerticalContentAlignment = VerticalAlignment.Stretch;
