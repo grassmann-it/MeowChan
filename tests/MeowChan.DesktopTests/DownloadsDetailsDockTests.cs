@@ -249,6 +249,44 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheLockedLayoutDragNoticeRespectsTheDownloadsDragSetting(bool dragEnabled) => RunWithGrid(fixture =>
+    {
+        MainWindow window = fixture.Window;
+        window.SessionHost.Config.DownloadsPanelDrag = dragEnabled;
+        Open(fixture, 1920, 1000);
+        Button button = fixture.Find<Button>("DownloadsDockLayoutButton");
+        Flyout flyout = Assert.IsType<Flyout>(button.Flyout);
+        flyout.ShowAt(button);
+        fixture.Layout();
+        var menu = Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(flyout.Content).Content);
+        Click(menu.ButtonOf(MediaLayoutMenu.LockId)!);
+        flyout.Hide();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        fixture.Layout();
+        Assert.True(window.SessionHost.Config.DownloadsLayoutLocked);
+
+        Grid header = fixture.Find<Grid>("InspectorHeader");
+        Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(2, 2), window));
+        Point end = new(start.X - 80, start.Y + 32);
+        Assert.Contains(header, Assert.IsAssignableFrom<Visual>(window.InputHitTest(start)).GetSelfAndVisualAncestors());
+        window.MouseMove(start);
+        window.MouseDown(start, MouseButton.Left);
+        try
+        {
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            fixture.Layout();
+            var notices = fixture.Find<Grid>("WorkspaceBody").GetVisualDescendants().OfType<Border>()
+                .Where(control => control.Name == "LockedLayoutNotice" && control.IsEffectivelyVisible);
+            if (dragEnabled) Assert.Single(notices);
+            else Assert.Empty(notices);
+        }
+        finally { window.MouseUp(end, MouseButton.Left); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData(760, 640, ThreadPreviewPlacement.Auto)]
     [InlineData(950, 1000, ThreadPreviewPlacement.Auto)]
     [InlineData(1280, 1000, ThreadPreviewPlacement.Bottom)]

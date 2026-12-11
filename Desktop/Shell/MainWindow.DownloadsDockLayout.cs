@@ -63,7 +63,7 @@ public partial class MainWindow
         _downloadsDockDrag = new PanelDockDrag(InspectorHeader, WorkspaceInspector, () => WorkspaceBody,
             () => CanDragDownloadsDock, DownloadsPlacementRoom, id => TryRunDownloadsDockPlacement(id),
             includeLeft: true, namePrefix: "DownloadsPanelDrag",
-            locked: () => CanUseDownloadsDockLayout && _config.DownloadsLayoutLocked,
+            locked: () => CanUseDownloadsDockLayout && _config.DownloadsPanelDrag && _config.DownloadsLayoutLocked,
             title: () => InspectorTitle.Text ?? Texts.T("detail.title"),
             exclude: hit => WorkspaceDrag.Part<SelectableTextBlock>(hit, InspectorHeader) is { } text
                 && text.SelectionStart != text.SelectionEnd);
