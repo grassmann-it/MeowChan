@@ -244,11 +244,11 @@ public partial class SettingsEditor
             PinnedSection("settings.updates", UpdatesTitle, SettingsUpdatesHeading)
         };
         if (_booruAccountSource != null)
-            sections.Insert(4, new("settings.booru-accounts", BooruAccountsLabel, () => SettingsBooruAccountsHeading,
-                () => SelectCategory("settings.booru-accounts"), () => SettingsBooruAccountsHeading));
+            sections.Insert(4, PinnedSection("settings.booru-accounts", BooruAccountsLabel, SettingsBooruAccountsHeading));
         sections.Add(PinnedSection("settings.notifications", NotificationsTitle, SettingsNotificationsHeading));
         sections.Add(PinnedSection("settings.behavior", BehaviorTitle, SettingsBehaviorHeading));
-        sections.Add(new("settings.workviews", WorkViewsTitle, () => SettingsWorkViewsHeading, () => SelectCategory("settings.workviews")));
+        sections.Add(new("settings.workviews", WorkViewsTitle, () => SettingsContentLayout,
+            () => SelectCategory("settings.workviews"), () => SettingsWorkViewsHeading));
         sections.Add(new("settings.shortcuts", MeowChan.Desktop.Localization.Texts.T("shortcuts.title"),
             () => ShortcutsEditor.SectionHeading, () => SelectCategory("settings.shortcuts")));
         _sectionNavigation.SetSections(sections);

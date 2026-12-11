@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -15,6 +16,72 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class FirstRunDownloadSetupLayoutTests
 {
+    [Fact]
+    public void FullSourceListsFormTwoColumnsAndClearTheFixedFooter() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        Texts.Initialize();
+        Texts.SetLanguage("de");
+        string[] chanNames =
+        [
+            "2ch / Двач", "4chan", "7chan", "8chan.moe", "8kun", "BBW-Chan", "CapybaraChan",
+            "Dobrochan Refuge", "Endchan", "Endchan Magrathea", "Fchan", "Kohlchan", "Lainchan",
+            "Leftypol", "SushiChan", "Uboachan", "Wizchan"
+        ];
+        string[] booruNames =
+        [
+            "AIBooru", "Danbooru", "Derpibooru", "e621", "e926", "Gelbooru (gelbooru.com)",
+            "Konachan (konachan.com)", "Safebooru (safebooru.org)", "yande.re"
+        ];
+        BundledSourceInfo[] sources =
+        [
+            .. chanNames.Select((name, index) => new BundledSourceInfo("chan", $"chan{index}", name,
+                BundledSourceKind.Chan, index == 1, true, IsExperimental: index is 0 or 2 or 3 or 7 or 8 or 9 or 10 or 11 or 13)),
+            .. booruNames.Select((name, index) => new BundledSourceInfo("booru", index == 5 ? "gelbooru" : $"booru{index}", name,
+                BundledSourceKind.Booru, index == 1, true, RequiresAccount: index == 5))
+        ];
+        FirstRunSetupWindow window = new(new Config { DownloadPath = folder.Path },
+            _ => throw new InvalidOperationException("The layout check must not commit."), bundledSources: sources,
+            openContentSettings: _ => Task.CompletedTask);
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.Equal(WorkspaceMetrics.DialogPreferredSize(DialogSize.XL), window.ClientSize);
+            ScrollViewer body = window.FindControl<ScrollViewer>("DialogFrameBody")!;
+            var viewport = body.GetVisualDescendants().OfType<ScrollContentPresenter>()
+                .Single(presenter => presenter.TemplatedParent == body);
+            Assert.Equal(0d, body.Offset.Y);
+            foreach (string listName in new[] { "SetupChanSourcesList", "SetupBooruSourcesList" })
+            {
+                Grid list = window.FindControl<Grid>(listName)!;
+                var cells = list.Children.Select(choice => new Rect(choice.TranslatePoint(default, viewport)!.Value, choice.Bounds.Size)).ToArray();
+                Assert.Equal(listName == "SetupChanSourcesList" ? chanNames.Length : booruNames.Length, cells.Length);
+                Assert.True(cells[0].Right < cells[1].Left);
+                Assert.InRange(cells[0].Width - cells[1].Width, -1, 1);
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    Rect cell = cells[i];
+                    Assert.InRange(cell.Left - cells[i % 2].Left, -1, 1);
+                    Assert.InRange(cell.Top, 0, viewport.Bounds.Height);
+                    Assert.InRange(cell.Bottom, cell.Top, viewport.Bounds.Height);
+                    if (i % 2 == 1) Assert.InRange(cell.Center.Y - cells[i - 1].Center.Y, -1, 1);
+                }
+            }
+            var first = window.FindControl<Grid>("SetupChanSourcesList")!.Children.OfType<CheckBox>().First();
+            var label = Assert.IsType<TextBlock>(first.Content);
+            var maturity = Assert.IsType<Run>(label.Inlines![1]);
+            Assert.Equal(" · " + Texts.T("sources.maturity.experimental"), maturity.Text);
+            Assert.Contains(maturity.Text!, AutomationProperties.GetName(first));
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage("en");
+        }
+    });
+
     [Fact]
     public void TheDefaultWindowShowsSourceChoicesInEveryLanguageAndDetailsCanBeOpenedByKeyboard() => BooruComponentDispatcher.Run(() =>
     {

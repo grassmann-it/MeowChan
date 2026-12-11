@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Platform;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -16,6 +17,7 @@ public sealed class VideoStepLimitSettingsTests : IDisposable
 
     private static readonly string[] Keys =
     [
+        "settings.galleryVideoSeekStep", "settings.galleryVideoSeekStepHint",
         "settings.videoSeekShortSeconds", "settings.videoSeekShortSecondsHint",
         "settings.videoSeekFarSeconds", "settings.videoSeekFarSecondsHint",
         "settings.videoVolumeWheelStep", "settings.videoVolumeWheelStepHint"
@@ -130,11 +132,13 @@ public sealed class VideoStepLimitSettingsTests : IDisposable
         Assert.Equal(-30, viewer.SeekSecondsForCommand("video.seek-back-far"));
         Assert.Equal(30, viewer.SeekSecondsForCommand("video.seek-forward-far"));
         Assert.Equal(0, viewer.SeekSecondsForCommand("video.mute"));
+        viewer.VideoSeekStepSeconds = 17;
         viewer.VideoSeekShortSeconds = 8;
         viewer.VideoSeekFarSeconds = 90;
         viewer.VideoVolumeWheelStep = 10;
         Assert.Equal(-8, viewer.SeekSecondsForCommand("video.seek-back"));
         Assert.Equal(8, viewer.SeekSecondsForCommand("video.seek-forward"));
+        Assert.Equal(17, viewer.VideoSeekStepSeconds);
         Assert.Equal(-90, viewer.SeekSecondsForCommand("video.seek-back-far"));
         Assert.Equal(90, viewer.SeekSecondsForCommand("video.seek-forward-far"));
         Assert.Equal(10, viewer.VideoVolumeWheelStep);
@@ -168,7 +172,7 @@ public sealed class VideoStepLimitSettingsTests : IDisposable
         TokenApplication.Bind();
 
         using TempDirectory profile = new();
-        Config config = new() { WorkspaceMode = "Advanced", DownloadPath = profile.Path, GalleryVideoSeekShortSeconds = 9, GalleryVideoSeekFarSeconds = 45, GalleryVideoVolumeWheelStep = 3 };
+        Config config = new() { WorkspaceMode = "Advanced", DownloadPath = profile.Path, GalleryVideoSeekStepSeconds = 17, GalleryVideoSeekShortSeconds = 9, GalleryVideoSeekFarSeconds = 45, GalleryVideoVolumeWheelStep = 3 };
         Config? saved = null;
         using SettingsEditor editor = new(config, candidate =>
         {
@@ -178,6 +182,7 @@ public sealed class VideoStepLimitSettingsTests : IDisposable
 
         (string Name, decimal Min, decimal Value, decimal Max)[] inputs =
         [
+            ("GalleryVideoSeekStepSecondsInput", 1, 17, 60),
             ("GalleryVideoSeekShortSecondsInput", 1, 9, 60),
             ("GalleryVideoSeekFarSecondsInput", 5, 45, 300),
             ("GalleryVideoVolumeWheelStepInput", 1, 3, 25)
@@ -189,6 +194,10 @@ public sealed class VideoStepLimitSettingsTests : IDisposable
             Assert.NotNull(editor.FindControl<TextBlock>(name + "Error"));
             Assert.Contains(name, editor.ResettableInputNames);
         }
+        var stepRow = editor.FindControl<NumericUpDown>(inputs[0].Name)!.FindLogicalAncestorOfType<Border>()!;
+        var shortRow = editor.FindControl<NumericUpDown>(inputs[1].Name)!.FindLogicalAncestorOfType<Border>()!;
+        var section = Assert.IsType<StackPanel>(stepRow.Parent);
+        Assert.Same(shortRow, section.Children[section.Children.IndexOf(stepRow) + 1]);
 
         editor.GalleryVideoSeekFarSeconds = 2;
         Button save = editor.FindControl<Button>("SaveSettingsButton")!;
@@ -197,19 +206,22 @@ public sealed class VideoStepLimitSettingsTests : IDisposable
         Assert.Null(saved);
 
         editor.CancelChanges();
+        editor.GalleryVideoSeekStepSeconds = 19;
         editor.GalleryVideoSeekShortSeconds = 12;
         editor.GalleryVideoSeekFarSeconds = 120;
         editor.GalleryVideoVolumeWheelStep = 20;
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         BooruComponentDispatcher.WaitUntil(() => saved != null, "valid video steps saved");
+        Assert.Equal(19, saved!.GalleryVideoSeekStepSeconds);
         Assert.Equal(new VideoStepLimitOptions(12, 120, 20), saved!.GetVideoStepLimitOptions());
     });
 
     [Theory]
     [MemberData(nameof(Languages))]
-    public void EveryLanguageHasTheSixTextsWithTheThreeFormatSlots(string code)
+    public void EveryLanguageHasDistinctJumpLabelsAndHintsWithTheThreeFormatSlots(string code)
     {
         Texts.SetLanguage(code);
+        Assert.NotEqual(Texts.T("settings.galleryVideoSeekStep"), Texts.T("settings.videoSeekShortSeconds"));
         foreach (string key in Keys)
         {
             string text = Texts.T(key, 5, 1, 60);
@@ -226,7 +238,7 @@ public sealed class VideoStepLimitSettingsTests : IDisposable
 
     [Theory]
     [MemberData(nameof(PackCodes))]
-    public void EveryBundledPackTranslatesTheSixTextsInsteadOfCopyingEnglish(string code)
+    public void EveryBundledPackTranslatesTheVideoStepTextsInsteadOfCopyingEnglish(string code)
     {
         using Stream? stream = Texts.OpenBundledPack(code);
         Assert.NotNull(stream);

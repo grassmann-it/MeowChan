@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 
@@ -14,6 +15,159 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class SettingsActionLayoutTests
 {
+    [Theory]
+    [InlineData(1380, "de")]
+    [InlineData(1920, "en")]
+    public void AccountAndWorkViewSectionsKeepTheSameNavigationAndHeaderGeometry(double width, string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+        editor.SetBooruAccountsSource(() => [], null);
+        Window window = new() { Width = width, Height = 850, Content = editor };
+        string previousLanguage = Texts.Language;
+        try
+        {
+            Texts.SetLanguage(language);
+            window.Show();
+            ContextGestures.Settle(window);
+            Rect search = Box("SettingsSearchHost");
+            Rect navigation = Box("SettingsCategories");
+            Rect heading = Box("SettingsInterfaceHeading");
+            Rect scroll = Box("SettingsScrollViewer");
+            Rect reset = Box("ResetInterfaceButton");
+            Panel links = editor.FindControl<Panel>("SettingsCategoryLinks")!;
+
+            Verify("settings.booru-accounts", "SettingsBooruAccountsHeading");
+            Rect accountReset = Box("ResetBooruAccountsButton");
+            AssertAligned(reset.Right, accountReset.Right);
+            AssertAligned(reset.Center.Y, accountReset.Center.Y);
+            Verify("settings.workviews", "SettingsWorkViewsHeading");
+            Verify("settings.interface", "SettingsInterfaceHeading");
+
+            void Verify(string id, string headingName)
+            {
+                ContextGestures.Click(Assert.Single(links.Children.OfType<ToggleButton>(), button => Equals(button.Tag, id)));
+                ContextGestures.Settle(window);
+                Assert.Equal(search, Box("SettingsSearchHost"));
+                Assert.Equal(navigation, Box("SettingsCategories"));
+                AssertAligned(heading.Left, Box(headingName).Left);
+                AssertAligned(heading.Center.Y, Box(headingName).Center.Y);
+                AssertAligned(scroll.Top, Box("SettingsScrollViewer").Top);
+            }
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        Rect Box(string name)
+        {
+            Control control = editor.FindControl<Control>(name)!;
+            Assert.True(control.IsEffectivelyVisible, name);
+            return new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        }
+
+        static void AssertAligned(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
+    });
+
+    [Theory]
+    [InlineData(800, false)]
+    [InlineData(1380, true)]
+    public void FolderPickersShareTheSamePathAndActionLayout(double width, bool inline) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config
+        {
+            DownloadPath = profile.Path,
+            GalleryFrameDirectory = Path.Combine(profile.Path, "frames")
+        }) { IsAvailable = true };
+        editor.ConnectDownloadStorage((_, _) => null);
+        Window window = new() { Width = width, Height = 850, Content = editor };
+        try
+        {
+            window.Show();
+            editor.SelectCategory("settings.downloads");
+            ContextGestures.Settle(window);
+            Rect downloadsRow = Box("DownloadPathRow");
+            Rect downloadsPath = Box("DownloadPathInput");
+            Rect downloadsActions = Box("DownloadPathActions");
+            Button manage = editor.FindControl<Button>("ManageDownloadStorageButton")!;
+            Assert.True(manage.IsEffectivelyVisible);
+            Rect manageBounds = Box(manage.Name!);
+            AssertAligned(downloadsRow.Left, manageBounds.Left);
+            AssertAligned(downloadsRow.Right, manageBounds.Right);
+            IconLabel manageLabel = Assert.Single(manage.GetVisualDescendants().OfType<IconLabel>());
+            double contentCenter = manageLabel.TranslatePoint(default, window)!.Value.X + manageLabel.Bounds.Width / 2;
+            AssertAligned(manageBounds.Center.X, contentCenter);
+
+            editor.SelectCategory("settings.reading-media");
+            ContextGestures.Settle(window);
+            Rect framesPath = Box("GalleryFrameDirectoryInput");
+            Rect framesActions = Box("GalleryFrameDirectoryActions");
+            Rect framesBrowse = Box("GalleryFrameDirectoryBrowseButton");
+            Rect framesReset = Box("GalleryFrameDirectoryResetButton");
+            AssertAligned(downloadsPath.Left, framesPath.Left);
+            AssertAligned(downloadsPath.Right, framesPath.Right);
+            AssertAligned(downloadsActions.Left, framesActions.Left);
+            AssertAligned(downloadsActions.Right, framesActions.Right);
+            AssertAligned(framesActions.Left, framesBrowse.Left);
+            AssertAligned(framesActions.Right, framesReset.Right);
+            AssertAligned(framesReset.Height, framesReset.Width);
+            Assert.Equal("rotate-ccw", IconButtons.KeyOf(editor.FindControl<Button>("GalleryFrameDirectoryResetButton")!));
+            if (inline) AssertAligned(framesPath.Center.Y, framesActions.Center.Y);
+            else AssertAligned(WorkspaceTokens.Space(8), framesActions.Top - framesPath.Bottom);
+        }
+        finally { window.Close(); }
+
+        Rect Box(string name)
+        {
+            Control control = editor.FindControl<Control>(name)!;
+            return new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        }
+
+        static void AssertAligned(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
+    });
+
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1380)]
+    [InlineData(1920)]
+    public void NumberFieldIsCompactAndItsSpinnerAlignsWithTheSelectors(double width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+        Window window = new() { Width = width, Height = 850, Content = editor };
+        try
+        {
+            window.Show();
+            editor.SelectCategory("settings.reading-media");
+            ContextGestures.Settle(window);
+            NumericUpDown number = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
+            ComboBox selector = editor.FindControl<ComboBox>("ReadingFontSizeInput")!;
+            Button spinner = Assert.Single(number.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "PART_IncreaseButton");
+            Assert.Equal(120d, number.Bounds.Width, precision: 1);
+            Assert.InRange(Right(spinner) - Right(selector), -1, 1);
+
+            editor.SelectCategory("settings.downloads");
+            NumericUpDown bandwidth = editor.FindControl<NumericUpDown>("BandwidthInput")!;
+            bandwidth.Value = 100000;
+            ContextGestures.Settle(window);
+            TextBox text = Assert.Single(bandwidth.GetVisualDescendants().OfType<TextBox>());
+            ScrollViewer textScroll = Assert.Single(text.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.Equal("100000", text.Text);
+            Assert.True(textScroll.Viewport.Width > 0);
+            Assert.InRange(textScroll.Extent.Width - textScroll.Viewport.Width, -1, 1);
+        }
+        finally { window.Close(); }
+
+        double Right(Control control) => control.TranslatePoint(default, window)!.Value.X + control.Bounds.Width;
+    });
+
     [Fact]
     public void WorkViewTableGainsTheAvailableHeightAndKeepsItsOwnScrollbar() => BooruComponentDispatcher.Run(() =>
     {

@@ -5,9 +5,6 @@
         x:Class="MeowChan.Desktop.FirstRunSetupWindow"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
         Background="{DynamicResource Workspace.Background}" TransparencyBackgroundFallback="{DynamicResource Workspace.Background}" Foreground="{DynamicResource Workspace.Text}">
-    <Window.Resources>
-        <x:Double x:Key="Setup.NumberFieldWidth">120</x:Double>
-    </Window.Resources>
     <Window.Styles>
         <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
     </Window.Styles>
@@ -41,7 +38,7 @@
                 <StackPanel x:Name="SetupFields" Classes="workspace-dialog-content" Margin="{DynamicResource Workspace.Inset.DialogBody}">
                     <StackPanel Classes="workspace-field">
                         <TextBlock x:Name="SetupFolderLabel" Classes="workspace-field-label" />
-                        <controls:PageHeader TitleMinWidth="{StaticResource Setup.NumberFieldWidth}">
+                        <controls:PageHeader TitleMinWidth="{StaticResource Workspace.Size.NumberFieldWidth}">
                             <TextBox x:Name="SetupFolderInput" TextChanged="OnDraftChanged" AutomationProperties.LabeledBy="{Binding ElementName=SetupFolderLabel}" />
                             <WrapPanel Classes="workspace-tool-group" controls:PageHeader.Role="Actions">
                                 <Button x:Name="SetupBrowseButton" Click="OnBrowseClick" />
@@ -63,11 +60,11 @@
                             <TextBlock x:Name="SetupBandwidthLabel" Classes="workspace-field-label" />
                             <TextBlock x:Name="SetupParallelLabel" Grid.Column="1" Classes="workspace-field-label" />
                             <WrapPanel Grid.Row="1" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" HorizontalAlignment="Left">
-                                <TextBox x:Name="SetupBandwidthInput" Width="{StaticResource Setup.NumberFieldWidth}" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
+                                <TextBox x:Name="SetupBandwidthInput" Width="{StaticResource Workspace.Size.NumberFieldWidth}" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
                                          AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
                                 <TextBlock x:Name="SetupBandwidthUnit" Text="MiB/s" Classes="muted" VerticalAlignment="Center" />
                             </WrapPanel>
-                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="{StaticResource Setup.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
+                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="{StaticResource Workspace.Size.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
                                      AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />
                             <TextBlock x:Name="SetupBandwidthHint" Grid.Row="2" Classes="workspace-help" TextWrapping="Wrap" />
                             <TextBlock x:Name="SetupEffectiveParallelLimit" Grid.Row="2" Grid.Column="1" Classes="workspace-help"
@@ -91,11 +88,11 @@
                             <UniformGrid x:Name="SetupSourcesGroups" Columns="1" RowSpacing="{StaticResource Workspace.Space.8}" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                 <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="SetupChanSourcesLabel" Classes="workspace-field-label" />
-                                    <WrapPanel x:Name="SetupChanSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                                    <Grid x:Name="SetupChanSourcesList" ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}" />
                                 </StackPanel>
                                 <StackPanel x:Name="SetupBooruSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="SetupBooruSourcesLabel" Classes="workspace-field-label" />
-                                    <WrapPanel x:Name="SetupBooruSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                                    <Grid x:Name="SetupBooruSourcesList" ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}" />
                                     <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
                                     <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"
                                             Classes="subtle" HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />

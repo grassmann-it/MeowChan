@@ -5,7 +5,7 @@ internal static class VideoStepLimitsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("settings.videoSeekShortSeconds", "Short video jump", "Kurzer Videosprung"),
+        ("settings.videoSeekShortSeconds", "Short gallery jump (Alt+Left / Alt+Right)", "Kurzer Galeriesprung (Alt+Links / Alt+Rechts)"),
         ("settings.videoSeekShortSecondsHint", "How many seconds the short jump commands go back and forward in a video of the gallery. The keys can be changed in the shortcuts window. Default {0}, from {1} to {2}.", "Wie viele Sekunden die Befehle für den kurzen Sprung in einem Video der Galerie zurück- und vorspringen. Die Tasten lassen sich im Fenster „Tastenkürzel“ ändern. Standard {0}, von {1} bis {2}."),
         ("settings.videoSeekFarSeconds", "Long video jump", "Langer Videosprung"),
         ("settings.videoSeekFarSecondsHint", "How many seconds the long jump commands go back and forward in a video of the gallery. The keys can be changed in the shortcuts window. Default {0}, from {1} to {2}.", "Wie viele Sekunden die Befehle für den langen Sprung in einem Video der Galerie zurück- und vorspringen. Die Tasten lassen sich im Fenster „Tastenkürzel“ ändern. Standard {0}, von {1} bis {2}."),

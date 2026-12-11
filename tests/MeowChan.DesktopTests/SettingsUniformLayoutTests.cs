@@ -21,7 +21,9 @@ public sealed class SettingsUniformLayoutTests
     [
         // The Reader return button is contextual navigation in the page header.
         "SettingsReaderReturn", "SettingsMoreButton", "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton", "ResetUpdatesButton",
-        "ResetNotificationsButton", "ResetBehaviorButton", "GalleryAutoHideControlsInput", "DownloadPathInput", "BrowseButton", "CheckDestinationButton",
+        "ResetNotificationsButton", "ResetBehaviorButton", "ResetBooruAccountsButton", "GalleryAutoHideControlsInput", "DownloadPathInput", "BrowseButton", "CheckDestinationButton",
+        // Both folder paths take the whole row with their folder actions.
+        "GalleryFrameDirectoryInput", "GalleryFrameDirectoryBrowseButton", "GalleryFrameDirectoryResetButton",
         // Storage management belongs with the wide download destination field and its status.
         "ManageDownloadStorageButton",
         "ProfileFolderOpenButton", "CancelDestinationCheckButton", "CancelSettingsButton", "SaveSettingsButton",
@@ -166,8 +168,9 @@ public sealed class SettingsUniformLayoutTests
     public void TheWideFieldsAreTheDocumentedExceptionOfTheRowColumn()
     {
         XElement[] wide = Markup().Descendants().Where(e => HasClass(e, "settings-wide")).ToArray();
-        Assert.Equal(3, wide.Length);
+        Assert.Equal(4, wide.Length);
         Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "DownloadPathInput"));
+        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "GalleryFrameDirectoryInput"));
         Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ExportFilenameTemplateInput"));
         Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ProfileFolderOpenButton"));
     }
@@ -198,16 +201,23 @@ public sealed class SettingsUniformLayoutTests
     }
 
     [Fact]
-    public void EverySectionHeaderIsOneRowWithTheHeadingAndItsResetButton()
+    public void SectionHeadersShareOneRowAndEditableSectionsHaveAResetButton()
     {
         XElement[] headers = Markup().Descendants().Where(e => HasClass(e, "settings-section-header")).ToArray();
-        Assert.Equal(7, headers.Length);
+        Assert.Equal(9, headers.Length);
         foreach (XElement header in headers)
         {
             Assert.Same(Named("SettingsSectionHeaders"), header.Parent);
             Assert.Equal("Grid", header.Name.LocalName);
             Assert.Equal("*,Auto", (string?)header.Attribute("ColumnDefinitions"));
             XElement[] parts = header.Elements().ToArray();
+            // The heading (or its label panel with the help button) sits in the first column.
+            Assert.Contains(parts[0].DescendantsAndSelf(), e => e.Name.LocalName == "TextBlock" && HasClass(e, "section-title"));
+            if ((string?)header.Attribute("Tag") == "settings.workviews")
+            {
+                Assert.Same(Named("SettingsWorkViewsHeading"), Assert.Single(parts));
+                continue;
+            }
             Assert.Equal(2, parts.Length);
             XElement reset = parts[1];
             Assert.Equal("Button", reset.Name.LocalName);
@@ -215,8 +225,6 @@ public sealed class SettingsUniformLayoutTests
             Assert.StartsWith("Reset", Name(reset), StringComparison.Ordinal);
             Assert.Equal("1", (string?)reset.Attribute("Grid.Column"));
             Assert.Contains("subtle", ((string?)reset.Attribute("Classes") ?? "").Split(' '));
-            // The heading (or its label panel with the help button) sits in the first column.
-            Assert.Contains(parts[0].DescendantsAndSelf(), e => e.Name.LocalName == "TextBlock" && HasClass(e, "section-title"));
         }
         // The "Reset" buttons are still the ones the reset code and the search knows by name, and still get their icon in code.
         string code = Source("SettingsEditor.axaml.cs");

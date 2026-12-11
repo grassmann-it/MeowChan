@@ -14,6 +14,7 @@ internal static class BooruAccountsCatalog
         ("booru.accounts.uaInvalid", "Enter 1 to 12 digits without a leading zero.", "Gib 1 bis 12 Ziffern ohne führende Null ein."),
         ("booru.accounts.uaSaveFailed", "The User-Agent setting could not be saved.", "Die Einstellung für den User-Agent konnte nicht gespeichert werden."),
         ("booru.accounts.title", "Sources / Accounts", "Quellen / Konten"),
+        ("booru.accounts.resetQuestion", "Clear unsaved account details and User-Agent ID?", "Ungespeicherte Kontodaten und User-Agent-Kennung leeren?"),
         ("booru.accounts.source", "Source", "Quelle"),
         ("booru.accounts.help", "Manage API key at provider", "API-Schlüssel beim Anbieter verwalten"),
         ("booru.accounts.save", "Save account", "Konto speichern"),
