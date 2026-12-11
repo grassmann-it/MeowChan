@@ -351,6 +351,13 @@ public partial class MainWindow
         GalleryEntryKey? carried = tab == InspectorDetailTab.Media && !watcher ? InspectorSplitCurrent?.EntryKey
             : tab == InspectorDetailTab.Posts && !watcher ? _inspectorStagedEntry?.EntryKey : null;
         if (tab == InspectorDetailTab.Posts && carried is { PostId: not null } && !_inspectingMediaPost) _inspectorMediaJump = carried;
+        // r93: a running video goes on at the same place on the other tab's stage (two players, one hand-over; see the r93 report).
+        if (carried != null)
+        {
+            if (tab == InspectorDetailTab.Media && InspectorSplitVideo.IsPlaying) EnsureInspectorMediaStage();
+            if (tab == InspectorDetailTab.Media && InspectorMediaStageVideo is { } stageVideo) InspectorSplitVideo.HandOverTo(stageVideo);
+            else if (tab == InspectorDetailTab.Posts) InspectorMediaStageVideo?.HandOverTo(InspectorSplitVideo);
+        }
         RefreshInspectorPreviewTab();
         if (tab == InspectorDetailTab.Media && carried is { } key)
         {
