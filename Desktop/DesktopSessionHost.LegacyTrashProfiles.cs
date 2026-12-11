@@ -88,12 +88,7 @@ internal sealed partial class DesktopSessionHost
         bool UsesFolder(string folder, bool recursive)
         {
             if (targets.Any(target => Contains(folder, target.Path, recursive))) return true;
-            try { _ = File.GetAttributes(folder); }
-            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-            {
-                if (new DirectoryInfo(folder).LinkTarget != null) throw new InvalidDataException("A profile root is unresolved.");
-                return false;
-            }
+            if (!RegularProfileFile.TryGetEntryAttributes(folder, out _)) return false;
             var resolved = ProfileDirectoryIdentity.ResolvePhysicalDirectory(folder);
             for (int i = 0; i < targets.Length; i++)
                 if (Contains(resolved.Path, targets[i].Path, recursive)
