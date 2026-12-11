@@ -59,11 +59,9 @@ public sealed class ReaderDockInteractionRegressionTests
             if (placement == ThreadPreviewPlacement.Right)
             {
                 Resize(1000);
-                Assert.False(fixture.Find<Control>("WorkspaceInspector").IsEffectivelyVisible);
-                fixture.CallWindow("OpenWorkspaceDetails");
-                fixture.Layout();
-                Assert.True(fixture.Find<Control>("WorkspaceInspector").IsEffectivelyVisible);
+                AssertRightInspector(overlay: true);
                 Resize(1440);
+                AssertRightInspector(overlay: false);
             }
             fixture.SelectInspectorTab("InspectorInfoTab");
             Task previousRead = fixture.Window.InspectorThreadInfoReadTask;
@@ -82,6 +80,7 @@ public sealed class ReaderDockInteractionRegressionTests
             foreach (int width in new[] { 1000, 1440, 1000 })
             {
                 Resize(width);
+                if (placement == ThreadPreviewPlacement.Right) AssertRightInspector(overlay: width == 1000);
                 Assert.True(info.IsEffectivelyVisible && info.Bounds.Width > 0);
                 Assert.False(newToken.IsCancellationRequested);
                 Assert.False(lastCheck.IsEffectivelyVisible);
@@ -132,6 +131,15 @@ public sealed class ReaderDockInteractionRegressionTests
         Task WaitForManifest(CancellationToken token, string path) =>
             BooruTestSupport.WaitAsync(() => manifestReads.TryGetValue(token, out string? read) && read == path,
                 "the Info read of " + path);
+
+        void AssertRightInspector(bool overlay)
+        {
+            Control inspector = fixture.Find<Control>("WorkspaceInspector");
+            Assert.True(inspector.IsEffectivelyVisible);
+            Assert.Equal(overlay ? 0 : 2, Grid.GetColumn(inspector));
+            Assert.Equal(overlay ? 3 : 1, Grid.GetColumnSpan(inspector));
+            Assert.Equal(!overlay, fixture.Find<Control>("WorkspaceInspectorSplitter").IsEffectivelyVisible);
+        }
 
         void Resize(int width)
         {
