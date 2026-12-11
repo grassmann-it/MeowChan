@@ -3,6 +3,10 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -218,10 +222,14 @@ internal sealed class WorkspaceEmptyState : StackPanel
             EnsureMascot();
             return;
         }
+        Control icon = CommandBindings.IconFromKey(IconRole, deferMask: true);
+        icon[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon");
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
         _iconField = new Border
         {
             Classes = { "workspace-empty-icon" }, IsHitTestVisible = false,
-            Child = new IconGlyph { Role = IconRole }
+            Child = icon
         };
         AutomationProperties.SetAccessibilityView(_iconField, AccessibilityView.Raw);
     }

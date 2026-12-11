@@ -1539,9 +1539,6 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
     </Style>
-    <Style Selector="Border.workspace-empty-icon > controls|IconGlyph">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-    </Style>
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-icon-state TextBlock.workspace-empty-title">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Subtitle.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Subtitle.LineHeight}" />
@@ -2243,7 +2240,7 @@
     </Style>
     <Style Selector="ListBox.media-post-replies > ListBoxItem.media-post-opening">
         <Setter Property="Margin" Value="0,0,0,8" />
-        <Setter Property="Padding" Value="{StaticResource Workspace.Space.8}" />
+        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.MediaCard}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Background" Value="Transparent" />
     </Style>

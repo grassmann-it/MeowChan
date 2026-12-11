@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
@@ -16,7 +19,7 @@ internal sealed class AdaptivePanelDock
 {
     private readonly PanelDockDrag _drag;
     private readonly Control _header;
-    private readonly Control _handle = WorkspaceIcons.Create("columns");
+    private readonly Control _handle = CommandBindings.IconFromKey("columns", deferMask: true);
     private readonly Control _lockIndicator;
     private readonly Func<MediaPanelPlacementRoom> _room;
     private readonly Func<(MediaSidebarPlacement Placement, MediaPanelSide Side)> _read;
@@ -41,6 +44,7 @@ internal sealed class AdaptivePanelDock
         _includeLeft = includeLeft;
         _lockIndicator = PanelDockDrag.CreateLockIndicator(namePrefix + "Lock");
         _handle.IsHitTestVisible = false;
+        _handle[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
         Grip = new Border
         {
             Name = namePrefix + "Grip", Background = Brushes.Transparent,
