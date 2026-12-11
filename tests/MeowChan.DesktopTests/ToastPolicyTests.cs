@@ -6,12 +6,13 @@ namespace MeowChan.DesktopTests;
 public sealed class ToastPolicyTests
 {
     [Theory]
-    [InlineData("about.whatsNew", FeedbackCategory.Information, true)]
-    [InlineData("profile.upgrade.completed", FeedbackCategory.Success, false)]
-    [InlineData("setup.done", FeedbackCategory.Success, false)]
-    public void FirstRunAndUpgradeToastsAppearAtTheDefaultLevel(string operation, FeedbackCategory category, bool hasAction)
+    [InlineData("about.whatsNew", false, true)]
+    [InlineData("profile.upgrade.completed", true, false)]
+    [InlineData("setup.done", true, false)]
+    public void FirstRunAndUpgradeToastsAppearAtTheDefaultLevel(string operation, bool success, bool hasAction)
     {
         Config config = new();
+        FeedbackCategory category = success ? FeedbackCategory.Success : FeedbackCategory.Information;
         Assert.Equal(ToastLevel.Important, config.ApplicationToastLevel);
         Assert.True(ToastPolicy.Allows(config, operation, category, hasAction));
         config.ShowInformationNotifications = false;
