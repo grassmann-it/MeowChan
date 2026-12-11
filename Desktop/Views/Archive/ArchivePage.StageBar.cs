@@ -92,17 +92,17 @@ public partial class ArchivePage
         if (SidebarStageBar is not { } bar || _mediaSidebar is not { } sidebar) return;
         if (ArchiveMediaTab.IsSelected)
         {
-            sidebar.DescribeMediaHeader(SavedMediaSidebarRow is { } saved && _thread is { } savedThread
-                ? $"/{savedThread.Summary.Id.Board}/ · {saved.Version}" : null);
+            sidebar.DescribeMediaHeader(SavedMediaSidebarRow != null && _thread is { } savedThread
+                ? ThreadTitlePresentation.WithBoard(savedThread.Summary.Id, ReaderTitleOf(savedThread)) : null);
             int index = SavedMediaSidebarRow is { } row ? IndexOfShownMedia(row) + 1 : 0;
             int count = _shownMedia.Count;
             bar.SetPosition(index, count, index > 0 ? Texts.T("reader.sidebar.position", index, count) : null);
             return;
         }
         ArchivePostRow? selectedPost = ArchivePosts.SelectedItem as ArchivePostRow;
-        // The header names where the stage stands (board and post), also for a post without media.
+        // The post number is already available in the media facts.
         sidebar.DescribeMediaHeader(selectedPost == null ? null : _thread is { } thread
-            ? $"/{thread.Summary.Id.Board}/ · {selectedPost.NumberLabel}" : selectedPost.NumberLabel);
+            ? ThreadTitlePresentation.WithBoard(thread.Summary.Id, ReaderTitleOf(thread)) : selectedPost.NumberLabel);
         if (selectedPost is { ShowsMedia: true, IsStub: false } post && _displayedSidebarMedium is { } shown
             && ReferenceEquals(shown.Post, post))
         {

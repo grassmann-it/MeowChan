@@ -190,6 +190,7 @@ internal sealed class FilenameSearchDialog : Window
     private readonly CancellationTokenSource _previewLifetime = new();
     private readonly LatestWinsLoad _previewLoads;
     private readonly Func<ImmutableArray<ArchiveFilenameHit>, CancellationToken, Task<GalleryEntry?[]>>? _readPreviews;
+    private readonly Func<ArchiveFilenameHit, CancellationToken, Task<string?>>? _readThreadTitle;
     private Task _previewTask = Task.CompletedTask;
     private ImmutableArray<ArchiveFilenameHit> _renderedHits;
     private InspectorDialogMediaItem[] _rows = [];
@@ -218,9 +219,11 @@ internal sealed class FilenameSearchDialog : Window
         int pageSize = FilenameSearchSession.PageSize,
         Func<ImmutableArray<ArchiveFilenameHit>, CancellationToken, Task<GalleryEntry?[]>>? readPreviews = null,
         Func<GalleryEntry, bool>? allowsPreview = null, ThumbnailDecodeGate? gate = null, GalleryFitPreferences? fit = null,
-        ReaderInlineVideoController? video = null)
+        ReaderInlineVideoController? video = null,
+        Func<ArchiveFilenameHit, CancellationToken, Task<string?>>? readThreadTitle = null)
     {
         _readPreviews = readPreviews;
+        _readThreadTitle = readThreadTitle;
         _previewLoads = new(_previewLifetime.Token);
         gate ??= new(ThumbnailDecodeGate.ArchiveSlots);
         _results.ConfigureDialogItems(gate, list: true);
@@ -355,7 +358,11 @@ internal sealed class FilenameSearchDialog : Window
             ArchiveFilenameHit? selected = SelectedHit;
             InspectorDialogMediaItem[] previous = _rows;
             _rows = view.Rows.Select((hit, index) => new InspectorDialogMediaItem(hit, hit.OriginalName, HitLocation(hit))
-                { Preview = newPage ? null : previous[index].Preview }).ToArray();
+            {
+                Preview = newPage ? null : previous[index].Preview,
+                ReadThreadCaption = _readThreadTitle == null ? null : async token =>
+                    await _readThreadTitle(hit, token) is { } title ? HitLocation(hit, title) : null
+            }).ToArray();
             _renderedHits = view.Rows;
             _renderedLanguage = Texts.Language;
             _results.SetDialogItems(_rows, Array.FindIndex(_rows, row => ReferenceEquals(row.Value, selected)));
@@ -370,12 +377,14 @@ internal sealed class FilenameSearchDialog : Window
     }
     private string? _renderedLanguage;
 
-    internal static string HitLocation(ArchiveFilenameHit hit) =>
-        FilenameSearchCatalog.T("filename.search.location", hit.Thread.Source, hit.Thread.Board, hit.Thread.Thread, hit.Post);
+    internal static string HitLocation(ArchiveFilenameHit hit, string? title = null) =>
+        FilenameSearchCatalog.T("filename.search.location", hit.Thread.Source, hit.Thread.Board,
+            ThreadTitlePresentation.Display(hit.Thread, title), hit.Post);
 
     internal void RefreshPreviewRules()
     {
         if (_terminated || _readPreviews == null) return;
+        _results.RefreshDialogTitles();
         foreach (InspectorDialogMediaItem row in _rows) row.Preview = null;
         _results.RefreshDialogPreviews();
         _stage.Refresh();

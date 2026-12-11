@@ -111,7 +111,7 @@ public sealed partial class MediaPage
         bool termsChanged = !kept.SequenceEqual(_terms);
         if (termsChanged)
             foreach (MediaFilterTerm thread in applied.Added.Where(term => term.Field == MediaFilterField.Thread && term.Resource != null))
-                _threadTitle = threadTitle(thread.Resource!) is { Length: > 0 } title ? title : "#" + thread.Value;
+                _threadTitle = ThreadTitlePresentation.Display(thread.Resource!, threadTitle(thread.Resource!));
         _nameFilter.SetTextSilently(applied.Remainder);
         _nameFilter.CaretIndex = applied.Remainder.Length;
         if (termsChanged) EditTerms(_ => kept);

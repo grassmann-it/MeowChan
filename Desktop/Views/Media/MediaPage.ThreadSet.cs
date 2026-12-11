@@ -145,7 +145,7 @@ public sealed partial class MediaPage
         {
             if (BooruMediaIdentity.IsProviderNamespace(thread) && _filterOptions?.ThreadIds.Contains(thread) != true) continue;
             if (lines.Count < ThreadSetTipTitles)
-                lines.Add(_filterOptions?.ThreadTitles.GetValueOrDefault(thread) ?? "#" + thread.Thread);
+                lines.Add(ThreadTitlePresentation.Display(thread, _filterOptions?.ThreadTitles.GetValueOrDefault(thread)));
             else more++;
         }
         if (more > 0) lines.Add(Texts.T("media.filter.threadsMore", more));

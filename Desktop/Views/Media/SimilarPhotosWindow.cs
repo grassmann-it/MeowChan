@@ -126,7 +126,7 @@ internal static class SimilarPhotoFormatting
                 Texts.T("booru.ui.post.title", identity.PostId));
         if (entry.ImportItemId != null)
             return string.IsNullOrWhiteSpace(entry.ThreadTitle) ? entry.Thread.Board : entry.ThreadTitle;
-        string thread = string.IsNullOrWhiteSpace(entry.ThreadTitle) ? "#" + entry.Thread.Thread : entry.ThreadTitle;
+        string thread = ThreadTitlePresentation.ForEntry(entry);
         return Texts.T("media.filter.boardOfSource", entry.Thread.Board, entry.Thread.Source) + " · " + thread;
     }
 

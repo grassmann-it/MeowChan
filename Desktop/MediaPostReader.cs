@@ -23,14 +23,21 @@ internal sealed class MediaPostReader(
     Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
     Func<ResourceId, bool> allowsThread)
 {
-    internal async Task<(int Count, string Excerpt)> SummaryAsync(ArchivePostId target, MediaPostReadingOptions options, CancellationToken token)
+    internal async Task<(int Count, string Excerpt, string? OpeningTitle)> SummaryAsync(
+        ArchivePostId target, MediaPostReadingOptions options, CancellationToken token)
     {
-        if (!allowsThread(target.Thread)) return (0, string.Empty);
+        if (!allowsThread(target.Thread)) return (0, string.Empty, null);
         await using ArchiveReader reader = await openReader(token);
-        if (Find(await ReadThreadAsync(reader, target.Thread, options, token), target.PostId) is not { } capture)
-            return (0, string.Empty);
-        int count = await reader.GetDistinctReplyCountAsync(target, token);
-        return (count, InspectorPostProjection.FirstSentence(capture.Post, options.Spoilers));
+        var thread = await ReadThreadAsync(reader, target.Thread, options, token);
+        MediaPostCapture? capture = Find(thread, target.PostId);
+        int count = capture == null ? 0 : await reader.GetDistinctReplyCountAsync(target, token);
+        return await Task.Run(() =>
+        {
+            string excerpt = capture == null ? string.Empty : InspectorPostProjection.FirstSentence(capture.Post, options.Spoilers);
+            string? title = thread is { } read && string.IsNullOrWhiteSpace(read.View.Summary.Title)
+                ? ThreadTitlePresentation.OpeningText(read.View, read.Verdicts, options.Spoilers) : null;
+            return (count, excerpt, title);
+        }, token);
     }
 
     internal async Task<MediaPostReplies?> ReadAsync(ArchivePostId target, MediaPostReadingOptions options, CancellationToken token)

@@ -107,7 +107,7 @@ public sealed class ArchivedThreadView
     }
     internal string? ProfileDirectory { get; }
     public ArchiveThreadSummary Summary { get; }
-    /// <summary>Display title of this thread (subject, else shortened opening text, else board/number); never persisted.</summary>
+    /// <summary>Display title of this thread (subject, else shortened opening text, else post number); never persisted.</summary>
     internal string DisplayTitle => ThreadTitleText.Display(this);
     internal string? OpeningHtmlForTitle => ThreadTitleText.OpeningHtml(Summary.Id, _posts);
     // Preserve the stored nullable contract for passive native export; sorting's legacy

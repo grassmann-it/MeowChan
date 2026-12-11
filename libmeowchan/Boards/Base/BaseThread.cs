@@ -52,11 +52,13 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     // Raw source metadata and display-only OP excerpt have separate provenance.
     private string _title = string.Empty;
     private string _openingTitle = string.Empty;
+    private string _visibleOpeningTitle = string.Empty;
+    private string _openingTitleWithSpoilers = string.Empty;
     private string? _providerTitleSnapshot;
     // Computed once per input change (called under _stateLock); _title/_openingTitle writers reset it.
     private string? _displayTitleCache;
-    private string DisplayTitleLocked => _displayTitleCache ??=
-        ThreadTitleText.Display(new ResourceId(Board.ImageBoard.Name, Board.BoardCode, ThreadId), _title, _openingTitle);
+    private string LegacyTitleLocked => _displayTitleCache ??=
+        ThreadTitleText.LegacyIndexTitle(new ResourceId(Board.ImageBoard.Name, Board.BoardCode, ThreadId), _title, _openingTitle);
     // Preserve the public virtual Title extension point without mistaking the base
     // getter's display fallback for provider metadata. Title is synchronous: this
     // thread-local, instance-specific scope cannot change another thread's UI read.
@@ -190,11 +192,12 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             foreach (KeyValuePair<string, Dictionary<string, FailureInfo>> entry in _destinationFailures)
                 failures.Add(entry.Key, entry.Value.Values.Last());
             return new ThreadSnapshot(new ResourceId(Board.ImageBoard.Name, Board.BoardCode, ThreadId),
-                Url, _providerTitleSnapshot ?? DisplayTitleLocked, DownloadDirectory, _activity, _sourceState, _requestProgress,
+                Url, _providerTitleSnapshot ?? LegacyTitleLocked, DownloadDirectory, _activity, _sourceState, _requestProgress,
                 _totalMediaCount, CompletedCountLocked,
                 new ReadOnlyDictionary<string, FailureInfo>(failures), _lastCheckFailure, downloads)
             {
                 Content = _content?.Snapshot,
+                DisplayTitleSource = new(_providerTitleSnapshot ?? _title, _visibleOpeningTitle, _openingTitleWithSpoilers),
                 LastCheckAtUtc = _lastCheckAtUtc,
                 NextCheckAtUtc = _nextCheckAtUtc,
                 Endgame = _sourceState == ThreadSourceState.Active && _activity is not (ThreadActivity.SourceUnavailable or ThreadActivity.Stopped)
@@ -362,7 +365,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
 
     public virtual string Title
     {
-        get { lock (_stateLock) { return ReferenceEquals(s_sourceTitleRead, this) ? _title : DisplayTitleLocked; } }
+        get { lock (_stateLock) { return ReferenceEquals(s_sourceTitleRead, this) ? _title : LegacyTitleLocked; } }
         set
         {
             // Missing metadata never invalidates a known real title. In particular,
@@ -380,19 +383,24 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
     }
 
-    internal void SetOpeningTitle(string? plainText, bool restoreOnly = false)
+    internal void SetOpeningTitle(string? plainText, bool restoreOnly = false, string? html = null)
     {
         string display = ThreadTitleText.FromPlainText(plainText);
+        string visible = html == null ? ThreadTitleText.FromVisiblePlainText(plainText) : ThreadTitleText.FromHtml(html);
+        string revealed = html == null ? visible : ThreadTitleText.FromHtml(html, showSpoilers: true);
         lock (_stateLock)
         {
-            if (restoreOnly && _openingTitle.Length > 0 || _openingTitle == display) return;
+            if (restoreOnly && _openingTitle.Length > 0
+                || _openingTitle == display && _visibleOpeningTitle == visible && _openingTitleWithSpoilers == revealed) return;
             _openingTitle = display;
+            _visibleOpeningTitle = visible;
+            _openingTitleWithSpoilers = revealed;
             _displayTitleCache = null;
         }
         OnPropertyChanged();
     }
 
-    internal void RestoreTitleMetadata(string sourceTitle, string openingTitle)
+    internal void RestoreTitleMetadata(string sourceTitle, string openingTitle, string? openingHtml = null)
     {
         string current = SourceTitle;
         if (string.IsNullOrWhiteSpace(current) && !string.IsNullOrWhiteSpace(sourceTitle))
@@ -401,7 +409,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             current = SourceTitle;
         }
         RememberProviderTitle(current);
-        SetOpeningTitle(openingTitle, restoreOnly: true);
+        SetOpeningTitle(openingTitle, restoreOnly: true, html: openingHtml);
         OnPropertyChanged();
     }
 
@@ -1006,14 +1014,14 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 RememberFinalSnapshot(frozen);
             }
             CapturedPost? opening = ThreadTitleText.OpeningPost(id, observed.Posts);
-            if (restoredObservation) RestoreTitleMetadata(observed.Title, ArchiveText.PlainText(opening?.Html));
+            if (restoredObservation) RestoreTitleMetadata(observed.Title, ArchiveText.PlainText(opening?.Html), opening?.Html);
             else
             {
                 if (!string.IsNullOrWhiteSpace(observed.Title)) Title = observed.Title;
                 RememberProviderTitle(SourceTitle);
                 // Absent OP/field is a partial observation. An explicitly empty OP
                 // can clear its display excerpt, but never a known provider title.
-                if (opening != null) SetOpeningTitle(ArchiveText.PlainText(opening.Html));
+                if (opening != null) SetOpeningTitle(ArchiveText.PlainText(opening.Html), html: opening.Html);
             }
         }
         if (content != null) await content.CaptureAdmittedAsync(admission!, observed, cancellationToken,

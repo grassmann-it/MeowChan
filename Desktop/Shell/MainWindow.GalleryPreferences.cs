@@ -28,6 +28,7 @@ public partial class MainWindow
     private GalleryPlaybackPreferences? _desiredGalleryPlayback;
     private GalleryPlaybackPreferences? _presentedGalleryPlayback;
     private Task _galleryPreferenceSave = Task.CompletedTask;
+    private ReaderSpoilerMode _threadTitleSpoilers;
     private Task _galleryPreferenceWrite = Task.CompletedTask;
 
     private void ApplyGalleryPreferences()
@@ -70,6 +71,13 @@ public partial class MainWindow
             _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;
             _archivePage.ReaderNavigationMode = _config.ReaderNavigationMode;
             _archivePage.ReaderNavigationShowPosition = _config.ReaderNavigationShowPosition;
+        }
+        ReaderSpoilerMode spoilers = ReaderSettingsPreferences.Spoilers(_config);
+        if (_threadTitleSpoilers != spoilers)
+        {
+            _threadTitleSpoilers = spoilers;
+            RefreshMediaPostRules();
+            _archivePage?.RefreshArchiveDialogPreviewRules();
         }
     }
 

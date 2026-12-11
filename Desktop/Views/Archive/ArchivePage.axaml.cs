@@ -270,6 +270,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openMedia = null) : this()
     {
         _openReader = openReader;
+        _archiveThreadTitles = new(openReader);
         _setCapture = setCapture;
         _openFolder = openFolder;
         if (openMedia != null) _openMedia = openMedia;
@@ -436,21 +437,31 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             Dictionary<ArchiveThreadSummary, ArchiveThreadRow>? retained = indexRefresh && !_archiveListProvisional
                 && ArchiveIndex?.Current != null ? ArchiveVisibleRows.ToDictionary(row => row.Summary) : null;
             Dictionary<ResourceId, ArchiveThreadPreview> previews = new();
+            MediaPostReadingOptions? titleOptions = ArchiveTitleOptions();
+            HashSet<ResourceId>? titleThreads = titleOptions == null ? null : result.Items
+                .Where(summary => string.IsNullOrWhiteSpace(summary.Title) && !titleOptions.Filters.AppliesTo(summary.Id))
+                .Select(summary => summary.Id).ToHashSet();
             foreach (ResourceId[] ids in result.Items.Where(summary => retained?.ContainsKey(summary) != true)
                 .Select(summary => summary.Id).Chunk(ArchiveReader.MaximumPreviewCount))
-                foreach (var pair in await reader.ReadThreadPreviewsAsync(ids, token)) previews.Add(pair.Key, pair.Value);
+                foreach (var pair in await reader.ReadThreadPreviewsAsync(ids, titleThreads,
+                    titleOptions?.Spoilers == ReaderSpoilerMode.Always, token))
+                    previews.Add(pair.Key, pair.Value);
+            bool titleOptionsCurrent = titleOptions == ArchiveTitleOptions();
             ArchiveThreadRow[] rows = result.Items.Select(summary =>
             {
                 if (retained?.TryGetValue(summary, out var old) == true)
                     return new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))
                     {
-                        PreviewText = old.PreviewText, OpeningText = old.OpeningText, PreviewAttachment = old.PreviewAttachment
+                        PreviewText = old.PreviewText, OpeningText = old.OpeningText, PreviewAttachment = old.PreviewAttachment,
+                        OpeningTitle = titleOptionsCurrent ? old.OpeningTitle : string.Empty
                     };
                 previews.TryGetValue(summary.Id, out ArchiveThreadPreview? preview);
                 return new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))
                 {
                     PreviewText = preview?.FirstCapturedText ?? string.Empty,
                     OpeningText = preview?.OpeningText ?? string.Empty,
+                    OpeningTitle = titleOptionsCurrent && titleOptions != null && !titleOptions.Filters.AppliesTo(summary.Id)
+                        ? preview?.VisibleOpeningTitle ?? string.Empty : string.Empty,
                     // The opening post's media in position order: the row shows the first one that is saved (ArchivePage.SelectListPreview).
                     PreviewAttachment = preview is { Attachments.Count: > 0 }
                         ? CreateListPreviewRow(summary, preview.FirstPostId, preview.Attachments) : null
@@ -459,6 +470,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             if (_ended || !CanRead || token.IsCancellationRequested || generation != _contentRequest) return false;
             if (passive) selected = _selectedThread;
             ApplyRows(rows, result, reader.DatabasePath);
+            RefreshArchiveRowTitles(onlyFiltered: titleOptionsCurrent);
             if (!indexRefresh) Message(string.Empty);
             AppliedSearchChanged?.Invoke();
             BeginArchiveMediaCounts(rows);
@@ -850,12 +862,10 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         UpdateReaderThreadActions();
         UpdateArchiveSelectHint();
         ArchiveContentTabs.IsVisible = _thread != null;
-        ArchiveReaderTitle.Text = _thread is { } shown
-            ? (_largeReader ? "/" + shown.Summary.Id.Board + "/ · " : string.Empty) + shown.DisplayTitle
-            : string.Empty;
         UpdateReaderThreadFavorite();
         DateTimeOffset now = DateTimeOffset.Now;
         ReaderPostProjection? projection = _thread != null ? ResolveProjection(out _) : null;
+        PresentReaderTitle();
         ValidateReaderReference();
         RefreshReaderHeaderMetadata(ReaderViewStatus(projection), now);
         UpdateReaderThumbnailsNotice();
@@ -1727,7 +1737,10 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             ArchiveThreadRow[] localized = rows.Select(row =>
             {
                 ArchiveThreadRow translated = new(row.Summary, row.Work)
-                { PreviewText = row.PreviewText, PreviewAttachment = row.PreviewAttachment, IsIndexPreview = row.IsIndexPreview };
+                {
+                    PreviewText = row.PreviewText, OpeningText = row.OpeningText, OpeningTitle = row.OpeningTitle,
+                    PreviewAttachment = row.PreviewAttachment, IsIndexPreview = row.IsIndexPreview
+                };
                 translated.CopyMediaCountFrom(row);
                 return translated;
             }).ToArray();
@@ -1744,6 +1757,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             }
             finally { _updatingList = false; }
             BeginArchiveMediaCounts(localized);
+            RefreshArchiveRowTitles(onlyFiltered: true);
         }
         if (anchor != null) await RestoreReaderAnchorAsync(anchor, focusIntent: focusIntent);
     }

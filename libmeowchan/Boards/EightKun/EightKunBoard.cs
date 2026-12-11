@@ -119,7 +119,7 @@ public class EightKunBoard : BaseBoard
                 cancellationToken.ThrowIfCancellationRequested();
                 EightKunThread thread = new EightKunThread(this, EightKunParser.ThreadUri(BoardCode, entry.Id));
                 thread.Title = entry.Title ?? string.Empty;
-                thread.CatalogOpeningText = MeowChan.Archive.ArchiveText.PlainText(entry.Text);
+                thread.SetCatalogOpeningHtml(entry.Text);
                 threads.Add(thread);
             }
             cancellationToken.ThrowIfCancellationRequested();

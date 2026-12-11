@@ -146,7 +146,8 @@ public sealed partial class MediaPage
         bool Current() => !lifetime.IsCancellationRequested && IsEffectivelyVisible;
         try
         {
-            var dialog = new MediaAlbumsDialog(store, selection, ResolveAlbumAsync, lifetime.Token);
+            var dialog = new MediaAlbumsDialog(store, selection, ResolveAlbumAsync, lifetime.Token,
+                readThreadTitle: ReadMediaThreadTitleAsync);
             _activeAlbumDialog = dialog;
             using CancellationTokenRegistration close = lifetime.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {

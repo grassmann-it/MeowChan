@@ -14,7 +14,7 @@ public partial class ArchivePage
     internal Control ReaderPane => ArchiveReaderPane;
     internal Control ReaderPaneOrderAnchor => ArchiveReaderContent;
     internal TabItem? ReaderTabFocusTarget => ArchiveContentTabs.SelectedItem as TabItem;
-    internal string? ReaderWindowThreadTitle => ArchiveReaderPane.IsVisible ? _thread?.DisplayTitle : null;
+    internal string? ReaderWindowThreadTitle => ArchiveReaderPane.IsVisible && _thread is { } thread ? ReaderTitleOf(thread) : null;
     internal event Action? ReaderWindowThreadTitleChanged;
 
     private void RefreshReaderWindowThreadTitle()
