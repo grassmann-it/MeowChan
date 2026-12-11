@@ -232,6 +232,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _dropZone.Child = _dropContent;
 
         Grid previewBody = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,0,*"), RowSpacing = WorkspaceMetrics.Space4 };
+        previewBody.RowDefinitions[5].MinHeight = _list.MinHeight;
         Control[] previewParts = [_progress, _progressText, _counts, _duplicateHint, _list];
         for (int i = 0; i < previewParts.Length; i++)
         {
@@ -239,8 +240,12 @@ internal sealed class ManualImportDialog : Window, IDisposable
             previewBody.Children.Add(previewParts[i]);
         }
         _stage.HostAbove(previewBody, 4);
-        Border previewCard = new() { Child = previewBody, Classes = { "dialog-section-card" } };
-        void RefreshPreviewCard() => previewCard.IsVisible = previewParts.Any(part => part.IsVisible);
+        Border previewCard = new() { Child = previewBody, Classes = { "dialog-section-card" }, ClipToBounds = true };
+        void RefreshPreviewCard()
+        {
+            previewCard.IsVisible = previewParts.Any(part => part.IsVisible);
+            _body.RowDefinitions[1].MinHeight = _list.IsVisible ? _list.MinHeight : 0;
+        }
         foreach (Control part in previewParts)
             part.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) RefreshPreviewCard(); };
 
