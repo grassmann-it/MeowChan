@@ -57,24 +57,31 @@ internal static class ArchiveMediaCommandChecks
             ContextMenu menu = page.ArchiveMediaMenu!;
             Require(menu.IsOpen, "Inline keyboard context request did not open a media menu.");
             MenuItem[] items = menu.Items.OfType<MenuItem>().ToArray();
+            static string? Id(MenuItem item) => item.Tag as string
+                ?? (AutomationProperties.GetAutomationId(item) is { Length: > 0 } id ? id : CommandBindings.ActionId(item));
             Console.WriteLine("SMOKE archive media menu: " + JsonSerializer.Serialize(items
-                .Select(item => new { item.Tag, header = item.Header?.ToString(), item.IsEnabled,
+                .Select(item => new { id = Id(item), header = item.Header?.ToString(), item.IsEnabled,
                     canExecute = item.Command?.CanExecute(item.CommandParameter) })));
-            // The shared source actions follow Show in Thread, before the post bookmark.
+            const string bookmarkId = "post-bookmarks.edit-post";
+            const string helpId = "media.menu.unavailable";
+            string[] playbackIds = current.InlineVideoForKeys() is { IsOffered: true, IsLive: var live, IsPlaying: var playing } slot
+                ? ReaderPlaybackMenu.Entries(live, playing, slot.Player?.Muted == true, slot.Player?.LoopEnabled == true)
+                    .Select(entry => entry.CommandId).ToArray()
+                : [];
+            // An offered video adds playback ahead of the common commands. The source and post actions follow the shared commands.
             string[] expectedCommands =
             [
+                .. playbackIds,
                 "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
                 "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
                 "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost", MediaSourceMenu.SearchId,
                 .. (md5Sources.Length > 0 ? new[] { MediaSourceMenu.Md5Id } : Array.Empty<string>()),
-                MediaSourceMenu.CopyId, PhotoSimilarityMenu.CommandId
+                MediaSourceMenu.CopyId, PhotoSimilarityMenu.CommandId, bookmarkId, helpId
             ];
-            Require(items.Length == expectedCommands.Length + 2 && Equals(items[^1].Tag, "media.menu.unavailable"),
-                "The inline post bookmark and unavailable-actions help must follow the shared commands.");
-            MenuItem[] commands = items[..expectedCommands.Length];
-            string[] actualCommands = commands.Select(item => AutomationProperties.GetAutomationId(item) ?? "").ToArray();
+            string?[] actualCommands = items.Select(Id).ToArray();
             Require(actualCommands.SequenceEqual(expectedCommands),
-                "Inline media menu lacks the shared media actions or order: " + string.Join(", ", actualCommands));
+                "Unexpected inline media commands or order. Expected " + string.Join(", ", expectedCommands)
+                + ". Actual " + string.Join(", ", actualCommands));
             if (md5Sources.Length > 0)
             {
                 MenuItem md5 = items.Single(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.Md5Id);
@@ -82,10 +89,9 @@ internal static class ArchiveMediaCommandChecks
                     .Select(item => AutomationProperties.GetAutomationId(item)).SequenceEqual(md5Sources),
                     "Inline MD5 lookup did not offer the active sources that accept the original digest.");
             }
-            MenuItem bookmark = items[expectedCommands.Length];
+            MenuItem bookmark = items.Single(item => Id(item) == bookmarkId);
             var editBookmark = page.EditPostBookmark;
-            Require(editBookmark != null && bookmark.Tag == null
-                && Equals(bookmark.Header, CommandCatalog.Label("post-bookmarks.edit-post"))
+            Require(editBookmark != null && Equals(bookmark.Header, CommandCatalog.Label(bookmarkId))
                 && bookmark.IsEffectivelyEnabled && bookmark.Command?.CanExecute(bookmark.CommandParameter) == true,
                 "The captured inline post has no available trailing bookmark action.");
             MenuItem showInThread = items.Single(item => AutomationProperties.GetAutomationId(item) == "gallery.show-in-thread");
@@ -99,22 +105,28 @@ internal static class ArchiveMediaCommandChecks
             try { bookmark.Command!.Execute(bookmark.CommandParameter); }
             finally { page.EditPostBookmark = editBookmark; }
             Require(invokedBookmark == expectedBookmark, "The inline bookmark did not target the clicked attachment's post.");
+            MenuItem help = items.Single(item => Id(item) == helpId);
+            string? explanation = AutomationProperties.GetHelpText(help);
+            Require(help.IsEffectivelyEnabled && !string.IsNullOrWhiteSpace(explanation), "Unavailable media actions must have a readable explanation.");
+            help.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Require(page.FindControl<TextBlock>("ArchiveMessage") is { IsEffectivelyVisible: true } message && message.Text == explanation,
+                "The unavailable actions help did not show its explanation in the reader.");
 
-            MenuItem rating = commands.Single(item => AutomationProperties.GetAutomationId(item) == "media.rating.edit");
+            MenuItem rating = items.Single(item => Id(item) == "media.rating.edit");
             Require(rating.IsEnabled && rating.Command?.CanExecute(rating.CommandParameter) == true,
                 "Saved inline media has no available shared rating action.");
             // Review 15.11.: "Rate and tag…" is one entry (no rating submenu, no second tag entry); it opens the quick tag popover with the stars on top.
             Require(rating.ItemsSource == null || !rating.ItemsSource.Cast<object>().Any(), "The inline media menu's rate-and-tag entry must not have a submenu.");
             Require(Equals(rating.Header, CommandCatalog.Label("media.rating.edit")) && page.TagPopoverAsync != null,
                 "The inline media menu's rate-and-tag entry is not the one popover action.");
-            commands.Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open").Command!.Execute(null);
+            items.Single(item => Id(item) == "gallery.open").Command!.Execute(null);
             Require(opened?.PostId == page.CurrentThread!.GetPosts(0, 1).Single().PostId,
                 "Inline context gallery lost the clicked attachment's post association.");
             ArchiveAssetRow[] visible = page.FindControl<ListBox>("ArchiveMediaTiles")!.ItemsSource!.Cast<ArchiveAssetRow>().ToArray();
             Require(openedEntries?.Select(entry => (entry.Manifest.Directory, entry.Asset.AssetId))
                 .SequenceEqual(visible.Select(row => (row.Manifest.Directory, row.Asset.AssetId))) == true,
                 "Inline context gallery did not use the visible media sequence.");
-            commands.Single(item => AutomationProperties.GetAutomationId(item) == "favorites.toggle").Command!.Execute(null);
+            items.Single(item => Id(item) == "favorites.toggle").Command!.Execute(null);
             Require(!marked, "Inline context favorite did not use the same favorite action as its visible star.");
             menu.Close();
             // An already opened menu retains its visible scope even when the favorites

@@ -31,6 +31,8 @@ public sealed class GalleryLocalPreviewPrivacyTests
         };
         GalleryFilmstrip strip = viewer.Filmstrip;
         strip.ThumbnailLoader = (_, _, _) => Task.FromResult<Bitmap?>(Thumbnail());
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false, AutoHideControls: false));
+        viewer.SetLayoutChoice(GalleryChromeMode.View, new GalleryLayoutChoice(Filmstrip: true));
         viewer.ConfigureFilmstripLocalPreview(scope.For(LocalPreviewArea.GalleryFilmstrip));
         Window window = new() { Content = viewer, Width = 1100, Height = 820 };
         try
@@ -39,11 +41,17 @@ public sealed class GalleryLocalPreviewPrivacyTests
             window.PlatformImpl!.Activated?.Invoke();
             GalleryEntry[] entries = Entries(3);
             await viewer.ShowAsync(entries[0], entries, 1, CancellationToken.None);
-            await BooruTestSupport.WaitAsync(() =>
+            ContextGestures.Settle(window);
+            Assert.True(strip.IsEffectivelyVisible && strip.Bounds.Width > 0);
+            for (int index = 0; index < 2; index++)
             {
-                ContextGestures.Settle(window);
-                return strip.IsTileLoaded(0) && strip.IsTileLoaded(1);
-            }, "filmstrip previews");
+                Assert.Same(entries[index], strip.EntryAt(index));
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return strip.TileControl(index) is { IsEffectivelyVisible: true } && strip.IsTileLoaded(index);
+                }, $"the visible filmstrip preview for {entries[index].Asset.AssetId}");
+            }
             Image main = Assert.Single(viewer.GetGalleryVisualDescendants().OfType<Image>(), image => image.Name == "GalleryImage");
             Assert.NotNull(main.Source);
             Control first = Assert.IsAssignableFrom<Control>(strip.TileControl(0));

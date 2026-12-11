@@ -40,7 +40,7 @@ public sealed class MediaMenuHandlerGuardTests
         MediaMenuSurface surface = Enum.Parse<MediaMenuSurface>(surfaceName);
         (ContextMenu menu, List<(MediaMenuSurface, MediaMenuAction)> noOps) = fixture.Menu(surface);
         MenuItem[] enabled = Common(menu).Where(item => item.IsEnabled).ToArray();
-        // Everything the fixture wires is on offer: a saved file of one post, a shell that opens galleries, folders, the queue, the popover.
+        // The fixture wires everything in this block except copying the original file.
         Assert.Equal(new[] { "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original", "media.copy-path",
             "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread" }, enabled.Select(item => (string)item.Tag!).ToArray());
         foreach (MenuItem item in enabled.Where(item => (string)item.Tag! != "gallery.show-in-thread")) // the jump needs the reader's list (smokes)
@@ -49,10 +49,12 @@ public sealed class MediaMenuHandlerGuardTests
             item.Command.Execute(null);
         }
         Assert.Empty(noOps);
-        Assert.Single(fixture.MediaGalleries);
+        var (entries, start) = Assert.Single(fixture.MediaGalleries);
+        Assert.Equal(fixture.Assets.Select(row => row.Asset.AssetId), entries.Select(entry => entry.Asset.AssetId));
+        Assert.Equal(fixture.Second.Asset.AssetId, start.Asset.AssetId);
         Assert.Equal(new[] { fixture.Second.Asset.AssetId }, fixture.Favorites.Select(entry => entry.Asset.AssetId));
-        Assert.Single(fixture.Popovers);
-        Assert.Single(fixture.Queued);
+        Assert.Equal(fixture.Second.Asset.AssetId, Assert.Single(fixture.Popovers).Asset.AssetId);
+        Assert.Equal(fixture.Second.Asset.AssetId, Assert.Single(fixture.Queued).Asset.AssetId);
         Assert.Equal(new[] { fixture.Second.Asset.Path }, fixture.CopiedPaths);
         Assert.Equal(fixture.Second.Asset.Path, Assert.Single(fixture.OpenedFiles));
         Assert.Equal(new[] { Path.GetDirectoryName(fixture.Second.Asset.Path) }, fixture.Folders);
@@ -83,7 +85,7 @@ public sealed class MediaMenuHandlerGuardTests
     {
         // "Favorites only" on the Media tab hides the unmarked file; the post still shows it. The entry used to be refused ("not in the gallery
         // sequence") although a click on the same thumbnail opened it.
-        fixture.Set("_archiveFavoritesOnly", true);
+        fixture.SetShownMedia([]);
         (ContextMenu menu, var noOps) = fixture.Menu(MediaMenuSurface.ArchiveInline);
         MenuItem open = Common(menu).Single(item => (string?)item.Tag == "gallery.open");
         Assert.True(open.IsEnabled, "Open in gallery is refused for a saved file the post shows: " + ToolTip.GetTip(open));
@@ -102,7 +104,8 @@ public sealed class MediaMenuHandlerGuardTests
         Common(menu).Single(item => (string?)item.Tag == "gallery.open").Command!.Execute(null);
         (IReadOnlyList<GalleryEntry> entries, GalleryEntryKey key) = Assert.Single(fixture.MediaGalleries);
         Assert.Equal("p2", key.PostId);
-        Assert.Equal(2, entries.Count);
+        Assert.Equal(fixture.Second.Asset.AssetId, key.Asset.AssetId);
+        Assert.Equal(fixture.Assets.Select(row => row.Asset.AssetId), entries.Select(entry => entry.Asset.AssetId));
         Assert.Empty(fixture.ThreadGalleries);
         Assert.Empty(noOps);
     });
@@ -110,7 +113,7 @@ public sealed class MediaMenuHandlerGuardTests
     [Fact]
     public void OpenInGalleryIsDisabledWithItsReasonWhenNeitherGalleryCanOpenIt() => Run(fixture =>
     {
-        fixture.Set("_archiveFavoritesOnly", true);
+        fixture.SetShownMedia([]);
         fixture.Page.OpenGallery = null;
         (ContextMenu menu, var noOps) = fixture.Menu(MediaMenuSurface.ArchiveInline);
         MenuItem open = Common(menu).Single(item => (string?)item.Tag == "gallery.open");
@@ -119,7 +122,7 @@ public sealed class MediaMenuHandlerGuardTests
         Assert.Empty(noOps);
         // A tile of the Media tab never falls back to the thread: its sequence is the tab's.
         fixture.Page.OpenGallery = (_, _, _) => Task.CompletedTask;
-        fixture.Set("_archiveFavoritesOnly", false);
+        fixture.SetShownMedia(fixture.Assets);
         fixture.Page.OpenMediaGallery = null;
         (ContextMenu tiles, _) = fixture.Menu(MediaMenuSurface.ArchiveTiles);
         Assert.False(Common(tiles).Single(item => (string?)item.Tag == "gallery.open").IsEnabled);
@@ -174,15 +177,23 @@ public sealed class MediaMenuHandlerGuardTests
     });
 
     [Fact]
-    public void QWithSeveralFilesSelectedInTheMediaTabQueuesTheWholeSelectionLikeTheMediaPage() => Run(fixture =>
+    public void QWithSeveralFilesSelectedInTheMediaTabQueuesTheWholeSelectionLikeTheMediaPage() => SavedMediaReaderTests.Run((page, window) =>
     {
-        ListBox tiles = (ListBox)fixture.Surface("Tiles");
-        fixture.Select(tiles, fixture.Assets);
-        KeyEventArgs key = fixture.Q(tiles);
-        Assert.True(fixture.Route(tiles, key));
-        Assert.True(key.Handled);
-        Assert.Equal(fixture.Assets.Select(row => row.Asset.AssetId).OrderBy(id => id), fixture.Queued.Select(entry => entry.Asset.AssetId).OrderBy(id => id));
-    });
+        ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+        ArchiveAssetRow[] rows = tiles.Items.OfType<ArchiveAssetRow>().ToArray();
+        Assert.True(rows.Length > 1);
+        List<GalleryAssetKey[]> queued = [];
+        page.AddToTagQueue = entries => { queued.Add(entries.Select(entry => entry.Key).ToArray()); return Task.FromResult(string.Empty); };
+        Control first = Assert.IsAssignableFrom<Control>(tiles.ContainerFromIndex(0));
+        ContextGestures.Click(first);
+        tiles.Selection.Select(1);
+        Assert.Equal(rows[..2], page.SelectedMediaRows());
+        Assert.True(tiles.IsKeyboardFocusWithin);
+
+        ContextGestures.KeyStroke(first, Key.Q, PhysicalKey.Q);
+        BooruComponentDispatcher.WaitUntil(() => queued.Count > 0, "the Media tab selection to reach the queue callback");
+        Assert.Equal(rows[..2].Select(row => ArchiveMediaSelection.KeyOf(page.CurrentThread!.Summary, row)), Assert.Single(queued));
+    }, gridPreference: true);
 
     [Fact]
     public void QWithNoMediumToResolveIsLeftToThePost() => Run(fixture =>
@@ -270,6 +281,7 @@ public sealed class MediaMenuHandlerGuardTests
         {
             First = Bound(directory, "p1", 0, "first.png");
             Second = Bound(directory, "p2", 0, "second.png");
+            File.WriteAllText(First.Asset.Path, "png");
             File.WriteAllText(Second.Asset.Path, "png");
             MediaAssetSnapshot snapshot = new(First.Snapshot.Directory, MediaManifestStatus.Available, 3, "fixture", new[] { First.Asset, Second.Asset },
                 attachmentBindings: First.Snapshot.AttachmentBindings.Concat(Second.Snapshot.AttachmentBindings).ToDictionary(pair => pair.Key, pair => pair.Value));
@@ -284,6 +296,8 @@ public sealed class MediaMenuHandlerGuardTests
             Set("_thread", view);
             Set("_selectedThread", Thread);
             Set("_assets", (IReadOnlyList<ArchiveAssetRow>)Assets);
+            Set("_shownMediaThread", Thread);
+            SetShownMedia(Assets);
             Set("_openFolder", (Action<string>)(directory => Folders.Add(directory)));
             Page.OpenMediaGallery = (entries, key, _) => { MediaGalleries.Add((entries, key)); return Task.CompletedTask; };
             Page.OpenGallery = (id, key, _) => { ThreadGalleries.Add((id, key)); return Task.CompletedTask; };
@@ -296,6 +310,8 @@ public sealed class MediaMenuHandlerGuardTests
         }
 
         internal void Set(string name, object? value) => typeof(ArchivePage).GetField(name, Instance)!.SetValue(Page, value);
+
+        internal void SetShownMedia(IReadOnlyList<ArchiveAssetRow> rows) => Set("_shownMedia", rows);
 
         /// <summary>A key press of Q (no modifier) with <paramref name="source"/> as its source.</summary>
         internal KeyEventArgs Q(Control source) => new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Q, KeyModifiers = KeyModifiers.None, Source = source };

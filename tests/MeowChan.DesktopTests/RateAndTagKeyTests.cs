@@ -578,6 +578,7 @@ public sealed class RateAndTagMediaPageKeyTests
         fixture.Grid.Selection.SelectRange(0, 1);
         Control origin = fixture.ShowPanelOn(2);
         ReaderMediaSidebar panel = fixture.PanelView!;
+        BooruComponentDispatcher.Wait(panel.MetadataTask, "the displayed panel revision");
         panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Off" });
         // Tom 21:35: “ⓘ/Shift+I schaltet NUR die Fakten … Sterne und Tags bleiben immer sichtbar.”
         List<Action<Config>> settingsWrites = [];

@@ -11,6 +11,7 @@ using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -59,6 +60,8 @@ public sealed class SidebarContextGestureTests
                 && picture.IsEffectivelyVisible && picture.Source != null;
         }, "the Tagging sidebar image for b.png");
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
+        var clipboard = Assert.IsAssignableFrom<IClipboard>(window.Clipboard);
+        await clipboard.SetTextAsync("before the context click");
         ContextClick.MacOSForTests = mac;
         try
         {
@@ -66,8 +69,11 @@ public sealed class SidebarContextGestureTests
             else ContextGestures.RightClick(picture);
             ContextMenu menu = Assert.IsType<ContextMenu>(frame.ContextMenu);
             Assert.True(menu.IsOpen);
-            Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-file-name").Activate();
-            Assert.Equal("b.png", await window.Clipboard!.TryGetTextAsync());
+            MenuProbe.Entry CopyFileName() => Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-file-name");
+            await BooruTestSupport.WaitAsync(() => menu.IsOpen && CopyFileName().Enabled,
+                "the verified filename action for b.png");
+            CopyFileName().Activate();
+            Assert.Equal("b.png", await clipboard.TryGetTextAsync());
             Assert.False(menu.IsOpen);
             ContextGestures.Settle(window);
             Assert.True(Assert.IsType<ListBoxItem>(list.ContainerFromItem(row)).IsFocused);
@@ -108,8 +114,11 @@ public sealed class SidebarContextGestureTests
         }
     });
 
-    [Fact]
-    public void MediaPanelMenuWritesOnlyToTheShownMediumOfAMultipleSelection() => Run(async (window, _) =>
+    [Theory]
+    [InlineData("menu")]
+    [InlineData("media.rating.edit")]
+    [InlineData("media.tags.edit")]
+    public void MediaPanelEditorWritesOnlyToTheShownMediumOfAMultipleSelection(string action) => Run(async (window, _) =>
     {
         MediaPage page = await OpenMediaAsync(window);
         MediaLibraryTileRow a = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.Name == "a.png");
@@ -120,8 +129,25 @@ public sealed class SidebarContextGestureTests
         ReaderMediaSidebar sidebar = await MediaSidebarAsync(window, page, "b.png");
         Assert.Equal(2, page.Grid.Selection.Count);
 
-        ContextGestures.RightClick(Picture(sidebar));
-        QuickTagSurface surface = await OpenTagsAsync(page.MediaMenu);
+        QuickTagSurface surface;
+        if (action == "menu")
+        {
+            ContextGestures.RightClick(Picture(sidebar));
+            surface = await OpenTagsAsync(page.MediaMenu);
+        }
+        else
+        {
+            await sidebar.MetadataTask;
+            KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(action));
+            RawInputModifiers modifiers = action == "media.tags.edit"
+                ? RawInputModifiers.Shift | (gesture.KeyModifiers.HasFlag(KeyModifiers.Meta) ? RawInputModifiers.Meta : RawInputModifiers.Control)
+                : RawInputModifiers.None;
+            ContextGestures.KeyStroke(sidebar.Frame, gesture.Key, action == "media.tags.edit" ? PhysicalKey.T : PhysicalKey.R, modifiers);
+            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface.Input.IsKeyboardFocusWithin: true },
+                "the panel tag input to take keyboard focus");
+            surface = Assert.IsType<QuickTagSurface>(QuickTagPopover.Current?.Surface);
+        }
+        Assert.Equal(2, page.Grid.Selection.Count);
         surface.Input.Text = "panel-tag";
         Assert.True(await surface.CommitTypedAsync());
 

@@ -41,6 +41,7 @@ public sealed class TagManagerDialogMergeTargetTests
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         PrivateTagStore store = new(temp.Path, lease);
         TagId first = store.Define(Prefix + "-one").Tag, second = store.Define(Prefix + "-two").Tag;
+        long revision = store.ReadSnapshot().Revision;
         TagManagerDialog dialog = new(Manager(store)) { Width = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Width };
         try
         {
@@ -66,6 +67,7 @@ public sealed class TagManagerDialogMergeTargetTests
 
             // The opened selector wraps every name over several lines instead of cutting it: both entries show their different ending.
             Assert.True(dialog.MergeTarget.Focus());
+            Assert.True(dialog.MergeTarget.IsFocused && dialog.MergeTarget.IsEffectivelyEnabled);
             Press(Key.F4, PhysicalKey.F4);
             Assert.True(dialog.MergeTarget.IsDropDownOpen);
             Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
@@ -85,6 +87,7 @@ public sealed class TagManagerDialogMergeTargetTests
             string other = Assert.IsType<TagManagerRow>(dialog.MergeTarget.SelectedItem).Name;
             Assert.NotEqual(chosen, other);
             AssertTarget(other);
+            Assert.Equal(revision, store.ReadSnapshot().Revision);
 
             void AssertTarget(string name)
             {
