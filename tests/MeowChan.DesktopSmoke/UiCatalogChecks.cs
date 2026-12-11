@@ -96,7 +96,11 @@ internal static partial class UiCatalogChecks
             await Restore(() => PresentationChecks.SwitchModeAsync(window, modeBefore));
             await Restore(() => WorkViewCaptures.SetThemeAsync(window, themeBefore));
             await Restore(() => FooterNavigationChecks.PersistLanguageAsync(window, languageBefore));
-            if (rows != null) await Restore(() => rows.DisposeAsync().AsTask());
+            if (rows != null)
+            {
+                try { await rows.DisposeAsync(); }
+                catch (Exception exception) { cleanup.Add(exception); }
+            }
             if (_booru != null) await Restore(() => _booru.DisposeAsync().AsTask());
             await Restore(() => { UiCatalog.Finish("source-built harness run " + DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm") + " UTC"); return Task.CompletedTask; });
             if (cleanup.Count > 0) Console.WriteLine("SMOKE ui catalog cleanup problems: " + string.Join(" | ", cleanup.Select(e => e.Message)));
