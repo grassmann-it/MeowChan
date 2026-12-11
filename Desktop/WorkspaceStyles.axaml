@@ -4664,11 +4664,13 @@
     <Style Selector="Button.reader-origin-button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
-    <Style Selector="Button.thread-status, Border.thread-status-passive">
+    <Style Selector="Border.thread-status-passive">
         <Setter Property="Padding" Value="6,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.thread-status">
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
         <Setter Property="MinHeight" Value="28" />
         <Setter Property="MinWidth" Value="28" />
@@ -4690,7 +4692,10 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="controls|ThreadStatus.caption Button.thread-status, controls|ThreadStatus.caption Border.thread-status-passive">
+    <Style Selector="controls|ThreadStatus.caption Button.thread-status">
+        <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="controls|ThreadStatus.caption Border.thread-status-passive">
         <Setter Property="Padding" Value="4,0" />
     </Style>
     <Style Selector="controls|ThreadStatus.caption Button.thread-status /template/ Border#ThreadStatusOutline">
