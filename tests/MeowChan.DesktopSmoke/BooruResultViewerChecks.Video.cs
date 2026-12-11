@@ -136,6 +136,21 @@ internal static partial class BooruResultViewerChecks
             view.ApplyMediaSidebarWidthForTests(540);
             await ResizeVideoWindowAsync(window, 1400, 880);
             await CheckVideoFitAsync(details, preview, size, "details / list / wide");
+            if (withAudio)
+            {
+                string? captures = Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_SHOTS");
+                if (!string.IsNullOrEmpty(captures)) Program.CaptureWindow(window, "booru-video-rechts.png", captures);
+                view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Bottom);
+                await Program.WaitUntilAsync(() => view.IsMediaSidebarAtBottom && sidebar.IsEffectivelyVisible);
+                Require(ReferenceEquals(details, await FindPlayingVideoAsync(sidebar, withAudio)),
+                    "Docking the Booru sidebar below the results replaced the live player.");
+                await CheckVideoFitAsync(details, preview, size, "details / list / bottom");
+                if (!string.IsNullOrEmpty(captures)) Program.CaptureWindow(window, "booru-video-unten.png", captures);
+                view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Right);
+                await Program.WaitUntilAsync(() => !view.IsMediaSidebarAtBottom && sidebar.IsEffectivelyVisible);
+                Require(ReferenceEquals(details, await FindPlayingVideoAsync(sidebar, withAudio)),
+                    "Docking the Booru sidebar back on the right replaced the live player.");
+            }
             view.ApplyMediaSidebarWidthForTests(260);
             await ResizeVideoWindowAsync(window, 900, 640);
             sidebar.ToggleFacts();
