@@ -35,8 +35,14 @@ public sealed class MediaPageRoutedShortcutRegressionTests
         f.Grid.Selection.Select(0);
         f.Grid.Selection.Select(2);
         Control open = f.ShowPanelOn(1);
+        BooruComponentDispatcher.Wait(f.PanelView!.MetadataTask, "the displayed panel revision");
         List<MediaLibraryEntry> opened = new();
-        f.Page.TagPopoverAsync = (entry, _, _, _, _) => { opened.Add(entry); return Task.CompletedTask; };
+        f.Page.TagPopoverAsync = (entry, _, _, isCurrent, _) =>
+        {
+            Assert.True(isCurrent());
+            opened.Add(entry);
+            return Task.CompletedTask;
+        };
         KeyGesture gesture = ShortcutGesture.Parse(tags ? "Primary+Shift+T" : "R")
             .Resolve(EffectiveShortcutBindings.CurrentPlatform);
         f.Press(open, gesture.Key, gesture.KeyModifiers);
@@ -50,6 +56,7 @@ public sealed class MediaPageRoutedShortcutRegressionTests
     {
         f.Grid.SelectedIndex = 0;
         f.ShowPanelOn(1);
+        BooruComponentDispatcher.Wait(f.PanelView!.MetadataTask, "the displayed panel revision");
         Button videoControl = new();
         f.PanelView!.VideoRow.Children.Add(videoControl);
         List<MediaLibraryEntry> opened = new();

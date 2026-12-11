@@ -11,6 +11,7 @@ using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -113,8 +114,11 @@ public sealed class SidebarContextGestureTests
         }
     });
 
-    [Fact]
-    public void MediaPanelMenuWritesOnlyToTheShownMediumOfAMultipleSelection() => Run(async (window, _) =>
+    [Theory]
+    [InlineData("menu")]
+    [InlineData("media.rating.edit")]
+    [InlineData("media.tags.edit")]
+    public void MediaPanelEditorWritesOnlyToTheShownMediumOfAMultipleSelection(string action) => Run(async (window, _) =>
     {
         MediaPage page = await OpenMediaAsync(window);
         MediaLibraryTileRow a = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.Name == "a.png");
@@ -125,8 +129,25 @@ public sealed class SidebarContextGestureTests
         ReaderMediaSidebar sidebar = await MediaSidebarAsync(window, page, "b.png");
         Assert.Equal(2, page.Grid.Selection.Count);
 
-        ContextGestures.RightClick(Picture(sidebar));
-        QuickTagSurface surface = await OpenTagsAsync(page.MediaMenu);
+        QuickTagSurface surface;
+        if (action == "menu")
+        {
+            ContextGestures.RightClick(Picture(sidebar));
+            surface = await OpenTagsAsync(page.MediaMenu);
+        }
+        else
+        {
+            await sidebar.MetadataTask;
+            KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(action));
+            RawInputModifiers modifiers = action == "media.tags.edit"
+                ? RawInputModifiers.Shift | (gesture.KeyModifiers.HasFlag(KeyModifiers.Meta) ? RawInputModifiers.Meta : RawInputModifiers.Control)
+                : RawInputModifiers.None;
+            ContextGestures.KeyStroke(sidebar.Frame, gesture.Key, action == "media.tags.edit" ? PhysicalKey.T : PhysicalKey.R, modifiers);
+            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface.Input.IsKeyboardFocusWithin: true },
+                "the panel tag input to take keyboard focus");
+            surface = Assert.IsType<QuickTagSurface>(QuickTagPopover.Current?.Surface);
+        }
+        Assert.Equal(2, page.Grid.Selection.Count);
         surface.Input.Text = "panel-tag";
         Assert.True(await surface.CommitTypedAsync());
 
