@@ -8,6 +8,28 @@ public sealed class DownloadDestinationValidatorTests
     private static readonly string Base = Path.GetFullPath(TemporaryWorkspacePaths.TempRoot);
     private static readonly string Target = Path.Combine(Base, "destination-fixture");
 
+    [Fact]
+    public async Task OnlyExplicitSetupConfirmationCreatesAndVerifiesTheSuggestedFolder()
+    {
+        using TempDirectory folder = new();
+        string suggested = Path.Combine(folder.Path, "Downloads", "MeowChan");
+        var validator = new DownloadDestinationValidator(1, (path, reserve) => Directory.Exists(path)
+            ? DownloadDestinationValidator.Capacity(path, 10, reserve)
+            : new(DownloadDestinationStatus.Missing, path));
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+
+        Assert.Equal(DownloadDestinationStatus.Missing,
+            (await validator.CheckAsync(suggested, folder.Path, 0, timeout)).Status);
+        Assert.False(Directory.Exists(suggested));
+
+        DownloadDestinationResult result = await validator.CheckOrCreateSuggestedFolderAsync(
+            suggested, folder.Path, 0, timeout, CancellationToken.None);
+        Assert.True(Directory.Exists(suggested));
+        Assert.True(result.CanApply);
+        Assert.Equal(10L, result.AvailableBytes);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(suggested));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

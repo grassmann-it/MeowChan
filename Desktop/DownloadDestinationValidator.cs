@@ -66,6 +66,22 @@ public sealed class DownloadDestinationValidator
             .ConfigureAwait(false);
     }
 
+    internal async Task<DownloadDestinationResult> CheckOrCreateSuggestedFolderAsync(string path, string baseDirectory,
+        long reserveBytes, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationToken token = wait.Token;
+        DownloadDestinationResult result = await RunProbeAsync(path, baseDirectory, timeout, token, normalized =>
+        {
+            DownloadDestinationResult check = _probe(normalized, reserveBytes);
+            if (check.Status != DownloadDestinationStatus.Missing || token.IsCancellationRequested) return check;
+            Directory.CreateDirectory(normalized);
+            return _probe(normalized, reserveBytes);
+        }).ConfigureAwait(false);
+        if (result.Status == DownloadDestinationStatus.TimedOut) wait.Cancel();
+        return result;
+    }
+
     internal Task<DownloadDestinationResult> ReadVolumeAsync(DownloadRootBinding saved, TimeSpan timeout,
         CancellationToken cancellationToken) =>
         RunProbeAsync(saved.Path, saved.Path, timeout, cancellationToken, path =>

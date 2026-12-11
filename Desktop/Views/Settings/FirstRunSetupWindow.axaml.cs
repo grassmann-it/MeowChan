@@ -334,7 +334,7 @@ internal partial class FirstRunSetupWindow : Window
         finally { SetWorking(false); }
     }
 
-    private async Task<DownloadDestinationResult?> CheckAsync(string path)
+    private async Task<DownloadDestinationResult?> CheckAsync(string path, bool createSuggestedFolder = false)
     {
         long folderRevision = _draft.FolderRevision;
         long revision = _revision;
@@ -349,8 +349,12 @@ internal partial class FirstRunSetupWindow : Window
         SetupCancelCheckButton.BringIntoView();
         try
         {
-            DownloadDestinationResult result = await _validator.CheckAsync(path, _baseline.DownloadPathBaseDirectory,
-                checked((long)_baseline.MinimumFreeSpaceGiB * (1L << 30)), TimeSpan.FromSeconds(5), wait.Token);
+            long reserve = checked((long)_baseline.MinimumFreeSpaceGiB * (1L << 30));
+            TimeSpan timeout = TimeSpan.FromSeconds(5);
+            string baseDirectory = _baseline.DownloadPathBaseDirectory;
+            DownloadDestinationResult result = createSuggestedFolder
+                ? await _validator.CheckOrCreateSuggestedFolderAsync(path, baseDirectory, reserve, timeout, wait.Token)
+                : await _validator.CheckAsync(path, baseDirectory, reserve, timeout, wait.Token);
             if (_closed) return null;
             SynchronizeDraft();
             if (folderRevision != _draft.FolderRevision || (_accepting && revision != _revision)) return null;
@@ -398,7 +402,9 @@ internal partial class FirstRunSetupWindow : Window
         bool focusLater = false;
         try
         {
-            DownloadDestinationResult? check = await CheckAsync(values!.DownloadPath);
+            bool suggested = string.Equals(values!.DownloadPath, Config.GetDefaultDownloadPath(),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            DownloadDestinationResult? check = await CheckAsync(values.DownloadPath, createSuggestedFolder: suggested);
             if (check?.CanApply != true || _closed) return;
             SynchronizeDraft();
             if (revision != _revision) return;
