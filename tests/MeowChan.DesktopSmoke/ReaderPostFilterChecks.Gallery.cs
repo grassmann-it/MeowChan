@@ -68,8 +68,8 @@ internal static partial class ReaderPostFilterChecks
             ArchivePostRow target = Rows().First(row => row.Id == "706");
             await DialogGalleryChecks.RecordMenuAsync(page.BuildPostMenu(target, list), list, "post-context-menu");
             // RL1: the former View menu is the settings popover; its capture keeps the gallery slot, now as a popover.
-            QuickSettingsSurface settings = await ReaderSettingsProbe.OpenAsync(page);
-            DialogGallery.RecordSurface(settings, "reader-settings-popover", "popover", "the gear's settings popover with the session rows and the post filter action");
+            ViewFlyout settings = await ReaderSettingsProbe.OpenAsync(page);
+            DialogGallery.RecordSurface(settings.Surface, "reader-settings-popover", "popover", "Reader View with saved display controls");
             await ReaderSettingsProbe.CloseAsync(page);
             await DialogFrameChecks.Settle();
 

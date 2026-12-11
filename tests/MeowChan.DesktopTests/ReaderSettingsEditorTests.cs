@@ -523,9 +523,10 @@ public sealed class ReaderSettingsEditorTests : IDisposable
             window.Show();
             window.UpdateLayout();
             page.OpenReaderQuickSettings();
-            QuickSettingsSurface surface = Assert.IsType<QuickSettingsPopover>(page.ReaderQuickSettings).Surface;
-            Assert.Contains(surface.Editors, row => AutomationId(row.Editor) == "ReaderQuickSettingsMediaSidebarInfo");
-            Assert.DoesNotContain(surface.Editors, row => AutomationId(row.Editor) == "ReaderQuickSettingsMediaSidebarInfoMinimumFree");
+            ViewFlyout view = Assert.IsType<ViewFlyout>(page.ReaderQuickSettings);
+            Assert.DoesNotContain(view.Model.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Options),
+                option => option.Id.StartsWith("MediaSidebarInfo", StringComparison.Ordinal));
+            Assert.IsType<Button>(view.EditorOf("view.all"));
         }
         finally
         {

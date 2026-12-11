@@ -24,7 +24,7 @@ public static partial class WorkViewPolicy
     internal static ToolbarLabelPlan ReaderToolbarLabels { get; } = new("ReaderToolbar",
         Core: ["reader.toolbar.thread", "reader.toolbar.settings"],
         Secondary: ["archive.header.post-link", "reader.toolbar.copy-post-link", "reader.toolbar.export",
-            "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.tags", "archive.header.refresh", "reader.toolbar.find"],
+            "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.tags", "archive.header.refresh", "reader.toolbar.find", "reader.toolbar.post-filters"],
         Never: ["reader.toolbar.thread-favorite", "reader.toolbar.history-back", "reader.toolbar.history-forward",
             "archive.header.reader-menu", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar"],
         Always: ["reader.toolbar.unread-return", "reader.toolbar.skip-unavailable", "reader.toolbar.gallery-return",
@@ -80,6 +80,7 @@ public static partial class WorkViewPolicy
         ReaderTool("reader.toolbar.thread-info", Overflow, Overflow, Overflow, "reader.thread-info"),
         ReaderTool("reader.toolbar.copy-post-link", Direct, Direct, Direct, "post.copy-link"),
         ReaderTool("reader.toolbar.settings", Direct, Direct, Direct, "reader.quick-settings"),
+        ReaderTool("reader.toolbar.post-filters", Direct, Direct, Direct, "reader.post-filters"),
         // Shown only with a history (state); as a navigation it stays on the bar in every view while it fits.
         ReaderTool("reader.toolbar.history-back", Direct, Direct, Direct, "reader.history-back"),
         ReaderTool("reader.toolbar.history-forward", Direct, Direct, Direct, "reader.history-forward"),

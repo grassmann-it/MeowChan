@@ -72,7 +72,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_booruOpen, "media.toolbar.booru");
         _booruOpen.Click += (_, _) => InvokeBooruOverflow();
         WorkViewElement.SetId(_booruMode, "media.toolbar.tag-list"); // MP4 (the "Booru mode" switch, since MP5 "Tag list")
-        WorkViewElement.SetId(_layoutButton, "media.toolbar.layout"); // MP5
+        WorkViewElement.SetId(_layoutButton, "media.toolbar.layout");
         WorkViewElement.SetId(_panelToggle, "media.toolbar.panel"); // S-4: direct media-sidebar affordance beside Layout
         WorkViewElement.SetId(_queueWalk, "media.toolbar.queue-walk"); // MP3
         WorkViewElement.SetId(_taggingPageOpen, "media.toolbar.tagging-page");
@@ -247,7 +247,6 @@ public sealed partial class MediaPage
         // An empty library has no raster and no panels to switch; the row keeps the page menu only.
         _booruMode.IsVisible = _headerBody.IsVisible;
         WorkViewGate.Apply(_layoutButton, view);
-        if (!_headerBody.IsVisible) _layoutButton.IsVisible = false;
         _panelToggle.IsVisible = _headerBody.IsVisible && CanTogglePanel;
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: !HasFooterNavigation && OpenTaggingPage != null);
@@ -364,7 +363,7 @@ public sealed partial class MediaPage
             string id = WorkViewElement.GetId(control)!;
             WorkViewEntry entry = WorkViewPolicy.Get(id);
             string? bulkLabelKey = groupHeader ? BulkToolbarLabelKey(id) : null;
-            // MP5: the layout button is a menu itself; under More it is a submenu with the same entries.
+            // A customized View button opens the same flyout from the overflow action.
             if (ReferenceEquals(control, _layoutButton)) { AddItem(LayoutSubmenu(), control); continue; }
             if (control is Button button && SelectionOrPageCommand(control, entry) is { } commandId)
             {

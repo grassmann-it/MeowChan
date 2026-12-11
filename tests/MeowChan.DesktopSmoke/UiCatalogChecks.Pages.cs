@@ -163,7 +163,7 @@ internal static partial class UiCatalogChecks
             a.OpenReaderQuickSettings();
             await UntilAsync(() => a.IsQuickSettingsOpen && a.ReaderQuickSettings?.Surface is { Bounds.Width: > 0 }, "the quick settings popover did not open");
             await Settle(w, 300);
-            UiCatalog.RecordSurface(SurfaceOf(a.ReaderQuickSettings!.Surface, w), "reader-quick-settings", "popover", "Reader settings popover (title left, cross alone at the right edge)");
+            UiCatalog.RecordSurface(SurfaceOf(a.ReaderQuickSettings!.Surface, w), "reader-quick-settings", "popover", "Reader View flyout");
             Press(a.ReaderQuickSettings.Surface, Key.Escape);
             await Settle(w, 150);
         });

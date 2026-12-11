@@ -13,10 +13,9 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaHeaderResizeTests
 {
     [Fact]
-    public void LayoutMovesAtItsMeasuredBoundaryAndKeepsKeyboardFocus() =>
+    public void ViewRemainsOnTheToolbarAndKeepsKeyboardFocusAsTheHeaderNarrows() =>
         BooruComponentDispatcher.Run(() =>
         {
-            const string id = "media.toolbar.layout";
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             string previousLanguage = Texts.Language;
             Texts.SetLanguage("fr");
@@ -28,74 +27,22 @@ public sealed class MediaHeaderResizeTests
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 Button tool = page.LayoutButton;
-                Button more = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
-                MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
-                void Layout(double width)
+                Assert.True(tool.Focus(NavigationMethod.Tab));
+                foreach (double width in new[] { 760d, 490d, 1200d, 490d, 760d })
                 {
                     page.ToolbarRow.MaxWidth = width;
-                    window.UpdateLayout();
-                    Dispatcher.UIThread.RunJobs();
-                    window.UpdateLayout();
+                    ContextGestures.Settle(window);
                     Assert.Equal(width, page.ToolbarRow.Bounds.Width);
+                    Assert.True(tool.IsEffectivelyVisible && tool.IsKeyboardFocusWithin);
+                    Assert.DoesNotContain("media.toolbar.layout", page.HeaderMoreIds);
                 }
 
-                int narrow = 490, wide = 760;
-                Layout(narrow);
-                Assert.False(tool.IsEffectivelyVisible);
-                Layout(wide);
-                Assert.True(tool.IsEffectivelyVisible);
-                while (wide - narrow > 1)
-                {
-                    int mid = (wide + narrow) / 2;
-                    Layout(mid);
-                    if (tool.IsEffectivelyVisible) wide = mid;
-                    else narrow = mid;
-                }
-                int boundary = wide;
-                Layout(boundary);
-                for (int pass = 0; pass < 3; pass++)
-                {
-                    if (pass == 1) Layout(1200);
-                    if (pass == 2) Layout(560);
-                    Layout(boundary);
-                    Assert.True(tool.IsEffectivelyVisible);
-                    page.ApplyWorkView(WorkView.Barebones, viewChanged: false);
-                    Layout(boundary);
-                    Assert.True(tool.IsEffectivelyVisible);
-                    Assert.DoesNotContain(id, page.HeaderMoreIds);
-                }
-                Assert.True(tool.IsEffectivelyVisible && tool.Focus(NavigationMethod.Tab));
-                Assert.DoesNotContain(id, page.HeaderMoreIds);
-                Layout(boundary - 1);
-                Assert.False(tool.IsEffectivelyVisible);
-                Assert.Single(page.HeaderMoreIds, entry => entry == id);
-                Assert.Same(more, window.FocusManager!.GetFocusedElement());
-                Layout(boundary);
+                ContextGestures.KeyStroke(tool, Key.Space, PhysicalKey.Space);
+                Assert.True(page.MediaView.IsOpen);
+                var focused = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+                ContextGestures.KeyStroke(focused, Key.Escape, PhysicalKey.Escape);
+                Assert.False(page.MediaView.IsOpen);
                 Assert.Same(tool, window.FocusManager.GetFocusedElement());
-
-                Layout(boundary - 1);
-                menu.ShowAt(more);
-                window.UpdateLayout();
-                Dispatcher.UIThread.RunJobs();
-                MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaLayoutSubmenu");
-                Assert.True(entry.Focus(NavigationMethod.Tab));
-                Layout(boundary);
-                Assert.False(menu.IsOpen);
-                Assert.DoesNotContain(id, page.HeaderMoreIds);
-                Assert.True(tool.IsEffectivelyVisible);
-                Assert.Same(tool, window.FocusManager.GetFocusedElement());
-                Assert.True(more.IsVisible);
-
-                Layout(boundary - 1);
-                Assert.True(page.NameFilter.Focus(NavigationMethod.Tab));
-                Assert.True(more.Focus(NavigationMethod.Tab));
-                Layout(boundary);
-                Assert.Same(more, window.FocusManager.GetFocusedElement());
-
-                Assert.True(page.NameFilter.Focus(NavigationMethod.Tab));
-                Layout(boundary - 1);
-                Layout(boundary);
-                Assert.True(page.NameFilter.IsKeyboardFocusWithin);
             }
             finally
             {
@@ -104,4 +51,5 @@ public sealed class MediaHeaderResizeTests
                 Texts.SetLanguage(previousLanguage);
             }
         });
+
 }

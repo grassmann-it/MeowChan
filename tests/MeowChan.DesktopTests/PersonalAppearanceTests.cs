@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -737,16 +738,17 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
                 Assert.Equal(15d, body.FontSize);
                 Assert.Equal(26d, body.LineHeight);
 
-                // 3. Reader Quick Settings ComboBox shows no S/N/L match for custom 20 DIP and selecting "Small" takes over immediately.
+                // 3. The View font segment shows no S/N/L match for custom 20 DIP and selecting "Small" takes over immediately.
                 config.ReadingFontSize = "Normal";
                 config.PersonalAppearance = importedAppearance;
                 ReaderSettingsPreferences.Apply(page, config);
                 window.UpdateLayout();
                 page.OpenReaderQuickSettings();
-                QuickSettingsSurface surface = Assert.IsType<QuickSettingsPopover>(page.ReaderQuickSettings).Surface;
-                ComboBox quickSize = Assert.IsType<ComboBox>(surface.EditorOf(SettingsFieldId.ReadingFontSize));
-                Assert.Equal(-1, quickSize.SelectedIndex);
-                quickSize.SelectedIndex = 0; // Small
+                ViewFlyout flyout = Assert.IsType<ViewFlyout>(page.ReaderQuickSettings);
+                ToggleButton small = Assert.IsType<ToggleButton>(flyout.EditorOf(SettingsFieldId.ReadingFontSize + ":Small"));
+                Assert.All(new[] { "Small", "Normal", "Large" }, size =>
+                    Assert.False(Assert.IsType<ToggleButton>(flyout.EditorOf(SettingsFieldId.ReadingFontSize + ":" + size)).IsChecked == true));
+                small.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 BooruComponentDispatcher.Wait(page.FlushQuickSettingsAsync());
                 window.UpdateLayout();
                 Assert.Equal("Small", config.ReadingFontSize);

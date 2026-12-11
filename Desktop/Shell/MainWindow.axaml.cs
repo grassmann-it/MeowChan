@@ -1433,9 +1433,8 @@ public partial class MainWindow : Window
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();
             ApplyAppearance();
-            if ((readerColorSchemeBefore != _config.ReaderColorScheme || readerFontDipBefore != _config.EffectiveReaderFontDip)
-                && _archivePage?.ReaderQuickSettings is { IsOpen: true } readerSettings)
-                readerSettings.Surface.SyncFromConfig();
+            if (readerColorSchemeBefore != _config.ReaderColorScheme || readerFontDipBefore != _config.EffectiveReaderFontDip)
+                _archivePage?.RefreshReaderViewFlyout();
             RefreshStoreLimitWarning(force: true);
             if (!readingFilesCleanedUp)
                 ShowNotification(Texts.T("notification.error"), Texts.T("resume.optOutCleanupFailed"),

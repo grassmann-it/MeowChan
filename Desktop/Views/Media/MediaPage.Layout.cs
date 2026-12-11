@@ -25,15 +25,7 @@ using MeowChan.Diagnostics;
 
 namespace MeowChan;
 
-// MP5: the user composes the media page (a booru or "grabber" view if they like). The toolbar's "Layout ▾" button (under More in Barebones),
-// the right-click on empty grid space and the entries under More share one menu, GL3's layout menu (C15): MediaLayoutMenu describes the rows
-// and what each does, the flyout is a LayoutMenuPanel, the other two are LayoutMenuBuilder.ToContextMenu forms of the same rows: the tag list (switch, side, a drag handle
-// on its edge for the width), the rows above the grid (filter chips, status line, subtitle), the parts of a tile's caption and the tile size,
-// three ready-made layouts and "Reset layout". The layout is a pure value (MediaPageLayout) turned into what is visible by a pure plan
-// (MediaPageLayoutPlan: state in, blocks out) and kept per profile. Applying a plan only changes visibility, the columns of the body row and the
-// size of the tiles that are realized; the grid is never presented again (PresentCount stays), a tile keeps its preview, and the tag counts run
-// only while the tag list is visible (MediaPage.BooruMode.cs starts none while it is off). The focus mode keeps working as before and the
-// chosen blocks come back when it ends. The toggle on the toolbar is the same "Tag list" block as the menu entry.
+// The Media View flyout and the grid context menu share the same layout choices.
 public sealed partial class MediaPage
 {
     /// <summary>The space the tag list keeps from the page edge (the sidebar's own margin); the column is this much wider than the list.</summary>
@@ -42,10 +34,9 @@ public sealed partial class MediaPage
     internal const double HandleWidth = PanelResizeGrip.DockGap;
 
     private readonly Button _layoutButton = new() { Name = "MediaLayout" };
-    private readonly Flyout _layoutFlyout = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
-    private LayoutMenuPanel _layoutPanel = null!;
-    private bool _layoutPanelBuilt;
-    private bool _layoutMenuHadFocus, _layoutMenuKeyboard;
+    private ViewFlyout _mediaView = null!;
+    private Flyout _layoutFlyout => _mediaView.Flyout;
+    internal Action? OpenMediaViewSettingsRequested { get; set; }
     private readonly TextBlock _layoutLabel = new() { Name = "MediaLayoutLabel", VerticalAlignment = VerticalAlignment.Center };
     private readonly PanelResizeGrip _tagHandle = new()
     {
@@ -96,70 +87,88 @@ public sealed partial class MediaPage
     internal Button LayoutButton => _layoutButton;
     /// <summary>The flyout of the "Layout ▾" button (smokes and tests).</summary>
     internal Flyout LayoutFlyout => _layoutFlyout;
-    /// <summary>The rows of that flyout (smokes and tests).</summary>
-    internal LayoutMenuPanel LayoutMenuRows => EnsureLayoutPanel();
+    internal ViewFlyout MediaView => _mediaView;
     /// <summary>The drag handle on the edge of the tag list (smokes).</summary>
     internal GridSplitter TagListHandle => _tagHandle;
     /// <summary>What the tiles look like now.</summary>
     internal MediaTileAppearance TileAppearance => _tileAppearance;
 
-    // Called once by the constructor, before the toolbar is built. The flyout content is created on first open.
     private void InitializeLayoutButton()
     {
-        _layoutButton.Content = new IconLabel(CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel),
-            _layoutLabel, trailingIcon: WorkspaceIcons.CreateMenuChevron(_layoutLabel));
-        _layoutFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
+        _mediaView = new("MediaViewFlyout", ReadMediaView, ApplyLayoutRow, "view.mediaSettings",
+            () => OpenMediaViewSettingsRequested?.Invoke());
         PopupToggle.BindFlyout(_layoutButton, _layoutFlyout);
-        _layoutButton.Focusable = true; // the toolbar stays on the keyboard path (Tab, and the focus returns here when the menu closes)
-        _layoutFlyout.Opening += (_, _) =>
-        {
-            LayoutMenuPanel panel = EnsureLayoutPanel();
-            _layoutMenuHadFocus = false;
-            _layoutMenuKeyboard = WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.ForTransfer(_layoutButton));
-            if (_layoutFlyout.Content is ScrollViewer scroller) scroller.MaxHeight = Math.Max(160, Bounds.Height - 72);
-            panel.Refresh(); // the rows show the layout as it is at this moment
-        };
-        _layoutFlyout.Opened += (_, _) =>
-        {
-            NavigationMethod method = _layoutMenuKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
-            Dispatcher.UIThread.Post(() => { if (_layoutFlyout.IsOpen && _layoutPanelBuilt) _layoutPanel.FocusFirst(method); }, DispatcherPriority.Loaded);
-        };
-        _layoutFlyout.Closed += (_, _) =>
-        {
-            if (!_layoutMenuHadFocus || _lifetime.IsCancellationRequested || !_layoutButton.IsEffectivelyVisible) return;
-            _layoutMenuHadFocus = false;
-            // The focus returns to the button the menu came from.
-            _layoutButton.Focus(_layoutMenuKeyboard && WorkspaceFocusInput.Current != NavigationMethod.Pointer
-                ? NavigationMethod.Tab : NavigationMethod.Pointer);
-        };
+        ViewFlyout.SetTrigger(_layoutButton, _layoutLabel);
+        AddHandler(KeyDownEvent, OnMediaViewKeyDown, RoutingStrategies.Tunnel);
+        _mediaView.Surface.AddHandler(KeyDownEvent, OnMediaViewKeyDown, RoutingStrategies.Bubble);
     }
 
-    private LayoutMenuPanel EnsureLayoutPanel()
+    private void OnMediaViewKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_layoutPanelBuilt) return _layoutPanel;
-        _layoutPanelBuilt = true;
-        _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow);
-        _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
-        _layoutFlyout.Content = new ScrollViewer
-        {
-            Content = _layoutPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
-        _layoutPanel.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            _layoutMenuKeyboard = true;
-            if (_layoutPanel.HandleMenuKey(e)) e.Handled = true;
-        }, RoutingStrategies.Tunnel);
-        _layoutPanel.GotFocus += (_, _) => _layoutMenuHadFocus = true;
-        _layoutPanel.AddHandler(PointerPressedEvent, (_, _) => _layoutMenuKeyboard = false,
-            RoutingStrategies.Tunnel, handledEventsToo: true);
-        return _layoutPanel;
+        if (e.Handled || _focusMode || _lifetime.IsCancellationRequested || ShortcutService.IsCapturing
+            || CommandRouter.IsNativeInput(e.Source, e.Key) || !ShortcutService.Current.Matches(e, "media.view", "media")) return;
+        e.Handled = true;
+        if (_mediaView.IsOpen) _mediaView.Hide();
+        else OpenMediaView();
     }
 
-    // A row was chosen (flyout, submenu or right-click): the layout, panel placement and lock state it asks for are applied and saved.
+    private void OpenMediaView()
+    {
+        Control anchor = _layoutButton.IsEffectivelyVisible ? _layoutButton : _more;
+        if (anchor.IsEffectivelyVisible) _mediaView.Show(anchor);
+    }
+
+    private ViewFlyoutModel ReadMediaView()
+    {
+        LayoutMenuModel model = MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked);
+        LayoutMenuRow Row(string id) => model.Find(id)!;
+        ViewRow Toggle(string id) => ViewRow.Switch(Row(id));
+        LayoutMenuRow Short(string id, string labelKey, string? icon = null) =>
+            Row(id) with { Label = Texts.T(labelKey), IconKey = icon };
+        LayoutMenuRow[] PanelPositions() => model.Rows.Where(row => row.Group == MediaLayoutMenu.PanelSideGroup).ToArray();
+        return new(
+        [
+            new("view.show",
+            [
+                Toggle(MediaLayoutMenu.TagListId), Toggle(MediaLayoutMenu.PanelId),
+                Toggle(MediaLayoutMenu.ChipsId), Toggle(MediaLayoutMenu.StatusId)
+            ]),
+            new("view.arrange",
+            [
+                new(Texts.T("media.tagList"), ViewRowKind.Segment,
+                [
+                    Short(MediaLayoutMenu.SideLeftId, "media.layout.side.left", "panel-left"),
+                    Short(MediaLayoutMenu.SideRightId, "media.layout.side.right", "panel-right")
+                ]),
+                new(Texts.T("media.layout.panel"), ViewRowKind.Segment, PanelPositions()),
+                Toggle(MediaLayoutMenu.LockId)
+            ]),
+            new("view.tiles",
+            [
+                new(Texts.T("view.size"), ViewRowKind.Segment,
+                [
+                    Short(MediaLayoutMenu.SizeSmallId, "view.size.small"), Short(MediaLayoutMenu.SizeMediumId, "view.size.medium"),
+                    Short(MediaLayoutMenu.SizeLargeId, "view.size.large")
+                ]),
+                new(Texts.T("view.caption"), ViewRowKind.Chips,
+                [
+                    Short(MediaLayoutMenu.CaptionNameId, "view.caption.name"), Short(MediaLayoutMenu.CaptionTagsId, "view.caption.tags"),
+                    Short(MediaLayoutMenu.CaptionQueueId, "view.caption.queue"), Short(MediaLayoutMenu.CaptionSourceId, "view.caption.source"),
+                    Short(MediaLayoutMenu.CaptionDetailsId, "view.caption.extra")
+                ], Stacked: true),
+                new(Texts.T("view.preset"), ViewRowKind.Segment,
+                    model.Rows.Where(row => row.Group == MediaLayoutMenu.PresetGroup).ToArray(), Stacked: true)
+            ])
+        ], Row(MediaLayoutMenu.ResetId));
+    }
+
     private void ApplyLayoutRow(LayoutMenuRow row)
     {
         if (!row.Enabled) return;
-        ApplyLayoutChoice(row.Id);
+        if (row.Id == ViewFlyout.MoreId)
+            Dispatcher.UIThread.Post(() => OpenMediaView(), DispatcherPriority.Background);
+        else
+            ApplyLayoutChoice(row.Id);
     }
 
     internal bool ApplyLayoutChoice(string rowId, bool save = true)
@@ -215,29 +224,23 @@ public sealed partial class MediaPage
 
     // The same rows as menu items (new at every call: a control has one parent, the submenu under More and the context menu each take their own).
     internal IReadOnlyList<Control> LayoutMenuItems() =>
-        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow, MediaLayoutMenu.MenuName).ToModel())?.ItemsSource
+        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow, Texts.T("view.name")).ToModel())?.ItemsSource
             is IEnumerable<Control> items ? items.ToArray() : [];
 
-    // The entries of the layout menu as a submenu of the toolbar's More ("Layout" while the view or the width keeps the button under it).
     private MenuItem LayoutSubmenu()
     {
         MenuItem item = new()
         {
-            Header = Texts.T("media.layout.name"), Name = "MediaLayoutSubmenu", ItemsSource = LayoutMenuItems(),
-            Icon = CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId)
+            Header = Texts.T(ViewFlyout.MoreId), Name = "MediaLayoutSubmenu",
+            Icon = CommandBindings.NamedIcon(ViewFlyout.Icon)
         };
-        AutomationProperties.SetName(item, Texts.T("media.layout.name"));
-        if (ToolTip.GetTip(_layoutButton) is string tip) ToolTip.SetTip(item, tip);
+        item.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenMediaView(), DispatcherPriority.Background);
         return item;
     }
 
     private void LocalizeLayout()
     {
-        string name = Texts.T("media.layout.name"), tip = Texts.T("media.layout.tip");
-        _layoutLabel.Text = name;
-        AutomationProperties.SetName(_layoutButton, name);
-        AutomationProperties.SetHelpText(_layoutButton, tip);
-        ToolTip.SetTip(_layoutButton, tip);
+        ViewFlyout.LocalizeTrigger(_layoutButton, _layoutLabel, "media.view", "media");
         string resize = Texts.T("media.layout.resize");
         AutomationProperties.SetName(_tagHandle, resize);
         ToolTip.SetTip(_tagHandle, resize);

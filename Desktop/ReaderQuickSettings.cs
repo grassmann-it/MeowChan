@@ -80,7 +80,7 @@ internal static class ReaderQuickSettings
     /// <summary>The field of "Clicking a medium" (Config.ReaderMediaClick: Sidebar / Post / Gallery), the first row of the popover's Media section.</summary>
     internal const string MediaClickFieldId = SettingsFieldId.ReaderMediaClick;
 
-    private static QuickSettingField Setting(string id) => Catalog.Single(field => string.Equals(field.Id, id, StringComparison.Ordinal));
+    internal static QuickSettingField Setting(string id) => Catalog.Single(field => string.Equals(field.Id, id, StringComparison.Ordinal));
     private static QuickSettingsFieldEntry Row(string id, string? when = null, string? shortcut = null) => new(Setting(id), when, shortcut);
 
     /// <summary>The popover's lines in order. Session rows are the commands of the open view (the former View menu); the rest are settings.</summary>

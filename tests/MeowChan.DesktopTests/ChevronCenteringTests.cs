@@ -55,11 +55,11 @@ public sealed class ChevronCenteringTests
             IconGlyph gearChevron = FindGlyph(gear);
             Assert.Equal(WorkspaceIcons.ChevronDown, gearChevron.Role);
             AssertCentered(window, gearChevron, WorkspaceMetrics.ChevronNormal);
-            StackPanel gearContent = Assert.IsType<StackPanel>(gearChevron.GetVisualParent());
-            Grid mark = Assert.IsType<Grid>(gearContent.Children[0]);
-            TextBlock label = Assert.IsType<TextBlock>(gearContent.Children[1]);
+            IconLabel content = Assert.IsType<IconLabel>(gear.Content);
+            Control mark = content.Icon;
+            TextBlock label = content.Label;
+            Assert.Equal(ViewFlyout.Icon, IconButtons.KeyOf(gear));
             Assert.True(label.IsEffectivelyVisible);
-            Assert.Equal("ReaderSettingsDot", Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(mark.Children[1]).Name);
 
             ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
             bar.SetLabelLayout(ToolbarLayout.Default with { Labels = ToolbarLabels.Icons });

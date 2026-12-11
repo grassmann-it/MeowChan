@@ -839,30 +839,18 @@ public sealed class MediaPageLayoutTests : IDisposable
         }, duplicateBytes: false);
 
     [Fact]
-    public void TheLayoutButtonTheContextMenuAndMoreShareOneMenu()
+    public void MediaViewReusesLayoutChoicesAndOverflowOpensTheSameSurface()
     {
-        string layout = Read("Desktop/Views/Media/MediaPage.Layout.cs"), page = Read("Desktop/Views/Media/MediaPage.cs"), view = Read("Desktop/Views/Media/MediaPage.WorkView.cs");
-        // C15: one description (MediaLayoutMenu.Rows / Apply), three forms: the flyout's LayoutMenuPanel, the submenu and the context menu.
-        Assert.Contains("new LayoutMenuPanel(\"MediaLayoutMenu\", () => MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow);", layout);
-        Assert.Contains("LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow, MediaLayoutMenu.MenuName)", layout);
-        Assert.Contains("ItemsSource = LayoutMenuItems()", layout);
-        // The flyout keeps the keyboard behaviour of a menu: Escape closes (handled), the arrows move, the focus returns to the button.
-        Assert.Contains("if (_layoutPanel.HandleMenuKey(e)) e.Handled = true;", layout);
-        Assert.Contains("_layoutMenuKeyboard = WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.ForTransfer(_layoutButton));", layout);
-        Assert.Contains("_layoutButton.Focus(_layoutMenuKeyboard && WorkspaceFocusInput.Current != NavigationMethod.Pointer\n                ? NavigationMethod.Tab : NavigationMethod.Pointer);", layout);
-        Assert.Contains("_layoutPanel.CloseRequested += () => _layoutFlyout.Hide();", layout);
-        Assert.DoesNotContain("BuildItems", layout + page + view + Read("Desktop/Views/Media/MediaLayoutMenu.cs"));
-        Assert.DoesNotContain("Compose(", Read("Desktop/Views/Media/MediaLayoutMenu.cs"));
-        // The right click on empty grid space (no tile under the pointer) opens the page's blank menu, which carries the layout entries below its two actions.
-        // The base branch now resolves the origin before focusing it and opening the menu.
-        Assert.Contains("Control origin = ResolveMenuOrigin(e.Source, row);", page);
-        Assert.Contains("OpenSharedMediaMenu(row, origin);", page);
+        string layout = Read("Desktop/Views/Media/MediaPage.Layout.cs");
+        string page = Read("Desktop/Views/Media/MediaPage.cs");
+        string workView = Read("Desktop/Views/Media/MediaPage.WorkView.cs");
+        Assert.Contains("new(\"MediaViewFlyout\", ReadMediaView, ApplyLayoutRow", layout);
+        Assert.Contains("LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows", layout);
+        Assert.Contains("MediaLayoutMenu.Apply(rowId,", layout);
         Assert.Contains("blankItems.AddRange(LayoutMenuItems());", page);
-        // Under More (Barebones or a narrow page) the button is a submenu with the same entries.
-        Assert.Contains("AddItem(LayoutSubmenu(), control);", view);
-        Assert.Contains("WorkViewElement.SetId(_layoutButton, \"media.toolbar.layout\");", view);
-        Assert.Contains("WorkViewGate.Apply(_layoutButton, view);", view);
-        // The focus mode reapplies the layout plan.
+        Assert.Contains("OpenSharedMediaMenu(row, origin);", page);
+        Assert.Contains("AddItem(LayoutSubmenu(), control);", workView);
+        Assert.Contains("OpenMediaView(), DispatcherPriority.Background", layout);
         Assert.Contains("ApplyLayoutPlan();", Read("Desktop/Views/Media/MediaPage.Focus.cs"));
     }
 
