@@ -507,8 +507,8 @@ public sealed class ThemeStudioTests : IDisposable
                 ComboBox mascot = AssetControl<ComboBox>(dialog, "ThemeStudioMascotMode");
                 ComboBox icons = AssetControl<ComboBox>(dialog, "ThemeStudioIconPack");
                 Image preview = AssetControl<Image>(dialog, "ThemeStudioMascotPreview");
-                Assert.Equal(SettingsEditor.BuildMascotModeChoices(), mascot.Items.OfType<SettingsEditor.SettingsChoice>());
-                Assert.Equal(SettingsEditor.BuildIconPackChoices(profile), icons.Items.OfType<SettingsEditor.SettingsChoice>());
+                Assert.Equal(SettingsEditor.BuildMascotModeChoices(), mascot.Items.OfType<SettingsChoice>());
+                Assert.Equal(SettingsEditor.BuildIconPackChoices(profile), icons.Items.OfType<SettingsChoice>());
                 Assert.Same(ThemeLogo.BuiltInBitmapFor(Avalonia.Styling.ThemeVariant.Dark), preview.Source);
                 Assert.True(preview.IsEffectivelyVisible && preview.Bounds.Width > 0 && preview.Bounds.Height > 0);
 

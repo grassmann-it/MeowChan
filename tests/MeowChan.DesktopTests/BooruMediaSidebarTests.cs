@@ -800,7 +800,7 @@ public sealed class BooruMediaSidebarTests
 
             AssertDetailHeader(sidebar);
             Assert.Equal(40d, sidebar.StageBar.Bounds.Height);
-            Assert.Equal(new Size(32, 32), sidebar.SourceTagsButton.Bounds.Size);
+            Assert.Equal(new Size(32, 32), Assert.IsType<Button>(sidebar.StageBar.More).Bounds.Size);
             Assert.Equal(height, sidebar.Actions.Bounds.Height);
             Button[] buttons = sidebar.Actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
             Assert.NotEmpty(buttons);
