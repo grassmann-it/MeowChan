@@ -3224,6 +3224,18 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MediaTagListHeightFieldLabel" Text="{Binding MediaTagListHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MediaTagListHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="MediaTagListHeightInput" Value="{Binding MediaTagListHeight, Mode=TwoWay}" Minimum="{Binding MediaTagListHeightMinimum}" Maximum="{Binding MediaTagListHeightMaximum}" Increment="10" AutomationProperties.LabeledBy="{Binding ElementName=MediaTagListHeightFieldLabel}" AutomationProperties.Name="{Binding MediaTagListHeightLabel}" AutomationProperties.HelpText="{Binding MediaTagListHeightHelp}" />
+                                <TextBlock x:Name="MediaTagListHeightInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaPanelWidthFieldLabel" Text="{Binding MediaPanelWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaPanelWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

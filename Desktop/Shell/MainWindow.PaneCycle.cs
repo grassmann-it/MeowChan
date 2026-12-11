@@ -37,6 +37,7 @@ public partial class MainWindow
         ],
         (WorkspacePage.Media, false) when _mediaPage is { } media =>
         [
+            new(media.TagSidebar.List, media.TagSidebar),
             new(media.Grid, Focus: media.FocusGridNow),
             new(media.Panel),
             SectionPane(media.Panel)

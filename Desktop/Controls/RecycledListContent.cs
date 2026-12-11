@@ -20,11 +20,11 @@ internal static class RecycledListContent
         item.DataContext = null;
     }
 
-    internal static void Install(ListBox list, Action<Control>? prepare = null)
+    internal static void Install(ListBox list, Action<Control>? prepare = null, Func<bool>? enabled = null)
     {
         list.PreparingContainer += (_, e) =>
         {
-            if (e.Container is not ListBoxItem item || (uint)e.Index >= (uint)list.ItemsView.Count) return;
+            if (enabled?.Invoke() == false || e.Container is not ListBoxItem item || (uint)e.Index >= (uint)list.ItemsView.Count) return;
             object? row = list.ItemsView[e.Index];
             if (row is Control || list.ItemTemplate is not { } template || !template.Match(row)) return;
 

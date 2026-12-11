@@ -374,6 +374,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Equal(
         [
             MediaLayoutMenu.TagListId, MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
+            MediaLayoutMenu.SideTopId, MediaLayoutMenu.SideBottomId,
             MediaLayoutMenu.PanelId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
             MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId,
             MediaLayoutMenu.ChipsId, MediaLayoutMenu.StatusId,
@@ -403,12 +404,12 @@ public sealed class MediaPageLayoutTests : IDisposable
             && checkedState[MediaLayoutMenu.CaptionSourceId] && !checkedState[MediaLayoutMenu.CaptionDetailsId]);
         Assert.True(checkedState[MediaLayoutMenu.SizeMediumId] && !checkedState[MediaLayoutMenu.SizeSmallId] && !checkedState[MediaLayoutMenu.SizeLargeId]);
         Assert.True(checkedState[MediaLayoutMenu.PresetStandardId] && !checkedState[MediaLayoutMenu.PresetBooruId] && !checkedState[MediaLayoutMenu.PresetGridSidebarId]);
-        Assert.All(model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Note && entry.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
+        Assert.All(model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Note && entry.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId or MediaLayoutMenu.SideTopId or MediaLayoutMenu.SideBottomId)),
             entry => Assert.True(entry.Available && entry.Label.Length > 0 && entry.Label != entry.Id, entry.Id));
         // The tag list is off: its side has no meaning yet and says why; the media panel is on, so its placement is a choice.
-        Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId }, id =>
+        Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.SideTopId, MediaLayoutMenu.SideBottomId }, id =>
             Assert.False(string.IsNullOrEmpty(rows.Find(id)!.DisabledReason) || rows.Find(id)!.Enabled, id));
-        Assert.All(rows.Interactive.Where(row => row.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
+        Assert.All(rows.Interactive.Where(row => row.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId or MediaLayoutMenu.SideTopId or MediaLayoutMenu.SideBottomId)),
             row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
         // With both bars on, every row is a choice.
         Assert.All(MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = true, Panel = true }).Interactive,
@@ -417,7 +418,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         LayoutMenuModel bothOff = MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = false, Panel = false });
         Assert.All(new[]
         {
-            MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
+            MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.SideTopId, MediaLayoutMenu.SideBottomId,
             MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
             MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId
         }, id => Assert.False(bothOff.Find(id)!.Enabled || string.IsNullOrEmpty(bothOff.Find(id)!.DisabledReason), id));
@@ -603,6 +604,8 @@ public sealed class MediaPageLayoutTests : IDisposable
         [
             MediaLayoutMenu.SideLeftId,
             MediaLayoutMenu.SideRightId,
+            MediaLayoutMenu.SideTopId,
+            MediaLayoutMenu.SideBottomId,
             MediaLayoutMenu.PanelSideLeftId,
             MediaLayoutMenu.PanelSideRightId,
             MediaLayoutMenu.PanelPlacementBottomId,
@@ -870,7 +873,7 @@ public sealed class MediaPageLayoutTests : IDisposable
     {
         string editor = Read("Desktop/Views/Settings/SettingsEditor.TagQueue.cs"), axaml = Read("Desktop/Views/Settings/SettingsEditor.axaml");
         Assert.Contains("Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum", editor);
-        Assert.Contains("TagListWidth = tagListWidth, PanelWidth = panelWidth, TileGap = tileGap", editor);
+        Assert.Contains("TagListWidth = tagListWidth, TagListHeight = tagListHeight, PanelWidth = panelWidth, TileGap = tileGap", editor);
         Assert.Contains("MediaTileGapInput, MediaTileGap,", editor);
         Assert.Contains("x:Name=\"MediaTileGapInput\"", axaml);
         Assert.Equal((8, 0, 32), (Config.MediaTileGapDefault, Config.MediaTileGapMinimum, Config.MediaTileGapMaximum));
@@ -996,9 +999,9 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Contains("candidate.SettingsBaselineMediaTileGap = _initialMediaTileGap;", editor);
         Assert.Contains("frozen.SettingsBaselineMediaTagListWidth = settings.SettingsBaselineMediaTagListWidth;", Read("Desktop/DesktopSessionHost.cs"));
         Assert.Contains("frozen.SettingsBaselineMediaTileGap = settings.SettingsBaselineMediaTileGap;", Read("Desktop/DesktopSessionHost.cs"));
-        Assert.Contains("ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore, mediaTileGapBefore);", shell);
-        Assert.Contains("if (width != widthBefore) _mediaPage?.ApplySavedTagListWidth(width);", media);
-        Assert.Contains("ApplyLayout(_layout with { TagListWidth = width }, save: false);", page);
+        Assert.Contains("ApplyMediaLayoutAfterSettings(mediaTagListWidthBefore, mediaTagListHeightBefore, mediaTileGapBefore);", shell);
+        Assert.Contains("_mediaPage?.ApplySavedTagListSize(width != widthBefore ? width : null, height != heightBefore ? height : null);", media);
+        Assert.Contains("ApplyLayout(_layout with { TagListWidth = width ?? _layout.TagListWidth, TagListHeight = height ?? _layout.TagListHeight }, save: false);", page);
     }
 
     // ---- The texts ----
@@ -1006,7 +1009,9 @@ public sealed class MediaPageLayoutTests : IDisposable
     private static readonly string[] Keys =
     [
         "media.tagList", "media.tagList.tip", "settings.limits.mediaTagListTop", "settings.limits.mediaTagListWidth", "settings.limits.mediaTagListWidth.hint", "media.layout.name", "media.layout.tip", "media.layout.menuName",
-        "media.layout.side.left", "media.layout.side.right", "media.layout.chips", "media.layout.status",
+        "media.layout.side.left", "media.layout.side.right", "media.layout.side.top", "media.layout.side.bottom",
+        "media.layout.tagList.close", "media.layout.tagList.resizeHeight", "settings.limits.mediaTagListHeight", "settings.limits.mediaTagListHeight.hint",
+        "media.layout.chips", "media.layout.status",
         "media.layout.caption.name", "media.layout.caption.tags", "media.layout.caption.queue", "media.layout.caption.source", "media.layout.caption.details",
         "settings.limits.mediaTileGap", "settings.limits.mediaTileGap.hint",
         "media.layout.size.small", "media.layout.size.medium", "media.layout.size.large",

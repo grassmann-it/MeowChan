@@ -7,12 +7,15 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaTagSidebarMenuLifetimeTests
 {
-    [Fact]
-    public void DetachingTheTagListClosesItsMenuAndReattachingInstallsOneHandler() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DetachingTheTagListClosesItsMenuAndReattachingInstallsOneHandler(bool horizontal) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         List<string> copied = [];
         MediaTagSidebar sidebar = new() { CopyName = copied.Add };
+        sidebar.SetHorizontal(horizontal);
         sidebar.SetCounts(new MediaTagCountResult([], [new(MediaTagGroup.Source, "cat", "cat", 1)], 1, 1, true, true), false);
         Window window = new() { Width = 400, Height = 560, Content = sidebar };
         try

@@ -163,6 +163,7 @@ internal static class SettingsSearchAliases
         ["BooruPreviewCacheMiB"] = "booru danbooru search thumbnails previews memory cache keep paging back mib vorschau vorschaubilder suche speicher zwischenspeicher",
         ["BooruGalleryCacheMiB"] = "booru danbooru gallery inline image cache memory samples keep paging back mib booru-galerie bild speicher zwischenspeicher blättern zurück",
         ["MediaTagListWidth"] = "tag list width sidebar handle resize wide narrow booru layout breite tag-liste seitenleiste layout schmal breit",
+        ["MediaTagListHeight"] = "tag list height top bottom resize höhe tag-liste oben unten",
         ["MediaPanelWidth"] = "media panel width sidebar preview large medium split view handle resize wide narrow medienleiste breite vorschau groß seitenleiste schmal breit",
         ["MediaTileGap"] = "media tile grid gap spacing density compact wide narrow medien kacheln raster abstand lücke dichte kompakt breit schmal",
         ["TileHoverPreview"] = "hover mouse pointer tile image enlarge video poster thumbnails preview maus überfahren zeiger kachel standbild miniatur vorschau",

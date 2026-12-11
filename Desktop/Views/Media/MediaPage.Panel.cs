@@ -522,13 +522,15 @@ public sealed partial class MediaPage
     private double MediaPanelContentMinimumHeight() => _focusMode
         ? FocusBottomContentMinimumHeight : AdaptiveMediaDockRules.ContentMinimumHeight;
 
-    private double MediaPanelAvailableVertical()
+    private double MediaPanelAvailableVertical(bool includeTagStrip = true)
     {
         double hostHeight = _bodyRow?.Bounds.Height ?? 0;
         double headerHeight = _pageHeader.Bounds.Height > 0
             ? _pageHeader.Bounds.Height + _pageHeader.Margin.Top + _pageHeader.Margin.Bottom
             : 0;
-        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, headerHeight, _pageHeader.IsVisible);
+        double room = AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, headerHeight, _pageHeader.IsVisible);
+        return includeTagStrip && _tagStripShown && hostHeight > 0
+            ? Math.Max(1, room - _appliedTagStripHeight - AdaptiveMediaDockRules.GripHeight) : room;
     }
 
     internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
@@ -540,19 +542,22 @@ public sealed partial class MediaPage
     }
 
     // An explicitly side-docked panel can share the window with the existing two-row toolbar.
-    private bool AllowStackedToolbarForSideDock => _panelPlacement == MediaSidebarPlacement.Right && !_layout.TagList;
+    private bool AllowStackedToolbarForSideDock => _panelPlacement == MediaSidebarPlacement.Right && !_layout.HasSideTagList;
 
     internal MediaPanelPlacementRoom PanelPlacementRoom()
     {
         bool toolbarShown = _plan?.Toolbar ?? !_focusMode;
         double bodyWidth = _bodyRow?.Bounds.Width ?? 0;
-        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, toolbarShown, stackedToolbar: !_layout.TagList);
-        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, toolbarShown, stackedToolbar: !_layout.TagList);
+        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, toolbarShown, stackedToolbar: !_layout.HasSideTagList);
+        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, toolbarShown, stackedToolbar: !_layout.HasSideTagList);
+        double verticalRoom = MediaPanelAvailableVertical();
+        if (_tagStripShown && verticalRoom > 0)
+            verticalRoom += Math.Max(0, _appliedTagStripHeight - Config.MediaTagListHeightMinimum);
         return MediaPanelPlacementRoom.Measure(
             bodyWidth,
             nominalSideWidth,
             hardMinSideWidth,
-            MediaPanelAvailableVertical(),
+            verticalRoom,
             MediaPanelContentMinimumHeight(),
             currentlyOnSide: _panelDockState.WasOnSide == true ? true : null,
             currentlyAtBottom: _panelDockState.WasAtBottom == true ? true : null);

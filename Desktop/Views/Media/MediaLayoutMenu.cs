@@ -73,6 +73,7 @@ internal static class MediaLayoutMenu
 {
     internal const string IdPrefix = "media.layout.";
     internal const string TagListId = IdPrefix + "tagList", SideLeftId = IdPrefix + "side.left", SideRightId = IdPrefix + "side.right",
+        SideTopId = IdPrefix + "side.top", SideBottomId = IdPrefix + "side.bottom",
         PanelId = IdPrefix + "panel", PanelSideLeftId = IdPrefix + "panelSide.left", PanelSideRightId = IdPrefix + "panelSide.right",
         PanelPlacementBottomId = IdPrefix + "panelPlacement.bottom", PanelPlacementTopId = IdPrefix + "panelPlacement.top", PanelPlacementAutoId = IdPrefix + "panelPlacement.auto",
         ChipsId = IdPrefix + "chips", StatusId = IdPrefix + "status",
@@ -247,6 +248,8 @@ internal static class MediaLayoutMenu
         Toggle(TagListId, Texts.T("media.tagList"), now.TagList, "tag");
         Side(SideGroup, SideLeftId, Texts.T("media.layout.side.left"), now.TagListSide == MediaTagListSide.Left, now.TagList, "media.layout.side.needsTagList");
         Side(SideGroup, SideRightId, Texts.T("media.layout.side.right"), now.TagListSide == MediaTagListSide.Right, now.TagList, "media.layout.side.needsTagList");
+        Side(SideGroup, SideTopId, Texts.T(SideTopId), now.TagListSide == MediaTagListSide.Top, now.TagList, "media.layout.side.needsTagList");
+        Side(SideGroup, SideBottomId, Texts.T(SideBottomId), now.TagListSide == MediaTagListSide.Bottom, now.TagList, "media.layout.side.needsTagList");
         Separator();
         Heading("media.sidebar.placement");
         rows.Add(new(LayoutMenuRowKind.Toggle, PanelId, Texts.T("media.layout.panel"))
@@ -291,6 +294,8 @@ internal static class MediaLayoutMenu
             case TagListId: return state with { Layout = now with { TagList = !now.TagList } };
             case SideLeftId: return state.LayoutLocked ? state : state with { Layout = now with { TagListSide = MediaTagListSide.Left } };
             case SideRightId: return state.LayoutLocked ? state : state with { Layout = now with { TagListSide = MediaTagListSide.Right } };
+            case SideTopId: return state.LayoutLocked ? state : state with { Layout = now with { TagListSide = MediaTagListSide.Top } };
+            case SideBottomId: return state.LayoutLocked ? state : state with { Layout = now with { TagListSide = MediaTagListSide.Bottom } };
             case PanelId: return state with { Layout = now with { Panel = !now.Panel } };
             case PanelSideLeftId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Left }, PanelPlacement = MediaSidebarPlacement.Right };
             case PanelSideRightId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Right };
@@ -311,7 +316,7 @@ internal static class MediaLayoutMenu
             if (id != rowId) continue;
             MediaPageLayout nextLayout = MediaPageLayout.For(preset, now);
             if (state.LayoutLocked)
-                nextLayout = nextLayout with { TagListSide = now.TagListSide, PanelSide = now.PanelSide, TagListWidth = now.TagListWidth, PanelWidth = now.PanelWidth };
+                nextLayout = nextLayout with { TagListSide = now.TagListSide, PanelSide = now.PanelSide, TagListWidth = now.TagListWidth, TagListHeight = now.TagListHeight, PanelWidth = now.PanelWidth };
             return state with { Layout = nextLayout };
         }
         return null;
