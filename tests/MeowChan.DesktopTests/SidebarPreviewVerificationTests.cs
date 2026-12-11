@@ -33,12 +33,12 @@ public sealed class SidebarPreviewVerificationTests
         ArchivePage page = window.ArchivePage;
         await WaitAsync(window, () => page.MediaSidebar?.Shown != null, "the first picture");
         ReaderMediaSidebar sidebar = page.MediaSidebar!;
-        ListBox strip = Assert.Single(sidebar.GetVisualDescendants().OfType<ListBox>(), list =>
-            Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(list)?.GetAutomationId() == "ReaderMediaSidebarStrip");
-        ListBoxItem second = Assert.Single(strip.Items.OfType<ListBoxItem>(), item =>
-            AutomationProperties.GetName(item)?.Contains("b.png", StringComparison.Ordinal) == true);
-        Assert.True(second.Focus());
         Assert.Equal(0, page.MediaSidebarIndex);
+        Assert.False(sidebar.StripVisible);
+        await SidebarContextGestureTests.AdvanceReaderStageAsync(window, page, sidebar, "b.png");
+        Control second = sidebar.Frame;
+        second.Focusable = true;
+        Assert.True(second.Focus());
         if (command == "favorite")
         {
             await ChangeBytesAsync(media[1].Path);
