@@ -223,9 +223,7 @@ public sealed class MediaPanelClickAndPositionTests
             Assert.Equal(rows[imageIndex].Entry, Assert.Single(opened));
             opened.Clear();
 
-            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
-            ContextGestures.Settle(window);
+            ContextGestures.KeyStroke(panel.Frame, Key.Space, PhysicalKey.Space);
             Assert.Empty(opened);
 
             ContextGestures.Click(Assert.IsType<Button>(panel.StageBar?.Gallery));
@@ -265,7 +263,7 @@ public sealed class MediaPanelClickAndPositionTests
                 posterKey: panel.DescribedMediumKey);
             ContextGestures.Settle(window);
 
-            ContextGestures.KeyStroke(page.Grid, Key.Space, PhysicalKey.Space);
+            ContextGestures.KeyStroke(SidebarContextGestureTests.FocusMediaTile(window, page), Key.Space, PhysicalKey.Space);
             await slot.ActivationTask;
             Assert.Equal(1, videoStarts);
             Assert.Empty(opened);

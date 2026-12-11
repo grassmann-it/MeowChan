@@ -1200,7 +1200,7 @@ public sealed class SidebarContextGestureTests
             Assert.Equal(0, opens);
             Assert.False(menu()?.IsOpen == true);
             ContextClick.MacOSForTests = null;
-            ContextGestures.KeyStroke(page.Grid, Key.Space, PhysicalKey.Space);
+            ContextGestures.KeyStroke(FocusMediaTile(window, page), Key.Space, PhysicalKey.Space);
             await slot.ActivationTask;
             Assert.Equal(1, starts);
             Assert.Equal(0, opens);
@@ -1230,7 +1230,8 @@ public sealed class SidebarContextGestureTests
             await BooruTestSupport.WaitAsync(() => sidebar.IsShowingStalePicture, "the pending poster");
             Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
             frame.Focusable = true;
-            Assert.True((reader ? frame : work).Focus());
+            if (reader) Assert.True(frame.Focus());
+            else FocusMediaTile(window, media!);
             slot.Offer(controller, "pending-video", _ => { starts++; return Task.FromResult<GalleryEntry?>(null); },
                 "b.mp4", posterKey: reader ? null : MediaPage.PanelVideoKey(media!.PanelRow!.Entry));
             Assert.True(sidebar.IsShowingStalePicture);
@@ -1268,6 +1269,15 @@ public sealed class SidebarContextGestureTests
             sidebar.BeforePreviewDecodeForTests = null;
         }
     });
+
+    internal static Control FocusMediaTile(Window window, MediaPage page)
+    {
+        page.FocusGrid();
+        ContextGestures.Settle(window);
+        Control focused = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+        Assert.Contains(page.Grid, focused.GetSelfAndVisualAncestors());
+        return focused;
+    }
 
     [Fact]
     public void InlineVideoOfferChangingDuringFactoryYieldDoesNotRegisterTheOldPlayer() => Run(async (window, media) =>
