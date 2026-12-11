@@ -1154,18 +1154,19 @@ public sealed class LegacyTrashWindowTests
             };
             using var dialog = new LegacyTrashWindow(actions)
             {
+                Classes = { MotionPolicy.OffClass },
                 VideoPosterDecoderForTests = (_, _, _) =>
                 {
                     Interlocked.Increment(ref decodes);
                     return Task.FromResult<byte[]?>(poster);
                 }
             };
-            dialog.Show();
+            Task shown = dialog.ShowDialog(shell);
             try
             {
                 await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Hidden,
                     "automatically selected private trash entry remains hidden");
-                Assert.Null(Find<Image>(dialog, "LegacyTrashPreviewImage").Source);
+                AssertHiddenPreview();
                 Assert.Equal(0, Volatile.Read(ref decodes));
 
                 SaveTreatment(BooruPreviewTreatment.Blur);
@@ -1177,15 +1178,36 @@ public sealed class LegacyTrashWindowTests
                 dialog.RefreshBooruPreviewPrivacy();
                 await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.VideoPoster,
                     "unprotected trash entry shows its decoded poster");
-                Assert.NotNull(Find<Image>(dialog, "LegacyTrashPreviewImage").Source);
+                ContextGestures.Settle(dialog);
+                Image image = Find<Image>(dialog, "LegacyTrashPreviewImage");
+                Assert.True(image.IsEffectivelyVisible);
+                Assert.Same(Assert.IsType<Bitmap>(dialog.CurrentPreviewBitmapForTests), image.Source);
+                Assert.False(Find<StackPanel>(dialog, "LegacyTrashPreviewPlaceholder").IsEffectivelyVisible);
                 Assert.Equal(1, Volatile.Read(ref decodes));
 
                 shell.LocalMediaPreviewPrivacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true, LocalMediaPreviewPrivacyMedia = true });
                 Assert.Equal(LegacyTrashWindow.PreviewStatus.Hidden, dialog.CurrentPreviewStatusForTests);
-                Assert.Null(Find<Image>(dialog, "LegacyTrashPreviewImage").Source);
+                AssertHiddenPreview();
+                Assert.Null(image.Source);
                 Assert.Equal(1, Volatile.Read(ref decodes));
             }
-            finally { dialog.Close(); }
+            finally
+            {
+                dialog.Close();
+                await shown;
+            }
+
+            void AssertHiddenPreview()
+            {
+                ContextGestures.Settle(dialog);
+                Border preview = Find<Border>(dialog, "LegacyTrashPreview");
+                TextBlock caption = Find<TextBlock>(preview, "LegacyTrashPreviewPlaceholderText");
+                Assert.True(caption.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("booru.previewPrivacy.hidden"), caption.Text);
+                Assert.Null(dialog.CurrentPreviewBitmapForTests);
+                Assert.DoesNotContain(preview.GetVisualDescendants().OfType<Image>(),
+                    image => image.Name == "LegacyTrashPreviewImage" && (image.IsEffectivelyVisible || image.Source != null));
+            }
         });
 
     [Fact]

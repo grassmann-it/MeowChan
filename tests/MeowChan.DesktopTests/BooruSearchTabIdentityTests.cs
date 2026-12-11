@@ -1,7 +1,5 @@
 using System.Text.Json;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
-using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
@@ -63,42 +61,61 @@ public sealed class BooruSearchTabIdentityTests
                 Assert.NotSame(search, watchers);
                 Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
                 Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
-                Border card = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<Border>(), border => border.Name == "BooruWatcher:e926-watch");
-                Button? Action(string prefix) => card.GetLogicalDescendants().OfType<Button>()
-                    .SingleOrDefault(button => button.Name == prefix + "e926-watch");
-                static void Click(Button? button)
+                ContextMenu OpenActions()
                 {
-                    Button action = Assert.IsType<Button>(button);
-                    Assert.True(action.IsEffectivelyVisible && action.IsEffectivelyEnabled && action.IsAttachedToVisualTree());
-                    action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    ContextGestures.Settle(window);
+                    Border card = Assert.Single(page.View.Body.GetVisualDescendants().OfType<Border>(),
+                        border => border.Name == "BooruWatcher:e926-watch" && border.IsEffectivelyVisible);
+                    card.BringIntoView();
+                    ContextGestures.RightClick(card);
+                    ContextMenu menu = Assert.IsType<ContextMenu>(card.ContextMenu);
+                    Assert.True(menu.IsOpen);
+                    PopupContentAssertions.Rendered(menu, "e926 watcher actions");
+                    return menu;
+                }
+
+                void ClickAction(string id)
+                {
+                    ContextMenu menu = OpenActions();
+                    MenuItem action = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, id));
+                    Assert.True(action.IsEffectivelyVisible && action.IsEffectivelyEnabled);
+                    ContextGestures.Click(action);
+                    Assert.False(menu.IsOpen);
                 }
 
                 if (expectedUrl is null)
                 {
-                    Assert.Null(Action(BooruWorkbenchView.WatcherOpenPrefix));
-                    Assert.Null(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                    ContextMenu menu = OpenActions();
+                    Assert.DoesNotContain(menu.Items.OfType<MenuItem>(),
+                        item => item.Tag is BooruWorkbenchView.MenuOpenPost or BooruWorkbenchView.MenuCopyLink);
+                    menu.Close();
                 }
                 else
                 {
+                    int denied = 0;
                     e926.Watchers.OnOpenFinding = (id, identity) =>
                     {
                         Assert.Equal("e926-watch", id);
                         Assert.Equal(expected, identity);
+                        denied++;
                         return false;
                     };
-                    Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
-                    Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
-                    Click(Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
+                    ClickAction(BooruWorkbenchView.MenuOpenPost);
+                    ClickAction(BooruWorkbenchView.MenuCopyLink);
+                    ClickAction(BooruWorkbenchView.MenuShowInMedia);
+                    Assert.Equal(3, denied);
                     Assert.Empty(danbooru.Links.Opened);
                     Assert.Empty(danbooru.Links.Copied);
                     Assert.Empty(shown);
                     e926.Watchers.OnOpenFinding = null;
-                    Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
-                    Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                    ClickAction(BooruWorkbenchView.MenuOpenPost);
+                    ClickAction(BooruWorkbenchView.MenuCopyLink);
+                    await BooruTestSupport.WaitAsync(() => danbooru.Links.Opened.Count > 0 && danbooru.Links.Copied.Count > 0,
+                        "the e926 watcher links");
                     Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Opened));
                     Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Copied));
                 }
-                Click(Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
+                ClickAction(BooruWorkbenchView.MenuShowInMedia);
                 await BooruTestSupport.WaitAsync(() => shown.Count > 0, "the observation source to open its saved medium");
                 Assert.Equal("e926-asset", Assert.Single(shown));
                 Assert.Equal(0, source.Requests);

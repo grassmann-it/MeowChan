@@ -75,7 +75,19 @@ public sealed class MediaSingleFileTagScopeTests
                 }, "the filtered occurrence and its verified image in the inspector");
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 if (action == "inspector-shortcut") TagShortcut(panel.Frame);
-                else Click(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarRateAndTag"));
+                else
+                {
+                    Button? tagAction = null;
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        window.UpdateLayout();
+                        tagAction = panel.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                            button.Name == "ReaderMediaSidebarRateAndTag"
+                            && button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Bounds.Width > 0);
+                        return tagAction != null;
+                    }, "the enabled tag action in the current inspector dock");
+                    Click(Assert.IsType<Button>(tagAction));
+                }
             }
             else if (action == "menu")
             {
