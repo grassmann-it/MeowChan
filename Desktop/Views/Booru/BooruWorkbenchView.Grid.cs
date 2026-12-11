@@ -44,7 +44,7 @@ internal static class BooruTilePreferences
     };
 }
 
-/// <summary>Square Booru slots use the Media grid's small, default and large widths as their minimums.</summary>
+/// <summary>Square Booru slots use the Media sizes at the ends and the workspace widths for their default.</summary>
 internal static class BooruTileMetrics
 {
     /// <summary>The border of the card style on each side, in dip.</summary>
@@ -56,11 +56,17 @@ internal static class BooruTileMetrics
     /// <summary>A check mark (the corner mark "saved locally").</summary>
     internal const string LocalMark = "M2,6.5 L5,9.5 L10,2.5";
 
+    internal const double StandardCellWidth = 168, WideCellWidth = 180;
+    private const double WideResultsWidth = 1200;
+
+    internal static double MediumCellWidth(double resultsWidth) =>
+        resultsWidth >= WideResultsWidth ? WideCellWidth : StandardCellWidth;
+
     internal static double CellWidth(MediaTileSize size) => size switch
     {
         MediaTileSize.Small => MediaTileMetrics.SmallCellWidth,
         MediaTileSize.Large => MediaTileMetrics.LargeCellWidth,
-        _ => MediaTileMetrics.MediumCellWidth
+        _ => StandardCellWidth
     };
 
     /// <summary>The edge of the square picture of a tile at <paramref name="size"/>.</summary>
@@ -97,6 +103,8 @@ internal sealed class BooruTilePanel : Panel
 {
     private const double MaximumColumnWidthFactor = 2.25;
     private double _measuredWidth;
+    private double _measuredMinimum;
+    private int _measuredColumns;
 
     internal static readonly StyledProperty<double> MinimumColumnWidthProperty =
         AvaloniaProperty.Register<BooruTilePanel, double>(nameof(MinimumColumnWidth), BooruTileMetrics.CellWidth(MediaTileSize.Medium));
@@ -108,6 +116,8 @@ internal sealed class BooruTilePanel : Panel
 
     /// <summary>A full results page with several tiles also fills the width when all tiles fit in one row.</summary>
     internal bool FillSingleRow { get; init; }
+    internal bool UseAdaptiveMediumSize { get; init; }
+    internal double MeasuredMinimumColumnWidth => _measuredMinimum;
     internal double ViewportHeight { get => GetValue(ViewportHeightProperty); set => SetValue(ViewportHeightProperty, value); }
     internal int MeasuredRows { get; private set; }
 
@@ -117,12 +127,14 @@ internal sealed class BooruTilePanel : Panel
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Measure);
         _measuredWidth = double.IsFinite(availableSize.Width) ? availableSize.Width : MinimumColumnWidth;
+        _measuredMinimum = UseAdaptiveMediumSize ? BooruTileMetrics.MediumCellWidth(_measuredWidth) : MinimumColumnWidth;
+        _measuredColumns = BooruTileMetrics.Columns(_measuredWidth, _measuredMinimum);
         int count = Children.Count;
-        int columns = BooruTileMetrics.Columns(_measuredWidth, MinimumColumnWidth);
-        MeasuredRows = count == 0 ? 0 : (count - 1) / columns + 1;
+        MeasuredRows = count == 0 ? 0 : (count - 1) / _measuredColumns + 1;
+        if (UseAdaptiveMediumSize) return new Size(_measuredWidth, LayoutTiles(_measuredWidth, arrange: false));
         // Pick the first balanced layout that reaches the bottom of the viewport. The last row may scroll.
         double height = double.IsFinite(ViewportHeight) ? ViewportHeight : 0;
-        while (MeasuredRows < count && RowsHeight(count, MeasuredRows, columns) < height) MeasuredRows++;
+        while (MeasuredRows < count && RowsHeight(count, MeasuredRows, _measuredColumns) < height) MeasuredRows++;
         return new Size(_measuredWidth, LayoutTiles(_measuredWidth, arrange: false));
     }
 
@@ -150,7 +162,7 @@ internal sealed class BooruTilePanel : Panel
     {
         double edge = Math.Max(0, (width + BooruTileMetrics.Spacing) / slots - BooruTileMetrics.Spacing);
         // Keep a lone tile in a row from stretching into a viewport-wide square.
-        return slots == 1 ? Math.Min(edge, MinimumColumnWidth * MaximumColumnWidthFactor) : edge;
+        return slots == 1 ? Math.Min(edge, _measuredMinimum * MaximumColumnWidthFactor) : edge;
     }
 
     private double LayoutTiles(double width, bool arrange, double scale = 1)
@@ -165,9 +177,10 @@ internal sealed class BooruTilePanel : Panel
         int index = 0;
         for (int row = 0; row < rows; row++)
         {
-            int tiles = tilesPerRow + (row < longerRows ? 1 : 0);
-            // Sparse pages and single hits keep the usual tile size when they form one row.
-            int slots = rows == 1 ? SingleRowSlots(count, BooruTileMetrics.Columns(width, MinimumColumnWidth)) : tiles;
+            int tiles = UseAdaptiveMediumSize ? Math.Min(_measuredColumns, count - index)
+                : tilesPerRow + (row < longerRows ? 1 : 0);
+            // The default grid keeps the last row on the same column tracks as the rows above it.
+            int slots = rows == 1 ? SingleRowSlots(count, _measuredColumns) : UseAdaptiveMediumSize ? _measuredColumns : tiles;
             double edge = TileEdge(width, slots);
             for (int column = 0; column < tiles; column++, index++)
             {
@@ -401,6 +414,7 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruTiles",
             MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize),
+            UseAdaptiveMediumSize = _tileSize == MediaTileSize.Medium,
             ViewportHeight = _resultScroll.Viewport.Height,
             FillSingleRow = view.Rows.Length >= view.PagerLimits.PostsPerPage
         };
@@ -437,7 +451,7 @@ internal sealed partial class BooruWorkbenchView
     private void OnGridViewportChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != ScrollViewer.ViewportProperty || _tiles is not { } tiles || _gridViewportUpdateQueued
-            || tiles.ViewportHeight == _resultScroll.Viewport.Height) return;
+            || tiles.UseAdaptiveMediumSize || tiles.ViewportHeight == _resultScroll.Viewport.Height) return;
         // The fixed vertical scrollbar gutter keeps the viewport independent of the tile extent.
         // Apply its height after layout and coalesce consecutive notifications into one remeasure.
         _gridViewportUpdateQueued = true;

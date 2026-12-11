@@ -765,6 +765,7 @@
     "booru.facts.source": "来源",
     "booru.facts.rating": "分级",
     "booru.facts.score": "评分",
+    "booru.panel.inArchive": "在存档中（{0}）",
     "booru.panel.select": "选择帖子 #{0}",
     "booru.gallery.announce": "帖子 #{0}，第 {1}/{2} 个，{3}",
     "booru.pageJump.invalidNumber": "请输入整数页码。",

@@ -794,6 +794,7 @@
     "booru.facts.source": "Поставщик",
     "booru.facts.rating": "Возрастная категория",
     "booru.facts.score": "Оценка",
+    "booru.panel.inArchive": "В архиве ({0})",
     "booru.panel.select": "Выбрать публикацию #{0}",
     "booru.gallery.announce": "Публикация #{0}, {1} из {2}, {3}",
     "booru.pageJump.invalidNumber": "Введите целый номер страницы.",

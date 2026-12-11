@@ -54,7 +54,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal Action<string>? SelectionToggled { get; set; }
     private readonly Grid _header = new()
     {
-        Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,*,Auto,Auto,Auto"),
+        Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,*,Auto,Auto,Auto,Auto"),
         [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl),
         Margin = new Thickness(Inset, WorkspaceMetrics.Space8, Inset, 0)
     };
@@ -90,11 +90,15 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
     private readonly Flyout _sourceTagsFlyout = QuickTagPopover.CreateFlyout(_ => false);
-    private readonly ScrollViewer _contentScroll = new()
+    private readonly Panel _postMenuHost = new();
+    private readonly TabItem _postTab = new() { Name = "BooruMediaPostTab" };
+    private readonly TabItem _archiveTab = new() { Name = "BooruMediaArchiveTab" };
+    private readonly TabControl _tabs = new() { Name = "BooruMediaTabs", Classes = { "workspace-tab-headers" } };
+    private readonly ScrollViewer _archiveContent = new()
     {
-        Name = "BooruMediaContentScroll", Focusable = false, IsTabStop = false,
-        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        Name = "BooruMediaArchiveContent", IsVisible = false,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        Margin = new Thickness(Inset)
     };
     internal MediaFactsFlyout FactsFlyout { get; } = new("BooruMediaFacts");
     private readonly BooruGallerySampleLoader _sample = new();
@@ -141,11 +145,37 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Center
     };
-    internal ActionLabelRow Actions { get; } = new()
+    internal Grid Actions { get; } = new()
     {
-        Name = "BooruMediaActions", FitLabelsBeforeOverflow = true,
+        Name = "BooruMediaActions", ColumnDefinitions = new("*,*"), ColumnSpacing = WorkspaceMetrics.Space8,
+        Margin = new Thickness(Inset, 0, Inset, Inset),
         [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
     };
+
+    internal void PresentArchiveAction(bool saved, Button? openMedia)
+    {
+        _postTab.Header = Texts.T("gallery.panel.post");
+        _archiveTab.Header = Texts.T("booru.panel.inArchive", saved ? 1 : 0);
+        AutomationProperties.SetName(_postTab, (string)_postTab.Header);
+        AutomationProperties.SetName(_archiveTab, (string)_archiveTab.Header);
+        _archiveTab.IsEnabled = saved && openMedia != null;
+        _archiveContent.Content = openMedia;
+        if (!_archiveTab.IsEnabled) _tabs.SelectedIndex = 0;
+    }
+
+    internal void ShowArchive()
+    {
+        if (!_archiveTab.IsEnabled) return;
+        _tabs.SelectedIndex = 1;
+        _archiveTab.Focus(WorkspaceFocusInput.Current);
+    }
+
+    internal void SetPostMenu(Button? menu)
+    {
+        _postMenuHost.Children.Clear();
+        if (menu != null) _postMenuHost.Children.Add(menu);
+    }
+
     internal ContentControl Tags { get; } = new()
     {
         Name = "BooruMediaTags", Margin = new Thickness(Inset, 0), Focusable = false, IsTabStop = false,
@@ -239,12 +269,13 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             }
         });
         Margin = new Thickness(HandleMargin, 0, 0, 0); // the 6 DIP handle and this margin keep the former 8 DIP gap to the hits
-        RowDefinitions = new RowDefinitions("Auto,*");
+        RowDefinitions = new RowDefinitions("Auto,Auto,*");
         ClipToBounds = true;
         _title.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);
         SetColumn(_title, 1);
         SetColumn(Info, 3);
-        SetColumn(Close, 4);
+        SetColumn(_postMenuHost, 4);
+        SetColumn(Close, 5);
         SetColumn(SourceTagsButton, 2);
         SourceTagsButton.Content = CommandBindings.NamedIcon("tag");
         AutomationProperties.SetAutomationId(SourceTagsButton, SourceTagsButton.Name);
@@ -262,7 +293,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         };
         _sourceTagsFlyout.Opened += (_, _) => TagsFlyoutChanged?.Invoke();
         _sourceTagsFlyout.Closed += (_, _) => Dispatcher.UIThread.Post(() => TagsFlyoutChanged?.Invoke(), DispatcherPriority.Background);
-        _header.Children.AddRange([Select, _title, SourceTagsButton, Info, Close]);
+        _header.Children.AddRange([Select, _title, SourceTagsButton, Info, _postMenuHost, Close]);
         _previewFrame.Margin = new Thickness(Inset, Inset, Inset, 0);
         Actions.Margin = new Thickness(Inset, Inset, Inset, 0);
         Info.Click += (_, _) => ToggleFacts();
@@ -301,16 +332,40 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             if (_presentation.IsKeyboardFocusWithin || ReferenceEquals(e.Source, this)) _playback?.TryToggle(e);
         }, RoutingStrategies.Tunnel);
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { this, _header, _title, Select, Info, Close, OpenGallery, _image, Actions, Tags, _contentScroll })
+        foreach (Control control in new Control[] { this, _header, _title, Select, Info, Close, OpenGallery, _image,
+            Actions, Tags, _tabs, _postTab, _archiveTab, _archiveContent })
             AutomationProperties.SetAutomationId(control, control.Name);
-        _contentScroll.Content = Actions;
-        _detailsColumn.Children.Add(_contentScroll);
-        SetRow(_body, 1);
+        _tabs.Styles.Add(new Style(selector => selector.OfType<TabItem>())
+        {
+            Setters =
+            {
+                new Setter(TabItem.BorderThicknessProperty, new Thickness(0, 0, 0, WorkspaceMetrics.Space2)),
+                new Setter(TabItem.CornerRadiusProperty, default(CornerRadius))
+            }
+        });
+        _tabs.Styles.Add(new Style(selector => selector.OfType<TabItem>().Class(":selected"))
+        {
+            Setters = { new Setter(BackgroundProperty, Brushes.Transparent) }
+        });
+        _tabs.Items.Add(_postTab);
+        _tabs.Items.Add(_archiveTab);
+        _tabs.SelectedIndex = 0;
+        _tabs.SelectionChanged += (_, _) =>
+        {
+            bool archive = _tabs.SelectedIndex == 1;
+            if (archive) CloseFlyouts();
+            _body.IsVisible = !archive;
+            _archiveContent.IsVisible = archive;
+        };
+        SetRow(_tabs, 1);
+        _detailsColumn.Children.Add(Actions);
+        SetRow(_body, 2);
+        SetRow(_archiveContent, 2);
         _body.Children.AddRange([_previewFrame, _detailsColumn]);
         _body.RowDefinitions = new RowDefinitions("*,Auto");
         SetRow(_detailsColumn, 1);
         ApplyBodyLayout();
-        Children.AddRange([_header, _body]);
+        Children.AddRange([_header, _tabs, _body, _archiveContent]);
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
         AttachedToVisualTree += (_, _) =>
         {
@@ -362,7 +417,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             Release();
             _target = target;
             _sample.Reset(_showPreview && row.Post.SampleUrl is not null);
-            _contentScroll.Offset = default;
+            _tabs.SelectedIndex = 0;
+            _archiveContent.Offset = default;
         }
         _row = row;
         _provider = provider;
@@ -764,6 +820,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     {
         _body.RowDefinitions[0].Height = _showPreview ? GridLength.Star : new GridLength(0);
         _body.RowDefinitions[1].Height = _showPreview ? GridLength.Auto : GridLength.Star;
+        _detailsColumn.VerticalAlignment = _showPreview ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
         _previewFrame.VerticalAlignment = VerticalAlignment.Stretch;
         InvalidateMeasure();
     }
@@ -774,7 +831,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         if (!double.IsFinite(width)) width = Bounds.Width > 0 ? Bounds.Width : Config.MediaPanelWidthDefault;
         double closeWidth = double.IsFinite(Close.Width) ? Close.Width : WorkspaceMetrics.InputHeight;
         double titleRoom = Math.Max(0, width - 2 * Inset - SelectSlot - closeWidth - Info.Width
-            - _title.Margin.Left - (SourceTagsButton.IsVisible ? WorkspaceMetrics.InputHeight + Inset : 0));
+            - _title.Margin.Left - (SourceTagsButton.IsVisible ? WorkspaceMetrics.InputHeight + Inset : 0)
+            - (_postMenuHost.Children.Count > 0 ? WorkspaceMetrics.InputHeight : 0));
         _title.MaxWidth = titleRoom;
         _title.Text = _postTitle.Length > 0 && new FormattedText(_postTitle, Texts.Culture, _title.FlowDirection,
             new Typeface(_title.FontFamily, _title.FontStyle, _title.FontWeight, _title.FontStretch),

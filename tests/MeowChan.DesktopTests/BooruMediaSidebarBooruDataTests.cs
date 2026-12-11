@@ -450,17 +450,14 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Assert.False(sidebar.Info.IsChecked);
             Assert.False(sidebar.FactsFlyout.IsOpen);
             Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:" + postId);
-            Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:" + postId);
-            Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:" + postId);
+            Button archive = ById<Button>(sidebar, "BooruPanelInArchive:" + postId);
             Button more = ById<Button>(sidebar, "BooruPanelPostActions:" + postId);
-            Assert.Equal(new[] { load, copy, open, more }, sidebar.Actions.Children.OfType<Button>());
-            Assert.Equal(In(load, sidebar).Y, In(more, sidebar).Y);
-            Assert.Equal(ActionLabelRow.ItemGap, In(more, sidebar).X - In(open, sidebar).Right, precision: 0);
-            AssertActionLabelFits(load, requireLabel: true);
-            AssertActionLabelFits(copy, requireLabel: true);
-            AssertActionLabelFits(open, requireLabel: true);
-            ContextGestures.Click(copy);
-            ContextGestures.Click(open);
+            Assert.Equal(new[] { archive, load }, sidebar.Actions.Children.OfType<Button>());
+            Assert.Equal(archive.Bounds.Size, load.Bounds.Size);
+            Assert.True(In(more, sidebar).Bottom < In(load, sidebar).Y);
+            Assert.Equal(Texts.T("settings.save"), load.Content);
+            ActivateSidebarMenu(sidebar, postId, BooruWorkbenchView.MenuCopyLink);
+            ActivateSidebarMenu(sidebar, postId, BooruWorkbenchView.MenuOpenPost);
             Assert.Equal(canonical, Assert.Single(harness.Links.Copied));
             Assert.Equal(canonical, Assert.Single(harness.Links.Opened));
 
@@ -510,8 +507,12 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         ExpandInfo(sidebar, window);
         Button load = WaitFor(BooruWorkbenchView.LoadPrefix);
         double initial = Neighbor();
-        string similarId = "BooruPanel" + BooruWorkbenchView.FindSimilarPrefix + "101";
-        Assert.False(ById<Button>(sidebar, similarId).IsEffectivelyVisible);
+        Button menuButton = ById<Button>(sidebar, "BooruPanelPostActions:101");
+        ContextGestures.Click(menuButton);
+        ContextMenu menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
+        Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item)
+            == BooruWorkbenchView.MenuFindSimilar).IsEnabled);
+        menu.Close();
         Assert.Contains("primary", load.Classes);
         ContextGestures.Click(load);
         Button cancel = WaitFor(BooruWorkbenchView.CancelLoadPrefix);
@@ -524,10 +525,17 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.NotEmpty(AutomationProperties.GetHelpText(retry)!);
         Assert.False(string.IsNullOrWhiteSpace(Fact<SelectableTextBlock>(sidebar, "BooruMediaOriginal").Text));
         ContextGestures.Click(retry);
-        Button saved = WaitFor(BooruWorkbenchView.ShowInMediaPrefix);
+        Button? archive = null;
+        BooruComponentDispatcher.WaitUntil(() =>
+        {
+            Settle(window);
+            archive = ById<Button>(sidebar, "BooruPanelInArchive:101");
+            return archive.IsEnabled;
+        }, "the archive link");
         Assert.Equal(initial, Neighbor(), precision: 0);
-        Assert.DoesNotContain("primary", saved.Classes);
-        if (width == 560) Assert.True(ById<Button>(sidebar, similarId).IsEffectivelyVisible);
+        Assert.DoesNotContain("primary", archive!.Classes);
+        ContextGestures.Click(archive);
+        Assert.True(ById<Button>(sidebar, "BooruPanelBooruShowInMedia:101").IsEffectivelyVisible);
 
         Button WaitFor(string prefix)
         {
@@ -541,7 +549,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             return target!;
         }
 
-        double Neighbor() => In(ById<Button>(sidebar, "BooruPanelBooruCopyLink:101"), sidebar.Actions).X;
+        double Neighbor() => In(ById<Button>(sidebar, "BooruPanelInArchive:101"), sidebar.Actions).Right;
     });
 
     private static void AssertDescription(Control control, string expected)
@@ -567,7 +575,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Search(model, view);
         view.SetResultView(BooruResultView.Gallery, save: false);
         BooruMediaSidebar sidebar = Sidebar(view);
-        ActionLabelRow actions = sidebar.Actions;
+        Grid actions = sidebar.Actions;
         string[] initial = Measure(560, capture: true);
         Measure(240);
         Measure(320, capture: true);
@@ -580,14 +588,13 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Settle(window);
             Assert.Equal(width, sidebar.Bounds.Width);
             Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
-            Button copy = ById<Button>(sidebar, "BooruPanelBooruCopyLink:101");
-            Button open = ById<Button>(sidebar, "BooruPanelBooruOpenPost:101");
+            Button archive = ById<Button>(sidebar, "BooruPanelInArchive:101");
             Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
             Button[] shown = actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
             output.WriteLine($"{window.ActualThemeVariant} · {language} · {width} DIP · " +
                 string.Join(", ", shown.Select(button => $"{button.Name} {button.Bounds.Width:F0} DIP")));
-            Assert.Same(load, shown[0]);
-            Assert.Same(more, shown[^1]);
+            Assert.Equal(new[] { archive, load }, shown);
+            Assert.Equal(archive.Bounds.Size, load.Bounds.Size);
             Assert.Single(shown.Select(button => In(button, actions).Y).Distinct());
             Assert.All(shown, button =>
             {
@@ -595,13 +602,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
                 Assert.InRange(In(button, actions).Right, 0, actions.Bounds.Width + 0.5);
             });
-            Assert.Equal(0, In(load, actions).Left, precision: 0);
-            Assert.True(In(load, actions).Right < actions.Bounds.Width - more.Bounds.Width);
-            foreach (var (left, right) in shown.Zip(shown.Skip(1)))
-                Assert.Equal(ActionLabelRow.ItemGap, In(right, actions).Left - In(left, actions).Right, precision: 0);
-            AssertActionLabelFits(load, requireLabel: width >= 400);
-            if (ActionLabelRow.OnRow(copy)) AssertActionLabelFits(copy, requireLabel: width >= 560);
-            if (ActionLabelRow.OnRow(open)) AssertActionLabelFits(open, requireLabel: false);
+            Assert.Equal(0, In(archive, actions).Left, precision: 0);
+            Assert.Equal(actions.Bounds.Width, In(load, actions).Right, precision: 0);
+            Assert.Equal(WorkspaceMetrics.Space8, In(load, actions).Left - In(archive, actions).Right, precision: 0);
+            Assert.Equal(Texts.T("settings.save"), load.Content);
+            Assert.Contains("primary", load.Classes);
 
             AssertNoClipping();
             if (capture && Environment.GetEnvironmentVariable("MEOWCHAN_CAPTURE_BOORU_DETAILS_DIR") is { Length: > 0 } directory)
@@ -622,26 +627,13 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Assert.True(popup.IsOpen);
             MenuItem[] entries = popup.Items.OfType<MenuItem>().ToArray();
             Assert.True(entries.Length >= 2);
-            AssertPresentation(copy, BooruWorkbenchView.MenuCopyLink);
-            AssertPresentation(open, BooruWorkbenchView.MenuOpenPost);
-            popup.Close();
-            return shown.Select(button => button.Content is GalleryToolbarActionContent content && content.ShowLabel
-                ? content.Text : button.Name!).ToArray();
-
-            void AssertPresentation(Button button, string id)
+            foreach (string id in new[] { BooruWorkbenchView.MenuCopyLink, BooruWorkbenchView.MenuOpenPost })
             {
-                var matching = entries.Where(item => AutomationProperties.GetAutomationId(item) == id);
-                if (ActionLabelRow.OnRow(button))
-                {
-                    Assert.True(button.IsEffectivelyEnabled && button.Focusable && button.IsTabStop);
-                    Assert.Empty(matching);
-                }
-                else
-                {
-                    MenuItem entry = Assert.Single(matching);
-                    Assert.True(entry.IsEffectivelyEnabled && entry.Focusable);
-                }
+                MenuItem entry = Assert.Single(entries, item => AutomationProperties.GetAutomationId(item) == id);
+                Assert.True(entry.IsEffectivelyEnabled && entry.Focusable);
             }
+            popup.Close();
+            return shown.Select(button => Assert.IsType<string>(button.Content)).ToArray();
         }
 
         void AssertNoClipping()

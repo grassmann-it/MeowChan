@@ -793,6 +793,7 @@
     "booru.facts.source": "Zdroj",
     "booru.facts.rating": "Hodnocení",
     "booru.facts.score": "Skóre",
+    "booru.panel.inArchive": "V archivu ({0})",
     "booru.panel.select": "Vybrat příspěvek #{0}",
     "booru.gallery.announce": "Příspěvek #{0}, {1} z {2}, {3}",
     "booru.pageJump.invalidNumber": "Zadejte celé číslo stránky.",

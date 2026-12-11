@@ -780,6 +780,7 @@
     "booru.facts.source": "Fonte",
     "booru.facts.rating": "Classificazione",
     "booru.facts.score": "Punteggio",
+    "booru.panel.inArchive": "In archivio ({0})",
     "booru.panel.select": "Seleziona il post #{0}",
     "booru.gallery.announce": "Post #{0}, {1} di {2}, {3}",
     "booru.pageJump.invalidNumber": "Inserisci un numero di pagina intero.",

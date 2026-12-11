@@ -27,6 +27,7 @@ internal static class BooruGalleryCatalog
         ("booru.facts.rating", "Rating", "Bewertung"),
         ("booru.facts.score", "Score", "Score"),
         ("booru.tags.sourceCount", "Source tags · {0}", "Quelltags · {0}"),
+        ("booru.panel.inArchive", "In archive ({0})", "Im Archiv ({0})"),
         ("booru.panel.select", "Select post #{0}", "Beitrag #{0} auswählen"),
         ("booru.gallery.pageEnd.next", "Last post on this page. Next page: › in the page navigation or {0}", "Letzter Post dieser Seite. Nächste Seite: › in der Seitennavigation oder {0}"),
         ("booru.gallery.pageEnd.nextNoKey", "Last post on this page. Next page: › in the page navigation", "Letzter Post dieser Seite. Nächste Seite: › in der Seitennavigation"),

@@ -781,6 +781,7 @@
     "booru.facts.source": "Fuente",
     "booru.facts.rating": "Clasificación",
     "booru.facts.score": "Puntuación",
+    "booru.panel.inArchive": "En el archivo ({0})",
     "booru.panel.select": "Seleccionar la publicación #{0}",
     "booru.gallery.announce": "Publicación #{0}, {1} de {2}, {3}",
     "booru.pageJump.invalidNumber": "Introduce un número de página entero.",
