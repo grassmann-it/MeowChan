@@ -2,13 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
+using MeowChan.Tests.Shared;
 using static MeowChan.DesktopTests.BooruMediaSidebarTests;
 
 namespace MeowChan.DesktopTests;
@@ -50,6 +50,7 @@ public sealed class BooruSidebarInteractionTests
         BooruMediaSidebar sidebar = Sidebar(view);
         model.Search.SetInput("cat BLUE_EYES");
         Button selected = SourceTag(sidebar, "blue_eyes");
+        selected.BringIntoView();
         ContextGestures.MenuKey(selected);
         ContextMenu menu = Assert.IsType<ContextMenu>(selected.ContextMenu);
         Assert.Equal(Texts.T("booru.panel.tagAddGesture"), MenuShortcutText.GetText(
@@ -110,8 +111,10 @@ public sealed class BooruSidebarInteractionTests
     {
         harness.Serve();
         Search(model, view);
+        BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[0].CanLoad, "save available");
+        BooruResultRowView row = model.Search.View.Rows[0];
         Assert.True(view.OpenGallery("101"));
-        Settle(window);
+        ContextGestures.Settle(window);
         Check(ById<Button>(Sidebar(view), "BooruPanelBooruLoad:101"));
         view.RestoreMediaSidebar(open: false);
         Settle(window);
@@ -119,7 +122,7 @@ public sealed class BooruSidebarInteractionTests
 
         BooruGalleryToolbar toolbar = new("BooruViewer", popout: true);
         window.Content = toolbar;
-        toolbar.Present(model.Search.View.Rows[0], 0, 3, selected: false);
+        toolbar.Present(row, 0, 3, selected: false);
         Settle(window);
         Check(toolbar.Download);
 
