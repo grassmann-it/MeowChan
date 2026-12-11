@@ -1106,6 +1106,8 @@ public sealed class SidebarContextGestureTests
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
         TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int starts = 0;
+        int opens = 0;
+        page.OpenGallery = (_, _) => { opens++; return Task.CompletedTask; };
         Image picture = Picture(sidebar);
         object? old = picture.Source;
         sidebar.BeforePreviewDecodeForTests = (path, token) => path == media[1].Path ? resume.Task.WaitAsync(token) : Task.CompletedTask;
@@ -1128,10 +1130,13 @@ public sealed class SidebarContextGestureTests
             ContextGestures.Release(picture, MouseButton.Left, modifiers: RawInputModifiers.Control);
             await slot.ActivationTask;
             Assert.Equal(0, starts);
+            Assert.Equal(0, opens);
             Assert.False(menu()?.IsOpen == true);
-            ContextGestures.Click(slot.Activator);
+            ContextClick.MacOSForTests = null;
+            ContextGestures.KeyStroke(page.Grid, Key.Space, PhysicalKey.Space);
             await slot.ActivationTask;
             Assert.Equal(1, starts);
+            Assert.Equal(0, opens);
         }
         finally { resume.TrySetResult(); sidebar.BeforePreviewDecodeForTests = null; ContextClick.MacOSForTests = null; }
     });
@@ -1158,19 +1163,21 @@ public sealed class SidebarContextGestureTests
             await BooruTestSupport.WaitAsync(() => sidebar.IsShowingStalePicture, "the pending poster");
             Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
             frame.Focusable = true;
-            Assert.True(frame.Focus());
+            Assert.True((reader ? frame : work).Focus());
             slot.Offer(controller, "pending-video", _ => { starts++; return Task.FromResult<GalleryEntry?>(null); },
                 "b.mp4", posterKey: reader ? null : MediaPage.PanelVideoKey(media!.PanelRow!.Entry));
             Assert.True(sidebar.IsShowingStalePicture);
             ContextGestures.Settle(window);
-            Assert.True(slot.Activator.IsEffectivelyVisible);
-            Point posterPoint = new(40, 35);
-            Point position = Picture(sidebar).TranslatePoint(posterPoint, window)!.Value;
+            Image picture = Picture(sidebar);
+            Control target = reader ? slot.Activator : picture;
+            Assert.True(target.IsEffectivelyVisible);
+            Point posterPoint = new Rect(picture.Bounds.Size).Center;
+            Point position = picture.TranslatePoint(posterPoint, window)!.Value;
             window.MouseMove(position);
             await BooruTestSupport.WaitAsync(() =>
-                window.InputHitTest(position) is Visual hit && (ReferenceEquals(hit, slot.Activator) || slot.Activator.IsVisualAncestorOf(hit)),
-                "the arranged play button under the pointer");
-            ContextGestures.Click(slot.Activator, point: Picture(sidebar).TranslatePoint(posterPoint, slot.Activator));
+                window.InputHitTest(position) is Visual hit && (ReferenceEquals(hit, target) || target.IsVisualAncestorOf(hit)),
+                "the arranged video target under the pointer");
+            ContextGestures.Click(target, point: picture.TranslatePoint(posterPoint, target));
             await slot.ActivationTask;
             Assert.Equal(0, starts);
             Assert.True(work.IsKeyboardFocusWithin, "The rejected play click must return the keys to the working list.");

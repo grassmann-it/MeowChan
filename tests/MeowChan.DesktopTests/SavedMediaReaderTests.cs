@@ -787,23 +787,22 @@ public sealed class SavedMediaReaderTests
             tiles.SelectedItem = first;
             page.TickMediaSidebarFollow();
             WaitUntil(() => sidebar.Load.ShownSource == new PixelSize(17, 11));
-            // W112-72 §§1,3: “Die Leisten nehmen im Overlay nie Layoutplatz”.
+            // The shared stage keeps its action bar outside the picture.
             sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = true });
             FocusSidebarFrame(sidebar);
             Layout(window);
-            Control overlay = ById<Control>(sidebar, "ReaderMediaSidebarOverlay");
+            Button enlarge = Assert.IsType<Button>(sidebar.StageBar?.Gallery);
             Image picture = ById<Image>(sidebar, "ReaderMediaSidebarPicture");
             Point imagePoint = HitPoint(window, picture);
-            Assert.False(overlay.IsVisualAncestorOf(Assert.IsAssignableFrom<Visual>(window.InputHitTest(imagePoint))));
+            Assert.False(sidebar.StageBar!.IsVisualAncestorOf(Assert.IsAssignableFrom<Visual>(window.InputHitTest(imagePoint))));
             PressKey(window, PhysicalKey.M);
             BooruComponentDispatcher.Wait(page.FavoriteKeyTask);
             MiddleClick(imagePoint, imagePoint);
             Assert.Equal(first.Asset.Path, Assert.Single(opened));
-            sidebar.RevealBars();
-            Point overlayPoint = HitPoint(window, overlay);
-            MiddleClick(overlayPoint, overlayPoint);
+            Point actionPoint = HitPoint(window, enlarge);
+            MiddleClick(actionPoint, actionPoint);
             Assert.Single(opened);
-            MiddleClick(imagePoint, overlayPoint);
+            MiddleClick(imagePoint, actionPoint);
             Assert.Single(opened);
 
             window.MouseDown(imagePoint, MouseButton.Middle, RawInputModifiers.None);

@@ -390,16 +390,19 @@ public sealed class MediaTileEnterTests
             // Without the image load, stand in for its result: the shown file was checked (73-2: actions wait for that check).
             panel.SetImageVerification(true);
 
-            // Attach the header to the page so the real key event bubbles through both.
+            // Attach the stage to the page so key events bubble through the panel and page.
             _page.ApplyTemplate();
             _page.Presenter!.UpdateChild();
-            Assert.Contains(panel, panel.Open.GetVisualAncestors());
-            Assert.Contains(_page, panel.Open.GetVisualAncestors());
             _page.RestorePanelPost(expanded: false);
-            Assert.True(panel.Open.IsEffectivelyVisible && panel.Open.IsEffectivelyEnabled);
-            Assert.True(panel.Open.Focusable);
+            MediaStageBar bar = Assert.IsType<MediaStageBar>(panel.StageBar);
+            Button enlarge = Assert.IsType<Button>(bar[MediaStageSlot.Enlarge]);
+            Assert.Contains(enlarge, bar.VisibleControls());
+            Assert.Contains(panel, enlarge.GetVisualAncestors());
+            Assert.Contains(_page, enlarge.GetVisualAncestors());
+            Assert.True(enlarge.IsEffectivelyVisible && enlarge.IsEffectivelyEnabled);
+            Assert.True(enlarge.Focusable);
             Assert.True(panel.Frame.Focusable);
-            return SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarOpen");
+            return enlarge;
         }
 
         internal Control Container(int index) => Grid.ContainerFromIndex(index)
