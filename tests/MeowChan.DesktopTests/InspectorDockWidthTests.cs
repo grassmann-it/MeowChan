@@ -114,20 +114,18 @@ public sealed class InspectorDockWidthTests
         });
 
     [Fact]
-    public void TheDockGripIsATintedHoverSurfaceAndWiresTheDoubleClickToggle()
+    public void TheDockGripTintsItsHandleOnHoverAndWiresTheDoubleClickToggle()
     {
-        XNamespace a = "https://github.com/avaloniaui";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-        XElement splitter = Assert.Single(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(a + "GridSplitter"),
+        XElement splitter = Assert.Single(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(),
             element => (string?)element.Attribute(x + "Name") == "WorkspaceInspectorSplitter");
-        Assert.Contains("inspector-dock", (string?)splitter.Attribute("Classes") ?? string.Empty);
+        Assert.Equal(XName.Get("PanelResizeGrip", "clr-namespace:MeowChan.Desktop.Controls.Docking"), splitter.Name);
+        Assert.Equal("True", (string?)splitter.Attribute("DrawHandleOnly"));
+        Assert.Equal("Vertical", (string?)splitter.Attribute("Orientation"));
         Assert.Equal("OnInspectorSplitterDoubleTapped", (string?)splitter.Attribute("DoubleTapped"));
 
-        XElement styles = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
-        XElement hover = Assert.Single(styles.Elements(a + "Style"),
-            style => (string?)style.Attribute("Selector") == "GridSplitter.inspector-dock:pointerover");
-        Assert.Equal("{DynamicResource Workspace.Hover}",
-            (string?)hover.Elements(a + "Setter").Single(setter => (string?)setter.Attribute("Property") == "Background").Attribute("Value"));
+        string grip = File.ReadAllText(Root("Desktop/Controls/Docking/PanelResizeGrip.cs"));
+        Assert.Contains("IsPointerOver || _dragging ? \"Workspace.Accent\" : \"Workspace.Line.Strong\"", grip);
     }
 
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>

@@ -131,9 +131,11 @@ public sealed class DownloadsDetailsDockTests
         {
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             fixture.Layout();
-            Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(header.Bounds.Width / 2, header.Bounds.Height / 2), window));
+            Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(2, 2), window));
             Point target = Assert.IsType<Point>(workspace.TranslatePoint(PanelDragZones.ZoneBounds(workspace.Bounds.Size, edge).Center, window));
-            Assert.Contains(header, Assert.IsAssignableFrom<Visual>(window.InputHitTest(start)).GetSelfAndVisualAncestors());
+            Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(start));
+            Assert.Contains(header, hit.GetSelfAndVisualAncestors());
+            Assert.Null(WorkspaceDrag.Part<Button>(hit, header));
             window.MouseMove(start);
             Assert.Null(ToolTip.GetTip(header));
             window.MouseDown(start, MouseButton.Left);
