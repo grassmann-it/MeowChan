@@ -27,13 +27,18 @@ internal sealed partial class DesktopSessionHost
         CancellationToken token) => ReadTrashProfileWarnings(stageDirectory is null
             ? [Path.GetDirectoryName(originalPath)!] : [Path.GetDirectoryName(originalPath)!, stageDirectory], token);
 
-    private IReadOnlyList<TrashProfileWarning> ReadTrashProfileWarnings(IEnumerable<string> directories, CancellationToken token)
+    private ProfileRegistrySnapshot? ReadTrashProfiles()
     {
-        if (ReadKnownTrashProfiles is not { } read) return [];
+        if (ReadKnownTrashProfiles is not { } read) return null;
         var profiles = read();
         if (profiles.State is not (ProfileRegistryState.Valid or ProfileRegistryState.Missing))
             throw new LegacyTrashRefusal("mediaTrash.profileListUnreadable");
-        if (profiles.Entries.Count == 0) return [];
+        return profiles;
+    }
+
+    private IReadOnlyList<TrashProfileWarning> ReadTrashProfileWarnings(IEnumerable<string> directories, CancellationToken token)
+    {
+        if (ReadTrashProfiles() is not { } profiles || profiles.Entries.Count == 0) return [];
 
         var current = ProfileDirectoryIdentity.ResolvePhysicalDirectory(ProfileDirectory);
         string? predecessor = ReadUpgradePredecessor();

@@ -903,6 +903,7 @@ public sealed class MediaTrashWorkflowTests
         host.ReadKnownTrashProfiles = registry.Read;
         var direct = await Assert.ThrowsAsync<LegacyTrashRefusal>(() => host.ReadDirectTrashProtectionAsync(preview, default));
         Assert.Equal("mediaTrash.profileListUnreadable", direct.Message);
+        await Assert.ThrowsAsync<LegacyTrashRefusal>(() => host.ParkLegacyTrashAsync(preview, purgeConsent: TrashProtection.None));
         var review = await host.VerifyParkedTrashForPurgeAsync([parked], default);
         Assert.Empty(review.Candidates);
         Assert.Equal(direct.Message, Assert.IsType<LegacyTrashRefusal>(review.Failure).Message);

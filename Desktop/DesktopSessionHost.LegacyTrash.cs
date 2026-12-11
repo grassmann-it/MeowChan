@@ -64,7 +64,10 @@ internal sealed partial class DesktopSessionHost
                 || current.Root != approved.Snapshot.Root || current.Path != approved.Snapshot.OriginalPath
                 || !current.References.SequenceEqual(approved.Selection.References)) throw LegacyTrashSelection.Unavailable();
             if (purgeConsent is { } consent)
+            {
+                ReadTrashProfiles();
                 RequireTrashConsent(ReadTrashMetadata(approved.Occurrence, current.LocalTagObservation, token).Protection, consent);
+            }
             var policy = Config.TrashPolicy;
             var entries = LegacyTrash.Read();
             if (!policy.CanAdd(approved.Snapshot.Evidence.Length, MediaTrashPolicy.Size(entries)))
@@ -248,6 +251,7 @@ internal sealed partial class DesktopSessionHost
                 {
                     if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
                     var (local, metadata) = ReadPurgeAuthorization(approved, current, token);
+                    ReadTrashProfiles();
                     RequireTrashConsent(metadata.Protection, consent);
                     slot = local.Locator.RequestedFileName;
                 }, admission, token, () => slot);
