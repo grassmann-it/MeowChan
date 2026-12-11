@@ -752,13 +752,13 @@ public sealed class BooruPaginationTests
     });
 
     [Theory]
-    [InlineData(BooruResultView.List)]
-    [InlineData(BooruResultView.Grid)]
-    public void SidebarStepsThroughThePageEdgesAndSelectsTheOuterHit(BooruResultView mode) =>
+    [InlineData(nameof(BooruResultView.List))]
+    [InlineData(nameof(BooruResultView.Grid))]
+    public void SidebarStepsThroughThePageEdgesAndSelectsTheOuterHit(string mode) =>
         BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
         {
             harness.Serve(pages: 2, perPage: 2);
-            view.SetResultView(mode, save: false);
+            view.SetResultView(Enum.Parse<BooruResultView>(mode), save: false);
             BooruMediaSidebarTests.Search(model, view);
             var bar = BooruMediaSidebarTests.Sidebar(view).Navigation;
             Assert.False(bar.Previous.IsEnabled);
