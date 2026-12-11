@@ -37,6 +37,7 @@ internal sealed class PanelDockDrag
                     && !ReferenceEquals(root.FocusManager?.GetFocusedElement(), focus))
                     focus.Focus(WorkspaceFocusInput.ForTransfer(focus));
                 Show(show);
+                DraggingChanged?.Invoke(show);
                 if (!show && panel is Visual dock && focused != null && dock.IsVisualAncestorOf(focused))
                 {
                     // Capture release and an optional drop both run before this callback.
@@ -93,6 +94,8 @@ internal sealed class PanelDockDrag
             return new(zones.Zone(edge), () => place(command));
         }
     }
+
+    internal event Action<bool>? DraggingChanged;
 
     internal bool TryCancel()
     {

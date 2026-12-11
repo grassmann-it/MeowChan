@@ -62,6 +62,12 @@ public partial class MainWindow
             includeLeft: false, namePrefix: "DownloadsPanelDrag",
             exclude: hit => WorkspaceDrag.Part<SelectableTextBlock>(hit, InspectorHeader) is { } text
                 && text.SelectionStart != text.SelectionEnd);
+        _downloadsDockDrag.DraggingChanged += dragging =>
+        {
+            if (dragging) ToolTip.SetTip(InspectorHeader, Texts.T("detail.dock.dragHint"));
+            ToolTip.SetIsOpen(InspectorHeader, dragging);
+            if (!dragging) ToolTip.SetTip(InspectorHeader, null);
+        };
 
         var menu = new LayoutMenuPanel("DownloadsDockLayoutMenu", DownloadsDockLayoutRows, ApplyDownloadsDockLayoutRow);
         _downloadsDockLayoutMenu = menu;
@@ -275,7 +281,6 @@ public partial class MainWindow
             ? _downloadsDockDragCursor ??= new Cursor(StandardCursorType.SizeAll) : null;
         string? hint = enabled ? Texts.T("detail.dock.dragHint") : null;
         AutomationProperties.SetHelpText(InspectorHeader, hint);
-        ToolTip.SetTip(InspectorHeader, hint);
     }
 
     private void ResetDownloadsDockLayout()

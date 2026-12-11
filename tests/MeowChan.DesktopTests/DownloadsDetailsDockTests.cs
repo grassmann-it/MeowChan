@@ -115,17 +115,21 @@ public sealed class DownloadsDetailsDockTests
             Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(2, 2), window));
             Point target = Assert.IsType<Point>(host.TranslatePoint(PanelDragZones.ZoneBounds(host.Bounds.Size, edge).Center, window));
             Assert.Contains(header, Assert.IsAssignableFrom<Visual>(window.InputHitTest(start)).GetSelfAndVisualAncestors());
+            window.MouseMove(start);
+            Assert.Null(ToolTip.GetTip(header));
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(target, RawInputModifiers.LeftMouseButton);
             fixture.Layout();
             PanelDragZones zones = Assert.Single(host.Children.OfType<PanelDragZones>());
             Assert.True(zones.IsVisible);
+            Assert.NotNull(ToolTip.GetTip(header));
             Assert.False(zones.Zone(PanelDragEdge.Left).IsVisible);
             Assert.Contains("workspace-drop-target", zones.Zone(edge).Classes);
             if (cancel) Press(close, Key.Escape);
             window.MouseUp(target, MouseButton.Left);
             fixture.Layout();
             Assert.False(zones.IsVisible);
+            Assert.Null(ToolTip.GetTip(header));
         }
     });
 
