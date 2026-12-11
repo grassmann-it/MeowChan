@@ -667,7 +667,15 @@ public sealed class MediaFirstSidebarTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Config saved = new();
-        ReaderMediaSidebar sidebar = new() { SaveSidebarSetting = update => update(saved) };
+        ReaderMediaSidebar sidebar = new()
+        {
+            SaveSidebarSetting = update => update(saved),
+            SidebarVideoSettings = new QuickSettingsHost
+            {
+                CurrentConfig = () => saved,
+                SaveAsync = update => { update(saved); return Task.CompletedTask; }
+            }
+        };
         sidebar.Describe("No. 42", "fixture.jpg", "", true);
         Window window = new() { Width = 320, Height = 640, Content = sidebar };
         try
@@ -695,7 +703,7 @@ public sealed class MediaFirstSidebarTests
             Assert.False(gear.IsChecked);
             var first = Open();
             Assert.False(first.Items[0].IsChecked);
-            first.Items[1].Command!.Execute(null);
+            ContextGestures.ClickMenuItem(first.Items[1], Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(first.Items[1])));
             first.Menu.Hide();
             Assert.NotEqual(new Config().ReaderSidebarVideoAutoplay, saved.ReaderSidebarVideoAutoplay);
             ContextGestures.Click(sidebar.InfoToggle);
