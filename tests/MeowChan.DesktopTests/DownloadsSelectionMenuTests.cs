@@ -95,6 +95,29 @@ public sealed class DownloadsSelectionMenuTests
     });
 
     [Fact]
+    public void TheCheckMenuEntryExplainsTheGlobalPause() => RunWithGrid(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)], 1);
+        fixture.Select(1);
+        fixture.SetSessionPaused(true);
+        ContextMenu menu = OpenMenu(fixture, keyboard: true);
+        MenuItem check = FindItem(menu, "watch.check");
+        Assert.False(check.Command!.CanExecute(null));
+        Assert.Contains(Texts.T("check.paused"), AutomationProperties.GetHelpText(check));
+        menu.Close();
+
+        fixture.SetSessionPaused(false);
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        menu = OpenMenu(fixture, keyboard: true);
+        check = FindItem(menu, "watch.check");
+        Assert.False(check.Command!.CanExecute(null));
+        Assert.Contains(Texts.T("menu.unavailable.nothingToCheck"), AutomationProperties.GetHelpText(check));
+        menu.Close();
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void TheOpenMenuRelocalizesTheFrozenCount() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1), Thread(2)], 1);
