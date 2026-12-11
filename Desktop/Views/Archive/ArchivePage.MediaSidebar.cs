@@ -199,7 +199,7 @@ public partial class ArchivePage
         // not leave an incomplete cached sidebar poisoning the next attempt.
         ReaderMediaSidebar sidebar = new ReaderMediaSidebar()
         {
-            IsVisible = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
+            IsVisible = false, Focusable = true, IsTabStop = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
         };
         if (_largeReader) ReaderHostingStep("sidebar.created");

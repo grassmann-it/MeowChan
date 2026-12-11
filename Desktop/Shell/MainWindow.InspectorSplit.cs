@@ -82,7 +82,7 @@ public partial class MainWindow
             _inspectorSplitAnnouncementTimer.Stop();
             if (InspectorSplitCurrent is { } entry)
                 InspectorSplitMedia.Announce(Texts.T("reader.sidebar.position", InspectorSplitPosition, InspectorSplitMediaCount)
-                    + " · " + InspectorSplitFileName(entry));
+                    + " · " + InspectorSplitFileName(entry), includeTitleInName: true);
         };
 
         _inspectorSplitRateAndTag.Content = CommandBindings.Icon("media.rating.edit");

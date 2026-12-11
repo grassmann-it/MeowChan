@@ -124,6 +124,8 @@ public partial class MainWindow
         string pageName = Texts.T("nav.downloads");
         DownloadsAccessibleHeading.Text = pageName;
         AutomationProperties.SetName(DownloadsAccessibleHeading, pageName);
+        AutomationProperties.SetName(ThreadsDataGrid, Texts.T("downloads.threads"));
+        AutomationProperties.SetName(BoardsDataGrid, Texts.T("downloads.boards"));
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("workview.pageActions", pageName));
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");

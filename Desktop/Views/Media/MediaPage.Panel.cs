@@ -223,7 +223,8 @@ public sealed partial class MediaPage
         using var phase = PerformanceDiagnostics.Measure("media.panel.create");
         ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true)
         {
-            Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
+            Name = "MediaPanel", IsVisible = false, Focusable = true, IsTabStop = false,
+            UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
             EmptyActionKey = "emptyState.media.selectFirst", EmptyActionEnabled = true,
             CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle",
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
@@ -1017,7 +1018,7 @@ public sealed partial class MediaPage
         _panelAnnouncement = text;
         DispatcherTimer timer = _panelAnnounceTimer ??= CreatePanelTimer(() =>
         {
-            if (CanRunPanel && !_panelObscured) _panel?.Announce(_panelAnnouncement);
+            if (CanRunPanel && !_panelObscured) _panel?.Announce(_panelAnnouncement, includeTitleInName: _panelRow != null);
         });
         timer.Stop();
         timer.Interval = TimeSpan.FromMilliseconds(ReaderMediaSidebarRules.AnnounceDelayMs);
