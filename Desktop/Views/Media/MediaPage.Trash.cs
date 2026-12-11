@@ -24,6 +24,7 @@ public sealed partial class MediaPage
     private Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task>? _moveTrash;
     private Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? _deleteMedia;
     private event Action? TrashSelectionChanged;
+    private readonly HeldKeyLatch _trashKeyLatch = new();
 
     internal void AttachMediaTrash(Func<Task> open, Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task> move,
         Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? delete)
@@ -65,7 +66,8 @@ public sealed partial class MediaPage
             || !ShortcutService.Current.Matches(e, CommandCatalog.MoveMediaToTrash, "media"))
             return false;
         e.Handled = true;
-        StartTrashSelection();
+        _trashKeyLatch.Observe(this);
+        if (!_trashKeyLatch.IsRepeat(e.Key)) StartTrashSelection();
         return true;
     }
 

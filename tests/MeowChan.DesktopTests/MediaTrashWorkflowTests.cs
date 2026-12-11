@@ -112,6 +112,53 @@ public sealed class MediaTrashWorkflowTests
             .FirstOrDefault(candidate => candidate.ActionButton is { } button && AutomationProperties.GetName(button) == Texts.T("mediaTrash.undo"));
     });
 
+    [Fact]
+    public void HeldTrashKeyDoesNotParkTheNewSelectionUntilReleased() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        var (profile, _) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        await using var window = await ShowWindowAsync(host);
+        Click(window.FindControl<Button>("MediaNavigationButton")!);
+        var page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+
+        List<MediaLibraryEntry> targets = new();
+        page.AttachMediaTrash(() => Task.CompletedTask, (entries, _, _) =>
+        {
+            targets.Add(Assert.Single(entries));
+            return Task.CompletedTask;
+        }, delete: null);
+        KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(CommandCatalog.MoveMediaToTrash));
+        KeyEventArgs Press(Control from, RoutedEvent<KeyEventArgs> route)
+        {
+            var key = new KeyEventArgs { RoutedEvent = route, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
+            from.RaiseEvent(key);
+            return key;
+        }
+
+        page.Grid.SelectedIndex = 0;
+        ContextGestures.Settle(window);
+        var first = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
+        Assert.True(Press(first, InputElement.KeyDownEvent).Handled);
+        await BooruTestSupport.WaitAsync(() => targets.Count == 1, "first park command");
+
+        page.Grid.SelectedIndex = 1;
+        ContextGestures.Settle(window);
+        var second = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(1));
+        Assert.True(Press(second, InputElement.KeyDownEvent).Handled);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Single(targets);
+
+        Press(second, InputElement.KeyUpEvent);
+        Assert.True(Press(second, InputElement.KeyDownEvent).Handled);
+        await BooruTestSupport.WaitAsync(() => targets.Count == 2, "park command after key release");
+        Assert.NotEqual(targets[0], targets[1]);
+        Assert.Equal(Assert.Single(page.SelectedTiles).Entry, targets[1]);
+    });
+
     [Theory]
     [InlineData("cancel")]
     [InlineData("escape")]
