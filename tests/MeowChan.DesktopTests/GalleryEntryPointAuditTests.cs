@@ -296,11 +296,15 @@ public sealed class GalleryEntryPointAuditTests
             Set(viewer, "_entry", LooseImage());
             ContextGestures.Settle(host);
 
-            Button tool = Get<Button>(viewer, "_fit");
+            // The seeded entry exercises the media menu without decoding an image.
+            // Fit remains disabled until an image has actually been decoded.
+            Button tool = viewer.ModeViewButton;
             var toolbar = Assert.Single(tool.GetVisualAncestors().OfType<GalleryToolbarPanel>());
             ContextMenu customization = Assert.IsType<ContextMenu>(toolbar.ContextMenu);
             foreach (Control anchor in new[] { tool, viewer.OverflowButton })
             {
+                Assert.True(anchor.IsEffectivelyEnabled && anchor.IsEffectivelyVisible && anchor.Bounds.Width > 0);
+                Assert.True(viewer.IsLayoutMenuKeySource(anchor));
                 ContextGestures.MenuKey(anchor);
                 ContextMenu layout = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
                 PopupContentAssertions.Rendered(layout, "Gallery layout context menu");

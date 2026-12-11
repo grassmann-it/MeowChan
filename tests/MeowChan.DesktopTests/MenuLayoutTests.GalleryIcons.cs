@@ -406,10 +406,15 @@ public sealed partial class MenuIconLayoutTests
 
             Assert.True(viewer.ModeViewButton.IsTabStop && viewer.ModeViewButton.Focus(NavigationMethod.Tab));
             Assert.True(viewer.IsLayoutMenuKeySource(viewer.ModeViewButton));
-            window.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
-            window.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(viewer.ModeViewButton));
+            Assert.Same(viewer.ModeViewButton, root.FocusManager?.GetFocusedElement());
+            root.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            ContextGestures.Settle(root);
             ContextMenu menu = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
+            TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(menu));
+            popup.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
             Settle(menu);
+            Assert.Same(menu, viewer.LayoutContextMenu);
             Assert.True(menu.IsOpen && menu.IsEffectivelyVisible);
             foreach (LayoutMenuRow model in viewer.LayoutMenuNow().Interactive)
             {
