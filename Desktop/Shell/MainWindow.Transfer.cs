@@ -440,8 +440,7 @@ public partial class MainWindow
     private void UpdateSpeedSamplingState()
     {
         if (_ioClaim == null || _ioStats == null) return;
-        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, HeaderIoShown, StatisticsSegmentShown,
-            keepHiddenHistory: !_isClosing && ShellHiddenNow);
+        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, HeaderIoShown, StatisticsSegmentShown);
         IoStatsVisibility previous = _ioClaim.Visibility;
         if (previous == want) return;
         if (previous == IoStatsVisibility.Window) _ioStats.Sampled -= OnIoStatsSampled;

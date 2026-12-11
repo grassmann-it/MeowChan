@@ -2112,7 +2112,7 @@
     "stats.settings.historySamples": "Longitud del gráfico",
     "stats.settings.historySamplesHint": "Cuántas lecturas conserva el gráfico, que es también su anchura. El intervalo de tiempo mostrado es este número por el intervalo de actualización de arriba (120 lecturas a 1000 milisegundos son 2 minutos). Al reducirlo solo se pierden las lecturas más antiguas; las más recientes se conservan. Permitido: de {0} a {1} lecturas.",
     "stats.settings.backgroundInterval": "Intervalo de actualización en la bandeja",
-    "stats.settings.backgroundIntervalHint": "Con qué frecuencia se leen los contadores mientras la ventana está oculta, hay descargas en curso y la información emergente de la bandeja muestra estadísticas. Con la ventana oculta y sin descargas no se lee nada. Permitido: de {0} a {1} milisegundos.",
+    "stats.settings.backgroundIntervalHint": "Frecuencia de actualización de la información emergente de la bandeja cuando la ventana está oculta, el gráfico de la barra de título está desactivado y hay descargas activas. Con el gráfico activado se usa el intervalo de actualización de las estadísticas. Permitido: de {0} a {1} milisegundos.",
     "stats.settings.trayTooltip": "Mostrar estadísticas en la información emergente de la bandeja",
     "stats.settings.trayTooltipHint": "La información emergente del icono de la bandeja muestra las velocidades actuales y el número de descargas en curso. Solo se actualiza mientras hay descargas en curso.",
     "stats.settings.trayMenu": "Mostrar estadísticas en el menú de la bandeja",

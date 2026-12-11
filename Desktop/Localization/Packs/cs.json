@@ -5990,7 +5990,7 @@
     "stats.reset.failed": "Nepodařilo se odstranit všechny uložené statistiky. Zkuste je znovu vynulovat.",
     "stats.reset.question": "Resetovat statistiky? Počítadla a historie budou smazány. Tuto akci nelze vrátit zpět.",
     "stats.settings.backgroundInterval": "Interval aktualizace v oznamovací oblasti",
-    "stats.settings.backgroundIntervalHint": "Jak často se čítače čtou, když je okno skryté, probíhá stahování a popisek ikony v oznamovací oblasti zobrazuje statistiky. Je-li okno skryté a nic se nestahuje, nečte se vůbec nic. Povoleno: {0} až {1} milisekund.",
+    "stats.settings.backgroundIntervalHint": "Jak často se aktualizuje popisek v oznamovací oblasti, když je okno skryté, graf v záhlaví je vypnutý a probíhá stahování. Je-li graf zapnutý, platí interval aktualizace statistik. Povoleno: {0} až {1} milisekund.",
     "stats.settings.historySamples": "Délka grafu",
     "stats.settings.historySamplesHint": "Kolik měření graf uchovává, což je zároveň jeho šířka. Zobrazený časový úsek je toto číslo krát interval aktualizace výše (120 měření při 1000 milisekundách jsou 2 minuty). Snížení zahodí jen nejstarší měření, nejnovější zůstanou. Povoleno: {0} až {1} měření.",
     "stats.settings.intro": "MeowChan si sám počítá síťový a diskový provoz svých médií (stahování, importy, kontrolní čtení integrity). Miniatury a soubory archivu se nepočítají. Vše zůstává ve vašem profilu v tomto počítači.",

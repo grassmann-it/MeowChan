@@ -2112,7 +2112,7 @@
     "stats.settings.historySamples": "Longueur du graphique",
     "stats.settings.historySamplesHint": "Nombre de mesures que conserve le graphique, ce qui fixe aussi sa largeur. La durée affichée est ce nombre multiplié par l’intervalle d’actualisation ci-dessus (120 mesures à 1000 millisecondes font 2 minutes). En le réduisant, seules les mesures les plus anciennes disparaissent ; les plus récentes restent. Autorisé : de {0} à {1} mesures.",
     "stats.settings.backgroundInterval": "Intervalle d’actualisation dans la zone de notification",
-    "stats.settings.backgroundIntervalHint": "Fréquence de lecture des compteurs tant que la fenêtre est masquée, que des téléchargements sont en cours et que l’infobulle de la zone de notification affiche des statistiques. Fenêtre masquée et aucun téléchargement : rien n’est lu. Autorisé : de {0} à {1} millisecondes.",
+    "stats.settings.backgroundIntervalHint": "Fréquence de mise à jour de l’infobulle de la zone de notification lorsque la fenêtre est masquée, que le graphique de la barre de titre est désactivé et que des téléchargements sont en cours. Si le graphique est activé, l’intervalle de mise à jour des statistiques s’applique. Autorisé : de {0} à {1} millisecondes.",
     "stats.settings.trayTooltip": "Afficher les statistiques dans l’infobulle de la zone de notification",
     "stats.settings.trayTooltipHint": "L’infobulle de l’icône de la zone de notification affiche les débits actuels et le nombre de téléchargements en cours. Elle n’est actualisée que pendant les téléchargements.",
     "stats.settings.trayMenu": "Afficher les statistiques dans le menu de la zone de notification",

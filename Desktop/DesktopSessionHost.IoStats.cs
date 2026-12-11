@@ -30,7 +30,15 @@ internal sealed partial class DesktopSessionHost
         {
             _logger.Warning(error, "The network and disk statistics could not be connected to the profile.");
         }
-        _ioStatsHistory = _ioStats.Subscribe(IoStatsVisibility.HiddenWindow);
+        _ioStatsHistory = _ioStats.Subscribe(IoStatsVisibility.None);
+        RefreshIoStatsHistory();
+    }
+
+    private void RefreshIoStatsHistory()
+    {
+        if (_ioStatsHistory is { } history)
+            history.Visibility = IoStatsDisplay.HeaderIsOff(Config.StatsHeaderGraph)
+                ? IoStatsVisibility.None : IoStatsVisibility.HiddenWindow;
     }
 
     private IoActivity ReadIoActivity()
@@ -54,7 +62,11 @@ internal sealed partial class DesktopSessionHost
         }, this);
     }
 
-    private void ApplyIoStatsOptions() => _ioStats.Configure(IoStatsOptions.FromConfig(Config));
+    private void ApplyIoStatsOptions()
+    {
+        _ioStats.Configure(IoStatsOptions.FromConfig(Config));
+        RefreshIoStatsHistory();
+    }
 
     // Called once the engine has stopped, so the counters are final; writes changed totals and disconnects.
     private void StopIoStats()

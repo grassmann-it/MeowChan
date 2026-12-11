@@ -11,6 +11,33 @@ public sealed class IoStatsHostWiringTests
 {
     private const long MiB = 1024 * 1024;
 
+    [Fact]
+    public async Task WithTheHeaderGraphOffOnlyAnActiveTrayUsesTheBackgroundInterval()
+    {
+        using TempDirectory directory = new();
+        new Config
+        {
+            AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(directory.Path, "media"),
+            StatsHeaderGraph = "Off", StatsTrayTooltip = true, StatsPersist = false, StatsBackgroundIntervalMs = 30_000
+        }.SaveConfig(directory.Path);
+        using IoStatsHub hub = new(new IoFakeSource(), new IoManualClock(DateTimeOffset.UnixEpoch));
+        await using DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>(), ioStats: hub);
+        await host.StartAsync();
+        bool active = false;
+        using IDisposable activity = hub.Attach(null, () => new IoActivity(active ? 1 : 0, 0, 0));
+        using var tray = hub.Subscribe(IoStatsVisibility.Tray);
+        Assert.Equal(0, hub.ActiveTimerCount);
+
+        active = true;
+        hub.NotifyActivityChanged();
+        Assert.Equal((IoStatsVisibility.Tray, 30_000), (hub.SamplingMode, hub.SamplingIntervalMs));
+
+        await host.SaveViewPreferencesAsync(config => config.StatsHeaderGraph = "Auto");
+        Assert.Equal((IoStatsVisibility.HiddenWindow, host.Config.StatsSampleIntervalMs), (hub.SamplingMode, hub.SamplingIntervalMs));
+        await host.SaveViewPreferencesAsync(config => config.StatsHeaderGraph = "Off");
+        Assert.Equal((IoStatsVisibility.Tray, 30_000), (hub.SamplingMode, hub.SamplingIntervalMs));
+    }
+
     private static async Task<TimeSpan> WaitPhaseAsync(Task task, TimeSpan timeout, string phase, Func<string> describe)
     {
         Stopwatch sw = Stopwatch.StartNew();

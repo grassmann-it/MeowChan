@@ -5921,7 +5921,7 @@
     "stats.reset.failed": "Impossibile eliminare tutte le statistiche salvate. Prova a reimpostarle di nuovo.",
     "stats.reset.question": "Azzerare le statistiche? I contatori e la cronologia verranno eliminati. L’operazione non può essere annullata.",
     "stats.settings.backgroundInterval": "Intervallo di aggiornamento nell’area di notifica",
-    "stats.settings.backgroundIntervalHint": "Con quale frequenza vengono letti i contatori mentre la finestra è nascosta, i download sono in corso e il suggerimento nell’area di notifica mostra le statistiche. Con la finestra nascosta e nessun download, non viene letto nulla. Consentiti: da {0} a {1} millisecondi.",
+    "stats.settings.backgroundIntervalHint": "Frequenza di aggiornamento del suggerimento nell’area di notifica quando la finestra è nascosta, il grafico della barra del titolo è disattivato e ci sono download in corso. Se il grafico è attivo si usa l’intervallo di aggiornamento delle statistiche. Consentiti: da {0} a {1} millisecondi.",
     "stats.settings.historySamples": "Lunghezza del grafico",
     "stats.settings.historySamplesHint": "Quante letture conserva il grafico, che è anche la sua larghezza. L’intervallo di tempo mostrato è questo numero per l’intervallo di aggiornamento qui sopra (120 letture a 1000 millisecondi sono 2 minuti). Riducendolo si scartano solo le letture più vecchie; quelle più recenti restano. Consentiti: da {0} a {1} letture.",
     "stats.settings.intro": "MeowChan conta da solo il traffico di rete e di disco dei propri media (download, importazioni, letture di verifica dell’integrità). Miniature e file dell’archivio non vengono contati. Tutto resta nel tuo profilo su questo computer.",

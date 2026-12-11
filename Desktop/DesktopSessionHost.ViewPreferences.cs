@@ -302,6 +302,7 @@ internal sealed partial class DesktopSessionHost
                     if (unit == "view")
                     {
                         bool photoHashWasEnabled = Config.PhotoHashEnabled;
+                        string previousHeaderGraph = Config.StatsHeaderGraph;
                         _profileLease.Admission.RunWithToken(admission, () =>
                         {
                             Config candidate = Config.Clone(); ApplyPreferenceValues(candidate, batch.Preferences); candidate.Validate();
@@ -310,6 +311,8 @@ internal sealed partial class DesktopSessionHost
                         }, ProfileAdmissionKind.Ordinary);
                         if (Config.PhotoHashEnabled != photoHashWasEnabled)
                             ApplyPhotoHashSettings(Config);
+                        if (Config.StatsHeaderGraph != previousHeaderGraph)
+                            RefreshIoStatsHistory();
                     }
                     else await WriteReadingPositionCoreAsync(batch.Position!, batch.Generation, admission).ConfigureAwait(false);
                 }

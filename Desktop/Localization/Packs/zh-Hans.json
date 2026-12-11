@@ -5870,7 +5870,7 @@
     "stats.reset.failed": "无法删除所有已保存的统计数据。请再次尝试重置。",
     "stats.reset.question": "重置统计信息？计数器和历史记录将被删除。此操作无法撤销。",
     "stats.settings.backgroundInterval": "托盘中的更新间隔",
-    "stats.settings.backgroundIntervalHint": "窗口隐藏、正在下载且托盘提示显示统计时，读取计数器的频率。窗口隐藏且没有下载时，完全不读取。允许范围：{0} 至 {1} 毫秒。",
+    "stats.settings.backgroundIntervalHint": "窗口隐藏、标题栏图表关闭且正在下载时，托盘工具提示的更新间隔。图表开启时使用统计更新间隔。允许范围：{0} 至 {1} 毫秒。",
     "stats.settings.historySamples": "图表长度",
     "stats.settings.historySamplesHint": "图表保留多少个读数，这也是它的宽度。显示的时间跨度等于这个数量乘以上面的更新间隔（1000 毫秒下的 120 个读数为 2 分钟）。调低只会丢弃最旧的读数，最新的保留。允许范围：{0} 至 {1} 个读数。",
     "stats.settings.intro": "MeowChan 自行统计其自身媒体（下载、导入、完整性读取）的网络和磁盘流量。缩略图和归档文件不计入。所有内容都保存在这台电脑上的你的配置文件中。",
