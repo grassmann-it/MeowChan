@@ -1319,7 +1319,9 @@
         </Grid>
         <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar workspace-band footer-band" Padding="{StaticResource Workspace.Inset.WorkAreaSide}" Focusable="True">
             <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
-            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Orientation="Horizontal"
+                                              Spacing="{StaticResource Workspace.Space.4}" UseLayoutRounding="False" ClipToBounds="True"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center">
                 <controls:WorkspaceNavigationTab x:Name="DownloadsNavigationButton" Classes="nav" IsSelected="True" Click="OnDownloadsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
@@ -1330,12 +1332,8 @@
                 <controls:WorkspaceNavigationTab x:Name="MediaNavigationButton" Classes="nav localized" Tag="nav.media" Content="Media" Click="OnMediaNavigationClick" />
                 <controls:WorkspaceNavigationTab x:Name="TaggingNavigationButton" Classes="nav localized" Tag="nav.tagging" Content="Tagging" Click="OnTaggingNavigationClick" />
                 <controls:WorkspaceNavigationTab x:Name="BooruNavigationButton" Classes="nav localized" Tag="nav.booru" Content="Booru" Click="OnBooruNavigationClick" />
-                <!-- Footer groups: Downloads, Archive, Media, Tagging, Booru | Rules, Plugins | Status | More, Settings.
-                     UpdatePageNavigation shows a separator only between two groups that both have a visible button. -->
-                <Border x:Name="FooterSeparatorWork" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <controls:WorkspaceNavigationTab x:Name="RulesNavigationButton" Classes="nav localized" Tag="nav.rules" Content="Rules" Click="OnRulesNavigationClick" />
                 <controls:WorkspaceNavigationTab x:Name="SourcesNavigationButton" Classes="nav localized" Tag="nav.sources" Content="Plugins" Click="OnSourcesNavigationClick" />
-                <Border x:Name="FooterSeparatorSetUp" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <!-- Status opens the segment used last (Statistics | Diagnostics); the icon is the former Diagnostics one. -->
                 <controls:WorkspaceNavigationTab x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
@@ -1343,7 +1341,6 @@
                         <TextBlock Tag="nav.status" Classes="localized" Text="Status" />
                     </StackPanel>
                 </controls:WorkspaceNavigationTab>
-                <Border x:Name="FooterSeparatorObserve" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <controls:WorkspaceNavigationTab x:Name="ToolsNavigationButton" IsPageTab="False" Classes="nav localized" Tag="nav.tools" Content="More">
                     <controls:WorkspaceNavigationTab.Flyout>
                         <MenuFlyout>

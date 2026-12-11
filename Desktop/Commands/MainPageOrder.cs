@@ -9,8 +9,8 @@ namespace MeowChan.Desktop.Commands;
 /// chose from left to right, then the hidden pages (<see cref="Numbering"/>); the merged Plugins command remains a compatibility route.
 /// Settings is not a numbered page (Primary+,); About has no shortcut. Status holds two segments (Statistics,
 /// Diagnostics); their own commands (<see cref="StatusSegmentCommandIds"/>) open a segment and have no digit.
-/// The pages come in three groups (work, set up, observe) that the footer, the More flyout and the ⋯ menu
-/// set apart with separators. Moving a page here must go with the same move in MainWindow.axaml; a test couples the two.</summary>
+/// The More flyout separates the pages into three groups (work, set up, observe).
+/// Moving a page here must go with the same move in MainWindow.axaml; a test couples the two.</summary>
 public static class MainPageOrder
 {
     private const string Prefix = "navigation.";
@@ -26,25 +26,6 @@ public static class MainPageOrder
     /// <summary>0-based index of the group a main page belongs to.</summary>
     public static int Group(string commandId) => Groups.Select((group, index) => (group, index))
         .First(entry => entry.group.Contains(commandId, StringComparer.Ordinal)).index;
-    /// <summary>
-    /// The footer separators for pages in <paramref name="order"/> of which <paramref name="visible"/> are shown directly: a separator stands behind a
-    /// shown page whose next shown page belongs to another group, and behind the last shown page, so exactly one separator sets the pages apart from
-    /// More and Settings (no separator between those two) and no two separators ever meet. True at an index means a separator behind that page.
-    /// </summary>
-    public static bool[] FooterSeparatorFlags(IReadOnlyList<string> order, IReadOnlyList<bool> visible)
-    {
-        if (order.Count != visible.Count) throw new ArgumentException("One visibility flag per page is required.", nameof(visible));
-        bool[] flags = new bool[visible.Count];
-        int previous = -1;
-        for (int index = 0; index < visible.Count; index++)
-        {
-            if (!visible[index]) continue;
-            if (previous >= 0) flags[previous] = Group(order[previous]) != Group(order[index]);
-            previous = index;
-        }
-        if (previous >= 0) flags[previous] = true;
-        return flags;
-    }
     public static bool Contains(string commandId) => CommandIds.Contains(commandId, StringComparer.Ordinal);
     /// <summary>Pages hidden by the default footer layout.</summary>
     public static IReadOnlyList<string> DefaultHiddenPages { get; } = Array.Empty<string>();
@@ -89,7 +70,7 @@ public static class MainPageOrder
         Digit(commandId) is int digit ? "Primary+" + digit : throw new ArgumentException("Not a main page: " + commandId, nameof(commandId));
     /// <summary>Localization tag used by the footer, flyout and menu items ("nav.media").</summary>
     public static string Tag(string commandId) => "nav." + commandId[Prefix.Length..];
-    /// <summary>Stem of the XAML control names: MediaNavigationButton, FooterSeparatorAfterMedia.</summary>
+    /// <summary>Stem of the XAML control names, such as MediaNavigationButton.</summary>
     public static string ControlStem(string commandId) =>
         char.ToUpperInvariant(commandId[Prefix.Length]) + commandId[(Prefix.Length + 1)..];
     /// <summary>Pages that leave the footer for the More flyout first when the window is narrow.</summary>

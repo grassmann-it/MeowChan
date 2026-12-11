@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -209,41 +210,124 @@ public sealed class FooterDisplayInteractionTests
     });
 
     [Theory]
-    [InlineData(1380, 104)]
-    [InlineData(1100, 104)]
-    [InlineData(900, 84)]
-    public void TheFooterUsesEqualSlotsAndSpaceBetweenGroups(double windowWidth, double slotWidth) =>
-        WithWindow((window, _, _, _) =>
+    [InlineData("Advanced")]
+    [InlineData("Simple")]
+    [InlineData("Barebones")]
+    public void FooterTabsFitTheirContentAndKeepEqualGapsWhenThePageChanges(string workspaceMode) =>
+        WithWindow(async (window, _, _, _) =>
         {
-            BooruReviewTestPlatform.Resize(window, windowWidth);
-            window.UpdateLayout();
+            // Exercise the same strip both with the default order and with an active page represented by More.
             Border footer = Find<Border>(window, "WorkspaceNavigation");
             Border title = Find<Border>(window, "WorkspaceTitleBarFrame");
-            StackPanel buttons = Find<StackPanel>(window, "WorkspaceNavigationButtons");
-            Assert.Equal(40d, footer.Bounds.Height);
-            Assert.Equal(40d, title.Bounds.Height);
-            Assert.Equal(default, title.BorderThickness);
-            Assert.Equal(default, footer.BorderThickness);
-            Assert.Equal(0d, buttons.Spacing);
-            Button[] visible = buttons.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
-            Assert.Contains(visible, button => button.Name == "DownloadsNavigationButton");
-            Assert.Contains(visible, button => button.Name == "SettingsNavigationButton");
-            Assert.All(visible, button =>
+            WorkspaceNavigationTabs buttons = Find<WorkspaceNavigationTabs>(window, "WorkspaceNavigationButtons");
+            ComboBox modes = Find<ComboBox>(window, "WorkspaceModeComboBox");
+            WorkspaceNavigationTab downloads = Find<WorkspaceNavigationTab>(window, "DownloadsNavigationButton");
+            WorkspaceNavigationTab settings = Find<WorkspaceNavigationTab>(window, "SettingsNavigationButton");
+            WorkspaceNavigationTab more = Find<WorkspaceNavigationTab>(window, "ToolsNavigationButton");
+            foreach (bool hideArchive in new[] { false, true })
             {
-                Assert.Equal(slotWidth, button.Bounds.Width);
-                Assert.Equal(40d, button.Bounds.Height);
-            });
-            Border[] gaps = buttons.Children.OfType<Border>().Where(gap => gap.IsVisible).ToArray();
-            Assert.NotEmpty(gaps);
-            Assert.All(gaps, gap =>
+                if (hideArchive) await window.SetFooterPageVisibleAsync("archive", false);
+                foreach (string language in Texts.Languages.Select(language => language.Code).ToArray())
+                {
+                    bool checkPageSwitch = language is "en" or "de" or "ru" or "ja";
+                    if (hideArchive && !checkPageSwitch) continue;
+                    Texts.SetLanguage(language);
+                    foreach (double width in new[] { 1920, 1380, 960, 900 })
+                    {
+                        BooruReviewTestPlatform.Resize(window, width);
+                        Layout(window);
+                        Assert.Equal(width, window.ClientSize.Width);
+                        Assert.Equal(40d, footer.Bounds.Height);
+                        Assert.Equal(40d, title.Bounds.Height);
+                        Assert.Equal(default, title.BorderThickness);
+                        Assert.Equal(default, footer.BorderThickness);
+                        Assert.Equal(4d, buttons.Spacing);
+                        Rect mode = BoundsIn(modes, footer);
+                        if (width < 1100) Assert.Equal(72d, mode.Width);
+                        else Assert.True(mode.Width >= 140);
+                        double modeRight = footer.Bounds.Width - footer.Padding.Right;
+                        Assert.InRange(mode.Right, modeRight - 1, modeRight + 1);
+
+                        WorkspaceNavigationTab[] visible = buttons.Children.Where(child => child.IsVisible)
+                            .Select(child => Assert.IsType<WorkspaceNavigationTab>(child)).ToArray();
+                        Assert.Contains(downloads, visible);
+                        Assert.Contains(settings, visible);
+                        if (hideArchive) Assert.Contains(more, visible);
+                        double inset = downloads.Padding.Left;
+                        Assert.InRange(inset, 8, 16);
+                        if (width == 1920)
+                        {
+                            Assert.Equal(16d, inset);
+                            Assert.True(visible.Select(button => button.Bounds.Width).Distinct().Count() > 1);
+                        }
+                        var before = MeasureFooterContent(visible, footer, inset, labelsRequired: width == 1920);
+                        Rect first = before[0].Button, last = before[^1].Button;
+                        double gap = before[1].Start - before[0].End;
+                        Assert.InRange(gap, 2 * inset + buttons.Spacing - 1, 2 * inset + buttons.Spacing + 1);
+                        for (int index = 1; index < before.Length; index++)
+                            Assert.InRange(before[index].Start - before[index - 1].End, gap - 1, gap + 1);
+                        double rightEdge = mode.Left - ((Grid)buttons.Parent!).ColumnSpacing;
+                        Assert.InRange(last.Right, 0, rightEdge + 1);
+                        double halfWidth = (last.Right - first.Left) / 2;
+                        double center = Math.Min(footer.Bounds.Width / 2, rightEdge - halfWidth);
+                        Assert.InRange(first.Left + halfWidth, center - 1, center + 1);
+
+                        if (checkPageSwitch)
+                        {
+                            MenuFlyout flyout = Assert.IsType<MenuFlyout>(more.Flyout);
+                            if (hideArchive)
+                            {
+                                MenuItem archive = Assert.Single(flyout.Items.OfType<MenuItem>(), item => Equals(item.Tag, "nav.archive"));
+                                Assert.True(archive.IsVisible);
+                                archive.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            }
+                            else settings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            Layout(window);
+                            Assert.Equal(hideArchive ? MainWindow.WorkspacePage.Archive : MainWindow.WorkspacePage.Settings, window.SelectedPage);
+                            Assert.Equal(visible, buttons.Children.OfType<WorkspaceNavigationTab>().Where(button => button.IsVisible));
+                            WorkspaceNavigationTab active = Assert.Single(visible, button => button.IsSelected);
+                            Assert.Same(hideArchive ? more : settings, active);
+                            ContentPresenter face = Assert.IsAssignableFrom<ContentPresenter>(active.Presenter);
+                            Assert.Equal(new Thickness(0, 0, 0, 2), face.BorderThickness);
+                            Assert.Equal(active.Bounds.Width, face.Bounds.Width);
+                            Assert.Equal(before, MeasureFooterContent(visible, footer, inset, labelsRequired: width == 1920));
+                            downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            Layout(window);
+                            Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                        }
+                    }
+                }
+            }
+        }, workspaceMode: workspaceMode);
+
+    private static (Rect Button, double Start, double End, FontWeight Weight)[] MeasureFooterContent(
+        IEnumerable<WorkspaceNavigationTab> tabs, Border footer, double inset, bool labelsRequired) => tabs.Select(button =>
+        {
+            Rect box = BoundsIn(button, footer);
+            Assert.Equal(40d, box.Height);
+            Assert.Equal(new Thickness(inset, 0), button.Padding);
+            IconLabel face = Assert.IsType<IconLabel>(button.Content);
+            Rect icon = BoundsIn(face.IconSlot, footer);
+            Assert.InRange(icon.Left - box.Left, inset - 1, inset + 1);
+            double end = icon.Right;
+            TextBlock label = face.Label;
+            if (face.ShowLabel)
             {
-                Assert.Equal(16d, gap.Bounds.Width);
-                Assert.Null(gap.Background);
-            });
-            Button active = Assert.Single(visible, button => button.Classes.Contains("selected"));
-            Assert.Equal(new Thickness(0, 0, 0, 2), active.BorderThickness);
-            return Task.CompletedTask;
-        });
+                Assert.Equal(TextTrimming.None, label.TextTrimming);
+                Assert.All(label.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+                Rect text = BoundsIn(label, footer);
+                Assert.InRange(label.TextLayout.Width, text.Width - 1, text.Width + 1);
+                end = text.Right;
+            }
+            else
+            {
+                Assert.False(labelsRequired);
+                Assert.Equal(0d, label.Opacity);
+                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(ToolTip.GetTip(button))));
+            }
+            Assert.InRange(box.Right - end, inset - 1, inset + 1);
+            return (box, icon.Left, end, label.FontWeight);
+        }).ToArray();
 
     [Fact]
     public void AtNarrowWidthsLiveRatesStayInTheTitleBarTooltipAndOpenStatistics() => WithWindow(async (window, session, source, clock) =>
@@ -441,14 +525,14 @@ public sealed class FooterDisplayInteractionTests
     });
 
     private static void WithWindow(Func<MainWindow, DesktopSessionHost, IoFakeSource, IoManualClock, Task> test, bool seedMedia = false,
-        string headerGraph = IoStatsDisplay.HeaderGraphOff, bool titleBarStatus = true) =>
+        string headerGraph = IoStatsDisplay.HeaderGraphOff, bool titleBarStatus = true, string workspaceMode = "Advanced") =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using TempDirectory profile = new();
             new Config
             {
-                DownloadPath = Path.Combine(profile.Path, "media"), Language = "en", WorkspaceMode = "Advanced",
+                DownloadPath = Path.Combine(profile.Path, "media"), Language = "en", WorkspaceMode = workspaceMode, ShrinkWindowForBarebones = false,
                 FirstRunSetupVersion = 1, WindowWidth = 1400, WindowHeight = 740, Animations = "Off",
                 StatsHeaderGraph = headerGraph, StatsTrayTooltip = false, StatsTrayMenu = false,
                 ShowTitleBarStatus = titleBarStatus,

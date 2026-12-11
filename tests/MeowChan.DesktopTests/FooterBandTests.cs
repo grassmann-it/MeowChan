@@ -16,7 +16,7 @@ public sealed class FooterBandTests : IDisposable
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
 
-    private static FooterFitButton Page(string id, double label = 100, double icon = 32) => new(id, label, icon);
+    private static FooterFitButton Page(string id, double label = 84, double icon = 16) => new(id, label, icon);
 
     private static readonly FooterFitButton[] DefaultPages =
     [
@@ -24,9 +24,8 @@ public sealed class FooterBandTests : IDisposable
         Page("navigation.rules"), Page("navigation.status")
     ];
 
-    private static readonly FooterFitButton Settings = Page("navigation.settings", 100, 32);
-    private static readonly FooterFitButton More = Page("navigation.tools-menu", 80, 32);
-    private static int Separators(bool[] flags) => flags.Count(flag => flag) > 0 ? 1 : 0;
+    private static readonly FooterFitButton Settings = Page("navigation.settings");
+    private static readonly FooterFitButton More = Page("navigation.tools-menu", 64);
 
     [Fact]
     public void CloneBothCopyPathsAndPersistenceKeepIconsOnly()
@@ -62,9 +61,9 @@ public sealed class FooterBandTests : IDisposable
     [Fact]
     public void IconsOnlyTurnsEveryButtonIntoAnIconEvenInAWideWindow()
     {
-        FooterFitResult labelled = FooterFitPlanner.Plan(2000, 4, 9, DefaultPages, "navigation.downloads", Settings, More, Separators);
+        FooterFitResult labelled = FooterFitPlanner.Plan(2000, 4, 16, 8, DefaultPages, "navigation.downloads", Settings, More);
         Assert.False(labelled.Compact);
-        FooterFitResult icons = FooterFitPlanner.Plan(2000, 4, 9, DefaultPages, "navigation.downloads", Settings, More, Separators, iconsOnly: true);
+        FooterFitResult icons = FooterFitPlanner.Plan(2000, 4, 16, 8, DefaultPages, "navigation.downloads", Settings, More, iconsOnly: true);
         Assert.True(icons.PagesIconOnly && icons.SettingsIconOnly && icons.DownloadsIconOnly && icons.ToolsIconOnly);
         Assert.Empty(icons.MovedToMore); // icons are a choice, not a lack of room: nothing moved to More
     }
@@ -72,9 +71,24 @@ public sealed class FooterBandTests : IDisposable
     [Fact]
     public void IconsOnlyStillMovesPagesToMoreWhenEvenIconsDoNotFit()
     {
-        FooterFitResult tight = FooterFitPlanner.Plan(150, 4, 9, DefaultPages, "navigation.downloads", Settings, More, Separators, iconsOnly: true);
+        FooterFitResult tight = FooterFitPlanner.Plan(150, 4, 16, 8, DefaultPages, "navigation.downloads", Settings, More, iconsOnly: true);
         Assert.NotEmpty(tight.MovedToMore);
         Assert.DoesNotContain("navigation.downloads", tight.MovedToMore); // Downloads never leaves
+    }
+
+    [Theory]
+    [InlineData(836, 16, false, 836)]
+    [InlineData(801, 13.5, false, 801)]
+    [InlineData(724, 8, false, 724)]
+    [InlineData(723, 8, true, 384)]
+    public void TheCommonInsetShrinksBeforeThePageLabelsGo(double available, double inset, bool pagesIconOnly, double rowWidth)
+    {
+        FooterFitResult fit = FooterFitPlanner.Plan(available, 4, 16, 8, DefaultPages, "navigation.downloads", Settings, More);
+        Assert.Equal(inset, fit.Inset);
+        Assert.Equal(rowWidth, fit.Width);
+        Assert.Equal(pagesIconOnly, fit.PagesIconOnly);
+        Assert.False(fit.DownloadsIconOnly || fit.SettingsIconOnly || fit.ToolsIconOnly);
+        Assert.Empty(fit.MovedToMore);
     }
 
     // ---- the markup, the metric and the code seams ----
@@ -113,7 +127,8 @@ public sealed class FooterBandTests : IDisposable
     public void TheWindowFeedsThePlannerWithTheBandGeometryAndTheSettings()
     {
         string navigation = File.ReadAllText(Root("Desktop/Shell/MainWindow.Navigation.cs"));
-        Assert.Contains("bandInner - modes.DesiredSize.Width - layoutGrid.ColumnSpacing", navigation);
+        Assert.Contains("modes.DesiredSize.Width + WorkspaceBandGrid.ColumnSpacing", navigation);
+        Assert.Contains("bandInner - rightReservation", navigation);
         Assert.Contains("_config.FooterIconsOnly", navigation);
         string chrome = File.ReadAllText(Root("Desktop/Shell/MainWindow.MediaFocusChrome.cs"));
         Assert.Contains("RowDefinitions[2].Height = hideFooter ? new GridLength(0) : WorkspaceMetrics.FooterBandRow", chrome);

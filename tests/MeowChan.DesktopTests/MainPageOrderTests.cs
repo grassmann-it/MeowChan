@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
 
@@ -46,7 +45,7 @@ public sealed class MainPageOrderTests
     }
 
     [Fact]
-    public void TheMainPagesFormThreeGroupsInTheAgreedOrderAndTheFooterSetsThemApartWithSeparators()
+    public void TheMainPagesKeepTheirGroupOrderInAContinuousFooterRow()
     {
         Assert.Equal(new[] { "navigation.downloads", "navigation.archive", "navigation.media", "navigation.tagging", "navigation.booru", "navigation.rules",
             "navigation.sources", "navigation.status" }, OrderedIds);
@@ -56,64 +55,10 @@ public sealed class MainPageOrderTests
         // Diagnostics and Statistics are segments of Status, no main pages and no digits (Primary+9 is free).
         Assert.All(MainPageOrder.StatusSegmentCommandIds, id => Assert.Null(MainPageOrder.Digit(id)));
         XElement footer = Assert.Single(Markup().Descendants(), e => Name(e) == "WorkspaceNavigationButtons");
-        string[] separators = { "FooterSeparatorWork", "FooterSeparatorSetUp", "FooterSeparatorObserve" };
-        var expected = new List<string>();
-        for (int group = 0; group < MainPageOrder.Groups.Count; group++)
-        {
-            expected.AddRange(MainPageOrder.Groups[group].Select(id => MainPageOrder.ControlStem(id) + "NavigationButton"));
-            expected.Add(separators[group]);
-        }
-        expected.AddRange(new[] { "ToolsNavigationButton", "SettingsNavigationButton" });
-        Assert.Equal(expected, footer.Elements().Select(Name).OfType<string>());
-        Assert.All(separators, name => Assert.Equal("Border", Assert.Single(footer.Elements(), e => Name(e) == name).Name.LocalName));
-    }
-
-    public static TheoryData<WorkView> WorkViews => new() { WorkView.Advanced, WorkView.Simple, WorkView.Barebones };
-
-    /// <summary>T3 (P53 polish A): in every work view exactly one separator stands between the last shown page and the group More · Settings,
-    /// none between More and Settings, and no two separators meet - also when a narrow window moves the rightmost pages to More.</summary>
-    [Theory]
-    [MemberData(nameof(WorkViews))]
-    public void TheFooterSetsMoreAndSettingsApartWithExactlyOneSeparatorInEveryWorkView(WorkView view)
-    {
-        FooterLayout layout = FooterLayout.Default;
-        string[] order = layout.Order.ToArray();
-        bool[] direct = order.Select(id => layout.ShowsDirectly(id, view)).ToArray();
-        Assert.Contains(true, direct);
-        AssertSeparators(order, direct);
-        // Narrow windows: the rightmost shown pages leave for More one after another (Downloads always stays).
-        bool[] narrowed = direct.ToArray();
-        for (int index = narrowed.Length - 1; index > 0; index--)
-        {
-            if (!narrowed[index]) continue;
-            narrowed[index] = false;
-            AssertSeparators(order, narrowed);
-        }
-        // A layout of the person's own that interleaves the groups: still one separator behind the last shown page and none doubled.
-        FooterLayout custom = FooterLayout.FromStored(new[] { "downloads", "status", "archive", "rules", "media", "sources", "tagging", "booru" });
-        string[] customOrder = custom.Order.ToArray();
-        AssertSeparators(customOrder, customOrder.Select(id => custom.ShowsDirectly(id, view)).ToArray());
-
-        // In the markup More and Settings follow each other without a separator between them.
-        XElement footer = Assert.Single(Markup().Descendants(), e => Name(e) == "WorkspaceNavigationButtons");
-        string[] tail = footer.Elements().Select(e => Name(e) ?? "?").SkipWhile(name => name != "ToolsNavigationButton").ToArray();
-        Assert.Equal(new[] { "ToolsNavigationButton", "SettingsNavigationButton" }, tail);
-    }
-
-    private static void AssertSeparators(string[] order, bool[] visible)
-    {
-        bool[] flags = MainPageOrder.FooterSeparatorFlags(order, visible);
-        int[] shown = Enumerable.Range(0, order.Length).Where(index => visible[index]).ToArray();
-        // No separator behind a page without a button.
-        Assert.All(Enumerable.Range(0, order.Length).Where(index => !visible[index]), index => Assert.False(flags[index], order[index]));
-        // Exactly one separator behind the last shown page, i.e. right before More · Settings.
-        Assert.True(flags[shown[^1]], order[shown[^1]]);
-        // Between shown pages a separator only where the group changes; so the count is the number of group runs and no two separators meet.
-        for (int position = 0; position < shown.Length - 1; position++)
-            Assert.Equal(MainPageOrder.Group(order[shown[position]]) != MainPageOrder.Group(order[shown[position + 1]]), flags[shown[position]]);
-        int runs = 1 + Enumerable.Range(0, shown.Length - 1)
-            .Count(position => MainPageOrder.Group(order[shown[position]]) != MainPageOrder.Group(order[shown[position + 1]]));
-        Assert.Equal(runs, flags.Count(flag => flag));
+        string[] expected = OrderedIds.Select(id => MainPageOrder.ControlStem(id) + "NavigationButton")
+            .Concat(["ToolsNavigationButton", "SettingsNavigationButton"]).ToArray();
+        Assert.All(footer.Elements(), element => Assert.Equal("WorkspaceNavigationTab", element.Name.LocalName));
+        Assert.Equal(expected, footer.Elements().Select(Name));
     }
 
     [Fact]
