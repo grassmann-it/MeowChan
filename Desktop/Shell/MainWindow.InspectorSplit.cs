@@ -539,7 +539,9 @@ public partial class MainWindow
     {
         bool Current() => current() && InspectorSplitMedia.IsEffectivelyVisible && MediaFileActions.IsPresent(entry)
             && _session.AllowsLocalMediaThread(entry.Key.Thread);
-        return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
+        Control target = ReferenceEquals(anchor, InspectorSplitMedia) || ReferenceEquals(anchor, InspectorSplitMedia.FrameArea)
+            ? _inspectorSplitRateAndTag : anchor;
+        return OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
             Current, new RateAndTagRequest(initialFocus, FocusFallback: method => InspectorSplitMedia.Focus(method), ColorLabelCurrent: Current,
                 DockHeader: InspectorHeader, DockArea: InspectorSplitPane));
     }
@@ -576,6 +578,7 @@ public partial class MainWindow
             {
                 await LoadInspectorPictureAsync(InspectorSplitMedia, entry, key, box, scale, ticket, _inspectorSplitFit,
                     Current, token, usePostPreload: true);
+                if (Current() && !token.IsCancellationRequested) InspectorSplitVideo.RetryPlaybackHandoff();
             }
             finally
             {

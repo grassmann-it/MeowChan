@@ -95,7 +95,8 @@ public sealed partial class MediaPage
         if (IndexActionsBlocked) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
         // While a different filtered representative is loading, the preview is not a tag target of the new view.
-        if (RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is not { } shown || !SamePanelTagTarget(shown.Entry, row.Entry))
+        MediaLibraryTileRow? shown = row.Index < 0 ? row : RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index);
+        if (shown == null || !SamePanelTagTarget(shown.Entry, row.Entry))
             return Task.CompletedTask;
         long query = _queryVersion, boundary = _stampBoundaryVersion;
         bool Current() => !token.IsCancellationRequested && SingleTagScopeIsCurrent(query, boundary)

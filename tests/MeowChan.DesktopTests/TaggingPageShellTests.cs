@@ -212,6 +212,84 @@ public sealed class TaggingPageShellTests
     });
 
     [Fact]
+    public void LockingTheBottomTaggingDockCancelsTheStageResizeUntilUnlock() => WithTaggingPage(true, async (window, session, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
+        page.ShownList.SelectedIndex = 0;
+        await WaitAsync(window, () => page.PanelForTests?.BottomStageGrip is { IsEffectivelyVisible: true, Bounds.Width: > 0 },
+            "the resize grip between the stage and tag editor");
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+        Control grip = sidebar.BottomStageGrip!;
+        int saved = session.Config.TaggingPanelStageWidth;
+        double width = sidebar.BottomStageWidth;
+        Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
+        Point end = start + new Vector(48, 0);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        await WaitAsync(window, () => sidebar.BottomStageWidth > width, "an in-progress stage resize");
+
+        page.SetPanelLayoutLock(true, save: false);
+        window.MouseUp(end, MouseButton.Left);
+        Assert.False(grip.IsEffectivelyVisible);
+        Assert.False(grip.IsEffectivelyEnabled);
+        Assert.False(grip.Focus());
+        Assert.Equal(width, sidebar.BottomStageWidth, 1);
+        Assert.Equal(saved, session.Config.TaggingPanelStageWidth);
+
+        page.SetPanelLayoutLock(false, save: false);
+        await WaitAsync(window, () => grip.IsEffectivelyVisible && grip.IsEffectivelyEnabled, "the restored resize grip");
+        ContextGestures.KeyStroke(grip, Key.Right, PhysicalKey.ArrowRight);
+        await WaitAsync(window, () => session.Config.TaggingPanelStageWidth > width, "the stage width saved by the unlocked grip");
+    });
+
+    [Fact]
+    public void F6CyclesThroughTheTaggingStageAndEnterOpensItsMedia() => WithTaggingPage(true, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        page.ShownList.SelectedIndex = 0;
+        await WaitAsync(window, () => page.PanelForTests is { IsEffectivelyVisible: true, CanUseMediaActions: true },
+            "the Tagging stage with its queued medium");
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+        Assert.False(sidebar.IsTabStop);
+        Assert.True(page.ListPaneFocusTarget.Focus());
+        Press(window, PhysicalKey.F6);
+        Assert.True(sidebar.IsFocused);
+        Press(window, PhysicalKey.F6, RawInputModifiers.Shift);
+        Assert.True(page.ListPaneFocusTarget.IsFocused);
+        Press(window, PhysicalKey.F6, RawInputModifiers.Shift);
+        Assert.True(sidebar.IsFocused);
+
+        Press(window, PhysicalKey.Enter);
+        ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
+        await WaitAsync(window, () => gallery is { IsVisible: true, Content: GalleryViewer { CurrentEntry: not null } },
+            "the Tagging gallery opened with Enter on the stage");
+    });
+
+    [Fact]
+    public void BottomStageMenuFocusesTheExistingTagEditor() => WithTaggingPage(true, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
+        page.ShownList.SelectedIndex = 0;
+        await WaitAsync(window, () => page.PanelForTests is { CanUseMediaActions: true } panel
+            && panel.GetVisualDescendants().OfType<QuickTagSurface>().Any(editor => editor.IsEffectivelyVisible && editor.Session.Ready),
+            "the inline tag editor in the bottom dock");
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+        QuickTagSurface editor = Assert.Single(sidebar.GetVisualDescendants().OfType<QuickTagSurface>(), control => control.IsEffectivelyVisible);
+        Button more = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "TaggingStageBarMore");
+        ContextGestures.Click(more);
+
+        MenuItem? rate = null;
+        await WaitAsync(window, () => sidebar.Frame.ContextMenu is { IsOpen: true } menu
+            && (rate = menu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Tag, "media.rating.edit")))?.Command?.CanExecute(null) == true,
+            "the rating and tagging command of the stage menu");
+        ContextGestures.ClickMenuItem(rate!, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(rate)));
+        await WaitAsync(window, () => editor.Input.IsKeyboardFocusWithin, "focus in the existing tag editor");
+        Assert.Null(QuickTagPopover.Current);
+    });
+
+    [Fact]
     public void AQueuedArchiveOccurrenceCanBeRatedAndFavoritedAfterRecapture() => WithTaggingPage(true, async (window, session, key) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);

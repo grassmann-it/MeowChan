@@ -36,6 +36,7 @@ public partial class ArchivePage
 
     private ArchiveThreadRow[] ArchiveVisibleRows => ArchiveThreadTable.ItemsSource?.Cast<ArchiveThreadRow>().ToArray() ?? Array.Empty<ArchiveThreadRow>();
     private Control ArchiveSelectionList => _threadTable ? ArchiveThreadTable : ArchiveThreads;
+    private bool ThreadListAcceptsInput => !_largeReader || ArchiveListPane.IsEffectivelyVisible;
     private ArchiveThreadRow? ArchiveLead
     {
         get
@@ -67,7 +68,7 @@ public partial class ArchivePage
             list.AddHandler(ContextRequestedEvent, OnArchiveContextRequested, RoutingStrategies.Tunnel);
         }
         // A row button other than the media thumbnail opens the thread's context menu.
-        AddHandler(ContextRequestedEvent, OnThreadRowContextRequested, RoutingStrategies.Tunnel);
+        ArchiveListPane.AddHandler(ContextRequestedEvent, OnThreadRowContextRequested, RoutingStrategies.Tunnel);
     }
 
     private void OnThreadRowContextRequested(object? sender, ContextRequestedEventArgs e)
@@ -313,9 +314,8 @@ public partial class ArchivePage
 
     private async void OnArchiveListKeyDown(object? sender, KeyEventArgs e)
     {
-        if (IsFilenameSearchOpen) return;
         if (sender is not Control list || e.Handled || !MainWindow.IsListCommandSource(e.Source, list)
-            || _ended || !_available || _largeReader || ArchiveExportDialog.IsVisible) return;
+            || _ended || !_available || !ThreadListAcceptsInput || IsReaderDialogOpen) return;
         if (ContextClick.IsKey(e))
         {
             if (ItemActivation.ItemAt<ArchiveThreadRow>(e.Source, list) is { } row)

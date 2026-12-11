@@ -47,7 +47,7 @@ public partial class ArchivePage
 
     // The rules of the list's key commands (OnArchiveListKeyDown) for the page itself: nothing over it, no search or export open, no reload running.
     private bool ArchiveListAcceptsQuickInput() =>
-        !_ended && _available && !_largeReader && !_busy && !IsFilenameSearchOpen && !ArchiveExportDialog.IsVisible && !IsReaderDialogOpen;
+        !_ended && _available && ThreadListAcceptsInput && !_busy && !IsReaderDialogOpen;
 
     private void OnThreadMiddlePressed(object? sender, PointerPressedEventArgs e)
     {

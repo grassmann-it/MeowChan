@@ -1275,7 +1275,7 @@ public sealed partial class MediaPage : UserControl
         RefreshTagSidebar(); // MP4: the tag list counts the tiles now shown
         // A search with no matches keeps an open panel available for the next selection.
         if (_panelHasItems != ShowPanelEmptyState) ApplyLayoutPlan();
-        SyncPanelToRows(); // the media panel keeps its medium (by its key) or follows the restored selection
+        SyncPanelToRows(keepReply: input.KeepView);
         // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
@@ -1714,8 +1714,9 @@ public sealed partial class MediaPage : UserControl
         }
         long labelQuery = _queryVersion, labelBoundary = _stampBoundaryVersion, labelSelection = _selectionStamp;
         bool LabelCurrent() => current() && SingleTagScopeIsCurrent(labelQuery, labelBoundary)
-            && labelSelection == _selectionStamp && RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is { } presented
-            && SamePanelTagTarget(entry, presented.Entry);
+            && (row.Index < 0 && sidebarToken.CanBeCanceled ? PanelOccurrenceIsCurrent(row)
+                : labelSelection == _selectionStamp && RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is { } presented
+                    && SamePanelTagTarget(entry, presented.Entry));
         if (TagServices is { } services && (row.Tile.IsGroup || entry.FolderItemId != null && entry.Sha256 == null
                 || TagPopoverAsync == null && EditTagsForMenuAsync == null && ExecuteMediaMenuActionAsync == null))
         {
@@ -2099,7 +2100,8 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryEntry entry = panelEntry ?? row.Entry;
         MediaLibraryTile tile = row.Tile;
         // The page replaces its lists, never changes them in place: no copy, and the saved positions were found once per presentation.
-        (IReadOnlyList<MediaLibraryEntry> galleryWindow, int galleryStart) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
+        (IReadOnlyList<MediaLibraryEntry> galleryWindow, int galleryStart) = panel && row.Index < 0
+            ? ([entry], 0) : MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
         if (galleryStart >= 0 && panelEntry != null && galleryWindow[galleryStart] != panelEntry)
         {
             MediaLibraryEntry[] versions = galleryWindow.ToArray();

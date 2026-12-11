@@ -167,7 +167,7 @@ public sealed partial class TaggingPage
     {
         if (_queueWork.Ended || _panelLayoutLocked == locked) return;
         _panelLayoutLocked = locked;
-        _taggingPanel?.SetBottomStageLock(locked);
+        _taggingPanel?.SetBottomStageLayoutLocked(locked);
         _panelDockState.ClearDrag();
         _taggingDock?.RefreshHeader();
         ApplyPanelLayout();
@@ -431,7 +431,8 @@ public sealed partial class TaggingPage
         if (_taggingPanel is { } existing) return existing;
         ReaderMediaSidebar panel = _taggingPanel = new(keyboardActions: true, bottomColorLabel: true, keepInlineEditor: true)
         {
-            Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
+            Name = "TaggingPanel", IsVisible = false, Focusable = true, IsTabStop = false,
+            TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
         };
@@ -444,7 +445,7 @@ public sealed partial class TaggingPage
         // r98: the stage beside the editor keeps its own (dragged, remembered) width instead of following each picture's aspect.
         panel.ConfigureBottomStageWidth(() => _host.Config.TaggingPanelStageWidth,
             width => SavePanelSetting?.Invoke(config => config.TaggingPanelStageWidth = width));
-        panel.SetBottomStageLock(_panelLayoutLocked);
+        panel.SetBottomStageLayoutLocked(_panelLayoutLocked);
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
         _taggingDock = new AdaptivePanelDock(panel, panel.HeaderRow, () => _panelBody, () => IsPanelShown,

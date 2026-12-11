@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -501,7 +502,7 @@ internal sealed partial class ReaderMediaSidebar
     /// </summary>
     internal void ConfigureBottomStageWidth(Func<int> read, Action<int> save) => _bottomColumns.ConfigureStage(read, save);
 
-    internal void SetBottomStageLock(bool locked) => _bottomColumns.SetStageLock(locked);
+    internal void SetBottomStageLayoutLocked(bool locked) => _bottomColumns.SetStageLayoutLocked(locked);
 
     internal Control? BottomStageGrip => _bottomColumns.Grip;
 
@@ -515,6 +516,8 @@ internal sealed partial class ReaderMediaSidebar
         private Func<int>? _readStage;
         private Action<int>? _saveStage;
         private Border? _grip;
+        private bool _stageLayoutLocked;
+        private IPointer? _dragPointer;
         private double? _dragWidth;
         private double _dragStartX, _dragStartWidth;
         internal bool HasDetails { get; set; }
@@ -529,14 +532,6 @@ internal sealed partial class ReaderMediaSidebar
             _details = details;
             _aspect = aspect;
             _controlsHeight = controlsHeight;
-        }
-
-        internal void SetStageLock(bool locked)
-        {
-            if (_grip is not { } grip) return;
-            _dragWidth = null;
-            grip.IsEnabled = grip.IsTabStop = !locked;
-            InvalidateArrange();
         }
 
         internal void ConfigureStage(Func<int> read, Action<int> save)
@@ -571,6 +566,7 @@ internal sealed partial class ReaderMediaSidebar
                 _dragStartX = e.GetPosition(this).X;
                 _dragStartWidth = StageWidthFor(Bounds.Width);
                 _dragWidth = _dragStartWidth;
+                _dragPointer = e.Pointer;
                 e.Pointer.Capture(grip);
                 e.Handled = true;
             };
@@ -584,6 +580,7 @@ internal sealed partial class ReaderMediaSidebar
             {
                 if (_dragWidth is not { } width) return;
                 _dragWidth = null;
+                _dragPointer = null;
                 e.Pointer.Capture(null);
                 Commit(width);
                 Accent(grip.IsPointerOver);
@@ -592,6 +589,7 @@ internal sealed partial class ReaderMediaSidebar
             {
                 if (_dragWidth is not { } width) return;
                 _dragWidth = null;
+                _dragPointer = null;
                 Commit(width);
             };
             grip.KeyDown += (_, e) =>
@@ -602,6 +600,27 @@ internal sealed partial class ReaderMediaSidebar
                 Commit(ClampStage(StageWidthFor(Bounds.Width) + step * AdaptiveMediaDockRules.KeyStep, Bounds.Width));
             };
             Children.Add(grip);
+        }
+
+        internal void SetStageLayoutLocked(bool locked)
+        {
+            if (_stageLayoutLocked == locked) return;
+            _stageLayoutLocked = locked;
+            if (locked)
+            {
+                _dragWidth = null;
+                IPointer? pointer = _dragPointer;
+                _dragPointer = null;
+                if (pointer != null && ReferenceEquals(pointer.Captured, _grip)) pointer.Capture(null);
+            }
+            UpdateStageGrip();
+            InvalidateMeasure();
+        }
+
+        private void UpdateStageGrip()
+        {
+            if (_grip != null)
+                _grip.IsVisible = _grip.IsEnabled = _grip.IsTabStop = HasDetails && !_stageLayoutLocked;
         }
 
         private void Commit(double width)
@@ -642,7 +661,7 @@ internal sealed partial class ReaderMediaSidebar
 
         protected override Size MeasureOverride(Size availableSize)
         {
-            if (_grip != null) _grip.IsVisible = HasDetails && FixedStage;
+            UpdateStageGrip();
             if (!HasDetails)
             {
                 _picture.Measure(availableSize);

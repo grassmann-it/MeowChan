@@ -310,7 +310,12 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         Row = new ReaderInlineVideoRow(_transportHost, _error, _live) { IsVisible = false };
         if (trackViewport)
         {
-            area.EffectiveViewportChanged += (_, e) => { _viewport = e.EffectiveViewport; RetireOutsideViewport(); };
+            area.EffectiveViewportChanged += (_, e) =>
+            {
+                _viewport = e.EffectiveViewport;
+                RetireOutsideViewport();
+                RetryPlaybackHandoff();
+            };
             area.SizeChanged += (_, _) => RetireOutsideViewport();
             area.DetachedFromVisualTree += (_, _) => _viewport = null;
         }
@@ -483,6 +488,21 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     /// <summary>r93: this slot resumes that video at that place as soon as it offers it on a visible stage.</summary>
     internal void ResumeWhenOffered(InlineVideoResume playing) => _returnPlayback = playing;
 
+    internal void RetryPlaybackHandoff()
+    {
+        if (_returnPlayback is { Muted: not null } saved) QueueReturnPlayback(saved);
+    }
+
+    private void QueueReturnPlayback(InlineVideoResume saved)
+    {
+        if (_key != saved.Key) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_returnPlayback == saved && _key == saved.Key && !IsLive && _activation == null)
+                OpenActions.Start(() => PlayAsync(), "reader.video.return");
+        }, DispatcherPriority.Loaded);
+    }
+
     internal Action? HostHidden { get; set; }
     internal Action? PresentationChanged { get; set; }
     internal Action? PictureActivated { get; init; }
@@ -551,6 +571,10 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (_startsBlocked) return;
         bool usable = controller is { Options.Enabled: true } && key != null && resolve != null;
         if (!usable) { key = null; resolve = null; name = string.Empty; }
+        // A tab handoff carries the actual mute state. The target tab can offer its old
+        // selection before revealing the carried video. Once offered, leaving that video ends the handoff.
+        if (_returnPlayback is { Muted: not null } handoff && _key == handoff.Key && key != handoff.Key)
+            _returnPlayback = null;
         if (!ReferenceEquals(controller, _controller) || !string.Equals(key, _key, StringComparison.Ordinal))
         {
             ForgetPictureClick();
@@ -582,13 +606,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             UpdatePresentation();
             if (_returnPlayback is { } saved && VideoPlaybackHost.CanPlay(_area))
             {
-                if (saved.Key != key) _returnPlayback = null;
-                else
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (_returnPlayback == saved && _key == saved.Key && !IsLive && _activation == null)
-                            OpenActions.Start(() => PlayAsync(), "reader.video.return");
-                    }, DispatcherPriority.Loaded);
+                if (saved.Key == key) QueueReturnPlayback(saved);
+                else if (saved.Muted == null) _returnPlayback = null;
             }
         }
     }
