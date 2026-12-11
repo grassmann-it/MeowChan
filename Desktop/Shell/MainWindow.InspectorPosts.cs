@@ -346,9 +346,12 @@ public partial class MainWindow
         if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, InspectorTitle.Text))
             posts = [opening.Row with { Subject = opening.Post.Subject }, .. result!.Projection.Recent];
         InspectorRecentList.SetPosts(posts, opening?.Row.Id, restore);
-        if (_inspectorMediaJump?.PostId is { } target && (InspectorRecentList.SelectedItem as InspectorRecentPost)?.Id != target
-            && !InspectorRecentList.TryRevealPost(target))
-            _inspectorMediaJump = null;
+        if (_inspectorMediaJump is { PostId: { } target } jump)
+        {
+            if (!InspectorRecentList.TryRevealPost(target, jump)
+                || (!InspectorRecentList.SplitMode && !InspectorPostsExpectsSplit()))
+                _inspectorMediaJump = null;
+        }
         TryFocusInspectorPosts();
 
         SetInspectorPostNotice(opening == null

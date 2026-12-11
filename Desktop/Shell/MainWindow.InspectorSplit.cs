@@ -43,8 +43,18 @@ public partial class MainWindow
     private GalleryFitPreferences _inspectorSplitFit;
     private DispatcherTimer _inspectorSplitResizeTimer = null!;
     private int _inspectorSplitIndex;
+    private readonly record struct InspectorMediaPostOrigin(
+        InspectorThreadStamp Stamp,
+        GalleryEntryKey Entry,
+        bool Staged,
+        bool FocusStage,
+        (int Index, double Offset)? ScrollAnchor);
+
     private GalleryEntryKey? _inspectorMediaJump;
     private string? _inspectorPinnedPostId;
+    private InspectorMediaPostOrigin? _inspectorMediaPostOrigin;
+    private InspectorMediaPostOrigin? _pendingInspectorMediaReturn;
+    private bool _inspectingMediaPost;
     private double _inspectorSplitDragWidth;
     private int _inspectorSplitDragPercent;
     private readonly Button _inspectorSplitRateAndTag = new()
@@ -284,6 +294,7 @@ public partial class MainWindow
     {
         if (ReferenceEquals(entries, _inspectorSplitEntries) && post?.Id == _inspectorSplitPostId) return;
         bool changedPost = post?.Id != _inspectorSplitPostId;
+        if (changedPost && _inspectorMediaJump is { } jump && post?.Id != jump.PostId) _inspectorMediaJump = null;
         bool cleared = entries.Count == 0 && !changedPost;
         _inspectorSplitPostId = post?.Id;
         _inspectorSplitEntries = entries;
@@ -670,20 +681,104 @@ public partial class MainWindow
         return count > 1 && delta != 0 && SelectInspectorSplitMedia((_inspectorSplitIndex + Math.Sign(delta) + count) % count);
     }
 
-    private bool TryInspectMediaPost(GalleryEntry entry)
+    private void ClearInspectorMediaPostOrigin()
+    {
+        _inspectorMediaPostOrigin = null;
+        _pendingInspectorMediaReturn = null;
+    }
+
+    private bool InspectorPostsExpectsSplit() =>
+        InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
+        && ThreadPreviewRules.Split(InspectorReadingLayout,
+            InspectorPostBody.Bounds.Width > 0 ? InspectorPostBody.Bounds.Width : InspectorPreviewSlot.Bounds.Width);
+
+    private bool TryInspectMediaPost(GalleryEntry entry) => TryInspectMediaPost(entry, fromStage: false);
+
+    private bool TryInspectMediaPost(GalleryEntry entry, bool fromStage)
     {
         if (entry.Post is not { } post || InspectorHidesMedia || entry.Attachment == null
-            || !ThreadPreviewRules.Split(InspectorReadingLayout, InspectorMediaBody.Bounds.Width)
             || _inspectorMediaStamp is not { } stamp || !CanActivateInspectorThread(stamp)
             || !AllowsInspectorPixels(stamp.Thread)) return false;
 
+        bool fromMediaTab = ActiveInspectorTab == InspectorDetailTab.Media;
+        bool staged = fromStage || (fromMediaTab && InspectorMediaStageHost.IsVisible && _inspectorStagedEntry?.EntryKey == entry.EntryKey);
+        _inspectorMediaPostOrigin = fromMediaTab
+            ? new(stamp, entry.EntryKey, staged, FocusStage: fromStage,
+                InspectorMediaGrid.IsEffectivelyVisible ? InspectorMediaGrid.CaptureScrollAnchor() : null)
+            : null;
+        _pendingInspectorMediaReturn = null;
         _inspectorMediaJump = entry.EntryKey;
         _inspectorPinnedPostId = post.PostId;
-        InspectorPreviewTabs.SelectedItem = InspectorPostTab;
-        InspectorRecentList.TryRevealPost(post.PostId);
+        _inspectingMediaPost = true;
+        try { InspectorPreviewTabs.SelectedItem = InspectorPostTab; }
+        finally { _inspectingMediaPost = false; }
+        if (InspectorRecentList.TryRevealPost(post.PostId, entry.EntryKey)
+            && !InspectorRecentList.SplitMode && !InspectorPostsExpectsSplit() && _inspectorPostRead == null)
+            _inspectorMediaJump = null;
         FocusInspectorPreviewTabs();
-        RequestInspectorPostFocus();
+        RequestInspectorPostFocus(force: true);
         return true;
+    }
+
+    private bool TryReturnToInspectorMedia()
+    {
+        if (_inspectorMediaPostOrigin is not { } origin
+            || ActiveInspectorTab != InspectorDetailTab.Posts
+            || !InspectorPostBody.IsEffectivelyVisible
+            || !(InspectorLayout.IsKeyboardFocusWithin || FocusManager?.GetFocusedElement() is null or TopLevel))
+            return false;
+        _inspectorMediaPostOrigin = null;
+        if (InspectorHidesMedia || !CanActivateInspectorThread(origin.Stamp) || !AllowsInspectorPixels(origin.Stamp.Thread))
+            return false;
+
+        InspectorPreviewTabs.SelectedItem = InspectorMediaTab;
+        RestoreInspectorMediaPostOrigin(origin);
+        return true;
+    }
+
+    private void RestoreInspectorMediaPostOrigin(InspectorMediaPostOrigin origin)
+    {
+        if (_inspectorMediaRead != null)
+        {
+            _pendingInspectorMediaReturn = origin;
+            return;
+        }
+        _pendingInspectorMediaReturn = null;
+        int index = Array.FindIndex(_inspectorMediaEntries, item => item.EntryKey == origin.Entry);
+        if (index < 0) return;
+
+        if (origin.Staged)
+        {
+            InspectorMediaGrid.SelectAndReveal(index);
+            UpdateInspectorMediaLayout();
+            if (origin.ScrollAnchor is { } anchor)
+                QueueInspectorStageTransitionSync(anchor, revealSelection: true, returnFocus: false);
+        }
+        else if (origin.ScrollAnchor is { } anchor)
+        {
+            InspectorMediaGrid.RestoreScrollAnchor(anchor);
+        }
+
+        FocusInspectorMediaReturn(origin);
+    }
+
+    private void FocusInspectorMediaReturn(InspectorMediaPostOrigin origin)
+    {
+        bool FocusTarget()
+        {
+            if (origin.Staged && origin.FocusStage && InspectorMediaStageHost.IsEffectivelyVisible
+                && InspectorMediaStage is { IsEffectivelyVisible: true } stage)
+                return stage.Focus(NavigationMethod.Tab);
+            return InspectorMediaGrid.IsEffectivelyVisible && InspectorMediaGrid.FocusCursorContainer(NavigationMethod.Tab);
+        }
+
+        if (FocusTarget()) return;
+        int visit = _inspectorMediaVisit;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || visit != _inspectorMediaVisit || ActiveInspectorTab != InspectorDetailTab.Media) return;
+            if (!FocusTarget()) FocusInspectorPreviewTabs();
+        }, DispatcherPriority.Loaded);
     }
 
     private Task ReleaseInspectorVideosAsync()

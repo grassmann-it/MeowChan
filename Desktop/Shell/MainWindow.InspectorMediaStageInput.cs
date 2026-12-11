@@ -88,7 +88,7 @@ public partial class MainWindow
         if (CommandBindings.Matches(e, "media.queue.add") && TagQueueActions.BlockedReason(entry) == null)
             return Run(() => AddGalleryEntryToTagQueueAsync(entry), "media.queue.add");
         if (CommandBindings.Matches(e, "gallery.show-in-thread") && entry.Post != null)
-            return Run(() => TryInspectMediaPost(entry) ? Task.CompletedTask
+            return Run(() => TryInspectMediaPost(entry, fromStage) ? Task.CompletedTask
                 : RunInspectorTileActionAsync(InspectorPreviewAction.Reader, entry, origin, current), "gallery.show-in-thread");
         return false;
 

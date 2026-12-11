@@ -52,9 +52,10 @@ internal static class InspectorPreviewActions
         return button;
     }
 
-    internal static void Localize(Button button, InspectorPreviewAction action, string? unavailable = null, string? shortText = null)
+    internal static void Localize(Button button, InspectorPreviewAction action, string? unavailable = null, string? shortText = null,
+        string? labelOverride = null)
     {
-        string label = Texts.T(Describe(action).Text);
+        string label = labelOverride ?? Texts.T(Describe(action).Text);
         ((IconLabel)button.Content!).Text = shortText ?? label;
         AutomationProperties.SetName(button, label);
         ToolTip.SetShowOnDisabled(button, true);

@@ -955,6 +955,16 @@ public partial class MainWindow
                     e.Handled = true;
                     return;
                 }
+                if (InspectorLayout.IsKeyboardFocusWithin && InspectorRecentList.FoldNestedPost())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (TryReturnToInspectorMedia())
+                {
+                    e.Handled = true;
+                    return;
+                }
                 if (_downloadsDetailsFullHeight && InspectorLayout.IsKeyboardFocusWithin && _downloadsWatcherRemovalTarget is null)
                 {
                     ToggleDownloadsDetailsFull();

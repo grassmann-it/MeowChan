@@ -54,6 +54,7 @@ public partial class MainWindow
 
     private void ApplyDownloadsDetailsPlacement(bool bottom, bool visible, double tableHeaderHeight, double feedbackListMinimum)
     {
+        if (!visible) ClearInspectorMediaPostOrigin();
         bool returnGripFocus = !bottom && (DownloadsDetailsGrip.IsFocused || DownloadsDetailsControls.IsKeyboardFocusWithin)
             || bottom && WorkspaceInspectorSplitter.IsFocused;
         bool contentOpen = visible && (DownloadsStageOpen || DownloadsSplitInUse);

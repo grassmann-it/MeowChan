@@ -227,6 +227,7 @@ public partial class MainWindow
             };
         }
         finally { _restoringInspectorTab = false; }
+        ClearInspectorMediaPostOrigin();
     }
 
     private TabItem[] VisibleInspectorTabs() => InspectorPreviewTabs.Items.OfType<TabItem>()
@@ -257,10 +258,10 @@ public partial class MainWindow
 
     private void OnInspectorKeyDone(object? sender, KeyEventArgs e) => _keyDispatch = false;
 
-    /// <summary>Moves focus into the active detail tab after a keyboard opening.</summary>
-    private void RequestInspectorPostFocus()
+    /// <summary>Moves focus into the active detail tab after a keyboard opening or an explicit post jump.</summary>
+    private void RequestInspectorPostFocus(bool force = false)
     {
-        if (!_keyDispatch) return;
+        if (!force && !_keyDispatch) return;
         // The toggle keeps the focus until the posts are there: Space must not press it again and close the panel.
         if (ActiveInspectorTab != InspectorDetailTab.Posts || DetailsToggleButton.IsKeyboardFocusWithin)
             FocusInspectorPreviewTabs();
@@ -282,15 +283,22 @@ public partial class MainWindow
                 _inspectorFocusPosts = false;
                 return;
             }
+            if (_inspectorPostRead != null)
+            {
+                if (DetailsToggleButton.IsKeyboardFocusWithin && FocusInspectorPreviewTabs())
+                    _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
+                return;
+            }
             if (InspectorRecentPosts.IsEffectivelyVisible && InspectorRecentList.FocusPosts()) _inspectorFocusPosts = false;
             else if (DetailsToggleButton.IsKeyboardFocusWithin && FocusInspectorPreviewTabs())
                 _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
         }, DispatcherPriority.Loaded);
     }
 
-    // The focus is still where the request left it, or inside that element (a cell of the focused thread table).
+    // The focus is still where the request left it, inside that element, or fell back to the window root while a popup closed.
     private static bool FocusStaysAt(IInputElement? focused, IInputElement? origin) =>
-        ReferenceEquals(focused, origin) || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner);
+        focused is null or TopLevel || ReferenceEquals(focused, origin)
+        || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner);
 
     // MR-04: the selected tab holds focus during a keyboard opening while the post list loads.
     private bool FocusInspectorPreviewTabs() =>
@@ -325,6 +333,7 @@ public partial class MainWindow
     {
         if (!_workspaceInitialized || _restoringInspectorTab || InspectorPreviewTabs.SelectedIndex < 0
             || !ReferenceEquals(e.Source, InspectorPreviewTabs)) return;
+        if (!_inspectingMediaPost) ClearInspectorMediaPostOrigin();
         bool watcher = IsDownloadsWatcherTab;
         InspectorDetailTab tab = ActiveInspectorTab;
         if (watcher)
@@ -579,6 +588,7 @@ public partial class MainWindow
         {
             _inspectorMediaJump = null;
             _inspectorPinnedPostId = null;
+            ClearInspectorMediaPostOrigin();
             ClearInspectorPreviews();
             _inspectorSelectionWatch = row?.WatchId;
             _inspectorSelectionThread = row?.Snapshot.Id;
@@ -744,6 +754,11 @@ public partial class MainWindow
                 _inspectorCollapsedMediaSelection = null;
                 InspectorMediaGrid.SelectAndReveal(Array.FindIndex(_inspectorMediaEntries, entry => entry.EntryKey == key));
             }
+            if (!_downloadsDetailsBar && _pendingInspectorMediaReturn is { } pendingReturn)
+            {
+                _pendingInspectorMediaReturn = null;
+                RestoreInspectorMediaPostOrigin(pendingReturn);
+            }
             SetInspectorMediaNotice(tileCount == 0 ? "detail.previewEmpty" : null);
         }
     }
@@ -838,6 +853,7 @@ public partial class MainWindow
 
     private void ClearInspectorPreviews()
     {
+        ClearInspectorMediaPostOrigin();
         CancelInspectorBooruDecision();
         ClearInspectorMedia();
         ClearInspectorPosts();

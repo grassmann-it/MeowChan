@@ -516,6 +516,7 @@ public partial class MainWindow
     {
         if (_inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
         if (action == InspectorPreviewAction.Gallery) OpenInspectorStageGallery(entry, origin);
+        else if (action == InspectorPreviewAction.Reader && TryInspectMediaPost(entry, fromStage: true)) return;
         else OpenActions.Start(() => RunInspectorTileActionAsync(action, entry, origin, () => InspectorStageIsCurrent(entry)),
             "inspector.media-stage-action");
     }
@@ -534,7 +535,7 @@ public partial class MainWindow
         };
         void ShowInThread()
         {
-            if (!TryInspectMediaPost(entry))
+            if (!TryInspectMediaPost(entry, fromStage: true))
                 OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Reader, entry, origin, Current), "inspector.media-stage-action");
         }
         return BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),

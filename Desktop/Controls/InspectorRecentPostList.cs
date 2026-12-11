@@ -120,6 +120,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal readonly record struct ViewportAnchor(string Id, double Top, string? Focused);
     internal readonly record struct PostPlacement(string? Selected, string? Reply, ViewportAnchor? Anchor, double Offset);
     private ViewportAnchor? _pendingAnchor;
+    private (string PostId, GalleryEntryKey? Media)? _revealedTarget;
+    private bool _revealingPost;
     internal int AnchorCorrections { get; private set; }
 
     private ScrollViewer? _outerScroll;
@@ -169,7 +171,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
             foreach (Row row in _realized) row.RelayoutMedia();
         if (e.OffsetDelta.Y != 0)
         {
-            if (e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0 && !_settingPosts) CancelViewportRestore();
+            if (e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0 && !_settingPosts && !_revealingPost)
+            {
+                CancelViewportRestore();
+                _revealedTarget = null;
+            }
             HideQuotePreview();
         }
         StateChanged?.Invoke();
@@ -265,6 +271,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
     private void OnRecentSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, this) || _settingPosts) return;
+        if (_revealedTarget is { } target && (SelectedItem as InspectorRecentPost)?.Id != target.PostId)
+            _revealedTarget = null;
         if (SplitMode)
         {
             SelectSplitPost(SelectedItem as InspectorRecentPost ?? _items.FirstOrDefault());
@@ -335,6 +343,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 CaptureViewportAnchor(viewport, ids, focused);
         }
         _openingPostId = openingPostId;
+        if (_revealedTarget is { } revealed && !ids.Contains(revealed.PostId)) _revealedTarget = null;
         if (_expandedReply != null && (_expandedReply == _openingPostId || !ids.Contains(_expandedReply))) _expandedReply = null;
         // A new read of the thread: who answers and what was opened inside are asked for again.
         _replies.Clear();
@@ -458,20 +467,60 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }, DispatcherPriority.Loaded);
     }
 
-    internal bool TryRevealPost(string id)
+    internal bool TryRevealPost(string id, GalleryEntryKey? media = null)
     {
         CancelViewportRestore();
         int index = FindIndex(id);
         if (index < 0) return false;
+        _revealedTarget = (id, media);
         InspectorRecentPost post = _items[index];
         if (SplitMode) SelectSplitPost(post);
         else
         {
             SelectedItem = post;
-            if (post.Id != _openingPostId) Expand(post);
+            if (post.Id != _openingPostId) Expand(post, reveal: true);
+            if (!_replies.ContainsKey(post.Id)) PostOpened?.Invoke(post.Id);
         }
-        ScrollIntoView(index);
+        foreach (Row row in _realized)
+            if (row.DataContext is InspectorRecentPost realized && realized.Id == post.Id)
+                row.ApplyRevealedMedia();
+        RevealPostAtIndex(index, post.Id);
         return true;
+    }
+
+    private void RevealPostAtIndex(int index, string postId)
+    {
+        _revealingPost = true;
+        try { ScrollIntoView(index); }
+        finally { _revealingPost = false; }
+        QueueRevealedPostCheck(postId);
+    }
+
+    private void QueueRevealedPostCheck(string postId)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_revealedTarget is not { } target || target.PostId != postId || !IsEffectivelyVisible) return;
+            int current = FindIndex(postId);
+            if (current < 0) return;
+            _revealingPost = true;
+            try
+            {
+                if (ContainerFromIndex(current) is not ListBoxItem { IsEffectivelyVisible: true }
+                    || ScrollPresenter() is { } checkViewport && ContainerFromIndex(current) is ListBoxItem checkItem
+                        && !IsInViewport(checkItem, checkViewport))
+                    ScrollIntoView(current);
+                if (_outerScroll is { } scroll && ScrollPresenter() is { } viewport
+                    && ContainerFromIndex(current) is ListBoxItem { IsEffectivelyVisible: true } item
+                    && item.TranslatePoint(default, viewport) is { } top)
+                {
+                    double bottom = top.Y + item.Bounds.Height;
+                    if (top.Y < -0.5 || (top.Y > 0.5 && bottom > scroll.Viewport.Height + 0.5))
+                        scroll.Offset = new Vector(scroll.Offset.X, Math.Max(0, scroll.Offset.Y + top.Y));
+                }
+            }
+            finally { _revealingPost = false; }
+        }, DispatcherPriority.Loaded);
     }
 
     /// <summary>Saved media are action targets. Only images and videos get inline previews.</summary>
@@ -483,6 +532,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             ? pair.Value : pair.Value.Where(IsPreview).ToArray(), StringComparer.Ordinal);
         foreach (Row row in _realized) row.RefreshImage();
         if (SplitMode) NotifyCurrentPost();
+        if (entries != null && _revealedTarget is { } revealed) QueueRevealedPostCheck(revealed.PostId);
         if (entries == null) CancelPreload();
         else UpdatePreload();
 
@@ -656,6 +706,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         if (!IsPostExpanded(postId)) return;
         _replies[postId] = replies;
         RefreshHost(postId);
+        if (_revealedTarget is { } revealed && revealed.PostId == postId) QueueRevealedPostCheck(postId);
     }
 
     /// <summary>
@@ -704,19 +755,26 @@ internal sealed class InspectorRecentPostList : MountedListBox
             MediaOpenRequested?.Invoke(entry, item);
     }
 
+    internal bool FoldNestedPost()
+    {
+        if (!IsEffectivelyVisible || _nested is not { HostId: { } open }) return false;
+        bool hadFocus = IsKeyboardFocusWithin;
+        SetNested(open, null);
+        if (hadFocus && Find(open) is { } post && ContainerFromItem(post) is ListBoxItem item) item.Focus();
+        return true;
+    }
+
     /// <summary>
     /// MR-04: Esc folds the opened reply (one step back) before the shell closes the details panel. False when no reply is open or the
     /// list is not in view.
     /// </summary>
     internal bool FoldOpenPost()
     {
-        if (!IsEffectivelyVisible || (_nested?.HostId ?? _expandedReply) is not { } open) return false;
+        if (FoldNestedPost()) return true;
+        if (!IsEffectivelyVisible || _expandedReply is not { } open || SplitMode) return false;
         // The focus that was inside the folded reply (its button) stays with the row.
         bool hadFocus = IsKeyboardFocusWithin;
-        // MR-05: a quoted post inside the reply folds first (one step back), then the reply itself.
-        if (_nested != null) SetNested(open, null);
-        else if (SplitMode) return false;
-        else Expand(null);
+        Expand(null);
         if (hadFocus && Find(open) is { } post && ContainerFromItem(post) is ListBoxItem item) item.Focus();
         return true;
     }
@@ -734,12 +792,14 @@ internal sealed class InspectorRecentPostList : MountedListBox
         if (ScrollPresenter() is { } viewport && ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } row
             && IsInViewport(row, viewport) && row.Focus(NavigationMethod.Tab)) return true;
         // Bring an offscreen row into view before giving it the keyboard focus.
-        ScrollIntoView(index);
+        _revealingPost = true;
+        try { ScrollIntoView(index); }
+        finally { _revealingPost = false; }
         Dispatcher.UIThread.Post(() =>
         {
             // The person moved on in the meantime: the focus is not taken away a second time.
             IInputElement? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            if (!IsEffectivelyVisible || !(ReferenceEquals(focused, origin)
+            if (!IsEffectivelyVisible || !(focused is null or TopLevel || ReferenceEquals(focused, origin)
                 || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner))
                 || ContainerFromIndex(SelectedIndex) is not ListBoxItem late) return;
             late.Focus(NavigationMethod.Tab);
@@ -800,6 +860,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
     private void OnRecentKey(object? sender, KeyEventArgs e)
     {
+        if (e.Handled) return;
+        _revealedTarget = null;
         HideQuotePreview();
         // The follow flag belongs to one key (it is cleared again when this key's route ends).
         _followSelection = false;
@@ -883,6 +945,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
     // A click moves the selection on its own (the header of a row folds and unfolds); it never follows a stale flag.
     private void OnRecentPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        _revealedTarget = null;
         _followSelection = false;
         HideQuotePreview();
     }
@@ -1355,6 +1418,21 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     && (entry == null || ActionEntry(post)?.EntryKey == entry.EntryKey));
         }
 
+        internal void ApplyRevealedMedia()
+        {
+            if (_owner._paused || DataContext is not InspectorRecentPost post
+                || _owner._revealedTarget is not { Media: { } targetMedia } target || target.PostId != post.Id
+                || _media.ImageCount <= 0) return;
+            IReadOnlyList<GalleryEntry> items = _media.Items;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].EntryKey != targetMedia) continue;
+                _media.SelectedIndex = i;
+                _owner._revealedTarget = (target.PostId, null);
+                break;
+            }
+        }
+
         internal void RefreshImage(bool updateAutomation = true)
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
@@ -1370,6 +1448,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 _media.Configure(_owner._previewGate, MediaLimits, _owner.TakePreloaded);
                 _media.SetDecodePaused(_owner._paused);
                 _media.SetEntries(_owner._paused ? null : images);
+                ApplyRevealedMedia();
             }
             else if (_media.ImageCount > 0) _media.Release();
             if (updateAutomation && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
