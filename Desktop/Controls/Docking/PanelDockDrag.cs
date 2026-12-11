@@ -26,7 +26,16 @@ internal sealed class PanelDockDrag
     {
         _includeLeft = includeLeft;
         _namePrefix = namePrefix;
-        if (header is Panel background && background.Background == null)
+        if (header is Grid headerGrid)
+        {
+            // The light-dismiss overlay forwards input to descendants of the header.
+            Border surface = new() { Background = Brushes.Transparent };
+            AutomationProperties.SetAccessibilityView(surface, AccessibilityView.Raw);
+            Grid.SetRowSpan(surface, Math.Max(1, headerGrid.RowDefinitions.Count));
+            Grid.SetColumnSpan(surface, Math.Max(1, headerGrid.ColumnDefinitions.Count));
+            headerGrid.Children.Insert(0, surface);
+        }
+        else if (header is Panel background && background.Background == null)
             background.Background = Brushes.Transparent;
         header.DetachedFromVisualTree += (_, _) => Cancel();
         _cancel = WorkspaceDrag.Source(header, (e, hit) =>
@@ -141,6 +150,7 @@ internal sealed class PanelDockDrag
             {
                 PanelDragEdge.Left => MediaPanelKeys.PlacementLeftCommandId,
                 PanelDragEdge.Right => MediaPanelKeys.PlacementRightCommandId,
+                PanelDragEdge.Top => MediaPanelKeys.PlacementTopCommandId,
                 _ => MediaPanelKeys.PlacementBottomCommandId
             };
             // Dock zones keep their own highlighted and disabled opacity styles.

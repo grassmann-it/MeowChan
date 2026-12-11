@@ -8727,6 +8727,7 @@
     "media.sidebar.dock.resizeHint": "拖动或按上下方向键。双击可重置高度。",
     "reader.sidebar.collapsedHeight": "当阅读器宽度与高度（{0} 像素）均不足以容纳媒体侧栏时隐藏。",
     "media.layout.panelPlacement.bottom": "媒体侧栏在底部",
+    "media.layout.panelPlacement.top": "媒体侧栏位于顶部",
     "media.layout.panelPlacement.auto": "媒体侧栏：自动",
     "media.layout.panelPlacement.needsPanel": "开启媒体侧栏后才能选择它的位置。",
     "media.layout.panelDrag.hint": "拖动标题栏可移动媒体侧栏。按 Esc 键取消。",
@@ -8738,6 +8739,7 @@
     "media.layout.dockLeft": "停靠在左侧",
     "media.layout.dockRight": "停靠在右侧",
     "media.layout.dockBottom": "停靠在底部",
+    "media.layout.dockTop": "停靠在顶部",
     "media.layout.lockedDrag": "布局已锁定 · 请在面板菜单中解锁",
     "media.layout.lockedReason": "解锁布局后才能更改位置。",
     "media.layout.reset.locked": "解锁布局后才能重置。"

@@ -14,7 +14,7 @@ public partial class Config
     internal const int ReaderMediaSidebarDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
     internal const int ReaderMediaSidebarDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
 
-    internal const int TaggingPanelDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
+    internal const int TaggingPanelDockHeightDefault = 340;
     internal const int TaggingPanelDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
     internal const int TaggingPanelDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
 
@@ -32,7 +32,7 @@ public partial class Config
     public bool BooruMediaSidebarLayoutLocked { get; set; }
 
     internal static MediaSidebarPlacement NormalizeMediaSidebarPlacement(MediaSidebarPlacement value) =>
-        value is MediaSidebarPlacement.Right or MediaSidebarPlacement.Bottom ? value : MediaSidebarPlacement.Auto;
+        value is MediaSidebarPlacement.Right or MediaSidebarPlacement.Bottom or MediaSidebarPlacement.Top ? value : MediaSidebarPlacement.Auto;
 
     internal static MediaSidebarPlacement NormalizeBooruMediaSidebarPlacement(MediaSidebarPlacement value) =>
         value == MediaSidebarPlacement.Left ? value : NormalizeMediaSidebarPlacement(value);
@@ -61,7 +61,7 @@ public partial class Config
         set => _taggingPanelPlacement = Enum.IsDefined(value) ? value : MediaSidebarPlacement.Auto;
     }
 
-    [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
+    [JsonConverter(typeof(DesktopPreferenceTaggingDockHeightConverter))]
     public int TaggingPanelDockHeight { get; set; } = TaggingPanelDockHeightDefault;
 
     /// <summary>r98: the stage's width beside the tag editor in the bottom Tagging dock, as dragged (0 = the share the window gives it).</summary>
@@ -114,9 +114,13 @@ public partial class Config
     }
 }
 
-internal sealed class DesktopPreferenceMediaDockHeightConverter : JsonConverter<int>
+internal class DesktopPreferenceMediaDockHeightConverter : JsonConverter<int>
 {
-    public DesktopPreferenceMediaDockHeightConverter() { }
+    private readonly int _defaultHeight;
+
+    public DesktopPreferenceMediaDockHeightConverter() : this(AdaptiveMediaDockRules.BottomHeightDefault) { }
+
+    protected DesktopPreferenceMediaDockHeightConverter(int defaultHeight) => _defaultHeight = defaultHeight;
     public override bool HandleNull => true;
 
     public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -124,9 +128,14 @@ internal sealed class DesktopPreferenceMediaDockHeightConverter : JsonConverter<
         if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value))
             return Math.Clamp(value, AdaptiveMediaDockRules.BottomHeightMinimum, AdaptiveMediaDockRules.BottomHeightMaximum);
         reader.Skip();
-        return AdaptiveMediaDockRules.BottomHeightDefault;
+        return _defaultHeight;
     }
 
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) =>
         writer.WriteNumberValue(value);
+}
+
+internal sealed class DesktopPreferenceTaggingDockHeightConverter : DesktopPreferenceMediaDockHeightConverter
+{
+    public DesktopPreferenceTaggingDockHeightConverter() : base(Config.TaggingPanelDockHeightDefault) { }
 }

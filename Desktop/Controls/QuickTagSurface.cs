@@ -548,7 +548,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             // The field of the tagging page: nothing leaves it, so there is no footer (the stage bar has the media commands).
             _assigned.MinHeight = SuggestionRowHeight - WorkspaceMetrics.Space8;
             // r98: the field first (its row can carry the host's ♡ · rating · label at the right end), then the set tags, then the suggestions.
-            _fieldRow = new QuickTagFieldRow(fieldArea) { Name = _name + "FieldRow" };
+            _fieldRow = new QuickTagFieldRow(fieldArea, _input) { Name = _name + "FieldRow" };
             Content = new StackPanel
             {
                 Spacing = WorkspaceMetrics.Space8,
@@ -2526,11 +2526,13 @@ internal sealed class QuickTagFieldRow : Panel
 {
     internal const double MinimumFieldWidth = 280;
     private readonly Control _field;
+    private readonly IdentitySuggestionBox _input;
     private Control? _trailing;
 
-    internal QuickTagFieldRow(Control field)
+    internal QuickTagFieldRow(Control field, IdentitySuggestionBox input)
     {
         _field = field;
+        _input = input;
         Children.Add(field);
     }
 
@@ -2552,7 +2554,9 @@ internal sealed class QuickTagFieldRow : Panel
         InvalidateMeasure();
     }
 
-    private static double Gap => WorkspaceMetrics.Space12;
+    private static double Gap => WorkspaceMetrics.Space8;
+
+    private double InputLineHeight => _input.Editor()?.DesiredSize.Height ?? WorkspaceMetrics.InputHeight;
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -2574,7 +2578,7 @@ internal sealed class QuickTagFieldRow : Panel
         double fieldWidth = double.IsFinite(width) ? Math.Max(0, width - tail.Width - Gap) : double.PositiveInfinity;
         _field.Measure(new Size(fieldWidth, double.PositiveInfinity));
         return new Size(double.IsFinite(width) ? width : _field.DesiredSize.Width + Gap + tail.Width,
-            Math.Max(_field.DesiredSize.Height, tail.Height));
+            Math.Max(_field.DesiredSize.Height + Math.Max(0, (tail.Height - InputLineHeight) / 2), tail.Height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -2593,11 +2597,10 @@ internal sealed class QuickTagFieldRow : Panel
             return finalSize;
         }
         double fieldWidth = Math.Max(0, finalSize.Width - tail.Width - Gap);
-        _field.Arrange(new Rect(0, 0, fieldWidth, _field.DesiredSize.Height));
-        // Centre line of the input box (its first row), not of the field with an open list of matches under it.
-        double line = WorkspaceMetrics.InputHeight;
-        double y = Math.Max(0, (line - tail.Height) / 2);
-        trailing.Arrange(new Rect(finalSize.Width - tail.Width, y, tail.Width, tail.Height));
+        // Align with the editor's first line even while its suggestions or selection actions are visible.
+        double delta = (InputLineHeight - tail.Height) / 2;
+        _field.Arrange(new Rect(0, Math.Max(0, -delta), fieldWidth, _field.DesiredSize.Height));
+        trailing.Arrange(new Rect(finalSize.Width - tail.Width, Math.Max(0, delta), tail.Width, tail.Height));
         return finalSize;
     }
 }

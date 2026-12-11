@@ -7,7 +7,7 @@ namespace MeowChan;
 
 [JsonConverter(typeof(MediaSidebarPlacementConverter))]
 // Right was the stored fixed-side choice before Tagging could choose its own edge.
-public enum MediaSidebarPlacement { Auto, Right, Bottom, Left, FixedRight }
+public enum MediaSidebarPlacement { Auto, Right, Bottom, Left, FixedRight, Top }
 
 internal sealed class MediaSidebarPlacementConverter : JsonConverter<MediaSidebarPlacement>
 {
@@ -27,7 +27,7 @@ internal sealed class MediaSidebarPlacementConverter : JsonConverter<MediaSideba
         writer.WriteStringValue(value.ToString());
 }
 
-internal enum AdaptiveMediaDockSlot { None, Side, Bottom }
+internal enum AdaptiveMediaDockSlot { None, Side, Bottom, Top }
 
 internal readonly record struct AdaptiveMediaDockPlan(
     AdaptiveMediaDockSlot Slot,
@@ -38,6 +38,8 @@ internal readonly record struct AdaptiveMediaDockPlan(
     internal bool IsShown => Slot != AdaptiveMediaDockSlot.None;
     internal bool IsSide => Slot == AdaptiveMediaDockSlot.Side;
     internal bool IsBottom => Slot == AdaptiveMediaDockSlot.Bottom;
+    internal bool IsTop => Slot == AdaptiveMediaDockSlot.Top;
+    internal bool IsHorizontal => Slot is AdaptiveMediaDockSlot.Top or AdaptiveMediaDockSlot.Bottom;
     internal bool IsCollapsed => CollapsedByWidth || CollapsedByHeight;
 }
 
@@ -84,7 +86,7 @@ internal sealed class AdaptiveMediaDockState
             if (double.IsFinite(hostWidth) && hostWidth > 0)
                 WasOnSide = plan.IsSide;
             if (double.IsFinite(availableHeight) && availableHeight > 0)
-                WasAtBottom = plan.IsBottom ? true : plan.CollapsedByHeight ? false : null;
+                WasAtBottom = plan.IsHorizontal ? true : plan.CollapsedByHeight ? false : null;
         }
         return plan;
     }
@@ -236,8 +238,8 @@ internal static class AdaptiveMediaDockRules
 
         bool sideFits = PanelDockAvailability.SideAllowed
             && FitsOnSide(hostWidth, nominalSideWidth, hardMinimumSideWidth, currentlyOnSide);
-        bool bottomFits = PanelDockAvailability.Allows(PanelDragEdge.Bottom)
-            && FitsAtBottom(availableHeight, contentMinimumHeight, currentlyAtBottom);
+        bool horizontalFits = FitsAtBottom(availableHeight, contentMinimumHeight, currentlyAtBottom);
+        bool bottomFits = PanelDockAvailability.Allows(PanelDragEdge.Bottom) && horizontalFits;
         if (!PanelDockAvailability.AllowsPlacement(placement)) placement = MediaSidebarPlacement.Auto;
 
         return placement switch
@@ -246,10 +248,11 @@ internal static class AdaptiveMediaDockRules
                 ? new(AdaptiveMediaDockSlot.Side, CollapsedByWidth: false, CollapsedByHeight: false, BottomHeight: 0)
                 : new(AdaptiveMediaDockSlot.None, CollapsedByWidth: true, CollapsedByHeight: false, BottomHeight: 0),
 
-            MediaSidebarPlacement.Bottom => bottomFits
-                ? new(AdaptiveMediaDockSlot.Bottom, CollapsedByWidth: false, CollapsedByHeight: false,
-                    EffectiveBottomHeight(desiredBottomHeight, availableHeight, contentMinimumHeight))
-                : new(AdaptiveMediaDockSlot.None, CollapsedByWidth: false, CollapsedByHeight: true, BottomHeight: 0),
+            MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom when horizontalFits
+                => new(placement == MediaSidebarPlacement.Top ? AdaptiveMediaDockSlot.Top : AdaptiveMediaDockSlot.Bottom, CollapsedByWidth: false, CollapsedByHeight: false,
+                    EffectiveBottomHeight(desiredBottomHeight, availableHeight, contentMinimumHeight)),
+            MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom
+                => new(AdaptiveMediaDockSlot.None, CollapsedByWidth: false, CollapsedByHeight: true, BottomHeight: 0),
 
             _ => sideFits
                 ? new(AdaptiveMediaDockSlot.Side, CollapsedByWidth: false, CollapsedByHeight: false, BottomHeight: 0)

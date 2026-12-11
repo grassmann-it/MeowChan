@@ -8955,6 +8955,7 @@
     "media.sidebar.dock.resizeHint": "Przeciągnij lub użyj klawiszy Góra/Dół. Dwukrotne kliknięcie przywraca domyślną wysokość.",
     "reader.sidebar.collapsedHeight": "Ukryty, dopóki ani szerokość czytnika, ani wysokość ({0} px) nie mieszczą panelu bocznego mediów.",
     "media.layout.panelPlacement.bottom": "Panel boczny mediów na dole",
+    "media.layout.panelPlacement.top": "Panel multimediów u góry",
     "media.layout.panelPlacement.auto": "Panel boczny mediów: automatycznie",
     "media.layout.panelPlacement.needsPanel": "Włącz panel boczny mediów, aby wybrać jego położenie.",
     "media.layout.panelDrag.hint": "Przeciągnij nagłówek, aby przenieść panel boczny multimediów. Naciśnij Esc, aby anulować.",
@@ -8966,6 +8967,7 @@
     "media.layout.dockLeft": "Zadokuj po lewej",
     "media.layout.dockRight": "Zadokuj po prawej",
     "media.layout.dockBottom": "Zadokuj na dole",
+    "media.layout.dockTop": "Zadokuj u góry",
     "media.layout.lockedDrag": "Układ jest zablokowany · odblokuj go w menu panelu",
     "media.layout.lockedReason": "Odblokuj układ, aby zmienić położenie.",
     "media.layout.reset.locked": "Odblokuj układ, aby go zresetować."

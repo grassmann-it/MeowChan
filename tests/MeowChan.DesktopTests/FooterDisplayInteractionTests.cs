@@ -258,7 +258,12 @@ public sealed class FooterDisplayInteractionTests
                         if (width == 1920)
                         {
                             Assert.Equal(16d, inset);
-                            Assert.True(visible.Select(button => button.Bounds.Width).Distinct().Count() > 1);
+                            foreach (WorkspaceNavigationTab tab in visible)
+                            {
+                                IconLabel face = Assert.IsType<IconLabel>(tab.Content);
+                                double widthWithLabel = face.WidthForLabel(true) + 2 * inset;
+                                Assert.InRange(tab.Bounds.Width, widthWithLabel - 1, widthWithLabel + 1);
+                            }
                         }
                         var before = MeasureFooterContent(visible, footer, inset, labelsRequired: width == 1920);
                         Rect first = before[0].Button, last = before[^1].Button;

@@ -590,7 +590,7 @@ internal sealed partial class ReaderMediaSidebar
 
         private int? _committed;
 
-        internal static double DefaultStageWidth(double total) => Math.Clamp(total * 0.36, 280, 760);
+        internal static double DefaultStageWidth(double total) => Math.Clamp(total * 0.28, Config.TaggingPanelStageWidthMinimum, 760);
 
         internal static double ClampStage(double width, double total)
         {

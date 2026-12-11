@@ -38,7 +38,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly StackPanel _actions = HeaderGroup("TaggingActions");
     private readonly TaggingHeader _header;
     private readonly StackPanel _listPresentation = HeaderGroup("TaggingListPresentation");
-    private readonly Grid _listColumn = new() { Name = "TaggingListColumn", RowDefinitions = new RowDefinitions("Auto,*") };
+    private readonly Grid _listColumn = new() { Name = "TaggingListColumn" };
     private readonly WorkspaceBanner _error = new() { Name = "TaggingError", ShowSeverityIcon = true, IsVisible = false };
     private readonly WorkspaceEmptyState _queueWait =
         WorkspaceEmptyState.Create("TaggingQueueWait", string.Empty, iconRole: "clock");
@@ -278,10 +278,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         // A side dock narrows the header. Its resulting wrap height only matters to the bottom dock.
         header.SizeChanged += (_, e) => { if (e.HeightChanged && _panelDockState.WasOnSide != true) RequestDockLayout(); };
         list.SizeChanged += (_, e) => { if (e.WidthChanged) resizeBody.Request(); };
-        Grid.SetRow(list, 1);
-        Grid.SetRow(_emptyState, 1);
-        _listColumn.Children.AddRange([header, list, _emptyState]);
-        _panelBody.Children.AddRange([_listColumn, _panelHandle]);
+        Grid.SetRow(_listColumn, 1);
+        _listColumn.Children.AddRange([list, _emptyState]);
+        _panelBody.Children.AddRange([header, _listColumn, _panelHandle]);
         return _panelBody;
     }
 

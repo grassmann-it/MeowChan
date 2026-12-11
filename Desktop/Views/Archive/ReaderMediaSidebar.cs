@@ -576,6 +576,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _rateAndTag = rateAndTag;
         _stageFacts = stageFacts;
         _keepInlineEditor = keepInlineEditor;
+        if (keepInlineEditor) _bottomRating.Spacing = WorkspaceMetrics.Space4;
         _bottomColorLabelOnly = bottomColorLabel && !colorLabelActions;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale && IsPictureVisiblyExposed);

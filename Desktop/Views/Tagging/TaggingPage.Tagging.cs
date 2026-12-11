@@ -127,6 +127,7 @@ public sealed partial class TaggingPage
                 FocusFallback = method => FocusListNow(focusAfterClose ?? lead.Key, method),
                 Name = "TaggingTagPopover",
                 TooltipKeyContext = "tagging",
+                DockHeader = _taggingPanel?.DockDragHeader is { IsEffectivelyVisible: true } header ? header : null,
                 Decision = decision
             };
             using QuickTagSession quick = options.NewSession(QuickTagTarget.For(session));

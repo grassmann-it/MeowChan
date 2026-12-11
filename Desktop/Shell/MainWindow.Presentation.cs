@@ -750,7 +750,8 @@ public partial class MainWindow
             bool open = watchTab ? _downloadsWatcherDetailsOpen : _workspaceInspectorVisible && (anyRows || !DownloadResultsCurrent);
             ThreadPreviewPlacement placement = _config.ThreadPreviewPlacement;
             ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(placement, Bounds.Width, open, _downloadsAutoOnSide);
-            bool bottom = slot == ThreadPreviewSlot.Bottom;
+            bool top = slot == ThreadPreviewSlot.Top;
+            bool bottom = slot is ThreadPreviewSlot.Bottom or ThreadPreviewSlot.Top;
             bool left = slot == ThreadPreviewSlot.Left;
             bool visible = slot != ThreadPreviewSlot.None;
             if (placement == ThreadPreviewPlacement.Auto && visible)
@@ -765,15 +766,15 @@ public partial class MainWindow
             bool overlay = visible && !bottom && narrow && placement is ThreadPreviewPlacement.Right or ThreadPreviewPlacement.Left;
             if (visible && inspector.IsVisible && !bottom && !_downloadsDetailsAtBottom && overlay != _workspaceInspectorOverlayStyle)
                 BeginDownloadsDockMove();
-            ApplyDownloadsDetailsPlacement(bottom, left, visible, headerHeight, feedbackListMinimum);
+            ApplyDownloadsDetailsPlacement(bottom, top, left, visible, headerHeight, feedbackListMinimum);
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
                 if (visible)
                 {
                     UpdateInspectorPreviewVisibility();
-                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, bottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
-                        : left ? MeowChan.Desktop.Motion.DockEdge.Left : MeowChan.Desktop.Motion.DockEdge.Right);
+                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, top ? MeowChan.Desktop.Motion.DockEdge.Top
+                        : bottom ? MeowChan.Desktop.Motion.DockEdge.Bottom : left ? MeowChan.Desktop.Motion.DockEdge.Left : MeowChan.Desktop.Motion.DockEdge.Right);
                 }
                 else
                 {
@@ -808,13 +809,14 @@ public partial class MainWindow
             Grid.SetColumn(inspector, bottom || overlay ? 0 : inspectorColumnIndex);
             Grid.SetColumnSpan(inspector, bottom || overlay ? 3 : 1);
             inspector.Classes.Set(ToastHost.RightPaneClass, visible && !bottom && !left);
-            inspector.Classes.Set(ToastHost.BottomBarClass, visible && bottom);
+            inspector.Classes.Set(ToastHost.BottomBarClass, visible && bottom && !top);
+            inspector.Classes.Set(ToastHost.TopBarClass, visible && top);
             inspector.HorizontalAlignment = !overlay ? HorizontalAlignment.Stretch
                 : left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             double keepWidth = _keepDownloadsDockContent ? DownloadsActivePreviewMinimumWidth(bottom: false) : 0;
             inspector.Width = overlay ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0,
                 Math.Max(Config.DownloadsInspectorDockWidthDefault, keepWidth)) : double.NaN;
-            if (!overlay) inspector.Margin = default;
+            if (!overlay && !top) inspector.Margin = default;
             ArrangeDownloadsIntake(bottom, overlay, watchTab, density.SpaceControlGap,
                 retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap);
             ArrangeDownloadsInspectorInset();

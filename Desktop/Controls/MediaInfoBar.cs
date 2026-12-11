@@ -15,6 +15,7 @@ namespace MeowChan.Desktop.Controls;
 
 internal sealed class MediaInfoBar : Grid
 {
+    private static readonly Thickness InlineLabelMargin = new(0, WorkspaceMetrics.Space4, 0, 0);
     private readonly GalleryDecisionRow _rating;
     private readonly Button _edit;
     private readonly TextBlock _editLabel = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -91,7 +92,7 @@ internal sealed class MediaInfoBar : Grid
             _actions.RowDefinitions = new RowDefinitions("Auto,Auto");
             SetRow(colorLabel, 1);
             SetColumnSpan(colorLabel, _actions.ColumnDefinitions.Count);
-            colorLabel.Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0);
+            colorLabel.Margin = InlineLabelMargin;
             _actions.Children.Add(colorLabel);
         }
         Children.Add(_actions);
@@ -115,6 +116,7 @@ internal sealed class MediaInfoBar : Grid
         ratingTarget.Children.Add(_rating);
         if (_colorLabel == null) return;
         _actions.Children.Remove(_colorLabel);
+        if (ReferenceEquals(ratingTarget, labelTarget)) _colorLabel.Margin = default;
         labelTarget.Children.Add(_colorLabel);
     }
 
@@ -124,6 +126,7 @@ internal sealed class MediaInfoBar : Grid
         _actions.Children.Insert(0, _rating);
         if (_colorLabel == null) return;
         if (_colorLabel.Parent is Panel labelParent) labelParent.Children.Remove(_colorLabel);
+        _colorLabel.Margin = InlineLabelMargin;
         _actions.Children.Add(_colorLabel);
     }
 

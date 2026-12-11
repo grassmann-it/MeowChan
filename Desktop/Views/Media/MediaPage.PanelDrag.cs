@@ -58,7 +58,6 @@ public sealed partial class MediaPage
         Control header = panel.HeaderRow;
         _panelLayoutLock = PanelDockDrag.CreateLockIndicator("MediaPanelLayoutLock");
         panel.InsertLayoutLock(_panelLayoutLock);
-        panel.ConfigureMediaDockMenu(PanelDockMenu, ApplyLayoutRow);
         _panelLayoutLock.IsVisible = _layoutLocked;
         header.AttachedToVisualTree += (_, _) => UpdatePanelDragHeader();
         _panelDockDrag = new PanelDockDrag(header, panel, () => _bodyRow,
@@ -66,6 +65,7 @@ public sealed partial class MediaPage
             includeLeft: true, namePrefix: "MediaPanelDrag",
             locked: () => _layoutLocked && CanRunPanel && panel.IsEffectivelyVisible && !_panelObscured,
             title: () => _panelRow?.Entry.Name ?? panel.Title.Text ?? Texts.T("media.layout.panel"));
+        panel.ConfigureMediaDockMenu(PanelDockMenu, ApplyLayoutRow, _panelDockDrag.TryCancel);
         UpdatePanelDragHeader();
         LocalizePanelDrag();
     }

@@ -531,8 +531,18 @@ internal static class FooterNavigationChecks
             string[] lines = (ToolTip.GetTip(button) as string ?? "").Split('\n');
             Require(shortcut != null && lines[0].EndsWith(" · " + shortcut, StringComparison.Ordinal),
                 "The footer tooltip of " + id + " does not name its digit shortcut (" + shortcut + ").");
-            Require(lines.Length == 2 && lines[1] == Texts.T("command." + id + ".tip") && descriptions.Add(lines[1]),
-                "The footer tooltip of " + id + " lacks a unique page description.");
+            string description = Texts.T("command." + id + ".tip");
+            string? detail = id switch
+            {
+                "navigation.archive" => "archive.description",
+                "navigation.media" => "nav.media.hint",
+                "navigation.sources" => "nav.sources.hint",
+                "navigation.status" => "nav.status.hint",
+                _ => null
+            };
+            string expected = detail == null ? description : description + " · " + Texts.T(detail);
+            Require(lines.Length == 2 && lines[1] == expected && descriptions.Add(description),
+                "The footer tooltip of " + id + " lacks its unique page description.");
         }
     }
 

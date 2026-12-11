@@ -16,7 +16,8 @@ internal enum DockEdge
 {
     Left,
     Right,
-    Bottom
+    Bottom,
+    Top
 }
 
 /// <summary>
@@ -78,6 +79,7 @@ internal static class CompositionMotion
                 DockEdge.Left => new Vector3D(-DockHorizontalSlideDip, 0, 0),
                 DockEdge.Right => new Vector3D(DockHorizontalSlideDip, 0, 0),
                 DockEdge.Bottom => new Vector3D(0, DockVerticalSlideDip, 0),
+                DockEdge.Top => new Vector3D(0, -DockVerticalSlideDip, 0),
                 _ => default
             }),
             MotionLevel.Reduced => (DockRevealReducedDuration, default),

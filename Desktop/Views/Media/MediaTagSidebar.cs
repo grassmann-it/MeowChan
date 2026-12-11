@@ -369,6 +369,8 @@ internal sealed class MediaTagListRowView : Border
     };
     private readonly TextBlock _name = new() { Name = "MediaTagRowName", Classes = { "workspace-body-text" }, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _count = new() { Name = "MediaTagRowCount", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Grid _rowLayout;
+    private WorkspaceEmptyState? _note;
     private string? _geometry;
     private string? _markColorKey;
 
@@ -377,12 +379,12 @@ internal sealed class MediaTagListRowView : Border
         _chevron.IsVisible = false;
         AutomationProperties.SetAccessibilityView(_mark, AccessibilityView.Raw);
         _mark.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, this.GetObservable(TextElement.ForegroundProperty));
-        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("16,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, MinHeight = WorkspaceMetrics.Space24 };
-        grid.Children.Add(_mark);
-        grid.Children.Add(_chevron);
-        grid.Children.Add(_name); Grid.SetColumn(_name, 1);
-        grid.Children.Add(_count); Grid.SetColumn(_count, 2);
-        Child = grid;
+        _rowLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("16,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, MinHeight = WorkspaceMetrics.Space24 };
+        _rowLayout.Children.Add(_mark);
+        _rowLayout.Children.Add(_chevron);
+        _rowLayout.Children.Add(_name); Grid.SetColumn(_name, 1);
+        _rowLayout.Children.Add(_count); Grid.SetColumn(_count, 2);
+        Child = _rowLayout;
         _mark.AttachedToVisualTree += (_, _) => ApplyMark();
         DataContextChanged += (_, _) => Present();
     }
@@ -390,10 +392,19 @@ internal sealed class MediaTagListRowView : Border
     private void Present()
     {
         MediaTagListItem? row = DataContext as MediaTagListItem;
+        if (row is { Kind: MediaTagListKind.Note })
+        {
+            _note ??= WorkspaceEmptyState.Create("MediaTagGroupNote", string.Empty);
+            _note.IconRole = "search";
+            _note.IsError = row.Key == "unavailable";
+            _note.Show(row.Name);
+            Child = _note;
+            ToolTip.SetTip(this, null);
+            return;
+        }
+        Child = _rowLayout;
         _name.Text = row?.Name;
         _name.FontWeight = row is { Kind: MediaTagListKind.Header } or { Polarity: not 0 } ? FontWeight.SemiBold : FontWeight.Normal;
-        _name.TextWrapping = row?.Kind == MediaTagListKind.Note ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        _name.Classes.Set("workspace-meta", row?.Kind == MediaTagListKind.Note);
         _name.Classes.Set("link-text", row?.Kind == MediaTagListKind.More);
         _count.Text = row?.Kind == MediaTagListKind.Tag ? row.Count.ToString("N0", Texts.Culture) : null;
         _chevron.IsVisible = row?.Kind == MediaTagListKind.Header;

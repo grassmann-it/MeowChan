@@ -101,7 +101,7 @@ public sealed class TaggingBottomRowTests : IDisposable
         Assert.True(input.Right <= trailing.X - 8, $"field {input} runs into the decisions {trailing}");
         Assert.True(input.Width >= QuickTagFieldRow.MinimumFieldWidth);
         // One centre line: the decisions sit on the input box's middle, not under it.
-        Assert.Equal(input.Y + WorkspaceMetrics.InputHeight / 2, trailing.Center.Y, 1);
+        Assert.Equal(rig.BoundsOf(rig.Surface.Input.Editor()!).Center.Y, trailing.Center.Y, 1);
         // The field row comes first; set tags and suggestions follow under it.
         Assert.True(rig.Surface.SuggestionButtons.All(button => rig.BoundsOf(button).Y > input.Bottom));
     });

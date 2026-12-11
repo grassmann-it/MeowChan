@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace MeowChan;
 
 [JsonConverter(typeof(ThreadPreviewPlacementConverter))]
-public enum ThreadPreviewPlacement { Auto, Right, Bottom, Left }
+public enum ThreadPreviewPlacement { Auto, Right, Bottom, Left, Top }
 
 public partial class Config
 {

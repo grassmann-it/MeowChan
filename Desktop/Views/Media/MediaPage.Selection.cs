@@ -779,6 +779,7 @@ public sealed partial class MediaPage
                 RestoreFocus = true,
                 FocusFallback = FocusGridNow,
                 TooltipKeyContext = "media",
+                DockHeader = _panel?.DockDragHeader is { IsEffectivelyVisible: true } header ? header : null,
                 ConfirmStamp = !matches ? null : () =>
                 {
                     confirmStamp = true;

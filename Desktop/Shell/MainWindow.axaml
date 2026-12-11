@@ -411,7 +411,7 @@
             </StackPanel>
             </Border>
                 <Border x:Name="DownloadsPanel" Grid.Row="1" Classes="downloads-pane workspace-pane" ClipToBounds="True">
-                    <Grid RowDefinitions="Auto,*">
+                    <Grid x:Name="DownloadsResultsLayout" RowDefinitions="Auto,0,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
                         <Border x:Name="DownloadsListHeader" Padding="4,0">
                             <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*,Auto">
@@ -488,7 +488,7 @@
                                    HorizontalAlignment="Right" Margin="8,4" TextTrimming="CharacterEllipsis"
                                    AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
-                                <Grid x:Name="ThreadsResultPanel" Grid.Row="1">
+                                <Grid x:Name="ThreadsResultPanel" Grid.Row="2" ClipToBounds="True">
 <controls:RowFocusDataGrid x:Name="ThreadsDataGrid" Classes="row-focus downloads-table"
                               ItemsSource="{Binding VisibleThreads}"
                               AutoGenerateColumns="False" HeadersVisibility="Column" CanUserReorderColumns="True" CanUserSortColumns="True"
@@ -605,7 +605,7 @@
                         <DataGrid.ContextMenu><ContextMenu /></DataGrid.ContextMenu>
                     </controls:RowFocusDataGrid>
                                 </Grid>
-                                <Grid x:Name="BoardsResultPanel" Grid.Row="1" IsVisible="False">
+                                <Grid x:Name="BoardsResultPanel" Grid.Row="2" ClipToBounds="True" IsVisible="False">
                     <controls:RowFocusDataGrid x:Name="BoardsDataGrid" Classes="row-focus downloads-table"
                               ItemsSource="{Binding VisibleBoards}"
                               AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" CanUserReorderColumns="True"
@@ -651,7 +651,7 @@
                         <DataGrid.ContextMenu><ContextMenu /></DataGrid.ContextMenu>
                     </controls:RowFocusDataGrid>
                                 </Grid>
-                        <Grid x:Name="DownloadsWatcherPanel" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="False">
+                        <Grid x:Name="DownloadsWatcherPanel" Grid.Row="2" ClipToBounds="True" RowDefinitions="Auto,*" IsVisible="False">
                             <StackPanel x:Name="DownloadsWatcherListHeader" Margin="12,4,12,8"
                                         Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                 <Grid x:Name="DownloadsWatcherFilterBar" ColumnDefinitions="Auto,*"
@@ -674,7 +674,7 @@
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                         </Grid>
                         <!-- Centre across the whole column, on the same line as the details pane. -->
-                        <Panel Grid.RowSpan="2" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">
+                        <Panel x:Name="DownloadsThreadsEmptyLayer" Grid.RowSpan="3" ClipToBounds="True" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">
                             <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="eye" DeferMascot="True">
                                 <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
                                 <Button x:Name="ThreadsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
@@ -682,7 +682,7 @@
                                 <Button x:Name="ThreadsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
-                        <Panel Grid.RowSpan="2" IsVisible="{Binding #BoardsResultPanel.IsVisible}">
+                        <Panel x:Name="DownloadsBoardsEmptyLayer" Grid.RowSpan="3" ClipToBounds="True" IsVisible="{Binding #BoardsResultPanel.IsVisible}">
                             <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="archive" DeferMascot="True">
                                 <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
                                 <Button x:Name="BoardsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
@@ -690,7 +690,7 @@
                                 <Button x:Name="BoardsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
-                        <Panel Grid.RowSpan="2" IsVisible="{Binding #DownloadsWatcherPanel.IsVisible}">
+                        <Panel x:Name="DownloadsWatchersEmptyLayer" Grid.RowSpan="3" ClipToBounds="True" IsVisible="{Binding #DownloadsWatcherPanel.IsVisible}">
                             <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" Classes="workspace-empty-icon-state" IconRole="eye" IsVisible="False" IsHitTestVisible="False">
                                 <TextBlock x:Name="DownloadsWatchersEmptyText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
                             </controls:WorkspaceEmptyState>

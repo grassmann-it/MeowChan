@@ -113,7 +113,7 @@ internal sealed partial class ReaderMediaSidebar
     private Action<MediaSidebarPlacement>? _writePlacement;
     private Func<bool>? _placementSideIsLeft;
     private Separator? _placementSeparator;
-    private MenuItem? _placementAutoItem, _placementSideItem, _placementBottomItem;
+    private MenuItem? _placementAutoItem, _placementSideItem, _placementBottomItem, _placementTopItem;
     private bool _overlayHidden;
     private bool _showFactsWhenReady;
     private bool _postWithoutMedia;
@@ -122,9 +122,10 @@ internal sealed partial class ReaderMediaSidebar
     private bool _horizontalContentApplied;
     private bool? _horizontalContentFit;
     private AdaptivePanelDock? _adaptiveDock;
+    private Func<bool>? _cancelDockDrag;
 
-    internal Control? DockDragHeader => _adaptiveDock == null ? null : _header;
-    internal bool TryCancelDockDrag() => _adaptiveDock?.TryCancel() == true;
+    internal Control? DockDragHeader => _cancelDockDrag == null ? null : _header;
+    internal bool TryCancelDockDrag() => _cancelDockDrag?.Invoke() == true;
 
     internal bool IsBottomDock => _isBottomDock;
 
@@ -292,9 +293,10 @@ internal sealed partial class ReaderMediaSidebar
 
     }
 
-    internal void ConfigureMediaDockMenu(Func<LayoutMenuModel> model, Action<LayoutMenuRow> apply,
+    internal void ConfigureMediaDockMenu(Func<LayoutMenuModel> model, Action<LayoutMenuRow> apply, Func<bool> cancelDockDrag,
         bool readerPlacementNames = false)
     {
+        _cancelDockDrag = cancelDockDrag;
         SettingsButton.Content = CommandBindings.NamedIcon("more-horizontal");
         List<Control> layoutItems = [];
         _settingsMenu.Opening += (_, _) => Refresh();
@@ -320,6 +322,7 @@ internal sealed partial class ReaderMediaSidebar
                 MediaLayoutMenu.PanelSideLeftId => "Left",
                 MediaLayoutMenu.PanelSideRightId => "Right",
                 MediaLayoutMenu.PanelPlacementBottomId => "Bottom",
+                MediaLayoutMenu.PanelPlacementTopId => "Top",
                 MediaLayoutMenu.PanelPlacementAutoId => "Auto",
                 _ => null
             };
@@ -333,7 +336,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         _adaptiveDock = dock;
         InsertLayoutLock(dock.LockIndicator);
-        ConfigureMediaDockMenu(dock.Menu, dock.Apply, readerPlacementNames: true);
+        ConfigureMediaDockMenu(dock.Menu, dock.Apply, dock.TryCancel, readerPlacementNames: true);
     }
 
     internal void ConfigurePostOccurrenceOverflow(Func<bool> visible, Action open)
@@ -361,8 +364,9 @@ internal sealed partial class ReaderMediaSidebar
         if (_placementAutoItem != null) _settingsMenu.Items.Remove(_placementAutoItem);
         if (_placementSideItem != null) _settingsMenu.Items.Remove(_placementSideItem);
         if (_placementBottomItem != null) _settingsMenu.Items.Remove(_placementBottomItem);
+        if (_placementTopItem != null) _settingsMenu.Items.Remove(_placementTopItem);
         _placementSeparator = null;
-        _placementAutoItem = _placementSideItem = _placementBottomItem = null;
+        _placementAutoItem = _placementSideItem = _placementBottomItem = _placementTopItem = null;
     }
 
     private void EnsurePlacementMenuItems()
@@ -373,6 +377,7 @@ internal sealed partial class ReaderMediaSidebar
         _placementAutoItem = CreatePlacementRadio("ReaderMediaSidebarPlacementAuto", MediaSidebarPlacement.Auto);
         _placementSideItem = CreatePlacementRadio("ReaderMediaSidebarPlacementRight", MediaSidebarPlacement.Right);
         _placementBottomItem = CreatePlacementRadio("ReaderMediaSidebarPlacementBottom", MediaSidebarPlacement.Bottom);
+        _placementTopItem = CreatePlacementRadio("ReaderMediaSidebarPlacementTop", MediaSidebarPlacement.Top);
 
         MenuItem CreatePlacementRadio(string automationId, MediaSidebarPlacement value)
         {
@@ -394,11 +399,12 @@ internal sealed partial class ReaderMediaSidebar
     {
         bool enabled = AllowsGearPlacementMenu && _readPlacement != null && _writePlacement != null;
         if (_placementSeparator != null) _placementSeparator.IsVisible = enabled;
-        if (!enabled || _placementAutoItem == null || _placementSideItem == null || _placementBottomItem == null)
+        if (!enabled || _placementAutoItem == null || _placementSideItem == null || _placementBottomItem == null || _placementTopItem == null)
         {
             if (_placementAutoItem != null) _placementAutoItem.IsVisible = false;
             if (_placementSideItem != null) _placementSideItem.IsVisible = false;
             if (_placementBottomItem != null) _placementBottomItem.IsVisible = false;
+            if (_placementTopItem != null) _placementTopItem.IsVisible = false;
             return;
         }
         MediaSidebarPlacement current = _readPlacement!();
@@ -407,10 +413,11 @@ internal sealed partial class ReaderMediaSidebar
         Apply(_placementAutoItem, Texts.T("detail.previewPlacementAuto"), current == MediaSidebarPlacement.Auto);
         Apply(_placementSideItem, Texts.T(sideKey), current == MediaSidebarPlacement.Right);
         Apply(_placementBottomItem, Texts.T("detail.previewPlacementBottom"), current == MediaSidebarPlacement.Bottom);
+        Apply(_placementTopItem, Texts.T("media.layout.dockTop"), current == MediaSidebarPlacement.Top);
 
         void Apply(MenuItem item, string label, bool selected)
         {
-            item.IsVisible = true;
+            item.IsVisible = item.Tag is MediaSidebarPlacement placement && PanelDockAvailability.AllowsPlacement(placement);
             item.Header = label;
             item.IsChecked = selected;
             string help = groupLabel + " · " + label;
