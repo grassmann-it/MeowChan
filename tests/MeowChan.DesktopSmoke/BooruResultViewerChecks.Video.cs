@@ -50,6 +50,7 @@ internal static partial class BooruResultViewerChecks
         view.PlaybackGate = new() { VideoDecoding = host.VideoDecoding };
         view.RestoreMediaSidebar(true);
         Window window = new() { Content = page, Width = 1400, Height = 880, ShowInTaskbar = false };
+        using MediaNativeInput native = new(window);
         BooruResultViewerWindow? popup = null;
         HashSet<string> temporaryBefore = PlaybackFiles();
         try
@@ -124,9 +125,14 @@ internal static partial class BooruResultViewerChecks
         async Task<GalleryVideoPlayer> CheckInlineVideoAsync(DanbooruStubPost post, (int Width, int Height) size, bool withAudio)
         {
             view.SetResultView(BooruResultView.List, save: false);
+            string resultName = "BooruResult:" + post.PostId;
             await Program.WaitUntilAsync(() => view.GetVisualDescendants().OfType<Border>().Any(card =>
-                card.Name == "BooruResult:" + post.PostId && card.IsEffectivelyVisible && card.Focus()),
-                () => $"The video result {post.PostId} did not take focus.");
+                card.Name == resultName && card.IsEffectivelyVisible && card.Bounds.Width > 0),
+                () => $"The video result {post.PostId} was not visible.");
+            Border result = Find<Border>(view, resultName);
+            Require(result.Focus(), $"The video result {post.PostId} did not take focus.");
+            // Clicking an already selected result requests the sample; restoring cursor focus alone does not.
+            await native.ClickAsync(result);
             BooruMediaSidebar sidebar = view.MediaSidebarForTests;
             GalleryVideoPlayer details = await FindPlayingVideoAsync(sidebar, withAudio);
             var initial = await details.InspectPlaybackAsync();
