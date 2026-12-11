@@ -81,7 +81,9 @@ public partial class MainWindow
         }
 
         DataGrid list = DownloadList(DownloadsTabs.SelectedIndex == 1);
-        _downloadsDetailsAvailable = DownloadsDockAvailableHeight;
+        double intakeHeight = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
+        // At the top the dock sits above the whole page, so the intake belongs to the space below it.
+        _downloadsDetailsAvailable = top ? Math.Max(0, WorkspaceBody.Bounds.Height) : DownloadsDockAvailableHeight;
         double rowHeight = list.RowHeight;
         if (IsDownloadsWatcherTab && DownloadsWatcherList.ContainerFromIndex(0) is Control { Bounds.Height: > 0 } watcher)
             rowHeight = watcher.Bounds.Height;
@@ -90,13 +92,14 @@ public partial class MainWindow
             ? list.ColumnHeaderHeight : tableHeaderHeight;
         _downloadsDetailsListMinimum = DetailsDockRules.ListMinimum(
             Math.Max(DownloadsListHeader.Bounds.Height, DownloadsResultsHeader.Bounds.Height),
-            IsDownloadsWatcherTab ? 0 : header, rowHeight, _config.DownloadsDetailsListRows);
+            IsDownloadsWatcherTab ? 0 : header, rowHeight,
+            top ? Math.Max(DetailsDockRules.TopListRows, _config.DownloadsDetailsListRows) : _config.DownloadsDetailsListRows)
+            + (top ? intakeHeight : 0);
         var wish = _downloadsDetailsDrag ?? (_config.DownloadsDetailsDockSize, _config.DownloadsDetailsDockHeight);
         DetailsDockFit fit = bottom
             ? DetailsDockRules.Fit(wish.Item1, wish.Item2, _downloadsDetailsFullHeight, _downloadsDetailsAvailable, _downloadsDetailsListMinimum)
             : default;
-        double toolbarHeight = DownloadsResultsHeader.Bounds.Height;
-        if (top && fit.ListHidden) fit = fit with { Height = Math.Max(0, fit.Height - toolbarHeight) };
+        if (top && fit.ListHidden) fit = fit with { Height = Math.Max(0, fit.Height - intakeHeight) };
         if (bottom && _keepDownloadsDockContent && !_downloadsDetailsDrag.HasValue && !fit.ListHidden)
         {
             double minimum = Math.Min(DownloadsActivePreviewMinimumHeight(bottom: true), _downloadsDetailsAvailable - _downloadsDetailsListMinimum);
@@ -108,8 +111,7 @@ public partial class MainWindow
             || InspectorPreviewHeader.IsKeyboardFocusWithin || InspectorProblemsBody.IsKeyboardFocusWithin
             || DownloadsWatcherInspector.IsKeyboardFocusWithin
             || DownloadsWatcherResultsBody.IsKeyboardFocusWithin);
-        bool focusList = fit.ListHidden && DownloadsPanel.IsKeyboardFocusWithin
-            && (!top || !DownloadsResultsHeader.IsKeyboardFocusWithin);
+        bool focusList = fit.ListHidden && DownloadsPanel.IsKeyboardFocusWithin;
         bool barChanged = _downloadsDetailsBar != bar;
         bool fitChanged = _downloadsDetailsFit != fit;
         bool wasListHidden = _downloadsDetailsFit.ListHidden;
@@ -130,33 +132,28 @@ public partial class MainWindow
             if (IsDownloadsWatcherTab) _workspaceRefresh?.Request();
         }
 
+        // Rows: list column, grip and dock; at the top the dock and the list column trade places.
         RowDefinitions rows = WorkspaceContentGrid.RowDefinitions;
         double listMinimum = bottom ? Math.Min(_downloadsDetailsListMinimum, Math.Max(0, _downloadsDetailsAvailable - fit.Height)) : 0;
-        double intakeHeight = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
-        rows[0].MinHeight = fit.ListHidden ? 0 : intakeHeight + Math.Max(listMinimum, feedbackListMinimum);
-        rows[0].Height = fit.ListHidden && !top ? GridLength.Auto : GridLength.Star;
-        DownloadsPanel.IsVisible = top || !fit.ListHidden;
         double grip = bottom && !fit.ListHidden ? Math.Min(DetailsDockRules.Grip, fit.Height) : 0;
         double dockHeight = Math.Max(0, fit.Height - grip);
-        rows[1].Height = new GridLength(top ? 0 : grip);
-        rows[2].Height = new GridLength(bottom && !top ? dockHeight : 0);
-        // Keep the intake and results toolbar mounted above the top dock.
-        DownloadsResultsLayout.RowDefinitions[1].Height = new GridLength(top ? fit.Height : 0);
-        ArrangeEmptyLayer(DownloadsThreadsEmptyLayer);
-        ArrangeEmptyLayer(DownloadsBoardsEmptyLayer);
-        ArrangeEmptyLayer(DownloadsWatchersEmptyLayer);
-        void ArrangeEmptyLayer(Control layer)
-        {
-            Grid.SetRow(layer, top ? 2 : 0);
-            Grid.SetRowSpan(layer, top ? 1 : 3);
-        }
-        double topOffset = intakeHeight + DownloadsPanel.BorderThickness.Top + DownloadsPanel.Padding.Top + toolbarHeight;
-        WorkspaceInspector.VerticalAlignment = DownloadsDetailsGrip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        WorkspaceInspector.Height = top ? dockHeight : double.NaN;
-        if (top) WorkspaceInspector.Margin = new Thickness(0, topOffset, 0, 0);
-        Grid.SetRow(DownloadsDetailsGrip, top ? 0 : 1);
-        DownloadsDetailsGrip.Height = top ? grip : double.NaN;
-        DownloadsDetailsGrip.Margin = top ? new Thickness(0, topOffset + dockHeight, 0, 0) : default;
+        int listRow = top ? 2 : 0, dockRow = top ? 0 : 2;
+        Grid.SetRow(DownloadsListColumn, listRow);
+        Grid.SetRow(WorkspaceInspector, bottom ? dockRow : 0);
+        rows[listRow].MinHeight = fit.ListHidden ? 0 : (top ? listMinimum : intakeHeight + Math.Max(listMinimum, feedbackListMinimum));
+        rows[listRow].Height = fit.ListHidden ? GridLength.Auto : GridLength.Star;
+        rows[1].Height = new GridLength(grip);
+        rows[dockRow].MinHeight = 0;
+        if (bottom) rows[dockRow].Height = new GridLength(dockHeight);
+        else if (listRow != dockRow) rows[dockRow].Height = new GridLength(0);
+        DownloadsPanel.IsVisible = !fit.ListHidden;
+        DownloadsResultsLayout.RowDefinitions[1].Height = new GridLength(0);
+        WorkspaceInspector.VerticalAlignment = DownloadsDetailsGrip.VerticalAlignment = VerticalAlignment.Stretch;
+        WorkspaceInspector.Height = double.NaN;
+        if (top) WorkspaceInspector.Margin = default;
+        Grid.SetRow(DownloadsDetailsGrip, 1);
+        DownloadsDetailsGrip.Height = double.NaN;
+        DownloadsDetailsGrip.Margin = default;
         DownloadsDetailsGrip.IsVisible = grip > 0;
         DownloadsDetailsControls.IsVisible = bottom;
         DownloadsDetailsCollapse.IsVisible = bottom && !fit.ListHidden;

@@ -765,6 +765,8 @@ internal sealed partial class BooruWorkbenchView
         {
             DismissSearchPopups();
             _inputIssue.IsVisible = false;
+            // The header leaves the hidden search host before the watchers show.
+            PlaceHeaderBelowTopDock(false);
         }
         // The result slots of row 2 leave the focus and reading order with the search on the watcher tab.
         SearchContent.IsVisible = _searchHead.IsVisible = !showWatchers;

@@ -480,13 +480,28 @@ public sealed partial class MediaPage
         bool right = plan.TagListSide == MediaTagListSide.Right, shown = MediaPanelColumns.TagListShown(_layout, bodyWidth, panelColumns, plan.Toolbar);
         bool tagFocusLost = !shown && _tagSidebar.IsKeyboardFocusWithin;
         int listColumn = right ? 2 : 0, contentColumn = right ? 0 : 2;
+        // A panel at the top spans the whole page: the tag list then moves below it, beside the toolbar and the grid.
+        Avalonia.Controls.Grid tagHost = panelAtTop ? content : row;
+        bool tagFocusMoved = PlaceTagList(tagHost);
         Avalonia.Controls.Grid.SetColumn(_tagSidebar, listColumn);
         Avalonia.Controls.Grid.SetColumn(_tagHandle, 1);
-        Avalonia.Controls.Grid.SetColumn(content, contentColumn);
+        int tagRow = panelAtTop ? HorizontalDockRows.FirstHeaderRowBelowDock : 0, tagRows = panelAtTop ? 2 : 1;
+        Avalonia.Controls.Grid.SetRow(_tagSidebar, tagRow);
+        Avalonia.Controls.Grid.SetRowSpan(_tagSidebar, tagRows);
+        Avalonia.Controls.Grid.SetRow(_tagHandle, tagRow);
+        Avalonia.Controls.Grid.SetRowSpan(_tagHandle, tagRows);
+        Avalonia.Controls.Grid.SetColumn(content, panelAtTop ? 2 : contentColumn);
+        if (panelAtTop)
+            for (int i = 0; i < 3; i++)
+            {
+                row.ColumnDefinitions[i].MinWidth = 0;
+                row.ColumnDefinitions[i].MaxWidth = double.PositiveInfinity;
+                row.ColumnDefinitions[i].Width = i == 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            }
         double width = shown ? panelColumns.TagListWidth : MediaPageLayoutPlan.EffectiveTagListWidth(plan.TagListWidth, bodyWidth);
         _appliedTagListWidth = width;
         double effectiveTagWidth = width + SidebarMargin;
-        ColumnDefinitions columns = row.ColumnDefinitions;
+        ColumnDefinitions columns = tagHost.ColumnDefinitions;
         columns[listColumn].MinWidth = shown ? (_layoutLocked ? effectiveTagWidth : Math.Min(MeowChan.Config.MediaTagListWidthMinimum, width) + SidebarMargin) : 0;
         columns[listColumn].MaxWidth = shown ? (_layoutLocked ? effectiveTagWidth : MediaPanelColumns.MaximumTagListWidth(bodyWidth, panelOnSide, panelColumns.PanelWidth, plan.Toolbar) + SidebarMargin) : double.PositiveInfinity;
         columns[listColumn].Width = new GridLength(shown ? effectiveTagWidth : 0);
@@ -502,7 +517,7 @@ public sealed partial class MediaPage
 
         bool panelRight = PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right);
         int panelColumn = panelHorizontal ? 0 : (panelRight ? 2 : 0);
-        int surfaceColumn = panelHorizontal ? 0 : (panelRight ? 0 : 2);
+        int surfaceColumn = panelAtTop ? contentColumn : panelHorizontal ? 0 : (panelRight ? 0 : 2);
         // The handle owns the gap when the tag list adjoins the panel.
         double edge = shown && right == panelRight ? 0 : density.SpaceControlGap;
         _panelEdge = edge;
@@ -515,21 +530,29 @@ public sealed partial class MediaPage
             _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
             double minimum = Math.Min(contentMinimumHeight,
                 Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-            tracks = HorizontalDockRows.Apply(contentRows, 1, panelAtTop, dockPlan.BottomHeight, minimum);
+            if (panelAtTop) tracks = HorizontalDockRows.ApplyAbove(contentRows, 1, dockPlan.BottomHeight, minimum);
+            else
+            {
+                HorizontalDockRows.Restore(contentRows, 1);
+                tracks = HorizontalDockRows.Apply(contentRows, 1, atTop: false, dockPlan.BottomHeight, minimum);
+            }
         }
         else if (contentRows.Count > 2)
         {
             _panelDockState.ResetAppliedBottom();
-            HorizontalDockRows.Clear(contentRows, 1);
+            HorizontalDockRows.Restore(contentRows, 1);
         }
 
         ColumnDefinitions inner = content.ColumnDefinitions;
         Avalonia.Controls.Grid.SetColumn(_pageHeader, surfaceColumn);
+        Avalonia.Controls.Grid.SetRow(_pageHeader, panelAtTop ? HorizontalDockRows.FirstHeaderRowBelowDock : 0);
         Avalonia.Controls.Grid.SetColumn(surface, surfaceColumn);
         Avalonia.Controls.Grid.SetRow(surface, panelHorizontal ? tracks.Content : 1);
+        Avalonia.Controls.Grid.SetColumnSpan(_panelHandle, panelAtTop ? 3 : 1);
         if (panelHorizontal)
         {
-            for (int i = 0; i < 3; i++)
+            // At the top the inner columns carry the tag list, set above.
+            for (int i = 0; i < 3 && !panelAtTop; i++)
             {
                 inner[i].MinWidth = 0;
                 inner[i].MaxWidth = double.PositiveInfinity;
@@ -565,7 +588,9 @@ public sealed partial class MediaPage
         bool leftBlock = shown && !right || panelOnSide && !panelRight, rightBlock = shown && right || panelOnSide && panelRight;
         double leftInset = leftBlock ? 0 : density.SpaceControlGap;
         double rightInset = rightBlock ? 0 : density.SpaceControlGap;
-        Thickness dockMargin = new(leftInset, 0, rightInset, panelAtTop ? 0 : density.SpaceControlGap);
+        Thickness dockMargin = panelAtTop
+            ? new(SidebarMargin, 0, SidebarMargin, 0)
+            : new(leftInset, 0, rightInset, density.SpaceControlGap);
         surface.Margin = new Thickness(leftInset, 0, rightInset, panelHorizontal && !panelAtTop ? 0 : density.SpaceControlGap);
         _panelAtBottom = panelHorizontal;
         _panelAtTop = panelAtTop;
@@ -591,7 +616,8 @@ public sealed partial class MediaPage
             Avalonia.Controls.Grid.SetRow(panel, panelHorizontal ? tracks.Dock : 0);
             Avalonia.Controls.Grid.SetRowSpan(panel, panelHorizontal ? 1 : 2);
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
-            double tagListRoom = shown ? width + SidebarMargin + HandleWidth : 0;
+            Avalonia.Controls.Grid.SetColumnSpan(panel, panelAtTop ? 3 : 1);
+            double tagListRoom = shown && !panelAtTop ? width + SidebarMargin + HandleWidth : 0;
             panel.SetDockPlacement(panelHorizontal, Math.Max(0, bodyWidth - tagListRoom - leftInset - rightInset));
             panel.BorderThickness = default;
             panel.IsVisible = panelShown;
@@ -636,6 +662,23 @@ public sealed partial class MediaPage
                 if (!_lifetime.IsCancellationRequested) TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
             }, DispatcherPriority.Loaded);
         if (focusLost || tagFocusLost || handleFocusLost) FocusGrid();
+        else if (tagFocusMoved && shown)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_lifetime.IsCancellationRequested && _tagSidebar.IsEffectivelyVisible) _tagSidebar.List.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Loaded);
+    }
+
+    // Moves the tag list and its handle between the body row and the content grid (a panel at the top spans both).
+    private bool PlaceTagList(Avalonia.Controls.Grid host)
+    {
+        if (ReferenceEquals(_tagSidebar.Parent, host)) return false;
+        bool focused = _tagSidebar.IsKeyboardFocusWithin;
+        (_tagSidebar.Parent as Avalonia.Controls.Panel)?.Children.Remove(_tagSidebar);
+        (_tagHandle.Parent as Avalonia.Controls.Panel)?.Children.Remove(_tagHandle);
+        host.Children.Insert(0, _tagHandle);
+        host.Children.Insert(0, _tagSidebar);
+        return focused;
     }
 
     private void ApplyBodyDensity()
@@ -647,7 +690,8 @@ public sealed partial class MediaPage
     private void CommitTagListWidth()
     {
         if (_layoutLocked || _plan is not { TagList: true } plan || _bodyRow is not { } row || _lifetime.IsCancellationRequested) return;
-        double actual = row.ColumnDefinitions[plan.TagListSide == MediaTagListSide.Right ? 2 : 0].ActualWidth - SidebarMargin;
+        Avalonia.Controls.Grid tagHost = _tagSidebar.Parent as Avalonia.Controls.Grid ?? row;
+        double actual = tagHost.ColumnDefinitions[plan.TagListSide == MediaTagListSide.Right ? 2 : 0].ActualWidth - SidebarMargin;
         if (!double.IsFinite(actual) || actual <= 0) return;
         int width = (int)Math.Round(actual);
         if (Math.Abs(width - _appliedTagListWidth) < 1) return;

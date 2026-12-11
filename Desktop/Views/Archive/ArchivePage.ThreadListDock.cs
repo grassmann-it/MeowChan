@@ -14,6 +14,7 @@ public partial class ArchivePage
     private Grid? _largeReaderLayout;
     private PanelDockDrag? _threadListDockDrag;
     private bool _threadListRight;
+    private double _topThreadListRoom;
 
     internal bool ArchiveThreadListRightPreference
     {
@@ -43,6 +44,51 @@ public partial class ArchivePage
             includeLeft: true, namePrefix: "ArchiveThreadListDrag",
             locked: () => Visible() && ReaderMedia.SidebarLayoutLocked, title: () => Texts.T("archive.threadList.compact"));
         ArchiveThreadListHeader.AttachedToVisualTree += (_, _) => DescribeThreadListHeader();
+        ArchiveListPane.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged && _mediaSidebarAtTop) ArrangeThreadListBelowTopDock();
+        };
+    }
+
+    // A media dock at the top spans the whole page: its host covers the thread list's columns, keeps an empty column where
+    // the list stands and the list itself starts below the dock and its splitter. Nothing is re-parented, so video keeps playing.
+    private void ArrangeThreadListBelowTopDock()
+    {
+        if (_ended) return;
+        Grid outer = ThreadListHost;
+        Control? readerSide = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
+        if (readerSide == null || !ReferenceEquals(readerSide.Parent, outer)) return;
+        Grid? host = _mediaSidebarHost;
+        bool top = _mediaSidebarShown && _mediaSidebarAtTop && host != null
+            && (ReferenceEquals(host, readerSide) || !_largeReader && ReferenceEquals(host, ArchiveReaderPane));
+        bool beside = top && ArchiveSplitter.IsVisible && ArchiveListPane.IsVisible
+            && Grid.GetColumn(ArchiveListPane) == ThreadListColumn;
+        ColumnDefinition listTrack = outer.ColumnDefinitions[ThreadListColumn];
+        double listWidth = listTrack.ActualWidth > 0 ? listTrack.ActualWidth : listTrack.Width.IsAbsolute ? listTrack.Width.Value : 0;
+        double room = beside ? listWidth + 3 * ArchiveSplitGap : 0;
+        Grid.SetColumn(readerSide, top ? 0 : ThreadReaderColumn);
+        Grid.SetColumnSpan(readerSide, top ? 3 : 1);
+        double offset = 0;
+        if (top && host!.RowDefinitions.Count > 1)
+            offset = host.RowDefinitions[0].Height.Value + host.RowDefinitions[1].Height.Value;
+        Thickness below = new(0, offset, 0, 0);
+        if (ArchiveListPane.Margin != below) ArchiveListPane.Margin = below;
+        if (ArchiveSplitter.Margin != below) ArchiveSplitter.Margin = below;
+        _topThreadListRoom = room;
+        if (!top) return;
+        ColumnDefinitions columns = host!.ColumnDefinitions;
+        int empty = ThreadListColumn, posts = ThreadReaderColumn;
+        foreach (ColumnDefinition column in columns) { column.MinWidth = 0; column.MaxWidth = double.PositiveInfinity; }
+        columns[empty].Width = new GridLength(room);
+        columns[1].Width = new GridLength(0);
+        columns[posts].Width = GridLength.Star;
+        if (_largeReader) Grid.SetColumn(ArchiveReaderPane, posts);
+        else
+        {
+            Grid.SetColumn(ArchiveReaderContent, posts);
+            Grid.SetColumn(ArchiveReaderEmptyStates, posts);
+            if (ReaderHeaderRows is { } header) Grid.SetColumn(header, posts);
+        }
     }
 
     internal bool TryCancelReaderDockDrag() =>
@@ -119,6 +165,7 @@ public partial class ArchivePage
         }
         ArchiveSplitter.IsVisible = split;
         ArchiveListPane.IsVisible = _largeReader ? split : (beside || !_showReader) && !listOff;
+        ArrangeThreadListBelowTopDock();
     }
 
     private Grid MountLargeReaderThreadList(Grid frame)
