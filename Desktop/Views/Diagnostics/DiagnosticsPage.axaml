@@ -31,6 +31,14 @@
             <Setter Property="MinHeight" Value="0" />
             <Setter Property="FocusAdorner" Value="{x:Null}" />
         </Style>
+        <Style Selector="controls|WorkspaceEmptyState#DiagnosticsEmptyState.short-viewport">
+            <Setter Property="Margin" Value="12,4" />
+            <Setter Property="Spacing" Value="{StaticResource Workspace.Space.4}" />
+        </Style>
+        <Style Selector="controls|WorkspaceEmptyState#DiagnosticsEmptyState.short-viewport > Image.workspace-empty-mascot">
+            <Setter Property="Width" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
+            <Setter Property="Height" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
+        </Style>
         <Style Selector="Button.diagnostic-group-toggle">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />

@@ -339,6 +339,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     private void OnDiagnosticScrollSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         _diagnosticScrollViewport = e.NewSize.Height;
+        this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!.Classes.Set("short-viewport", e.NewSize.Height < 300);
         ApplyDiagnosticSplitLayout();
     }
 
