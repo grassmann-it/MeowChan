@@ -243,8 +243,8 @@ internal static class TaggingModeChecks
             Require(host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Any(tag => tag.Name.Display == "undo-after-close"),
                 "The close-and-undo fixture must actually save its tag.");
             viewer.Focus();
-            Raise(viewer, Key.Escape, KeyModifiers.None);
-            await UntilAsync(() => !viewer.IsTagPanelOpen && viewer.IsTaggingMode, "Escape did not close only the Tags panel.");
+            viewer.SidePanel.CloseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => !viewer.IsTagPanelOpen && viewer.IsTaggingMode, "The panel close button did not close only the Tags panel.");
             Raise(viewer, Key.Back, KeyModifiers.None);
             await UntilAsync(() => host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Count == 0,
                 "Backspace lost the tag undo when the panel closed.");
@@ -253,7 +253,7 @@ internal static class TaggingModeChecks
             Raise(viewer, Key.T, primary | KeyModifiers.Shift);
             await UntilAsync(() => viewer.IsTagPanelOpen && viewer.TagSurface?.Session.Ready == true,
                 "Tags could not be reopened with a ready target after the hidden-panel undo.");
-            Console.WriteLine("SMOKE tagging mode: Escape closed the Tags panel and Backspace undid its tag without changing the walk.");
+            Console.WriteLine("SMOKE tagging mode: the panel close button closed Tags and Backspace undid its tag without changing the walk.");
 
             // The tag store can publish the undo before the walk has left its saving state.
             // Send the shortcut when its actual action is available again, without replaying it on failure.

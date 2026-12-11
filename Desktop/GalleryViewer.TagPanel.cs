@@ -777,7 +777,8 @@ internal sealed partial class GalleryViewer
             return true;
         }
         if (TagLayer != TagKeyLayer.Picture) return surface.RouteEscape();
-        if (_freeTagMode) EndFreeTagMode();
+        if (_tagging != null && CloseRequested is { } closeWalk) closeWalk();
+        else if (_freeTagMode) EndFreeTagMode();
         else CloseTagPanel();
         return true;
     }

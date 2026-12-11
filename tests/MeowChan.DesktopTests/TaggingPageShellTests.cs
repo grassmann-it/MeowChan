@@ -413,9 +413,10 @@ public sealed class TaggingPageShellTests
             }
             Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
             Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.True(viewer.IsTagPanelOpen && viewer.IsTaggingMode);
             Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
-            Assert.False(viewer.IsTagPanelOpen);
-            Assert.True(viewer.IsTaggingMode);
+            await WaitAsync(window, () => !host.IsVisible && window.GalleryTagging == null && page.StartButton.IsFocused,
+                "the second Escape leaving the walk and restoring focus to Start");
 
             void CheckUnchanged(int? stars)
             {
@@ -1233,9 +1234,8 @@ public sealed class TaggingPageShellTests
     private static void CloseQueueWithEscape(Window window, GalleryViewer viewer)
     {
         Assert.True(viewer.IsTagPanelOpen);
-        Press(window, PhysicalKey.Escape);
-        Assert.False(viewer.IsTagPanelOpen);
-        Assert.True(viewer.IsTaggingMode);
+        viewer.FocusGallerySurface();
+        Assert.True(viewer.IsFocused);
         Press(window, PhysicalKey.Escape);
     }
 
