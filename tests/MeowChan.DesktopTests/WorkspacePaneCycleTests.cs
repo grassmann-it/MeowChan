@@ -93,6 +93,45 @@ public sealed class WorkspacePaneCycleTests
             Expect(window, RawInputModifiers.Shift, dock, threads);
         }, duplicateBytes: false, width: 1920);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LargeReaderCyclesToTheThreadListOnEitherSideAndSkipsItWhenHidden(bool listOnRight) =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, _, _) =>
+        {
+            window.FindControl<Button>("ArchiveNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ArchivePage archive = window.ArchivePage;
+            archive.ArchiveThreadListRightPreference = listOnRight;
+            archive.ArchiveThreadListHiddenPreference = false;
+            archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+            ListBox threads = Assert.IsAssignableFrom<ListBox>(archive.ThreadListFocusTarget);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                Layout(window);
+                return threads.ItemCount == 1 && threads.IsEffectivelyEnabled;
+            }, "the selectable archive thread");
+            threads.SelectedIndex = 0;
+            var thread = Assert.IsType<ArchiveThreadRow>(threads.SelectedItem);
+            await archive.OpenReaderOnThreadAsync(thread.Summary.Id, () => archive.OpenReaderRequested?.Invoke(threads));
+            Assert.True(archive.IsLargeReader);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                Layout(window);
+                return threads.IsEffectivelyVisible && archive.ReaderTabFocusTarget?.IsEffectivelyVisible == true;
+            }, "the large reader and its thread list");
+            TabItem reader = Assert.IsType<TabItem>(archive.ReaderTabFocusTarget);
+            Assert.True(reader.Focus());
+
+            Expect(window, RawInputModifiers.None, threads, reader);
+            Expect(window, RawInputModifiers.Shift, threads, reader);
+            Assert.Same(thread, threads.SelectedItem);
+
+            archive.ToggleThreadList();
+            Layout(window);
+            Assert.False(threads.IsEffectivelyVisible);
+            Expect(window, RawInputModifiers.None, reader);
+        }, duplicateBytes: false, width: 1920);
+
     private static void Expect(MainWindow window, RawInputModifiers modifiers, params Control[] targets)
     {
         foreach (Control target in targets)

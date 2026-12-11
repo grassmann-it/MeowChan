@@ -39,6 +39,25 @@ public sealed class LegacyTrashServiceTests
         Assert.Empty(service.Read());
     });
 
+    [Fact]
+    public void CancellationAfterParkingIntentStillParksTheOriginal() => WithFixture((service, backend, admission) =>
+    {
+        using CancellationTokenSource cancellation = new();
+        backend.BeforeRename = () =>
+        {
+            Assert.Equal(LegacyTrashPhase.Parking, Assert.Single(service.Read()).Phase);
+            cancellation.Cancel();
+        };
+
+        LegacyTrashEntry parked = service.Park(Prepare(service, backend), "archive owner revision", ["attachment"],
+            () => { }, admission, cancellation.Token);
+
+        Assert.True(cancellation.IsCancellationRequested);
+        Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
+        Assert.Null(backend.Get(backend.OriginalPath));
+        Assert.Equal(Original, backend.Get(Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name)));
+    });
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -494,6 +513,7 @@ public sealed class LegacyTrashServiceTests
         internal string Root { get; }
         internal string OriginalPath { get; }
         internal RenameBehavior RenameBehavior { get; set; }
+        internal Action? BeforeRename { get; set; }
         internal bool InterruptAfterStageCreation { get; set; }
         internal string? UnknownIdentityPath { get; set; }
         internal int MoveCalls { get; private set; }
@@ -565,6 +585,8 @@ public sealed class LegacyTrashServiceTests
                 CancellationToken token)
             {
                 owner.MoveCalls++;
+                owner.BeforeRename?.Invoke();
+                token.ThrowIfCancellationRequested();
                 string destination = owner.VerifiedPath(target);
                 if (owner.RenameBehavior == RenameBehavior.InterruptBeforeMove) throw new IOException("Simulated interruption.");
                 if (owner.Get(destination) != null) return new(LegacyTrashNativeOutcome.NotMoved);

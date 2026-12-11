@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using LibVLCSharp.Shared;
 using MeowChan.Desktop;
+using Microsoft.Extensions.Time.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -99,8 +100,9 @@ public sealed class SoftwareVideoSurfaceTests
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             Image image = new();
-            var constructor = typeof(SoftwareVideoSurface).GetConstructor(PrivateInstance, null, [typeof(Image)], null)!;
-            using var surface = (SoftwareVideoSurface)constructor.Invoke([image]);
+            FakeTimeProvider clock = new();
+            var constructor = typeof(SoftwareVideoSurface).GetConstructor(PrivateInstance, null, [typeof(Image), typeof(TimeProvider)], null)!;
+            using var surface = (SoftwareVideoSurface)constructor.Invoke([image, clock]);
             var format = Callback<MediaPlayer.LibVLCVideoFormatCb>(surface, "_format");
             var videoLock = Callback<MediaPlayer.LibVLCVideoLockCb>(surface, "_lock");
             var display = Callback<MediaPlayer.LibVLCVideoDisplayCb>(surface, "_display");
@@ -149,23 +151,36 @@ public sealed class SoftwareVideoSurfaceTests
                 Assert.Equal(1, surface.FrameInvalidations - invalidated);
                 AssertPixel(bitmap, 0x33);
 
-                surface.RequestPausedRefresh(TimeSpan.Zero);
-                Display(0x44);
-                Assert.Equal(1, surface.FrameInvalidations - invalidated);
-                surface.ResumeCapture();
+                // A slow paused seek can redisplay the previous picture before delivering its target frame.
+                surface.RequestPausedRefresh();
+                Display(0x33);
+                clock.Advance(TimeSpan.FromSeconds(2));
                 Display(0x44);
                 Assert.Equal(2, surface.FrameInvalidations - invalidated);
                 AssertPixel(bitmap, 0x44);
 
+                clock.Advance(TimeSpan.FromSeconds(4));
+                Display(0x55);
+                Assert.Equal(2, surface.FrameInvalidations - invalidated);
+                AssertPixel(bitmap, 0x44);
+
+                surface.RequestPausedRefresh(TimeSpan.Zero);
+                Display(0x55);
+                Assert.Equal(2, surface.FrameInvalidations - invalidated);
+                surface.ResumeCapture();
+                Display(0x55);
+                Assert.Equal(3, surface.FrameInvalidations - invalidated);
+                AssertPixel(bitmap, 0x55);
+
                 // EOF can tear down the native format before the queued final frame paints.
-                Marshal.WriteByte(pixels, 0x55);
+                Marshal.WriteByte(pixels, 0x66);
                 display(opaque, picture);
                 surface.StopCapture();
                 cleanup(opaque);
                 Dispatcher.UIThread.RunJobs();
                 Assert.Same(bitmap, image.Source);
-                Assert.Equal(3, surface.FrameInvalidations - invalidated);
-                AssertPixel(bitmap, 0x55);
+                Assert.Equal(4, surface.FrameInvalidations - invalidated);
+                AssertPixel(bitmap, 0x66);
             }
             finally { Marshal.FreeHGlobal(scratch); }
         });

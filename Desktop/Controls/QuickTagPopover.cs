@@ -1055,16 +1055,16 @@ internal sealed class QuickTagPopover
             shell.RouteTagPopoverShellKey(e);
             if (e.Handled || _closed) return;
         }
+        // Left, Right, Home and End rove along a focused star group (never read as moving the caret or the list).
+        if (_decisionRow is { IsRatingFocused: true } stars && stars.RouteStarKey(e)) { e.Handled = true; return; }
         if (!ShortcutService.IsCapturing && _options.Step is { } step && e.KeyModifiers == KeyModifiers.None
-            && e.Key is Key.Left or Key.Right)
+            && e.Key is Key.Left or Key.Right && !CommandRouter.IsNativeInput(e.Source, e.Key))
         {
             e.Handled = true;
             Close(QuickTagPopoverCloseReason.Closed);
             step(e.Key == Key.Right ? 1 : -1);
             return;
         }
-        // Left, Right, Home and End rove along a focused star group (never read as moving the caret or the list).
-        if (_decisionRow is { IsRatingFocused: true } stars && stars.RouteStarKey(e)) { e.Handled = true; return; }
         if (!ShortcutService.IsCapturing && TryRouteDecisionKey(e, ShortcutService.Current)) { e.Handled = true; return; }
         if (Surface == null)
         {

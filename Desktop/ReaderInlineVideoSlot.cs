@@ -165,6 +165,8 @@ internal static class InlineVideoDisposal
     }
 }
 
+internal readonly record struct InlineVideoResume(string Key, long Position, bool? Muted = null);
+
 /// <summary>
 /// One place in the reader where a video can play inline: a post's attachment or the media sidebar. It owns the activator button over
 /// the poster (named for the video, a click plays), the row under the frame with the moved transport, a visible error line and a
@@ -192,7 +194,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private string? _key;
     private string? _lastOfferedKey;
     private string? _autoplaySuppressedKey;
-    private (string Key, long Position)? _returnPlayback;
+    private InlineVideoResume? _returnPlayback;
     private string? _posterKey;
     private Func<CancellationToken, Task<GalleryEntry?>>? _resolve;
     private string _name = string.Empty;
@@ -470,15 +472,16 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     {
         if (_key is not { } key || _playerKey != key || _player is not { IsPlaying: true } playing) return null;
         long position = playing.Player.PositionMs;
-        return () => _returnPlayback = (key, position);
+        return () => _returnPlayback = new(key, position);
     }
 
-    /// <summary>r93: the running video of this slot and its place (Downloads Posts ↔ Media hand it over), or null.</summary>
-    internal (string Key, long Position)? PlayingPosition() =>
-        _key is { } key && _playerKey == key && _player is { IsPlaying: true } playing ? (key, playing.Player.PositionMs) : null;
+    /// <summary>Capture the running video's position and mute state before changing Downloads tabs.</summary>
+    internal InlineVideoResume? CapturePlaybackHandoff() =>
+        _key is { } key && _playerKey == key && _player is { IsPlaying: true } playing
+            ? new(key, playing.Player.PositionMs, playing.Player.Muted) : null;
 
     /// <summary>r93: this slot resumes that video at that place as soon as it offers it on a visible stage.</summary>
-    internal void ResumeWhenOffered((string Key, long Position) playing) => _returnPlayback = playing;
+    internal void ResumeWhenOffered(InlineVideoResume playing) => _returnPlayback = playing;
 
     internal Action? HostHidden { get; set; }
     internal Action? PresentationChanged { get; set; }
@@ -579,12 +582,12 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             UpdatePresentation();
             if (_returnPlayback is { } saved && VideoPlaybackHost.CanPlay(_area))
             {
-                _returnPlayback = null;
-                if (saved.Key == key)
+                if (saved.Key != key) _returnPlayback = null;
+                else
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_key == saved.Key && !IsLive && _activation == null)
-                            OpenActions.Start(() => PlayAsync(muted: false, pointer: false, resumePosition: saved.Position), "reader.video.return");
+                        if (_returnPlayback == saved && _key == saved.Key && !IsLive && _activation == null)
+                            OpenActions.Start(() => PlayAsync(), "reader.video.return");
                     }, DispatcherPriority.Loaded);
             }
         }
@@ -596,19 +599,22 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Task AutoplayAsync(bool muted = false) => CanAutoplay ? PlayAsync(muted) : Task.CompletedTask;
     internal void SuppressAutoplay() => _autoplaySuppressedKey = _lastOfferedKey;
 
-    internal Task PlayAsync(bool muted, bool pointer, long? resumePosition = null)
+    internal Task PlayAsync(bool muted, bool pointer)
     {
         if (_controller is not { } controller || controller.PlaybackGate?.GalleryOwnsPlayback == true
             || !IsOffered || !CanPlayHere()) return Task.CompletedTask;
-        bool focus = resumePosition == null && Activator.IsKeyboardFocusWithin && !pointer;
+        InlineVideoResume? resume = _returnPlayback is { } saved && saved.Key == _key ? saved : null;
+        bool focus = resume == null && Activator.IsKeyboardFocusWithin && !pointer;
         Task task;
         if (_player != null) task = ActivationTask = ResumeAsync(controller, focus);
         else if (_activation != null) return ActivationTask; // already loading
         else
         {
+            // A stage's autoplay may arrive before the queued resume. Both start paths take the same handoff.
+            if (resume != null) _returnPlayback = null;
             CancellationTokenSource activation = new();
             _activation = activation;
-            task = ActivationTask = CreateAsync(controller, activation, muted, focus, resumePosition);
+            task = ActivationTask = CreateAsync(controller, activation, muted, focus, resume);
         }
         // The play button hides itself once the video runs; after a click the focus goes back where the reader's keys work (not into the bar).
         if (pointer && PointerPlayFocus is { } back)
@@ -638,7 +644,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (await controller.PlayAsync(this) && focus) FocusTransport();
     }
 
-    private async Task CreateAsync(ReaderInlineVideoController controller, CancellationTokenSource activation, bool muted, bool focus, long? resumePosition)
+    private async Task CreateAsync(ReaderInlineVideoController controller, CancellationTokenSource activation, bool muted, bool focus, InlineVideoResume? resume)
     {
         string? key = _key;
         long? galleryClaim = controller.PlaybackGate?.GalleryClaimVersion;
@@ -658,8 +664,10 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             {
                 // The controller yields before creating a player, so a release may have cancelled this activation.
                 activation.Token.ThrowIfCancellationRequested();
-                GalleryInlineVideoPlayer player = CreatePlayer(entry, options, controller, muted);
-                player.Player.InitialPlaybackPosition = resumePosition;
+                bool startMuted = ReaderInlineVideoRules.StartMutedForSlot(options, controller.SessionMuted,
+                    viewer: _activatorWhenIdle, autoplay: muted, resumedMuted: resume?.Muted);
+                GalleryInlineVideoPlayer player = CreatePlayer(entry, options, controller, startMuted);
+                player.Player.InitialPlaybackPosition = resume?.Position;
                 player.Player.ReleaseInlineHost = () => ReferenceEquals(_player, player) ? RetireForHostAsync() : Task.CompletedTask;
                 player.MuteChosen += muted => controller.SessionMuted = muted;
                 player.Failed += message => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_player, player)) ShowError(message); });
@@ -705,7 +713,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     }
 
     private GalleryInlineVideoPlayer CreatePlayer(GalleryEntry entry, ReaderInlineVideoOptions options,
-        ReaderInlineVideoController controller, bool muted)
+        ReaderInlineVideoController controller, bool startMuted)
     {
         ReaderHoverVideoInfo? hover = HoverPreviewInfo;
         PixelDecodeAdmission.Lease? pixels = hover is { } info
@@ -714,8 +722,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         try
         {
             GalleryInlineVideoPlayer player = new(_area, Activator, _transportHost, entry, options,
-                _activatorWhenIdle ? ReaderInlineVideoRules.StartMutedViewer(options, controller.SessionMuted)
-                    : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
+                startMuted,
                 _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), StageTransportOverlay ? null : _openGallery,
                 viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache, shortcutContext: ShortcutContext,
                 videoDecoding: controller.PlaybackGate?.VideoDecoding, fixedFrame: _trackViewport || _silentPreview,

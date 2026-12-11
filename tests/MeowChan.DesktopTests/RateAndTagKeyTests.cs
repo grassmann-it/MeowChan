@@ -69,6 +69,52 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
         new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = source };
 
     [Fact]
+    public void StagePopoverArrowsEditTheTagAndMoveStarFocusBeforeSteppingTheStage() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
+        Button anchor = new() { Content = "Rate and tag", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Window window = new() { Content = anchor, Width = 900, Height = 700 };
+        List<int> steps = [];
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            QuickTagPopover popover = QuickTagPopover.Open(anchor, fixture.Session(), "picture.png", new()
+            {
+                Decision = Decision(), Step = steps.Add, RestoreFocus = false
+            });
+            var input = popover.Surface!.Input;
+            BooruComponentDispatcher.WaitUntil(() => input.IsKeyboardFocusWithin, "the tag input");
+            input.Text = "catgril";
+            TextBox editor = Assert.Single(input.GetVisualDescendants().OfType<TextBox>());
+            editor.SelectionStart = editor.SelectionEnd = editor.CaretIndex = 7;
+            editor.RaiseEvent(Key(Avalonia.Input.Key.Left));
+            Assert.False(popover.IsClosed);
+            Assert.Equal("catgril", input.Text);
+            Assert.Equal(6, editor.CaretIndex);
+            editor.RaiseEvent(Key(Avalonia.Input.Key.Right));
+            Assert.Equal(7, editor.CaretIndex);
+
+            var stars = popover.DecisionRow!.StarButtons;
+            Assert.True(stars[1].Focus());
+            stars[1].RaiseEvent(Key(Avalonia.Input.Key.Right));
+            Assert.True(stars[2].IsFocused);
+            stars[2].RaiseEvent(Key(Avalonia.Input.Key.Left));
+            Assert.True(stars[1].IsFocused);
+            Assert.False(popover.IsClosed);
+            Assert.Empty(steps);
+
+            Assert.True(popover.Surface.CloseButton.Focus());
+            popover.Surface.CloseButton.RaiseEvent(Key(Avalonia.Input.Key.Right));
+            Assert.True(popover.IsClosed);
+            Assert.Equal(1, Assert.Single(steps));
+        }
+        finally { QuickTagPopover.Current?.Close(); window.Close(); }
+    });
+
+    [Fact]
     public void GeneralRateAndTagEntryDoesNotRequestStarFocus() => RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
     {
         page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);

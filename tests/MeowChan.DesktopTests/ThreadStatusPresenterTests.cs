@@ -117,8 +117,7 @@ public sealed class ThreadStatusPresenterTests
         DesktopThreadEntry confirmation = Entry(9);
         using ThreadRow both = new(confirmation with { Snapshot = confirmation.Snapshot with
         {
-            LastCheckFailure = new(FailureKind.Http, "Unavailable", HttpStatusCode.ServiceUnavailable),
-            Activity = ThreadActivity.Checking
+            LastCheckFailure = new(FailureKind.Http, "Unavailable", HttpStatusCode.ServiceUnavailable)
         } });
         Assert.Equal(ThreadStatusKind.CheckFailed, ThreadStatusPresenter.Present(both, false).Kind);
         using ThreadRow locationPlusMedia = new(confirmation with { Snapshot = confirmation.Snapshot with
@@ -126,6 +125,27 @@ public sealed class ThreadStatusPresenterTests
             Work = confirmation.Snapshot.Work! with { Media = confirmation.Snapshot.Work!.Media.Concat(Entry(7).Snapshot.Work!.Media).ToArray() }
         } });
         Assert.Equal(ThreadStatusKind.ConfirmLocation, ThreadStatusPresenter.Present(locationPlusMedia, false).Kind);
+    }
+
+    [Fact]
+    public void ACheckInProgressShowsTheOldFailureAsDetailAndReportsThatCheckingIsUnderway()
+    {
+        DesktopThreadEntry entry = Entry(8);
+        using ThreadRow failed = new(entry);
+        string oldFailure = ThreadStatusPresenter.Present(failed, false).NoteLine1;
+        using ThreadRow checking = new(entry with { Snapshot = entry.Snapshot with { Activity = ThreadActivity.Checking } });
+
+        ThreadStatusPresentation status = ThreadStatusPresenter.Present(checking, false);
+        Assert.Equal(ThreadStatusKind.Checking, status.Kind);
+        Assert.Equal(ThreadStatusTone.Active, status.Tone);
+        Assert.Equal(Texts.T("reader.status.checking"), status.Label);
+        Assert.Contains(oldFailure, status.Tip);
+
+        ThreadStatusMenuNote note = ThreadStatusPresenter.MenuNote(checking, false, Now);
+        Assert.Equal(ThreadStatusKind.Checking, note.Emphasis.Kind);
+        Assert.Contains(oldFailure, note.Line1);
+        Assert.Contains(Texts.T("reader.status.checkingNote"), note.Line2);
+        Assert.DoesNotContain(Texts.T("reader.status.noAutomaticCheck"), note.Line2);
     }
 
     [Theory]

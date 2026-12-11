@@ -73,15 +73,18 @@ internal static class ThreadStatusPresenter
         ThreadSnapshot snapshot = row.Snapshot;
         ThreadWorkSnapshot? work = snapshot.Work;
         string saved = Saved(row);
+        string? lastFailure = snapshot.LastCheckFailure is { } failure
+            ? T("checkFailure", DiagnosticFailurePresentation.Line(failure, DiagnosticOperation.Thread)) : null;
+
+        if (row.Activity == ThreadActivity.Checking && lastFailure != null)
+            return Checking(Join(saved, lastFailure));
 
         // A legacy media failure is carried by HasBlockingError too. Keep its media wording
         // unless there is independent evidence of a failed check, capture or selection.
         if (snapshot.LastCheckFailure != null || snapshot.Content?.CaptureFailure != null || snapshot.Content?.SelectionFailure != null
             || row.HasBlockingError && row.MediaErrorCount == 0)
         {
-            string note = snapshot.LastCheckFailure is { } failure
-                ? T("checkFailure", DiagnosticFailurePresentation.Line(failure, DiagnosticOperation.Thread))
-                : row.IssueDetails.Split('\n', 2)[0].TrimEnd('\r');
+            string note = lastFailure ?? row.IssueDetails.Split('\n', 2)[0].TrimEnd('\r');
             return new(ThreadStatusKind.CheckFailed, ThreadStatusTone.Error, WorkspaceIcons.SeverityError, T("checkFailed"),
                 string.IsNullOrEmpty(note) ? T("checkFailureUnknown") : note);
         }
@@ -105,8 +108,7 @@ internal static class ThreadStatusPresenter
             || row.Activity == ThreadActivity.Finished && (work?.Intent != WorkIntent.Watching || snapshot.NextCheckAtUtc == null);
         bool runout = work is { Intent: WorkIntent.Watching, Source: not ThreadSourceStateValue.Active }
             || work == null && row.SourceState != ThreadSourceState.Active;
-        if (row.Activity == ThreadActivity.Checking)
-            return new(ThreadStatusKind.Checking, ThreadStatusTone.Active, WorkspaceIcons.Refresh, T("checking"), saved);
+        if (row.Activity == ThreadActivity.Checking) return Checking(saved);
         if (row.Active > 0 || row.Activity == ThreadActivity.Downloading && (!row.IsWaitingOnly || row.Queued > 0)
             || row.MissingMedia > 0 && !row.IsWaitingOnly && !runout && !completed && !stopped)
         {
@@ -131,6 +133,9 @@ internal static class ThreadStatusPresenter
                 Join(Texts.T(work?.Source == ThreadSourceStateValue.Archived || row.SourceState == ThreadSourceState.Archived
                     ? "work.sourceArchived" : "work.sourceEnded"), saved), CountLabel: row.MissingMedia.ToString(Texts.Culture));
         return new(ThreadStatusKind.Watching, ThreadStatusTone.Quiet, Dot, T("watching"), saved);
+
+        static ThreadStatusPresentation Checking(string detail) =>
+            new(ThreadStatusKind.Checking, ThreadStatusTone.Active, WorkspaceIcons.Refresh, T("checking"), detail);
     }
 
     internal static ThreadStatusMenuNote MenuNote(ThreadRow row, bool paused, DateTimeOffset now)

@@ -364,14 +364,14 @@ public partial class MainWindow
         if (tab == InspectorDetailTab.Media && !watcher) _inspectorCarriedMediaKey = carried;
         if (tab == InspectorDetailTab.Posts && carried is { PostId: not null } && !_inspectingMediaPost) _inspectorMediaJump = carried;
         // r93: a running video goes on at the same place on the other tab's stage (two players, one hand-over; see the r93 report).
-        if (carried != null && tab == InspectorDetailTab.Media && InspectorSplitVideo.PlayingPosition() is { } postsVideo)
+        if (carried != null && tab == InspectorDetailTab.Media && InspectorSplitVideo.CapturePlaybackHandoff() is { } postsVideo)
         {
             // The Media stage may not exist yet; it picks the hand-over up when it is created.
             if (InspectorMediaStageVideo is { } stageVideo) stageVideo.ResumeWhenOffered(postsVideo);
             else _pendingInspectorStageResume = postsVideo;
         }
         else if (!_inspectingMediaPost && carried != null && tab == InspectorDetailTab.Posts
-            && InspectorMediaStageVideo?.PlayingPosition() is { } mediaVideo)
+            && InspectorMediaStageVideo?.CapturePlaybackHandoff() is { } mediaVideo)
             InspectorSplitVideo.ResumeWhenOffered(mediaVideo);
         RefreshInspectorPreviewTab();
         if (tab == InspectorDetailTab.Media && !watcher) ApplyInspectorCarriedMedia();

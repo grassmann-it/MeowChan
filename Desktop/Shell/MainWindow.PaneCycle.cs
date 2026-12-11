@@ -19,8 +19,9 @@ public partial class MainWindow
     // Targets are resolved against the current page and dock without opening or selecting anything.
     private PaneFocus[] WorkspaceFocusPanes() => (_selectedPage, _largeReaderOpen) switch
     {
-        (_, true) when _archivePage is { } reader =>
+        (_, true) or (WorkspacePage.Archive, false) when _archivePage is { } reader =>
         [
+            new(reader.ThreadListFocusTarget, reader.ThreadListFocusScope),
             new(reader.ReaderTabFocusTarget, reader.ReaderPane, OrderAnchor: reader.ReaderPaneOrderAnchor),
             new(reader.MediaSidebar)
         ],
@@ -37,12 +38,6 @@ public partial class MainWindow
         [
             new(media.Grid, Focus: media.FocusGridNow),
             new(media.Panel)
-        ],
-        (WorkspacePage.Archive, false) when _archivePage is { } archive =>
-        [
-            new(archive.ThreadListFocusTarget, archive.ThreadListFocusScope),
-            new(archive.ReaderTabFocusTarget, archive.ReaderPane, OrderAnchor: archive.ReaderPaneOrderAnchor),
-            new(archive.MediaSidebar)
         ],
         (WorkspacePage.Booru, false) when _booruPage?.View is { } booru =>
         [

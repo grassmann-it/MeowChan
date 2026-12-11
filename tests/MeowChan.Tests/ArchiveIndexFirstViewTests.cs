@@ -152,6 +152,28 @@ public sealed class ArchiveIndexFirstViewTests
         Assert.Equal(default(ArchiveIndexWork), restarted.Work);
     }
 
+    [Fact]
+    public async Task DirtyThreadsSurviveReconciliationBeforeTheCacheBodyIsRead()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        await Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token)).RefreshAsync();
+
+        ArchiveIndexSession restarted = Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token));
+        Assert.NotNull(await restarted.ReadCachePreviewAsync(default));
+        await WriteManifestAsync(Path.Combine(temp.Path, "media", "a"), A, new File_("later.png", "new", [4, 5, 6]));
+        restarted.MarkDirty([A]);
+        await restarted.ReconcileAsync(checkExternal: false);
+        Assert.Null(restarted.Current);
+        Assert.Equal(default(ArchiveIndexWork), restarted.Work);
+
+        Assert.NotNull(await restarted.ReadAsync(default));
+        MediaLibrarySnapshot refreshed = await restarted.ReconcileAsync(checkExternal: false);
+        Assert.Contains(refreshed.Entries, entry => entry.Thread == A && entry.Name == "later.png");
+        Assert.Equal(new ArchiveIndexWork(0, 0, 0, 0, 1, 1), restarted.Work);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

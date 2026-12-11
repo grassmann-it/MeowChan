@@ -215,6 +215,24 @@ public sealed class MediaTileEnterTests
         finally { ShortcutService.Publish(original); }
     });
 
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(1, 3)]
+    public void TheStageArrowsStepFromItsDisplayedTileAfterClearingSelection(int delta, int expected) => Run(fixture =>
+    {
+        fixture.Grid.SelectedIndex = Fixture.LocalIndex;
+        fixture.ShowPanelOn(Fixture.LocalIndex);
+        fixture.Page.ClearSelection();
+        Assert.Equal(-1, fixture.Grid.SelectedIndex);
+        Assert.Same(fixture.Rows[Fixture.LocalIndex], fixture.Page.PanelRow);
+
+        var bar = fixture.Page.PostDock!.StageBar;
+        Button arrow = delta < 0 ? bar.Previous : bar.Next;
+        Assert.True(arrow.IsEffectivelyEnabled);
+        arrow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Same(fixture.Rows[expected], fixture.Grid.SelectedItem);
+    });
+
     [Fact]
     public void EnterOnATileWhoseFileIsNotSavedSaysSoInsteadOfDoingNothing() => Run(fixture =>
     {

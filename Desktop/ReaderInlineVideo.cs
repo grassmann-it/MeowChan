@@ -151,6 +151,10 @@ internal static class ReaderInlineVideoRules
 
     /// <summary>The same for the sidebar's viewer: its own "start muted"; its autoplay is not muted by force.</summary>
     internal static bool StartMutedViewer(ReaderInlineVideoOptions options, bool? sessionChoice) => sessionChoice ?? options.SidebarStartMuted;
+
+    internal static bool StartMutedForSlot(ReaderInlineVideoOptions options, bool? sessionChoice,
+        bool viewer, bool autoplay, bool? resumedMuted) => resumedMuted
+        ?? (viewer ? StartMutedViewer(options, sessionChoice) : StartMuted(options, sessionChoice, autoplay));
 }
 
 /// <summary>What a key does to the selected post's video (the gallery's commands, used in the reader).</summary>

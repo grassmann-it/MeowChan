@@ -58,6 +58,16 @@ internal sealed partial class ArchiveIndexSession
         Interlocked.Read(ref _catalogThreads), Interlocked.Read(ref _manifestThreads), Interlocked.Read(ref _pointThreads),
         Interlocked.Read(ref _deltaThreads));
 
+    // Read under _gate. Pending notifications alone must not wake a preview-only session.
+    private bool HasReconcilableChanges => _pendingThreads.Count != 0 && _projection != null
+        && Volatile.Read(ref _context)?.DatabaseExists == true;
+
+    private void WakePendingThreads()
+    {
+        lock (_gate)
+            if (HasReconcilableChanges) _wake.TrySetResult();
+    }
+
     internal void StartReconciliation()
     {
         lock (_gate) _worker = Task.Run(RunReconciliationAsync, _lifetime);
@@ -69,7 +79,7 @@ internal sealed partial class ArchiveIndexSession
         {
             if (_lifetime.IsCancellationRequested) return;
             foreach (ResourceId id in ids) _pendingThreads.Add(id);
-            if (_pendingThreads.Count != 0) _wake.TrySetResult();
+            if (HasReconcilableChanges) _wake.TrySetResult();
         }
     }
 
@@ -86,7 +96,7 @@ internal sealed partial class ArchiveIndexSession
                 Task wake;
                 lock (_gate)
                 {
-                    if (_wake.Task.IsCompleted && _pendingThreads.Count == 0)
+                    if (_wake.Task.IsCompleted && !HasReconcilableChanges)
                         _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     wake = _wake.Task;
                 }
@@ -119,19 +129,19 @@ internal sealed partial class ArchiveIndexSession
         bool measure = PerformanceDiagnostics.Enabled;
         using var reconciliation = measure ? PerformanceDiagnostics.Measure(ReconciliationPhase) : default;
         long? cpuStart = measure ? ReadThreadCpuNanoseconds() : null;
-        HashSet<ResourceId> affected;
-        lock (_gate)
-        {
-            affected = _pendingThreads.Take(BatchSize).ToHashSet();
-            _pendingThreads.ExceptWith(affected);
-        }
-
         // A window that has never needed the index does not build it on a timer or on a download event.
         if (_projection is not { } projection || !context.DatabaseExists)
         {
             if (external) BackOffProbe();
             RecordThreadCpu(ReconciliationPhase, cpuStart);
             return;
+        }
+
+        HashSet<ResourceId> affected;
+        lock (_gate)
+        {
+            affected = _pendingThreads.Take(BatchSize).ToHashSet();
+            _pendingThreads.ExceptWith(affected);
         }
 
         foreach (ResourceId id in affected) _blockRetries.Remove(id);

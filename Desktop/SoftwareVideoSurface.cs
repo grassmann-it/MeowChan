@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
@@ -20,7 +19,9 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class SoftwareVideoSurface : IDisposable
 {
+    private static readonly TimeSpan PausedPictureRefresh = TimeSpan.FromSeconds(5);
     private readonly Image _image;
+    private readonly TimeProvider _clock;
     private readonly MediaPlayer.LibVLCVideoFormatCb _format;
     private readonly NativeVideoRuntime.VideoCleanup _cleanup;
     private readonly MediaPlayer.LibVLCVideoLockCb _lock;
@@ -92,11 +93,13 @@ internal sealed class SoftwareVideoSurface : IDisposable
     // VLC queues Time and NextFrame internally. Its display callback has no timestamp
     // and may redisplay the old picture before the command arrives at the decoder.
     // Check this deadline only on callbacks. There is no timer to wake a paused player.
+    internal void RequestPausedRefresh() => RequestPausedRefresh(PausedPictureRefresh);
+
     internal void RequestPausedRefresh(TimeSpan duration)
     {
         lock (_allocations)
         {
-            _pausedRefreshUntil = Stopwatch.GetTimestamp() + (long)(duration.TotalSeconds * Stopwatch.Frequency);
+            _pausedRefreshUntil = _clock.GetTimestamp() + (long)(duration.TotalSeconds * _clock.TimestampFrequency);
             _captureEnabled = true;
         }
     }
@@ -137,9 +140,12 @@ internal sealed class SoftwareVideoSurface : IDisposable
         else _image.Source = bitmap;
     }
 
-    private SoftwareVideoSurface(Image image)
+    private SoftwareVideoSurface(Image image) : this(image, TimeProvider.System) { }
+
+    private SoftwareVideoSurface(Image image, TimeProvider clock)
     {
         _image = image;
+        _clock = clock;
         _format = Format;
         _cleanup = Cleanup;
         _lock = Lock;
@@ -253,7 +259,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
         {
             if (Volatile.Read(ref _disposed) != 0) return;
             if (!_playing && !_awaitingFirstPausedFrame
-                && (_pausedRefreshUntil == 0 || Stopwatch.GetTimestamp() >= _pausedRefreshUntil))
+                && (_pausedRefreshUntil == 0 || _clock.GetTimestamp() >= _pausedRefreshUntil))
             {
                 _pausedRefreshUntil = 0;
                 _captureEnabled = false;
