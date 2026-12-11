@@ -62,7 +62,7 @@ public sealed partial class MediaPage
 
     private bool TryTrashSelectionKey(KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || _moveTrash == null || _grid.Selection.Count == 0
+        if (e.Handled || ShortcutService.IsCapturing || _grid.Selection.Count == 0
             || !ShortcutService.Current.Matches(e, CommandCatalog.MoveMediaToTrash, "media"))
             return false;
         e.Handled = true;
@@ -73,7 +73,13 @@ public sealed partial class MediaPage
 
     private void StartTrashSelection()
     {
-        if (!_available || !_selTrash.IsEnabled || _moveTrash is not { } move) return;
+        if (_lifetime.IsCancellationRequested) return;
+        if (!_available || !_selTrash.IsEnabled || _moveTrash is not { } move)
+        {
+            ShowSelectionNote(_selTrash.Tag is string { Length: > 0 } reason && _moveTrash != null
+                ? reason : MediaMenuReasons.Unavailable);
+            return;
+        }
         var entries = SelectedTiles.Select(tile => tile.Entry).ToArray();
         if (entries.Length == 0) return;
         long query = _queryVersion, boundary = _stampBoundaryVersion, selection = _selectionStamp;
