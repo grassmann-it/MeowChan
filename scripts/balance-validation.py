@@ -84,7 +84,13 @@ def matrix(event, mode, scenario, platform, offline_lane, portable_shards, macos
     extended_mac = (event == 'workflow_dispatch' and mode == 'validate' and scenario in ('all', 'gui-only')
                     and (platform == 'all' or platform in native.PLATFORMS))
     max_macos_shards = native.MAX_WORKERS if extended_mac else native.MAX_REGULAR_WORKERS
-    native.require(native.SHARD_COUNT <= macos_shards <= max_macos_shards, 'Invalid macOS shard count')
+    if macos_shards is None:
+        native.require(event != 'workflow_dispatch' and mode in ('', 'validate') and scenario == 'all',
+                       'Automatic macOS shard counts require full standard validation')
+        mac_counts = native.DEFAULT_SHARD_COUNTS
+    else:
+        native.require(native.SHARD_COUNT <= macos_shards <= max_macos_shards, 'Invalid macOS shard count')
+        mac_counts = dict.fromkeys(native.PLATFORMS, macos_shards)
     offline.lanes(portable_shards)
     selected = PLATFORMS if platform == 'all' else (platform,)
     if mode in CANDIDATES:
@@ -101,7 +107,7 @@ def matrix(event, mode, scenario, platform, offline_lane, portable_shards, macos
     for target in selected:
         mac = target in native.PLATFORMS
         if balanced:
-            count = macos_shards if mac else portable_shards
+            count = mac_counts.get(target, portable_shards)
             rows.extend(balanced_rows(target, count, scenario, mode, profile['platforms'][target]))
             continue
         os_name = 'macOS' if mac else 'Windows' if target.startswith('windows') else 'Linux'
@@ -152,7 +158,7 @@ def main():
     workflow.add_argument('--platform', default='all')
     workflow.add_argument('--offline-lane', default='lane-c')
     workflow.add_argument('--portable-shards', type=int, default=5)
-    workflow.add_argument('--macos-shards', type=int, default=9)
+    workflow.add_argument('--macos-shards', type=int)
     workflow.add_argument('--github-output', type=Path)
     workflow.add_argument('--report', type=Path)
     classes = commands.add_parser('classes')
@@ -160,6 +166,7 @@ def main():
     inventory_input.add_argument('--discovery', type=Path, help='VSTest --list-tests diagnostic log')
     inventory_input.add_argument('--inventory', type=Path, help='Retained complete discovery inventory JSON')
     classes.add_argument('--shards', type=int, required=True)
+    classes.add_argument('--platform', choices=native.PLATFORMS, help='Preview assignment for this native platform')
     cell = commands.add_parser('verify-cell')
     cell.add_argument('--smoke-output', type=Path, required=True)
     args = parser.parse_args()
@@ -172,16 +179,21 @@ def main():
         inventory = (native.discovery_inventory(args.discovery) if args.discovery else
                      native.validate_inventory(json.loads(args.inventory.read_text(encoding='utf-8'))))
         assignments = native.partition(inventory, shard_count=args.shards,
-                                       native=args.shards > native.MAX_REGULAR_WORKERS)
+                                       native=bool(args.platform) or args.shards > native.MAX_REGULAR_WORKERS,
+                                       platform=args.platform)
         native.require(Counter(method for shard in assignments for method in shard) ==
                        Counter({case['method']: 1 for case in inventory}), 'Missing/duplicate test method')
-        weights = native.class_weights(inventory, native.timing_profile())
+        weights = native.class_weights(inventory, native.timing_profile(), args.platform)
         print(json.dumps([dict(shard=i, milliseconds=sum(weights[name] for name in
               {m.rsplit('.', 1)[0] for m in methods}), methods=methods)
               for i, methods in enumerate(assignments, 1)]))
         return
+    macos_shards = args.macos_shards
+    if macos_shards is None and (args.event == 'workflow_dispatch' or args.mode not in ('', 'validate')
+                                or gates.effective_scenario(args.event, args.scenario) != 'all'):
+        macos_shards = 9
     plan = matrix(args.event, args.mode, args.scenario, args.platform, args.offline_lane,
-                  args.portable_shards, args.macos_shards)
+                  args.portable_shards, macos_shards)
     if args.report:
         native.write_json(args.report, dict(source=os.environ.get('GITHUB_SHA'), mode=args.mode,
                                            scenario=gates.effective_scenario(args.event, args.scenario), **plan))
@@ -190,7 +202,7 @@ def main():
         with args.github_output.open('a', encoding='utf-8') as stream:
             print(f'matrix={payload}', file=stream)
             print(f'portable_shards={args.portable_shards}', file=stream)
-            print(f'macos_shards={args.macos_shards}', file=stream)
+            print(f'macos_shards={macos_shards if macos_shards is not None else "auto"}', file=stream)
     else:
         print(payload)
 

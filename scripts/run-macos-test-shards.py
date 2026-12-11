@@ -32,6 +32,9 @@ MAX_WORKERS = 16
 STABILITY_HOST_CLASS = 'MeowChan.DesktopTests.StabilityRunnerHostTests'
 PLATFORMS = ('macos-15', 'macos-15-intel')
 ARCHITECTURES = {'macos-15': 'arm64', 'macos-15-intel': 'x86_64'}
+# Full automatic validation uses the smallest replayed counts with room for
+# discovery and startup on each architecture. Manual runs keep their count.
+DEFAULT_SHARD_COUNTS = {'macos-15': 10, 'macos-15-intel': 16}
 SCHEMA = 1
 DISCOVERY_TIMEOUT = 60
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -140,6 +143,12 @@ def timing_profile():
     for name, entry in profile['classes'].items():
         require(isinstance(name, str) and set(entry) == {'milliseconds', 'cases'}
                 and all(type(v) is int and v > 0 for v in entry.values()), 'Invalid class timing')
+    overrides = profile.get('native_desktop_classes', {})
+    require(isinstance(overrides, dict), 'Invalid native Desktop timings')
+    for name, entry in overrides.items():
+        require(name.startswith('MeowChan.DesktopTests.') and isinstance(entry, dict)
+                and set(entry) == {'cases', *PLATFORMS}
+                and all(type(v) is int and v > 0 for v in entry.values()), 'Invalid native Desktop class timing')
     return profile
 
 
@@ -161,11 +170,14 @@ def plan_digest(shape, shard_count=SHARD_COUNT, *, native=False):
     return digest(plan)
 
 
-def class_weights(cases, profile):
+def class_weights(cases, profile, platform=None):
     counts = Counter(case['method'].rsplit('.', 1)[0] for case in validate_inventory(cases))
     weights = {}
+    native_timings = profile.get('native_desktop_classes', {}) if platform in PLATFORMS else {}
     for name, count in counts.items():
-        measured = profile['classes'].get(name)
+        override = native_timings.get(name)
+        measured = (dict(milliseconds=override[platform], cases=override['cases'])
+                    if override is not None else profile['classes'].get(name))
         fallback = profile['fallback_case_ms']
         if measured is None:
             weights[name] = count * fallback
@@ -188,10 +200,10 @@ def balance(weights, initial_loads):
     return bins, loads
 
 
-def partition(cases, profile=None, shard_count=SHARD_COUNT, *, native=False):
+def partition(cases, profile=None, shard_count=SHARD_COUNT, *, native=False, platform=None):
     """Deterministic measured-runtime LPT; whole classes remain atomic."""
     require(type(shard_count) is int and 1 <= shard_count <= MAX_WORKERS, 'Invalid shard count')
-    weights = class_weights(cases, timing_profile() if profile is None else profile)
+    weights = class_weights(cases, timing_profile() if profile is None else profile, platform)
     methods = defaultdict(set)
     for case in cases:
         methods[case['method'].rsplit('.', 1)[0]].add(case['method'])
@@ -503,7 +515,10 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
         report['inventory'] = inventory
         report['inventory_sha256'] = digest(inventory)
         report['plan_sha256'] = plan_digest(inventory_shape(inventory), shard_count, native=True)
-        report['assigned'] = assigned = partition(inventory, shard_count=shard_count, native=True)[shard - 1]
+        machine = host_platform.machine()
+        platform = next((name for name, arch in ARCHITECTURES.items() if arch == machine), None)
+        report['assigned'] = assigned = partition(
+            inventory, shard_count=shard_count, native=True, platform=platform)[shard - 1]
         settings = output / 'shard.runsettings'
         write_settings(settings, assigned)
         remaining = budget - (time.monotonic() - started)
@@ -589,7 +604,12 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
     require(platforms and len(platforms) == len(set(platforms)) and set(platforms) <= set(PLATFORMS),
             'Invalid aggregate platforms')
     max_workers = MAX_REGULAR_WORKERS if candidate else MAX_WORKERS
-    require(SHARD_COUNT <= shard_count <= max_workers, 'Invalid shard count')
+    if shard_count is None:
+        require(candidate is False, 'Automatic shard counts are for standard validation')
+        counts = {platform: DEFAULT_SHARD_COUNTS[platform] for platform in platforms}
+    else:
+        require(SHARD_COUNT <= shard_count <= max_workers, 'Invalid shard count')
+        counts = dict.fromkeys(platforms, shard_count)
     manifests = {}
     for path in root.rglob('manifest.json'):
         manifest = json.loads(path.read_text())
@@ -597,19 +617,20 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
         require(type(manifest['shard']) is int and type(manifest['candidate']) is bool, 'Invalid worker metadata')
         require(manifest['architecture'] == ARCHITECTURES.get(manifest['platform']), 'Wrong native architecture')
         require(key not in manifests, f'Duplicate worker: {key}')
-        require(manifest['schema'] == SCHEMA and manifest['shard_count'] == shard_count, 'Wrong manifest version/count')
+        require(key[0] in counts, f'Unexpected worker platform: {key[0]}')
+        require(manifest['schema'] == SCHEMA and manifest['shard_count'] == counts[key[0]], 'Wrong manifest version/count')
         require(candidate is None or manifest['candidate'] is candidate, 'Wrong timeout profile')
-        require(shard_count <= MAX_REGULAR_WORKERS or not manifest['candidate'], 'Invalid candidate shard count')
+        require(counts[key[0]] <= MAX_REGULAR_WORKERS or not manifest['candidate'], 'Invalid candidate shard count')
         require(manifest['source'] == source, 'Wrong source commit')
         require(manifest['passed'] is True, f'Failed worker: {key}')
         manifests[key] = (manifest, path.parent)
-    expected = {(platform, shard) for platform in platforms for shard in range(1, shard_count + 1)}
+    expected = {(platform, shard) for platform, count in counts.items() for shard in range(1, count + 1)}
     require(set(manifests) == expected, f'Missing/extra workers: {sorted(expected ^ set(manifests))}')
     checks, canonical = [], {}
-    for platform in platforms:
+    for platform, count in counts.items():
         observed = defaultdict(list)
         profiles = set()
-        for shard in range(1, shard_count + 1):
+        for shard in range(1, count + 1):
             manifest, directory = manifests[(platform, shard)]
             profiles.add(manifest['candidate'])
             suites = manifest['suites']
@@ -628,9 +649,9 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
                 if name not in canonical:
                     canonical[name] = inventory_shape(inventory)
                 require(inventory_shape(inventory) == canonical[name], f'Workers disagree on native inventory: {platform}/{name}')
-                require(suite['plan_sha256'] == plan_digest(canonical[name], shard_count, native=True),
+                require(suite['plan_sha256'] == plan_digest(canonical[name], count, native=True),
                         'Plan digest mismatch')
-                assigned = partition(inventory, shard_count=shard_count, native=True)[shard - 1]
+                assigned = partition(inventory, shard_count=count, native=True, platform=platform)[shard - 1]
                 require(suite['assigned'] == assigned, 'Wrong shard assignment')
                 coverage = trx_coverage(directory / name / 'run/results', inventory, assigned)
                 require(suite['coverage'] == coverage, 'Worker coverage report differs from TRX')
@@ -641,8 +662,11 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
                     f'Missing/duplicate method coverage: {platform}/{name}')
             checks.append(dict(platform=platform, suite=name, methods=len(set(observed[name])),
                                discovered_cases=sum(m['concrete'] + m['deferred'] for m in shape),
-                               plan_sha256=plan_digest(shape, shard_count, native=True)))
-    return dict(passed=True, source=source, shard_count=shard_count, platforms=platforms, coverage=checks)
+                               plan_sha256=plan_digest(shape, count, native=True)))
+    result = dict(passed=True, source=source, shard_count=shard_count, platforms=platforms, coverage=checks)
+    if shard_count is None:
+        result['shard_counts'] = counts
+    return result
 
 
 def main():
@@ -660,8 +684,8 @@ def main():
     gate.add_argument('--source', required=True)
     gate.add_argument('--report', type=Path, required=True)
     gate.add_argument('--candidate-validation', action=argparse.BooleanOptionalAction)
-    for command in (run, gate):
-        command.add_argument('--shard-count', type=int, default=SHARD_COUNT)
+    run.add_argument('--shard-count', type=int, default=SHARD_COUNT)
+    gate.add_argument('--shard-count', type=lambda count: None if count == 'auto' else int(count), default=SHARD_COUNT)
     args = parser.parse_args()
     try:
         if args.action == 'run':
