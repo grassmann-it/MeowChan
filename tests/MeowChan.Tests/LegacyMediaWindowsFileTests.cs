@@ -97,6 +97,33 @@ public sealed class LegacyMediaWindowsFileTests
         Assert.Equal(CrashReplacement, File.ReadAllBytes(sibling));
         File.Delete(sibling);
 
+        DirectoryInfo stage = new(parked.Payload.AbsoluteDirectory);
+        DirectorySecurity permissions = stage.GetAccessControl(AccessControlSections.Access);
+        FileSystemAccessRule otherReader = new(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+            FileSystemRights.ListDirectory, AccessControlType.Allow);
+        permissions.AddAccessRule(otherReader);
+        stage.SetAccessControl(permissions);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.VerifyParkedForPurge(parked, default));
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Purge(parked.Id, _ => { }, admission, default));
+        Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
+        Assert.Equal(CrashOriginal, File.ReadAllBytes(payload));
+        permissions.RemoveAccessRuleSpecific(otherReader);
+        stage.SetAccessControl(permissions);
+
+        service.VerifyParkedForPurge(parked, default);
+        bool intentCommitted = false;
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() =>
+            LegacyMediaWindowsFile.CheckOrPurgeParked(parked, () =>
+            {
+                intentCommitted = true;
+                permissions.AddAccessRule(otherReader);
+                stage.SetAccessControl(permissions);
+            }, default));
+        Assert.True(intentCommitted);
+        Assert.Equal(CrashOriginal, File.ReadAllBytes(payload));
+        permissions.RemoveAccessRuleSpecific(otherReader);
+        stage.SetAccessControl(permissions);
+
         File.WriteAllBytes(original, CrashReplacement);
         Assert.Throws<LegacyTrashNameConflictException>(() => service.VerifyParkedForPurge(parked, default));
         Assert.Throws<LegacyTrashNameConflictException>(() => service.Purge(parked.Id, _ => { }, admission, default));
