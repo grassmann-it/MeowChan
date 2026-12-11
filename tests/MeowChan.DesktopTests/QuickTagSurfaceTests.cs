@@ -57,6 +57,36 @@ public sealed class QuickTagSurfaceTests : IDisposable
         return name!;
     }
 
+    [Theory]
+    [InlineData(TagKeyLayer.Picture)]
+    [InlineData(TagKeyLayer.Writing)]
+    public void LayerHelpWrapsAtSidebarWidth(TagKeyLayer layer) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        using var session = new QuickTagSession(QuickTagTarget.For(Single(store, Entry("a", 'a'))));
+        using var surface = new QuickTagSurface(session, platform: ShortcutPlatform.Linux) { HasPictureLayer = true };
+        surface.UseSidebarHeader();
+        surface.PresentLayer(layer, canSkip: true);
+        var window = new Window { Width = 360, Height = 620, Content = surface };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var labels = surface.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            TextBlock actions = Assert.Single(labels, label => label.Name == "QuickTagLayerActions");
+            TextBlock escape = Assert.Single(labels, label => label.Name == "QuickTagLayerEscape");
+            Assert.Contains(layer == TagKeyLayer.Writing ? "Shift+1" : "1", actions.Text);
+            Assert.Equal(Avalonia.Media.TextWrapping.Wrap, actions.TextWrapping);
+            Assert.Equal(Avalonia.Media.TextWrapping.Wrap, escape.TextWrapping);
+            Assert.All(actions.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+            Assert.True(escape.TranslatePoint(default, actions)!.Value.Y >= actions.Bounds.Height);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void TheQuickTagKeycapFitsItsShapedCaptionAtMaximumUiScale() => BooruComponentDispatcher.Run(() =>
     {
