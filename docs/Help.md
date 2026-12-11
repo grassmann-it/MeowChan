@@ -4201,6 +4201,17 @@ Ziehe am Leistenkopf zum Verschieben und am Teiler zur Größenänderung.
 Unter **Kacheln** stellst du Größe, Beschriftung und Vorlage ein.
 **Alle Medieneinstellungen…** öffnet die Einstellungen bei den Medienraster-Optionen.
 
+The toolbar's **More** menu groups **Add all matches to the tagging queue…**,
+**Tag all matches…**, **Stamp all matches…** and **Export all matches**. These
+actions use the current filters, not the selection. The filter chip row shows
+the result count and, where tagging is available, how many matches can be tagged.
+While the matches are refreshed, that count reads **Updating matches…**.
+Before stamping all matches, review the file and tag counts and choose **Apply
+stamp now**. Cancel or Escape writes nothing. If the results or stamp change,
+open the action again to review the new scope. Applying the stamp from **Tag all
+matches…** also asks first. The result and **Undo**, when available, stay below
+the header even when nothing is selected.
+
 The selection has its own count and actions: **Edit tags…** and **Open in
 gallery** for one item; **Tag together…** and **Selection as gallery** for several.
 Use selection **More** for **Export**, **Copy as table…**, and actions that do not fit.
