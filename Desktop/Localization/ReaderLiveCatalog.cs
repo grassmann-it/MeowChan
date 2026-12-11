@@ -12,7 +12,6 @@ internal static class ReaderLiveCatalog
         ("reader.status.saving", "Saving {0} of {1}", "Speichert {0} von {1}"),
         ("reader.status.waiting", "{0} waiting", "{0} warten"),
         ("reader.status.waiting.one", "{0} waiting", "{0} wartet"),
-        ("reader.status.paused", "Paused (all)", "Pausiert (alle)"),
         ("reader.status.stopped", "Stopped", "Gestoppt"),
         ("reader.status.failed", "{0} failed", "{0} fehlgeschlagen"),
         ("reader.status.checkFailed", "Check failed", "Prüfung fehlgeschlagen"),

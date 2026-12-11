@@ -27,7 +27,7 @@ public sealed class DownloadsInspectorStatusToneTests
                 HttpStatus = null, Failure = null, DueAt = Now.AddMinutes(5)
             }));
             Assert.Equal(ThreadStatusTone.Active, ThreadStatusPresenter.Present(waiting, false).Tone);
-            Assert.Equal(ThreadStatusTone.Active, ThreadStatusPresenter.Present(waiting, true).Tone);
+            Assert.Equal(ThreadStatusTone.Quiet, ThreadStatusPresenter.Present(waiting, true).Tone);
 
             using ThreadRow unconfirmed = Row(Work(WorkIntent.Watching, Media("u1", MediaWorkStatus.Succeeded) with { TargetVolume = null }));
             Assert.Equal(ThreadStatusTone.Warning, ThreadStatusPresenter.Present(unconfirmed, false).Tone);

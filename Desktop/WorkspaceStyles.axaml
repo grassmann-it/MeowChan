@@ -4727,6 +4727,9 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
     </Style>
+    <Style Selector="TextBlock.thread-status-label.paused">
+        <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.Body.Weight}" />
+    </Style>
     <Style Selector="controls|ThreadStatus.caption TextBlock.thread-status-label, controls|ThreadStatus.caption TextBlock.thread-status-separator">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />

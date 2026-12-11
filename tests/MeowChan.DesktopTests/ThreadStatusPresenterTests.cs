@@ -18,7 +18,7 @@ public sealed class ThreadStatusPresenterTests
     [InlineData(2, "Checking…", "Wird geprüft…", "Active", "refresh", "Check, ShowInDownloads")]
     [InlineData(3, "Saving 12 of 64", "Speichert 12 von 64", "Active", "status-progress", "Check, Retry, ShowInDownloads")]
     [InlineData(4, "3 waiting", "3 warten", "Active", "clock", "Check, Retry, ShowInDownloads")]
-    [InlineData(5, "Paused (all)", "Pausiert (alle)", "Active", "pause", "Resume, Retry, ShowInDownloads")]
+    [InlineData(5, "Paused (all)", "Pausiert (alle)", "Quiet", "pause", "Resume, Retry, ShowInDownloads")]
     [InlineData(6, "Stopped", "Gestoppt", "Quiet", "square", "ShowInDownloads")]
     [InlineData(7, "3 failed", "3 fehlgeschlagen", "Warning", "severity-warning", "Check, Retry, ShowInDownloads")]
     [InlineData(8, "Check failed", "Prüfung fehlgeschlagen", "Error", "severity-error", "Check, ShowInDownloads")]
@@ -69,6 +69,30 @@ public sealed class ThreadStatusPresenterTests
                 Assert.False(string.IsNullOrWhiteSpace(note.Line2));
                 Assert.Contains(TimestampText.Detail(row.Snapshot.LastCheckAtUtc)!, note.ExactTimesTip);
                 Assert.DoesNotContain(TimestampText.Detail(row.Snapshot.LastCheckAtUtc)!, note.Line2);
+            }
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
+    [Fact]
+    public void PausedRowsAndHeadersUseTheSameLabelInEveryLanguage()
+    {
+        string previous = Texts.Language;
+        try
+        {
+            foreach (string language in Texts.Languages.Select(language => language.Code).ToArray())
+            {
+                Texts.SetLanguage(language);
+                DesktopThreadEntry watching = Entry(1);
+                foreach (DesktopThreadEntry entry in new[] { watching, watching with { Snapshot = watching.Snapshot with { Work = null } } })
+                {
+                    using ThreadRow row = new(entry);
+                    row.SetPaused(true);
+                    ThreadStatusPresentation header = ThreadStatusPresenter.Present(row, true);
+                    Assert.Equal(Texts.T("work.paused"), header.Label);
+                    Assert.EndsWith(" · " + header.Label, row.Status);
+                    Assert.EndsWith(" · " + header.Label, row.CompactStatus);
+                }
             }
         }
         finally { Texts.SetLanguage(previous); }

@@ -218,7 +218,7 @@ public sealed class DownloadsFeedbackTests
             Texts.SetLanguage("de");
             Assert.Equal("Restliche Medien werden geladen", Texts.T("work.runout"));
             Assert.Equal("Erneuter Versuch nötig", Texts.T("work.intervention"));
-            Assert.Equal("Pausiert (global)", Texts.T("work.paused"));
+            Assert.Equal("Pausiert (alle)", Texts.T("work.paused"));
             Texts.SetLanguage("en");
             Assert.Equal("Needs a retry", Texts.T("work.intervention"));
 

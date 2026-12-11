@@ -126,6 +126,7 @@ internal sealed class ThreadStatus : Grid
         }
 
         SetTone(_button, status.Tone);
+        _label.Classes.Set("paused", status.Kind == ThreadStatusKind.Paused);
         if (previousIcon != status.Icon)
         {
             _symbolSlot.Children.Clear();

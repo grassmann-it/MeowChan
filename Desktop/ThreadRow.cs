@@ -336,7 +336,11 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             CompactStatus = Texts.T("status.checkFailed", CompactStatus) + " · " + checkHeadline;
         if (snapshot.Work == null && _isPaused
             && snapshot.Activity is not (ThreadActivity.Stopped or ThreadActivity.Finished or ThreadActivity.NotFound))
-            CompactStatus += " · " + Texts.T("work.paused");
+        {
+            string pause = " · " + Texts.T("work.paused");
+            Status += pause;
+            CompactStatus += pause;
+        }
         if (Snapshot.Endgame is { } endgame && EndgameDetails is { } endgameDetails)
         {
             string label = Texts.T("status.catalogEndgame", endgame.ObservedAtUtc.ToLocalTime().ToString("t", Texts.Culture));
