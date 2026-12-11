@@ -2296,7 +2296,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 Rect dock = In(panel), tools = In(header), tags = In(page.TagSidebar);
                 Assert.Same(panelParent, panel.GetVisualParent());
-                Assert.InRange(dock.Top, 0, 1);
+                Assert.Equal(WorkspacePageGrid.TopInset, dock.Top);
                 Assert.True(dock.Bottom <= tools.Top + 1, $"{dock} above {tools}");
                 Assert.True(dock.Bottom <= tags.Top + 1, $"{dock} above {tags}");
                 Assert.True(dock.Width >= tools.Width + tags.Width, "The top dock spans the tag list and the grid.");
