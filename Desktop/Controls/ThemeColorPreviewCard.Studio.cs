@@ -71,7 +71,7 @@ internal sealed partial class ThemeColorPreviewCard
             Children =
             {
                 _dialogTitle, _dialogBody,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, HorizontalAlignment = HorizontalAlignment.Right, Children = { _dialogSecondary, _dialogPrimary } }
+                new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8, HorizontalAlignment = HorizontalAlignment.Right, Children = { _dialogSecondary, _dialogPrimary } }
             }
         };
         _post.Child = new StackPanel { Spacing = 4, Children = { _postAuthor, _postQuote, _postText } };
@@ -79,8 +79,8 @@ internal sealed partial class ThemeColorPreviewCard
         _overlayScrim.Child = _toast;
         stack.Children.Add(_samplesTitle);
         stack.Children.Add(_focusButton);
-        stack.Children.Add(_table);
         stack.Children.Add(_dialog);
+        stack.Children.Add(_table);
         stack.Children.Add(_post);
         stack.Children.Add(_overlayScrim);
         _focusButton.HorizontalAlignment = HorizontalAlignment.Left;

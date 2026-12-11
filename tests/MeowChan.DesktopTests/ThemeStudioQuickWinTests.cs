@@ -74,6 +74,39 @@ public sealed class ThemeStudioQuickWinTests : IDisposable
         });
 
     [Fact]
+    public void ThemePreviewShowsWholeDialogButtonsBeforeTheScrollableSamples() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ThemeConfiguratorModel model = new(ThemeColorOverrides.Empty, ThemePaletteTests.Base);
+            ThemeColorsDialog dialog = new(model, ThemeTokenTheme.Dark, _ => Task.CompletedTask);
+            dialog.Show();
+            try
+            {
+                dialog.UpdateLayout();
+                ScrollViewer scroll = dialog.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Single(viewer => viewer.Name == "ThemeStudioPreviewScroll");
+                StackPanel sample = Assert.IsType<StackPanel>(dialog.Preview.Dialog.Child);
+                WrapPanel actions = Assert.IsType<WrapPanel>(sample.Children[^1]);
+                Assert.Equal(2, actions.Children.Count);
+                foreach (Control button in actions.Children)
+                {
+                    Point top = button.TranslatePoint(default, scroll)!.Value;
+                    Assert.True(button.Bounds.Height > 0);
+                    Assert.InRange(top.Y + button.Bounds.Height, 0, scroll.Viewport.Height + 1);
+                    Assert.InRange(top.X + button.Bounds.Width, 0, scroll.Viewport.Width + 1);
+                }
+                Assert.True(dialog.Preview.Table.TranslatePoint(default, scroll)!.Value.Y >
+                    dialog.Preview.Dialog.TranslatePoint(default, scroll)!.Value.Y);
+                Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+
+    [Fact]
     public void ThemeStudioSliderUsesTnumAndWorkspaceMetricsSpacing() =>
         BooruComponentDispatcher.Run(() =>
         {

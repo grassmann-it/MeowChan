@@ -181,9 +181,9 @@ internal sealed partial class ThemeColorsDialog : Window
             AutomationProperties.SetLiveSetting(_fontNotices, AutomationLiveSetting.Polite);
             previewContent = new StackPanel { Spacing = WorkspaceMetrics.Space12, Children = { previewContent, _fontNotices } };
         }
-        Control preview = _namedTheme == null ? previewContent : new ScrollViewer
+        ScrollViewer preview = new()
         {
-            Content = previewContent, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            Name = "ThemeStudioPreviewScroll", Content = previewContent, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         Grid.SetColumn(preview, 1);
         body.Children.Add(preview);
