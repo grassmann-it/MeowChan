@@ -1167,7 +1167,7 @@ public sealed class TaggingPageShellTests
     });
 
     [Fact]
-    public void SavingReaderQuickSettingsUpdatesBothExistingSidebarControllers()
+    public void SavingSidebarPlaybackPrefsUpdatesBothExistingSidebarControllers()
     {
         string waitingFor = "the Tagging queue in the shell";
         WithTaggingPage(true, async (window, session, key) =>
@@ -1184,16 +1184,30 @@ public sealed class TaggingPageShellTests
             ArchivePage reader = window.ArchivePage;
             await reader.LoadThreadAsync(key.Thread);
             window.UpdateLayout();
-            waitingFor = "the Reader quick settings popover";
-            reader.OpenReaderQuickSettings();
-            Assert.True(reader.IsQuickSettingsOpen);
-            QuickSettingsSurface surface = reader.ReaderQuickSettings!.Surface;
-            Find<CheckBox>(surface, "ReaderQuickSettings" + SettingsFieldId.ReaderSidebarVideoAutoplay).IsChecked = false;
-            Find<CheckBox>(surface, "ReaderQuickSettings" + SettingsFieldId.ReaderSidebarVideoLoop).IsChecked = false;
-            Find<CheckBox>(surface, "ReaderQuickSettings" + SettingsFieldId.ReaderSidebarVideoStartMuted).IsChecked = true;
-            Find<Button>(surface, "ReaderQuickSettingsClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            waitingFor = "the Reader quick settings save";
-            await reader.FlushQuickSettingsAsync();
+            reader.ApplyReaderMediaPreferences(reader.ReaderMedia with { Sidebar = true, SidebarAlways = true });
+            window.Width = 1920;
+            window.UpdateLayout();
+            waitingFor = "the reader sidebar playback menu";
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(reader.MediaSidebar);
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(sidebar.SettingsButton.Flyout);
+
+            foreach ((string field, Func<Config, bool> confirmed) in new (string, Func<Config, bool>)[]
+            {
+                (SettingsFieldId.ReaderSidebarVideoAutoplay, c => !c.ReaderSidebarVideoAutoplay),
+                (SettingsFieldId.ReaderSidebarVideoLoop, c => !c.ReaderSidebarVideoLoop),
+                (SettingsFieldId.ReaderSidebarVideoStartMuted, c => c.ReaderSidebarVideoStartMuted)
+            })
+            {
+                menu.ShowAt(sidebar.SettingsButton);
+                MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), row =>
+                    AutomationProperties.GetAutomationId(row) == "ReaderMediaSidebarSettings" + field);
+                Assert.True(item.IsVisible && item.IsEnabled);
+                item.Command!.Execute(null);
+                menu.Hide();
+                await WaitAsync(window, () => confirmed(session.Config), field);
+            }
+            await WaitAsync(window, () => SidebarOptions(tagging.PanelVideoController) == (false, false, true)
+                && SidebarOptions(media.PanelVideoController) == (false, false, true), "sidebar playback preferences");
 
             Assert.Equal((false, false, true), (session.Config.ReaderSidebarVideoAutoplay, session.Config.ReaderSidebarVideoLoop,
                 session.Config.ReaderSidebarVideoStartMuted));

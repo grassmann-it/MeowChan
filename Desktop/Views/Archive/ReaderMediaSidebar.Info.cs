@@ -334,11 +334,20 @@ internal sealed partial class ReaderMediaSidebar
         }
     }
 
-    internal void ConfigureAdaptiveDock(AdaptivePanelDock dock)
+    internal void ConfigureAdaptiveDock(AdaptivePanelDock dock, Action? openView = null)
     {
         _adaptiveDock = dock;
         InsertLayoutLock(dock.LockIndicator);
-        ConfigureMediaDockMenu(dock.Menu, dock.Apply, dock.TryCancel, readerPlacementNames: true);
+        ConfigureMediaDockMenu(() =>
+        {
+            LayoutMenuModel menu = dock.Menu();
+            return openView == null ? menu : menu with { Rows = [.. menu.Rows, ViewFlyout.MoreRow()] };
+        }, row =>
+        {
+            if (row.Id == ViewFlyout.MoreId)
+                Dispatcher.UIThread.Post(() => openView?.Invoke(), DispatcherPriority.Background);
+            else dock.Apply(row);
+        }, dock.TryCancel, readerPlacementNames: true);
     }
 
     private void UseLayoutOnlySettingsMenu()

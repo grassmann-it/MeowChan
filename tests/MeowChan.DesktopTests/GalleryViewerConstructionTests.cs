@@ -86,15 +86,14 @@ public sealed class GalleryViewerConstructionTests
     private static void AssertSlideshowPlacement(GalleryViewer viewer)
     {
         Panel menu = Assert.IsAssignableFrom<Panel>(viewer.OverflowMenuContent);
-        Panel settings = viewer.SlideshowSettingsPanel;
-        Assert.Same(menu, settings.Parent);
-        Assert.Single(menu.Children, child => ReferenceEquals(child, settings));
-        Assert.Single(menu.GetLogicalDescendants(), child => ReferenceEquals(child, settings));
+        Assert.Same(viewer.LayoutFlyout, viewer.SlideshowFlyout);
+        Assert.Same(viewer.GalleryView.Surface, viewer.SlideshowSettingsPanel);
+        Assert.DoesNotContain(menu.GetLogicalDescendants(), child => ReferenceEquals(child, viewer.GalleryView.Surface));
         Control toggle = Assert.IsAssignableFrom<Control>(viewer.WorkViewControl("gallery.toolbar.slideshow"));
         Panel toggleHost = Assert.IsAssignableFrom<Panel>(toggle.Parent);
         Assert.Single(toggleHost.Children, child => ReferenceEquals(child, toggle));
         if (viewer.ChromePlan.Slideshow) Assert.Equal("GallerySlideshowSplit", toggleHost.Name);
-        else Assert.Same(settings, toggleHost);
+        else Assert.Contains(toggleHost, menu.GetLogicalDescendants());
     }
 
     // ---- the loan itself: a panel that was never lent is not the loan's to give back ----

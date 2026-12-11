@@ -80,7 +80,7 @@ public sealed partial class MediaPage
             id => MediaLayoutMenu.PlacementDisabledReason(id, _layout, room, _layoutLocked)));
         rows.Add(new(LayoutMenuRowKind.Separator, "media.layout.dock.separator", string.Empty));
         rows.Add(MediaLayoutMenu.LockRow(_layoutLocked));
-        rows.Add(MediaLayoutMenu.ResetRow(_layoutLocked));
+        rows.Add(ViewFlyout.MoreRow());
         return new(string.Empty, rows);
     }
 

@@ -40,26 +40,26 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         XElement[] items = ToolbarItems();
         string[] all = items.Select(Name).ToArray();
         Assert.Equal(["ArchiveCurrentThreadFavorite", "ReaderSkipUnavailableGroupMember", "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen",
-            "ReaderThreadDayOpen", "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadInfoOpen", "ReaderThreadOpen", "ReaderSettingsOpen",
+            "ReaderThreadDayOpen", "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadInfoOpen", "ReaderThreadOpen", "ReaderPostFiltersOpen",
             "ArchivePostLinkOpen", "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton", "ReaderCopyPostLink", "ArchiveReaderPageMenu",
-            "ReaderUnreadReturn", "ArchiveHistoryBack", "ArchiveHistoryForward", "ArchiveReaderFullscreen", "ReaderSidebarToggles"], all);
+            "ReaderUnreadReturn", "ArchiveHistoryBack", "ArchiveHistoryForward", "ArchiveReaderFullscreen", "ReaderSettingsOpen", "ReaderSidebarToggles"], all);
         Dictionary<string, int> groups = items.ToDictionary(Name, Group);
         Assert.All(items.Take(2), item => Assert.Equal(0, Group(item)));
         Assert.All(items.Skip(2).Take(4), item => Assert.Equal(1, Group(item)));
         Assert.Equal(2, groups["ReaderTagsOpen"]); Assert.Equal(2, groups["ExportArchiveButton"]);
         // R15: the thread overview stands with the Thread menu and the gear (the thread group), no longer beside Find.
-        Assert.Equal(3, groups["ReaderSettingsOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]); Assert.Equal(3, groups["ReaderThreadInfoOpen"]);
+        Assert.Equal(3, groups["ReaderPostFiltersOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]); Assert.Equal(3, groups["ReaderThreadInfoOpen"]);
         Assert.All(items.Skip(11), item => Assert.Equal(4, Group(item)));
         Assert.Equal(4, GroupsOf(all, groups).Zip(GroupsOf(all, groups).Skip(1)).Count(pair => pair.First != pair.Second));
         XElement[] slots = items.Where(item => item.Attributes().Any(att => att.Name.LocalName == "ActionToolBar.PanelSlot")).ToArray();
-        Assert.Equal(["ArchiveReaderFullscreen", "ReaderSidebarToggles"], slots.Select(Name));
+        Assert.Equal(["ArchiveReaderFullscreen", "ReaderSettingsOpen", "ReaderSidebarToggles"], slots.Select(Name));
         Assert.All(slots, slot =>
         {
             Assert.Equal("Right", slot.Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
             Assert.Equal("Never", slot.Attributes().Single(att => att.Name.LocalName == "ToolBar.OverflowMode").Value);
         });
-        Assert.Equal("SidebarToggleGroup", slots[1].Name.LocalName);
-        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], slots[1].Elements().Select(Name));
+        Assert.Equal("SidebarToggleGroup", slots[2].Name.LocalName);
+        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], slots[2].Elements().Select(Name));
     }
 
     private static int[] GroupsOf(string[] names, Dictionary<string, int> groups) => names.Select(name => groups[name]).ToArray();
@@ -129,13 +129,13 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.Equal("eye", CommandCatalog.Get("thread.read").Icon);
         Assert.Equal("external-link", CommandCatalog.Get("location.open-source").Icon);
         Assert.Equal("tag", CommandCatalog.Get("thread.tags").Icon);
-        Assert.Equal("settings", CommandCatalog.Get("reader.quick-settings").Icon);
+        Assert.Equal("sliders", CommandCatalog.Get("reader.quick-settings").Icon);
         string source = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs"));
         Assert.Contains("CommandBindings.ShowIconBeforeText(ReaderThreadOpen, \"file-text\", opensMenu: true);", source);
         string actions = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs"));
         Assert.Contains("CommandBindings.ApplyLabeled(ArchiveReadPosts, \"reader.expand\", Texts.T(\"command.reader.expand.compact\")", actions);
         Assert.Contains("CommandBindings.Tooltip(\"reader.expand\", NoThreadSelectedReason(), Texts.T(\"archive.reader.continue\"), \"reader\")", actions);
-        Assert.Contains("const string icon = \"settings\";", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.QuickSettings.cs")));
+        Assert.Contains("ViewFlyout.SetTrigger(ReaderSettingsOpen, _readerViewLabel);", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.QuickSettings.cs")));
         // "file-text" means Thread everywhere; the eye stays the list's "Read posts".
         string[] eye = CommandCatalog.All.Where(entry => entry.Icon == "eye").Select(entry => entry.Id).ToArray();
         Assert.DoesNotContain("reader.expand", eye);
@@ -338,7 +338,7 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
     }
 
     [Fact]
-    public void AViewFilterOfTheSessionMarksTheGearAndTheDefaultViewDoesNot()
+    public void AViewFilterOfTheSessionChangesThePostFilterActiveState()
     {
         ReaderViewState state = new();
         Assert.True(state.IsDefault);

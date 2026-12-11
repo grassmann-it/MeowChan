@@ -229,7 +229,7 @@ public sealed partial class MediaPage : UserControl
         _manifests = new MediaManifestCache(openManifest, _lifetime, profileDirectory: profileDirectory, budget: ManifestBudget);
         _cacheFile = cachePath == null ? null : new MediaLibraryIndexCacheFile(cachePath);
         Name = "MediaPage";
-        InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
+        InitializeLayoutButton();
         InitializePanelToggle(); // S-4: keep the media sidebar switch beside the layout action in the right toolbar cluster
         // The summary and the selection tools share the second toolbar row.
         _pageHeader.Children.Add(BuildToolbar()); _pageHeader.Children.Add(_headerBody);
@@ -2487,6 +2487,7 @@ public sealed partial class MediaPage : UserControl
     {
         if (_lifetime.IsCancellationRequested) return;
         EndFilterOpenMeasurement();
+        _mediaView.Dispose();
         _tileHoverPreview.Configure(false);
         if (_firstLayoutArmed)
         {

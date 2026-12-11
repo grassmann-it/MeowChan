@@ -138,36 +138,32 @@ internal static partial class GalleryToolbarLayoutChecks
                     Require((overlayChoice.IsChecked == true) != before, "The overlay choice in the menu did not change.");
                     Click(overlayChoice);
                     await LayoutAsync(window);
-                    // Choosing a slideshow moves its control onto the toolbar; manual returns it to the menu.
-                    Panel settings = viewer.SlideshowSettingsPanel;
-                    CascadingMenu mode = FindIn<CascadingMenu>(settings, "GalleryPlaybackModeSelector");
                     Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
                     Button slideshow = FindIn<Button>(viewer.OverflowMenuContent, "GallerySlideshowToggle");
                     Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control sits on the toolbar in manual mode.");
-                    SmokeActionClick.Execute((MenuItem)mode.Row.Items[(int)GalleryPlaybackMode.Slideshow]!);
+                    Require(viewer.SetLayoutMenuOpen(true), "View could not be opened.");
+                    Click((Button)viewer.GalleryView.EditorOf("gallery.view.mode.Slideshow")!);
+                    viewer.SetLayoutMenuOpen(false);
                     await LayoutAsync(window);
                     Require(chrome.IsVisualAncestorOf(slideshow) && slideshow.IsEffectivelyVisible,
                         "The slideshow control did not move onto the toolbar for a chosen slideshow.");
-                    // G2: the control is one split button: the toggle and a Workspace.Size.Control square menu button, as high as the toggle, in one group; the menu button opens the settings
-                    // (the panel of "⋯" is lent to the flyout), Escape closes it, the panel is back under "⋯" and the focus on the menu button.
-                    Button splitMenu = FindIn<Button>(Find<GalleryToolbarPanel>(viewer, "GalleryToolbar"), "GallerySlideshowMenu", visible: true);
+                    Button splitMenu = viewer.SlideshowMenuButton;
                     Require(splitMenu.IsEffectivelyVisible && ReferenceEquals(splitMenu.Parent, slideshow.Parent)
                         && Math.Abs(splitMenu.Bounds.Width - 32) < 0.5 && Math.Abs(splitMenu.Bounds.Height - slideshow.Bounds.Height) < 0.5,
-                        "The slideshow menu button is not a 32 dip square as high as the toggle in the slideshow control.");
-                    Require(((Panel)viewer.OverflowMenuContent).Children.Contains(settings), "The slideshow settings are not under the menu before the flyout opens.");
+                        "The slideshow button is not a 32 DIP square as high as the toggle.");
                     splitMenu.Focus();
-                    Require(viewer.SetSlideshowMenuOpen(true), "The slideshow flyout could not be opened from the bar.");
-                    await UntilAsync(() => viewer.IsSlideshowMenuOpen);
-                    Require(!((Panel)viewer.OverflowMenuContent).Children.Contains(settings) && mode.IsEffectivelyVisible,
-                        "The slideshow flyout did not take the settings from the menu.");
-                    PressKey((Control)TopLevel.GetTopLevel(viewer)!.FocusManager!.GetFocusedElement()!, Key.Escape);
+                    Require(viewer.SetSlideshowMenuOpen(true), "The slideshow button did not open View.");
+                    var mode = (Button)viewer.GalleryView.EditorOf("gallery.view.mode.Slideshow")!;
+                    await UntilAsync(() => viewer.IsSlideshowMenuOpen && mode.IsKeyboardFocusWithin);
+                    Require(ReferenceEquals(viewer.SlideshowFlyout, viewer.LayoutFlyout), "The two triggers open different flyouts.");
+                    PressKey(mode, Key.Escape);
                     await UntilAsync(() => !viewer.IsSlideshowMenuOpen);
                     await UntilAsync(() => window.FocusManager?.GetFocusedElement() == splitMenu);
-                    Require(((Panel)viewer.OverflowMenuContent).Children.Contains(settings), "The slideshow settings did not return to the menu after the flyout closed.");
-                    SmokeActionClick.Execute((MenuItem)mode.Row.Items[0]!);
+                    viewer.SetLayoutMenuOpen(true);
+                    Click((Button)viewer.GalleryView.EditorOf("gallery.view.mode.Manual")!);
+                    viewer.SetLayoutMenuOpen(false);
                     await LayoutAsync(window);
-                    Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control did not return to the menu.");
-                    // GL3: the Layout button beside "More": flyout rows, one block per row, right click on free area, reset with undo.
+                    Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control did not return to More.");
                     await RequireLayoutMenuAsync(window, viewer, tag, output);
                     // A shortcut of a menu command works with the menu closed: F1 opens the one shortcuts window on the gallery group.
                     viewer.Focus();

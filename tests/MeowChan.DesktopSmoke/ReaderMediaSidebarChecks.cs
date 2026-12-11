@@ -125,10 +125,9 @@ internal static class ReaderMediaSidebarChecks
 
         // R11/RL1: while the sidebar is off and the reader wide enough, its row in the settings popover names the shortcut (and nothing turned it on).
         await ReaderSettingsProbe.CheckGearRoutesAsync(page, window);
-        QuickSettingsSurface settings = await ReaderSettingsProbe.OpenAsync(page);
-        string? shortcut = MeowChan.Desktop.Commands.CommandCatalog.ShortcutDisplay("reader.sidebar.toggle");
-        Require(shortcut == null || settings.ShortcutTextOf("reader.sidebar.toggle").Contains(shortcut, StringComparison.Ordinal),
-            "The settings row of the sidebar does not show its shortcut while the sidebar is off: '" + settings.ShortcutTextOf("reader.sidebar.toggle") + "'.");
+        ViewFlyout settings = await ReaderSettingsProbe.OpenAsync(page);
+        Require(ReaderSettingsProbe.Switch(settings, "reader.sidebar.toggle") is { IsChecked: false, IsEnabled: true },
+            "View does not expose the available, switched-off media sidebar.");
         await ReaderSettingsProbe.CloseAsync(page);
         Require(!page.ReaderMedia.Sidebar && !page.IsMediaSidebarShown, "The discovery hint turned the sidebar on.");
         try

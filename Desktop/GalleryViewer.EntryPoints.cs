@@ -95,7 +95,7 @@ internal sealed partial class GalleryViewer
             if (ReferenceEquals(node, this) || ReferenceEquals(node, _nativeVideoOverlay)) break;
             if (node is not Control control) continue;
             if (ReferenceEquals(control, _slideshowToggle)) return control;
-            if (control.ContextMenu is { } menu && !ReferenceEquals(menu, _mediaMenuPresenter.Menu) && !ReferenceEquals(menu, LayoutContextMenu))
+            if (control.ContextMenu is { } menu && !ReferenceEquals(menu, _mediaMenuPresenter.Menu))
                 return control;
         }
         return null;

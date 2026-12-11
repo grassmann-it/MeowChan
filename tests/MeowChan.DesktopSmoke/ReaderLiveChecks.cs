@@ -1,3 +1,4 @@
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -51,9 +52,9 @@ internal static class ReaderLiveChecks
             Require(page.CanChangeFollowLive && !page.FollowLive && !liveState.IsVisible, "Watched reader must offer explicit, initially disabled live following.");
             async Task<(bool Enabled, bool? Checked, string? Label, string? Tip)> followItemAsync()
             {
-                QuickSettingsSurface surface = await ReaderSettingsProbe.OpenAsync(page);
-                CheckBox box = ReaderSettingsProbe.Switch(surface, "watch.follow-live");
-                (bool, bool?, string?, string?) state = (box.IsEnabled && box.IsEffectivelyVisible, box.IsChecked, box.Content as string, ToolTip.GetTip(box) as string);
+                ViewFlyout surface = await ReaderSettingsProbe.OpenAsync(page);
+                ToggleSwitch box = ReaderSettingsProbe.Switch(surface, "watch.follow-live");
+                (bool, bool?, string?, string?) state = (box.IsEnabled && box.IsEffectivelyVisible, box.IsChecked, Avalonia.Automation.AutomationProperties.GetName(box), ToolTip.GetTip(box) as string);
                 await ReaderSettingsProbe.CloseAsync(page);
                 return state;
             }

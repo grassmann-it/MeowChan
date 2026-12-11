@@ -366,7 +366,7 @@ public sealed class QuickSettingsTests : IDisposable
         MeowChan.Desktop.Commands.CommandDefinition command = MeowChan.Desktop.Commands.CommandCatalog.Get("reader.quick-settings");
         Assert.Equal("command.reader.quick-settings", command.LabelKey);
         Assert.Contains("reader-settings", command.Contexts);
-        Assert.Equal("settings", command.Icon);
+        Assert.Equal("sliders", command.Icon);
         Assert.Equal("Reader settings…", MeowChan.Desktop.Commands.CommandCatalog.Label("reader.quick-settings"));
         Texts.SetLanguage("fr");
         Assert.Equal("Paramètres du lecteur…", MeowChan.Desktop.Commands.CommandCatalog.Label("reader.quick-settings"));

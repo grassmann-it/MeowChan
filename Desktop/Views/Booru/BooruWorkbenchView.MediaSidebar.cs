@@ -265,7 +265,7 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.DetachedFromVisualTree += (_, _) => ReleaseMediaSidebar();
         _mediaSidebar.AttachedToVisualTree += (_, _) => resizeSidebar.Request();
         _mediaToggle.Click += (_, _) => ToggleMediaSidebar();
-        _sidebarViewMenu = new ContextMenuHost(_viewBar, ComposeViewOptions, resolveOrigin: () => _viewToggle);
+        InitializeBooruView();
         _mediaSidebar.Close.Click += (_, _) => SetMediaSidebarOpen(open: false, returnFocus: true);
         _mediaSidebar.Navigation.Step = StepMediaSidebarStage;
         KeyDown += OnMediaSidebarKeyDown;
@@ -313,43 +313,6 @@ internal sealed partial class BooruWorkbenchView
         if (_sidebarContent is not { } content || content.Revision != view.ResultRevision) return null;
         ResultActions result = new(this, BooruResultTarget.From(view, content.Row));
         return SidebarResultIsCurrent(result) ? result : null;
-    }
-
-    private ContextMenuBuilder? ComposeViewOptions()
-    {
-        if (!IsCurrentSearchSurface()) return null;
-        ContextMenuBuilder menu = new();
-        if (_mediaToggle.IsVisible)
-        {
-            menu.Check("booru.sidebar.toggle", Texts.T("action.details"), _mediaSidebarOpen,
-                ToggleMediaSidebar, icon: "panel-right");
-            menu.Section().GroupHeading("booru.sidebar.placement.heading", Texts.T("media.sidebar.placement"));
-            AppendMediaSidebarDockMenu(menu);
-        }
-        if (_resultView == BooruResultView.Grid)
-        {
-            SearchMenuTarget target = CaptureSearchMenuTarget();
-            bool Current() => IsCurrentSearchMenuTarget(target) && _resultView == BooruResultView.Grid;
-            menu.Section().GroupHeading("booru.tiles.heading", Texts.T("booru.ui.tile.sizeName"));
-            foreach ((MediaTileSize size, string key) in new[]
-                     { (MediaTileSize.Small, "small"), (MediaTileSize.Medium, "medium"), (MediaTileSize.Large, "large") })
-                menu.Radio("BooruTileSize", "booru.tiles." + key, Texts.T("media.layout.size." + key), size == _tileSize,
-                    () => { if (Current()) ChooseTileSize(size); });
-            menu.Section().GroupHeading("booru.tiles.fit.heading", Texts.T("booru.tiles.fit"));
-            foreach ((BooruTileFit fit, string key) in new[] { (BooruTileFit.Crop, "crop"), (BooruTileFit.Letterbox, "letterbox") })
-                menu.Radio("BooruTileFit", "booru.tiles.fit." + key, Texts.T("booru.tiles.fit." + key), fit == _tileFit,
-                    () => { if (Current()) ChooseTileFit(fit); });
-            menu.Section().GroupHeading("booru.tiles.info.heading", Texts.T("booru.tiles.info"));
-            foreach ((BooruTileInfo info, string key) in new[] { (BooruTileInfo.Always, "always"), (BooruTileInfo.Hover, "hover"), (BooruTileInfo.Off, "off") })
-                menu.Radio("BooruTileInfo", "booru.tiles.info." + key, Texts.T("booru.tiles.info." + key), info == _tileInfo,
-                    () => { if (Current()) ChooseTileInfo(info); });
-        }
-        return menu;
-    }
-
-    private void AppendMediaSidebarDockMenu(ContextMenuBuilder menu)
-    {
-        if (_sidebarDock is { } dock) LayoutMenuBuilder.AppendTo(menu, dock.Menu(), dock.Apply);
     }
 
     private void RefreshSidebarFacts()
@@ -1279,8 +1242,18 @@ internal sealed partial class BooruWorkbenchView
                 menu.Section().Item("booru.content.title", Texts.T("booru.content.title"), () =>
                 {
                     if (Current()) OpenContentRules();
-                }, availableWhen: Current, icon: "shield");
-            AppendMediaSidebarDockMenu(menu.Section());
+                }, availableWhen: () => Current() && CanOpenContentRules(), icon: "shield");
+            if (_sidebarDock is { } dock)
+            {
+                LayoutMenuModel layout = dock.Menu();
+                LayoutMenuBuilder.AppendTo(menu.Section(), layout with { Rows = [.. layout.Rows, ViewFlyout.MoreRow()] },
+                    row =>
+                    {
+                        if (row.Id == ViewFlyout.MoreId)
+                            Dispatcher.UIThread.Post(() => _booruView.Show(_viewOptionsButton), DispatcherPriority.Background);
+                        else if (Current()) dock.Apply(row);
+                    });
+            }
             return menu;
         }
 
@@ -1507,6 +1480,7 @@ internal sealed partial class BooruWorkbenchView
         _sidebarPostMenu?.Dispose();
         _sidebarPictureMenu?.Dispose();
         _sidebarViewMenu?.Dispose();
+        _booruView.Dispose();
         _mediaSidebar.Dispose();
     }
 }

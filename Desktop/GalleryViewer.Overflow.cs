@@ -58,12 +58,9 @@ internal sealed partial class GalleryViewer
     private readonly Flyout _overflowFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly List<Button> _overflowButtons = new();
     private readonly TextBlock _playbackHeading = MenuGroupHeading("GalleryMenuPlayback");
-    private readonly TextBlock _slideshowHeading = MenuGroupHeading("GalleryMenuSlideshow");
     private readonly TextBlock _viewHeading = MenuGroupHeading("GalleryMenuView");
     // Section headings of the "⋯" menu: each logical group names itself instead of running on as one list.
     private readonly List<(TextBlock Heading, string Key)> _menuHeadings = new();
-    private bool _slideshowHomeLent;
-    private bool _repeatRowWasVisible = true;
     private readonly TextBlock _secondsCaption = new();
     private StackPanel _focusTools = null!;
     private StackPanel _slideshowHome = null!;
@@ -313,25 +310,6 @@ internal sealed partial class GalleryViewer
         AddMenuHeading("GalleryMenuSpread", "viewer.playback.group.spread", _spreadSingle, _spreadSingle);
         AddMenuHeading("GalleryMenuTags", "viewer.playback.group.tags", _findSimilarButton);
         AddMenuHeading("GalleryMenuFile", "viewer.playback.group.file", _exportOriginal);
-        _slideshowHome.Children.Insert(_slideshowHome.Children.IndexOf(_modeSetting), _slideshowHeading);
-    }
-
-    /// <summary>While the slideshow flyout borrows the settings panel it is "Slideshow" and the video repeat row (a video option) stays home.</summary>
-    private void SetSlideshowHomeLent(bool lent)
-    {
-        if (_slideshowHomeLent == lent) return;
-        _slideshowHomeLent = lent;
-        if (lent) { _repeatRowWasVisible = _videoRepeatToggle.IsVisible; _videoRepeatToggle.IsVisible = false; }
-        else _videoRepeatToggle.IsVisible = _repeatRowWasVisible;
-        PresentSlideshowHeadings();
-    }
-
-    private void PresentSlideshowHeadings()
-    {
-        string slideshow = GalleryPlaybackCatalog.Get("viewer.playback.slideshow");
-        _playbackHeading.Text = _slideshowHomeLent ? slideshow : GalleryPlaybackCatalog.Get("viewer.playback.group.playback");
-        _slideshowHeading.Text = slideshow;
-        _slideshowHeading.IsVisible = !_slideshowHomeLent;
     }
 
     private static TextBlock MenuGroupHeading(string id)
@@ -405,7 +383,6 @@ internal sealed partial class GalleryViewer
         ToolTip.SetTip(_fitLimitPercent, capRange);
         AutomationProperties.SetHelpText(_fitLimitPercent, capRange);
         _flipHorizontal.IsEnabled = CanFlipView;
-        PresentSlideshowHeadings();
         foreach (var (heading, key) in _menuHeadings) heading.Text = GalleryPlaybackCatalog.Get(key);
         _viewHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.view");
         SetSettingLabel(_secondsCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.seconds"));
@@ -473,7 +450,7 @@ internal sealed partial class GalleryViewer
         if (inline != inMenu && _slideshowToggle.Parent != null) return;
         bool hadFocus = _slideshowToggle.IsKeyboardFocusWithin || _slideshowMenuButton.IsKeyboardFocusWithin;
         NavigationMethod method = WorkspaceFocusInput.ForTransfer(_slideshowToggle);
-        if (!inline) CloseSlideshowMenu(); // G2: the menu button leaves the bar with the toggle, so its flyout (the borrowed rows) goes back first
+        if (!inline) CloseSlideshowMenu();
         string name = AutomationProperties.GetName(_slideshowToggle) ?? string.Empty;
         (_slideshowToggle.Parent as Panel)?.Children.Remove(_slideshowToggle);
         (_slideshowSplit.Parent as Panel)?.Children.Remove(_slideshowSplit);
@@ -514,7 +491,6 @@ internal sealed partial class GalleryViewer
         // A key routed inside the open flyout belongs to it. The shell still uses
         // the close grace for Escape delivered after native submenu teardown.
         if (CascadingMenu.OwnsKey(e)) return;
-        if (!e.Handled && _layoutSection.IsVisible && TryToggleLayoutFromMenu(e, _overflowFlyout)) return;
         OnMenuKeyDown(e, _overflowPanel, _overflowFlyout);
     }
 
@@ -544,7 +520,6 @@ internal sealed partial class GalleryViewer
     {
         // Choosing an action closes the menu; zoom stays open because it is used in steps.
         if (e.Source is Button { Tag: OverflowItem { KeepOpen: true } }) return;
-        if (e.Source is Button { Tag: string } && _layoutSection.IsVisible) return; // a layout row: a switch stays open, "Reset layout" closes it itself
         if (e.Source is Button) _overflowFlyout.Hide();
     }
 

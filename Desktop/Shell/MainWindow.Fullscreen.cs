@@ -1118,7 +1118,8 @@ public partial class MainWindow
                 ToggleDownloadSearch();
                 return;
             }
-            if (CanFocusDownloadSearch && DownloadsColumnsButton.IsVisible && DownloadsMatches(e, "table.choose-columns"))
+            if (DownloadsColumnsButton.IsEffectivelyVisible && (DownloadsMatches(e, DownloadsViewCommand)
+                || DownloadsMatches(e, "table.choose-columns")))
             {
                 e.Handled = true;
                 ToggleDownloadColumnsFromShortcut();

@@ -520,9 +520,9 @@ public sealed class HelpDocumentationTests
                 window.Show();
                 window.UpdateLayout();
                 page.OpenReaderQuickSettings();
-                var popover = Assert.IsType<QuickSettingsPopover>(page.ReaderQuickSettings);
-                Assert.Same(QuickSettingsSurfaces.Get(QuickSettingsSurfaces.Reader), popover.Surface.Spec);
-                popover.Surface.AllSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var view = Assert.IsType<ViewFlyout>(page.ReaderQuickSettings);
+                Assert.Equal(new[] { "view.show", "view.arrange", "view.posts", "view.playback" }, view.Model.Groups.Select(group => group.TitleKey));
+                Assert.IsType<Button>(view.EditorOf("view.all")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(SettingsFieldId.ReaderColorScheme, revealedField);
             }
             finally

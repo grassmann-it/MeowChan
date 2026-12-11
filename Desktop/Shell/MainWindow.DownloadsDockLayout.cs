@@ -19,7 +19,6 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private const string DownloadsPanelDragRow = "detail.dock.drag";
     private PanelDockDrag? _downloadsDockDrag;
     private LayoutMenuPanel? _downloadsDockLayoutMenu;
     private Control? _downloadsDockLock;
@@ -219,40 +218,45 @@ public partial class MainWindow
         List<LayoutMenuRow> rows = new(MediaLayoutMenu.PlacementRows(placement, side, DownloadsDockPlacementDisabledReason));
         rows.Add(new(LayoutMenuRowKind.Separator, "detail.dock.layout.separator", string.Empty));
         rows.Add(MediaLayoutMenu.LockRow(_config.DownloadsLayoutLocked));
-        rows.Add(new(LayoutMenuRowKind.Toggle, DownloadsPanelDragRow, Texts.T(DownloadsPanelDragRow))
-        {
-            Checked = _config.DownloadsPanelDrag
-        });
-        rows.Add(MediaLayoutMenu.ResetRow(_config.DownloadsLayoutLocked));
+        rows.Add(ViewFlyout.MoreRow());
         return new(string.Empty, rows);
     }
 
     private void ApplyDownloadsDockLayoutRow(LayoutMenuRow row)
     {
-        if (!CanUseDownloadsDockLayout || !row.Enabled) return;
+        if (_selectedPage != WorkspacePage.Downloads || !row.Enabled) return;
         if (row.CommandId is { } command)
         {
-            TryRunDownloadsDockPlacement(command);
+            if (DownloadsPlacementFor(command) is { } placement)
+            {
+                if (CanUseDownloadsDockLayout) TryRunDownloadsDockPlacement(command);
+                else if (DownloadsDockPlacementDisabledReason(command) == null)
+                {
+                    SetDownloadsDockPlacement(placement);
+                    OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = placement),
+                        "downloads.dock.placement");
+                }
+            }
             return;
         }
 
         switch (row.Id)
         {
             case MediaLayoutMenu.LockId:
-                bool locked = _config.DownloadsLayoutLocked = !_config.DownloadsLayoutLocked;
+                bool locked = !_config.DownloadsLayoutLocked;
+                void SaveLock(Config config)
+                {
+                    config.DownloadsLayoutLocked = locked;
+                    if (!locked) config.DownloadsPanelDrag = true;
+                }
+                SaveLock(_config);
                 ApplyDownloadsDockLock();
                 UpdateWorkspaceLayout();
-                OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsLayoutLocked = locked),
-                    "downloads.dock.lock");
+                OpenActions.Start(() => _session.SaveViewPreferencesAsync(SaveLock), "downloads.dock.lock");
                 break;
-            case DownloadsPanelDragRow:
-                bool drag = _config.DownloadsPanelDrag = !_config.DownloadsPanelDrag;
-                UpdateDownloadsDockDragAffordance();
-                OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsPanelDrag = drag),
-                    "downloads.dock.drag");
-                break;
-            case MediaLayoutMenu.ResetId when !_config.DownloadsLayoutLocked:
-                ResetDownloadsDockLayout();
+            case ViewFlyout.MoreId:
+                DownloadsDockLayoutButton.Flyout?.Hide();
+                Dispatcher.UIThread.Post(() => _downloadsView.Show(DownloadsColumnsButton), DispatcherPriority.Background);
                 break;
         }
     }

@@ -472,22 +472,23 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(layout.Focusable);
             if (layoutOnBar)
             {
-                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: viewer, focusable: true);
+                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: layout, focusable: true);
             }
             VerifyPopup(window, more, () => viewer.IsOverflowOpen, returnFocus: viewer, focusable: true);
 
             Button layoutOpener = layoutOnBar ? layout : more;
             PressCommand(window, GalleryLayoutMenu.OpenCommandId);
-            Assert.Equal(layoutOnBar, viewer.IsLayoutMenuOpen);
-            Assert.Equal(!layoutOnBar, viewer.IsOverflowOpen);
-            Assert.Equal(!layoutOnBar, viewer.LayoutSection.IsEffectivelyVisible);
+            Assert.True(viewer.IsLayoutMenuOpen);
+            Assert.False(viewer.IsOverflowOpen);
+            Assert.Same(layoutOpener, viewer.LayoutFlyout.Target);
             Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(layoutOpener));
             PressCommand(window, GalleryLayoutMenu.OpenCommandId);
             Assert.False(viewer.IsLayoutMenuOpen);
             Assert.False(viewer.IsOverflowOpen);
             Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(layoutOpener));
-            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.Same(layoutOpener, window.FocusManager?.GetFocusedElement());
 
+            Assert.True(viewer.Focus(NavigationMethod.Tab));
             PressAtFocus(window, Key.F10, RawInputModifiers.Shift);
             ContextMenu media = Assert.IsType<ContextMenu>(viewer.MediaMenu);
             PopupContentAssertions.Rendered(media, "Gallery media context menu");

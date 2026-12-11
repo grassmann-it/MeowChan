@@ -81,6 +81,7 @@ public partial class MainWindow
             UsePanelSourceLinkAsync = UseTaggingPanelSourceAsync,
             OpenExternal = OpenTaggingEntryExternallyAsync,
             CopyPath = CopyTaggingEntryPathAsync,
+            OpenViewSettings = () => ShowSettingsAt(nameof(Config.TaggingCardCount)),
             SaveViewMode = mode => _ = _session.SaveViewPreferencesAsync(config => config.TaggingPageView = mode.ToString()),
             SavePreviewColumn = visible => _ = _session.SaveViewPreferencesAsync(config => config.TaggingPreviewColumn = visible),
             ReadMediaTileSize = () => CurrentMediaLayout().TileSize,

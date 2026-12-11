@@ -67,6 +67,7 @@ public static class CommandCatalog
         new("tagging.move-last", "command.tagging.move-last", "Move to the end", "Ans Ende", "chevrons-down", "Alt+End", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.add", "command.tagging.add", "Add…", "Hinzufügen…", "plus", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.stamp", "command.tagging.stamp", "Stamp", "Stempel", "tag", "F9", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
+        new("tagging.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.preview-column", "command.tagging.preview-column", "Thumbnails", "Vorschaubilder", "image", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.clear-done", "command.tagging.clear-done", "Remove finished", "Erledigte entfernen", "check-square", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.clear", "command.tagging.clear", "Clear queue…", "Warteschlange leeren…", "x-circle", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
@@ -138,6 +139,7 @@ public static class CommandCatalog
         new("navigation.status", "command.navigation.status", "Status", "Status", "activity", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         // The Statistics segment of Status: no default gesture; the header graph and the tray open it.
         new("navigation.statistics", "command.navigation.statistics", "Statistics", "Statistik", "monitor", null, CommandScope.Application, new[] { "status-segment", "header-graph", "tray" }),
+        new("booru.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
         new("booru.search.submit", "booru.tabs.command.submit", "Submit Booru search", "Booru-Suche starten", "search", "Enter", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.alternate", "booru.tabs.command.alternate", "Submit Booru search in a new tab", "Booru-Suche in einem neuen Tab starten", "search", "Shift+Enter", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.refresh", "booru.ui.search.refresh", "Refresh", "Aktualisieren", "refresh-cw", "Primary+R", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru", BooruInlineGallery }),
@@ -196,6 +198,7 @@ public static class CommandCatalog
         new("media.select-all", "command.media.select-all", "Select all media", "Alle Medien auswählen", "check-square", "Primary+A", CommandScope.Media | CommandScope.Gallery, new[] { "media-tiles", "gallery-tag-panel" }, new[] { "media", "gallery" }),
         // Primary+Shift+A belongs to navigation.archive (PageKeyScheme) and Primary+Shift+I to import.open (both shell-wide);
         // Primary+Shift+V (Ctrl+Shift+V / ⇧⌘V) is conflict-free across every context and platform.
+        new("media.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Media, new[] { "media" }),
         new("media.select-invert", "command.media.select-invert", "Invert selection", "Auswahl umkehren", "refresh-cw", "Primary+Shift+V", CommandScope.Media, new[] { "media-tiles", "media-selection-bar" }, new[] { "media" }),
         // Interaction audit 1.1.0: the Layout menu tile-size steps also have direct Ctrl/Cmd bindings. The tagging page's grid shares the media page's
         // tile size (it is one setting), so these commands also run there (the "tagging" context); the reset key (Ctrl/Cmd+0) is new in revision 20.
@@ -293,7 +296,7 @@ public static class CommandCatalog
         new("gallery.post-overlay-toggle", "command.gallery.post-overlay-toggle", "Overlay / dock post panel", "Post-Panel überlagern / andocken", "layers", "Shift+A", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.filmstrip-toggle", "command.gallery.filmstrip-toggle", "Show / hide filmstrip", "Filmstreifen anzeigen / ausblenden", "film", "Shift+L", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         // GL3: the layout menu. All unbound (rebindable); the filmstrip row of the menu is the Shift+L command above.
-        new("gallery.layout-menu", "command.gallery.layout-menu", "Open layout menu", "Layout-Menü öffnen", "columns", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.layout-menu", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.tools", "command.gallery.layout.tools", "Layout: show / hide tools", "Layout: Werkzeuge anzeigen / ausblenden", "tool", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.info", "command.gallery.layout.info", "Layout: show / hide info line", "Layout: Infozeile anzeigen / ausblenden", "info", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.hints", "command.gallery.layout.hints", "Layout: show / hide hints", "Layout: Hinweise anzeigen / ausblenden", "help", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
@@ -357,6 +360,7 @@ public static class CommandCatalog
         new("input.focus-settings-search", "command.input.focus-settings-search", "Search settings", "Einstellungen durchsuchen", "search", "Primary+F", CommandScope.Settings, new[] { "settings" }, new[] { "settings" }),
         new("input.focus-diagnostics-search", "command.input.focus-diagnostics-search", "Search diagnostics", "Diagnose durchsuchen", "search", "Primary+F", CommandScope.Diagnostics, new[] { "diagnostics" }),
         new("archive.clear-filter", "command.archive.clear-filter", "Remove filter", "Filter entfernen", "x", null, CommandScope.Archive, new[] { "archive-active-filter-chip" }),
+        new("downloads.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Downloads, new[] { "downloads-table" }),
         new("table.choose-columns", "command.table.choose-columns", "Choose columns…", "Spalten auswählen…", "columns", null, CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-table", "archive-table" }),
         new("table.reset-layout", "command.table.reset-layout", "Reset table layout", "Tabellenlayout zurücksetzen", "rotate-ccw", null, CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-table", "archive-table", "split-layout" }),
         new("reader.font-size", "command.reader.font-size", "Reading font size", "Leseschriftgröße", "type", null, CommandScope.Reader | CommandScope.Media | CommandScope.Settings, new[] { "reader-toolbar", "settings-reading-media" }),
@@ -381,7 +385,7 @@ public static class CommandCatalog
         new("reader.thread-info", "command.reader.thread-info", "Thread overview", "Thread-Übersicht", "info", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
         // R15: the day calendar of the thread-info popover ("Jump to day"). No default gesture, so no platform conflict; a user can give it one.
         new("reader.jump-to-day", "command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…", "calendar", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
-        new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "settings", null, CommandScope.Reader, new[] { "reader-settings" }),
+        new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "sliders", "Alt+V", CommandScope.Reader, new[] { "reader-settings" }),
         // R8: the media sidebar of the large reader (a settings-popover switch) and its steps through the focused post's media.
         new("media.post.toggle", "command.media.post.toggle", "Post and replies", "Post und Antworten", "message-square", "P", CommandScope.Media, new[] { "media" }, new[] { "media" }),
         new("media.stage.goto", "media.stage.goToNumber", "Go to number…", "Zu Nummer springen…", "list", "Primary+G", CommandScope.Media | CommandScope.Reader | CommandScope.Downloads | CommandScope.Dialog, new[] { "media-stage" }, new[] { MediaStageContext }),

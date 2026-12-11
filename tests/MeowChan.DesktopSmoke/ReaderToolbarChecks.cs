@@ -753,7 +753,7 @@ internal static class ReaderToolbarChecks
     {
         Require(Named(page, "ArchiveReadPosts").Content is IconLabel { Icon: Border { OpacityMask: ImageBrush icon }, Text.Length: > 0 }
             && ReferenceEquals(icon.Source, CommandBindings.IconMask("external-link")), "Large reader does not show its external-link icon before its text.");
-        Require(IconButtons.KeyOf(Named(page, "ReaderSettingsOpen")) == "settings", "The gear does not carry the settings icon.");
+        Require(IconButtons.KeyOf(Named(page, "ReaderSettingsOpen")) == ViewFlyout.Icon, "View does not carry the shared view icon.");
         Require(IconButtons.KeyOf(Named(page, "ReaderTagsOpen")) == "tag", "Tags do not carry the tag icon: " + IconButtons.KeyOf(Named(page, "ReaderTagsOpen")));
         ActionToolBar bar = Bar(page);
         string[] twins = bar.Items.OfType<Button>().Where(button => IconButtons.KeyOf(button) == "external-link").Select(button => button.Name ?? "?").ToArray();
@@ -764,64 +764,30 @@ internal static class ReaderToolbarChecks
 
     private static async Task CheckSectionsAsync(ArchivePage page, Config config)
     {
-        QuickSettingsSurface surface = await ReaderSettingsProbe.OpenAsync(page);
-        // R15: the sections sit on three tabs; a heading stands only over rows that are shown, and only on the tab that is shown.
-        // The Thread section holds the live switch, which the page offers for a watched thread.
-        string[] Headings() => surface.SectionHeadings.Where(heading => heading.IsVisible).Select(heading => heading.Text ?? "").ToArray();
-        void RequireHeadings(string tab, string[] keys)
-        {
-            string[] expectedHeadings = keys.Select(key => Texts.T("quicksettings.reader.section." + key)).ToArray();
-            string[] shown = Headings();
-            Require(shown.SequenceEqual(expectedHeadings), "The popover's sections on the " + tab + " tab are " + string.Join(" | ", shown) + ", expected " + string.Join(" | ", expectedHeadings));
-        }
-        Require(surface.TabButtons.Select(tab => tab.Id).SequenceEqual(new[] { "display", "media", "video" }) && surface.ActiveTabId == "display",
-            "The popover does not open on its first tab of three.");
-        RequireHeadings("display", new[] { "view", "text" }
-            .Concat(ReaderSettingsProbe.Row(surface, "watch.follow-live").IsEffectivelyVisible ? new[] { "thread" } : []).ToArray());
-        Require(surface.SessionCommandIds.Take(3).SequenceEqual(new[] { "reader.view.media-only", "reader.view.hide-media", "reader.view.conversation" })
-            && surface.SessionCommandIds.Contains("watch.follow-live"), "The session rows are " + string.Join(", ", surface.SessionCommandIds));
-        Require(surface.EditorOf(ReaderQuickSettings.MediaClickFieldId) != null, "The popover has no row for what a click on a medium does.");
-        Require(surface.EditorOf(SettingsFieldId.ReaderMediaSidebar) != null && surface.EditorOf(SettingsFieldId.ReaderPostWidth) != null, "Media sidebar or post width row is missing.");
-        Require(ReaderQuickSettings.Fields.Count == surface.Editors.Count, "The popover has " + surface.Editors.Count + " setting rows, the layout " + ReaderQuickSettings.Fields.Count + ".");
-        Require(surface.SelectTab("media"), "The media tab is missing.");
-        RequireHeadings("media", new[] { "media" });
-        // A row that depends on another switch is shown only while it is on.
-        config.ReaderMediaSidebar = false; surface.SyncFromConfig();
-        Require(!surface.IsRowShown(SettingsFieldId.ReaderMediaSidebarSide), "The sidebar side row is shown while the sidebar is off.");
-        config.ReaderMediaSidebar = true; surface.SyncFromConfig();
-        Require(surface.IsRowShown(SettingsFieldId.ReaderMediaSidebarSide), "The sidebar side row is hidden while the sidebar is on.");
-        config.ReaderMediaSidebar = false; surface.SyncFromConfig();
-        Require(surface.SelectTab("video"), "The video tab is missing.");
-        RequireHeadings("video", new[] { "postVideo", "sidebarVideo" });
-        Require(surface.SelectTab("display") && surface.ActiveTabId == "display", "The popover did not return to its first tab.");
+        ViewFlyout view = await ReaderSettingsProbe.OpenAsync(page);
+        Require(view.Model.Groups.Select(group => group.TitleKey).SequenceEqual(
+            new[] { "view.show", "view.arrange", "view.posts", "view.playback" }), "View groups are out of order.");
+        Require(view.EditorOf(SettingsFieldId.ReaderColorScheme + ":AppTheme") is ComboBox &&
+            view.EditorOf(SettingsFieldId.ReaderPostWidth + ":Fit") is ToggleButton &&
+            view.EditorOf(SettingsFieldId.ReaderThumbnailWidth) == null, "Reader View has the wrong editors.");
+        Require(view.Surface.Bounds.Height < 750 && !view.Surface.GetVisualDescendants().OfType<ScrollViewer>().Any(
+            scroll => scroll.IsEffectivelyVisible && scroll.Extent.Height > scroll.Viewport.Height), "Reader View requires scrolling.");
         await CaptureThemesAsync(TopLevel.GetTopLevel(page) as Window, "smoke-reader-settings-popover");
         await ReaderSettingsProbe.CloseAsync(page);
     }
 
     private static async Task CheckSessionDotAsync(ArchivePage page, Window window)
     {
-        Button gear = Named(page, "ReaderSettingsOpen");
-        Avalonia.Controls.Shapes.Ellipse? Dot() => gear.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().FirstOrDefault(dot => dot.Name == "ReaderSettingsDot");
-        Require(!page.IsReaderSettingsMarked && Dot() is not { IsVisible: true }, "The gear is marked without a view filter.");
-        QuickSettingsSurface surface = await ReaderSettingsProbe.OpenAsync(page);
-        CheckBox onlyMedia = ReaderSettingsProbe.Switch(surface, "reader.view.media-only");
-        onlyMedia.IsChecked = true;
-        await Program.WaitUntilAsync(() => page.IsReaderSettingsMarked && !page.IsProjectionPending, () => "the gear was not marked after 'Only posts with media'");
-        await page.WaitForReaderViewAsync();
-        await ReaderSettingsProbe.CloseAsync(page);
-        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-        Require(Dot() is { IsVisible: true } dot && dot.Bounds.Width > 0, "The gear shows no accent dot while a view filter is on.");
-        string active = Texts.T("reader.settings.active");
-        Require(ToolTip.GetTip(gear) is string tip && tip.Contains(active, StringComparison.Ordinal)
-            && Avalonia.Automation.AutomationProperties.GetName(gear).Contains(active, StringComparison.Ordinal),
-            "The marked gear does not say why in its tip and accessible name.");
+        Button filter = Named(page, "ReaderPostFiltersOpen");
+        Require(!page.IsReaderSettingsMarked && !filter.Classes.Contains("popup-open"), "Post filters are marked in their default state.");
+        Require(page.ToggleReaderViewOption("reader.view.media-only"), "The post filter command is not registered.");
+        await Program.WaitUntilAsync(() => page.IsReaderSettingsMarked && !page.IsProjectionPending);
+        Require(filter.Classes.Contains("popup-open") && ToolTip.GetTip(filter) is string tip &&
+            tip.Contains(Texts.T("reader.settings.active"), StringComparison.Ordinal), "The filter button does not show its active state.");
         await CaptureThemesAsync(window, "smoke-reader-settings-dot");
-        // The same switch from the shortcut route clears it again, and the open popover would follow.
-        Require(page.ToggleReaderViewOption("reader.view.media-only"), "The view option is not registered.");
-        await Program.WaitUntilAsync(() => !page.IsReaderSettingsMarked && !page.IsProjectionPending, () => "the gear stayed marked after switching the filter off");
-        await page.WaitForReaderViewAsync();
-        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-        Require(Dot() is not { IsVisible: true } && !(ToolTip.GetTip(gear) as string ?? "").Contains(active, StringComparison.Ordinal), "The gear is still marked after the filter went off.");
+        page.ToggleReaderViewOption("reader.view.media-only");
+        await Program.WaitUntilAsync(() => !page.IsReaderSettingsMarked && !page.IsProjectionPending);
+        Require(!filter.Classes.Contains("popup-open"), "The filter button stayed marked after clearing its option.");
     }
 
     private static async Task CheckNarrowAsync(ArchivePage page, Window window)
@@ -846,18 +812,16 @@ internal static class ReaderToolbarChecks
             foreach (double width in new[] { 800d, 1280d, 1920d, 800d })
             {
                 await SizeAsync(page, window, "Barebones", width);
-                Require(OnBar(bar, tags) && UnderMore(bar, settings) && bar.More?.IsEffectivelyVisible == true,
+                Require(OnBar(bar, tags) && OnBar(bar, settings) && bar.More?.IsEffectivelyVisible == true,
                     $"The saved placements did not survive at {width} DIP.");
                 Require(!page.BuildReaderThreadMenu().Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "thread.tags")),
                     "The pinned Tags action is duplicated in Thread.");
             }
-            bar.More!.IsChecked = true;
-            await Program.WaitUntilAsync(() => settings.IsAttachedToVisualTree() && settings.Bounds.Width > 0);
-            Require(settings.Focus(NavigationMethod.Directional), "The display tool cannot receive keyboard focus under More.");
+            Require(settings.Focus(NavigationMethod.Directional), "View cannot receive keyboard focus.");
             SmokeActionClick.Execute(settings);
-            await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen && bar.More.IsChecked != true
-                && ReferenceEquals(page.ReaderQuickSettings?.Flyout.Target, bar.More),
-                () => "Display did not replace More with its popover at the same anchor.");
+            await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen && bar.More!.IsChecked != true
+                && ReferenceEquals(page.ReaderQuickSettings?.Flyout.Target, settings),
+                () => "View did not use its right-hand toolbar anchor.");
             await ReaderSettingsProbe.CloseAsync(page);
         }
         finally

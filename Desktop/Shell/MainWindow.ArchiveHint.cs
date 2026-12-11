@@ -87,19 +87,19 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// With no thread and no board in the list, Search, Columns, Copy URLs and Details have nothing to act on: the toolbar
-    /// shrinks to the empty-state guide. A running search keeps its tools, so a filter that hides everything stays usable.
+    /// Keep View available on empty tables. Search, Copy URLs and Details follow the list or inspector state.
+    /// A running search keeps its tools so a filter that hides every row stays usable.
     /// </summary>
     private void RefreshDownloadsToolbarEmptiness(bool searchActive)
     {
         bool hasRows = UrlList.Count > 0 || BoardsList.Count > 0 || _startupPreviewShown;
         bool watchers = IsDownloadsWatcherTab;
         bool tools = !watchers && (hasRows || searchActive || _downloadSearchOpen);
-        foreach (string name in new[] { "DownloadSearchButton", "DownloadsColumnsButton" })
-            WorkspaceControl<Button>(name).IsVisible = tools;
+        DownloadSearchButton.IsVisible = tools;
+        DownloadsColumnsButton.IsVisible = !watchers || SelectedDownloadsWatcher is not null || DownloadsDetailsVisible;
         CopyListUrlsButton.IsVisible = tools;
         // The inspector's own close button remains when it is already open.
         DetailsToggleButton.IsVisible = tools || (watchers && SelectedDownloadsWatcher is not null) || DownloadsDetailsVisible;
-        WorkspaceListActions.IsVisible = tools || DetailsToggleButton.IsVisible;
+        WorkspaceListActions.IsVisible = DownloadsColumnsButton.IsVisible || DetailsToggleButton.IsVisible;
     }
 }

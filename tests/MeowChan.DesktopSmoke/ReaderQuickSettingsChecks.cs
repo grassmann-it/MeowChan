@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -36,8 +37,8 @@ internal static class ReaderQuickSettingsChecks
         object? frame = reader.Content;
         var thread = archive.CurrentThread;
         var anchor = archive.CurrentReaderAnchor;
-        QuickSettingsSurface gear = await ReaderSettingsProbe.OpenAsync(archive);
-        gear.AllSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ViewFlyout view = await ReaderSettingsProbe.OpenAsync(archive);
+        ((Button)view.EditorOf("view.all")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
         Button back = shell.SettingsEditor.FindControl<Button>("SettingsReaderReturn")!;
         ComboBox field = shell.SettingsEditor.FindControl<ComboBox>("ReaderColorSchemeInput")!;
@@ -118,111 +119,70 @@ internal static class ReaderQuickSettingsChecks
             ShowAllSettings = allSettings.Add
         };
 
-        // RL1: the gear "Settings" is the entry; it carries the popover, and "Reader settings…" stays reachable as a command (shortcut, "More").
-        Button view = page.FindControl<Button>("ReaderSettingsOpen")!;
-        Require(view.IsEffectivelyVisible && view.Content as string == Texts.T("settings.reader.display"),
-            "The settings gear is missing or has the wrong label.");
-        Require(page.ReaderViewOptionIds.Last() == "reader.quick-settings", "The option list does not end with the reader settings entry: " + string.Join(", ", page.ReaderViewOptionIds));
-        view.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen, () => "the popover did not open from the gear");
+        Button trigger = page.FindControl<Button>("ReaderSettingsOpen")!;
+        Require(trigger.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(trigger) == Texts.T("view.name"),
+            "The View button is missing or has the wrong label.");
+        trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen);
         await ReaderSettingsProbe.CloseAsync(page);
-        Require(page.ToggleReaderViewOption("reader.quick-settings"), "The entry is not reachable like the other view options.");
-        await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen, () => "the popover did not open");
-        QuickSettingsSurface surface = page.ReaderQuickSettings!.Surface;
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-        // One editor per registered field (R7 started with six; the layout's rows are ReaderQuickSettings.Fields).
-        Require(surface.Width == 360 && surface.Editors.Count == ReaderQuickSettings.Fields.Count
-            && ReaderQuickSettings.Fields.All(field => surface.EditorOf(field.Id) != null),
-            "The popover is not 360 wide with one editor per registered field: " + surface.Width + ", " + surface.Editors.Count + " of " + ReaderQuickSettings.Fields.Count);
-        Require(surface.Title.Text == Texts.T("quicksettings.reader.title"), "The popover has no title.");
-        Point? close = surface.CloseButton.TranslatePoint(new Point(surface.CloseButton.Bounds.Width, 0), surface);
-        Require(close is { } edge && surface.Bounds.Width - edge.X <= surface.Padding.Right + 1, "The close button is not at the right edge: " + close + " of " + surface.Bounds.Width
-            + "; header " + surface.Header.Bounds + " at " + surface.Header.TranslatePoint(default, surface) + ", close " + surface.CloseButton.Bounds + " margin " + surface.CloseButton.Margin
-            + ", columns " + string.Join("/", surface.Header.ColumnDefinitions.Select(column => column.ActualWidth)) + ", body " + surface.Body.Bounds + " extent " + surface.Body.Extent
-            + ", padding " + surface.Padding);
-        ComboBox scheme = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderColorScheme)!;
-        await CheckColorSchemesAsync(page, window, config, scheme, surface);
+        Require(page.ToggleReaderViewOption("reader.quick-settings"), "The existing command no longer opens View.");
+        ViewFlyout view = await ReaderSettingsProbe.OpenAsync(page);
+        ComboBox scheme = (ComboBox)view.EditorOf(SettingsFieldId.ReaderColorScheme + ":AppTheme")!;
+        await CheckColorSchemesAsync(page, window, config, scheme);
 
-        ComboBox fontSize = (ComboBox)surface.EditorOf(SettingsFieldId.ReadingFontSize)!;
-        Require(page.ReadingFontSizePreference == 24 && fontSize.SelectedItem == null
-            && fontSize.PlaceholderText == Texts.T("r08d.settings.fontCustom", "24"),
-            "The open popover must show the saved custom size.");
-        fontSize.SelectedItem = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)fontSize.ItemsSource!).Single(item => item.Value == "Normal");
+        string font = SettingsFieldId.ReadingFontSize;
+        Require(page.ReadingFontSizePreference == 24 && new[] { "Small", "Normal", "Large" }.All(
+            size => ((ToggleButton)view.EditorOf(font + ":" + size)!).IsChecked == false),
+            "An imported custom font size must leave the size segment unselected.");
+        Choose(font, "Normal");
         await Program.WaitUntilAsync(() => page.ReadingFontSizePreference == 15 && config.PersonalAppearance.ReaderFontDip == null);
-        Require(Config.LoadConfig(profile).EffectiveReaderFontDip == 15 && page.IsQuickSettingsOpen,
-            "Choosing Normal did not persist 15 DIP while the popover stayed open.");
+        Require(Config.LoadConfig(profile).EffectiveReaderFontDip == 15 && view.IsOpen,
+            "Choosing Normal did not persist 15 DIP while View stayed open.");
 
-        // A choice and a number are applied to the reader within the live budget and the editors keep showing them.
-        ComboBox width = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderPostWidth)!;
-        width.SelectedItem = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)width.ItemsSource!).Single(item => item.Value == Config.ReaderPostWidthFull);
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Choose(SettingsFieldId.ReaderPostWidth, Config.ReaderPostWidthFull);
         await Program.WaitUntilAsync(() => config.ReaderPostWidth == Config.ReaderPostWidthFull, () => "post width not saved, saves " + saves);
-        Require(watch.ElapsedMilliseconds <= 500, "Applying the post width took " + watch.ElapsedMilliseconds + " ms.");
-        Require(page.ReaderPostWidthPreference == Config.ReaderPostWidthFull, "The reader did not take the post width.");
-        AccessibleNumberInput thumbs = (AccessibleNumberInput)surface.EditorOf(SettingsFieldId.ReaderThumbnailWidth)!;
-        thumbs.Value = 180;
-        await Program.WaitUntilAsync(() => config.ReaderThumbnailWidth == 180, () => "thumbnail width not saved");
-        Require(page.ReaderThumbnailWidth == 180, "The reader did not take the image width: " + page.ReaderThumbnailWidth);
-        ComboBox spoilers = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderSpoilers)!;
-        spoilers.SelectedItem = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)spoilers.ItemsSource!).Single(item => item.Value == "Always");
-        await Program.WaitUntilAsync(() => config.ReaderSpoilers == "Always", () => "spoilers not saved");
-        Require((width.SelectedItem as QuickSettingsSurface.ChoiceItem)?.Value == Config.ReaderPostWidthFull && thumbs.Value == 180, "The editors lost the saved values.");
+        Require(watch.ElapsedMilliseconds <= 500 && page.ReaderPostWidthPreference == Config.ReaderPostWidthFull, "Post width was not applied live.");
+        Require(view.EditorOf(SettingsFieldId.ReaderThumbnailWidth) == null, "Numeric settings are still present in View.");
+        Choose(SettingsFieldId.ReaderSpoilers, "Always");
+        await Program.WaitUntilAsync(() => config.ReaderSpoilers == "Always");
 
-        // A failed save is reported in the popover and the confirmed value comes back. Since W3-15 the popover shows a localized cause
-        // (UserFacingError), never Exception.Message: an unknown failure reads "error.cause.other", an IOException "error.cause.io".
-        QuickSettingsSurface.ChoiceItem yotsuba = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)scheme.ItemsSource!)
-            .Single(item => item.Value == "Yotsuba");
-        foreach ((Exception failure, string cause) in new (Exception, string)[]
-        {
-            (new InvalidOperationException("smoke failure"), "error.cause.other"),
-            (new IOException("smoke failure"), "error.cause.io")
-        })
+        foreach (Exception failure in new Exception[] { new InvalidOperationException("smoke failure"), new IOException("smoke failure") })
         {
             fail = failure;
-            string expected = Texts.T("quicksettings.failed", Texts.T(cause));
-            scheme.SelectedItem = yotsuba;
-            await Program.WaitUntilAsync(() => surface.Status.IsVisible && surface.Status.Text == expected, () => "no failure shown as '" + expected + "': " + surface.Status.Text);
-            Require(!surface.Status.Text!.Contains("smoke failure") && config.ReaderColorScheme == ReaderPalette.AppTheme
-                && scheme.SelectedItem is QuickSettingsSurface.ChoiceItem { Value: ReaderPalette.AppTheme }
-                && ThemePresetChecks.Solid(page.FindControl<Grid>("ReaderPostSurface")!.Background) == SmokeThemeResources.Color(window, "Reader.Canvas"),
-                "A failed save did not keep the app palette and confirmed choice: " + surface.Status.Text);
+            int attempts = saves;
+            scheme.SelectedIndex = 1;
+            await Program.WaitUntilAsync(() => saves > attempts && scheme.SelectedIndex == 0);
+            Require(config.ReaderColorScheme == ReaderPalette.AppTheme && view.IsOpen,
+                "A failed save did not restore the confirmed palette.");
         }
         fail = null;
 
-        // The settings opener stays keyboard-focusable, and Escape returns focus to the reader's work target.
-        Require(view.Focusable, "The settings opener lost keyboard focus reachability.");
-        surface.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-        await Program.WaitUntilAsync(() => !page.IsQuickSettingsOpen, () => "Escape did not close the popover");
-        Require(page.IsReaderDialogOpen == false, "Escape closed more than the popover.");
-        ListBox posts = window.GetVisualDescendants().OfType<ListBox>()
-            .Single(list => Avalonia.Automation.AutomationProperties.GetAutomationId(list) == "ArchivePosts");
-        await Program.WaitUntilAsync(() => posts.IsKeyboardFocusWithin, () => "the focus did not return to the reader posts");
+        Require(trigger.Focusable, "View lost keyboard focus reachability.");
+        view.Surface.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        await Program.WaitUntilAsync(() => !view.IsOpen && trigger.IsKeyboardFocusWithin, () => "Escape did not close View and return focus.");
+        Require(!page.IsReaderDialogOpen, "Escape closed more than View.");
 
-        // Simulate the shell applying a palette saved from the full Settings page while the popover is closed.
         config.ReaderColorScheme = "Photon";
         ReaderSettingsPreferences.Apply(page, config);
-        page.OpenReaderQuickSettings();
-        await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen, () => "the popover did not open again");
-        QuickSettingsSurface again = page.ReaderQuickSettings!.Surface;
-        Require(((ComboBox)again.EditorOf(SettingsFieldId.ReaderPostWidth)!).SelectedItem is QuickSettingsSurface.ChoiceItem { Value: Config.ReaderPostWidthFull },
-            "The reopened popover does not show the confirmed values.");
-        Require(scheme.SelectedItem is QuickSettingsSurface.ChoiceItem { Value: "Photon" }, "The reopened popover missed the palette from full Settings.");
-        // "All reader settings" reveals the most recently edited field.
-        again.AllSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Program.WaitUntilAsync(() => !page.IsQuickSettingsOpen, () => "all settings did not close the popover");
-        Require(ReferenceEquals(again, surface), "Reopening built a second popover surface.");
-        Require(allSettings.Count == 1 && allSettings[0] == SettingsFieldId.ReaderColorScheme, "All reader settings named " + string.Join(",", allSettings));
+        await ReaderSettingsProbe.OpenAsync(page);
+        Require(((ToggleButton)view.EditorOf(SettingsFieldId.ReaderPostWidth + ":Full")!).IsChecked == true,
+            "Reopened View did not show the confirmed width.");
+        Require(((ComboBox)view.EditorOf(SettingsFieldId.ReaderColorScheme + ":Photon")!).SelectedIndex == 5,
+            "Reopened View missed the palette from full Settings.");
+        ((Button)view.EditorOf("view.all")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!view.IsOpen && allSettings.SequenceEqual(new[] { SettingsFieldId.ReaderColorScheme }), "All settings did not open the display settings.");
+        return;
+
+        void Choose(string field, string value) =>
+            ((ToggleButton)view.EditorOf(field + ":" + value)!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
-    private static async Task CheckColorSchemesAsync(ArchivePage page, Window window, Config config, ComboBox scheme, QuickSettingsSurface surface)
+    private static async Task CheckColorSchemesAsync(ArchivePage page, Window window, Config config, ComboBox scheme)
     {
-        QuickSettingsSurface.ChoiceItem[] choices = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)scheme.ItemsSource!).ToArray();
-        Require(choices.Select(item => item.Value).SequenceEqual(new[] { "AppTheme", "Yotsuba", "Yotsuba B", "Futaba", "Tomorrow", "Photon" })
-            && choices[0].Label == Texts.T("settings.reader.palette.app"), "The Reader palette choices differ from Settings.");
-        Point? bottom = scheme.TranslatePoint(new Point(0, scheme.Bounds.Height), surface.Body);
-        Require(scheme.Bounds.Height > 0 && bottom is { } edge && edge.Y <= surface.Body.Viewport.Height,
-            "The Reader color scheme requires scrolling to reach it.");
-
+        QuickSettingChoice[] choices = ReaderQuickSettings.ColorSchemeField.Choices.ToArray();
+        Require(((IEnumerable<string>)scheme.ItemsSource!).SequenceEqual(choices.Select(choice => choice.Label)),
+            "The Reader palette choices differ from Settings.");
         Grid postSurface = page.FindControl<Grid>("ReaderPostSurface")!;
         Border quote = page.FindControl<Border>("QuotePreviewCard")!;
         ThemeVariant? savedTheme = window.RequestedThemeVariant;
@@ -235,9 +195,10 @@ internal static class ReaderQuickSettingsChecks
                 Color appCanvas = SmokeThemeResources.Color(window, "Reader.Canvas");
                 Color appCard = SmokeThemeResources.Color(window, "Reader.Card");
                 Color appShell = SmokeThemeResources.Color(window, "Workspace.Background");
-                foreach (QuickSettingsSurface.ChoiceItem choice in choices.Skip(1).Append(choices[0]))
+                foreach (int index in Enumerable.Range(1, choices.Length - 1).Append(0))
                 {
-                    scheme.SelectedItem = choice;
+                    QuickSettingChoice choice = choices[index];
+                    scheme.SelectedIndex = index;
                     await Program.WaitUntilAsync(() => config.ReaderColorScheme == choice.Value);
                     ReaderPalette? palette = ReaderPalette.Find(choice.Value);
                     Color canvas = palette == null ? appCanvas : Color.Parse(palette.Canvas);

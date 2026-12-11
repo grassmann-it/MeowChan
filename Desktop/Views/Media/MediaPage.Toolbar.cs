@@ -28,7 +28,11 @@ public sealed partial class MediaPage
     private bool _headerFitPosted;
     private TopLevel? _toolbarScaleOwner;
     private Grid? _toolbar;
-    private Border _viewDivider = null!;
+    private readonly StackPanel _viewTools = new()
+    {
+        Name = "MediaToolbarEnd", Orientation = Orientation.Horizontal, Spacing = ToolbarGap,
+        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
+    };
     private Control? _headerResizeFocus;
     private readonly Dictionary<MenuItem, Control> _headerMenuSources = new();
     private readonly SidebarToggleGroup _sidebarToggles = new() { Name = "MediaSidebarToggles" };
@@ -98,17 +102,6 @@ public sealed partial class MediaPage
             Name = "MediaToolbarSort", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Center,
             ClipToBounds = true, Children = { _sort, _sortDirection, _shuffle }
         };
-        _viewDivider = new Border
-        {
-            Width = 1, Margin = new Thickness(0, WorkspaceMetrics.Space8), IsHitTestVisible = false,
-            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ControlBorder")
-        };
-        var view = new StackPanel
-        {
-            Name = "MediaToolbarEnd", Orientation = Orientation.Horizontal, Spacing = ToolbarGap,
-            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _viewDivider, _layoutButton }
-        };
         foreach (Button button in new Button[] { _filters, _shuffle, _sortDirection, _layoutButton })
             StyleToolbarButton(button);
         _sidebarToggles.Children.AddRange([_booruMode, _panelToggle]);
@@ -116,14 +109,13 @@ public sealed partial class MediaPage
         Avalonia.Controls.Grid.SetColumn(query, 1);
         Control titleBar = BuildMediaTitleBar();
         titleBar.ClipToBounds = true;
-        // The view tools close the page-action slot, directly before the page menu.
-        _mediaHeaderActions.Children.Add(view);
-        foreach (Control group in new Control[] { query, order, _sidebarToggles })
+        _viewTools.Children.AddRange([_layoutButton, _sidebarToggles]);
+        foreach (Control group in new Control[] { query, order, _viewTools })
             group.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
         // The child order is the keyboard order of the row.
-        tools.Children.AddRange([_mediaTitleQuery, order, titleBar, _sidebarToggles]);
+        tools.Children.AddRange([_mediaTitleQuery, order, titleBar, _viewTools]);
         UpdateSidebarTogglePlacement();
-        InstallToolbarAlignment(query, order, view);
+        InstallToolbarAlignment(query, order);
         AttachToolbarCustomizer(tools);
         void InvalidateWidths()
         {
@@ -167,7 +159,7 @@ public sealed partial class MediaPage
             page.ApplyToolbarWidth(availableSize.Width);
             page.ApplyToolbarLabels(availableSize.Width);
             if (page._toolbarOrder is not { } order) return base.MeasureOverride(availableSize);
-            Control search = page._mediaTitleQuery, header = page._mediaTitleBar, toggles = page._sidebarToggles;
+            Control search = page._mediaTitleQuery, header = page._mediaTitleBar, toggles = page._viewTools;
             Size natural = new(double.PositiveInfinity, availableSize.Height);
             order.Measure(natural);
             toggles.Measure(natural);
@@ -192,7 +184,7 @@ public sealed partial class MediaPage
         protected override Size ArrangeOverride(Size finalSize)
         {
             if (page._toolbarOrder is not { } order) return base.ArrangeOverride(finalSize);
-            Control search = page._mediaTitleQuery, header = page._mediaTitleBar, toggles = page._sidebarToggles;
+            Control search = page._mediaTitleQuery, header = page._mediaTitleBar, toggles = page._viewTools;
             double height = finalSize.Height;
             double togglesWidth = Math.Min(_toggleWidth, Math.Max(0, finalSize.Width - _headerMinimum));
             double leadingRoom = Math.Max(0, finalSize.Width - togglesWidth - _headerMinimum - _orderGap);
@@ -247,7 +239,7 @@ public sealed partial class MediaPage
     private double HeaderRoom()
     {
         double room = _toolbarWidth;
-        if (_sidebarToggles.IsVisible) room -= GroupWidth(_sidebarToggles) + ToolbarGap;
+        room -= NaturalWidth(_viewTools);
         if (!_mediaTitleQuery.IsVisible || _toolbarOrder is not { } order || _toolbarQuery is not { } query) return room;
         room -= GroupWidth(order) + _mediaTitleBar.Spacing;
         return room - MediaToolbarLayout.SearchMinWidth - NaturalWidth(query) - ToolbarGap;
@@ -259,25 +251,23 @@ public sealed partial class MediaPage
 
     private void FitViewTools()
     {
-        if (_toolbarView is not { } view || _toolbarOrder is not { } order) return;
+        if (_toolbarOrder is not { } order) return;
         bool body = _headerBody.IsVisible;
         order.IsVisible = body;
         SetLayoutLabelVisible(true);
         ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel), _toolbarLevel);
-        view.IsVisible = _viewDivider.IsVisible = _layoutButton.IsVisible;
         if (_toolbarWidth > 0 && body)
         {
-            // Each step gives the search more room. Layout and optional page actions can move into the menu.
+            // Each step gives the search more room. Optional page actions can move into the menu.
             // An action the view or the person placed on the row keeps its place (as a symbol) before the row gives one up.
             double placed = 0;
             foreach (Button tool in PageHeaderTools())
                 if (tool.IsVisible) placed += ToolbarActionWidths(tool).Compact + ToolbarGap;
-            bool Fits() => placed + (view.IsVisible ? NaturalWidth(view) : 0)
+            bool Fits() => placed
                 <= HeaderActionsRoom(HeaderRoom(), HasHeaderOverflow);
             if (!Fits()) ApplySortPrefix(false, _toolbarLevel);
             if (!Fits()) SetLayoutLabelVisible(false);
             if (!Fits()) _sort.MaxWidth = _sort.MinWidth;
-            if (!Fits()) view.IsVisible = _viewDivider.IsVisible = _layoutButton.IsVisible = false;
         }
         ApplyToolbarAlignment();
     }
@@ -300,7 +290,7 @@ public sealed partial class MediaPage
     private static double MenuButtonWidth(Button button) =>
         double.IsFinite(button.Width) ? button.Width : WorkspaceMetrics.InputHeight;
 
-    private (double Width, double Context, double Query, int Offered, bool NeedsMenu, int Customization, int Measurements)? _titleFitKey;
+    private (double Width, double Context, int Offered, bool NeedsMenu, int Customization, int Measurements)? _titleFitKey;
     private int _titleInline, _titleLabels;
 
     private void FitTitleActions()
@@ -318,12 +308,8 @@ public sealed partial class MediaPage
         }
         bool needsMenu = HasHeaderOverflow;
         double context = NaturalWidth(_mediaHeaderContext);
-        // Layout keeps its place at the end of the slot before a placed page action gets one.
-        double view = _toolbarView is { IsVisible: true } viewTools ? NaturalWidth(viewTools) : 0;
-        double viewRoom = view > 0 ? view + ToolbarGap : 0;
         double Room(bool menu) => HeaderActionsRoom(width, menu);
-        double ActionsRoom(bool menu) => Math.Max(0, Room(menu) - viewRoom);
-        var key = (width, context, viewRoom, offered, needsMenu, ToolbarCustomization.Revision, _toolbarWidthRevision);
+        var key = (width, context, offered, needsMenu, ToolbarCustomization.Revision, _toolbarWidthRevision);
         if (_titleFitKey != key)
         {
             int returning = (_titleFitKey?.Offered ?? 0) & ~_titleInline;
@@ -340,9 +326,9 @@ public sealed partial class MediaPage
             }
             double gaps = Math.Max(0, order.Length - 1) * ToolbarGap;
             double clearance = returning != 0 ? ToolbarLabelTiers.OverflowReturnRoom : 0;
-            if (labelledWidth + gaps + clearance > ActionsRoom(needsMenu))
+            if (labelledWidth + gaps + clearance > Room(needsMenu))
             {
-                double available = ActionsRoom(needsMenu || compactWidth + gaps + clearance > ActionsRoom(false));
+                double available = Room(needsMenu || compactWidth + gaps + clearance > Room(false));
                 double gap = 0;
                 foreach (int i in order)
                 {
@@ -379,7 +365,7 @@ public sealed partial class MediaPage
         }
         if (!_mediaTitleQuery.IsVisible || _toolbarQuery is not { } query) return;
         // What the header does not need goes to the search, up to its preferred width; the count takes the rest.
-        double used = inlineWidth > 0 ? inlineWidth + viewRoom : view;
+        double used = inlineWidth;
         double spare = Math.Max(0, Room(needsMenu || _titleInline != offered) - used);
         double least = MediaToolbarLayout.SearchMinWidth + NaturalWidth(query);
         double preferred = Math.Min(least + spare, MediaToolbarLayout.SearchMaxWidth + NaturalWidth(query));
@@ -393,7 +379,7 @@ public sealed partial class MediaPage
         if (_more.Flyout?.IsOpen == true)
             return _headerMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value;
         if (_more.IsKeyboardFocusWithin) return _headerResizeFocus;
-        if (_layoutFlyout.IsOpen) return _layoutButton;
+        if (_layoutFlyout.IsOpen && ReferenceEquals(_layoutFlyout.Target, _layoutButton)) return _layoutButton;
         return CustomizableHeaderTools().FirstOrDefault(tool => tool.IsKeyboardFocusWithin);
     }
 
@@ -402,7 +388,11 @@ public sealed partial class MediaPage
         bool menuChanged = !_openingHeaderMenu && _more.Flyout?.IsOpen == true
             && !_headerMenuSources.Values.SequenceEqual(items);
         if (menuChanged) _more.Flyout!.Hide();
-        if (_layoutFlyout.IsOpen && !_layoutButton.IsEffectivelyVisible) _layoutFlyout.Hide();
+        if (_layoutFlyout.IsOpen)
+        {
+            if (_layoutFlyout.Target is { IsEffectivelyVisible: false }) _layoutFlyout.Hide();
+            else return;
+        }
         if (action == null || _more.Flyout?.IsOpen == true || _focusMode) return;
         if (action.IsEffectivelyVisible)
         {

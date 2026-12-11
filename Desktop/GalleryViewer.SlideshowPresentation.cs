@@ -14,13 +14,6 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class GalleryViewer
 {
-    private readonly CascadingMenu _slideshowOrderInput = new() { Name = "GallerySlideshowOrder" };
-    private readonly ToggleButton _pictureOnlyToggle = new() { Name = "GallerySlideshowPictureOnly" };
-    private readonly TextBlock _pictureOnlyHelp = new()
-    {
-        Classes = { "workspace-help" }, Margin = new Thickness(MenuLayout.RowInset, 0, MenuLayout.RowInset, 4), TextWrapping = TextWrapping.Wrap,
-        MaxWidth = 300
-    };
     private readonly TextBlock _pictureOnlyAnnouncement = new()
     {
         Name = "GallerySlideshowAnnouncement", Width = 1, Height = 1, Opacity = 0, IsHitTestVisible = false,
@@ -31,42 +24,6 @@ internal sealed partial class GalleryViewer
 
     internal bool IsPictureOnlySlideshow { get; private set; }
     internal event Action? SlideshowPresentationChanged;
-
-    private void InitializeSlideshowPresentationSettings()
-    {
-        _slideshowHome.Children.Add(_slideshowOrderInput);
-        InitializePlaybackChoice(_slideshowOrderInput);
-        _slideshowOrderInput.ChoiceSelected += index =>
-            ChangePlaybackPreferences(_playbackPreferences with { Order = (GallerySlideshowOrder)index });
-        AddOverflowItem(_pictureOnlyToggle, "gallery.slideshow-picture-only", check: true, keepOpen: true,
-            label: () => GalleryPlaybackCatalog.Get("viewer.playback.pictureOnly"), host: _slideshowHome, iconKey: "image");
-        _slideshowHome.Children.Add(_pictureOnlyHelp);
-        _pictureOnlyToggle.Click += (_, _) =>
-            ChangePlaybackPreferences(_playbackPreferences with { PictureOnly = !_playbackPreferences.PictureOnly });
-    }
-
-    private void RefreshSlideshowPresentationSettings()
-    {
-        bool slideshow = _playbackPreferences.Mode == GalleryPlaybackMode.Slideshow;
-        _slideshowOrderInput.IsVisible = _pictureOnlyToggle.IsVisible = slideshow;
-        _pictureOnlyToggle.IsChecked = _playbackPreferences.PictureOnly;
-        _slideshowOrderInput.Present(GalleryPlaybackCatalog.Get("viewer.playback.order"));
-        string orderHelp = GalleryPlaybackCatalog.Get("viewer.playback.orderHelp");
-        ToolTip.SetTip(_slideshowOrderInput, orderHelp);
-        AutomationProperties.SetHelpText(_slideshowOrderInput, orderHelp);
-        string[] labels = [
-            GalleryPlaybackCatalog.Get("viewer.playback.order.view"),
-            GalleryPlaybackCatalog.Get("viewer.playback.order.reverse"),
-            GalleryPlaybackCatalog.Get("viewer.playback.order.shuffle")
-        ];
-        _slideshowOrderInput.SetChoices(labels, (int)_playbackPreferences.Order);
-
-        string help = GalleryPlaybackCatalog.Get("viewer.playback.pictureOnlyHelp");
-        ToolTip.SetTip(_pictureOnlyToggle, help);
-        AutomationProperties.SetHelpText(_pictureOnlyToggle, help);
-        _pictureOnlyHelp.Text = help;
-        _pictureOnlyHelp.IsVisible = slideshow && _playbackPreferences.PictureOnly;
-    }
 
     private void RefreshSlideshowPictureOnly()
     {

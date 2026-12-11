@@ -966,8 +966,7 @@
                     <!-- R2: the thread's downloader-side actions (capture, check now, retry media, media rules, details, folder, source, link,
                          remove watch) in one menu; the settings gear next to it is the reader's own look. -->
                     <Button x:Name="ReaderThreadOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.thread" Click="OnReaderThreadMenuClick" />
-                    <!-- RL1: the former "View" menu and the quick settings popover in one popover (session view switches, media, text and layout, thread). -->
-                    <Button x:Name="ReaderSettingsOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.settings" Click="OnReaderSettingsClick" />
+                    <Button x:Name="ReaderPostFiltersOpen" wv:WorkViewElement.Id="reader.toolbar.post-filters" desktop:ActionToolBar.Group="3" Click="OnReaderPostFiltersClick" />
                     <Button x:Name="ArchivePostLinkOpen" AutomationProperties.AutomationId="ArchivePostLinkOpen" wv:WorkViewElement.Id="archive.header.post-link"
                             desktop:ActionToolBar.Group="4" Click="OnArchivePostLinkClick" />
                     <Button x:Name="ArchiveTransferPreview" wv:WorkViewElement.Id="archive.header.transfer-preview" desktop:ActionToolBar.Group="4"
@@ -989,6 +988,9 @@
                     <Button x:Name="ArchiveHistoryForward" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-forward" Click="OnHistoryForward" IsVisible="False" />
                     <Button x:Name="ArchiveReaderFullscreen" Classes="bar-flat icon-square" desktop:ActionToolBar.Group="4"
                             desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never" wv:WorkViewElement.Id="reader.toolbar.fullscreen" Click="OnReaderFullscreenClick" />
+                    <Button x:Name="ReaderSettingsOpen" desktop:ActionToolBar.Group="4"
+                            desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never"
+                            wv:WorkViewElement.Id="reader.toolbar.settings" Click="OnReaderSettingsClick" />
                     <controls:SidebarToggleGroup x:Name="ReaderSidebarToggles" desktop:ActionToolBar.Group="4"
                                                  desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never">
                         <ToggleButton x:Name="ArchiveThreadListToggle" wv:WorkViewElement.Id="reader.toolbar.thread-list" IsVisible="False" />

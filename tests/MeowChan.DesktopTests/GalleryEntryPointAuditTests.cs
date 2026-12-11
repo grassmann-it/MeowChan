@@ -328,20 +328,20 @@ public sealed class GalleryEntryPointAuditTests
                 Assert.True(anchor.IsEffectivelyEnabled && anchor.IsEffectivelyVisible && anchor.Bounds.Width > 0);
                 Assert.True(viewer.IsLayoutMenuKeySource(anchor));
                 ContextGestures.MenuKey(anchor);
-                ContextMenu layout = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
-                PopupContentAssertions.Rendered(layout, "Gallery layout context menu");
+                ViewFlyout view = viewer.GalleryView;
+                PopupContentAssertions.Rendered(view.Flyout.Popup, "Gallery View");
                 Assert.False(customization.IsOpen);
                 Assert.Null(viewer.MediaMenu);
 
-                MenuItem row = layout.Items.OfType<MenuItem>().First(item => item.IsEnabled);
+                Control row = Assert.IsAssignableFrom<Control>(view.EditorOf(GalleryLayoutMenu.FilmstripId));
                 ContextGestures.KeyStroke(row, Avalonia.Input.Key.Escape, PhysicalKey.Escape);
-                Assert.Null(viewer.LayoutContextMenu);
+                Assert.False(viewer.IsLayoutMenuOpen);
             }
 
             Assert.False(viewer.IsLayoutMenuKeySource(viewer.Filmstrip));
             ContextGestures.MenuKey(viewer);
             PopupContentAssertions.Rendered(Assert.IsType<ContextMenu>(viewer.MediaMenu), "Gallery media context menu");
-            Assert.Null(viewer.LayoutContextMenu);
+            Assert.False(viewer.IsLayoutMenuOpen);
             Assert.False(customization.IsOpen);
         }
         finally { host.Close(); }
@@ -372,7 +372,7 @@ public sealed class GalleryEntryPointAuditTests
                     Assert.True(press.Handled);
                     Assert.Equal(1, requests);
                     Assert.Null(viewer.MediaMenu);
-                    Assert.Null(viewer.LayoutContextMenu);
+                    Assert.False(viewer.IsLayoutMenuOpen);
 
                     KeyEventArgs release = new() { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers, Source = owner };
                     keyUp.Invoke(viewer, [owner, release]);
@@ -419,7 +419,7 @@ public sealed class GalleryEntryPointAuditTests
         Assert.Contains("_slideshowToggle.ContextRequested +=", Source("Desktop/GalleryViewer.SlideshowMenu.cs"));
         string viewer = Source("Desktop/GalleryViewer.cs");
         int own = viewer.IndexOf("ContextKeyOwner(e.Source)", StringComparison.Ordinal);
-        int layout = viewer.IndexOf("IsLayoutMenuKeySource(e.Source) && ShowLayoutContextMenu()", StringComparison.Ordinal);
+        int layout = viewer.IndexOf("IsLayoutMenuKeySource(e.Source) && SetLayoutMenuOpen(true)", StringComparison.Ordinal);
         Assert.True(own > 0 && layout > own);
         Assert.Contains("AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true)", viewer);
         Assert.Contains("_nativeVideoOverlay.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true)", viewer);

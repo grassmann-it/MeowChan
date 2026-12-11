@@ -5,13 +5,12 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private StackPanel? _toolbarQuery, _toolbarOrder, _toolbarView;
+    private StackPanel? _toolbarQuery, _toolbarOrder;
 
-    private void InstallToolbarAlignment(StackPanel query, StackPanel order, StackPanel view)
+    private void InstallToolbarAlignment(StackPanel query, StackPanel order)
     {
         _toolbarQuery = query;
         _toolbarOrder = order;
-        _toolbarView = view;
         _pageHeader.PropertyChanged += (_, e) =>
         {
             if (e.Property == MarginProperty) AlignToolbarToGrid();
@@ -29,6 +28,6 @@ public sealed partial class MediaPage
     private void ApplyToolbarAlignment()
     {
         _mediaTitleBar.Margin = new Thickness(_mediaTitleQuery.IsVisible ? _mediaTitleBar.Spacing : 0, 0, 0, 0);
-        _sidebarToggles.Margin = new Thickness(ToolbarGap, 0, 0, 0);
+        _viewTools.Margin = new Thickness(ToolbarGap, 0, 0, 0);
     }
 }

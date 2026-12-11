@@ -265,7 +265,7 @@ public partial class ArchivePage
             (placement, side) => ApplyMediaSidebarPlacement(placement, save: true, dockRight: side == MediaPanelSide.Right),
             () => ReaderMedia.SidebarLayoutLocked, SetMediaSidebarLayoutLock,
             () => sidebar.Title.Text ?? Texts.T("media.layout.panel"), includeLeft: true, namePrefix: "ReaderMediaSidebarDrag");
-        sidebar.ConfigureAdaptiveDock(dock);
+        sidebar.ConfigureAdaptiveDock(dock, OpenReaderQuickSettings);
         sidebar.SaveSidebarSetting = update =>
         {
             var next = sidebar.CopyBarSettingsTo(ReaderMedia);

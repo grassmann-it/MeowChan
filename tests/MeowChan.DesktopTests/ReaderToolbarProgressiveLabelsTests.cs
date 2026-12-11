@@ -100,19 +100,16 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         });
 
     [Fact]
-    public void AnActiveReaderFilterKeepsItsDotWhenDisplayIsAnIcon() => InReader(1920, "en", sidebar: false, (window, archive, bar) =>
+    public void AnActiveReaderFilterMarksThePostFilterButton() => InReader(1920, "en", sidebar: false, (window, archive, bar) =>
     {
         archive.ReaderView.HideMedia = true;
         WindowClipGuardTests.Layout(window);
         Assert.True(bar.SetLabelLayout(ToolbarLayout.Default with { Labels = ToolbarLabels.Icons }));
         WindowClipGuardTests.Layout(window);
-        Button display = Find<Button>(archive, "ReaderSettingsOpen");
-        Assert.Contains(display, bar.DirectHost!.Children);
-        Assert.False(HasLabel(display));
-        var dot = Assert.Single(display.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>(),
-            element => element.Name == "ReaderSettingsDot");
-        Assert.True(dot.IsEffectivelyVisible && dot.Bounds.Width > 0);
-        Assert.NotNull(dot.Fill);
+        Button filter = Find<Button>(archive, "ReaderPostFiltersOpen");
+        Assert.True(filter.Classes.Contains("popup-open"));
+        Assert.Contains(Texts.T("reader.settings.active"), Assert.IsType<string>(ToolTip.GetTip(filter)));
+        Assert.False(Find<Button>(archive, "ReaderSettingsOpen").Classes.Contains("popup-open"));
     });
 
     private static void CheckProjection(Window window, ActionToolBar bar)

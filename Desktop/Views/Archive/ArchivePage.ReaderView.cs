@@ -122,7 +122,7 @@ public partial class ArchivePage
     {
         // RL1: the gear's text, tip and accessible name (with the note while a view filter is on).
         UpdateReaderSettingsButton();
-        _readerQuickSettings?.Surface.RefreshSession();
+        RefreshReaderViewFlyout();
         // The short word "Find" on the bar; the tip and the accessible name say what it finds (the command's own label and key).
         Avalonia.Automation.AutomationProperties.SetName(ReaderFindOpen, CommandCatalog.Label("reader.find"));
         string threadLabel = Texts.T("reader.thread.menu");

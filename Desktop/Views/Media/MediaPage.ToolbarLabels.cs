@@ -32,7 +32,7 @@ public sealed partial class MediaPage
 
     private void ApplyToolbarLabels(double rowWidth)
     {
-        if (!_workViewRegistered || _toolbarQuery is not { } query || _toolbarOrder is not { } order || _toolbarView is not { } view) return;
+        if (!_workViewRegistered || _toolbarQuery is not { } query || _toolbarOrder is not { } order) return;
         // An empty library shows the page actions only; the label tiers belong to the full row.
         if (!_headerBody.IsVisible) return;
         bool shuffle = _scopedAlbum is null && Sort == MediaLibrarySort.Random && WorkViewGate.Visible(_shuffle, _workView);
@@ -40,7 +40,7 @@ public sealed partial class MediaPage
             _layout.PanelSide, shuffle, _filters.BadgeText, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
         if (_labelInputs != inputs)
         {
-            MeasureToolbarLabelNeeds(query, order, view, shuffle);
+            MeasureToolbarLabelNeeds(query, order, shuffle);
             _labelInputs = inputs;
         }
         if (double.IsFinite(rowWidth))
@@ -48,16 +48,15 @@ public sealed partial class MediaPage
         ApplyToolbarLabelTier(_toolbarLabelTier);
     }
 
-    private void MeasureToolbarLabelNeeds(Control query, Control order, Control view, bool shuffle)
+    private void MeasureToolbarLabelNeeds(Control query, Control order, bool shuffle)
     {
         // Measure the full controls without the row's current narrow-width reductions.
         var layout = (_layoutButton.IsVisible, _layoutLabel.IsVisible);
-        var groups = (order.IsVisible, view.IsVisible, _viewDivider.IsVisible);
+        bool orderVisible = order.IsVisible;
         order.IsVisible = true;
         var sort = (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible);
         _layoutButton.IsVisible = WorkViewGate.Visible(_layoutButton, _workView);
         _layoutLabel.IsVisible = true;
-        view.IsVisible = _viewDivider.IsVisible = _layoutButton.IsVisible;
         _shuffle.IsVisible = shuffle;
         _sortDirection.IsVisible = !shuffle;
         ApplySortPrefix(true, MediaToolbarLayout.Level.Wide);
@@ -66,12 +65,12 @@ public sealed partial class MediaPage
             ApplyToolbarLabelTier(tier);
             // The optional sidebar words use surplus room after the search field has reached its preferred width.
             double search = tier == 0 ? MediaToolbarLayout.SearchMaxWidth : MediaToolbarLayout.SearchMinWidth;
-            // One line: search, filter, order, then Layout, the page menu and the panel switches with the gaps between the groups.
-            _toolbarLabelNeeds[tier] = Math.Ceiling(search + NaturalWidth(query) + GroupWidth(order) + NaturalWidth(view)
-                + MenuButtonWidth(_more) + GroupWidth(_sidebarToggles) + MediaToolbarLayout.GroupGap + 3 * ToolbarGap);
+            // One line: search, filter, order, then the page menu, View and the panel switches with the gaps between the groups.
+            _toolbarLabelNeeds[tier] = Math.Ceiling(search + NaturalWidth(query) + GroupWidth(order)
+                + MenuButtonWidth(_more) + GroupWidth(_viewTools) + MediaToolbarLayout.GroupGap + 3 * ToolbarGap);
         }
         (_layoutButton.IsVisible, _layoutLabel.IsVisible) = layout;
-        (order.IsVisible, view.IsVisible, _viewDivider.IsVisible) = groups;
+        order.IsVisible = orderVisible;
         (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible) = sort;
     }
 

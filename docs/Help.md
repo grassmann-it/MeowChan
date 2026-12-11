@@ -523,8 +523,8 @@ newest saved place elsewhere.
 
 Primary actions stay at the left of the toolbar; presentation controls sit at the
 right when there is room. In Archive these are **Columns** and the compact
-**List/Table** pair; in Downloads, **Choose columns** and **Show details**; in
-Tagging, **Choose columns**, **List/Grid** and **Help**.
+**List/Table** pair. Downloads has **View** and **Details**. Tagging has **View**,
+**List/Grid** and **Help**.
 
 Actions stay directly on the toolbar as long as they fit, so a wide window shows
 more of them than a narrow one. Only when the width runs out do actions move
@@ -822,7 +822,7 @@ https://boards.4chan.org/g/thread/123,https://boards.4chan.org/g/thread/456
    [board preview](#board-admission-and-exclusions) opens by default. Review which
    threads are checked, then choose **Apply all boards and watch** when ready.
 
-In **Downloads**, **Copy list URLs (n)** sits to the left of **Choose columns…**
+In **Downloads**, **Copy list URLs (n)** sits to the left of **View**
 and moves into the list toolbar’s **…** menu in a narrow layout. It copies URLs
 from the active **Threads** or **Boards** tab, each URL once and one per line.
 With a filter active, **Copy result URLs (n)** copies only the matching entries.
@@ -830,6 +830,18 @@ You can also focus the **Threads** list, check or clear its filter, and use **Ct
 (**⌘A** then **⌘C** on macOS). The selection is scoped to the active tab and
 filter. Adding a watch by URL starts from the source as it is now. GChan’s
 download progress, already downloaded IDs and saved posts stay in GChan.
+
+In Downloads, open **View** (**Alt+V**) to choose columns for the current table
+under **Rows** and to place or lock the details panel under **Arrange**. The
+**Details** button still opens and closes the panel. Its ⋯ menu offers placement,
+**Lock layout** and **More view options…**. **Reset view** resets the current
+table’s columns and, when layout is unlocked, the details panel’s placement and size.
+
+**Deutsch:** **Ansicht** (**Alt+V**) bündelt die Spalten der aktiven Tabelle
+unter **Zeilen** und die Position und Sperre des Detailbereichs unter
+**Anordnen**. **Details** klappt den Bereich auf und zu. Sein ⋯ bietet die
+Positionen, **Layout sperren** und **Weitere Ansichtsoptionen…**. **Ansicht
+zurücksetzen** stellt die Spalten wieder her. Bei entsperrtem Layout setzt es auch Position und Größe des Detailbereichs zurück.
 
 #### Bring over saved files
 
@@ -1027,6 +1039,17 @@ Quellenautorisierung, Plugin-Aktivierung oder Suchbeobachtungspause. Quellen,
 Suchbeobachtungen und Downloads laufen nach ihren bisherigen Pausen-, Cooldown- und
 Verfügbarkeitsregeln weiter. Anzeigen setzt keine pausierte Suchbeobachtung automatisch
 fort, sendet keine Suche und umgeht diese Regeln nicht.
+
+**View** (**Alt+V**) opens the display options next to **Details**. In **Grid**,
+use **Tiles** to change size, thumbnail fit and when tile information appears.
+Right-click **List / Grid / Gallery** for the same choices. Tile information
+set to **On hover** also appears when the tile has keyboard focus.
+
+**Deutsch:** **Ansicht** (**Alt+V**) öffnet die Optionen neben **Details**. Im
+**Raster** stellst du unter **Kacheln** Größe, Zuschnitt und Sichtbarkeit der
+Kachel-Infos ein. Ein Rechtsklick auf **Liste / Raster / Galerie** führt zu
+denselben Optionen. Bei **Überfahren** erscheinen Kachel-Infos auch am
+Tastaturfokus.
 
 #### Content profiles and preview privacy
 
@@ -2353,13 +2376,17 @@ und **Esc** schließt die Bühne.
 
 ### Gallery filmstrip / Filmstreifen in der Galerie
 
-**English:** Press **Shift+L** to show or hide the filmstrip. The gallery layout
-menu places it at the top or bottom. **Show in thread** opens the current
+**English:** Press **Shift+L** to show or hide the filmstrip. Open **View**
+(**Alt+V**, or **More → View** in compact layouts). **Show** controls the
+filmstrip, tools, info line and hints. **Arrange** places the filmstrip at the
+top or bottom. **Show in thread** opens the current
 medium’s post in the Reader. **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens the tag
 input for the current medium after the tag panel has been collapsed.
 
-**Deutsch:** **Umschalt+L** zeigt oder verbirgt den Filmstreifen. Im Layout-Menü
-der Galerie lässt er sich oben oder unten platzieren. **Im Thread anzeigen**
+**Deutsch:** **Umschalt+L** zeigt oder verbirgt den Filmstreifen. Öffne
+**Ansicht** (**Alt+V**, in kompakten Leisten über **Mehr → Ansicht**).
+**Anzeigen** steuert Filmstreifen, Werkzeuge, Infozeile und Hinweise.
+Unter **Anordnen** platzierst du den Filmstreifen oben oder unten. **Im Thread anzeigen**
 öffnet den Post des aktuellen Mediums im Reader. **Strg+Umschalt+T** (**⌘⇧T**
 auf macOS) öffnet nach dem Einklappen des Tag-Panels wieder die Tag-Eingabe für
 das aktuelle Medium.
@@ -4073,14 +4100,20 @@ rather than silently skipping files. Video autoplay also applies to the first or
 manually selected video with saved Slideshow mode, without starting automatic next.
 Seeking and volume changes preserve whether the video was playing or paused.
 
-In the gallery’s slideshow settings, **Order** offers **As in the view**,
+In the gallery, **View → Playback** contains the slideshow settings. The arrow
+beside the slideshow button opens the same flyout on **Playback**. Choose
+**All settings…** for seconds per image, minimum video duration and repeat
+count. **Order** offers **In order**,
 **Reverse** and **Shuffle**. Shuffle starts with the current item and plays
 each loaded item once. Enable **Picture only**, then start the slideshow to
 hide the panels, controls and pointer. Press **Esc** or click the picture to
 pause and bring the controls back.
 
-In den Diashow-Einstellungen der Galerie bietet **Reihenfolge** die Auswahl
-**Wie in der Ansicht**, **Rückwärts** und **Zufällig**. Die zufällige Wiedergabe
+In der Galerie stehen die Diashow-Einstellungen unter **Ansicht →
+Wiedergabe**. Der Pfeil am Diashow-Knopf öffnet dasselbe Flyout bei
+**Wiedergabe**. Sekunden pro Bild, Mindestdauer und Durchläufe erreichst du
+über **Alle Einstellungen…**. **Reihenfolge** bietet **Der Reihe nach**,
+**Rückwärts** und **Zufällig**. Die zufällige Wiedergabe
 beginnt beim aktuellen Medium und spielt jedes geladene Medium einmal. Aktiviere
 **Nur Bild** und starte die Diashow, um Seitenleisten, Bedienelemente und
 Mauszeiger auszublenden. **Esc** oder ein Klick aufs Bild pausiert die Diashow
@@ -4223,19 +4256,16 @@ and stop at the last or first tile. **Up** and **Down** move by one row. The vid
 L, the step and speed keys) act on the sidebar's video. A single click on a
 tile only selects it; a double-click or Enter opens the **gallery** at that tile, and the sidebar's
 **Open in gallery** button (or a double-click on its picture) opens it at the shown medium. Use
-**Layout** or Ctrl/Cmd+Shift+M to switch the sidebar. Its saved width defaults to 360 dip
-(240–900), its bottom height defaults to 280 dip, and **Hide the media sidebar below this page width**
-defaults to 1000 dip (600–3000). Under **Sidebar position** in **Layout** (and in the command palette
-or with your own shortcuts), choose **Media sidebar on the left**, **Media sidebar on the right**,
-**Media sidebar at the bottom** or **Media sidebar: automatic** (right when wide enough, bottom on
-narrower pages, hidden only when neither fits; the saved choice remains). A position that does not
-fit the current window size is dimmed and states the required width or height. Drag the header
-onto the left, right or bottom target over the grid to move the sidebar. Dimmed targets are
-unavailable. Press **Esc** to cancel. Drag the sidebar edge to change its width or bottom height.
-**Lock layout** in **Layout** (saved in the profile) disables dragging and keeps
-splitter sizes and position choices fixed while reading, flyouts, turning sidebars on or off and
-automatic switching on narrow windows keep working; unlock it first to use **Reset layout**, which
-also returns the position to **Automatic** and the bottom height to 280 dip.
+**View → Show** or Ctrl/Cmd+Shift+M to switch the sidebar. **View** sits immediately
+before the sidebar buttons. Under **Arrange**, choose the tag list's side and the media
+sidebar's position (left, right, top, bottom or automatic). The sidebar's **⋯** menu
+also offers placement, **Lock layout** and **More view options…**.
+A position that needs more room states the required width or height. Drag the header
+to move the sidebar and drag the divider to resize it. Press **Esc** to cancel a drag.
+**Lock layout** holds placement and size fixed. Unlock it to use **Reset view**,
+which restores the default Media layout, including automatic placement and the 280 DIP
+bottom height. **Tiles** controls size, caption chips and presets.
+**All media settings…** opens the settings page at the Media grid options.
 
 Click the post line below the image or press **P** to read the saved post and its
 incoming replies. Click a reply to expand it or click its thumbnail to select
@@ -4244,16 +4274,16 @@ Choose **Read in thread** or press **Enter** on the post to open the full Reader
 at that post. Press **Esc** in the Reader to return to the same Media view.
 The Gallery’s **Shift+P** post panel also shows incoming replies.
 
-**Deutsch:** Im Menü **Layout** auf der Medienseite (sowie in der Befehlspalette und als frei
-belegbare Kurzbefehle) wählst du unter **Position der Medienleiste** zwischen **Medienleiste links**,
-**Medienleiste rechts**, **Medienleiste unten** und **Medienleiste: automatisch** (Standard: rechts
-mit 360 DIP, bei schmaler Seite unten mit 280 DIP). Passt eine feste Lage gerade nicht ins Fenster,
-ist sie ausgegraut und nennt den Grund. Ziehe am Kopf der Medienleiste auf das linke, rechte oder
-untere Ziel über dem Raster. Ausgegraute Ziele sind gesperrt. Mit **Esc** brichst du ab.
-**Layout sperren** (im Profil gespeichert) deaktiviert das Ziehen und hält Teiler und
-Positionszeilen fest, während Lesen, Flyouts, Leisten ein/aus und der automatische Wechsel bei
-schmalem Fenster erhalten bleiben; entsperre das Layout zuerst, um **Layout zurücksetzen** zu nutzen
-(stellt auch die Position wieder auf **Automatisch** und die Höhe unten auf 280 DIP).
+**Deutsch:** **Ansicht** steht rechts vor den Leistenknöpfen. Unter **Anzeigen**
+schaltest du Tagliste, Medienleiste, Filter-Chips und Statuszeile ein oder aus.
+Unter **Anordnen** wählst du die Seite der Tagliste und die Position der
+Medienleiste. Das **⋯** am Leistenkopf bietet die Position, **Layout sperren**
+und **Weitere Ansichtsoptionen…**. Eine ausgegraute Position nennt den Grund.
+Ziehe am Leistenkopf zum Verschieben und am Teiler zur Größenänderung.
+**Esc** bricht das Ziehen ab. Entsperre das Layout vor **Ansicht zurücksetzen**.
+Unter **Kacheln** stellst du Größe, Beschriftung und Vorlage ein.
+**Alle Medieneinstellungen…** öffnet die Einstellungen bei den Medienraster-Optionen.
+
 The toolbar's **More** menu groups **Add all matches to the tagging queue…**,
 **Tag all matches…**, **Stamp all matches…** and **Export all matches**. These
 actions use the current filters, not the selection. The filter chip row shows
@@ -4314,9 +4344,8 @@ bekannter Größe und unbestätigtem Hash können in der Detailliste erscheinen.
 
 Open **Managed images…** (**Verwaltete Bilder…**) from the **⋯** page menu of Media to manage
 saved copies; an empty library shows it as a button beside the menu. The **⋯** menu also has **Refresh**.
-On a narrow grid, **Layout** can move into the **View** section of this menu. Search, filters, the sort
-criterion and its direction start the one header row; **Layout**, the page menu and the panel switches
-stay at the right edge of the grid. **Show captured but missing
+Search, filters, the sort criterion and its direction start the one header row.
+The page menu, **View** and the sidebar switches stay at the right edge of the grid. **Show captured but missing
 files** (**Erfasste, aber fehlende Dateien zeigen**) is in Filters, with the
 active chip **Including missing files** (**Mit fehlenden Dateien**).
 
@@ -4580,9 +4609,13 @@ the mouse or the arrow keys, **Page Up/Down** (month), **Shift+Page Up/Down**
 **Enter**. Threads without a subject show a readable title taken from the opening
 post, in the Reader, history, bookmarks and exports.
 
-The **Reader settings…** gear opens a popover with the tabs **View & Text**,
-**Media** and **Videos**; **Reset view** turns off all view filters of the
-session.
+**View** sits immediately before the Reader's sidebar switches. **Alt+V** opens View in the Reader and on Media. Use **Show** and
+**Arrange** for the sidebars, **Posts** for text and media presentation and **Playback**
+for video. **Reset view** restores the display choices. **Post filters…** contains
+**Only posts with media**, **Hide media** and **Show as conversation** for this session.
+Use **Reset view** there to clear all three.
+Use **Tab** to move between controls, the arrow keys to select a segment, **Space** to
+toggle a control and **Esc** to return to the View button.
 
 **Deutsch:** Drücke im Reader **Strg/Cmd+F** (oder wähle **Suchen**), um die
 Thread-Suche zu öffnen. Wähle **Groß-/Kleinschreibung beachten**, **Ganzes Wort**
@@ -4608,9 +4641,15 @@ Postzahl. Wähle einen Tag mit der Maus oder den Pfeiltasten, **Bild↑/↓** (M
 bestätige mit **Enter**. Threads ohne Betreff zeigen einen lesbaren Titel aus dem
 ersten Post, im Reader, im Verlauf, bei Lesezeichen und in Exporten.
 
-Das Zahnrad **Reader-Einstellungen…** öffnet ein Popover mit den Tabs **Ansicht &
-Text**, **Medien** und **Videos**; **Ansicht zurücksetzen** schaltet alle
-Ansichtsfilter der Sitzung ab.
+**Ansicht** steht direkt vor den Leistenknöpfen des Readers. **Alt+V** öffnet die Ansicht im Reader und auf der Medienseite. Unter **Anzeigen**
+und **Anordnen** stellst du die Leisten ein, unter **Posts** die Darstellung und
+unter **Wiedergabe** das Videoverhalten. **Ansicht zurücksetzen** stellt die
+voreingestellte Darstellung wieder her. Unter **Postfilter…** findest du
+**Nur Posts mit Medien**, **Medien ausblenden** und **Als Gespräch zeigen** für
+diese Sitzung. **Ansicht zurücksetzen** schaltet dort alle drei aus. Mit **Tab**
+wechselst du zwischen Bedienelementen, mit den Pfeiltasten
+zwischen Segmenten, mit der **Leertaste** schaltest du um. **Esc** schließt die Ansicht
+und setzt den Fokus zurück auf den Knopf.
 
 ### Reader display settings
 
@@ -4623,12 +4662,11 @@ does not apply the draft. Applying a saved change keeps your place in the open
 reader: it does not jump to another post, take keyboard focus or switch the
 thread's tab.
 
-Open the Reader toolbar’s **Settings** gear and choose **Reader color scheme**.
+Open **View → Posts** and choose **Reader color scheme**.
 **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** and **Photon** change the
-post area and quote previews. The gear saves your choice immediately. The same
+post area and quote previews. View saves your choice immediately. The same
 setting is under **Settings → Reading & media → Display**, where it uses **Save**.
-From the full Reader, **All reader settings** opens Settings at the last field
-you changed in the panel. It opens at **Reader color scheme** by default.
+From the full Reader, **All reader settings…** opens Settings at **Reader color scheme**.
 **Back to post** returns to the same reading position.
 Choose **App theme** to use the app's colors there again. The rest of the app,
 including the gallery interface, follows **Settings → Interface → Theme**.
@@ -4636,13 +4674,11 @@ The gallery’s image background defaults to **Black**. Choose **Background → 
 in the gallery to use the app color behind images. See
 [App themes and colors](#app-themes-and-colors) for customizing the app palette.
 
-Öffne in der Reader-Leiste das Zahnrad **Einstellungen** und wähle
-**Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
-und **Photon** färben die Beitragsfläche und die Zitatvorschau. Das Zahnrad
+Wähle unter **Ansicht → Posts** das **Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
+und **Photon** färben die Beitragsfläche und die Zitatvorschau. Die Ansicht
 speichert deine Auswahl sofort. Unter **Einstellungen → Lesen & Medien →
 Darstellung** übernimmst du dieselbe Einstellung mit **Speichern**. Im großen
-Reader öffnet **Alle Reader-Einstellungen** das zuletzt im Panel geänderte
-Feld. Standardmäßig öffnet sich **Farbschema des Readers**. Mit **Zurück zum Post**
+Reader führen **Alle Reader-Einstellungen…** zum **Farbschema des Readers**. Mit **Zurück zum Post**
 liest du an derselben Stelle weiter.
 Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
 der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
@@ -4674,20 +4710,19 @@ thread has no known opening post here, so **Since opening post** shows System
 format for it.
 
 **Spoilers** offers **Keep hidden** (default), **Show on hover** and **Always show**.
-The conversation switch itself stays under **View** and is not a saved preference.
+The conversation switch is in **Post filters…** and applies to the current session.
 Post-filter rule and individually hidden-post limits are under **Storage and limits**,
 not here; lowering them keeps existing entries and only prevents growth beyond the limit.
 
 ### Reader media sidebar and inline video
 
-The Reader toolbar’s **Settings** gear opens a small panel with frequently used display
-settings. Changes are saved and apply immediately; **All reader settings** opens
-the full Settings page. The panel includes reading history, media enlargement,
-sidebar and inline-video controls. The full Settings page still uses Save/Discard.
+The Reader toolbar's **View** opens the display controls. Changes are saved and apply immediately.
+**All reader settings…** opens the numeric settings for widths, delays and video limits.
+The full Settings page still uses Save/Discard.
 
 **Larger images in posts without text**, **Enlarge the focused post’s media** and
-**Enlarge an image while the pointer rests on it** are also switches in View;
-their widths, scale and hover delay are under Settings → **Reading & media**.
+**Enlarge an image while the pointer rests on it** are under Settings → **Reading & media**,
+along with their widths, scale and hover delay.
 
 The reader toolbar groups the **Thread list** and **Media sidebar** icons.
 Click the media sidebar icon or press **Ctrl/⌘+Shift+M** to toggle the saved
@@ -4720,7 +4755,7 @@ Archive view and the media sidebars on the Media and Tagging pages.
 | Video players kept in the reader | 2 | 1 to 4 |
 | Largest video played in the reader (MiB) | 256 | 1 to 4096 |
 
-**Clicking a medium** (Settings → **Reading & media**, also in the reader's quick settings)
+**Clicking a medium** (Settings → **Reading & media**)
 decides what a click on a picture or video in a post does:
 
 - **Show in the sidebar** (the default) shows it in the media sidebar and plays a video
@@ -5156,6 +5191,15 @@ storage limits are under **Storage and limits**.
 
 Open **Tagging** (German: **Taggen**) with its footer button right after Media (in Barebones under **More**) to see queue progress,
 the shared stamp editor and entries marked **Open**, **Finished** or **Skipped**.
+Open **View** (**Alt+V**) to show, place or lock the media sidebar. **Rows**
+controls thumbnails in **List**. The **List / Grid** and media sidebar
+buttons are available directly on the toolbar.
+
+**Deutsch:** **Ansicht** (**Alt+V**) bietet die Medienleiste, ihre Position und
+die Layoutsperre. Unter **Zeilen** schaltest du in der **Liste** die
+Vorschaubilder ein oder aus. **Liste / Raster** und der Leistenknopf sind
+direkt erreichbar.
+
 **Start tagging** or **Continue tagging (no. n)** opens a gallery walk over open entries. It gives the picture room with a compact filmstrip
 below it and the queue decisions in reach. The walk uses the open entries shown by the current group and filter.
 Choose **Open** or **All entries** when reviewing finished or skipped entries and you want to start tagging open entries.

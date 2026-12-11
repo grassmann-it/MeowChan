@@ -4641,6 +4641,56 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockLockNotice}" />
     </Style>
+    <Style Selector="FlyoutPresenter.workspace-view-flyout">
+        <Setter Property="Width" Value="320" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <!-- The View viewport already fits below its anchor. Lift Semi’s 600 DIP presenter cap. -->
+        <Setter Property="MaxHeight" Value="Infinity" />
+        <Setter Property="Padding" Value="12" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}" BoxShadow="{DynamicResource Workspace.Shadow.Popup}">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="TextBlock.view-group-title, TextBlock.view-reason">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
+    </Style>
+    <Style Selector="TextBlock.view-group-title">
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.view-trigger">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="ToggleButton.view-choice">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+    </Style>
+    <Style Selector="Button.view-reset, Button.view-link">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="Button.view-reset /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Button.view-link /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
     <Style Selector="FlyoutPresenter.dock-layout-menu, MenuFlyoutPresenter.dock-layout-menu">
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockMenu}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />

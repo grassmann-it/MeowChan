@@ -273,7 +273,7 @@ public sealed class ArchiveReaderPopupToggleTests
         Assert.True(page.IsQuickSettingsOpen);
         Press(fixture, settingsKey);
         Assert.False(page.IsQuickSettingsOpen);
-        Assert.True(posts.IsKeyboardFocusWithin);
+        Assert.True(settings.IsKeyboardFocusWithin);
     });
 
     [Fact]
@@ -286,7 +286,6 @@ public sealed class ArchiveReaderPopupToggleTests
         toolbar.MaxWidth = 480;
         // Exercise the same popup anchors with an explicit menu placement, independent of how much text fits.
         Ursa.Controls.ToolBar.SetOverflowMode(Find<Button>(fixture.Window, "ReaderThreadOpen"), Ursa.Controls.OverflowMode.Always);
-        Ursa.Controls.ToolBar.SetOverflowMode(Find<Button>(fixture.Window, "ReaderSettingsOpen"), Ursa.Controls.OverflowMode.Always);
         fixture.Layout();
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
 
@@ -299,11 +298,12 @@ public sealed class ArchiveReaderPopupToggleTests
         Assert.False(thread.IsSubMenuOpen);
         Assert.False(more.IsChecked);
 
-        Click(fixture, more);
-        Click(fixture, Find<Button>(TopLevel.GetTopLevel(toolbar.OverflowHost!)!, "ReaderSettingsOpen"));
+        Button view = Find<Button>(fixture.Window, "ReaderSettingsOpen");
+        Assert.False(toolbar.IsInOverflow(view));
+        Click(fixture, view);
         Assert.True(page.IsQuickSettingsOpen);
-        Assert.Same(more, page.ReaderQuickSettings!.Flyout.Target);
-        Click(fixture, more);
+        Assert.Same(view, page.ReaderQuickSettings!.Flyout.Target);
+        Click(fixture, view);
         Assert.False(page.IsQuickSettingsOpen);
         Assert.False(more.IsChecked);
     });

@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Controls;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -87,7 +88,7 @@ internal static partial class MediaPageChecks
         Require(X(page.LayoutButton) < X(page.PanelToggleButton) && ToolTip.GetTip(page.PanelToggleButton) is string panelTip
             && panelTip.StartsWith(Texts.T("command.media.panel.toggle"), StringComparison.Ordinal),
             state + ": the media-sidebar switch must sit directly to the right of Layout and explain itself: " + page.LayoutButton.Bounds + " / " + page.PanelToggleButton.Bounds);
-        Require(ToolTip.GetTip(page.LayoutButton) as string == Texts.T("media.layout.tip") && page.LayoutButton.Flyout == page.LayoutFlyout, state + ": the button must explain itself and open a menu.");
+        Require(ToolTip.GetTip(page.LayoutButton) is string viewTip && viewTip.Contains(Texts.T("view.name"), StringComparison.Ordinal) && page.LayoutButton.Flyout == page.LayoutFlyout, state + ": the button must explain itself and open a menu.");
         int presents = page.PresentCount, counts = page.TagCountRuns, tiles = page.Tiles.Count;
         MediaLibraryTileView[] Realized() => page.Grid.GetVisualDescendants().OfType<MediaLibraryTileView>().ToArray();
         Require(Realized().Length > 0 && Realized().All(tile => tile.Appearance == MediaTileMetrics.Standard && tile.Height == MediaLibraryTileView.TileHeight), state + ": the tiles start standard.");
@@ -102,21 +103,24 @@ internal static partial class MediaPageChecks
         page.ApplyLayout(MediaPageLayout.Standard);
         await UntilAsync(() => page.TileAppearance == MediaTileMetrics.Standard);
 
-        // The menu opens from the button (C15: GL3's LayoutMenuPanel): the rows as the model says, the matching preset checked, no tag list.
         page.LayoutButton.Flyout!.ShowAt(page.LayoutButton);
-        await UntilAsync(() => page.LayoutFlyout.IsOpen && page.LayoutMenuRows.Buttons.Count == MediaLayoutMenu.Rows(page.PageLayout).Interactive.Count());
-        Require(page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.TagListId) is ToggleButton { IsChecked: false } && page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.PresetStandardId) is ToggleButton { IsChecked: true }
-            && page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.ResetId) is { } reset && AutomationProperties.GetName(reset) == Texts.T("media.layout.reset"),
-            state + ": the menu must show the standard preset, an off tag list and Reset layout.");
-        // A switch keeps the menu open and shows its new state at once; Escape closes it and the focus returns to the button.
-        page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.StatusId)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        await UntilAsync(() => !page.PageLayout.StatusLine && page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.StatusId) is ToggleButton { IsChecked: false });
-        Require(page.LayoutFlyout.IsOpen, state + ": a switch must keep the menu open.");
+        ViewFlyout flyout = page.MediaView;
+        await UntilAsync(() => flyout.IsOpen && flyout.Surface.Bounds.Height > 0);
+        Require(flyout.Model.Groups.Select(group => group.TitleKey).SequenceEqual(new[] { "view.show", "view.arrange", "view.tiles" })
+            && flyout.Model.Groups.Sum(group => group.Rows.Count) == 10, state + ": View must have ten rows in three groups.");
+        Require(flyout.EditorOf(MediaLayoutMenu.TagListId) is ToggleSwitch { IsChecked: false }
+            && flyout.EditorOf(MediaLayoutMenu.PresetStandardId) is ToggleButton { IsChecked: true }
+            && flyout.EditorOf(MediaLayoutMenu.ResetId) is Button reset && AutomationProperties.GetName(reset) == Texts.T("view.reset"),
+            state + ": View must show the standard preset, an off tag list and Reset view.");
+        ToggleSwitch status = (ToggleSwitch)flyout.EditorOf(MediaLayoutMenu.StatusId)!;
+        status.IsChecked = false;
+        await UntilAsync(() => !page.PageLayout.StatusLine && status.IsChecked == false);
+        Require(flyout.IsOpen, state + ": a switch must keep View open.");
         page.ApplyLayout(MediaPageLayout.Standard);
-        page.LayoutMenuRows.Refresh();
-        page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.StatusId)!.Focus(Avalonia.Input.NavigationMethod.Tab);
-        page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.StatusId)!.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Escape });
-        await UntilAsync(() => !page.LayoutFlyout.IsOpen);
+        flyout.Refresh();
+        status.Focus(Avalonia.Input.NavigationMethod.Tab);
+        status.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Escape });
+        await UntilAsync(() => !flyout.IsOpen);
         await UntilAsync(() => page.LayoutButton.IsKeyboardFocusWithin);
         saved.Clear();
 

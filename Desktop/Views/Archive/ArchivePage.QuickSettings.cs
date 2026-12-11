@@ -1,90 +1,237 @@
 using System;
-using System.ComponentModel;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
-using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
-using Avalonia.VisualTree;
+using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-// The reader's settings popover (R7, RL1): the gear "Settings" of the reader toolbar opens one popover with the view switches of this
-// session (the former View menu), the display options readers reach for most often, and "All reader settings" at the bottom. The fields
-// are those of ReaderQuickSettings (the same settings as the settings page); the shell supplies how a change is saved
-// (QuickSettingsHost), this page supplies the session rows (QuickSettingsSession). The popover exists from the first use on.
 public partial class ArchivePage
 {
-    private QuickSettingsPopover? _readerQuickSettings;
-    private QuickSettingsSession? _readerSettingsSession;
-    private readonly ReaderSettingsDot _readerSettingsDot = new();
+    private ViewFlyout? _readerQuickSettings;
+    private readonly TextBlock _readerViewLabel = new() { VerticalAlignment = VerticalAlignment.Center };
+    private QuickSettingsApplier? _readerViewApplier;
+    private long _readerEditRevision;
+    private readonly Dictionary<string, string> _readerViewEdits = new(StringComparer.Ordinal);
 
-    /// <summary>How the popover reads and saves the settings; set by the shell. Without it the gear does nothing.</summary>
     internal QuickSettingsHost? QuickSettingsHost { get; set; }
-
     internal bool IsQuickSettingsOpen => _readerQuickSettings?.IsOpen == true;
-    internal QuickSettingsPopover? ReaderQuickSettings => _readerQuickSettings;
-    /// <summary>The session rows the popover shows (what a bare page or the post filters being absent leaves out is not in the list).</summary>
-    internal QuickSettingsSession ReaderSettingsSession => _readerSettingsSession ??= new QuickSettingsSession
-    {
-        Items = ReaderSettingsSessionItems,
-        ActiveCount = () => _readerView.ActiveCount,
-        Reset = () => { if (!_ended) _readerView.Reset(); }
-    };
-    /// <summary>The gear is marked: a switch of the session's view is on (smoke and test seam).</summary>
-    internal bool IsReaderSettingsMarked => _readerSettingsDot.Active;
+    internal ViewFlyout? ReaderQuickSettings => _readerQuickSettings;
+    internal bool IsReaderSettingsMarked => !_readerView.IsDefault;
 
-    /// <summary>Opens (or, when open, closes) the reader's settings under the gear; under "More" when the gear is folded away.</summary>
     internal void OpenReaderQuickSettings()
     {
-        if (_ended || IsReaderDialogOpen || QuickSettingsHost is not { } host) return;
+        if (_ended || IsReaderDialogOpen || IsFilenameSearchOpen || QuickSettingsHost is not { } host) return;
         if (DismissReaderQuickSettings()) return;
-        _readerQuickSettings ??= CreateReaderQuickSettings(host);
+        _readerQuickSettings ??= CreateReaderView(host);
         Control anchor = ToolbarPopupAnchor(ReaderSettingsOpen, ReaderToolbar, ReaderToolbar);
         if (ReferenceEquals(anchor, ReaderToolbar.More)) ReaderToolbar.More!.IsChecked = false;
-        _readerQuickSettings.Flyout.OverlayInputPassThroughElement = anchor;
         _readerQuickSettings.Show(anchor);
     }
 
-    private QuickSettingsPopover CreateReaderQuickSettings(QuickSettingsHost host)
+    private ViewFlyout CreateReaderView(QuickSettingsHost host)
     {
-        QuickSettingsPopover popover = new(QuickSettingsSurfaces.Get(QuickSettingsSurfaces.Reader), host,
-            "ReaderQuickSettings", ReaderSettingsSession, restoreContentFocus: RestoreReaderSettingsFocus);
-        popover.Flyout.Opened += (_, _) => Present(true);
-        popover.Flyout.Closed += (_, _) => Present(false);
-        popover.Surface.AddHandler(KeyDownEvent, (_, e) =>
+        _readerViewApplier = new(host.SaveAsync, host.Debounce);
+        _readerViewApplier.Applied += ids => host.Applied?.Invoke(ids);
+        _readerViewApplier.Failed += (_, error) =>
         {
-            if (e.Handled || ShortcutService.IsCapturing || ReaderInputIsComposing(e.Source)
-                || !(CommandBindings.IsTextSafeChord(e) || !CommandRouter.IsNativeInput(e.Source, e.Key))
-                || !ShortcutService.Current.Matches(e, "reader.quick-settings")) return;
-            e.Handled = DismissReaderQuickSettings();
+            if (!_ended) Message(Texts.T("quicksettings.failed", UserFacingError.Report(error, "Applying the reader view")), true);
+        };
+        ViewFlyout view = new("ReaderViewFlyout", () => ReadReaderView(host.CurrentConfig()), ApplyReaderView,
+            "quicksettings.reader.all", () => host.ShowAllSettings?.Invoke(SettingsFieldId.ReaderColorScheme));
+        view.Flyout.Opened += (_, _) => Present(true);
+        view.Flyout.Closed += (_, _) =>
+        {
+            Present(false);
+            if (_readerViewApplier is { } applier) OpenActions.Start(applier.FlushAsync, "reader.view.flush");
+        };
+        view.Surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (!e.Handled && !ShortcutService.IsCapturing && !ReaderInputIsComposing(e.Source)
+                && (CommandBindings.IsTextSafeChord(e) || !CommandRouter.IsNativeInput(e.Source, e.Key))
+                && ShortcutService.Current.Matches(e, "reader.quick-settings"))
+                e.Handled = DismissReaderQuickSettings();
         }, RoutingStrategies.Bubble);
-        return popover;
+        return view;
 
         void Present(bool open)
         {
             PopupToggle.Present(ReaderSettingsOpen, open);
-            if (ReferenceEquals(popover.Flyout.Target, ReaderToolbar.More) && ReaderToolbar.More is { } more)
+            if (ReferenceEquals(view.Flyout.Target, ReaderToolbar.More) && ReaderToolbar.More is { } more)
                 PopupToggle.Present(more, open);
         }
     }
 
-    private void RestoreReaderSettingsFocus(Control anchor, NavigationMethod method) =>
-        ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, () =>
+    private const string ThreadListViewId = "archive.thread-list.toggle";
+    private const string MediaSidebarViewId = "reader.sidebar.toggle";
+    private const string FollowLiveViewId = "watch.follow-live";
+    private const string ReaderViewResetId = "reader.view.reset";
+    private const string ThreadLeftViewId = "archive.threadList.left", ThreadRightViewId = "archive.threadList.right";
+
+    internal static readonly string[] ReaderViewFieldIds =
+    [
+        SettingsFieldId.ReaderPostWidth, SettingsFieldId.ReadingFontSize, SettingsFieldId.ReaderSpoilers,
+        SettingsFieldId.ReaderExpandReplies, SettingsFieldId.ReaderColorScheme,
+        SettingsFieldId.ReaderInlineVideoAutoplayMuted, SettingsFieldId.GalleryVideoRepeat, SettingsFieldId.VideoStartMuted
+    ];
+
+    internal ViewFlyoutModel ReadReaderView(Config config)
+    {
+        bool panelOn = ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader);
+        bool locked = ReaderMedia.SidebarLayoutLocked;
+        string? lockedReason = locked ? Texts.T("media.layout.lockedReason") : null;
+        string? threadReason = !CanToggleThreadList ? Texts.T("view.threadsUnavailable") : null;
+        string? threadPositionReason = lockedReason ?? threadReason
+            ?? (_threadListHidden ? Texts.T("view.showThreadsFirst") : null);
+        string? mediaPositionReason = lockedReason ?? (!panelOn ? Texts.T("media.layout.panelPlacement.needsPanel") : null);
+        var room = MediaSidebarPlacementRoom();
+        LayoutMenuRow[] placements = MediaLayoutMenu.PlacementRows(ReaderMedia.SidebarPlacement,
+            ReaderMedia.SidebarRight ? MediaPanelSide.Right : MediaPanelSide.Left,
+            id => mediaPositionReason ?? MediaLayoutMenu.PlacementRoomDisabledReason(id, room)).ToArray();
+        ReaderViewOption? live = _viewOptions.Find(option => option.CommandId == FollowLiveViewId);
+        List<ViewRow> shows =
+        [
+            Toggle(ThreadListViewId, Texts.T("archive.threadList.compact"), !_threadListHidden, threadReason),
+            Toggle(MediaSidebarViewId, Texts.T("media.layout.panel"), panelOn,
+                CanToggleMediaSidebar ? null : Texts.T("archive.command.busy"))
+        ];
+        if (live != null)
+            shows.Add(Toggle(FollowLiveViewId, CommandCatalog.Label(FollowLiveViewId), live.IsChecked?.Invoke() == true,
+                live.IsEnabled?.Invoke() == false ? LiveDisabledReason() : null));
+
+        return new(
+        [
+            new("view.show", shows),
+            new("view.arrange",
+            [
+                new(Texts.T("archive.threadList.compact"), ViewRowKind.Segment,
+                [
+                    new(LayoutMenuRowKind.Choice, ThreadLeftViewId, Texts.T(ThreadLeftViewId))
+                    { IconKey = "panel-left", Checked = !_threadListRight, DisabledReason = threadPositionReason },
+                    new(LayoutMenuRowKind.Choice, ThreadRightViewId, Texts.T(ThreadRightViewId))
+                    { IconKey = "panel-right", Checked = _threadListRight, DisabledReason = threadPositionReason }
+                ]),
+                new(Texts.T("media.layout.panel"), ViewRowKind.Segment, placements),
+                ViewRow.Switch(MediaLayoutMenu.LockRow(locked))
+            ]),
+            new("view.posts",
+            [
+                Field(SettingsFieldId.ReaderPostWidth, ["view.fit", "view.full", "view.column"]),
+                Field(SettingsFieldId.ReadingFontSize, ["view.size.small", "view.size.normal", "view.size.large"]),
+                Field(SettingsFieldId.ReaderSpoilers, ["view.hide", "view.hover", "view.reveal"]),
+                Field(SettingsFieldId.ReaderExpandReplies),
+                Field(SettingsFieldId.ReaderColorScheme)
+            ]),
+            new("view.playback",
+            [
+                Field(SettingsFieldId.ReaderInlineVideoAutoplayMuted),
+                Field(SettingsFieldId.GalleryVideoRepeat),
+                Field(SettingsFieldId.VideoStartMuted)
+            ])
+        ], new(LayoutMenuRowKind.Action, ReaderViewResetId, Texts.T("view.reset"))
+        { DisabledReason = locked ? Texts.T("media.layout.reset.locked") : null });
+
+        string LiveDisabledReason()
         {
-            if (!anchor.IsEffectivelyVisible || !anchor.Focus(method)) FocusSelectedPostOrList(method);
+            ArchiveThreadSummary? summary = _latestReaderSummary;
+            return FollowLiveReason(summary, summary != null && CanFollowLive?.Invoke(summary.Id) == true)
+                ?? Texts.T(summary == null ? "reader.thread.openFirst" : "archive.command.busy");
+        }
+
+        static ViewRow Toggle(string id, string label, bool on, string? reason) =>
+            ViewRow.Switch(new(LayoutMenuRowKind.Toggle, id, label) { Checked = on, DisabledReason = reason });
+
+        ViewRow Field(string id, string[]? compactKeys = null)
+        {
+            QuickSettingField field = MeowChan.Desktop.ReaderQuickSettings.Setting(id);
+            string label = Texts.T(field.LabelKey);
+            string value = _readerViewEdits.GetValueOrDefault(id) ?? field.Read(config);
+            if (field is not QuickChoiceField choices)
+                return Toggle(id, label, value == bool.TrueString, null);
+            ViewRowKind kind = choices.Choices.Count > 5 ? ViewRowKind.Combo : ViewRowKind.Segment;
+            return new(label, kind, choices.Choices.Select((choice, index) =>
+                new LayoutMenuRow(LayoutMenuRowKind.Choice, id + ":" + choice.Value,
+                    compactKeys == null ? choice.Label : Texts.T(compactKeys[index]))
+                { Checked = choice.Value == value, Group = choice.Value, Hint = choice.Label }).ToArray());
+        }
+    }
+
+    private void ApplyReaderView(LayoutMenuRow row)
+    {
+        switch (row.Id)
+        {
+            case ReaderViewResetId: OpenActions.Start(ResetReaderViewAsync, "reader.view.reset"); return;
+            case ThreadListViewId: ToggleThreadList(); return;
+            case MediaSidebarViewId: ToggleMediaSidebar(); return;
+            case FollowLiveViewId: ToggleReaderViewOption(FollowLiveViewId); return;
+            case ThreadLeftViewId: MoveThreadList(false); return;
+            case ThreadRightViewId: MoveThreadList(true); return;
+            case MediaLayoutMenu.LockId: SetMediaSidebarLayoutLock(!ReaderMedia.SidebarLayoutLocked); return;
+        }
+        if (MediaLayoutMenu.PanelPlacementRowIds.Contains(row.Id))
+        {
+            // A saved fixed edge can leave a cold sidebar collapsed until the user picks a fitting edge.
+            if (_sidebarDock == null) EnsureMediaSidebar();
+            _sidebarDock?.Apply(row);
+            return;
+        }
+
+        string fieldId = row.Id.Split(':', 2)[0];
+        QuickSettingField field = MeowChan.Desktop.ReaderQuickSettings.Setting(fieldId);
+        string value = row.Group ?? (!row.Checked).ToString();
+        if (row.Kind == LayoutMenuRowKind.Choice && row.Checked) return;
+        if (_readerViewApplier?.Set(field, value) != true) return;
+        _readerViewEdits[fieldId] = value;
+        long revision = ++_readerEditRevision;
+        OpenActions.Start(() => ClearConfirmedReaderEditsAsync(revision), "reader.view.apply");
+    }
+
+    private async Task ClearConfirmedReaderEditsAsync(long revision)
+    {
+        // Wait for the complete batch so a slower save never replaces a newer value in the controls.
+        if (_readerViewApplier is not { } applier) return;
+        await applier.FlushAsync();
+        if (revision != _readerEditRevision) return;
+        _readerViewEdits.Clear();
+        RefreshReaderViewFlyout();
+    }
+
+    private async Task ResetReaderViewAsync()
+    {
+        if (QuickSettingsHost is not { } host || ReaderMedia.SidebarLayoutLocked) return;
+        await FlushQuickSettingsAsync();
+        Config defaults = new();
+        await host.SaveAsync(config =>
+        {
+            foreach (string id in ReaderViewFieldIds)
+            {
+                QuickSettingField field = MeowChan.Desktop.ReaderQuickSettings.Setting(id);
+                if (field.TryCreateChange(field.Read(defaults), out Action<Config> change)) change(config);
+            }
+            config.ReaderMediaSidebar = defaults.ReaderMediaSidebar;
+            config.ReaderMediaSidebarScope = defaults.ReaderMediaSidebarScope;
+            config.ReaderMediaSidebarPlacement = defaults.ReaderMediaSidebarPlacement;
+            config.ReaderMediaSidebarSide = defaults.ReaderMediaSidebarSide;
+            config.ArchiveThreadListHidden = defaults.ArchiveThreadListHidden;
+            config.ArchiveThreadListRight = defaults.ArchiveThreadListRight;
         });
+        if (_ended) return;
+        ArchiveThreadListHiddenPreference = defaults.ArchiveThreadListHidden;
+        ArchiveThreadListRightPreference = defaults.ArchiveThreadListRight;
+        if (FollowLive) await SetFollowLiveAsync(false);
+        host.Applied?.Invoke([.. ReaderViewFieldIds, SettingsFieldId.ReaderMediaSidebar,
+            SettingsFieldId.ReaderMediaSidebarScope, SettingsFieldId.ReaderMediaSidebarPlacement, SettingsFieldId.ReaderMediaSidebarSide]);
+    }
 
     internal Action CaptureReaderSettingsReturn(Func<bool> isShown)
     {
@@ -104,27 +251,15 @@ public partial class ArchivePage
 
     private bool DismissReaderQuickSettings()
     {
-        if (_readerQuickSettings is not { IsOpen: true } popover) return false;
-        popover.Hide();
+        if (_readerQuickSettings is not { IsOpen: true } view) return false;
+        view.Hide();
         return true;
     }
 
-    private void OnReaderSettingsClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => OpenReaderQuickSettings();
+    private void OnReaderSettingsClick(object? sender, RoutedEventArgs e) => OpenReaderQuickSettings();
 
-    /// <summary>
-    /// S4 F3: saves what the reader popover and the font steps (Ctrl+wheel, Ctrl+Plus/Minus/0) still wait to save, without their pause;
-    /// completes when both have nothing waiting or running. The shell calls it at the start of the shutdown, before anything closes,
-    /// and waits for it with the final preferences. Never throws: a failed save is reported by the applier and dropped, as always.
-    /// </summary>
-    internal Task FlushQuickSettingsAsync()
-    {
-        try
-        {
-            return Task.WhenAll(_readerQuickSettings?.Surface.FlushAsync() ?? Task.CompletedTask,
-                _readerFontApplier?.FlushAsync() ?? Task.CompletedTask);
-        }
-        catch (Exception error) { return Task.FromException(error); }
-    }
+    internal Task FlushQuickSettingsAsync() => Task.WhenAll(_readerViewApplier?.FlushAsync() ?? Task.CompletedTask,
+        _readerFontApplier?.FlushAsync() ?? Task.CompletedTask);
 
     private void CloseQuickSettings()
     {
@@ -132,81 +267,27 @@ public partial class ArchivePage
         _readerQuickSettings = null;
     }
 
-    // The former View menu's entries as the popover's session rows: the same options (and the same shortcuts), enabled by the same rule.
-    private System.Collections.Generic.IReadOnlyList<QuickSettingsSessionItem> ReaderSettingsSessionItems() =>
-        OrderedViewOptions().Select(option => new QuickSettingsSessionItem(option.CommandId, option.IsChecked,
-            () => { if (!_ended) option.Toggle(); },
-            () => !_ended && !IsFilenameSearchOpen && (option.IsEnabled?.Invoke() ?? true),
-            option.Note)).ToArray();
+    internal void RefreshReaderViewFlyout() => _readerQuickSettings?.Refresh();
 
-    /// <summary>The popover and the gear read the session's state again (a switch changed, a thread was opened).</summary>
     private void RefreshReaderSettings()
     {
         if (_ended) return;
-        _readerSettingsSession?.RaiseChanged();
         UpdateReaderSettingsButton();
+        PostFilterWindow?.RefreshSessionOptions();
+        RefreshReaderViewFlyout();
     }
 
-    // The gear carries a dot while a view filter of the session is on, so an active filter stays visible with the popover closed (R6).
     private void UpdateReaderSettingsButton()
     {
-        bool marked = !_readerView.IsDefault;
-        string label = Texts.T("settings.reader.display");
-        string? tip = marked ? Texts.T("reader.settings.active") : null;
-        Button button = ReaderSettingsOpen;
-        if (!Equals(button.Content, label)) button.Content = label;
-        if (!Equals(ToolTip.GetTip(button), tip)) ToolTip.SetTip(button, tip);
-        Avalonia.Automation.AutomationProperties.SetName(button, marked ? label + ", " + Texts.T("reader.settings.active") : label);
-        Avalonia.Automation.AutomationProperties.SetHelpText(button, tip);
-        PopupToggle.Present(button, IsQuickSettingsOpen);
-        _readerSettingsDot.Active = marked;
+        ViewFlyout.LocalizeTrigger(ReaderSettingsOpen, _readerViewLabel, "reader.quick-settings", "reader");
+        PopupToggle.Present(ReaderSettingsOpen, IsQuickSettingsOpen);
+        LocalizePostFilterButton();
     }
 
-    // The gear carries the accent dot over its corner, followed by the label and menu chevron.
-    // The template keeps the button's Content a plain string like the other toolbar buttons.
     private void InitializeReaderSettingsButton()
     {
-        Button button = ReaderSettingsOpen;
-        PopupToggle.Prepare(button);
-        button.Focusable = true;
-        const string icon = "settings";
-        MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
-        button.ContentTemplate = new FuncDataTemplate<object>((content, _) =>
-        {
-            TextBlock text = new() { Text = content?.ToString(), VerticalAlignment = VerticalAlignment.Center };
-            Ellipse dot = new()
-            {
-                Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                RenderTransform = new TranslateTransform(4, -2), IsHitTestVisible = false, // over the gear's corner without a negative margin
-                Name = "ReaderSettingsDot"
-            };
-            dot[!Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent");
-            dot.Bind(Visual.IsVisibleProperty, new Binding(nameof(ReaderSettingsDot.Active)) { Source = _readerSettingsDot });
-            Grid mark = new() { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
-            mark.Children.Add(CommandBindings.ButtonIcon(icon, 16, text, byKey: true));
-            mark.Children.Add(dot);
-            return new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGap, VerticalAlignment = VerticalAlignment.Center,
-                Children = { mark, text, WorkspaceIcons.CreateMenuChevron(text) }
-            };
-        });
-    }
-
-    /// <summary>The bindable state of the gear's dot.</summary>
-    internal sealed class ReaderSettingsDot : INotifyPropertyChanged
-    {
-        private bool _active;
-        public bool Active
-        {
-            get => _active;
-            set
-            {
-                if (_active == value) return;
-                _active = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Active)));
-            }
-        }
-        public event PropertyChangedEventHandler? PropertyChanged;
+        PopupToggle.Prepare(ReaderSettingsOpen);
+        ViewFlyout.SetTrigger(ReaderSettingsOpen, _readerViewLabel);
+        CommandBindings.ShowIconBeforeText(ReaderPostFiltersOpen, "filter");
     }
 }

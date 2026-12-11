@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
@@ -19,155 +18,139 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
+    private const string DownloadsDetailsViewId = "downloads.view.details";
+    private const string DownloadsViewCommand = "downloads.view";
+    private readonly TextBlock _downloadsViewLabel = new();
+    private ViewFlyout _downloadsView = null!;
+    private string DownloadsViewGrid => DownloadsTabs.SelectedIndex == 1 ? "BoardsDataGrid" : "ThreadsDataGrid";
+
+    internal ViewFlyout DownloadsView => _downloadsView;
+
+    private void InitializeDownloadsView()
+    {
+        _downloadsView = new("DownloadsViewFlyout", ReadDownloadsView, ApplyDownloadsView, "view.allSettings",
+            () => ShowSettingsAt(nameof(Config.LocalMediaPreviewPrivacyDownloads)));
+        PopupToggle.Prepare(DownloadsColumnsButton);
+        ViewFlyout.SetTrigger(DownloadsColumnsButton, _downloadsViewLabel);
+        _downloadsView.Flyout.Opened += (_, _) => PopupToggle.Present(DownloadsColumnsButton, true);
+        _downloadsView.Flyout.Closed += (_, _) => PopupToggle.Present(DownloadsColumnsButton, false);
+        _downloadsView.Surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (ShortcutService.IsCapturing ||
+                !DownloadsMatches(e, DownloadsViewCommand) && !DownloadsMatches(e, "table.choose-columns")) return;
+            e.Handled = true;
+            _downloadsView.Hide();
+        }, RoutingStrategies.Tunnel);
+    }
+
     private void LocalizeDownloadsColumnsButton()
     {
         if (!_workspaceInitialized) return;
-        const string commandId = "table.choose-columns";
-        if (DownloadsColumnsButton.ContentTemplate == null)
-            CommandBindings.ShowIconBeforeText(DownloadsColumnsButton, CommandCatalog.Get(commandId).Icon, opensMenu: true);
-        CommandBindings.Apply(DownloadsColumnsButton, commandId);
-    }
-
-    private void ToggleDownloadColumns() => ToggleDownloadColumns(anchor: null);
-
-    private void ToggleDownloadColumns(Control? anchor)
-    {
-        if (IsDownloadsWatcherTab) return;
-        var button = DownloadsColumnsButton;
-        if (PopupToggle.ConsumeActivation(button))
-        {
-            button.IsChecked = false;
-            return;
-        }
-        bool boards = DownloadsTabs.SelectedIndex == 1;
-        ContextMenu menu = BuildDownloadColumnsMenu(boards ? "BoardsDataGrid" : "ThreadsDataGrid");
-        // Barebones and Simple keep "Columns" under "More": with that list closed the button is not on screen, and the shortcut
-        // opens the menu at the visible "More" of the same bar (or at the table when the bar shows no "More").
-        anchor ??= DownloadColumnsAnchor(button, boards);
-        menu.PlacementTarget = anchor;
-        if (!ReferenceEquals(anchor, button))
-        {
-            menu.Placement = PlacementMode.AnchorAndGravity;
-            bool table = anchor is DataGrid;
-            menu.PlacementAnchor = table ? PopupAnchor.TopRight : PopupAnchor.BottomRight;
-            menu.PlacementGravity = PopupGravity.BottomLeft;
-        }
-        button.ContextMenu = menu;
-        menu.Closed += (_, _) =>
-        {
-            if (!ReferenceEquals(button.ContextMenu, menu)) return;
-            button.ContextMenu = null;
-            button.IsChecked = false;
-            ReturnFocusFromDownloadColumns(anchor);
-        };
-        menu.AddHandler(InputElement.KeyDownEvent, (_, key) =>
-        {
-            if (ShortcutService.IsCapturing) return;
-            using var context = EffectiveShortcutBindings.EnterKeyContext("downloads");
-            if (!ShortcutService.Current.Matches(key, "table.choose-columns")) return;
-            key.Handled = true;
-            menu.Close();
-        }, RoutingStrategies.Tunnel);
-        PopupToggle.Track(button, menu);
-        menu.Open(anchor);
-        button.IsChecked = menu.IsOpen;
-    }
-
-    private Control DownloadColumnsAnchor(Button button, bool boards)
-    {
-        static bool OnScreen(Control control) => control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
-        if (OnScreen(button)) return button;
-        return WorkspaceListActions.More is { } more && OnScreen(more) ? more : DownloadList(boards);
-    }
-
-    // A closed column menu leaves the keyboard in the table it arranges, unless the
-    // focus already went to another control on purpose (a click into a field, a chosen entry's own target).
-    private void ReturnFocusFromDownloadColumns(Control anchor) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-    {
-        if (_isClosing || DownloadsColumnsButton.ContextMenu != null || _selectedPage != WorkspacePage.Downloads) return;
-        DataGrid list = DownloadList(DownloadsTabs.SelectedIndex == 1);
-        if (list.IsKeyboardFocusWithin || !list.IsEffectivelyVisible) return;
-        if (FocusManager?.GetFocusedElement() is Avalonia.Visual focused && focused.IsAttachedToVisualTree()
-            && !ReferenceEquals(focused, anchor) && !focused.IsVisualAncestorOf(anchor)
-            && !WorkspaceListActions.IsVisualAncestorOf(focused)
-            && WorkspaceListActions.OverflowHost?.IsVisualAncestorOf(focused) != true) return;
-        list.Focus();
-    }, Avalonia.Threading.DispatcherPriority.Input);
-
-    // A right-click on a column header of either downloads table opens the same column menu as the "Columns" button; the keyboard
-    // can run the column command separately. Rows keep their own menu (MainWindow.Selection.cs).
-    private void InitializeDownloadHeaderMenus()
-    {
-        WorkspaceListActions.OverflowKeyDown += OnDownloadOverflowKeyDown;
-        foreach (string gridName in new[] { "ThreadsDataGrid", "BoardsDataGrid" })
-        {
-            DataGrid grid = WorkspaceControl<DataGrid>(gridName);
-            grid.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
-            {
-                // The button is the offer of the work view: where it is hidden, the header does not bring the choice back.
-                if (!ContextClick.IsPress(e, grid) || _isClosing || !_restoreCompleted || !DownloadsColumnsButton.IsVisible) return;
-                if ((e.Source as Avalonia.Visual)?.GetSelfAndVisualAncestors().OfType<DataGridColumnHeader>().FirstOrDefault() is not { } header) return;
-                e.Handled = true;
-                ContextMenu menu = BuildDownloadColumnsMenu(gridName);
-                header.ContextMenu = menu;
-                menu.Closed += (_, _) => { if (ReferenceEquals(header.ContextMenu, menu)) header.ContextMenu = null; };
-                menu.Open(header);
-            }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-        }
-    }
-
-    private void OnDownloadOverflowKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (ShortcutService.IsCapturing || !CanFocusDownloadSearch || !DownloadsColumnsButton.IsVisible
-            || !CanExecuteShellPowerCommand(e.Source, e.Key) || !DownloadsMatches(e, "table.choose-columns")) return;
-        e.Handled = true;
-        ToggleDownloadColumnsFromShortcut();
+        ViewFlyout.LocalizeTrigger(DownloadsColumnsButton, _downloadsViewLabel, DownloadsViewCommand, "downloads");
     }
 
     private void ToggleDownloadColumnsFromShortcut()
     {
-        if (WorkspaceListActions.More is { IsChecked: true } more
-            && WorkspaceListActions.OverflowHost?.Children.Contains(DownloadsColumnsButton) == true)
+        if (_isClosing || _selectedPage != WorkspacePage.Downloads || !DownloadsColumnsButton.IsVisible) return;
+        if (_downloadsView.IsOpen)
         {
-            // An independent popup rooted in More's popup cannot take keyboard focus on every platform.
-            more.IsChecked = false;
-            ToggleDownloadColumns(more);
+            _downloadsView.Hide();
             return;
         }
-        ToggleDownloadColumns();
+        Control anchor = DownloadsColumnsButton;
+        if (WorkspaceListActions.OverflowHost?.Children.Contains(DownloadsColumnsButton) == true &&
+            WorkspaceListActions.More is { } more)
+        {
+            more.IsChecked = false;
+            anchor = more;
+        }
+        _downloadsView.Show(anchor);
     }
 
-    /// <summary>The column menu of a downloads table: one switch per offered column (the last visible one cannot be hidden), then the reset.</summary>
-    internal ContextMenu BuildDownloadColumnsMenu(string gridName)
+    private void InitializeDownloadHeaderMenus()
+    {
+        WorkspaceListActions.OverflowKeyDown += (_, e) =>
+        {
+            if (ShortcutService.IsCapturing || !DownloadsColumnsButton.IsEffectivelyVisible
+                || !CanExecuteShellPowerCommand(e.Source, e.Key)
+                || !DownloadsMatches(e, DownloadsViewCommand) && !DownloadsMatches(e, "table.choose-columns")) return;
+            e.Handled = true;
+            ToggleDownloadColumnsFromShortcut();
+        };
+        foreach (string gridName in new[] { "ThreadsDataGrid", "BoardsDataGrid" })
+        {
+            DataGrid grid = WorkspaceControl<DataGrid>(gridName);
+            grid.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (!ContextClick.IsPress(e, grid) || _isClosing || !_restoreCompleted || !DownloadsColumnsButton.IsVisible) return;
+                if ((e.Source as Avalonia.Visual)?.GetSelfAndVisualAncestors().OfType<DataGridColumnHeader>().Any() != true) return;
+                e.Handled = true;
+                ToggleDownloadColumnsFromShortcut();
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+    }
+
+    private ViewFlyoutModel ReadDownloadsView()
+    {
+        LayoutMenuModel dock = DownloadsDockLayoutRows();
+        string details = Texts.T("detail.title");
+        List<ViewGroup> groups =
+        [
+            new("view.show",
+            [
+                ViewRow.Switch(new(LayoutMenuRowKind.Toggle, DownloadsDetailsViewId, details)
+                {
+                    Checked = DownloadsDetailsVisible,
+                    DisabledReason = DetailsToggleButton.IsVisible ? null : Texts.T("view.detailsUnavailable")
+                })
+            ]),
+            new("view.arrange", [ViewFlyout.Placement(details, dock), ViewRow.Switch(dock.Find(MediaLayoutMenu.LockId)!)])
+        ];
+        if (!IsDownloadsWatcherTab)
+            groups.Add(new("view.rows",
+            [
+                new(Texts.T("view.columns"), ViewRowKind.Chips, ReadDownloadColumns(DownloadsViewGrid), Stacked: true)
+            ]));
+        return new(groups, MediaLayoutMenu.ResetRow(_config.DownloadsLayoutLocked && IsDownloadsWatcherTab));
+    }
+
+    private LayoutMenuRow[] ReadDownloadColumns(string gridName)
     {
         DataGrid grid = WorkspaceControl<DataGrid>(gridName);
-        string mode = _config.WorkspaceMode;
-        ContextMenuBuilder builder = new ContextMenuBuilder();
-        List<(string Key, string? Help)> help = new();
-        foreach (DataGridColumn column in grid.Columns)
+        string[] visible = grid.Columns.Where(column => column.IsVisible).Select(column => column.SortMemberPath).ToArray();
+        return grid.Columns.Where(column => WorkViewPolicy.ColumnOffered(
+                WorkViewPolicy.DownloadColumnId(gridName, column.SortMemberPath), ConfiguredWorkView))
+            .Select(column =>
+            {
+                string key = gridName + "." + column.SortMemberPath;
+                return new LayoutMenuRow(LayoutMenuRowKind.Toggle, key, column.Header?.ToString() ?? key)
+                {
+                    Checked = column.IsVisible,
+                    DisabledReason = !column.IsVisible || CanHideDownloadColumn(gridName, column.SortMemberPath, visible)
+                        ? null : Texts.T("archive.columns.required"),
+                    Hint = IsAdvancedWorkColumn(column)
+                        ? Texts.T(column.SortMemberPath == nameof(ThreadRow.MissingMedia) ? "column.missingMediaHint" : "column.earliestRetryHint")
+                        : null
+                };
+            }).ToArray();
+    }
+
+    private void ApplyDownloadsView(LayoutMenuRow row)
+    {
+        if (!_workspaceInitialized || _isClosing || _selectedPage != WorkspacePage.Downloads || !row.Enabled) return;
+        if (row.Id == DownloadsDetailsViewId)
+            ToggleDownloadsDetails(focusContent: false);
+        else if (row.Id == MediaLayoutMenu.ResetId)
         {
-            if (!WorkViewPolicy.ColumnOffered(WorkViewPolicy.DownloadColumnId(gridName, column.SortMemberPath), ConfiguredWorkView)) continue;
-            string key = gridName + "." + column.SortMemberPath;
-            bool visible = column.IsVisible;
-            bool available = !visible || CanHideDownloadColumn(gridName, column.SortMemberPath,
-                grid.Columns.Where(candidate => candidate.IsVisible).Select(candidate => candidate.SortMemberPath).ToArray());
-            builder.Check(key, column.Header?.ToString() ?? key, visible,
-                async () => await SetDownloadColumnVisibleAsync(gridName, key, !visible, mode),
-                available: available, reason: available ? null : Texts.T("archive.columns.required"));
-            if (available && IsAdvancedWorkColumn(column))
-                help.Add((key, Texts.T(column.SortMemberPath == nameof(ThreadRow.MissingMedia) ? "column.missingMediaHint" : "column.earliestRetryHint")));
+            if (!_config.DownloadsLayoutLocked) ResetDownloadsDockLayout();
+            if (!IsDownloadsWatcherTab)
+                OpenActions.Start(() => ResetDownloadColumnsAsync(DownloadsViewGrid, _config.WorkspaceMode), "downloads.columns.reset");
         }
-        builder.Section().Command("table.reset-layout", () => _ = ResetDownloadColumnsAsync(gridName, mode),
-            label: Texts.T("archive.columnsReset"), entryId: "archive.columnsReset", showShortcut: false);
-        help.Add(("archive.columnsReset", Texts.T("archive.columnsReset.hint")));
-        ContextMenu menu = builder.Build()!;
-        foreach ((string key, string? text) in help)
-        {
-            if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, key)) is not { } item || text == null) continue;
-            ToolTip.SetTip(item, text);
-            Avalonia.Automation.AutomationProperties.SetHelpText(item, text);
-        }
-        return menu;
+        else if (!IsDownloadsWatcherTab && row.Id.StartsWith(DownloadsViewGrid + ".", StringComparison.Ordinal))
+            OpenActions.Start(() => SetDownloadColumnVisibleAsync(DownloadsViewGrid, row.Id, !row.Checked, _config.WorkspaceMode),
+                "downloads.columns.visible");
+        else
+            ApplyDownloadsDockLayoutRow(row);
     }
 
     private async Task SetDownloadColumnVisibleAsync(string gridName, string key, bool visible, string mode)
@@ -176,8 +159,9 @@ public partial class MainWindow
         if (!visible && _config.WorkspaceMode == mode &&
             !CanHideDownloadColumn(gridName, key[(gridName.Length + 1)..],
                 grid.Columns.Where(column => column.IsVisible).Select(column => column.SortMemberPath).ToArray())) return;
-        Dictionary<string, bool> previous = new(_config.GetLayoutProfile(mode).ColumnVisibility, StringComparer.Ordinal);
-        _config.GetLayoutProfile(mode).ColumnVisibility[key] = visible;
+        Dictionary<string, bool> visibility = _config.GetLayoutProfile(mode).ColumnVisibility;
+        bool hadValue = visibility.TryGetValue(key, out bool previous);
+        visibility[key] = visible;
         if (_config.WorkspaceMode == mode) ApplyWorkspacePreferences();
         try
         {
@@ -185,8 +169,13 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            _config.GetLayoutProfile(mode).ColumnVisibility = previous;
-            if (_config.WorkspaceMode == mode) ApplyWorkspacePreferences();
+            if (visibility.TryGetValue(key, out bool pending) && pending == visible)
+            {
+                if (hadValue) visibility[key] = previous;
+                else visibility.Remove(key);
+                if (_config.WorkspaceMode == mode) ApplyWorkspacePreferences();
+                _downloadsView.Refresh();
+            }
             Log.Warning(error, "Could not save download column visibility.");
         }
     }

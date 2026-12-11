@@ -811,7 +811,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     [Fact]
     public void MediaPageDocksAcrossMatrixPreservesLiveVideoFocusAndPersistsBottomHeightSeparately()
     {
-        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaTileEnterTests.Run(fixture =>
         {
             using DockLayoutCycleProbe cycles = new();
@@ -946,15 +946,16 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true);
 
             Border surface = page.GetLogicalDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
-            LayoutMenuPanel layoutRows = page.LayoutMenuRows;
+            ViewFlyout layoutRows = page.MediaView;
+            layoutRows.Flyout.ShowAt(page.LayoutButton);
 
             // At 950x900, Left and Right do not fit the width: they are disabled in the Layout menu and commands, naming the required DIP width.
             layoutRows.Refresh();
             foreach (string sideRowId in new[] { MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId })
             {
-                Button sideButton = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(sideRowId));
+                Button sideButton = Assert.IsAssignableFrom<Button>(layoutRows.EditorOf(sideRowId));
                 Assert.False(sideButton.IsEnabled);
-                string reason = Assert.IsType<string>(layoutRows.Model!.Find(sideRowId)!.DisabledReason);
+                string reason = Assert.IsType<string>(layoutRows.Model.Find(sideRowId)!.DisabledReason);
                 Assert.Contains("DIP", reason, StringComparison.Ordinal);
                 Assert.Equal(reason, AutomationProperties.GetHelpText(sideButton));
             }
@@ -967,12 +968,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             MeasureAt(1920, 900);
             layoutRows.Refresh();
             foreach (string rowId in MediaLayoutMenu.PanelPlacementRowIds)
-                Assert.True(layoutRows.ButtonOf(rowId)!.IsEnabled, rowId);
+                Assert.True(layoutRows.EditorOf(rowId)!.IsEnabled, rowId);
 
             void ClickLayoutRow(string rowId)
             {
+                if (!layoutRows.IsOpen) layoutRows.Flyout.ShowAt(page.LayoutButton);
                 layoutRows.Refresh();
-                Button rowButton = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(rowId));
+                Button rowButton = Assert.IsAssignableFrom<Button>(layoutRows.EditorOf(rowId));
                 Assert.True(rowButton.IsEnabled, rowId);
                 rowButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 MeasureAt(1920, 900);
@@ -1034,9 +1036,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             // At 1920x480, side fits (live video stays alive) while Bottom does not fit the available vertical room and states the height reason.
             MeasureAt(1920, 480);
             layoutRows.Refresh();
-            Button bottomButtonShort = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId));
+            Button bottomButtonShort = Assert.IsAssignableFrom<Button>(layoutRows.EditorOf(MediaLayoutMenu.PanelPlacementBottomId));
             Assert.False(bottomButtonShort.IsEnabled);
-            string heightReason = Assert.IsType<string>(layoutRows.Model!.Find(MediaLayoutMenu.PanelPlacementBottomId)!.DisabledReason);
+            string heightReason = Assert.IsType<string>(layoutRows.Model.Find(MediaLayoutMenu.PanelPlacementBottomId)!.DisabledReason);
             Assert.Contains("DIP", heightReason, StringComparison.Ordinal);
             Assert.False(page.CanRunPanelPlacementCommand(MediaPanelKeys.PlacementBottomCommandId));
             Assert.Equal(heightReason, page.PanelPlacementDisabledReason(MediaPanelKeys.PlacementBottomCommandId));
@@ -1099,7 +1101,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     [Fact]
     public void MediaLayoutLockFreezesSplittersPositionsAndResetAcrossNarrowWideResizeAndRestartWhileKeepingAutoSwitchAndUnlock()
     {
-        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profileDir = new();
         Config profile = new() { DownloadPath = Path.Combine(profileDir.Path, "Downloads") };
 
@@ -1185,11 +1187,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             savedLocks.Clear();
 
             // Lock layout from the Layout menu.
-            LayoutMenuPanel layoutRows = page.LayoutMenuRows;
+            ViewFlyout layoutRows = page.MediaView;
+            layoutRows.Flyout.ShowAt(page.LayoutButton);
             layoutRows.Refresh();
-            Button lockButton = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(MediaLayoutMenu.LockId));
+            Button lockButton = Assert.IsAssignableFrom<Button>(layoutRows.EditorOf(MediaLayoutMenu.LockId));
             Assert.True(lockButton.IsEnabled);
-            lockButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.IsType<ToggleSwitch>(lockButton).IsChecked = true;
             MeasureAt(1920, 900);
 
             Assert.True(page.IsLayoutLocked);
@@ -1201,8 +1204,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
             // Position rows and Reset are disabled with reasons; Lock row remains enabled and checked in both flyout and context-menu items.
             layoutRows.Refresh();
-            Assert.True(Assert.IsType<ToggleButton>(layoutRows.ButtonOf(MediaLayoutMenu.LockId)).IsChecked == true);
-            Assert.True(layoutRows.ButtonOf(MediaLayoutMenu.LockId)!.IsEnabled);
+            Assert.True(Assert.IsType<ToggleSwitch>(layoutRows.EditorOf(MediaLayoutMenu.LockId)).IsChecked == true);
+            Assert.True(layoutRows.EditorOf(MediaLayoutMenu.LockId)!.IsEnabled);
             foreach (string lockedRowId in new[]
             {
                 MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
@@ -1211,9 +1214,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 MediaLayoutMenu.ResetId
             })
             {
-                Button rowBtn = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(lockedRowId));
+                Button rowBtn = Assert.IsAssignableFrom<Button>(layoutRows.EditorOf(lockedRowId));
                 Assert.False(rowBtn.IsEnabled, lockedRowId);
-                Assert.False(string.IsNullOrWhiteSpace(layoutRows.Model!.Find(lockedRowId)!.DisabledReason), lockedRowId);
+                Assert.False(string.IsNullOrWhiteSpace(layoutRows.Model.Find(lockedRowId)!.DisabledReason), lockedRowId);
                 rowBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             MenuItem lockContextItem = Assert.Single(page.LayoutMenuItems().OfType<MenuItem>(), item => Equals(item.Tag, MediaLayoutMenu.LockId));
@@ -1339,20 +1342,21 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.False(restarted.TagListHandle.IsEnabled);
 
             // Unlock is always reachable in the Layout menu; unlocking re-enables splitters, position rows and Reset.
-            LayoutMenuPanel restartedRows = restarted.LayoutMenuRows;
+            ViewFlyout restartedRows = restarted.MediaView;
+            restartedRows.Flyout.ShowAt(restarted.LayoutButton);
             restartedRows.Refresh();
-            Button unlockBtn = Assert.IsAssignableFrom<Button>(restartedRows.ButtonOf(MediaLayoutMenu.LockId));
+            Button unlockBtn = Assert.IsAssignableFrom<Button>(restartedRows.EditorOf(MediaLayoutMenu.LockId));
             Assert.True(unlockBtn.IsEnabled);
-            Assert.False(restartedRows.ButtonOf(MediaLayoutMenu.ResetId)!.IsEnabled);
+            Assert.False(restartedRows.EditorOf(MediaLayoutMenu.ResetId)!.IsEnabled);
 
-            unlockBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.IsType<ToggleSwitch>(unlockBtn).IsChecked = false;
             restartedRows.Refresh();
             Assert.False(restarted.IsLayoutLocked);
             Assert.False(restartedConfig.MediaLayoutLocked);
             Assert.True(restarted.PanelResizeGrip.IsEnabled && restarted.PanelResizeGrip.Focusable);
             Assert.True(restarted.TagListHandle.IsEnabled && restarted.TagListHandle.Focusable);
 
-            Button resetBtn = Assert.IsAssignableFrom<Button>(restartedRows.ButtonOf(MediaLayoutMenu.ResetId));
+            Button resetBtn = Assert.IsAssignableFrom<Button>(restartedRows.EditorOf(MediaLayoutMenu.ResetId));
             Assert.True(resetBtn.IsEnabled);
             resetBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(MediaPageLayout.Reset, restarted.PageLayout);

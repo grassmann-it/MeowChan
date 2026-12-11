@@ -415,11 +415,10 @@ internal sealed partial class GalleryViewer
         Show(_moveToTrash, plan.MoveToTrash);
         _moveToTrash.IsEnabled = !_movingToTrash;
         UpdateAlbumDragControls();
-        // GL3: the Layout button on the bar, or its rows as a section of "More" (placement in the plan, UX spec S4 GL3+a).
+        // View stays reachable from More when the toolbar cannot fit its trigger.
         Show(_layoutButton, plan.LayoutOnBar);
         Show(_layoutSection, plan.More && !plan.LayoutOnBar);
-        // The layout section of "More" carries the filmstrip switch itself; the plain row of the View group would be a second one.
-        Show(_filmstripToggle, !_layoutSection.IsVisible);
+        Show(_filmstripToggle, true);
         Show(_workViewTools, _workViewTools.Children.Count > 0);
         Show(_toolsToggle, plan.ToolsToggle);
         Show(_viewTools, _viewTools.Children.Any(control => control.IsVisible));

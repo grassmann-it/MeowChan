@@ -76,12 +76,16 @@ public sealed class ToolbarVisualIconAuditTests
             for (int change = 0; change < 2; change++)
             {
                 bool shown = page.ShowPreviewColumn;
-                var columns = ContextMenuBuilder.Build(page.ColumnMenuModel()!)!;
-                MenuIconAudit.Verify("tagging-columns", columns.Items.OfType<Control>());
-                MenuItem preview = Assert.Single(columns.Items.OfType<MenuItem>());
-                Assert.Equal("image", MenuIcons.KeyOf(preview));
+                Button trigger = page.ColumnsButton;
+                Assert.Equal(ViewFlyout.Icon, MenuIcons.KeyOf(Assert.IsAssignableFrom<IconLabel>(trigger.Content).Icon));
+                page.TaggingView.Show(trigger);
+                Settle(window);
+                PopupContentAssertions.Rendered(page.TaggingView.Flyout.Popup, "Tagging View");
+                ToggleSwitch preview = Assert.IsType<ToggleSwitch>(page.TaggingView.EditorOf("tagging.preview-column"));
                 Assert.Equal(shown, preview.IsChecked);
-                preview.Command!.Execute(null);
+                Assert.Equal(Texts.T("command.tagging.preview-column"), AutomationProperties.GetName(preview));
+                ContextGestures.KeyStroke(preview, Key.Space, PhysicalKey.Space);
+                page.TaggingView.Hide();
                 Assert.Equal(!shown, page.ShowPreviewColumn);
             }
 
@@ -311,24 +315,15 @@ public sealed class ToolbarVisualIconAuditTests
             media.ApplyWorkView(WorkView.Advanced, viewChanged: true);
             Settle(window);
             var layoutIcon = Assert.IsType<IconLabel>(media.LayoutButton.Content).Icon;
-            Assert.Equal("columns", MenuIcons.KeyOf(layoutIcon));
-            AssertRenderedMask(media.LayoutButton, "columns");
+            Assert.Equal(ViewFlyout.Icon, MenuIcons.KeyOf(layoutIcon));
+            AssertRenderedMask(media.LayoutButton, ViewFlyout.Icon);
             Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(media.FocusButton)));
             Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(media.FocusButton) as string));
 
-            string[] layoutChoices =
-            [
-                MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
-                MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId,
-                MediaLayoutMenu.SizeLargeId, MediaLayoutMenu.PresetStandardId, MediaLayoutMenu.PresetBooruId, MediaLayoutMenu.PresetGridSidebarId
-            ];
             bool wasShown = media.PageLayout.TagList;
             ContextGestures.Click(media.LayoutButton);
             Assert.True(media.LayoutFlyout.IsOpen);
-            MenuIconAudit.Verify("media-layout", media.LayoutMenuRows.Children, layoutChoices.Select(id =>
-                new MenuIconAudit.Exception("media-layout", id, "Media layout choice.")).ToArray());
-            Button wideTagList = Assert.IsAssignableFrom<Button>(media.LayoutMenuRows.ButtonOf(MediaLayoutMenu.TagListId));
-            ContextGestures.Click(wideTagList);
+            Assert.IsType<ToggleSwitch>(media.MediaView.EditorOf(MediaLayoutMenu.TagListId)).IsChecked = !wasShown;
             Assert.Equal(!wasShown, media.PageLayout.TagList);
             media.LayoutFlyout.Hide();
 
@@ -351,9 +346,7 @@ public sealed class ToolbarVisualIconAuditTests
                 MenuItem[] rows = flyout.Items.OfType<MenuItem>().Where(row => row.IsVisible && row.Name != "MediaMenuSection").ToArray();
                 var layouts = rows.Where(row => row.Name == "MediaLayoutSubmenu").ToArray();
                 Assert.Equal(media.LayoutButton.IsEffectivelyVisible ? 0 : 1, layouts.Length);
-                var exceptions = layouts.Length == 0 ? Array.Empty<MenuIconAudit.Exception>() : layoutChoices.Select(id =>
-                    new MenuIconAudit.Exception("media-more", "MediaLayoutSubmenu/" + id, "Media layout choice.")).ToArray();
-                MenuIconAudit.Verify("media-more", rows, exceptions);
+                MenuIconAudit.Verify("media-more", rows);
                 if (layouts.Length == 1) Assert.Equal(MenuIcons.KeyOf(layoutIcon), MenuIcons.KeyOf(layouts[0]));
                 else Assert.True(HasRenderedIcon(media.LayoutButton));
 
@@ -393,15 +386,13 @@ public sealed class ToolbarVisualIconAuditTests
             Assert.Equal(490, media.ToolbarRow.Bounds.Width);
             Assert.False(media.FocusButton.IsEffectivelyVisible);
             Assert.False(refreshButton.IsEffectivelyVisible);
-            MenuItem[] compactRows = OpenAndAuditMore();
-            MenuItem layout = Assert.Single(compactRows, row => row.Name == "MediaLayoutSubmenu");
-            Assert.Equal(Texts.T("media.layout.tip"), ToolTip.GetTip(layout));
-            ContextGestures.KeyStroke(layout, Key.Right, PhysicalKey.ArrowRight);
-            Assert.True(layout.IsSubMenuOpen);
-            MenuItem tagList = Assert.Single(layout.Items.OfType<MenuItem>(), row => Equals(row.Tag, MediaLayoutMenu.TagListId));
-            ContextGestures.KeyStroke(tagList, Key.Enter, PhysicalKey.Enter);
-            Assert.Equal(wasShown, media.PageLayout.TagList);
+            Assert.DoesNotContain(OpenAndAuditMore(), row => row.Name == "MediaLayoutSubmenu");
             flyout.Hide();
+            ContextGestures.Click(media.LayoutButton);
+            Assert.True(media.MediaView.IsOpen);
+            Assert.IsType<ToggleSwitch>(media.MediaView.EditorOf(MediaLayoutMenu.TagListId)).IsChecked = wasShown;
+            Assert.Equal(wasShown, media.PageLayout.TagList);
+            media.MediaView.Hide();
 
             MenuItem focus = Assert.Single(OpenAndAuditMore(), row => CommandBindings.ActionId(row) == "media.focus-mode");
             ContextGestures.ClickMenuItem(focus, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(focus)));

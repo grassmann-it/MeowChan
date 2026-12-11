@@ -163,11 +163,12 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Fact]
-    public void DownloadsLayoutMenuLocksResetsAndSavesItsOwnDragPreference() => RunWithGrid(async fixture =>
+    public void DownloadsDockMenuAndViewSharePlacementAndLock() => RunWithGrid(async fixture =>
     {
         Open(fixture, 1920, 1000);
         var window = fixture.Window;
         var config = window.SessionHost.Config;
+        config.DownloadsPanelDrag = false;
         var panel = fixture.Find<Border>("WorkspaceInspector");
         var button = fixture.Find<Button>("DownloadsDockLayoutButton");
         Flyout flyout = Assert.IsType<Flyout>(button.Flyout);
@@ -190,7 +191,7 @@ public sealed class DownloadsDetailsDockTests
         Click(menu.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId)!);
         fixture.Layout();
         Assert.Equal(2, Grid.GetRow(panel));
-        Click(menu.ButtonOf("detail.dock.drag")!);
+        Assert.Null(menu.ButtonOf("detail.dock.drag"));
         Assert.False(config.DownloadsPanelDrag);
         Assert.Null(fixture.Find<Grid>("InspectorHeader").Cursor);
         Click(menu.ButtonOf(MediaLayoutMenu.LockId)!);
@@ -202,7 +203,8 @@ public sealed class DownloadsDetailsDockTests
         Assert.Equal(Texts.T("media.layout.dockRight"), AutomationProperties.GetName(dockRight));
         Assert.True(window.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "DownloadsDockLayoutLock").IsVisible);
         Assert.True(Assert.IsType<ToggleButton>(menu.ButtonOf(MediaLayoutMenu.LockId)).IsChecked);
-        Assert.False(menu.ButtonOf(MediaLayoutMenu.ResetId)!.IsEnabled);
+        Assert.Null(menu.ButtonOf(MediaLayoutMenu.ResetId));
+        Assert.True(window.DownloadsView.Model.Reset.Enabled); // the table columns can still be reset
         Assert.False(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementRightCommandId));
         Assert.False(fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip").IsEnabled);
         Assert.False(fixture.Find<GridSplitter>("WorkspaceInspectorSplitter").IsEnabled);
@@ -222,12 +224,17 @@ public sealed class DownloadsDetailsDockTests
             current.DownloadsDetailsListRows = 5;
             current.InspectorStageBottomPercent = 65;
         });
-        Click(menu.ButtonOf(MediaLayoutMenu.ResetId)!);
+        Click(menu.ButtonOf(ViewFlyout.MoreId)!);
         fixture.Layout();
+        await BooruTestSupport.WaitAsync(() => window.DownloadsView.IsOpen, "More view options opens Downloads View");
+        Assert.Same(fixture.Find<Button>("DownloadsColumnsButton"), window.DownloadsView.Flyout.Target);
+        Click(Assert.IsType<Button>(window.DownloadsView.EditorOf(MediaLayoutMenu.ResetId)));
+        fixture.Layout();
+        Assert.False(window.DownloadsView.IsOpen);
         await window.SessionHost.FlushPreferencesAsync();
         saved = Config.LoadConfig(config.ProfileDirectory!);
         Assert.False(saved.DownloadsLayoutLocked);
-        Assert.False(saved.DownloadsPanelDrag);
+        Assert.True(saved.DownloadsPanelDrag);
         Assert.Equal(ThreadPreviewPlacement.Auto, saved.ThreadPreviewPlacement);
         Assert.Equal(DetailsDockSize.Half, saved.DownloadsDetailsDockSize);
         Assert.Equal(Config.DownloadsDetailsDockHeightDefault, saved.DownloadsDetailsDockHeight);

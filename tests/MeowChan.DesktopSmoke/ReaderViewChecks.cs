@@ -1,3 +1,4 @@
+using Avalonia.Controls.Primitives;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
@@ -594,21 +595,13 @@ internal static class ReaderViewChecks
                 "reader.quick-settings" }),
             "The View menu lists other options: " + string.Join(", ", page.ReaderViewOptionIds));
         Button open = page.FindControl<Button>("ReaderSettingsOpen")!;
-        string settingsLabel = Texts.T("settings.reader.display");
-        Require(open.Content as string == settingsLabel && AutomationProperties.GetName(open) == settingsLabel,
-            "The settings button has the wrong visible or accessible label.");
-        // RL1: the former View menu is the settings popover. Its session rows are the three view switches (the post filters action and the
-        // live switch follow when the page offers them); the display options are the popover's setting rows, "Larger images for posts
-        // without text" on by default (Config.ReaderTextlessLargeImages, R6), every session switch off.
-        QuickSettingsSurface popover = await ReaderSettingsProbe.OpenAsync(page);
-        Require(popover.SessionCommandIds.Take(3).SequenceEqual(new[] { "reader.view.media-only", "reader.view.hide-media", "reader.view.conversation" }),
-            "The popover lists other session rows: " + string.Join(", ", popover.SessionCommandIds));
-        Require(new[] { "reader.view.media-only", "reader.view.hide-media", "reader.view.conversation" }
-                .All(command => ReaderSettingsProbe.Switch(popover, command) is { IsChecked: not true, IsEnabled: true, IsEffectivelyVisible: true }),
-            "The session switches are not off and enabled by default.");
-        Require(popover.EditorOf(SettingsFieldId.ReaderTextlessLargeImages) is CheckBox { IsChecked: true }
-                && popover.EditorOf(SettingsFieldId.ReaderFocusedMediaEnlarge) is CheckBox { IsChecked: not true },
-            "The display options are not in their default state in the popover.");
+        Require(AutomationProperties.GetName(open) == Texts.T("view.name"), "View has the wrong accessible label.");
+        ViewFlyout view = await ReaderSettingsProbe.OpenAsync(page);
+        Require(new[] { "reader.view.hide-media", "reader.view.media-only", "reader.view.conversation" }
+                .All(id => view.EditorOf(id) == null), "Session filters leaked into View.");
+        Require(view.EditorOf(SettingsFieldId.ReaderSpoilers + ":Hide") is ToggleButton { IsChecked: true }
+                && view.EditorOf(SettingsFieldId.ReaderExpandReplies) is ToggleSwitch { IsChecked: false },
+            "The display options are not in their default state in View.");
         await ReaderSettingsProbe.CloseAsync(page);
         // R2: the media rules are in the Thread menu, not among the view options.
         MenuItem[] threadItems = page.BuildReaderThreadMenu().Items.OfType<MenuItem>().ToArray();
@@ -626,7 +619,7 @@ internal static class ReaderViewChecks
         string hiddenLine = Texts.Count("reader.view.mediaHidden", 1, 1);
         Require(Containers(fixture).Any(item => item.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == hiddenLine)),
             "No visible 'Media hidden' line: " + hiddenLine);
-        Require(ReaderSettingsProbe.Switch(await ReaderSettingsProbe.OpenAsync(page), "reader.view.hide-media").IsChecked == true, "The popover did not check Hide media.");
+        Require(page.ReaderView.HideMedia, "The session did not check Hide media.");
         Require(page.IsReaderSettingsMarked, "The gear carries no dot while Hide media is on.");
         await ReaderSettingsProbe.CloseAsync(page);
         await CaptureThemesAsync(fixture, "media-hidden");

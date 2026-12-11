@@ -241,6 +241,7 @@ public partial class MainWindow
             ImportFilesRequested = () => OpenManualImportDialog(Array.Empty<string>()),
             LinkFolderRequested = ShowLinkFolderFlow,
             OpenMediaFoldersRequested = () => ShowSettingsAt(SettingsFieldId.MediaFolders),
+            OpenMediaViewSettingsRequested = () => ShowSettingsAt("MediaTileGap"),
             // AP2 search carry-over: Media file name search -> the archive field's File name scope.
             SearchInArchiveRequested = query =>
             {

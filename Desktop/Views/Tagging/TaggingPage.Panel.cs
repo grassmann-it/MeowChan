@@ -475,7 +475,7 @@ public sealed partial class TaggingPage
             () => _panelLayoutLocked, locked => SetPanelLayoutLock(locked),
             () => panel.Title.Text ?? Texts.T("media.layout.panel"),
             includeLeft: true, namePrefix: "TaggingPanelDrag");
-        panel.ConfigureAdaptiveDock(_taggingDock);
+        panel.ConfigureAdaptiveDock(_taggingDock, OpenTaggingViewFromPanel);
         panel.SaveSidebarSetting = update =>
         {
             _panelInfo = panel.CopyBarSettingsTo(_panelInfo);

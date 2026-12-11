@@ -16,6 +16,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 
@@ -81,12 +82,31 @@ internal sealed class PostFilterDialog : Window
     private readonly ComboBox _hiddenAction = new() { Name = "PostFilterHiddenAction", MinWidth = 200 };
     private readonly StackPanel _posts = new() { Name = "PostFilterPosts", Spacing = 8 };
     private readonly Button _close = new() { Name = "PostFilterClose" };
+    private readonly List<(ToggleSwitch Switch, QuickSettingsSessionItem Option)> _sessionSwitches = [];
+    private readonly Button? _resetSession;
+    private bool _syncSession;
     private bool _refreshing;
     private bool _closed;
 
+    internal void RefreshSessionOptions()
+    {
+        _syncSession = true;
+        try
+        {
+            foreach (var (toggle, option) in _sessionSwitches)
+            {
+                toggle.IsChecked = option.IsChecked?.Invoke() == true;
+                toggle.IsEnabled = option.IsEnabled();
+            }
+            if (_resetSession != null) _resetSession.IsEnabled = _sessionSwitches.Any(entry => entry.Switch.IsChecked == true);
+        }
+        finally { _syncSession = false; }
+    }
+
     internal PostFilterDialogModel Model => _model;
 
-    internal PostFilterDialog(PostFilterDialogModel model, CancellationToken lifetime = default)
+    internal PostFilterDialog(PostFilterDialogModel model, CancellationToken lifetime = default,
+        IReadOnlyList<QuickSettingsSessionItem>? sessionOptions = null, Action? resetSession = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _lifetime = lifetime;
@@ -121,6 +141,38 @@ internal sealed class PostFilterDialog : Window
         StackPanel header = new() { Spacing = WorkspaceMetrics.Space8 };
         header.Children.Add(_hint);
         header.Children.Add(noticeCard); header.Children.Add(_recover);
+
+        if (sessionOptions is { Count: > 0 })
+        {
+            StackPanel session = new() { Name = "PostFilterSessionOptions", Spacing = WorkspaceMetrics.Space4 };
+            foreach (QuickSettingsSessionItem option in sessionOptions)
+            {
+                TextBlock label = new() { Text = CommandCatalog.Label(option.CommandId), VerticalAlignment = VerticalAlignment.Center };
+                ToggleSwitch toggle = new() { OnContent = null, OffContent = null, VerticalAlignment = VerticalAlignment.Center };
+                AutomationProperties.SetAutomationId(toggle, option.CommandId);
+                AutomationProperties.SetLabeledBy(toggle, label);
+                toggle.IsCheckedChanged += (_, _) => { if (!_syncSession) option.Invoke(); };
+                Grid line = new() { ColumnDefinitions = new("*,Auto"), MinHeight = 32, Children = { label, toggle } };
+                Grid.SetColumn(toggle, 1);
+                session.Children.Add(line);
+                _sessionSwitches.Add((toggle, option));
+            }
+            if (resetSession != null)
+            {
+                _resetSession = new Button
+                {
+                    Name = "PostFilterSessionReset",
+                    Content = Texts.T("quicksettings.reader.resetView"),
+                    Classes = { "link" },
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+                ToolTip.SetTip(_resetSession, Texts.T("quicksettings.reader.resetView.tip"));
+                _resetSession.Click += (_, _) => resetSession();
+                session.Children.Add(_resetSession);
+            }
+            header.Children.Add(DialogSections.Section(Texts.T("quicksettings.reader.section.view"), session));
+            RefreshSessionOptions();
+        }
 
         Grid formGrid = new()
         {

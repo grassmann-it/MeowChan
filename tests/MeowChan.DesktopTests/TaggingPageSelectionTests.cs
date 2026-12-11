@@ -349,24 +349,22 @@ public sealed class TaggingPageSelectionTests
             Assert.True(ShortcutService.Current.Matches(new KeyEventArgs { Key = Key.F8 }, "tagging.preview-column", "tagging"));
 
             IconLabel triggerFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
-            Assert.Equal("columns", MenuIcons.KeyOf(triggerFace.Icon));
+            Assert.Equal(ViewFlyout.Icon, MenuIcons.KeyOf(triggerFace.Icon));
             IconGlyph chevron = Assert.IsType<IconGlyph>(triggerFace.Children[2]);
             Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
             Assert.True(page.ShowPreviewColumn);
 
-            // Opening the columns menu shows the image icon, current checkmark, and rebound shortcut.
             ContextGestures.Click(page.ColumnsButton);
-            ContextMenu menu = Assert.IsType<ContextMenu>(window.OpenedPopups
-                .Where(popup => ReferenceEquals(popup.PlacementTarget, page.ColumnsButton))
-                .Select(popup => popup.Child).OfType<ContextMenu>().Single());
-            MenuItem previewItem = Assert.Single(menu.Items.OfType<MenuItem>());
-            Assert.Equal("tagging.preview-column", previewItem.Tag);
-            Assert.Equal("image", MenuIcons.KeyOf(previewItem));
-            Assert.True(previewItem.IsChecked);
-            Assert.Equal(CommandCatalog.ShortcutDisplay("tagging.preview-column"), MenuShortcutText.GetText(previewItem));
-
-            // Clicking the menu entry toggles the column and persists the preference.
-            ContextGestures.Click(previewItem);
+            ContextGestures.Settle(window);
+            Assert.True(page.TaggingView.IsOpen);
+            ToggleSwitch preview = Assert.IsType<ToggleSwitch>(page.TaggingView.EditorOf("tagging.preview-column"));
+            Assert.True(preview.IsChecked);
+            Assert.Equal(Texts.T("command.tagging.preview-column"), AutomationProperties.GetName(preview));
+            ContextGestures.KeyStroke(preview, Key.Space, PhysicalKey.Space);
+            Assert.True(page.TaggingView.IsOpen);
+            ContextGestures.KeyStroke(preview, Key.Escape, PhysicalKey.Escape);
+            Assert.False(page.TaggingView.IsOpen);
+            Assert.Same(page.ColumnsButton, window.FocusManager!.GetFocusedElement());
             Assert.False(page.ShowPreviewColumn);
             await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "hiding preview column is saved");
             Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
@@ -374,7 +372,7 @@ public sealed class TaggingPageSelectionTests
             // The rebound shortcut toggles through the same state path in list view and persists.
             PressPreviewShortcut();
             Assert.True(page.ShowPreviewColumn);
-            Assert.True(Assert.Single(page.ColumnMenuModel()!.Entries).Checked);
+            Assert.True(page.TaggingView.Model.Find("tagging.preview-column")!.Checked);
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPreviewColumn, "shortcut restoring preview column is saved");
             Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
 
