@@ -233,7 +233,6 @@ internal sealed partial class DesktopSessionHost
                             FavoriteEntry[] retained = _favoriteEntries!.Where(entry =>
                                 !deleted.Contains(entry.Key.Thread)).ToArray();
                             _favoriteEntries = Array.AsReadOnly(retained);
-                            _favoriteKeys = retained.Select(entry => entry.Key).ToHashSet();
                             PublishFavoriteIndex();
                         }
                     }
