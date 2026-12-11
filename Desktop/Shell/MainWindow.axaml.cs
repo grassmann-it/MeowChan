@@ -1096,6 +1096,7 @@ public partial class MainWindow : Window
             WindowState = _minimizeRestore.RestoreTarget;
         }
 
+        RestoreMacOwnedWindows();
         Activate();
         ResumeDeferredTrayStartup();
     }

@@ -913,10 +913,11 @@ guarantee. See the [detailed clipboard and download limits guide (German)](user-
 
 Settings provides independent **Close to tray** and **Minimize to tray** checkboxes
 (German: **Beim Schließen in den Infobereich** and **In den Infobereich minimieren**).
-Close controls X; Minimize controls the minimize button. Both start off in new
-profiles. With an available tray, the enabled action hides the window and removes
-its taskbar entry. Click the tray icon or choose Open to restore it. Exit ends the
-application even when Close to tray is enabled.
+Close controls whether closing the window sends it to the tray. Minimize controls
+the minimize button. Both start off in new profiles. With an available tray, the
+enabled action hides the window and removes its taskbar entry. Click the tray icon
+or choose Open to restore it. Exit ends the application even when Close to tray is
+enabled.
 
 On Linux, hiding waits for a registered StatusNotifier host and this process's
 registered icon. A missing or unresponsive tray keeps taskbar access. Losing the
@@ -924,16 +925,22 @@ host while hidden restores the window automatically. Existing profiles migrate
 the old Minimize to tray setting to Close to tray and leave the new Minimize to
 tray preference off, preserving the previous close behavior.
 
-On macOS, clicking MeowChan's Dock icon while the window is hidden in the tray
-or minimized restores it, through the same path as the tray icon. The restore
-keeps the window's previous state, such as maximized, and never revives a
-window that is already closing.
+On macOS, **⌘W**, **File → Close window** and the red window button hide the main
+window. MeowChan stays in the Dock and downloads continue. Click its Dock icon
+or choose **Show MeowChan** in the Dock menu to return to the same page and
+window state. You can also switch to MeowChan with **⌘Tab** and reopen it.
+The Dock actions also restore a minimized window or one hidden by
+**Close to tray**. To quit, press **⌘Q** or choose **Quit** in the application menu.
 
-**Deutsch:** Unter macOS stellst du das Fenster auch wieder her, indem du das
-MeowChan-Symbol im Dock anklickst, während das Fenster im Infobereich
-versteckt oder minimiert ist. Der Weg ist derselbe wie beim Symbol im
-Infobereich. Der frühere Zustand des Fensters – etwa maximiert – bleibt
-erhalten, und ein bereits schließendes Fenster wird nicht erneut geöffnet.
+**Deutsch**
+
+Unter macOS blenden **⌘W**, **Ablage → Fenster schließen** und der rote
+Fensterknopf das Hauptfenster aus. MeowChan bleibt im Dock und Downloads laufen
+weiter. Ein Klick auf das Dock-Symbol oder **MeowChan anzeigen** im Dock-Menü
+bringt dieselbe Seite und denselben Fensterzustand zurück. Das gilt auch für ein
+minimiertes Fenster oder eines, das im Infobereich verborgen ist. Du kannst auch
+mit **⌘Tab** zu MeowChan wechseln und das Fenster wieder öffnen. Zum Beenden
+drückst du **⌘Q** oder wählst **Beenden** im App-Menü.
 
 ### Board admission and exclusions
 
@@ -2190,8 +2197,9 @@ decides what happens.
 Some defaults differ from Windows and Linux because macOS expects them that way:
 ⌘⌫ (the delete key above Return) removes from the watch list, ⌘⇧⌫ deletes
 permanently, ⌘I shows details, ⌘⌥R checks now, ⌘⌥⇧R retries missing media, ⌘⌥← and
-⌘⌥→ page, ⌘← goes back, ⌘G and ⌘⇧G find next and previous, ⌘M minimizes and ⌃⌘F
-toggles fullscreen. The keyboard help opens with ⌘⇧? or ⇧? as well as F1. The
+⌘⌥→ page, ⌘← goes back, ⌘G and ⌘⇧G find next and previous, ⌘M minimizes, ⌘W
+closes the window, ⌘Q quits MeowChan, and ⌃⌘F toggles fullscreen. The keyboard
+help opens with ⌘⇧? or ⇧? as well as F1. The
 Windows and Linux keys (⌦, F5, F11 …) stay as additional bindings, so no action is
 reachable only through Fn; F-keys are shown as “F5 (Fn)”. Shortcuts are displayed in
 Apple notation.

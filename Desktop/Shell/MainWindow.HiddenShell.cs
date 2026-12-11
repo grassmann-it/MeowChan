@@ -66,7 +66,7 @@ public partial class MainWindow
 
     /// <summary>
     /// Restores the main window when the platform asks the running application to reopen (for example a macOS Dock
-    /// click after the window was hidden to the tray or minimized). A duplicate process also activates an already
+    /// click after the window was closed, hidden to the tray or minimized). A duplicate process also activates an already
     /// visible window. Never revives a window that has not opened yet or is already closing or shutting down.
     /// </summary>
     internal bool RestoreFromReopen(bool activateVisible = false)

@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Semi.Avalonia;
 using Ursa.Themes.Semi;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
@@ -100,7 +101,7 @@ public partial class App : Application
             // Esc closes every light-dismiss popup that has no Esc of its own (keyboard-only use, 16.11.2026).
             MeowChan.Desktop.Controls.PopupEscape.Install();
             WindowChrome.LogStartup();
-            // macOS Dock icon click while hidden in the tray (plattform-review-neon M4): restore the main window on Reopen.
+            // Dock clicks restore the same main window after close, minimize or hide to tray.
             IDisposable? reopenSubscription = null;
             desktop.Exit += (_, _) =>
             {
@@ -112,6 +113,13 @@ public partial class App : Application
 #pragma warning disable CA2000 // The registered desktop exit handler owns the subscription.
             reopenSubscription = AttachReopenActivation(TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime, desktop);
 #pragma warning restore CA2000
+            if (PlatformManners.CurrentDesktop == PlatformDesktop.MacOS)
+            {
+                desktop.ShutdownRequested += OnMacShutdownRequested;
+                desktop.Exit += (_, _) => desktop.ShutdownRequested -= OnMacShutdownRequested;
+                try { NativeDock.SetMenu(this, CreateMacDockMenu(desktop)); }
+                catch (Exception error) { Log.Warning(error, "Could not create the macOS Dock menu."); }
+            }
             LinuxVideoPreflightResult? video = null;
             try
             {
@@ -417,6 +425,24 @@ public partial class App : Application
 
     internal static bool ReopenMainWindow(IClassicDesktopStyleApplicationLifetime desktop) =>
         desktop.MainWindow is MainWindow main && main.RestoreFromReopen();
+
+    internal static NativeMenu CreateMacDockMenu(IClassicDesktopStyleApplicationLifetime desktop) => new()
+    {
+        Items = { CommandBindings.CreateNativeMenuItem("app.show",
+            () => { if (desktop.MainWindow is MainWindow main) main.RestoreFromReopen(activateVisible: true); },
+            shortcut: () => null) }
+    };
+
+    internal static void OnMacShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
+    {
+        if (sender is not IClassicDesktopStyleApplicationLifetime
+            { MainWindow: MainWindow { PlatformImpl: not null } main }) return;
+
+        // Avalonia's application menu sends ⌘Q here, including when there is no visible window.
+        // Let the window finish its asynchronous confirmations and cleanup before normal lifetime exit.
+        e.Cancel = true;
+        Dispatcher.UIThread.Post(main.RequestMacQuit);
+    }
 
     internal static void EnableProfileActivation(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main) =>
         main.SessionHost.EnableProfileActivation(async token => await Dispatcher.UIThread.InvokeAsync(

@@ -328,8 +328,14 @@ public partial class MainWindow
         Closed += handler;
         try
         {
-            // Public native window close enters the real Closing event and asynchronous cleanup path.
             Close();
+            if (IsMacMainWindow)
+            {
+                RequireWorkflow(!closed.Task.IsCompleted && !IsVisible && ShutdownBudgetForTests == null
+                    && _session.State == DesktopSessionState.Ready,
+                    "Closing the Mac window started application shutdown.");
+                RequestMacQuit();
+            }
             await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
         }
         finally { Closed -= handler; }

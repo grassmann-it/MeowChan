@@ -28,6 +28,44 @@ public partial class MainWindow
     private readonly List<(NativeMenuItem Item, string CommandId)> _macMenuIcons = new();
     private EventHandler? _macMenuTextsChanged;
     private IPlatformSettings? _macMenuPlatformSettings;
+    private bool _macQuitPending;
+    private IReadOnlyList<Window>? _macHiddenOwnedWindows;
+
+    private bool IsMacMainWindow => PlatformManners.CurrentDesktop == PlatformDesktop.MacOS
+        && (Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop
+            || desktop.MainWindow == this);
+
+    private void HideMacMainWindow()
+    {
+        if (!IsVisible || !IsEnabled) return;
+        // Avalonia hides and disowns modeless children with their owner. Keep them for reopen or quit.
+        _macHiddenOwnedWindows = OwnedWindows;
+        Hide();
+    }
+
+    private void RestoreMacOwnedWindows()
+    {
+        if (_macHiddenOwnedWindows is not { } children) return;
+        _macHiddenOwnedWindows = null;
+        foreach (Window child in children)
+            if (child.PlatformImpl != null && !child.IsVisible) child.Show(this);
+    }
+
+    internal void RequestMacQuit() => OpenActions.Start(QuitMacApplicationAsync, "session.shutdown");
+
+    private async Task QuitMacApplicationAsync()
+    {
+        if (_macQuitPending || _shutdownRunning || PlatformImpl == null) return;
+        if (_allowClose) { Close(); return; }
+        _macQuitPending = true;
+        try
+        {
+            if (_macHiddenOwnedWindows != null && (_postBookmarkEditor != null || _postBookmarksDialog != null))
+                RestoreWindow();
+            await CloseApplicationAsync();
+        }
+        finally { _macQuitPending = false; }
+    }
 
     private void InstallMacMenu()
     {
@@ -186,7 +224,7 @@ public partial class MainWindow
             case "profile.new": MeowChan.Desktop.OpenActions.Start(OpenNewProfileDialogAsync, "profile.new"); return;
             case "profile.switch": MeowChan.Desktop.OpenActions.Start(OpenSwitchProfileDialogAsync, "profile.switch"); return;
             case "profile.open-folder": OpenProfileFolder(); return;
-            case "app.quit": _ = CloseApplicationAsync(); return;
+            case "app.quit": RequestMacQuit(); return;
             case "navigation.continue-reading": ActivateReadingResume(keyboard: true); return;
             // No default gesture: runs directly, like the app-menu entry (a gesture the user assigns reaches the router).
             case "workspace.view-cycle": _ = CycleWorkViewAsync(); return;
