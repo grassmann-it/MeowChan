@@ -61,6 +61,7 @@ internal sealed partial class ReaderMediaSidebar
         _headerFavorite.SetCaption(null);
         int index = _layout.Children.IndexOf(_bottomColumns);
         _layout.Children.RemoveAt(index);
+        Grid.SetRow(_bottomColumns, 0);
         _mediaPostDock = create(_bottomColumns, _rateAndTagButton, _headerFavorite, Open);
         Grid.SetRow(_mediaPostDock, 1);
         _layout.Children.Insert(index, _mediaPostDock);

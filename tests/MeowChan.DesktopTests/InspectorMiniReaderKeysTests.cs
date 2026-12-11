@@ -3680,6 +3680,68 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     // The real shell over a captured thread: the opening post (43), three text replies and three replies with one, two and three images.
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
 
+    /// <summary>
+    /// r87 · one stage in Downloads: Posts and Media show the same stage at the same place with the same picture, the same size and one
+    /// remembered divider; both bars follow the shared stage bar contract. With MEOW_R87_CAPTURE set, the two states are written as PNG.
+    /// </summary>
+    [Theory]
+    [InlineData(1920)]
+    [InlineData(1380)]
+    public void PostsAndMediaShowOneStageAtTheSamePlaceWithTheSamePicture(int windowWidth) => RunAsync(async (window, downloads, recent) =>
+    {
+        BooruReviewTestPlatform.Resize(window, windowWidth);
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        if (!panel.IsVisible) downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.Layout();
+        downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(windowWidth >= 1900 ? 1000 : 560);
+        downloads.Layout();
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the reading layout");
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "104"
+            && window.InspectorSplitMedia.Shown != null && !window.InspectorSplitMedia.IsShowingStalePicture, "the Posts stage picture");
+        downloads.Layout();
+        Grid split = downloads.Find<Grid>("InspectorSplitPane");
+        MediaStageBar postsBar = Assert.Single(split.Children.OfType<MediaStageBar>());
+        MediaStageContractTests.AssertBarContract(postsBar, "Downloads › Posts");
+        Assert.Null(postsBar.PostToggle); // 💬 is absent: the post stands beside the stage
+        GalleryEntryKey shown = window.InspectorSplitCurrent!.EntryKey;
+        Rect postsStage = StageBoundsIn(split, window);
+        Rect postsPicture = StageBoundsIn(window.InspectorSplitMedia.Picture, window);
+        Rect postsCard = StageBoundsIn(window.InspectorSplitMedia.Card, window);
+        Assert.True(postsCard.Inflate(0.5).Contains(postsPicture), $"Posts picture {postsPicture} cut by {postsCard}");
+        Assert.True(postsCard.Bottom <= StageBoundsIn(postsBar, window).Top + 0.5, "the Posts bar overlaps the picture");
+        Capture(window, $"downloads-posts-{windowWidth}");
+
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        Grid host = downloads.Find<Grid>("InspectorMediaStageHost");
+        await UntilAsync(downloads, () => host.IsEffectivelyVisible && window.InspectorMediaStage is { } stage
+            && stage.Shown != null && !stage.IsShowingStalePicture
+            && downloads.Find<InspectorMediaGrid>("InspectorMediaGrid").PreviewSelection?.EntryKey == shown, "the same picture on the Media stage");
+        downloads.Layout();
+        MediaStageBar mediaBar = Assert.Single(host.GetVisualDescendants().OfType<MediaStageBar>());
+        MediaStageContractTests.AssertBarContract(mediaBar, "Downloads › Media");
+        Rect mediaStage = StageBoundsIn(host, window);
+        Rect mediaPicture = StageBoundsIn(window.InspectorMediaStage!.Picture, window);
+        Assert.True(Math.Abs(mediaStage.Right - postsStage.Right) <= 1 && Math.Abs(mediaStage.Width - postsStage.Width) <= 2,
+            $"the stage moved: Posts {postsStage}, Media {mediaStage}");
+        Assert.True(Math.Abs(mediaPicture.Width - postsPicture.Width) <= 2 && Math.Abs(mediaPicture.Height - postsPicture.Height) <= 42,
+            $"the picture changed size: Posts {postsPicture}, Media {mediaPicture}");
+        Assert.Equal(postsBar.VisibleControls().Skip(3).Select(Slot), mediaBar.VisibleControls().Skip(3).Select(Slot));
+        Capture(window, $"downloads-media-{windowWidth}");
+
+        downloads.SelectInspectorTab("InspectorPostTab");
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.EntryKey == shown && window.InspectorSplitMedia.Shown != null,
+            "the same picture back on the Posts stage");
+
+        string Slot(Control control) => control.Name!.Replace("InspectorSplit", string.Empty).Replace("InspectorStage", string.Empty)
+            .Replace("Bar", string.Empty);
+    });
+
+    private static Rect StageBoundsIn(Visual visual, Visual root) =>
+        visual.TranslatePoint(default, root) is { } origin ? new Rect(origin, visual.Bounds.Size) : default;
+
+    private static void Capture(Window window, string name) => MediaStageContractTests.Capture(window, name);
+
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
         bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false,

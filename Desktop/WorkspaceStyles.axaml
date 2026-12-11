@@ -2286,6 +2286,18 @@
     <Style Selector="Button.media-post-footer-action">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
     </Style>
+    <!-- R50 finding 5: both footer actions keep the same raised surface in every state (a disabled ghost lost it). -->
+    <Style Selector="Button.media-post-footer-action /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.media-post-footer-action:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+    </Style>
+    <Style Selector="Button.media-post-footer-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
+    <!-- r87: the shared stage bar (MediaStageBar) stands on the panel surface under every stage. -->
+    <Style Selector="controls|MediaStageBar">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+    </Style>
     <Style Selector="ToggleButton.media-post-stage-button:checked">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />

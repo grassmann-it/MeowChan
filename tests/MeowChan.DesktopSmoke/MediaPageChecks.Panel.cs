@@ -87,12 +87,17 @@ internal static partial class MediaPageChecks
                 Require(position.IsEffectivelyVisible && position.Bounds.Width > 0 && position.Text == expected,
                     $"{how}: expected visible position '{expected}', got '{position.Text}' (visible: {position.IsEffectivelyVisible}, width: {position.Bounds.Width}).");
                 Require(!panel.PositionPill.IsEffectivelyVisible, how + ": the old position pill is visible.");
-                Grid bar = page.PostDock!.StageBar;
-                Button previous = bar.Children.OfType<Button>().Single(button => button.Name == "MediaStagePrevious");
-                Button next = bar.Children.OfType<Button>().Single(button => button.Name == "MediaStageNext");
+                MediaStageBar bar = page.PostDock!.StageBar;
+                Button previous = bar.Previous;
+                Button next = bar.Next;
+                Require(bar.Name == "MediaPostStageBar" && previous.Name == "MediaStagePrevious" && next.Name == "MediaStageNext"
+                    && ReferenceEquals(position, bar.Position),
+                    $"{how}: the Media stage bar lost its named navigation parts.");
                 Require(position.GetVisualAncestors().Contains(bar) && previous.Bounds.Right <= position.Bounds.Left + 1
                     && position.Bounds.Right <= next.Bounds.Left + 1,
                     $"{how}: the stage counter must sit between its navigation arrows.");
+                Require(previous.IsEnabled == number > 1 && next.IsEnabled == number < count,
+                    $"{how}: the stage arrows must be available exactly where a neighbour exists.");
                 Require(!panel.FactsFlyout.IsOpen && !panel.Details.IsEffectivelyVisible,
                     $"{how}: file details or tag editing occupy the closed dock.");
             }

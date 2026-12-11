@@ -56,6 +56,9 @@ public sealed class MediaPanelClickAndPositionTests
             Assert.Equal(3, page.Tiles.Count);
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             TextBlock position = SidePanelDesignTests.ById<TextBlock>(panel, "MediaStagePosition");
+            // r87: the counter is the position part of the shared stage bar ("n / count", always complete, never "No. n").
+            Assert.Same(position, page.PostDock!.StageBar.Position);
+            Assert.Equal(Avalonia.Media.TextTrimming.None, position.TextTrimming);
 
             for (int index = 0; index < 3; index++)
             {
@@ -139,7 +142,8 @@ public sealed class MediaPanelClickAndPositionTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
-                return page.Tiles.Count == 0 && page.PanelTask.IsCompleted && !position.IsEffectivelyVisible;
+                return page.Tiles.Count == 0 && page.PanelTask.IsCompleted
+                    && (!position.IsEffectivelyVisible || string.IsNullOrEmpty(position.Text));
             }, "hidden position counter when filter yields no matches");
         }
         finally

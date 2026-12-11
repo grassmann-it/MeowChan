@@ -94,6 +94,9 @@ public sealed class DockedMediaFlyoutTests
 
             ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             Button anchor = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaStageOccurrences");
+            // r87: ⧉ is the Occurrences slot of the shared stage bar (shown at 300 DIP and wider).
+            Assert.Same(anchor, page.PostDock!.StageBar.Occurrences);
+            Assert.True(anchor.IsHitTestVisible && anchor.Opacity > 0);
             var menu = Open();
             LayoutMenuRow other = Assert.Single(menu.Model!.Interactive, row => row.Kind == LayoutMenuRowKind.Choice && !row.Checked);
             ContextGestures.Click(menu.ButtonOf(other.Id)!);

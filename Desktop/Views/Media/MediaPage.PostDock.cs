@@ -33,8 +33,7 @@ public sealed partial class MediaPage
     private (ArchivePostId Id, long Revision)? _postTarget;
     private CancellationTokenSource? _postCountRead;
     private int? _postCount;
-    private Button? _stagePrevious, _stageNext, _stageOccurrences;
-    private TextBlock? _stagePosition;
+    private Button? _stageOccurrences, _stageMore;
     private Flyout? _postOccurrenceMenu;
 
     internal MediaPostDock? PostDock => _postDock;
@@ -69,49 +68,23 @@ public sealed partial class MediaPage
         };
         post.Occurrences.Click += (_, _) => ShowPostOccurrences(post.Occurrences);
         post.SetExpanded(_panelPostExpanded);
-        _stagePrevious = StageButton("MediaStagePrevious", "chevron-left", () => StepMediaStage(-1));
-        _stageNext = StageButton("MediaStageNext", "chevron-right", () => StepMediaStage(1));
-        _stageOccurrences = StageButton("MediaStageOccurrences", "copy", () => ShowPostOccurrences(_stageOccurrences!));
-        _stagePosition = new TextBlock
+        MediaStageBar bar = post.StageBar;
+        bar.Step = StepMediaStage;
+        _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(_stageOccurrences!));
+        _stageMore = MediaStageBar.MoreButton("MediaStageMore", origin =>
         {
-            Name = "MediaStagePosition", Width = DockStageMetrics.PositionWidth, MaxLines = 1, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
-            Classes = { "media-post-small", "tnum" },
-            TextAlignment = Avalonia.Media.TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        };
-        AutomationProperties.SetAutomationId(_stagePosition, "MediaStagePosition");
-        MediaPostDock.Add(post.StageBar, _stagePrevious, 0);
-        MediaPostDock.Add(post.StageBar, _stagePosition, 1);
-        MediaPostDock.Add(post.StageBar, _stageNext, 2);
-        MediaPostDock.Add(post.StageBar, tags, 4);
-        MediaPostDock.Add(post.StageBar, favorite, 5);
-        MediaPostDock.Add(post.StageBar, post.Toggle, 6);
-        MediaPostDock.Add(post.StageBar, _stageOccurrences, 7);
-        MediaPostDock.Add(post.StageBar, enlarge, 9);
-        foreach (Button button in new[] { tags, favorite, enlarge })
-        {
-            DockStageMetrics.SizeAction(button);
-            button.Classes.Remove("media-header-action");
-            button.Classes.Add("ghost");
-            button.Classes.Add("dock-stage-button");
-        }
-        post.StageBar.SizeChanged += (_, e) =>
-        {
-            double width = e.NewSize.Width;
-            _stageOccurrences.IsVisible = width + 2 * WorkspaceMetrics.Space4 >= DockStageMetrics.OccurrenceOverflowWidth;
-            double remaining = width - 6 * WorkspaceMetrics.InputHeight - WorkspaceMetrics.Space12;
-            _stagePosition.Width = Math.Clamp(remaining, 0, DockStageMetrics.PositionWidth);
-        };
+            if (_panelRow is { } row && _panel is { IsShowingStalePicture: false })
+                OpenSharedMediaMenu(row, origin, _panelVideo);
+            return null;
+        });
+        bar.Attach(MediaStageSlot.Rate, tags);
+        bar.Attach(MediaStageSlot.Favorite, favorite);
+        bar.Attach(MediaStageSlot.Post, post.Toggle);
+        bar.Attach(MediaStageSlot.Occurrences, _stageOccurrences);
+        bar.Attach(MediaStageSlot.More, _stageMore);
+        bar.Attach(MediaStageSlot.Enlarge, enlarge);
         LocalizePanelPost();
         return post;
-    }
-
-    private static Button StageButton(string name, string icon, Action click)
-    {
-        Button button = new() { Name = name, Classes = { "ghost", "icon-only", WorkspaceIcons.SquareClass },
-            Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, MinWidth = 0, Padding = default, Content = CommandBindings.NamedIcon(icon),
-            VerticalAlignment = VerticalAlignment.Center };
-        button.Click += (_, _) => click();
-        return button;
     }
 
     private bool AllowsPanelPostThread(ResourceId thread) =>
@@ -130,8 +103,6 @@ public sealed partial class MediaPage
     {
         if (_postDock == null) return;
         _postDock.Localize();
-        Localize(_stagePrevious, "gallery.previous");
-        Localize(_stageNext, "gallery.next");
         if (_stageOccurrences is { } occurrences)
         {
             string label = Texts.T("media.occurrences");
@@ -163,12 +134,10 @@ public sealed partial class MediaPage
         if (row != null)
         {
             GalleryTagPanelPosition position = PanelPositionOf(row);
-            _stagePosition!.Text = row.Index >= 0 ? MediaPositionText.Short(position) : string.Empty;
-            _stagePrevious!.IsEnabled = _grid.SelectedIndex > 0;
-            _stageNext!.IsEnabled = _grid.SelectedIndex < _tiles.Count - 1;
             string? label = row.Index >= 0 ? MediaPositionText.Long(position) : null;
-            ToolTip.SetTip(_stagePosition, label);
-            AutomationProperties.SetName(_stagePosition, label);
+            dock.StageBar.SetPosition(row.Index >= 0 ? position.Number : 0, position.Count, label);
+            dock.StageBar.Previous.IsEnabled = _grid.SelectedIndex > 0;
+            dock.StageBar.Next.IsEnabled = _grid.SelectedIndex < _tiles.Count - 1;
         }
         MediaLibraryTileKey? tile = row == null ? null : MediaLibraryTileKey.Of(row.Tile);
         if (_postTile != tile) _postOccurrence = null;

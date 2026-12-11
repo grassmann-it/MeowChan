@@ -44,6 +44,10 @@ internal sealed class MediaPostDock : Panel
     internal MediaPostDock(Control stage, MediaPostRepliesView replies)
     {
         Replies = replies;
+        // The stage fills row 0 (Tom's R50 finding: a leftover Grid.Row=1 put the picture into the bar's row, the bar floated over
+        // the picture and a gap stayed on top); the bar is its own 40 DIP row under the picture.
+        Grid.SetRow(stage, 0);
+        Grid.SetRowSpan(stage, 1);
         Grid.SetRow(StageBar, 1);
         _stage = new Grid { RowDefinitions = new("*,Auto"), Children = { stage, StageBar }, ClipToBounds = true };
         _post[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
@@ -88,11 +92,7 @@ internal sealed class MediaPostDock : Panel
         Describe(null, string.Empty, string.Empty, string.Empty, 0);
     }
 
-    internal Grid StageBar { get; } = new()
-    {
-        Name = "MediaPostStageBar", Height = HeaderHeight, Margin = new Thickness(WorkspaceMetrics.Space4, 0),
-        ColumnDefinitions = new("Auto,Auto,Auto,12,Auto,Auto,Auto,Auto,*,Auto")
-    };
+    internal MediaStageBar StageBar { get; } = new("MediaPostStageBar", "MediaStage");
     internal ToggleButton Toggle { get; } = new()
     {
         Name = "MediaPostToggle", Classes = { "ghost", "media-post-stage-button", "icon-only" },
