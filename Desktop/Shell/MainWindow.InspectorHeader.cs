@@ -31,7 +31,6 @@ public partial class MainWindow
         if (InspectorMoreActions.Flyout?.IsOpen == true) return;
         double width = InspectorLayout.Bounds.Width;
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
-        bool formChanged = _inspectorSingleLineHead != singleLine;
         _inspectorSingleLineHead = singleLine;
         InspectorHeader.Height = singleLine ? DetailsDockRules.Head : double.NaN;
         // The second row can also use the space beneath the close button.
@@ -60,13 +59,12 @@ public partial class MainWindow
         InspectorActionRow.PreferOptionalLabels = !coreActionsOptional;
         if (ActionLabelRow.GetOptional(InspectorReadPosts) != coreActionsOptional)
         {
-            foreach (Button action in new[] { InspectorReadPosts, InspectorPauseButton, InspectorCheckButton })
+            foreach (Button action in new[] { InspectorReadPosts, InspectorCheckButton })
             {
                 ActionLabelRow.SetOptional(action, coreActionsOptional);
                 action.IsVisible = ActionLabelRow.GetOffered(action);
             }
         }
-        if (formChanged) PresentInspectorPause();
 
         // The expanded one-line head leaves the numbers to the tab row.
         MoveInspectorControl(InspectorCondensedStatistics, singleLine && !_downloadsDetailsBar ? InspectorTabStatistics : InspectorBarStatistics);

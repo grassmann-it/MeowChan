@@ -851,8 +851,6 @@
                                                      AutomationProperties.AutomationId="InspectorActionRow" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
                                 <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
                                         Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorReadPosts" />
-                                <Button x:Name="InspectorPauseButton" Classes="ghost detail-action"
-                                        controls:ActionLabelRow.Optional="True" Click="OnPauseClick" />
                                 <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"
                                         Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnCheckSelectionClick" />
                                 <Button x:Name="InspectorFolderAction" wv:WorkViewElement.Id="downloads.inspector.folder"
@@ -871,7 +869,6 @@
                                     <Button.Flyout>
                                         <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnInspectorMoreActionsOpening" Closed="OnInspectorMoreActionsClosed">
                                             <MenuItem x:Name="InspectorReadMenu" Click="OnInspectorMoreItemClick" />
-                                            <MenuItem x:Name="InspectorPauseMenu" Click="OnInspectorMoreItemClick" />
                                             <MenuItem x:Name="InspectorCheckMenu" Click="OnInspectorMoreItemClick" />
                                             <MenuItem x:Name="InspectorRetryMenu" Click="OnInspectorMoreItemClick" />
                                             <MenuItem x:Name="InspectorGallery" Click="OnInspectorMoreItemClick" />

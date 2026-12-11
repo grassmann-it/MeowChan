@@ -217,7 +217,7 @@ internal sealed class ThreadStatus : Grid
         }
 
         if ((commands & ThreadStatusCommand.Resume) != 0)
-            builder.Item("session.pause", Texts.T("reader.status.resume"), () => execute(ThreadStatusCommand.Resume),
+            builder.Item("session.pause", Texts.T("action.resume"), () => execute(ThreadStatusCommand.Resume),
                 !busy, busy ? Texts.T("archive.command.busy") : null, icon: "play", shortcutCommandId: "session.pause");
         Add(ThreadStatusCommand.Check, "watch.check");
         Add(ThreadStatusCommand.Retry, "watch.retry-media");

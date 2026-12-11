@@ -368,7 +368,7 @@ public sealed class DownloadsDetailsDockTests
             Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
             Assert.InRange(progress.Bounds.Right, statistics.Bounds.Width - 1, statistics.Bounds.Width);
             foreach (string name in new[] { "InspectorActionRow", "InspectorCloseButton",
-                "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton" })
+                "InspectorReadPosts", "InspectorCheckButton" })
             {
                 Control control = fixture.Find<Control>(name);
                 Assert.True(control.IsEffectivelyVisible, name);

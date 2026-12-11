@@ -310,7 +310,7 @@ public sealed class DownloadsWatcherPolishTests
         string[] names =
         [
             "InspectorActionRow",
-            "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton", "InspectorFolderAction",
+            "InspectorReadPosts", "InspectorCheckButton", "InspectorFolderAction",
             "InspectorBrowserAction", "InspectorMoreActions", "InspectorProgressBar",
             "InspectorPreviewHeader", "InspectorInfoTab", "InspectorPostTab", "InspectorMediaSettings"
         ];
@@ -324,7 +324,7 @@ public sealed class DownloadsWatcherPolishTests
         TextBlock label = status.LabelControl;
         double initialWidth = AssertStatus();
         Control actionRow = fixture.Find<Control>("InspectorActionRow");
-        Assert.All(controls.Skip(1).Take(6), action =>
+        Assert.All(controls.Skip(1).Take(5), action =>
             Assert.True(BoundsIn(actionRow, fixture.Window).Inflate(.5).Contains(BoundsIn(action, fixture.Window)),
                 $"{action.Name} is outside the {actionRow.Bounds.Width:0.#} DIP action row."));
         string? initialStatus = label.Text;

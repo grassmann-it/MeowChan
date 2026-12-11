@@ -158,7 +158,6 @@ public sealed class ToolbarWidthRegressionTests
             (Button Inline, MenuItem Entry)[] actions =
             [
                 Pair("InspectorReadPosts", "InspectorReadMenu"),
-                Pair("InspectorPauseButton", "InspectorPauseMenu"),
                 Pair("InspectorCheckButton", "InspectorCheckMenu"),
                 Pair("InspectorFolderAction", "InspectorOpenFolderButton"),
                 Pair("InspectorBrowserAction", "InspectorOpenBrowserButton")

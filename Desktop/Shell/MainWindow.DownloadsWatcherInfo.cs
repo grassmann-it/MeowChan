@@ -52,7 +52,7 @@ public partial class MainWindow
         {
             InspectorMoreActions.Flyout?.Hide();
             InspectorMoreActions.Flyout = null;
-            foreach (var action in new[] { InspectorReadPosts, InspectorPauseButton, InspectorCheckButton, InspectorFolderAction,
+            foreach (var action in new[] { InspectorReadPosts, InspectorCheckButton, InspectorFolderAction,
                          InspectorBrowserAction, InspectorRetryAction, InspectorRemoveAction })
             {
                 ActionLabelRow.SetOffered(action, false);
