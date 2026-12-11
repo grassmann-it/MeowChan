@@ -562,7 +562,7 @@ public partial class MainWindow
         position.Present(index, count, description, marked: false, spaced: true);
         NavStepper.PresentArrow(position.Previous, index > 1, "gallery.previous", "downloads");
         NavStepper.PresentArrow(position.Next, index < count, "gallery.next", "downloads");
-        stage.Announce(description + " · " + InspectorSplitFileName(_inspectorStagedEntry));
+        stage.Announce(description + " · " + InspectorSplitFileName(_inspectorStagedEntry), includeTitleInName: true);
     }
 
     private void OnInspectorStageKey(object? sender, KeyEventArgs e)

@@ -1590,10 +1590,11 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     /// <summary>The polite announcement of the shown medium (and the region's name).</summary>
-    internal void Announce(string text)
+    internal void Announce(string text, bool includeTitleInName = false)
     {
         _live.Text = text;
-        AutomationProperties.SetName(this, text.Length > 0 ? text : Texts.T(TitleKey));
+        string name = includeTitleInName && text.Length > 0 ? Texts.T(TitleKey) + " · " + text : text;
+        AutomationProperties.SetName(this, name.Length > 0 ? name : Texts.T(TitleKey));
     }
 
     /// <summary>Gives the shown bitmap back (decoded images to the gallery cache, posters to the thumbnail cache).</summary>

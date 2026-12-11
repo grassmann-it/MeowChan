@@ -75,6 +75,8 @@ public partial class ArchivePage
             ArchiveAccessibleHeading.Text = ArchivePageName;
             AutomationProperties.SetName(ArchiveAccessibleHeading, ArchivePageName);
             AutomationProperties.SetName(ArchiveRoot, ArchivePageName);
+            AutomationProperties.SetName(ArchiveThreads, ArchivePageName);
+            AutomationProperties.SetName(ArchiveThreadTable, ArchivePageName);
             CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true, keyContext: "archive");
             CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconWithLabel: true, keyContext: "archive");
             CommandBindings.Apply(ReaderCopyPostLink, "post.copy-link", iconWithLabel: true, keyContext: "reader");

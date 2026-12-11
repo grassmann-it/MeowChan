@@ -201,6 +201,10 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         TextBox report = ById<TextBox>(content, "admission.results");
         Assert.Contains(draft, report.Text);
         Assert.True(report.Focus());
+        Press(fixture, TopLevel.GetTopLevel(report)!, new KeyGesture(Key.F6));
+        Assert.True(flyout.IsOpen && report.IsKeyboardFocusWithin);
+        Press(fixture, TopLevel.GetTopLevel(report)!, new KeyGesture(Key.F6, KeyModifiers.Shift));
+        Assert.True(flyout.IsOpen && report.IsKeyboardFocusWithin);
         Press(fixture, TopLevel.GetTopLevel(report)!, new KeyGesture(Key.Escape));
         Assert.False(flyout.IsOpen);
         Assert.True(status.IsEffectivelyVisible && status.IsKeyboardFocusWithin && field.IsEffectivelyVisible);

@@ -840,21 +840,24 @@ public partial class MainWindow : Window
     {
         if (_archivePage?.IsInlineMediaTagSource(e.Source) == true) return;
         if (RouteWorkspaceShortcut(e)) return;
-        if (e.Handled || HasBlockingPageDecision() || IsNativeShortcutSource(e.Source) || !IsEnabled || _largeReaderOpen || (_gallery != null && !_gallerySuspended)) return;
-        TextBox urlInput = UrlInput;
-        KeyModifiers pasteModifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (CommandBindings.Matches(e, "input.focus-url"))
+        if (e.Handled || HasBlockingPageDecision() || !IsEnabled || _largeReaderOpen || (_gallery != null && !_gallerySuspended)) return;
+        if (!IsNativeShortcutSource(e.Source))
         {
-            e.Handled = true;
-            if (NavigateWorkspace(WorkspacePage.Downloads)) urlInput.Focus();
-            return;
+            if (CommandBindings.Matches(e, "input.focus-url"))
+            {
+                e.Handled = true;
+                if (NavigateWorkspace(WorkspacePage.Downloads)) UrlInput.Focus();
+                return;
+            }
+            if (CommandBindings.Matches(e, "watch.import-clipboard") && _restoreCompleted && _selectedPage == WorkspacePage.Downloads
+                && CanExecuteShellPowerCommand(e.Source, e.Key))
+            {
+                e.Handled = true;
+                await ImportClipboardAsync();
+                return;
+            }
         }
-        if (CommandBindings.Matches(e, "watch.import-clipboard") && _restoreCompleted && _selectedPage == WorkspacePage.Downloads
-            && CanExecuteShellPowerCommand(e.Source, e.Key))
-        {
-            e.Handled = true;
-            await ImportClipboardAsync();
-        }
+        RoutePaneCycle(e);
     }
 
     // The Downloads empty state offers the same clipboard import as the tray item and the paste shortcut.

@@ -3224,6 +3224,74 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             }
         });
 
+    [Theory]
+    [InlineData(ThreadPreviewPlacement.Right)]
+    [InlineData(ThreadPreviewPlacement.Bottom)]
+    public Task F6CyclesDownloadsListDockAndPlayingStageInBothDirections(ThreadPreviewPlacement placement) =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            window.PlatformImpl!.Resize(new Size(placement == ThreadPreviewPlacement.Bottom ? 900 : 1920, 920), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            Border dock = downloads.Find<Border>("WorkspaceInspector");
+            TabItem dockTab = downloads.Find<TabItem>("InspectorMediaTab");
+            InspectorMediaGrid grid = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => grid.ItemCount == 6 && dockTab.IsEffectivelyVisible, "the Downloads media dock");
+            Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0, Grid.GetRow(dock));
+            int videoIndex = grid.Items.OfType<GalleryEntry>().ToList().FindIndex(entry => entry.Kind == SavedMediaKind.Video);
+            Assert.True(videoIndex >= 0);
+            grid.SelectAndReveal(videoIndex);
+            await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true
+                && window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true, CanSeekNow: true }, "the playing Downloads stage");
+            ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+            var player = window.InspectorMediaStageVideo!.Player;
+            var anchor = grid.CaptureScrollAnchor();
+            object? thread = downloads.Threads.SelectedItem;
+            Rect dockBounds = dock.Bounds;
+            Assert.StartsWith(Texts.T("detail.stage"), AutomationProperties.GetName(stage));
+
+            Assert.True(downloads.Threads.Focus());
+            Expect(KeyModifiers.None, dockTab, stage, downloads.Threads);
+            Expect(KeyModifiers.Shift, stage, dockTab, downloads.Threads);
+            Assert.Same(player, window.InspectorMediaStageVideo.Player);
+            Assert.True(player!.IsPlaybackRequested);
+            Assert.Same(thread, downloads.Threads.SelectedItem);
+            Assert.Equal(videoIndex, grid.SelectedIndex);
+            Assert.Equal(videoIndex, grid.PreviewIndex);
+            Assert.Equal(anchor, grid.CaptureScrollAnchor());
+            Assert.Equal(dockBounds, dock.Bounds);
+            Assert.Same(dockTab, downloads.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+            Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+            cycles.AssertNoCycles($"Downloads F6 at {placement}");
+
+            window.CloseInspectorMediaStage();
+            downloads.Layout();
+            Assert.False(stage.IsEffectivelyVisible);
+            Expect(KeyModifiers.None, dockTab, downloads.Threads);
+            Expect(KeyModifiers.Shift, dockTab, downloads.Threads);
+
+            downloads.CallWindow("ToggleWorkspaceDetails");
+            downloads.Layout();
+            Assert.False(dockTab.IsEffectivelyVisible);
+            Expect(KeyModifiers.None, downloads.Threads);
+            Expect(KeyModifiers.Shift, downloads.Threads);
+
+            void Expect(KeyModifiers modifiers, params Control[] targets)
+            {
+                foreach (Control target in targets)
+                {
+                    Press(window, Key.F6, modifiers);
+                    Assert.Same(target, window.FocusManager!.GetFocusedElement());
+                    Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(target)));
+                }
+            }
+        }, videoOnNewestPost: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = placement;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.InspectorStartupTab = InspectorDetailTab.Media;
+        });
+
     [Fact]
     public Task StageGoToPostAcross1920And1380And900PausesStageVideoWithoutLeakAndPreservesSelectionOnEscape() =>
         RunAsync(async (window, downloads, recent) =>

@@ -199,7 +199,7 @@ public partial class ArchivePage
         // not leave an incomplete cached sidebar poisoning the next attempt.
         ReaderMediaSidebar sidebar = new ReaderMediaSidebar()
         {
-            IsVisible = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
+            IsVisible = false, Focusable = true, IsTabStop = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
         };
         if (_largeReader) ReaderHostingStep("sidebar.created");
@@ -1524,7 +1524,8 @@ public partial class ArchivePage
         _sidebarAnnouncement = text;
         DispatcherTimer timer = _sidebarAnnounceTimer ??= CreateSidebarTimer(() =>
         {
-            if (!_ended && _mediaSidebarShown) _mediaSidebar?.Announce(_sidebarAnnouncement);
+            if (!_ended && _mediaSidebarShown)
+                _mediaSidebar?.Announce(_sidebarAnnouncement, includeTitleInName: ArchiveMediaTab.IsSelected);
         });
         timer.Stop();
         timer.Interval = TimeSpan.FromMilliseconds(ReaderMediaSidebarRules.AnnounceDelayMs);
