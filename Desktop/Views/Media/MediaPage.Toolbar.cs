@@ -388,7 +388,11 @@ public sealed partial class MediaPage
         bool menuChanged = !_openingHeaderMenu && _more.Flyout?.IsOpen == true
             && !_headerMenuSources.Values.SequenceEqual(items);
         if (menuChanged) _more.Flyout!.Hide();
-        if (_layoutFlyout.IsOpen && _layoutFlyout.Target is { IsEffectivelyVisible: false }) _layoutFlyout.Hide();
+        if (_layoutFlyout.IsOpen)
+        {
+            if (_layoutFlyout.Target is { IsEffectivelyVisible: false }) _layoutFlyout.Hide();
+            else return;
+        }
         if (action == null || _more.Flyout?.IsOpen == true || _focusMode) return;
         if (action.IsEffectivelyVisible)
         {

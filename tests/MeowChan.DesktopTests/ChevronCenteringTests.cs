@@ -64,8 +64,10 @@ public sealed class ChevronCenteringTests
             ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
             bar.SetLabelLayout(ToolbarLayout.Default with { Labels = ToolbarLabels.Icons });
             ContextGestures.Settle(window);
-            Assert.False(label.IsEffectivelyVisible);
-            AssertCentered(window, FindGlyph(gear), WorkspaceMetrics.ChevronCompact);
+            Assert.False(text.IsEffectivelyVisible);
+            AssertCentered(window, FindGlyph(thread), WorkspaceMetrics.ChevronCompact);
+            Assert.True(label.IsEffectivelyVisible);
+            AssertCentered(window, FindGlyph(gear), WorkspaceMetrics.ChevronNormal);
             Assert.True(Bounds(gearChevron, window).Left >= Bounds(mark, window).Right);
         });
 
