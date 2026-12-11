@@ -106,7 +106,7 @@ public sealed class ReaderPostLayoutTests
                 ArchiveAttachmentView attachment = Assert.Single(card.GetVisualDescendants().OfType<ArchiveAttachmentView>());
                 Control fileLine = Assert.IsAssignableFrom<Panel>(attachment.Content).Children[0];
                 double metadataBottom = metadata.TranslatePoint(default, card)!.Value.Y + metadata.Bounds.Height;
-                Assert.Equal(WorkspaceMetrics.Space8, fileLine.TranslatePoint(default, card)!.Value.Y - metadataBottom, 1);
+                Assert.Equal(WorkspaceMetrics.Space8, fileLine.TranslatePoint(default, card)!.Value.Y - metadataBottom, 1.0);
                 Rect image = Assert.IsType<Rect>(attachment.FrameBoundsIn(card));
                 Assert.InRange(card.Bounds.Height - image.Bottom, WorkspaceMetrics.Space12 - 1, WorkspaceMetrics.Space12 + 3);
                 Assert.All(card.GetVisualDescendants().OfType<ReaderBodyTextBlock>(), body => Assert.False(body.IsEffectivelyVisible));
@@ -119,7 +119,7 @@ public sealed class ReaderPostLayoutTests
                         id.Thread!, "16", -12, "16")));
                     var anchor = Assert.IsType<(string PostId, double Top)>(page.CurrentReaderAnchor);
                     Assert.Equal("16", anchor.PostId);
-                    Assert.Equal(-12, anchor.Top, 1);
+                    Assert.Equal(-12, anchor.Top, 1.0);
                 }
             }
             finally

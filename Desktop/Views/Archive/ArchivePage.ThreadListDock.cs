@@ -257,6 +257,7 @@ public partial class ArchivePage
         }
         if (mounted) return false;
         _threadListDockDrag?.ReleaseOverlay();
+        _largeListKeyContext = KeyContextHost.Install(ArchiveListPane, _ => "archive");
         _largeListPreviewRoot = _archiveLocalPreview?.AttachTo(ArchiveListPane);
         Reparent(ArchiveListPane, _largeReaderLayout!);
         Reparent(ArchiveSplitter, _largeReaderLayout!);
@@ -277,7 +278,6 @@ public partial class ArchivePage
             Reparent(ArchiveListPane, ArchiveSplit, 0);
         }
         if (ReferenceEquals(ArchiveSplitter.Parent, layout)) Reparent(ArchiveSplitter, ArchiveSplit, 1);
-        _largeListPreviewRoot?.Dispose();
-        _largeListPreviewRoot = null;
+        ReleaseLargeReaderListRoots();
     }
 }

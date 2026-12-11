@@ -64,7 +64,7 @@ public partial class ArchivePage
     /// catalog), when the search changed meanwhile, or when the archive does not hold the thread.
     /// </summary>
     internal async Task<ThreadReveal> RevealThreadInListAsync(ResourceId thread, CancellationToken cancellationToken = default,
-        Func<bool>? stillCurrent = null)
+        Func<bool>? stillCurrent = null, bool preserveReader = false)
     {
         if (_ended || LargeReaderListBlocked || !CanRead || _busy || IsFilenameSearchOpen || IsReaderDialogOpen || _openReader is not { } open)
             return ThreadReveal.None;
@@ -99,7 +99,7 @@ public partial class ArchivePage
         {
             if (replaced) WriteSearchDraft(request.Spec);
             SelectOnlyThread(thread);
-        }) with { ReloadShownThread = false }, token);
+        }) with { ReloadShownThread = false }, token, preserveReader: preserveReader);
         if (!committed || !ArchiveVisibleRows.Any(row => row.Summary.Id == thread)) return ThreadReveal.None;
         if (!replaced) return new(plan.Kind);
         // The way back: the previous search and page, as long as the replaced search is still the applied one (a search of the user's own

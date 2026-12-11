@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -40,6 +41,7 @@ public sealed class LargeReaderThreadListTests
                 window.Content = reader;
                 window.Show();
                 ContextGestures.Settle(window);
+                BooruComponentDispatcher.Wait(page.ActivateAsync());
                 Grid list = page.FindControl<Grid>("ArchiveListPane")!;
                 ListBox rows = page.FindControl<ListBox>("ArchiveThreads")!;
                 Assert.Same(page.FindControl<Grid>("ArchiveSplit"), list.Parent);
@@ -62,6 +64,58 @@ public sealed class LargeReaderThreadListTests
             }
         });
     }
+
+    [Fact]
+    public void TheHiddenListDoesNotRequestAPreviewAndHidingCancelsAnInFlightRequest() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = new();
+        ListBox rows = page.FindControl<ListBox>("ArchiveThreads")!;
+        CancellationToken? previewToken = null;
+        TaskCompletionSource<Bitmap?> preview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rows.ItemsSource = new[]
+        {
+            new ArchiveThreadRow(new(new("offline", "reader", "1"), "https://example.invalid/thread/1", "List preview", "",
+                ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1))
+            {
+                PreviewAttachment = new(new CapturedAttachment(0, "image"))
+                {
+                    Compact = true,
+                    LoadSized = (_, _, token) => { previewToken = token; return preview.Task.WaitAsync(token); }
+                }
+            }
+        };
+        Control reader = page.DetachReader();
+        Window window = new() { Content = reader, Width = 1600, Height = 900 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.Null(previewToken);
+            Assert.Null(rows.ContainerFromIndex(0));
+
+            page.ToggleThreadList();
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                window.UpdateLayout();
+                return previewToken.HasValue;
+            }, "the visible thread preview request");
+            Assert.False(previewToken!.Value.IsCancellationRequested);
+
+            page.ToggleThreadList();
+            ContextGestures.Settle(window);
+            Assert.True(previewToken.Value.IsCancellationRequested);
+            Assert.False(reader.IsVisualAncestorOf(rows));
+        }
+        finally
+        {
+            preview.TrySetResult(null);
+            window.Content = null;
+            page.AttachReader(reader);
+            window.Close();
+            page.EndLifetime();
+        }
+    });
 
     [Theory]
     [InlineData(ThreadListEdge.Left)]

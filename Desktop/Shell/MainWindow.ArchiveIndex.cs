@@ -59,7 +59,8 @@ public partial class MainWindow
 
     private async Task WarmArchiveIndexForListAsync()
     {
-        if (_isClosing || !_session.CatalogReadable || _archiveIndex is not { Current: null } index) return;
+        if (_isClosing || (_largeReaderOpen && _archivePage?.IsThreadListVisible != true)
+            || !_session.CatalogReadable || _archiveIndex is not { Current: null } index) return;
         try { await index.RefreshAsync(); }
         catch (OperationCanceledException) when (_archiveIndexLifetime.IsCancellationRequested) { }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }

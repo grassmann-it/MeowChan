@@ -52,22 +52,22 @@ public sealed class ReaderSidebarAlignmentTests
                         Rect head = In(Find<HeaderBar>("ReaderHeaderBar"));
                         Rect tools = In(Find<Grid>("ReaderToolbarRow"));
                         Rect body = In(Find<Border>("ArchiveReaderContent"));
-                        Assert.Equal(WorkspaceMetrics.InputHeight, head.Height, 1);
-                        Assert.Equal(WorkspaceMetrics.Space8, tools.Top - head.Bottom, 1);
-                        Assert.Equal(WorkspaceMetrics.InputHeight, tools.Height, 1);
-                        Assert.Equal(WorkspaceMetrics.Space8, body.Top - tools.Bottom, 1);
+                        Assert.Equal(WorkspaceMetrics.InputHeight, head.Height, 1.0);
+                        Assert.Equal(WorkspaceMetrics.Space8, tools.Top - head.Bottom, 1.0);
+                        Assert.Equal(WorkspaceMetrics.InputHeight, tools.Height, 1.0);
+                        Assert.Equal(WorkspaceMetrics.Space8, body.Top - tools.Bottom, 1.0);
                         if (edge != MediaSidebarPlacement.Top)
-                            Assert.Equal(largeReader ? 0 : WorkspaceMetrics.Space12, head.Top, 1);
+                            Assert.Equal(largeReader ? 0 : WorkspaceMetrics.Space12, head.Top, 1.0);
                         if (edge is MediaSidebarPlacement.Left or MediaSidebarPlacement.Right)
                         {
-                            Assert.Equal(head.Top, In(sidebar.HeaderRow).Top, 1);
-                            Assert.Equal(head.Center.Y, In(sidebar.Title).Center.Y, 1);
+                            Assert.Equal(head.Top, In(sidebar.HeaderRow).Top, 1.0);
+                            Assert.Equal(head.Center.Y, In(sidebar.Title).Center.Y, 1.0);
                         }
                         if (listShown)
                         {
                             Rect search = In(Find<Control>("ArchiveSearchText"));
-                            Assert.Equal(head.Top, search.Top, 1);
-                            Assert.Equal(head.Center.Y, search.Center.Y, 1);
+                            Assert.Equal(head.Top, search.Top, 1.0);
+                            Assert.Equal(head.Center.Y, search.Center.Y, 1.0);
                         }
                     }
                 }

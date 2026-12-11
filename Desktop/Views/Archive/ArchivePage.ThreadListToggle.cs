@@ -111,7 +111,8 @@ public partial class ArchivePage
 
     private void QueueLargeReaderListReveal()
     {
-        if (!_largeListRevealPending || _ended || !_largeReader || LargeReaderListBlocked || _busy || _runningList != null) return;
+        if (!_largeListRevealPending || _largeListReveal != null || _ended || !_largeReader || LargeReaderListBlocked || _busy || _runningList != null
+            || _contentCancellation != null) return;
         _largeListRevealPending = false;
         Dispatcher.UIThread.Post(() => OpenActions.Start(RevealLargeReaderListAsync, "reader.threadList.reveal"), DispatcherPriority.Loaded);
     }
@@ -119,7 +120,7 @@ public partial class ArchivePage
     private async Task RevealLargeReaderListAsync()
     {
         if (_ended || !_largeReader || LargeReaderListBlocked || _largeListReveal != null) return;
-        if (_busy || _runningList != null) { _largeListRevealPending = true; return; }
+        if (_busy || _runningList != null || _contentCancellation != null) { _largeListRevealPending = true; return; }
         using CancellationTokenSource reveal = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _largeListReveal = reveal;
         try
@@ -128,16 +129,24 @@ public partial class ArchivePage
             {
                 if (!SelectOnlyThread(thread))
                 {
-                    ThreadReveal result = await RevealThreadInListAsync(thread, reveal.Token, () => _selectedThread == thread);
-                    if (!reveal.IsCancellationRequested) LargeReaderListRevealed?.Invoke(thread, result);
+                    ThreadReveal result = await RevealThreadInListAsync(thread, reveal.Token, () => _selectedThread == thread, preserveReader: true);
+                    if (!reveal.IsCancellationRequested)
+                    {
+                        if (_selectedThread == thread) LargeReaderListRevealed?.Invoke(thread, result);
+                        else _largeListRevealPending = true;
+                    }
                 }
             }
-            else if (!_listLoaded) await LoadListAsync(applicationToken: reveal.Token);
+            else if (!_listLoaded) await LoadListAsync(applicationToken: reveal.Token, preserveReader: true);
             if (!reveal.IsCancellationRequested) NotifyArchiveMediaCountsChanged();
         }
         finally
         {
-            if (ReferenceEquals(_largeListReveal, reveal)) _largeListReveal = null;
+            if (ReferenceEquals(_largeListReveal, reveal))
+            {
+                _largeListReveal = null;
+                QueueLargeReaderListReveal();
+            }
         }
     }
 

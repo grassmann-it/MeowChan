@@ -95,7 +95,10 @@ public partial class MainWindow
 
     private void OpenLargeReader(Control? origin = null) => OpenLargeReader(origin, null);
 
-    private void OpenLargeReader(Control? origin, IReadOnlyList<ResourceId>? frozenThreads, ResourceId? includeInScope = null)
+    private void OpenLargeReader(Control? origin, IReadOnlyList<ResourceId>? frozenThreads) =>
+        OpenLargeReader(origin, frozenThreads, null);
+
+    private void OpenLargeReader(Control? origin, IReadOnlyList<ResourceId>? frozenThreads, ResourceId? includeInScope)
     {
         if (_largeReaderOpen || _readerSettingsVisit != null || _isClosing || _archivePage?.IsReaderDialogOpen == true) return;
         try
