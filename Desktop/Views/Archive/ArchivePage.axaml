@@ -142,7 +142,7 @@
                         </Grid>
                         <!-- The filter toggle shows the active-filter count and opens the separate filter surface below the search tools. -->
                         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
-                            <controls:FilterToggleButton x:Name="ArchiveFilters" wv:WorkViewElement.Id="archive.filters.expander" HorizontalAlignment="Left" />
+                            <controls:FilterToggleButton x:Name="ArchiveFilters" wv:WorkViewElement.Id="archive.filters.expander" HorizontalAlignment="Stretch" />
                             <Button x:Name="ArchivePageMenu" Grid.Column="1" AutomationProperties.AutomationId="ArchivePageMenu"
                                     wv:WorkViewElement.Id="archive.header.menu" Classes="bar-flat icon-square"
                                     VerticalAlignment="Center" Click="OnArchivePageMenuClick" />

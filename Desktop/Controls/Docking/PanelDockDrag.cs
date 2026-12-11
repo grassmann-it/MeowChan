@@ -22,7 +22,7 @@ internal sealed class PanelDockDrag
 
     internal PanelDockDrag(Control header, object panel, Func<Panel?> overlayHost, Func<bool> ready,
         Func<MediaPanelPlacementRoom> placementRoom, Action<string> place, bool includeLeft, string namePrefix,
-        Func<bool> locked, Func<string> title, Func<Visual, bool>? exclude = null)
+        Func<bool> locked, Func<string> title, Func<Visual, bool>? exclude = null, Func<Visual, bool>? dragThrough = null)
     {
         _includeLeft = includeLeft;
         _namePrefix = namePrefix;
@@ -40,8 +40,10 @@ internal sealed class PanelDockDrag
         header.DetachedFromVisualTree += (_, _) => Cancel();
         _cancel = WorkspaceDrag.Source(header, (e, hit) =>
         {
+            // A control named by dragThrough keeps its press (a click stays a click); only a move past the drag distance docks.
+            bool through = dragThrough?.Invoke(hit) == true;
             if ((!ready() && !locked()) || e.KeyModifiers != KeyModifiers.None || exclude?.Invoke(hit) == true
-                || WorkspaceDrag.Part<Button>(hit, header) != null || WorkspaceDrag.Part<TextBox>(hit, header) != null
+                || !through && (WorkspaceDrag.Part<Button>(hit, header) != null || WorkspaceDrag.Part<TextBox>(hit, header) != null)
                 || TopLevel.GetTopLevel(header) is not { } root) return null;
 
             long revision = ++_revision;
@@ -58,7 +60,7 @@ internal sealed class PanelDockDrag
                 ? NavigationMethod.Tab : WorkspaceFocusInput.ForTransfer(focused);
             // Pressing a drag handle should leave focus on the last dock action.
             // Selectable header text still needs its pointer press.
-            if (WorkspaceDrag.Part<SelectableTextBlock>(hit, header) == null)
+            if (!through && WorkspaceDrag.Part<SelectableTextBlock>(hit, header) == null)
                 e.Handled = true;
             return new(panel, () => ready() && CurrentHost(), show =>
             {

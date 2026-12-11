@@ -1,6 +1,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
@@ -42,7 +43,8 @@ public partial class ArchivePage
             () => Visible() && !ReaderMedia.SidebarLayoutLocked, () => new(true, 0, false, 0),
             id => MoveThreadList(id == MediaPanelKeys.PlacementRightCommandId),
             includeLeft: true, namePrefix: "ArchiveThreadListDrag",
-            locked: () => Visible() && ReaderMedia.SidebarLayoutLocked, title: () => Texts.T("archive.threadList.compact"));
+            locked: () => Visible() && ReaderMedia.SidebarLayoutLocked, title: () => Texts.T("archive.threadList.compact"),
+            dragThrough: IsThreadListDragThrough);
         ArchiveThreadListHeader.AttachedToVisualTree += (_, _) => DescribeThreadListHeader();
         ArchiveListPane.SizeChanged += (_, e) =>
         {
@@ -90,6 +92,12 @@ public partial class ArchivePage
             if (ReaderHeaderRows is { } header) Grid.SetColumn(header, posts);
         }
     }
+
+    // The full-width filter button, the scope chip and the magnifier of the search field start a drag once moved; a click stays theirs.
+    private bool IsThreadListDragThrough(Visual hit) =>
+        WorkspaceDrag.Part<FilterToggleButton>(hit, ArchiveThreadListHeader) != null
+        || WorkspaceDrag.Part<SearchScopeChip>(hit, ArchiveThreadListHeader) != null
+        || WorkspaceDrag.Part<SearchBox>(hit, ArchiveThreadListHeader) is { } box && ReferenceEquals(hit, box.InnerLeftContent);
 
     internal bool TryCancelReaderDockDrag() =>
         _threadListDockDrag?.TryCancel() == true || TryCancelMediaSidebarDrag();
