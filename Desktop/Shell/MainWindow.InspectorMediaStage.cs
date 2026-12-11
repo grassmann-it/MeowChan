@@ -294,12 +294,14 @@ public partial class MainWindow
     {
         bool bottom = _downloadsDetailsAtBottom;
         int current = _config.InspectorStagePercent(bottom);
+        double span = (_inspectorStageBeside ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
+        int step = Math.Max(1, InspectorDividerPercent(0, DetailsDockRules.KeyStep, Math.Max(1, span)));
         int percent = key switch
         {
-            Key.Left when _inspectorStageBeside => _inspectorStageOnRight ? current + 2 : current - 2,
-            Key.Right when _inspectorStageBeside => _inspectorStageOnRight ? current - 2 : current + 2,
-            Key.Up when !_inspectorStageBeside => current - 2,
-            Key.Down when !_inspectorStageBeside => current + 2,
+            Key.Left when _inspectorStageBeside => _inspectorStageOnRight ? current + step : current - step,
+            Key.Right when _inspectorStageBeside => _inspectorStageOnRight ? current - step : current + step,
+            Key.Up when !_inspectorStageBeside => current - step,
+            Key.Down when !_inspectorStageBeside => current + step,
             Key.Home => _inspectorStageOnRight ? Config.InspectorStagePercentMaximum : Config.InspectorStagePercentMinimum,
             Key.End => _inspectorStageOnRight ? Config.InspectorStagePercentMinimum : Config.InspectorStagePercentMaximum,
             Key.Enter => Config.InspectorStagePercentDefault(bottom),
@@ -345,6 +347,7 @@ public partial class MainWindow
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
         ConfigureInspectorMediaFacts(view);
+        view.FactsPopupArea = InspectorMediaContent;
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
         AutomationProperties.SetAutomationId(view, view.Name);

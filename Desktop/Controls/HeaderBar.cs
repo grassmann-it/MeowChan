@@ -71,6 +71,17 @@ public sealed class HeaderBar : Control
     public static readonly StyledProperty<bool> ConstrainEndProperty =
         AvaloniaProperty.Register<HeaderBar, bool>(nameof(ConstrainEnd));
 
+    public static readonly StyledProperty<bool> UseOriginLayoutProperty =
+        AvaloniaProperty.Register<HeaderBar, bool>(nameof(UseOriginLayout));
+
+    public bool UseOriginLayout
+    {
+        get => GetValue(UseOriginLayoutProperty);
+        set => SetValue(UseOriginLayoutProperty, value);
+    }
+
+    private double OriginGap => UseOriginLayout ? WorkspaceMetrics.Space8 : BackGap;
+
     public bool ConstrainEnd
     {
         get => GetValue(ConstrainEndProperty);
@@ -96,7 +107,7 @@ public sealed class HeaderBar : Control
 
     static HeaderBar()
     {
-        AffectsMeasure<HeaderBar>(ConstrainEndProperty);
+        AffectsMeasure<HeaderBar>(ConstrainEndProperty, UseOriginLayoutProperty);
         IsBackProperty.Changed.AddClassHandler<Control>((control, args) =>
         {
             control.Classes.Set(BackClass, args.GetNewValue<bool>());
@@ -248,7 +259,7 @@ public sealed class HeaderBar : Control
             control.Measure(new Size(double.PositiveInfinity, availableSize.Height));
         double backWidth = RowWidth(back, BackSpacing);
         bool separate = back.Length > 0 && (hasContent || end.Length > 0);
-        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? BackGap : 0);
+        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? OriginGap : 0);
         double endAvailable = ConstrainEnd
             ? availableSize.Width - backReach - (hasContent ? EndGap : 0) - EndSpacing * Math.Max(0, end.Length - 1)
             : double.PositiveInfinity;
@@ -277,7 +288,7 @@ public sealed class HeaderBar : Control
         bool hasContent = Visible(Slot.Content).Length > 0;
         double backWidth = RowWidth(back, BackSpacing), endWidth = RowWidth(end, EndSpacing);
         bool separate = back.Length > 0 && (hasContent || end.Length > 0);
-        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? BackGap : 0);
+        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? OriginGap : 0);
         double endReach = end.Length == 0 ? 0 : endWidth + (hasContent ? EndGap : 0);
         double x = 0;
         foreach (Control control in back)
@@ -298,8 +309,8 @@ public sealed class HeaderBar : Control
             x += control.DesiredSize.Width + EndSpacing;
         }
         // The separator stands in the middle of the gap behind the back slot, as tall as the slot's tallest control.
-        double? separatorX = separate ? Math.Round(backWidth + (BackGap - SeparatorThickness) / 2) : null;
-        double separatorHeight = separate ? Math.Min(finalSize.Height, RowHeight(back)) : 0;
+        double? separatorX = separate && !UseOriginLayout ? Math.Round(backWidth + (BackGap - SeparatorThickness) / 2) : null;
+        double separatorHeight = separatorX.HasValue ? Math.Min(finalSize.Height, RowHeight(back)) : 0;
         if (separatorX != _separatorX || separatorHeight != _separatorHeight)
         {
             _separatorX = separatorX;

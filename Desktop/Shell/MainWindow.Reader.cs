@@ -106,10 +106,10 @@ public partial class MainWindow
             _readerOriginFocus = origin;
             ArchivePage.SetReaderCloseTarget(_selectedPage switch
             {
-                WorkspacePage.Downloads => "command.reader.close.toDownloads",
-                WorkspacePage.Archive => "command.reader.close.toArchive",
-                WorkspacePage.Media => "command.reader.close.toMedia",
-                _ => null
+                WorkspacePage.Downloads => "nav.downloads",
+                WorkspacePage.Media => "nav.media",
+                WorkspacePage.Tagging => "nav.tagging",
+                _ => "nav.archive"
             });
             ArchivePage.HostLargeReader(ReaderHost,
                 present: () =>

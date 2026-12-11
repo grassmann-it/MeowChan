@@ -8822,6 +8822,10 @@
     "media.layout.panelPlacement.needsHeight": "Exige altura de pelo menos {0} DIP.",
     "media.layout.lock": "Bloquear layout",
     "media.layout.lockHelp": "Manter fixos os tamanhos dos divisores e a posição das barras laterais.",
+    "media.layout.dockLeft": "Encaixar à esquerda",
+    "media.layout.dockRight": "Encaixar à direita",
+    "media.layout.dockBottom": "Encaixar embaixo",
+    "media.layout.lockedDrag": "O layout está bloqueado · desbloqueie no menu do painel",
     "media.layout.lockedReason": "Desbloqueie o layout para alterar as posições.",
     "media.layout.reset.locked": "Desbloqueie o layout para redefini-lo."
   }

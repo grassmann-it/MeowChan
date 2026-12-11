@@ -9,6 +9,17 @@ internal sealed class ReaderHeaderDetails : Panel
 {
     private const double TitleEllipsisRoom = 24;
 
+    public static readonly StyledProperty<bool> AlignMetadataRightProperty =
+        AvaloniaProperty.Register<ReaderHeaderDetails, bool>(nameof(AlignMetadataRight));
+
+    static ReaderHeaderDetails() => AffectsArrange<ReaderHeaderDetails>(AlignMetadataRightProperty);
+
+    public bool AlignMetadataRight
+    {
+        get => GetValue(AlignMetadataRightProperty);
+        set => SetValue(AlignMetadataRightProperty, value);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         Control favorite = Children[0], title = Children[1], metadata = Children[2];
@@ -32,7 +43,7 @@ internal sealed class ReaderHeaderDetails : Panel
         title.Arrange(new Rect(favoriteWidth, 0, titleWidth, finalSize.Height));
         double metadataStart = favoriteWidth + titleWidth;
         double metadataWidth = Math.Min(metadata.DesiredSize.Width, finalSize.Width - metadataStart);
-        metadata.Arrange(new Rect(metadataStart, 0, metadataWidth, finalSize.Height));
+        metadata.Arrange(new Rect(AlignMetadataRight ? finalSize.Width - metadataWidth : metadataStart, 0, metadataWidth, finalSize.Height));
         return finalSize;
     }
 }

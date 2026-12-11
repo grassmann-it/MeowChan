@@ -39,7 +39,7 @@ public sealed partial class MediaPage
     /// <summary>The space the tag list keeps from the page edge (the sidebar's own margin); the column is this much wider than the list.</summary>
     internal const double SidebarMargin = 12;
     /// <summary>The width of the drag handle between the tag list and the grid.</summary>
-    internal const double HandleWidth = 6;
+    internal const double HandleWidth = PanelResizeGrip.DockGap;
 
     private readonly Button _layoutButton = new() { Name = "MediaLayout" };
     private readonly Flyout _layoutFlyout = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
@@ -47,8 +47,16 @@ public sealed partial class MediaPage
     private bool _layoutPanelBuilt;
     private bool _layoutMenuHadFocus, _layoutMenuKeyboard;
     private readonly TextBlock _layoutLabel = new() { Name = "MediaLayoutLabel", VerticalAlignment = VerticalAlignment.Center };
-    private readonly GridSplitter _tagHandle = new() { Name = "MediaTagListHandle", IsVisible = false };
-    private readonly PanelResizeGrip _panelHandle = new() { Name = "MediaPanelHandle", IsVisible = false, Background = Brushes.Transparent };
+    private readonly PanelResizeGrip _tagHandle = new()
+    {
+        Name = "MediaTagListHandle", IsVisible = false, DrawHandleOnly = true, Orientation = Orientation.Vertical,
+        KeyboardIncrement = PanelResizeGrip.KeyboardStep
+    };
+    private readonly PanelResizeGrip _panelHandle = new()
+    {
+        Name = "MediaPanelHandle", IsVisible = false, DrawHandleOnly = true, Background = Brushes.Transparent,
+        KeyboardIncrement = PanelResizeGrip.KeyboardStep
+    };
     private MediaPageLayout _layout = MediaPageLayout.Standard;
     private MediaPageLayoutPlan? _plan;
     private MediaTileAppearance _tileAppearance = MediaTileMetrics.Standard;

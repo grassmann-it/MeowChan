@@ -8822,6 +8822,10 @@
     "media.layout.panelPlacement.needsHeight": "Richiede almeno {0} DIP di altezza.",
     "media.layout.lock": "Blocca disposizione",
     "media.layout.lockHelp": "Mantieni fisse le dimensioni dei divisori e la posizione delle barre laterali.",
+    "media.layout.dockLeft": "Aggancia a sinistra",
+    "media.layout.dockRight": "Aggancia a destra",
+    "media.layout.dockBottom": "Aggancia in basso",
+    "media.layout.lockedDrag": "Disposizione bloccata · sbloccala nel menu del pannello",
     "media.layout.lockedReason": "Sblocca la disposizione per cambiare le posizioni.",
     "media.layout.reset.locked": "Sblocca la disposizione per ripristinarla."
   }

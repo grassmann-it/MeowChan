@@ -8875,6 +8875,10 @@
     "media.layout.panelPlacement.needsHeight": "Требуется высота не менее {0} DIP.",
     "media.layout.lock": "Закрепить макет",
     "media.layout.lockHelp": "Зафиксировать размеры разделителей и расположение боковых панелей.",
+    "media.layout.dockLeft": "Закрепить слева",
+    "media.layout.dockRight": "Закрепить справа",
+    "media.layout.dockBottom": "Закрепить снизу",
+    "media.layout.lockedDrag": "Макет заблокирован · разблокируйте его в меню панели",
     "media.layout.lockedReason": "Разблокируйте макет, чтобы изменить расположение.",
     "media.layout.reset.locked": "Разблокируйте макет, чтобы сбросить его."
   }

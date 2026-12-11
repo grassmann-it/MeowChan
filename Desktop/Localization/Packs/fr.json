@@ -8816,6 +8816,10 @@
     "media.layout.panelPlacement.needsHeight": "Nécessite une hauteur d’au moins {0} DIP.",
     "media.layout.lock": "Verrouiller la disposition",
     "media.layout.lockHelp": "Conserver la taille des séparateurs et la position des panneaux.",
+    "media.layout.dockLeft": "Ancrer à gauche",
+    "media.layout.dockRight": "Ancrer à droite",
+    "media.layout.dockBottom": "Ancrer en bas",
+    "media.layout.lockedDrag": "La disposition est verrouillée · déverrouillez-la dans le menu du panneau",
     "media.layout.lockedReason": "Déverrouillez la disposition pour changer les positions.",
     "media.layout.reset.locked": "Déverrouillez la disposition pour la réinitialiser."
   }

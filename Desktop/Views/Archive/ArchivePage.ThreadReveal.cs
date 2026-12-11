@@ -140,7 +140,7 @@ public partial class ArchivePage
         if (_ended || !_largeReader) return;
         Visual reader = _largeReaderFrame ?? (Visual)ArchiveReaderPane;
         if (TopLevel.GetTopLevel(reader)?.FocusManager?.GetFocusedElement() is Visual focused && focused.GetSelfAndVisualAncestors().Contains(reader)) return;
-        ArchiveCloseReader.Focus();
+        ReaderOriginButton.Focus();
     }
 
     private bool SelectOnlyThread(ResourceId thread)

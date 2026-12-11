@@ -107,6 +107,12 @@ internal static partial class MediaPageChecks
                 .Single(row => row.DataContext is InspectorRecentPost { Id: "opening" });
             Key(openingRow, Avalonia.Input.Key.Enter);
             await UntilAsync(() => readerHost.IsVisible && ReaderPost() == target.PostId);
+            Button origin = archive.FindControl<Button>("ArchiveCloseReader")!;
+            HeaderBar originHeader = archive.FindControl<HeaderBar>("ReaderHeaderBar")!;
+            Require(origin.IsEffectivelyVisible && originHeader.BackChildren.First(control => control.IsVisible) == origin
+                && Avalonia.Automation.AutomationProperties.GetName(origin) == Texts.T("nav.media")
+                && Math.Abs(origin.Bounds.Height - 28) < 1 && Math.Abs(originHeader.Bounds.Height - 48) < 1,
+                "The enlarged reader must put the 28 DIP Media origin at the left of its 48 DIP header.");
             Require(!archiveHost.IsVisible && archiveSearch.Text == "preserved archive query",
                 "The post reader changed the Archive search or selected Archive.");
             Control returnPost = posts.ContainerFromItem(posts.SelectedItem!) as Control
@@ -117,6 +123,12 @@ internal static partial class MediaPageChecks
                 && panel.CaptureAnchor() is { } sameAnchor && sameAnchor.Index == anchor.Index
                 && Math.Abs(sameAnchor.Offset - anchor.Offset) < 1.5,
                 "Escape must return to the same tile and scroll anchor with the Archive search intact.");
+            Key(openingRow, Avalonia.Input.Key.Enter);
+            await UntilAsync(() => readerHost.IsVisible && origin.IsEffectivelyVisible && ReaderPost() == target.PostId);
+            origin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => !readerHost.IsVisible && mediaHost.IsVisible && FocusOn(chosen));
+            Require(Selected() == chosenName && panel.CaptureAnchor() is { } clickAnchor && clickAnchor.Index == anchor.Index
+                && Math.Abs(clickAnchor.Offset - anchor.Offset) < 1.5, "The origin button must restore the same tile and scroll anchor as Escape.");
             // The rest of the smoke exercises the existing reveal-and-return command with its usual search.
             archiveSearch.Text = string.Empty;
 
@@ -124,7 +136,8 @@ internal static partial class MediaPageChecks
             await InArchiveAsync(target.Thread.Thread!, target.PostId!);
             await UntilAsync(() => mediaReturn.IsEffectivelyVisible);
             await ReaderQuickSettingsChecks.CheckSettingsRoundTripAsync(shell, target.PostId!);
-            Require(!galleryReturn.IsVisible && shell.MediaReturnAvailableForTests, "Only the Medien return belongs to this jump.");
+            Require(!galleryReturn.IsVisible && !origin.IsVisible && shell.MediaReturnAvailableForTests,
+                "The Media return is the only origin for this jump.");
             Require(Avalonia.Automation.AutomationProperties.GetName(mediaReturn) == Texts.T("nav.media"),
                 "The return button must use the localized Media page name.");
             // Text input keeps Alt+Left (word/caret movement), the archive stays.

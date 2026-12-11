@@ -1,42 +1,40 @@
-using System;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using MeowChan.Desktop.Controls.Docking;
 
 namespace MeowChan.Desktop.Controls;
 
 internal sealed class MediaFactsFlyout : Flyout
 {
     internal ScrollViewer Body { get; }
+    private readonly Border _frame;
 
     internal MediaFactsFlyout(string name)
     {
-        Placement = PlacementMode.BottomEdgeAlignedRight;
-        FlyoutPresenterClasses.Add("workspace-popover");
-        Content = Body = new ScrollViewer
+        FlyoutPresenterClasses.Add("dock-media-flyout");
+        Body = new ScrollViewer
         {
             Name = name,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         Avalonia.Automation.AutomationProperties.SetAutomationId(Body, name);
+        Content = _frame = new Border { Classes = { "dock-media-flyout-frame" }, Child = Body };
     }
 
-    internal void Toggle(ToggleButton anchor, int maximumShare)
+    internal void Toggle(ToggleButton anchor, Control region, Control? header, int maximumShare)
     {
         if (IsOpen)
         {
             Hide();
             return;
         }
-        if (!anchor.IsEffectivelyVisible || TopLevel.GetTopLevel(anchor) is not { } top)
+        if (!anchor.IsEffectivelyVisible
+            || !DockFlyoutPlacement.Prepare(this, _frame, anchor, region, header, DockFlyoutPlacement.FactsWidth, maximumShare))
         {
             anchor.IsChecked = false;
             return;
         }
-        Size room = top.ClientSize;
-        Body.Width = Math.Clamp(room.Width - 2 * WorkspaceMetrics.Space16, 0, 400);
-        Body.MaxHeight = Math.Max(0, room.Height * maximumShare / 100);
         Body.Offset = default;
         OverlayInputPassThroughElement = anchor;
         ShowAt(anchor);

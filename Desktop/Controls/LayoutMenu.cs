@@ -46,6 +46,7 @@ internal sealed record LayoutMenuRow(LayoutMenuRowKind Kind, string Id, string L
     public string? Group { get; init; }
     public string? CommandId { get; init; }
     public string? IconKey { get; init; }
+    public bool ShowChoiceIcon { get; init; }
     public string? DisabledReason { get; init; }
     /// <summary>Said for a usable row as its tooltip addition (for example "your choice" / "view default").</summary>
     public string? Hint { get; init; }
@@ -98,11 +99,11 @@ internal static class LayoutMenuBuilder
                 case LayoutMenuRowKind.Note: builder.Note(row.Label); break;
                 case LayoutMenuRowKind.Toggle:
                     builder.Check(row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
-                        shortcutCommandId: row.CommandId);
+                        shortcutCommandId: row.CommandId, showChoiceIcon: row.ShowChoiceIcon);
                     break;
                 case LayoutMenuRowKind.Choice:
                     builder.Radio(row.Group ?? row.Id, row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
-                        shortcutCommandId: row.CommandId);
+                        shortcutCommandId: row.CommandId, showChoiceIcon: row.ShowChoiceIcon);
                     break;
                 default:
                     builder.Item(row.Id, row.Label, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
@@ -139,6 +140,7 @@ internal sealed class LayoutMenuPanel : StackPanel
     private readonly Func<LayoutMenuModel> _source;
     private readonly Action<LayoutMenuRow> _invoke;
     private readonly string _rowClass;
+    private readonly bool _dockMenu;
     private readonly TextBlock _title = new MenuSubtitle
     {
         Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 4)
@@ -152,10 +154,11 @@ internal sealed class LayoutMenuPanel : StackPanel
     /// <param name="source">The model as it is now (called at every refresh).</param>
     /// <param name="invoke">Runs with the row a person chose.</param>
     /// <param name="rowClass">The style class of the rows (the gallery menu rows' look by default).</param>
-    internal LayoutMenuPanel(string name, Func<LayoutMenuModel> source, Action<LayoutMenuRow> invoke, string rowClass = "gallery-overflow-item")
+    internal LayoutMenuPanel(string name, Func<LayoutMenuModel> source, Action<LayoutMenuRow> invoke, string rowClass = "gallery-overflow-item", bool dockMenu = false)
     {
         Name = name;
-        Spacing = 2;
+        Spacing = dockMenu ? 0 : 2;
+        _dockMenu = dockMenu;
         // The popup frame supplies the shared minimum width.
         MaxWidth = MenuLayout.DefaultMaximumWidth;
         _source = source ?? throw new ArgumentNullException(nameof(source));
@@ -236,7 +239,12 @@ internal sealed class LayoutMenuPanel : StackPanel
         string signature = string.Join('|', model.Rows.Select(row => row.Kind + ":" + row.Id + ":" + row.Indent));
         if (signature != _signature) Rebuild(model, signature);
         else for (int i = 0; i < _views.Count; i++) Update(i, model.Rows[i]);
-        MenuLayout.SetFlyoutLead(_views.Select(view => view.Button?.Content).OfType<Grid>());
+        IEnumerable<Grid> rows = _views.Select(view => view.Button?.Content).OfType<Grid>();
+        if (_dockMenu && rows.Any(row => row.Children.OfType<MenuStateChip>().Any(chip => chip.ShowChoiceIcon && chip.ShowIcon)))
+        {
+            foreach (Grid row in rows) row.ColumnDefinitions[0].Width = new GridLength(2 * MenuLayout.ChipColumn);
+        }
+        else MenuLayout.SetFlyoutLead(rows);
     }
 
     private void Rebuild(LayoutMenuModel model, string signature)
@@ -278,6 +286,7 @@ internal sealed class LayoutMenuPanel : StackPanel
         Button button = kind == MenuItemToggleType.None ? new Button { Name = "LayoutMenuRow" } : new ToggleButton { Name = "LayoutMenuRow" };
         AutomationProperties.SetAutomationId(button, row.Id);
         MenuStateChip icon = MenuLayout.CreateFlyoutChip(button, kind);
+        if (_dockMenu) icon.ShowChoiceIcon = true;
         TextBlock label = new() { TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         TextBlock reason = new MenuSubtitle { TextWrapping = TextWrapping.Wrap, IsVisible = false, IsHitTestVisible = false };
         reason.Classes.Add("workspace-meta");
@@ -287,6 +296,7 @@ internal sealed class LayoutMenuPanel : StackPanel
         AutomationProperties.SetAutomationId(gesture, row.Id + ".shortcut");
         Grid root = MenuLayout.CreateFlyoutRow(icon, text, gesture);
         button.Classes.Add(_rowClass);
+        if (_dockMenu) button.Classes.Add("dock-layout-row");
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Content = root;
@@ -318,7 +328,7 @@ internal sealed class LayoutMenuPanel : StackPanel
         if (view.Button is ToggleButton toggle && toggle.IsChecked != row.Checked) toggle.IsChecked = row.Checked;
         view.Button.IsEnabled = row.Enabled;
         view.Reason!.Text = row.DisabledReason ?? string.Empty;
-        view.Reason.IsVisible = row.DisabledReason != null;
+        view.Reason.IsVisible = !_dockMenu && row.DisabledReason != null;
         MenuLayout.SetFlyoutShortcut(view.Gesture!, row.CommandId == null ? null : CommandCatalog.ShortcutDisplay(row.CommandId));
         string tip = row.DisabledReason ?? row.Hint ?? string.Empty;
         string tooltip = tip.Length == 0 ? row.Label : row.Label + " · " + tip;

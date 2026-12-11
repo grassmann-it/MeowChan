@@ -1,4 +1,5 @@
 using System;
+using MeowChan.Desktop;
 
 namespace MeowChan;
 
@@ -8,7 +9,7 @@ internal static class ThreadPreviewRules
 {
     internal const double NarrowWidth = 1120;
     internal const double SplitAutoWidth = 600;
-    internal const double SplitPostsMinimum = 240, SplitMediaMinimum = 300, SplitGrip = 6;
+    internal const double SplitPostsMinimum = 240, SplitMediaMinimum = 300, SplitGrip = WorkspaceMetrics.Space8;
     internal const double ListMinimumWidth = 480;
     internal const double HardSideWidth = ListMinimumWidth + SplitGrip + Config.DownloadsInspectorDockWidthMinimum;
 

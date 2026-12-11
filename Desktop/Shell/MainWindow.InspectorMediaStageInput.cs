@@ -118,16 +118,10 @@ public partial class MainWindow
             if (index >= 0 && (uint)next < (uint)_inspectorMediaEntries.Length)
                 InspectorMediaGrid.SelectAndReveal(next);
         }
-        bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
-            && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
-        Control target = fromStage ? InspectorMediaStage! : anchor;
-        PlacementMode? placement = !_downloadsDetailsAtBottom
-            ? PlacementMode.LeftEdgeAlignedTop
-            : fromStage ? PlacementMode.RightEdgeAlignedTop : null;
-        return OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
+        return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
             Current, new RateAndTagRequest(FocusFallback: method => InspectorMediaStage?.Focus(method) == true
                 || InspectorMediaGrid.FocusCursorContainer(method), ColorLabelCurrent: Current,
-                Placement: placement, Step: Step, DockHeader: InspectorHeader));
+                Step: Step, DockHeader: InspectorHeader, DockArea: InspectorMediaContent));
     }
 
     private Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action) =>

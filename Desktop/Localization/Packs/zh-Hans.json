@@ -8673,6 +8673,10 @@
     "media.layout.panelPlacement.needsHeight": "需要至少 {0} DIP 的高度。",
     "media.layout.lock": "锁定布局",
     "media.layout.lockHelp": "固定分隔条尺寸和侧栏位置。",
+    "media.layout.dockLeft": "停靠在左侧",
+    "media.layout.dockRight": "停靠在右侧",
+    "media.layout.dockBottom": "停靠在底部",
+    "media.layout.lockedDrag": "布局已锁定 · 请在面板菜单中解锁",
     "media.layout.lockedReason": "解锁布局后才能更改位置。",
     "media.layout.reset.locked": "解锁布局后才能重置。"
   }

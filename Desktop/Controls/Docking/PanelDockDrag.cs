@@ -1,6 +1,9 @@
 using System;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using MeowChan.Desktop.Localization;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -14,21 +17,26 @@ internal sealed class PanelDockDrag
     private readonly string _namePrefix;
     private PanelDragZones? _zones;
     private long _revision;
+    private IDisposable? _noticeTimer;
 
     internal PanelDockDrag(Control header, object panel, Func<Panel?> overlayHost, Func<bool> ready,
         Func<MediaPanelPlacementRoom> placementRoom, Action<string> place, bool includeLeft, string namePrefix,
-        Func<Visual, bool>? exclude = null)
+        Func<bool> locked, Func<string> title, Func<Visual, bool>? exclude = null)
     {
         _includeLeft = includeLeft;
         _namePrefix = namePrefix;
+        header.DetachedFromVisualTree += (_, _) => Cancel();
         _cancel = WorkspaceDrag.Source(header, (e, hit) =>
         {
-            if (!ready() || e.KeyModifiers != KeyModifiers.None || exclude?.Invoke(hit) == true
-                || WorkspaceDrag.Part<Button>(hit, header) != null
+            if ((!ready() && !locked()) || e.KeyModifiers != KeyModifiers.None || exclude?.Invoke(hit) == true
+                || WorkspaceDrag.Part<Button>(hit, header) != null || WorkspaceDrag.Part<TextBox>(hit, header) != null
                 || TopLevel.GetTopLevel(header) is not { } root) return null;
 
             long revision = ++_revision;
             Size windowSize = root.ClientSize;
+            if (locked())
+                return new(panel, () => locked() && revision == _revision && root.ClientSize == windowSize, Reject: ShowLocked);
+
             Control? focused = root.FocusManager?.GetFocusedElement() as Control;
             NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
             return new(panel, () => ready() && revision == _revision && root.ClientSize == windowSize, show =>
@@ -58,7 +66,28 @@ internal sealed class PanelDockDrag
                 return;
             }
 
-            if (overlayHost() is not { } host) return;
+            _noticeTimer?.Dispose();
+            _noticeTimer = null;
+            if (EnsureOverlay() is not { } zones) return;
+            MediaPanelPlacementRoom room = placementRoom();
+            zones.Show(room.SideFits, room.BottomFits, title());
+        }
+
+        void ShowLocked()
+        {
+            if (EnsureOverlay() is not { } zones) return;
+            _noticeTimer?.Dispose();
+            zones.ShowLocked();
+            _noticeTimer = DispatcherTimer.RunOnce(() =>
+            {
+                _noticeTimer = null;
+                if (!zones.IsDragging) zones.IsVisible = false;
+            }, TimeSpan.FromMilliseconds(1600));
+        }
+
+        PanelDragZones? EnsureOverlay()
+        {
+            if (overlayHost() is not { } host) return null;
             if (_zones == null)
             {
                 _zones = new PanelDragZones(_includeLeft, _namePrefix);
@@ -70,15 +99,15 @@ internal sealed class PanelDockDrag
                 host.Children.Add(_zones);
             }
 
-            MediaPanelPlacementRoom room = placementRoom();
-            _zones.Show(room.SideFits, room.BottomFits, shortLabels: !_includeLeft);
+            return _zones;
         }
 
         WorkspaceDrag.Drop? FindDrop(Visual root, Point point)
         {
-            if (_zones is not { IsVisible: true } zones || overlayHost() is not { } host
+            if (_zones is not { IsDragging: true } zones || overlayHost() is not { } host
                 || root.TranslatePoint(point, host) is not { } local) return null;
 
+            zones.Move(local);
             // The host has bounds even if the pointer is released before the overlay's first render.
             MediaPanelPlacementRoom room = placementRoom();
             if (PanelDragZones.HitTest(host.Bounds.Size, local, room.SideFits, room.BottomFits, _includeLeft) is not { } edge)
@@ -94,9 +123,24 @@ internal sealed class PanelDockDrag
         }
     }
 
+    internal static Control CreateLockIndicator(string name)
+    {
+        Control icon = WorkspaceIcons.Create("lock");
+        icon.Name = name;
+        icon.IsVisible = false;
+        icon.IsHitTestVisible = false;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        icon.Classes.Add("panel-layout-lock");
+        LocalizeLockIndicator(icon);
+        return icon;
+    }
+
+    internal static void LocalizeLockIndicator(Control icon) =>
+        AutomationProperties.SetName(icon, Texts.T("media.layout.lock"));
+
     internal bool TryCancel()
     {
-        if (_zones is not { IsVisible: true }) return false;
+        if (_zones is not { IsDragging: true }) return false;
         Cancel();
         return true;
     }
@@ -105,5 +149,8 @@ internal sealed class PanelDockDrag
     {
         ++_revision;
         _cancel();
+        _noticeTimer?.Dispose();
+        _noticeTimer = null;
+        if (_zones is { } zones) zones.IsVisible = false;
     }
 }

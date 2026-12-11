@@ -27,6 +27,7 @@ public static class WorkspaceMetrics
     internal const double IconSmall = 10, IconCompact = 14, IconNormal = 16, IconLarge = 18, IconTitle = 20;
     internal const double ChevronCompact = 12, ChevronNormal = 14;
     internal const double IconTextGap = 6, IconTextGapCompact = 4;
+    internal const double DragStartDistance = 6;
     internal const double FilterChipHeight = 28;
     // Code mirrors of the Workspace.Space tokens for geometry computed before controls enter the visual tree.
     internal const double Space2 = 2, Space4 = 4, Space8 = 8, Space12 = 12, Space16 = 16, Space24 = 24;

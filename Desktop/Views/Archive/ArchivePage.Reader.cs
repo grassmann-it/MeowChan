@@ -504,7 +504,7 @@ public partial class ArchivePage
             ReaderHostingStep("detach.13");
             pane.Margin = new Thickness(16);
             ReaderHostingStep("detach.14");
-            ArchiveCloseReader.IsVisible = true;
+            UpdateReaderOriginChrome();
             ReaderHostingStep("detach.15");
             ArchiveReadPosts.IsVisible = false;
             ReaderHostingStep("detach.16");
@@ -546,7 +546,7 @@ public partial class ArchivePage
         _readerThreads = Array.Empty<ResourceId>();
         UnwireReaderSurface(pane);
         pane.Margin = default;
-        ArchiveCloseReader.IsVisible = false;
+        UpdateReaderOriginChrome();
         ArchiveReadPosts.IsVisible = true;
         ArchivePosts.MaxWidth = double.PositiveInfinity;
         UpdateReaderNavigation();
@@ -811,6 +811,7 @@ public partial class ArchivePage
         ReaderNextThread.IsEnabled = !_busy && !IsFilenameSearchOpen && thread >= 0 && thread + 1 < _readerThreads.Count
             && (!_readerGroupScope || ReaderGroupTargetIndex(1) < _readerThreads.Count);
         UpdateReaderNavigationTexts(post, thread);
+        RefreshLargeReaderPosition();
         bool barWasVisible = ReaderNavigation.IsVisible;
         ReaderNavigation.IsVisible = CanShowReaderNavigation;
         if (!ReaderNavigation.IsVisible)
@@ -1500,7 +1501,7 @@ public partial class ArchivePage
             if (!_largeReader || _ended || _thread?.Summary.Id != target) return;
             string? first = Projection is { Count: > 0 } shown ? shown[0].Post.PostId : null;
             if (first != null) await FocusPostAsync(first);
-            else ArchiveCloseReader.Focus();
+            else ReaderOriginButton.Focus();
         }
         else if (_thread != null && Projection is { } shown)
         {

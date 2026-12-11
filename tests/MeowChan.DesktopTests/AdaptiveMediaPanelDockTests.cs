@@ -271,6 +271,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     {
         string[] keys =
         [
+            "media.layout.dockLeft",
+            "media.layout.dockRight",
+            "media.layout.dockBottom",
+            "media.layout.lockedDrag",
             "media.layout.panelSide.left",
             "media.layout.panelSide.right",
             "media.layout.panelPlacement.bottom",
@@ -356,11 +360,20 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1200, 780)]
+    [InlineData(1920, 1000)]
+    [InlineData(1380, 770)]
+    [InlineData(900, 840)]
     [InlineData(300, 180)]
     public void PanelDragHitRuleUsesOnlyFittingZonesInsideTheContent(double width, double height)
     {
         Size area = new(width, height);
+        double sideWidth = Math.Min(width * 0.28, 440);
+        double bottomHeight = Math.Min(height * 0.36, 380);
+        Assert.Equal(new Rect(8, 8, sideWidth, height - bottomHeight - 24), PanelDragZones.ZoneBounds(area, PanelDragEdge.Left));
+        Assert.Equal(new Rect(width - 8 - sideWidth, 8, sideWidth, height - bottomHeight - 24),
+            PanelDragZones.ZoneBounds(area, PanelDragEdge.Right));
+        Assert.Equal(new Rect(8, height - 8 - bottomHeight, width - 16, bottomHeight), PanelDragZones.ZoneBounds(area, PanelDragEdge.Bottom));
+        Assert.Equal(new Rect(8, 8, sideWidth, height - 24), PanelDragZones.ZoneBounds(area, PanelDragEdge.Left, bottomFits: false));
         foreach (PanelDragEdge edge in Enum.GetValues<PanelDragEdge>())
         {
             Point center = PanelDragZones.ZoneBounds(area, edge).Center;
@@ -437,8 +450,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(0, page.Grid.SelectedIndex);
                 ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 Visual? panelParent = sidebar.GetVisualParent();
-                Border surface = page.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
-                Panel gridHost = Assert.IsType<Panel>(surface.Child);
+                Grid gridHost = page.GetVisualDescendants().OfType<Grid>().Single(control => control.Name == "MediaBodyRow");
 
                 ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
                 BooruComponentDispatcher.Wait(page.PanelVideoController.ConfigureAsync(
@@ -455,7 +467,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 tiles.RestoreAnchor(tiles.Columns * 8, -17);
                 Settle(window, 1920, 900);
 
-                PanelDragZones? VisibleZones() => gridHost.Children.OfType<PanelDragZones>().SingleOrDefault(zones => zones.IsVisible);
+                PanelDragZones? VisibleZones() => gridHost.Children.OfType<PanelDragZones>().SingleOrDefault(zones => zones.IsDragging);
                 Point DropPoint(PanelDragEdge edge) =>
                     Assert.IsType<Point>(gridHost.TranslatePoint(PanelDragZones.ZoneBounds(gridHost.Bounds.Size, edge).Center, window));
                 Point PressHeader(bool gripEnabled = true)
@@ -492,7 +504,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     PanelDragZones zones = Assert.IsType<PanelDragZones>(VisibleZones());
                     Point target = DropPoint(edge);
                     MoveTo(target);
+                    Settle(window, 1920, 900);
+                    PanelDragEdge idle = edge == PanelDragEdge.Left ? PanelDragEdge.Right : PanelDragEdge.Left;
+                    Assert.Equal(0.82, zones.Zone(idle).Opacity, 2);
+                    Assert.Equal(1, zones.Zone(edge).Opacity, 2);
                     Assert.Contains("workspace-drop-target", zones.Zone(edge).Classes);
+                    Assert.Equal(Texts.T(PanelDragZones.LabelKey(edge)), zones.Zone(edge).GetVisualDescendants().OfType<TextBlock>().Single().Text);
                     Assert.Equal(column, Grid.GetColumn(sidebar));
                     Assert.Equal(row, Grid.GetRow(sidebar));
                     window.MouseUp(target, MouseButton.Left);
@@ -533,9 +550,16 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
 
                 page.ApplyLayoutLock(true, save: false);
-                PressHeader(gripEnabled: false);
+                Assert.True(sidebar.HeaderRow.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaPanelLayoutLock").IsVisible);
+                Assert.Null(sidebar.HeaderRow.Cursor);
+                Point lockedStart = PressHeader(gripEnabled: false);
+                PanelDragZones feedback = Assert.Single(gridHost.Children.OfType<PanelDragZones>());
+                MoveTo(new Point(lockedStart.X + 5, lockedStart.Y));
+                Assert.False(feedback.IsVisible);
                 MoveTo(left);
                 Assert.Null(VisibleZones());
+                Assert.True(feedback.IsVisible);
+                Assert.Contains(feedback.Children, child => child.Name == "LockedLayoutNotice" && child.IsVisible);
                 window.MouseUp(left, MouseButton.Left);
                 Settle(window, 1920, 900);
                 Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
@@ -566,9 +590,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 left = DropPoint(PanelDragEdge.Left);
                 MoveTo(left);
                 PanelDragZones narrow = Assert.IsType<PanelDragZones>(VisibleZones());
-                Assert.False(narrow.Zone(PanelDragEdge.Left).IsEnabled);
-                Assert.False(narrow.Zone(PanelDragEdge.Right).IsEnabled);
-                Assert.True(narrow.Zone(PanelDragEdge.Bottom).IsEnabled);
+                Assert.False(narrow.Zone(PanelDragEdge.Left).IsVisible);
+                Assert.False(narrow.Zone(PanelDragEdge.Right).IsVisible);
+                Assert.True(narrow.Zone(PanelDragEdge.Bottom).IsVisible);
                 Assert.DoesNotContain("workspace-drop-target", narrow.Zone(PanelDragEdge.Left).Classes);
                 window.MouseUp(left, MouseButton.Left);
                 Settle(window, 640, 900);
@@ -694,9 +718,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
             Assert.Equal(Texts.T("media.sidebar.dock.resizeHint"), AutomationProperties.GetHelpText(grip));
             Assert.Equal(8, grip.Bounds.Height, 0.5);
+            Rect handle = PanelResizeGrip.HandleBounds(grip.Bounds.Size, grip.Orientation);
+            Assert.Equal(new Size(32, 2), handle.Size);
+            Assert.Equal(new Rect(grip.Bounds.Size).Center, handle.Center);
             Assert.True(grip.ResizeKey!(Key.Up));
             MeasureAt(950, 900);
-            Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, page.PanelDockHeight);
+            Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + 8, page.PanelDockHeight);
             Assert.Equal(page.PanelDockHeight, panel.Bounds.Height, 1);
             Assert.Equal(sharedPanelWidth, page.PageLayout.PanelWidth);
             Assert.Empty(savedLayouts);

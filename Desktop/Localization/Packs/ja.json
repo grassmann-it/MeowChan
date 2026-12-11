@@ -8673,6 +8673,10 @@
     "media.layout.panelPlacement.needsHeight": "高さが少なくとも {0} DIP 必要です。",
     "media.layout.lock": "レイアウトをロック",
     "media.layout.lockHelp": "分割バーのサイズとサイドバーの位置を固定します。",
+    "media.layout.dockLeft": "左にドッキング",
+    "media.layout.dockRight": "右にドッキング",
+    "media.layout.dockBottom": "下にドッキング",
+    "media.layout.lockedDrag": "レイアウトはロックされています · パネルメニューで解除できます",
     "media.layout.lockedReason": "位置を変更するにはレイアウトのロックを解除してください。",
     "media.layout.reset.locked": "リセットするにはレイアウトのロックを解除してください。"
   }

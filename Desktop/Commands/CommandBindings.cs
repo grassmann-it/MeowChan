@@ -368,6 +368,13 @@ public static class CommandBindings
             return chevron;
         }
 
+        if (icon == "lock")
+        {
+            IconGlyph glyph = WorkspaceIcons.Create(icon);
+            MenuIcons.Record(glyph, icon);
+            return glyph;
+        }
+
         var mask = new ImageBrush { Stretch = Stretch.Uniform };
         var visual = new Border
         {

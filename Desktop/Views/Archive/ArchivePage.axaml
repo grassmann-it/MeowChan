@@ -374,17 +374,14 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Space.4}">
-                    <!-- Tom's rule (14.11. evening): the ways back of the reader stand at the far left of its header row, before the title and tabs,
-                         separated by a gap and a thin separator (HeaderBar back slot), first in the row's tab order: the state returns,
-                         the narrow "Back to thread list" and the large reader's "Back to {origin}". The toolbar below keeps only the
-                         reader's own actions. -->
                     <controls:HeaderBar x:Name="ReaderHeaderBar">
-                        <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Content="Media" IsVisible="False" Click="OnMediaReturnClick" />
+                        <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Classes="reader-origin-button" Content="Media" IsVisible="False" Click="OnMediaReturnClick" />
                         <Button x:Name="ArchiveGalleryReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.gallery-return" Content="Back to gallery" IsVisible="False" Click="OnGalleryReturnClick" />
                         <Button x:Name="ArchiveBackButton" AutomationProperties.AutomationId="ArchiveBackButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.header.back" Tag="archive.back" Classes="localized" Click="OnBackClick" />
-                        <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized" IsVisible="False" Click="OnCloseReaderClick" />
+                        <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized reader-origin-button" IsVisible="False" Click="OnCloseReaderClick" />
                         <controls:PageHeader ToolbarContextMinWidth="160">
-                            <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
+                            <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True"
+                                                              AlignMetadataRight="{Binding #ReaderHeaderBar.UseOriginLayout}">
                                 <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveReaderTitleFavorite"
                                             AutomationProperties.AutomationId="ArchiveReaderTitleFavorite" UseTitlePresentation="True"
                                             IsVisible="False" Margin="0,0,4,0" />

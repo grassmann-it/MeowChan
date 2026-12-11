@@ -8816,6 +8816,10 @@
     "media.layout.panelPlacement.needsHeight": "Requiere al menos {0} DIP de altura.",
     "media.layout.lock": "Bloquear diseño",
     "media.layout.lockHelp": "Mantener fijos los tamaños de los divisores y la ubicación de las barras laterales.",
+    "media.layout.dockLeft": "Acoplar a la izquierda",
+    "media.layout.dockRight": "Acoplar a la derecha",
+    "media.layout.dockBottom": "Acoplar abajo",
+    "media.layout.lockedDrag": "El diseño está bloqueado · desbloquéalo en el menú del panel",
     "media.layout.lockedReason": "Desbloquea el diseño para cambiar las posiciones.",
     "media.layout.reset.locked": "Desbloquea el diseño para restablecerlo."
   }
