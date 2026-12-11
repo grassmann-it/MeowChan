@@ -135,10 +135,11 @@
   Theme sharing through the marketplace comes later.
 
 - **Recoverable trash for Gallery and Media**
-  Review eligible originals before moving them to a private trash folder on
-  the same volume. Trash shows an image preview or an available video poster.
-  Undo the move or restore files when the original path is free. Protected
-  and multiply referenced files stay in place.
+  Move eligible originals to a private trash folder on the same volume. Undo
+  the move or restore files when the original path is free. Windows, Linux and
+  macOS support confirmed permanent deletion from Trash and for a selected
+  image in Media. Emptying Trash keeps favorites, ratings, tags and album
+  members by default. Windows automatic deletion starts disabled.
 
 - **Compare duplicate and conflicting imports**
   Review the active file and the import candidate in a large image comparison

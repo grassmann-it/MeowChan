@@ -5814,8 +5814,7 @@ an error. To make a new copy, select the same source file with **Import as manag
 In **Media**, select one or more files and choose **Move to trash** in the
 selection bar or context menu. In the gallery, the trash button and the media
 context menu act on the displayed or right-clicked file. With the grid or gallery
-focused, press **Delete** or **⌘⌫** on macOS. Review the selection and confirm.
-The files still use space in a private folder on the same drive. Files shared
+focused, press **Delete** or **⌘⌫** on macOS. The files still use space in a private folder on the same drive. Files shared
 by multiple recorded occurrences and files in protected folders stay in place.
 
 Use **Undo** in the notification, or open **Media → Page menu → Trash**. The list shows
@@ -5836,19 +5835,23 @@ Once the original is back in place, **Check and
 release original path…**, when offered, verifies the file and the empty parking
 folder before releasing the reservation.
 
-On Windows, choose **Delete permanently** for a selected file or **Empty recycle
-bin…** for the files shown. Both actions first show the count, total size and
-paths. Choose **Continue**, then acknowledge that the files cannot be restored
-and confirm. If an original path is occupied, that file stays in the trash.
-After permanent deletion, the former path remains reserved. See
+On Windows, Linux and macOS, select one or more files in the trash and choose
+**Delete permanently**, or choose **Empty recycle bin…** for all eligible files.
+For a single image in **Media**, its context menu also offers **Delete
+permanently…**. One confirmation shows the file name or count and the total size.
+It lists favorites, ratings, private tags and album memberships. **Empty
+recycle bin…** keeps these files unless you tick the box to include them.
+**Cancel** has initial focus, Esc closes the dialog and Enter leaves the files
+intact. Files in a folder shared by another known profile are kept. If an
+original path is occupied, the parked file stays in the trash. After permanent
+deletion, the former path remains reserved. See
 [what that means for deleting archived threads](#permanently-deleting-archived-threads).
 
 Under **Settings → Storage and limits**, set the trash size limit (20 GiB by
 default, 1–1024 GiB) and warning threshold (80% by default, 1–100%). The limit
-stops further moves when there is too little space in the trash. Windows checks
-for expired files periodically while MeowChan runs. The default is 30 days,
-the range is 0–365 days and 0 disables automatic deletion. Linux and macOS
-support moving and restoring files from this trash.
+stops further moves when there is too little space in the trash. On Windows,
+enter a retention period of 1–365 days to remove expired, unprotected files.
+The default of 0 keeps automatic deletion off.
 
 **Settings → Storage and limits → Profile backups → Create a backup on next
 startup** includes managed images, including their Trash. Back up downloads and
@@ -5883,7 +5886,7 @@ Wähle in **Medien** eine oder mehrere Dateien aus und dann **In den Papierkorb*
 in der Auswahlzeile oder im Kontextmenü. In der Galerie gilt die Papierkorbtaste
 für das gezeigte Medium und das Kontextmenü für das angeklickte Medium. Mit Fokus
 auf dem Raster oder der Galerie geht es auch mit **Entf** beziehungsweise **⌘⌫**
-unter macOS. Prüfe die Auswahl und bestätige. Die Dateien belegen in einem
+unter macOS. Die Dateien belegen in einem
 privaten Ordner auf demselben Datenträger weiterhin Speicherplatz. Gemeinsam
 genutzte Dateien und Dateien in geschützten Ordnern bleiben am bisherigen Ort.
 
@@ -5907,22 +5910,25 @@ Sobald das Original wieder am alten Pfad liegt, kann
 **Ursprünglichen Pfad prüfen und freigeben…** angeboten werden. Die Aktion prüft
 die Originaldatei und den leeren Ablageordner vor der Freigabe.
 
-Unter Windows wählst du **Endgültig löschen** für eine ausgewählte Datei
-oder **Papierkorb leeren…** für die angezeigten Dateien. Prüfe Anzahl,
-Gesamtgröße und Pfade. Wähle **Weiter**, bestätige das Kontrollkästchen und
-dann die Löschaktion. Ist ein ursprünglicher Pfad inzwischen belegt, bleibt
-die betreffende Datei im Papierkorb. Nach erfolgreicher Löschung bleibt
-ihr früherer Pfad reserviert. Siehe [Auswirkungen auf das Löschen von
-Archivthreads](#permanently-deleting-archived-threads).
+Unter Windows, Linux und macOS kannst du im Papierkorb eine oder mehrere
+Dateien auswählen und **Endgültig löschen** wählen. **Papierkorb leeren…**
+erfasst alle löschbaren Einträge. In **Medien** bietet das Kontextmenü
+für ein einzelnes Bild ebenfalls **Endgültig löschen …**. Eine Rückfrage
+nennt den Dateinamen oder die Anzahl sowie die Gesamtgröße. Sie weist auf
+Favoriten, Bewertungen, eigene Tags und Alben hin. Beim Leeren bleiben solche
+Dateien erhalten, solange du das Häkchen zum Einschließen nicht setzt.
+**Abbrechen** hat den Anfangsfokus, Esc schließt die Rückfrage und Enter
+lässt die Dateien unangetastet. Nutzt ein anderes bekanntes Profil denselben
+Medienordner oder ist der ursprüngliche Pfad inzwischen belegt, bleibt die
+Datei erhalten. Nach erfolgreicher Löschung bleibt der frühere Pfad reserviert.
+Siehe [Auswirkungen auf das Löschen von Archivthreads](#permanently-deleting-archived-threads).
 
 Unter **Einstellungen → Speicher und Grenzen** stehen die maximale
 Papierkorbgröße (Standard 20 GiB, 1–1024 GiB) und die Warnschwelle (Standard
 80 %, 1–100 %). Reicht der Platz bis zur Größenobergrenze nicht aus, wird
-das weitere Verschieben gestoppt. Unter Windows prüft MeowChan regelmäßig
-während des Betriebs, welche Dateien das eingestellte Alter erreicht haben.
-Standard sind 30 Tage, der Bereich ist 0–365 Tage und 0 schaltet das
-automatische Löschen aus. Linux und macOS unterstützen das Verschieben und
-Wiederherstellen in diesem Papierkorb.
+das weitere Verschieben gestoppt. Unter Windows aktivieren 1–365 Tage das
+automatische Löschen abgelaufener Dateien ohne Schutzmerkmale. Bei 0 Tagen
+bleibt das automatische Löschen aus. Das ist der Standard.
 
 **Einstellungen → Speicher und Grenzen → Profilsicherungen → Sicherung beim
 nächsten Start anlegen** sichert verwaltete Bilder samt ihrem Papierkorb.
@@ -5994,7 +6000,7 @@ archived threads or with unverifiable ownership block deletion. Changed files or
 other failures are reported; affected archive records remain for another attempt.
 
 A file still parked in the recycle bin blocks **Delete from archive…** for its
-thread. Once **Empty recycle bin…** on Windows has permanently deleted the file,
+thread. Once **Empty recycle bin…** has permanently deleted the file,
 only its former name in that folder stays reserved: archive deletion skips that
 name. Unless something else blocks deletion, confirming **Delete from archive…**
 can permanently remove the thread, its posts and its other archive files.
@@ -6003,7 +6009,7 @@ can permanently remove the thread, its posts and its other archive files.
 **Stop watching** (ordinary **Delete**) removes watches and keeps the archive and media.
 
 Eine noch geparkte Datei blockiert **Aus Archiv löschen…** für ihren Thread.
-Hat **Papierkorb leeren…** unter Windows die Datei endgültig gelöscht, bleibt
+Hat **Papierkorb leeren…** die Datei endgültig gelöscht, bleibt
 nur ihr früherer Name in diesem Ordner reserviert: Die Archivlöschung lässt
 diesen Dateinamen aus. Ohne weitere Sperre kann **Aus Archiv löschen…** nach
 Bestätigung den Thread, seine Posts und seine übrigen Archivdateien endgültig
