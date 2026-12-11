@@ -249,8 +249,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _session.Changed -= OnSessionChanged;
     }
 
+    internal Func<VideoStepLimitOptions>? VideoSteps { get; init; }
+
+    private string ActionLabel(string id) => ShortcutHelp.ActionLabel(id, _context.Area, VideoSteps?.Invoke());
+
     private ShortcutTableModel BuildModel() => ShortcutTableModel.Build(_session.Draft, _session.Snapshot(), _context.Area,
-        _context.Preferred, _context.UnderMore);
+        _context.Preferred, _context.UnderMore, VideoSteps?.Invoke());
 
     private ShortcutTableQuery CurrentQuery() => new(
         _search.Text ?? string.Empty,
@@ -777,7 +781,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         void Refresh()
         {
-            label.Text = CommandCatalog.Label(row.CommandId);
+            label.Text = ActionLabel(row.CommandId);
             meta.Text = Meta();
             meta.IsVisible = meta.Text.Length > 0;
             foreach (KeyCapText cap in caps) cap.Refresh();
@@ -803,7 +807,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _noSelection.IsVisible = _selected == null;
         if (_selected == null || !CommandCatalog.TryGet(_selected, out var command) || command is null) return;
         _detail.IsEnabled = _session.IsEditable && (command.IsImplemented || command.IsAwaitingHandler) && !_saving;
-        var title = LocalizedText(() => command.Label, _detailTexts);
+        var title = LocalizedText(() => ActionLabel(command.Id), _detailTexts);
         title.Classes.Add("section-title");
         _detail.Children.Add(title);
         var context = LocalizedText(() => Texts.T("shortcuts.window.selected",
@@ -1221,7 +1225,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         ShortcutHelpContext context = _context;
         string[] ids = context.Preferred.Distinct(StringComparer.Ordinal)
             .Where(id => CommandCatalog.TryGet(id, out _) && CommandCatalog.ShortcutDisplay(id) != null).ToArray();
-        string HelpLine(string id) => ShortcutHelp.ActionLabel(id, context.Area) + "   " + CommandCatalog.ShortcutDisplay(id)
+        string HelpLine(string id) => ActionLabel(id) + "   " + CommandCatalog.ShortcutDisplay(id)
             + (!CommandCatalog.HasGenericScope(id) && CommandCatalog.ScopeHint(id, context.ScopeContext) is string hint ? " · " + hint : string.Empty)
             + (context.UnderMore?.Invoke(id) == true ? " · " + Texts.T("workview.underMore") : string.Empty);
         List<string> sections = new();

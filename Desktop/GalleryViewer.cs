@@ -1416,7 +1416,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 "gallery.close" => CommandBindings.Tooltip(id, visibleLabel: CloseLabel),
                 "gallery.post-overlay-toggle" => PostPanelPlacementHelp(),
                 CommandCatalog.MoveMediaToTrash => CommandBindings.Tooltip(id, keyContext: TrashKeyContext),
-                _ => CommandBindings.Tooltip(id)
+                _ => CommandBindings.Tooltip(id, visibleLabel: Commands.ShortcutHelp.ActionLabel(id, _shortcutContext, VideoSteps))
             }, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
         AddTaggingHelp();
         _helpContent.Children.Add(new TextBlock { Text = Texts.T(EscapeHelpKey), Classes = { "workspace-help" } });
@@ -1744,6 +1744,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
+                _video.ConfigureSeekJumps(VideoSteps);
                 _video.ConfigureVolumeWheelStep(_videoVolumeWheelStep);
                 _video.CleanupDiagnostic += message =>
                 {

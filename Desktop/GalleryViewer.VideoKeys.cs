@@ -28,18 +28,28 @@ internal sealed partial class GalleryViewer
         }
     }
 
+    private VideoStepLimitOptions VideoSteps => new(_videoSeekShortSeconds, _videoSeekFarSeconds, _videoVolumeWheelStep);
+
     /// <summary>Seconds of the short jump commands (setting <see cref="Config.GalleryVideoSeekShortSeconds"/>, clamped to its range).</summary>
     internal int VideoSeekShortSeconds
     {
         get => _videoSeekShortSeconds;
-        set => _videoSeekShortSeconds = Math.Clamp(value, Config.GalleryVideoSeekShortSecondsMinimum, Config.GalleryVideoSeekShortSecondsMaximum);
+        set
+        {
+            _videoSeekShortSeconds = Math.Clamp(value, Config.GalleryVideoSeekShortSecondsMinimum, Config.GalleryVideoSeekShortSecondsMaximum);
+            _video?.ConfigureSeekJumps(VideoSteps);
+        }
     }
 
     /// <summary>Seconds of the long jump commands (setting <see cref="Config.GalleryVideoSeekFarSeconds"/>, clamped to its range).</summary>
     internal int VideoSeekFarSeconds
     {
         get => _videoSeekFarSeconds;
-        set => _videoSeekFarSeconds = Math.Clamp(value, Config.GalleryVideoSeekFarSecondsMinimum, Config.GalleryVideoSeekFarSecondsMaximum);
+        set
+        {
+            _videoSeekFarSeconds = Math.Clamp(value, Config.GalleryVideoSeekFarSecondsMinimum, Config.GalleryVideoSeekFarSecondsMaximum);
+            _video?.ConfigureSeekJumps(VideoSteps);
+        }
     }
 
     /// <summary>Percent of one volume wheel notch (setting <see cref="Config.GalleryVideoVolumeWheelStep"/>, clamped to its range).</summary>

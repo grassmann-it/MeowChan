@@ -1890,6 +1890,7 @@ namespace MeowChan
         }
 
         ShortcutDraftSession IShortcutDraftHost.ShortcutSession => ShortcutsEditor.Session;
+        VideoStepLimitOptions IShortcutDraftHost.VideoSteps => _config.GetVideoStepLimitOptions();
         bool IShortcutDraftHost.IsShortcutCommitBlocked => IsBusy || !CanApplySettings || _isClosed;
 
         /// <summary>The shortcuts window's Save: only the bindings, through the same commit path as Save here (KS2).</summary>
